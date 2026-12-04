@@ -136,8 +136,8 @@ function resolvePortalFromPathname(): PortalType {
   if (typeof window === 'undefined') return 'CLIENTE';
   const path = window.location.pathname.replace(/\/+$/, '').toLowerCase();
   if (path === '/adm' || path === '/admin') return 'ADM';
-  if (path === '/negocios' || path === '/loja') return 'LOJA';
-  if (path === '/entregador') return 'ENTREGADOR';
+  if (path === '/business' || path === '/negocios' || path === '/loja') return 'LOJA';
+  if (path === '/delivery' || path === '/entregador') return 'ENTREGADOR';
   if (path === '/cliente') return 'CLIENTE';
   try {
     const appParam = new URLSearchParams(window.location.search)
@@ -145,8 +145,8 @@ function resolvePortalFromPathname(): PortalType {
       ?.trim()
       .toLowerCase();
     if (appParam === 'adm' || appParam === 'admin') return 'ADM';
-    if (appParam === 'negocios' || appParam === 'loja') return 'LOJA';
-    if (appParam === 'entregador') return 'ENTREGADOR';
+    if (appParam === 'business' || appParam === 'negocios' || appParam === 'loja') return 'LOJA';
+    if (appParam === 'delivery' || appParam === 'entregador') return 'ENTREGADOR';
   } catch {
     // ignore URL parse errors
   }

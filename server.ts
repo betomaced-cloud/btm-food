@@ -5618,21 +5618,30 @@ async function startServer() {
       let pageTitle = 'BTM Food';
       let appIcon = '/pwa-192x192.png';
       let canonicalPath = '/';
-      if (cleanPath === '/adm' || cleanPath === '/admin') {
+      if (cleanPath === '/apps') {
+        manifestHref = '/manifest.json';
+        pageTitle = 'BTM Food — Apps';
+        appIcon = '/pwa-192x192.png';
+        canonicalPath = '/apps';
+      } else if (cleanPath === '/adm' || cleanPath === '/admin') {
         manifestHref = '/manifest-adm.json';
         pageTitle = 'BTM Food ADM';
         appIcon = '/pwa-adm-192x192.png';
-        canonicalPath = '/adm';
-      } else if (cleanPath === '/negocios' || cleanPath === '/loja') {
+        canonicalPath = cleanPath === '/admin' ? '/admin' : '/adm';
+      } else if (
+        cleanPath === '/business' ||
+        cleanPath === '/negocios' ||
+        cleanPath === '/loja'
+      ) {
         manifestHref = '/manifest-negocios.json';
         pageTitle = 'BTM Food Negócios';
         appIcon = '/pwa-negocios-192x192.png';
-        canonicalPath = '/negocios';
-      } else if (cleanPath === '/entregador') {
+        canonicalPath = cleanPath === '/business' ? '/business' : '/negocios';
+      } else if (cleanPath === '/delivery' || cleanPath === '/entregador') {
         manifestHref = '/manifest-entregador.json';
         pageTitle = 'BTM Food Entregador';
         appIcon = '/pwa-entregador-192x192.png';
-        canonicalPath = '/entregador';
+        canonicalPath = cleanPath === '/delivery' ? '/delivery' : '/entregador';
       } else if (cleanPath === '/cliente') {
         canonicalPath = '/cliente';
       }

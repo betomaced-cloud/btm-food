@@ -192,7 +192,7 @@ const PORTAL_ENTRIES: (PortalEntryMeta & {
     loginButton: 'Entrar no BTM Food',
     headerLabel: '',
     appIconUrl: BTMFOOD_ICON_CLIENTE_URL,
-    routePath: '/cliente',
+    routePath: '/',
     manifestUrl: '/manifest.json',
     icon: <ShoppingBag className="w-4 h-4" />,
   },
@@ -207,7 +207,7 @@ const PORTAL_ENTRIES: (PortalEntryMeta & {
     loginButton: 'Entrar no BTM Para seus Negócios',
     headerLabel: '',
     appIconUrl: BTMFOOD_ICON_LOJA_URL,
-    routePath: '/negocios',
+    routePath: '/business',
     manifestUrl: '/manifest-negocios.json',
     icon: <Store className="w-4 h-4" />,
   },
@@ -222,7 +222,7 @@ const PORTAL_ENTRIES: (PortalEntryMeta & {
     loginButton: 'Entrar no BTM para Entregador',
     headerLabel: '',
     appIconUrl: BTMFOOD_ICON_ENTREGADOR_URL,
-    routePath: '/entregador',
+    routePath: '/delivery',
     manifestUrl: '/manifest-entregador.json',
     icon: <Bike className="w-4 h-4" />,
   },
@@ -237,7 +237,7 @@ const PORTAL_ENTRIES: (PortalEntryMeta & {
     loginButton: 'Entrar na BTM Área Administrativa',
     headerLabel: '',
     appIconUrl: BTMFOOD_ICON_ADM_URL,
-    routePath: '/adm',
+    routePath: '/admin',
     manifestUrl: '/manifest-adm.json',
     icon: <LayoutDashboard className="w-4 h-4" />,
   },
@@ -254,13 +254,14 @@ function parseAppModeParam(value: string | null): AppMode | null {
   ) {
     return upper;
   }
-  if (upper === 'NEGOCIOS' || upper === 'NEGÓCIOS') return 'LOJA';
+  if (upper === 'BUSINESS' || upper === 'NEGOCIOS' || upper === 'NEGÓCIOS') return 'LOJA';
+  if (upper === 'DELIVERY') return 'ENTREGADOR';
   if (upper === 'ADMIN') return 'ADM';
   return null;
 }
 
 function getAppRoutePath(mode: AppMode): string {
-  return PORTAL_ENTRIES.find((p) => p.id === mode)?.routePath ?? '/cliente';
+  return PORTAL_ENTRIES.find((p) => p.id === mode)?.routePath ?? '/';
 }
 
 function resolveDedicatedAppFromLocation(): {
@@ -272,16 +273,12 @@ function resolveDedicatedAppFromLocation(): {
   }
   const path = window.location.pathname.replace(/\/+$/, '').toLowerCase();
   if (path === '/apps') {
-    if (!isAiStudioEditMode()) {
-      window.history.replaceState({}, '', '/');
-      return { app: 'CLIENTE', isLauncher: false };
-    }
     return { app: null, isLauncher: true };
   }
-  if (path === '/negocios' || path === '/loja') {
+  if (path === '/business' || path === '/negocios' || path === '/loja') {
     return { app: 'LOJA', isLauncher: false };
   }
-  if (path === '/entregador') {
+  if (path === '/delivery' || path === '/entregador') {
     return { app: 'ENTREGADOR', isLauncher: false };
   }
   if (path === '/adm' || path === '/admin') {
@@ -423,12 +420,14 @@ const BtmfoodWorkspace: React.FC = () => {
     lockPortalNavigationHistory(getAppRoutePath(lockedPortal), lockedPortal);
   }, [lockedPortal]);
 
-  // Navega para cada um dos 4 apps separados com sua própria rota (/cliente, /negocios, /entregador, /adm) ou /apps
+  // Navega para cada um dos 4 apps separados (/, /business, /delivery, /admin) ou /apps
   const navigateToSeparatedApp = useCallback(
     (target: AppMode | 'APPS') => {
-      // No app publicado, após fazer login o usuário não pode trocar de tipo ou voltar ao launcher sem clicar em Sair
+      // No app publicado (fora do hub /apps), após fazer login o usuário não troca de tipo sem clicar em Sair
       if (
         !isEditMode &&
+        !showPortalLauncher &&
+        target !== 'APPS' &&
         isAuthenticated &&
         isEmailConfirmed &&
         customSession?.portal &&
@@ -443,25 +442,11 @@ const BtmfoodWorkspace: React.FC = () => {
         return;
       }
 
-      // No app publicado, não permitir abrir a tela de seleção de apps (/apps) mesmo deslogado
-      if (!isEditMode && target === 'APPS') {
-        if (typeof window !== 'undefined' && window.location.pathname === '/apps') {
-          window.history.replaceState({}, '', '/');
-        }
-        setDedicatedApp('CLIENTE');
-        setShowPortalLauncher(false);
-        setSelectedPortal(null);
-        if (!isAuthenticated) {
-          setEnteredPortal(null);
-        }
-        return;
-      }
-
       if (typeof window !== 'undefined') {
         const nextPath =
           target === 'APPS' ? '/apps' : getAppRoutePath(target);
         if (window.location.pathname !== nextPath || window.location.search) {
-          if (isEditMode) {
+          if (isEditMode || showPortalLauncher || target === 'APPS') {
             window.history.pushState({}, '', nextPath);
           } else {
             window.history.replaceState({}, '', nextPath);
@@ -499,7 +484,7 @@ const BtmfoodWorkspace: React.FC = () => {
         }
       }
     },
-    [clearAuthError, isAuthenticated, isEmailConfirmed, customSession?.portal, isEditMode]
+    [clearAuthError, isAuthenticated, isEmailConfirmed, customSession?.portal, isEditMode, showPortalLauncher]
   );
 
   // Bloqueia botão Voltar do navegador/Android após login (e no app publicado impede voltar à tela de login ou trocar de tipo)
@@ -515,7 +500,8 @@ const BtmfoodWorkspace: React.FC = () => {
         return;
       }
 
-      if (!isEditMode) {
+      const resolved = resolveDedicatedAppFromLocation();
+      if (!isEditMode && !resolved.isLauncher && !showPortalLauncher) {
         if (typeof window !== 'undefined' && window.history) {
           const currentPath =
             window.location.pathname + window.location.search;
@@ -523,8 +509,6 @@ const BtmfoodWorkspace: React.FC = () => {
         }
         return;
       }
-
-      const resolved = resolveDedicatedAppFromLocation();
       setDedicatedApp(resolved.app);
       setShowPortalLauncher(resolved.isLauncher);
       if (resolved.isLauncher) {
@@ -564,7 +548,7 @@ const BtmfoodWorkspace: React.FC = () => {
       window.removeEventListener('popstate', handlePopState);
       document.removeEventListener('backbutton', handleAndroidBackButton, false);
     };
-  }, [customSession?.portal, isAuthenticated, isEditMode, lockedPortal]);
+  }, [customSession?.portal, isAuthenticated, isEditMode, lockedPortal, showPortalLauncher]);
 
   // Atualiza título da aba, ícone e manifest PWA para cada um dos 4 apps separados
   useEffect(() => {
@@ -3363,6 +3347,138 @@ const BtmfoodWorkspace: React.FC = () => {
     );
   }
 
+  // Hub público dos 4 Aplicativos (/apps) — acessível em qualquer momento sem alterar a página inicial (/)
+  if (showPortalLauncher) {
+    const portalOrderLabels: Record<AppMode, string> = {
+      CLIENTE: '1 · Pedir comida',
+      LOJA: '2 · Para lojas e restaurantes',
+      ENTREGADOR: '3 · Para entregadores',
+      ADM: '4 · Gestão da plataforma',
+    };
+
+    const handleHubCardClick = (
+      e: React.MouseEvent<HTMLAnchorElement>,
+      portalId: AppMode
+    ) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+        return;
+      }
+      e.preventDefault();
+      if (portalId === 'ENTREGADOR' || portalId === 'LOJA') {
+        recheckDeviceSecurity();
+      }
+      navigateToSeparatedApp(portalId);
+    };
+
+    return (
+      <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#FFF7F0] flex flex-col">
+        {/* Cabeçalho Hero Laranja BTM Food */}
+        <section className="relative overflow-hidden bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#D94A00] text-white px-4 sm:px-6 pt-5 pb-20 sm:pt-7 sm:pb-24 rounded-b-[2rem] sm:rounded-b-[2.75rem] shadow-xl shadow-[#FF6600]/25">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-white/15 blur-3xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-24 -left-20 w-72 h-72 rounded-full bg-amber-300/20 blur-3xl"
+          />
+
+          <div className="relative max-w-5xl mx-auto">
+            <div className="flex items-center justify-between gap-4 pb-6 sm:pb-8">
+              <a
+                href="/"
+                onClick={(e) => handleHubCardClick(e, 'CLIENTE')}
+                className="min-h-[44px] inline-flex items-center gap-2 text-sm font-bold text-white/95 hover:text-white bg-white/15 hover:bg-white/25 px-4 py-2 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                Voltar ao BTM Food
+              </a>
+              <PWAInstallButton />
+            </div>
+
+            <div className="flex flex-col items-center text-center max-w-2xl mx-auto">
+              <div className="p-1.5 rounded-[28px] bg-white/20 shadow-2xl shadow-black/20 mb-4 sm:mb-5">
+                <img
+                  src={BTMFOOD_LOGO_URL}
+                  alt="BTM Food"
+                  referrerPolicy="no-referrer"
+                  className="w-22 h-22 sm:w-28 sm:h-28 rounded-[22px] object-cover bg-[#FF6600]"
+                />
+              </div>
+              <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white [text-wrap:balance]">
+                Central BTM Food
+              </h1>
+              <p className="mt-2.5 text-sm sm:text-base font-medium text-white/92 max-w-xl leading-relaxed">
+                Escolha o aplicativo ideal para pedir, vender, entregar ou administrar — todos integrados em tempo real.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Grade clicável dos 4 Aplicativos */}
+        <main className="relative z-10 flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 -mt-12 sm:-mt-16 pb-10">
+          {maintenanceMode && (
+            <div className="mb-5 p-4 sm:p-5 rounded-2xl bg-red-50 border border-red-200 text-center space-y-1 shadow-sm">
+              <p className="text-sm font-extrabold text-red-700">
+                BTMFood em manutenção, voltamos já!
+              </p>
+              <p className="text-xs sm:text-sm text-red-600 font-medium">
+                Cliente, Loja e Entregador estão pausados temporariamente. Apenas a BTM Área Administrativa está liberada.
+              </p>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+            {PORTAL_ENTRIES.map((portal) => (
+              <a
+                key={portal.id}
+                href={portal.routePath}
+                onClick={(e) => handleHubCardClick(e, portal.id)}
+                className="group rounded-3xl bg-white border border-[#FF6600]/15 hover:border-[#FF6600] shadow-lg shadow-[#FF6600]/10 hover:shadow-xl hover:shadow-[#FF6600]/20 transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between p-5 sm:p-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6600]"
+              >
+                <div className="flex items-start gap-4">
+                  <img
+                    src={portal.appIconUrl}
+                    alt={portal.homeTitle}
+                    referrerPolicy="no-referrer"
+                    className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl object-cover shrink-0 shadow-md border border-[#FF6600]/15 bg-[#FF6600]"
+                  />
+                  <div className="min-w-0 flex-1 pt-0.5">
+                    <p className="text-xs font-bold text-[#FF6600] tracking-wide">
+                      {portalOrderLabels[portal.id]}
+                    </p>
+                    <h2 className="mt-1 font-display text-lg sm:text-xl font-extrabold tracking-tight text-neutral-900 leading-snug group-hover:text-[#FF6600] transition-colors">
+                      {portal.homeTitle}
+                    </h2>
+                    <p className="mt-1.5 text-sm text-neutral-600 leading-relaxed">
+                      {portal.homeSubtitle}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-5 pt-4 border-t border-neutral-100 flex items-center justify-between gap-3">
+                  <span className="text-xs font-mono font-bold text-[#FF6600]/80 bg-[#FFF0E6] px-2.5 py-1 rounded-lg">
+                    {portal.routePath}
+                  </span>
+                  <span className="min-h-[42px] px-5 py-2 rounded-xl bg-[#FF6600] group-hover:bg-[#E55A00] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-[#FF6600]/25 transition-all whitespace-nowrap">
+                    Acessar app
+                    <ChevronRight className="w-4 h-4 shrink-0" />
+                  </span>
+                </div>
+              </a>
+            ))}
+          </div>
+
+          <footer className="mt-8 pt-5 border-t border-[#FF6600]/15 text-center">
+            <p className="text-xs font-semibold text-neutral-500">
+              BTM Food · Bora Tá na Mesa!
+            </p>
+          </footer>
+        </main>
+      </div>
+    );
+  }
+
   // Mandatory email verification gate (scoped to the active portal app)
   const emailGateMatchesActiveApp = Boolean(
     isAuthenticated &&
@@ -5516,140 +5632,7 @@ const BtmfoodWorkspace: React.FC = () => {
       );
     }
 
-    // Central dos 4 Aplicativos Separados (/apps)
-    const portalOrderLabels: Record<AppMode, string> = {
-      CLIENTE: '01 · Para pedir',
-      LOJA: '02 · Para vender',
-      ENTREGADOR: '03 · Para entregar',
-      ADM: '04 · Para gerenciar',
-    };
-
-    const handleOpenSeparatedApp = (portalId: AppMode) => {
-      if (portalId === 'ENTREGADOR' || portalId === 'LOJA') {
-        recheckDeviceSecurity();
-      }
-      navigateToSeparatedApp(portalId);
-    };
-
-    return (
-      <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#FFF7F0] flex flex-col">
-        {/* Cabeçalho Hero Laranja Profissional */}
-        <section className="relative overflow-hidden bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#D94A00] text-white px-4 sm:px-6 pt-5 pb-20 sm:pt-7 sm:pb-24 rounded-b-[2rem] sm:rounded-b-[2.75rem] shadow-xl shadow-[#FF6600]/25">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-white/15 blur-3xl"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-24 -left-20 w-72 h-72 rounded-full bg-amber-300/20 blur-3xl"
-          />
-
-          <div className="relative max-w-5xl mx-auto">
-            {/* Barra superior limpa */}
-            <div className="flex items-center justify-between gap-4 pb-6 sm:pb-8">
-              {isEditMode ? (
-                <button
-                  type="button"
-                  onClick={() => navigateToSeparatedApp('CLIENTE')}
-                  className="min-h-[44px] inline-flex items-center gap-2 text-sm font-bold text-white/95 hover:text-white bg-white/15 hover:bg-white/25 px-4 py-2 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4 shrink-0" />
-                  Voltar ao BTMFood
-                </button>
-              ) : (
-                <span />
-              )}
-              <PWAInstallButton />
-            </div>
-
-            {/* Identidade principal centralizada */}
-            <div className="flex flex-col items-center text-center max-w-2xl mx-auto">
-              <div className="p-1.5 rounded-[28px] bg-white/20 shadow-2xl shadow-black/20 mb-4 sm:mb-5">
-                <img
-                  src={BTMFOOD_LOGO_URL}
-                  alt="BTMFood"
-                  referrerPolicy="no-referrer"
-                  className="w-22 h-22 sm:w-28 sm:h-28 rounded-[22px] object-cover bg-[#FF6600]"
-                />
-              </div>
-              <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white [text-wrap:balance]">
-                Plataforma BTMFood
-              </h1>
-              <p className="mt-2.5 text-sm sm:text-base font-medium text-white/92 max-w-xl leading-relaxed">
-                Escolha o aplicativo ideal para pedir, vender, entregar ou administrar — todos integrados e sincronizados em tempo real.
-              </p>
-              <p className="mt-3 text-xs sm:text-sm font-semibold text-white/80 tracking-wide">
-                4 aplicativos dedicados · Acesso independente · Dados em tempo real
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* Grade dos 4 Aplicativos */}
-        <main className="relative z-10 flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 -mt-12 sm:-mt-16 pb-10">
-          {maintenanceMode && (
-            <div className="mb-5 p-4 sm:p-5 rounded-2xl bg-red-50 border border-red-200 text-center space-y-1 shadow-sm">
-              <p className="text-sm font-extrabold text-red-700">
-                BTMFood em manutenção, voltamos já!
-              </p>
-              <p className="text-xs sm:text-sm text-red-600 font-medium">
-                Cliente, Loja e Entregador estão pausados temporariamente. Apenas a BTM Área Administrativa está liberada.
-              </p>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-            {PORTAL_ENTRIES.map((portal) => (
-                <article
-                  key={portal.id}
-                  className="group rounded-3xl bg-white border border-[#FF6600]/15 hover:border-[#FF6600]/45 shadow-lg shadow-[#FF6600]/8 hover:shadow-xl hover:shadow-[#FF6600]/15 transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between p-5 sm:p-6"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleOpenSeparatedApp(portal.id)}
-                    className="w-full text-left flex items-start gap-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6600] rounded-2xl"
-                  >
-                    <img
-                      src={portal.appIconUrl}
-                      alt={portal.homeTitle}
-                      referrerPolicy="no-referrer"
-                      className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl object-cover shrink-0 shadow-md border border-[#FF6600]/15 bg-[#FF6600]"
-                    />
-                    <div className="min-w-0 flex-1 pt-0.5">
-                      <p className="text-xs font-bold text-[#FF6600] tracking-wide">
-                        {portalOrderLabels[portal.id]}
-                      </p>
-                      <h2 className="mt-1 font-display text-lg sm:text-xl font-extrabold tracking-tight text-neutral-900 leading-snug group-hover:text-[#FF6600] transition-colors">
-                        {portal.homeTitle}
-                      </h2>
-                      <p className="mt-1.5 text-sm text-neutral-600 leading-relaxed">
-                        {portal.homeSubtitle}
-                      </p>
-                    </div>
-                  </button>
-
-                  <div className="mt-5 pt-4 border-t border-neutral-100 flex items-center justify-end gap-3">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenSeparatedApp(portal.id)}
-                      className="w-full min-h-[44px] px-5 py-2.5 rounded-xl bg-[#FF6600] hover:bg-[#E55A00] active:scale-[0.98] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-[#FF6600]/25 transition-all whitespace-nowrap cursor-pointer"
-                    >
-                      Acessar app
-                      <ChevronRight className="w-4 h-4 shrink-0" />
-                    </button>
-                  </div>
-                </article>
-            ))}
-          </div>
-
-          <footer className="mt-8 pt-5 border-t border-[#FF6600]/15 text-center">
-            <p className="text-xs font-semibold text-neutral-500">
-              BTMFood · Bora Tá na Mesa!
-            </p>
-          </footer>
-        </main>
-      </div>
-    );
+    return null;
   }
 
   const currentPortalMeta =
