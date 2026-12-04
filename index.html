@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <script>
+      (function () {
+        try {
+          window.addEventListener(
+            'error',
+            function (ev) {
+              var src = (ev && ev.filename) || '';
+              var msg = (ev && ev.message) || '';
+              if (
+                src.indexOf('chrome-extension://') === 0 ||
+                msg.indexOf('Cannot set property fetch of #<Window>') !== -1
+              ) {
+                ev.preventDefault();
+                ev.stopImmediatePropagation();
+              }
+            },
+            true
+          );
+          var ownDesc = Object.getOwnPropertyDescriptor(window, 'fetch');
+          var protoDesc =
+            typeof Window !== 'undefined' && Window.prototype
+              ? Object.getOwnPropertyDescriptor(Window.prototype, 'fetch')
+              : null;
+          var desc = ownDesc || protoDesc;
+          var isReadOnly =
+            desc &&
+            desc.configurable &&
+            ((!desc.set && typeof desc.get === 'function') || desc.writable === false);
+          if (isReadOnly) {
+            var currentFetch = window.fetch.bind(window);
+            Object.defineProperty(window, 'fetch', {
+              configurable: true,
+              enumerable: true,
+              get: function () {
+                return currentFetch;
+              },
+              set: function (next) {
+                if (typeof next === 'function') {
+                  currentFetch = next;
+                }
+              },
+            });
+          }
+        } catch (_) {}
+      })();
+    </script>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#FF6A00" />
+    <meta name="application-name" content="BTM Food" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="BTM Food" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>BTM Food</title>
+    <meta name="description" content="Peça comida em qualquer cidade do Brasil" />
+    <meta property="og:title" content="BTM Food" />
+    <meta property="og:description" content="Peça comida em qualquer cidade do Brasil" />
+    <meta property="og:url" content="https://btm-food.ai.studio/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/pwa-512x512.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href="https://btm-food.ai.studio/" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body class="bg-[#FF6A00] text-neutral-900 antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

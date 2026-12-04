@@ -1,0 +1,4129 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  BellRing,
+  Bike,
+  Camera,
+  Check,
+  ChefHat,
+  Clock,
+  CloudRain,
+  Headphones,
+  Image as ImageIcon,
+  KeyRound,
+  Layers,
+  Lock,
+  Mail,
+  MapPin,
+  PackageCheck,
+  Plus,
+  QrCode,
+  RefreshCw,
+  RotateCcw,
+  Scale,
+  ShieldCheck,
+  Store,
+  Sun,
+  Trash2,
+  User,
+  Wallet,
+  Wrench,
+  X,
+} from 'lucide-react';
+import {
+  BTMFOOD_ICON_LOJA_URL,
+  BootstrapData,
+  Cliente,
+  AGUA_E_GAS_COMMISSION_PCT,
+  DELIVERY_MENU_CATEGORY_PRESETS,
+  DELIVERY_OWN_DRIVER_COMMISSION_PCT,
+  DRIVER_CALL_TIMEOUT_MS,
+  Entregador,
+  EntregadorOrigem,
+  Loja,
+  LojaTaxaEntregaModo,
+  MenuCustomizationOption,
+  MenuItem,
+  Pedido,
+  PedidoStatus,
+  STORE_CATEGORY_PRESETS,
+  formatBRL,
+  formatCentsBRL,
+  formatClimaDeclaracaoLabel,
+  formatDateTime,
+  formatOrderStatusLabel,
+  formatWeightKg,
+  fromCents,
+  getAvailableDriversForStore,
+  isAguaEGasCategory,
+  isDeliveryCategory,
+  isFarmaciaCategory,
+  isSupermercadoCategory,
+  normalizeStoreSignupCategory,
+  parseGfoodPlatformRules,
+  sanitizePublicPixKey,
+  toCents,
+} from '../types/btm.ts';
+import { summarizeRegionalWeather } from '../lib/weather.ts';
+import {
+  EmailVerificationModal,
+  PendingEmailVerification,
+} from './EmailVerificationModal.tsx';
+import { OrderChatBox } from './OrderChatBox.tsx';
+import {
+  OrderClimaProofCard,
+  WeatherResponsibilityWarningBox,
+} from './WeatherAccountabilityBanner.tsx';
+import { PasswordInput } from './PortalChrome.tsx';
+
+export interface LojaMenuSignal {
+  type: 'PERFIL' | 'PEDIDOS' | 'ENDERECO';
+  tick: number;
+}
+
+interface LojaAppProps {
+  data: BootstrapData;
+  busy: boolean;
+  userEmail?: string;
+  apiFetch: <T>(url: string, options?: RequestInit) => Promise<T>;
+  menuSignal?: LojaMenuSignal | null;
+  customSessionTargetId?: number | null;
+  onRefresh: () => Promise<void>;
+  onNotify?: (type: 'ok' | 'err', text: string) => void;
+  onConfirmPix: (id: number) => Promise<void>;
+  onUpdatePedidoStatus: (
+    id: number,
+    status: PedidoStatus,
+    entregadorOrigem?: EntregadorOrigem
+  ) => Promise<void>;
+  onChamarEntregador?: (id: number) => Promise<void>;
+  onExpirarChamadaEntregador?: (id: number) => Promise<void>;
+  onConfirmPickup?: (id: number) => Promise<void>;
+  onResolveOrderReturn?: (
+    pedidoId: number,
+    resultado: 'DEVOLVIDO' | 'NAO_DEVOLVIDO'
+  ) => Promise<void>;
+  onDeletePedido: (id: number) => Promise<void>;
+  onToggleLoja: (
+    id: number,
+    ativa: boolean,
+    climaDeclarado?: 'TEMPO_BOM' | 'MAU_TEMPO'
+  ) => Promise<void>;
+  onUpdateLojaConfig?: (
+    id: number,
+    payload: {
+      imagemUrl?: string;
+      categoria?: string;
+      categoriaOutro?: string;
+      usaEntregadorProprio?: boolean;
+      limitePesoKg?: number | null;
+      planoMensalista?: boolean;
+      taxaEntregaModo?: LojaTaxaEntregaModo;
+      taxaEntregaValor?: number;
+      cardapio?: MenuItem[];
+    }
+  ) => Promise<void>;
+  onVerifyEmailCode: (payload: {
+    email: string;
+    tipo: 'CLIENTE' | 'ENTREGADOR' | 'LOJA' | 'ADM';
+    targetId: number;
+    code: string;
+  }) => Promise<boolean>;
+  onResendEmailCode: (payload: {
+    email: string;
+    tipo: 'CLIENTE' | 'ENTREGADOR' | 'LOJA' | 'ADM';
+    targetId: number;
+    nome?: string;
+  }) => Promise<boolean>;
+  onOpenSupport: (lojaNome: string) => void;
+}
+
+const DriverAvatarCard: React.FC<{ entregador: Entregador }> = ({
+  entregador,
+}) => (
+  <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-2.5 flex items-center gap-3">
+    <div className="w-11 h-11 rounded-full border-2 border-[#FF6A00] bg-[#FFF0E6] overflow-hidden flex items-center justify-center shrink-0">
+      {entregador.fotoRosto ? (
+        <img
+          src={entregador.fotoRosto}
+          alt={entregador.nome}
+          className="w-full h-full object-cover"
+        />
+      ) : (
+        <Bike className="w-5 h-5 text-[#FF6A00]" />
+      )}
+    </div>
+    <div className="min-w-0">
+      <p className="text-[10px] font-bold text-[#FF6A00] uppercase tracking-wide">
+        Entregador designado
+      </p>
+      <p className="text-xs sm:text-sm font-extrabold text-neutral-900 truncate">
+        {entregador.nome}
+      </p>
+      <p className="text-[11px] text-neutral-500 truncate">
+        {entregador.veiculo}
+        {entregador.telefone ? ` · ${entregador.telefone}` : ''}
+      </p>
+    </div>
+  </div>
+);
+
+function isSafeImageSrc(url: string | undefined): boolean {
+  const s = String(url ?? '').trim();
+  if (!s) return false;
+  return (
+    s.startsWith('/') ||
+    s.startsWith('https://') ||
+    s.startsWith('http://') ||
+    s.startsWith('data:image/')
+  );
+}
+
+function compressImageFileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Não foi possível ler a imagem.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Formato de imagem inválido.'));
+      img.onload = () => {
+        const maxSide = 480;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height, 1));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Erro ao processar imagem.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export const LojaApp: React.FC<LojaAppProps> = ({
+  data,
+  busy,
+  userEmail,
+  apiFetch,
+  menuSignal,
+  customSessionTargetId,
+  onRefresh,
+  onNotify,
+  onConfirmPix,
+  onUpdatePedidoStatus,
+  onChamarEntregador,
+  onExpirarChamadaEntregador,
+  onConfirmPickup,
+  onResolveOrderReturn,
+  onDeletePedido,
+  onToggleLoja,
+  onUpdateLojaConfig,
+  onVerifyEmailCode,
+  onResendEmailCode,
+  onOpenSupport,
+}) => {
+  const emailMatchedLoja = useMemo(() => {
+    const norm = String(userEmail ?? '').trim().toLowerCase();
+    if (!norm) return null;
+    return (
+      data.lojas.find((l) => (l.email || '').trim().toLowerCase() === norm) ??
+      null
+    );
+  }, [data.lojas, userEmail]);
+
+  const loja = useMemo(() => {
+    if (customSessionTargetId) {
+      return data.lojas.find((l) => l.id === customSessionTargetId) ?? null;
+    }
+    return emailMatchedLoja;
+  }, [data.lojas, customSessionTargetId, emailMatchedLoja]);
+
+  const [activeSection, setActiveSection] = useState<'pedidos' | 'perfil'>(
+    'pedidos'
+  );
+
+  useEffect(() => {
+    if (!menuSignal) return;
+    if (menuSignal.type === 'PEDIDOS') {
+      setActiveSection('pedidos');
+    } else if (menuSignal.type === 'PERFIL' || menuSignal.type === 'ENDERECO') {
+      setActiveSection('perfil');
+    }
+  }, [menuSignal]);
+
+  const platformRules = useMemo(
+    () => parseGfoodPlatformRules(data.configuracoes),
+    [data.configuracoes]
+  );
+
+  const [acceptChoicePedidoId, setAcceptChoicePedidoId] = useState<
+    number | null
+  >(null);
+  const [openStoreWeatherModal, setOpenStoreWeatherModal] = useState(false);
+  const [selectedStoreClima, setSelectedStoreClima] = useState<
+    '' | 'TEMPO_BOM' | 'MAU_TEMPO'
+  >('');
+  const [unlockClientModal, setUnlockClientModal] = useState<{
+    clienteId: number;
+    clienteNome: string;
+    pedidoId?: number;
+  } | null>(null);
+  const [unlockProvaInput, setUnlockProvaInput] = useState('');
+  const [unlockBusy, setUnlockBusy] = useState(false);
+  const [pendingVerify, setPendingVerify] =
+    useState<PendingEmailVerification | null>(null);
+  const [returnCodeBusyId, setReturnCodeBusyId] = useState<number | null>(null);
+
+  const [configCategoria, setConfigCategoria] = useState('Delivery');
+  const [configCategoriaOutro, setConfigCategoriaOutro] = useState('');
+  const [configProprio, setConfigProprio] = useState(false);
+  const [configLimitePeso, setConfigLimitePeso] = useState('');
+  const [configTaxaEntregaModo, setConfigTaxaEntregaModo] =
+    useState<LojaTaxaEntregaModo>('FIXO');
+  const [configTaxaEntregaValor, setConfigTaxaEntregaValor] = useState('5');
+  const [cardapioDraft, setCardapioDraft] = useState<MenuItem[]>([]);
+  const [newItemForm, setNewItemForm] = useState<{
+    nome: string;
+    descricao: string;
+    preco: string;
+    categoriaCardapio: string;
+    categoriaCardapioOutro: string;
+    pesoKg: string;
+    imagemUrl: string;
+    modoMontagem: 'MONTADO' | 'CLIENTE_MONTA';
+    opcoesMontagem: MenuCustomizationOption[];
+  }>({
+    nome: '',
+    descricao: '',
+    preco: '',
+    categoriaCardapio: 'Restaurante',
+    categoriaCardapioOutro: '',
+    pesoKg: '0.5',
+    imagemUrl: '',
+    modoMontagem: 'MONTADO',
+    opcoesMontagem: [],
+  });
+  const [newOptDraft, setNewOptDraft] = useState({
+    nome: '',
+    precoAdicional: '0',
+    pesoKg: '0.1',
+  });
+  const [draftOptInputs, setDraftOptInputs] = useState<
+    Record<string, { nome: string; precoAdicional: string; pesoKg: string }>
+  >({});
+  const [configFeedback, setConfigFeedback] = useState<string | null>(null);
+  const [deliverySwitchNotice, setDeliverySwitchNotice] = useState<string | null>(
+    null
+  );
+  const [quickFeeEditorOpen, setQuickFeeEditorOpen] = useState(false);
+  const [logoDraft, setLogoDraft] = useState<string>('');
+  const [logoSaving, setLogoSaving] = useState(false);
+  const [logoFeedback, setLogoFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+  const [pwdCurrent, setPwdCurrent] = useState('');
+  const [pwdNew, setPwdNew] = useState('');
+  const [pwdConfirm, setPwdConfirm] = useState('');
+  const [pwdSaving, setPwdSaving] = useState(false);
+  const [pwdFeedback, setPwdFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!loja) return;
+    setLogoDraft(loja.imagemUrl || '');
+    setLogoFeedback(null);
+  }, [loja?.id, loja?.imagemUrl]);
+
+  const handleSelectStoreLogoFile = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.type)) {
+      setLogoFeedback({
+        type: 'err',
+        text: 'Escolha uma imagem no formato PNG, JPG ou WEBP.',
+      });
+      return;
+    }
+    setLogoFeedback(null);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setLogoDraft(dataUrl);
+    } catch (err: unknown) {
+      setLogoFeedback({
+        type: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível preparar a imagem da logo.',
+      });
+    }
+  };
+
+  const handleSaveStoreLogo = async () => {
+    if (!loja || !onUpdateLojaConfig) return;
+    if (!logoDraft.trim()) {
+      setLogoFeedback({
+        type: 'err',
+        text: 'Selecione uma nova imagem para a logo antes de salvar.',
+      });
+      return;
+    }
+    setLogoSaving(true);
+    setLogoFeedback(null);
+    try {
+      await onUpdateLojaConfig(loja.id, { imagemUrl: logoDraft.trim() });
+      setLogoFeedback({
+        type: 'ok',
+        text: 'Logo da loja atualizada com sucesso!',
+      });
+    } catch (err: unknown) {
+      setLogoFeedback({
+        type: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Erro ao salvar a nova logo da loja.',
+      });
+    } finally {
+      setLogoSaving(false);
+    }
+  };
+
+  const handleChangeStorePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwdFeedback(null);
+    if (!pwdCurrent.trim()) {
+      setPwdFeedback({ type: 'err', text: 'Informe sua senha atual.' });
+      return;
+    }
+    if (pwdNew.length < 8 || !/[A-Za-zÀ-ÿ]/.test(pwdNew) || !/\d/.test(pwdNew)) {
+      setPwdFeedback({
+        type: 'err',
+        text: 'A nova senha deve ter no mínimo 8 caracteres com letras e números.',
+      });
+      return;
+    }
+    if (pwdNew !== pwdConfirm) {
+      setPwdFeedback({
+        type: 'err',
+        text: 'A confirmação da nova senha não confere.',
+      });
+      return;
+    }
+    setPwdSaving(true);
+    try {
+      await apiFetch('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: pwdCurrent,
+          newPassword: pwdNew,
+        }),
+      });
+      setPwdCurrent('');
+      setPwdNew('');
+      setPwdConfirm('');
+      setPwdFeedback({
+        type: 'ok',
+        text: 'Senha de acesso da loja alterada com sucesso!',
+      });
+      onNotify?.('ok', 'Senha de acesso da loja alterada com sucesso!');
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Erro ao alterar a senha da loja.';
+      setPwdFeedback({ type: 'err', text: msg });
+      onNotify?.('err', msg);
+    } finally {
+      setPwdSaving(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!loja) return;
+    const normalizedCat = normalizeStoreSignupCategory(loja.categoria);
+    const lojaAguaGas = isAguaEGasCategory(loja.categoria);
+    setConfigCategoria(normalizedCat);
+    setConfigCategoriaOutro(loja.categoriaOutro || '');
+    setConfigProprio(lojaAguaGas ? true : Boolean(loja.usaEntregadorProprio));
+    setConfigLimitePeso(
+      loja.limitePesoKg !== null && loja.limitePesoKg !== undefined
+        ? String(loja.limitePesoKg)
+        : ''
+    );
+    setConfigTaxaEntregaModo(
+      loja.taxaEntregaModo === 'PERCENTUAL' ? 'PERCENTUAL' : 'FIXO'
+    );
+    const initialFeeVal =
+      loja.taxaEntregaValor !== undefined && Number.isFinite(loja.taxaEntregaValor)
+        ? loja.taxaEntregaValor
+        : Number(loja.taxaEntrega) || 0;
+    setConfigTaxaEntregaValor(String(initialFeeVal));
+    setCardapioDraft(
+      Array.isArray(loja.cardapio)
+        ? loja.cardapio.map((item) => ({
+            ...item,
+            modoMontagem: item.modoMontagem ?? 'MONTADO',
+            opcoesMontagem: Array.isArray(item.opcoesMontagem)
+              ? item.opcoesMontagem.map((op) => ({ ...op }))
+              : [],
+          }))
+        : []
+    );
+    setConfigFeedback(null);
+  }, [
+    loja?.id,
+    loja?.categoria,
+    loja?.categoriaOutro,
+    loja?.usaEntregadorProprio,
+    loja?.limitePesoKg,
+    loja?.taxaEntrega,
+    loja?.taxaEntregaModo,
+    loja?.taxaEntregaValor,
+    loja?.cardapio,
+  ]);
+
+  const lojaPedidos = useMemo(() => {
+    if (!loja) return [];
+    return data.pedidos.filter((p) => p.lojaId === loja.id);
+  }, [data.pedidos, loja]);
+
+  const entregadorById = useMemo(() => {
+    const map: Record<number, Entregador> = {};
+    for (const e of data.entregadores) map[e.id] = e;
+    return map;
+  }, [data.entregadores]);
+
+  const clienteById = useMemo(() => {
+    const map: Record<number, Cliente> = {};
+    for (const c of data.clientes) map[c.id] = c;
+    return map;
+  }, [data.clientes]);
+
+  const regionalWeather = useMemo(() => {
+    if (!loja) {
+      return {
+        peerMauTempoDrivers: 0,
+        peerTempoBomDrivers: 0,
+        totalMauTempoDrivers: 0,
+        totalTempoBomDrivers: 0,
+        totalMauTempoLojas: 0,
+        totalTempoBomLojas: 0,
+        allOtherDriversMarkedBadWeather: false,
+      };
+    }
+    return summarizeRegionalWeather({
+      entregadores: data.entregadores,
+      lojas: data.lojas,
+      region: {
+        cidade: loja.endereco,
+        lat: loja.lat,
+        lng: loja.lng,
+      },
+    });
+  }, [data.entregadores, data.lojas, loja]);
+
+  const handleConfirmOpenStoreWithWeather = async () => {
+    if (!loja || !selectedStoreClima) return;
+    const chosen = selectedStoreClima;
+    setOpenStoreWeatherModal(false);
+    setSelectedStoreClima('');
+    await onToggleLoja(loja.id, true, chosen);
+  };
+
+  const handleUnlockClientEstradaChao = async () => {
+    if (!loja || !unlockClientModal || unlockBusy) return;
+    const prova = unlockProvaInput.trim();
+    if (prova.length < 5) {
+      onNotify?.(
+        'err',
+        'Informe a prova/justificativa (mínimo 5 caracteres) para corrigir o endereço do cliente.'
+      );
+      return;
+    }
+    setUnlockBusy(true);
+    try {
+      await apiFetch(
+        `/api/clientes/${unlockClientModal.clienteId}/corrigir-estrada-chao`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            lojaNome: loja.nome,
+            prova,
+            pedidoId: unlockClientModal.pedidoId,
+          }),
+        }
+      );
+      await onRefresh();
+      setUnlockClientModal(null);
+      setUnlockProvaInput('');
+      onNotify?.(
+        'ok',
+        `Endereço de ${unlockClientModal.clienteNome} corrigido para Estrada pavimentada com prova registrada.`
+      );
+    } catch (err: unknown) {
+      onNotify?.(
+        'err',
+        err instanceof Error
+          ? err.message
+          : 'Erro ao corrigir trava de Estrada de chão.'
+      );
+    } finally {
+      setUnlockBusy(false);
+    }
+  };
+
+  const renderTipoEnderecoBadge = (p: Pedido) => {
+    if (p.tipoEntrega === 'RETIRADA') return null;
+    const cli = p.clienteId ? clienteById[p.clienteId] : null;
+    const isEstradaChao = Boolean(cli?.estradaDeChao);
+    const isTravada = Boolean(cli?.estradaDeChaoTravada);
+    return (
+      <span
+        className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${
+          isTravada
+            ? 'bg-red-100 text-red-900 border-red-400'
+            : isEstradaChao
+            ? 'bg-amber-100 text-amber-900 border-amber-300'
+            : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+        }`}
+      >
+        {isTravada ? (
+          <Lock className="w-3 h-3 shrink-0" />
+        ) : (
+          <MapPin className="w-3 h-3 shrink-0" />
+        )}
+        {isTravada
+          ? 'Estrada de chão (TRAVADO)'
+          : isEstradaChao
+          ? 'Estrada de chão'
+          : 'Estrada pavimentada'}
+      </span>
+    );
+  };
+
+  const renderClimaProofAndUnlock = (p: Pedido) => {
+    if (p.tipoEntrega === 'RETIRADA') return null;
+    const cli = p.clienteId ? clienteById[p.clienteId] : null;
+    const hasProof = Boolean(p.climaRegistro);
+    const isTravada = Boolean(cli?.estradaDeChaoTravada);
+    if (!hasProof && !isTravada) return null;
+    return (
+      <div className="space-y-2">
+        {hasProof && (
+          <OrderClimaProofCard registro={p.climaRegistro} pedidoId={p.id} />
+        )}
+        {isTravada && cli && (
+          <div className="rounded-xl bg-red-50 border border-red-300 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-red-900 font-bold">
+              Cliente travado em Estrada de chão por ocorrência de barro. Só a loja pode corrigir com prova.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setUnlockProvaInput('');
+                setUnlockClientModal({
+                  clienteId: cli.id,
+                  clienteNome: cli.nome,
+                  pedidoId: p.id,
+                });
+              }}
+              className="h-8 px-3 rounded-lg bg-red-700 hover:bg-red-800 text-white text-[11px] font-extrabold whitespace-nowrap"
+            >
+              Corrigir Estrada de chão (com prova)
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const availableDrivers = useMemo(
+    () =>
+      loja
+        ? getAvailableDriversForStore(
+            loja,
+            data.entregadores,
+            [],
+            platformRules
+          )
+        : [],
+    [loja, data.entregadores, platformRules]
+  );
+
+  const pedidosAguardandoPix = lojaPedidos.filter(
+    (p) => p.status === 'AGUARDANDO_CONFIRMACAO'
+  );
+  const pedidosNovos = lojaPedidos.filter((p) => p.status === 'NOVO');
+  const pedidosAceitos = lojaPedidos.filter((p) => p.status === 'ACEITO');
+  const pedidosProntosOuHistorico = lojaPedidos.filter(
+    (p) =>
+      p.status !== 'AGUARDANDO_CONFIRMACAO' &&
+      p.status !== 'NOVO' &&
+      p.status !== 'ACEITO'
+  );
+
+  // Estado otimista imediato (<50ms) para "Chamar Entregador", aviso de aceite e confirmação de exclusão
+  const [callingDriverMap, setCallingDriverMap] = useState<Record<number, number>>({});
+  const [driverCallNoticeByPedido, setDriverCallNoticeByPedido] = useState<
+    Record<number, string>
+  >({});
+  const [driverAcceptedBanner, setDriverAcceptedBanner] = useState<{
+    pedidoId: number;
+    message: string;
+  } | null>(null);
+  const [deleteConfirmPedido, setDeleteConfirmPedido] = useState<Pedido | null>(null);
+  const [deletingPedidoId, setDeletingPedidoId] = useState<number | null>(null);
+  const [dispatchNowMs, setDispatchNowMs] = useState<number>(() => Date.now());
+  const expiredCallTriggeredRef = useRef<Set<string>>(new Set());
+  const prevLojaOrdersRef = useRef<
+    Map<number, { status: PedidoStatus; entregadorId: number | null }>
+  >(new Map());
+  const initializedOrdersWatchRef = useRef(false);
+
+  const hasAwaitingDriverOrders = useMemo(
+    () =>
+      lojaPedidos.some(
+        (p) =>
+          p.status === 'AGUARDANDO_ENTREGADOR' || Boolean(callingDriverMap[p.id])
+      ),
+    [lojaPedidos, callingDriverMap]
+  );
+
+  useEffect(() => {
+    if (!hasAwaitingDriverOrders) return;
+    setDispatchNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setDispatchNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [hasAwaitingDriverOrders]);
+
+  useEffect(() => {
+    if (!deleteConfirmPedido) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && deletingPedidoId === null) {
+        setDeleteConfirmPedido(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deleteConfirmPedido, deletingPedidoId]);
+
+  // Limpa estado otimista quando servidor confirma status e avisa a loja quando entregador aceita
+  useEffect(() => {
+    setCallingDriverMap((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      let changed = false;
+      const next: Record<number, number> = { ...prev };
+      for (const k of keys) {
+        const pid = Number(k);
+        const found = lojaPedidos.find((p) => p.id === pid);
+        if (
+          !found ||
+          found.status === 'AGUARDANDO_ENTREGADOR' ||
+          found.status === 'EM_ENTREGA' ||
+          found.status === 'ENTREGUE' ||
+          found.status === 'CANCELADO'
+        ) {
+          delete next[pid];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+
+    const prevMap = prevLojaOrdersRef.current;
+    if (initializedOrdersWatchRef.current) {
+      for (const p of lojaPedidos) {
+        const prev = prevMap.get(p.id);
+        if (
+          prev &&
+          prev.status !== 'EM_ENTREGA' &&
+          p.status === 'EM_ENTREGA' &&
+          p.entregadorId &&
+          p.entregadorOrigem !== 'PROPRIO'
+        ) {
+          const driver = entregadorById[p.entregadorId];
+          const driverFirstName =
+            driver?.nome?.trim().split(/\s+/)[0] || 'O entregador';
+          const acceptedMsg = `${driverFirstName} aceitou sua entrega e está a caminho da loja!`;
+          setDriverAcceptedBanner({ pedidoId: p.id, message: acceptedMsg });
+          onNotify?.('ok', acceptedMsg);
+          try {
+            const AudioCtx =
+              window.AudioContext ||
+              (window as unknown as { webkitAudioContext?: typeof AudioContext })
+                .webkitAudioContext;
+            if (AudioCtx) {
+              const ctx = new AudioCtx();
+              const osc = ctx.createOscillator();
+              const gain = ctx.createGain();
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(784, ctx.currentTime);
+              osc.frequency.setValueAtTime(1046.5, ctx.currentTime + 0.12);
+              gain.gain.setValueAtTime(0.08, ctx.currentTime);
+              gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+              osc.connect(gain);
+              gain.connect(ctx.destination);
+              osc.start();
+              osc.stop(ctx.currentTime + 0.35);
+            }
+          } catch {
+            // Ignora bloqueio de áudio
+          }
+        }
+      }
+    } else {
+      initializedOrdersWatchRef.current = true;
+    }
+
+    const nextMap = new Map<
+      number,
+      { status: PedidoStatus; entregadorId: number | null }
+    >();
+    for (const p of lojaPedidos) {
+      nextMap.set(p.id, { status: p.status, entregadorId: p.entregadorId });
+    }
+    prevLojaOrdersRef.current = nextMap;
+  }, [lojaPedidos, entregadorById, onNotify]);
+
+  // Se nenhum entregador aceitar em 2 minutos, reverte automaticamente para liberar o botão "Chamar Entregador"
+  useEffect(() => {
+    if (!hasAwaitingDriverOrders) return;
+    for (const p of lojaPedidos) {
+      if (p.status !== 'AGUARDANDO_ENTREGADOR' || p.entregadorId !== null) {
+        continue;
+      }
+      const startedIso = p.chamadaIniciadaEm ?? p.updatedAt ?? p.createdAt;
+      const startedMs = new Date(startedIso).getTime();
+      if (!Number.isFinite(startedMs)) continue;
+      if (dispatchNowMs - startedMs >= DRIVER_CALL_TIMEOUT_MS) {
+        const key = `${p.id}:${startedIso}`;
+        if (!expiredCallTriggeredRef.current.has(key)) {
+          expiredCallTriggeredRef.current.add(key);
+          if (onExpirarChamadaEntregador) {
+            void onExpirarChamadaEntregador(p.id);
+          } else {
+            void onRefresh();
+          }
+        }
+      }
+    }
+  }, [
+    hasAwaitingDriverOrders,
+    lojaPedidos,
+    dispatchNowMs,
+    onExpirarChamadaEntregador,
+    onRefresh,
+  ]);
+
+  const handleChamarEntregadorClick = async (pedido: Pedido) => {
+    if (
+      pedido.status === 'AGUARDANDO_ENTREGADOR' ||
+      Boolean(callingDriverMap[pedido.id])
+    ) {
+      return;
+    }
+    const clickTs = Date.now();
+    setCallingDriverMap((prev) => ({ ...prev, [pedido.id]: clickTs }));
+    setDriverCallNoticeByPedido((prev) => ({
+      ...prev,
+      [pedido.id]: 'Entregador chamado! Aguardando ele aceitar.',
+    }));
+    setDispatchNowMs(clickTs);
+    try {
+      if (onChamarEntregador) {
+        await onChamarEntregador(pedido.id);
+      } else {
+        await onUpdatePedidoStatus(pedido.id, 'AGUARDANDO_ENTREGADOR');
+        onNotify?.('ok', 'Entregador chamado! Aguardando ele aceitar.');
+      }
+    } catch {
+      setCallingDriverMap((prev) => {
+        const next = { ...prev };
+        delete next[pedido.id];
+        return next;
+      });
+      setDriverCallNoticeByPedido((prev) => {
+        const next = { ...prev };
+        delete next[pedido.id];
+        return next;
+      });
+    }
+  };
+
+  const handleConfirmDeletePedido = async () => {
+    if (!deleteConfirmPedido || deletingPedidoId !== null) return;
+    const targetId = deleteConfirmPedido.id;
+    setDeletingPedidoId(targetId);
+    try {
+      await onDeletePedido(targetId);
+      setDeleteConfirmPedido(null);
+    } finally {
+      setDeletingPedidoId(null);
+    }
+  };
+
+  const ownDriverFeeReais = fromCents(
+    platformRules.taxaServicoEntregadorProprioCents
+  );
+  const maxSupermarketKg = platformRules.limitePesoSupermercadoKg;
+  const weightRestrictedCats = platformRules.categoriasLimitePeso;
+  const lojaIsAguaGas = isAguaEGasCategory(loja?.categoria);
+  const lojaIsDelivery = isDeliveryCategory(loja?.categoria);
+  const lojaIsDeliveryOwnDriver =
+    !lojaIsAguaGas && lojaIsDelivery && Boolean(loja?.usaEntregadorProprio);
+  const lojaUsesCustomOwnDelivery = lojaIsAguaGas || lojaIsDeliveryOwnDriver;
+  const configIsAguaGas = isAguaEGasCategory(configCategoria);
+  const configIsDelivery = isDeliveryCategory(configCategoria);
+  const configIsFarmacia = isFarmaciaCategory(configCategoria);
+  const configUsesCustomOwnDelivery =
+    configIsAguaGas || (configIsDelivery && configProprio);
+  const isDeliveryMenuEnabled = isDeliveryCategory(
+    configCategoria || loja?.categoria
+  );
+  const activeCommissionPct = lojaIsAguaGas
+    ? AGUA_E_GAS_COMMISSION_PCT
+    : lojaIsDeliveryOwnDriver
+    ? DELIVERY_OWN_DRIVER_COMMISSION_PCT
+    : platformRules.taxaLojaAppPct;
+  const podeTrocarEntregaHoje = loja?.podeTrocarEntregaHoje !== false;
+  const proximaTrocaEntregaTexto =
+    loja?.proximaTrocaEntregaTexto || 'amanhã a partir das 00:00';
+
+  const handleQuickToggleDeliveryMode = async (nextOwnDriver: boolean) => {
+    if (!loja || !onUpdateLojaConfig || !lojaIsDelivery) return;
+    const currentOwn = Boolean(loja.usaEntregadorProprio);
+    if (currentOwn === nextOwnDriver) return;
+    setDeliverySwitchNotice(null);
+    if (!podeTrocarEntregaHoje) {
+      const msg = `Você só pode trocar 1 vez por dia. Você poderá trocar novamente ${proximaTrocaEntregaTexto}.`;
+      setDeliverySwitchNotice(msg);
+      onNotify?.('err', msg);
+      return;
+    }
+    try {
+      await onUpdateLojaConfig(loja.id, {
+        usaEntregadorProprio: nextOwnDriver,
+      });
+      setConfigProprio(nextOwnDriver);
+      const okMsg = nextOwnDriver
+        ? 'Modo alterado para Entrega PRÓPRIA! Configure sua taxa de entrega (R$ ou %). Você poderá trocar novamente amanhã.'
+        : 'Modo alterado para Entrega do APP! Você poderá trocar novamente amanhã.';
+      setDeliverySwitchNotice(okMsg);
+      if (nextOwnDriver) {
+        setQuickFeeEditorOpen(true);
+      }
+    } catch (err: unknown) {
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : `Você só pode trocar 1 vez por dia. Você poderá trocar novamente ${proximaTrocaEntregaTexto}.`;
+      setDeliverySwitchNotice(errMsg);
+    }
+  };
+
+  const handleSaveQuickOwnDeliveryFee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loja || !onUpdateLojaConfig) return;
+    const parsedTaxaVal = Number(configTaxaEntregaValor.replace(',', '.'));
+    if (!Number.isFinite(parsedTaxaVal) || parsedTaxaVal < 0) {
+      setDeliverySwitchNotice('Informe um valor válido para a taxa de entrega.');
+      return;
+    }
+    if (configTaxaEntregaModo === 'PERCENTUAL' && parsedTaxaVal > 100) {
+      setDeliverySwitchNotice(
+        'A porcentagem da taxa de entrega deve ser entre 0% e 100%.'
+      );
+      return;
+    }
+    if (configTaxaEntregaModo === 'FIXO' && parsedTaxaVal > 500) {
+      setDeliverySwitchNotice(
+        'O valor fixo da taxa de entrega deve ser até R$ 500,00.'
+      );
+      return;
+    }
+    await onUpdateLojaConfig(loja.id, {
+      taxaEntregaModo: configTaxaEntregaModo,
+      taxaEntregaValor: Math.round(parsedTaxaVal * 100) / 100,
+    });
+    setDeliverySwitchNotice('Taxa de entrega própria atualizada com sucesso!');
+    setQuickFeeEditorOpen(false);
+  };
+
+  const handleSaveLojaPesoConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loja || !onUpdateLojaConfig) return;
+    setConfigFeedback(null);
+    const isRestricted = isSupermercadoCategory(
+      configCategoria,
+      weightRestrictedCats
+    );
+    const isAguaGasNext = isAguaEGasCategory(configCategoria);
+    const isDeliveryNext = isDeliveryCategory(configCategoria);
+    const nextProprio = isAguaGasNext ? true : configProprio;
+
+    if (
+      isDeliveryNext &&
+      nextProprio !== Boolean(loja.usaEntregadorProprio) &&
+      !podeTrocarEntregaHoje
+    ) {
+      const msg = `Você só pode trocar 1 vez por dia. Você poderá trocar novamente ${proximaTrocaEntregaTexto}.`;
+      setConfigFeedback(msg);
+      onNotify?.('err', msg);
+      return;
+    }
+
+    const parsedLimit = Number(configLimitePeso.replace(',', '.'));
+    const nextLimite =
+      isRestricted && nextProprio
+        ? Number.isFinite(parsedLimit) && parsedLimit > 0
+          ? Math.round(parsedLimit * 100) / 100
+          : null
+        : isRestricted && !nextProprio
+        ? maxSupermarketKg
+        : null;
+
+    const usesCustomFeeNext = isAguaGasNext || (isDeliveryNext && nextProprio);
+    const parsedTaxaVal = Number(configTaxaEntregaValor.replace(',', '.'));
+    if (usesCustomFeeNext) {
+      if (!Number.isFinite(parsedTaxaVal) || parsedTaxaVal < 0) {
+        setConfigFeedback('Informe um valor válido para a taxa de entrega.');
+        return;
+      }
+      if (configTaxaEntregaModo === 'PERCENTUAL' && parsedTaxaVal > 100) {
+        setConfigFeedback('A porcentagem da taxa de entrega deve ser entre 0% e 100%.');
+        return;
+      }
+      if (configTaxaEntregaModo === 'FIXO' && parsedTaxaVal > 500) {
+        setConfigFeedback('O valor fixo da taxa de entrega deve ser até R$ 500,00.');
+        return;
+      }
+    }
+
+    await onUpdateLojaConfig(loja.id, {
+      categoria: configCategoria.trim() || loja.categoria,
+      categoriaOutro: '',
+      usaEntregadorProprio: nextProprio,
+      limitePesoKg: nextLimite,
+      ...(usesCustomFeeNext
+        ? {
+            taxaEntregaModo: configTaxaEntregaModo,
+            taxaEntregaValor: Math.round(parsedTaxaVal * 100) / 100,
+          }
+        : {}),
+    });
+    setConfigFeedback(
+      isAguaGasNext
+        ? 'Configuração de Água e Gás (entrega própria e taxa de entrega) salva!'
+        : isDeliveryNext && nextProprio
+        ? 'Configuração de Entrega PRÓPRIA (taxa de 4,7% + seu frete) salva!'
+        : 'Configuração da loja, categoria e peso salva!'
+    );
+  };
+
+  const handleAddNewItemOpt = () => {
+    const nome = newOptDraft.nome.trim();
+    if (!nome) return;
+    const precoAdicional = Number(
+      newOptDraft.precoAdicional.replace(',', '.')
+    );
+    const pesoKg = Number(newOptDraft.pesoKg.replace(',', '.'));
+    setNewItemForm((f) => ({
+      ...f,
+      opcoesMontagem: [
+        ...f.opcoesMontagem,
+        {
+          id: `opt-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          nome,
+          precoAdicional:
+            Number.isFinite(precoAdicional) && precoAdicional >= 0
+              ? Math.round(precoAdicional * 100) / 100
+              : 0,
+          pesoKg:
+            Number.isFinite(pesoKg) && pesoKg > 0
+              ? Math.round(pesoKg * 1000) / 1000
+              : 0,
+        },
+      ],
+    }));
+    setNewOptDraft({ nome: '', precoAdicional: '0', pesoKg: '0.1' });
+  };
+
+  const handleAddCardapioItem = () => {
+    const nome = newItemForm.nome.trim();
+    const preco = Number(newItemForm.preco.replace(',', '.'));
+    const peso = Number(newItemForm.pesoKg.replace(',', '.'));
+    if (!nome || !Number.isFinite(preco) || preco <= 0) return;
+
+    const resolvedMenuCat = isDeliveryMenuEnabled
+      ? newItemForm.categoriaCardapio === 'Outro'
+        ? newItemForm.categoriaCardapioOutro.trim() || 'Outro'
+        : newItemForm.categoriaCardapio.trim() || 'Restaurante'
+      : undefined;
+
+    const item: MenuItem = {
+      id: `item-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      nome,
+      descricao: newItemForm.descricao.trim() || 'Item do cardápio da loja.',
+      preco: Math.round(preco * 100) / 100,
+      ...(resolvedMenuCat ? { categoriaCardapio: resolvedMenuCat } : {}),
+      pesoKg:
+        Number.isFinite(peso) && peso > 0 ? Math.round(peso * 1000) / 1000 : 0,
+      imagemUrl: newItemForm.imagemUrl.trim() || undefined,
+      modoMontagem: newItemForm.modoMontagem,
+      opcoesMontagem:
+        newItemForm.modoMontagem === 'CLIENTE_MONTA'
+          ? newItemForm.opcoesMontagem
+          : [],
+    };
+    setCardapioDraft((prev) => [...prev, item]);
+    setNewItemForm((prev) => ({
+      nome: '',
+      descricao: '',
+      preco: '',
+      categoriaCardapio: prev.categoriaCardapio,
+      categoriaCardapioOutro: '',
+      pesoKg: '0.5',
+      imagemUrl: '',
+      modoMontagem: 'MONTADO',
+      opcoesMontagem: [],
+    }));
+  };
+
+  const handleSaveCardapio = async () => {
+    if (!loja || !onUpdateLojaConfig) return;
+    setConfigFeedback(null);
+    await onUpdateLojaConfig(loja.id, { cardapio: cardapioDraft });
+    setConfigFeedback('Cardápio atualizado e publicado com sucesso!');
+  };
+
+  const handleGenerateReturnCode = async (pedidoId: number) => {
+    setReturnCodeBusyId(pedidoId);
+    try {
+      await apiFetch(`/api/pedidos/${pedidoId}/gerar-codigo-devolucao`, {
+        method: 'POST',
+      });
+      await onRefresh();
+      onNotify?.(
+        'ok',
+        `Código de devolução de 4 dígitos gerado para o Pedido #${pedidoId}!`
+      );
+    } catch (err: unknown) {
+      onNotify?.(
+        'err',
+        err instanceof Error
+          ? err.message
+          : 'Erro ao gerar código de devolução.'
+      );
+    } finally {
+      setReturnCodeBusyId(null);
+    }
+  };
+
+  const handleSendChatMessage = async (payload: {
+    pedidoId: number;
+    remetenteTipo: 'CLIENTE' | 'ENTREGADOR' | 'LOJA' | 'ADM';
+    remetenteNome: string;
+    mensagem: string;
+  }) => {
+    try {
+      await apiFetch(`/api/pedidos/${payload.pedidoId}/mensagens`, {
+        method: 'POST',
+        body: JSON.stringify({
+          remetenteTipo: payload.remetenteTipo,
+          remetenteNome: payload.remetenteNome,
+          mensagem: payload.mensagem,
+        }),
+      });
+      await onRefresh();
+    } catch (err: unknown) {
+      onNotify?.(
+        'err',
+        err instanceof Error ? err.message : 'Erro ao enviar mensagem.'
+      );
+    }
+  };
+
+  if (!loja) {
+    return (
+      <div className="pb-4">
+        <div className="bg-[#FF6A00] text-white pt-2 pb-6 px-4 sm:px-6 rounded-b-3xl shadow-md shadow-[#FF6A00]/15">
+          <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <img
+                src={BTMFOOD_ICON_LOJA_URL}
+                alt="BTM Para seus Negócios"
+                className="w-12 h-12 rounded-2xl object-cover bg-[#FF6A00] border-2 border-white/45 shadow-md shrink-0"
+              />
+              <p className="text-sm font-bold text-white/95">
+                BTM Para seus Negócios
+              </p>
+            </div>
+          </div>
+        </div>
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-5 space-y-4">
+          <p className="text-center text-sm text-neutral-600">
+            Nenhuma loja vinculada a esta conta.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="pb-4">
+      {/* Cabeçalho Parceiro contínuo com o topo laranja */}
+      <div className="bg-[#FF6A00] text-white pt-2 pb-6 px-4 sm:px-6 rounded-b-3xl shadow-md shadow-[#FF6A00]/15">
+        <div className="max-w-5xl mx-auto space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <img
+                src={BTMFOOD_ICON_LOJA_URL}
+                alt="BTM Para seus Negócios"
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover bg-[#FF6A00] border-2 border-white/45 shadow-md shrink-0"
+              />
+              <div className="min-w-0">
+                <p className="text-xs text-white/90 font-semibold">
+                  BTM Para seus Negócios
+                  {loja.documento ? ` · CPF/CNPJ: ${loja.documento}` : ''}
+                </p>
+                <div className="flex flex-wrap items-center gap-2.5 mt-0.5">
+                  <h1 className="text-xl font-bold text-white truncate">
+                    {loja.nome}
+                  </h1>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (loja.ativa) {
+                    void onToggleLoja(loja.id, false);
+                  } else {
+                    setSelectedStoreClima('');
+                    setOpenStoreWeatherModal(true);
+                  }
+                }}
+                className={`flex-1 sm:flex-none min-h-[44px] py-2 px-3.5 rounded-xl text-xs font-extrabold leading-tight text-center transition-colors ${
+                  loja.ativa
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
+                    : 'bg-white text-[#FF6A00] hover:bg-[#FFF0E6]'
+                }`}
+              >
+                {loja.ativa ? 'Loja Aberta · Fechar Loja' : 'Loja Fechada · Abrir Loja'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenSupport(loja.nome)}
+                className="h-11 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <Headphones className="w-4 h-4 text-white shrink-0" />
+                Suporte
+              </button>
+            </div>
+          </div>
+
+          {/* Saldo a Receber */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-white/20">
+            <div className="bg-white rounded-2xl p-4 text-neutral-800">
+              <div className="flex items-center justify-between text-xs text-neutral-500 font-semibold">
+                <span>Quanto tem a receber</span>
+                <Wallet className="w-4 h-4 text-[#FF6A00]" />
+              </div>
+              <p className="text-2xl font-bold text-[#FF6A00] font-mono-num mt-1.5">
+                {formatBRL(loja.saldoReceber)}
+              </p>
+            </div>
+
+            <div className="bg-[#FFF0E6] rounded-2xl p-4 text-neutral-800">
+              <p className="text-xs text-neutral-600 font-semibold">
+                Total já recebido
+              </p>
+              <p className="text-2xl font-bold text-[#FF6A00] font-mono-num mt-1.5">
+                {formatBRL(loja.totalPago)}
+              </p>
+            </div>
+
+            <div className="bg-[#FFF0E6] rounded-2xl p-4 text-neutral-800">
+              <p className="text-xs text-neutral-600 font-semibold">
+                Pedidos na fila
+              </p>
+              <p className="text-2xl font-bold text-[#FF6A00] font-mono-num mt-1.5">
+                {pedidosNovos.length +
+                  pedidosAceitos.length}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="max-w-5xl mx-auto px-3 sm:px-6 pt-4 sm:pt-5 space-y-5 sm:space-y-6 w-full overflow-x-clip">
+        {/* Clima Sincronizado da Região (Loja + Entregadores) */}
+        <div
+          className={`rounded-2xl p-3.5 sm:p-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            loja.climaDeclarado === 'MAU_TEMPO' ||
+            regionalWeather.totalMauTempoDrivers > 0
+              ? 'bg-red-50 border-red-300'
+              : 'bg-emerald-50/70 border-emerald-200'
+          }`}
+        >
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {loja.climaDeclarado === 'MAU_TEMPO' ||
+              regionalWeather.totalMauTempoDrivers > 0 ? (
+                <CloudRain className="w-4 h-4 text-red-700 shrink-0" />
+              ) : (
+                <Sun className="w-4 h-4 text-emerald-700 shrink-0" />
+              )}
+              <span className="text-xs font-extrabold uppercase tracking-wide text-neutral-900">
+                Clima Sincronizado na Região da Loja
+              </span>
+              {loja.climaDeclarado && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+                    loja.climaDeclarado === 'MAU_TEMPO'
+                      ? 'bg-red-600 text-white'
+                      : 'bg-emerald-600 text-white'
+                  }`}
+                >
+                  Loja marcou:{' '}
+                  {formatClimaDeclaracaoLabel(loja.climaDeclarado)}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-neutral-700">
+              Entregadores na região:{' '}
+              <strong className="text-red-700">
+                {regionalWeather.totalMauTempoDrivers} Mau tempo
+              </strong>{' '}
+              ·{' '}
+              <strong className="text-emerald-700">
+                {regionalWeather.totalTempoBomDrivers} Tempo bom
+              </strong>{' '}
+              · Lojas:{' '}
+              <strong>{regionalWeather.totalMauTempoLojas}</strong> Mau tempo /{' '}
+              <strong>{regionalWeather.totalTempoBomLojas}</strong> Tempo bom.
+            </p>
+          </div>
+          {loja.ativa && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setSelectedStoreClima('');
+                setOpenStoreWeatherModal(true);
+              }}
+              className="w-full sm:w-auto min-h-[38px] py-1.5 px-3.5 rounded-xl bg-white border border-neutral-300 hover:border-[#FF6A00] text-xs font-extrabold text-neutral-800 shrink-0"
+            >
+              Atualizar Clima da Loja
+            </button>
+          )}
+        </div>
+
+        {/* Abas: Pedidos vs Perfil da Loja */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+          <div className="grid grid-cols-2 w-full sm:w-auto sm:inline-flex bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-1 gap-1">
+            <button
+              type="button"
+              onClick={() => setActiveSection('pedidos')}
+              className={`min-h-[40px] py-1.5 px-2.5 sm:px-4 rounded-xl text-xs font-extrabold leading-tight text-center transition-colors ${
+                activeSection === 'pedidos'
+                  ? 'bg-[#FF6A00] text-white shadow-xs'
+                  : 'text-[#FF6A00] hover:bg-white/60'
+              }`}
+            >
+              Pedidos ({lojaPedidos.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection('perfil')}
+              className={`min-h-[40px] py-1.5 px-2.5 sm:px-4 rounded-xl text-xs font-extrabold leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors ${
+                activeSection === 'perfil'
+                  ? 'bg-[#FF6A00] text-white shadow-xs'
+                  : 'text-[#FF6A00] hover:bg-white/60'
+              }`}
+            >
+              <User className="w-3.5 h-3.5 shrink-0" />
+              <span>Perfil, Cardápio &amp; Taxas</span>
+            </button>
+          </div>
+
+          <div className="flex flex-col items-stretch sm:items-end gap-1.5">
+            {lojaIsDelivery && onUpdateLojaConfig ? (
+              <div className="flex flex-col items-stretch sm:items-end gap-1">
+                <div className="inline-flex items-center p-1 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] shadow-2xs">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleQuickToggleDeliveryMode(false)}
+                    className={`min-h-[34px] px-3 py-1 rounded-xl text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+                      !loja.usaEntregadorProprio
+                        ? 'bg-[#FF6A00] text-white shadow-xs'
+                        : 'text-neutral-700 hover:bg-white/70'
+                    }`}
+                  >
+                    Entrega do APP
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleQuickToggleDeliveryMode(true)}
+                    className={`min-h-[34px] px-3 py-1 rounded-xl text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+                      loja.usaEntregadorProprio
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-neutral-700 hover:bg-white/70'
+                    }`}
+                  >
+                    Entrega PRÓPRIA
+                  </button>
+                </div>
+                <span className="text-[10px] font-bold text-neutral-500 text-right px-1">
+                  {!podeTrocarEntregaHoje
+                    ? `Troca 1x/dia usada · Próxima: ${proximaTrocaEntregaTexto}`
+                    : loja.usaEntregadorProprio
+                    ? 'Entrega PRÓPRIA ativa · Taxa do app: 4,7% (troca 1x/dia)'
+                    : availableDrivers.length > 0
+                    ? `${availableDrivers.length} entregador(es) online · Troca 1x/dia`
+                    : '0 entregadores online · Troca 1x/dia'}
+                </span>
+              </div>
+            ) : (
+              <span
+                className={`text-xs font-bold px-3 py-1.5 rounded-xl border ${
+                  lojaIsAguaGas ||
+                  loja.usaEntregadorProprio ||
+                  availableDrivers.length > 0
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                    : 'bg-amber-50 border-amber-300 text-amber-900'
+                }`}
+              >
+                {lojaIsAguaGas
+                  ? 'Água e Gás · Entrega Própria Obrigatória'
+                  : loja.usaEntregadorProprio
+                  ? 'Entregador Próprio da Loja ativo'
+                  : availableDrivers.length > 0
+                  ? `${availableDrivers.length} entregador(es) online no raio`
+                  : '0 entregadores online no momento'}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {deliverySwitchNotice && (
+          <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs font-bold text-amber-950">
+            <span>{deliverySwitchNotice}</span>
+            <button
+              type="button"
+              onClick={() => setDeliverySwitchNotice(null)}
+              className="text-amber-800 hover:text-amber-950 font-extrabold px-2 py-0.5 rounded-lg bg-amber-100 shrink-0"
+            >
+              OK
+            </button>
+          </div>
+        )}
+
+        {lojaIsDeliveryOwnDriver && (
+          <div className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-3.5 sm:p-4 space-y-3 text-xs text-emerald-950">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <p className="font-extrabold text-emerald-900">
+                  Entrega PRÓPRIA ativa · Frete do cliente:{' '}
+                  <span className="font-mono-num text-emerald-700">
+                    {loja.taxaEntregaModo === 'PERCENTUAL'
+                      ? `${String(loja.taxaEntregaValor ?? 0).replace('.', ',')}% sobre o pedido`
+                      : formatBRL(
+                          loja.taxaEntregaValor ?? Number(loja.taxaEntrega || 0)
+                        )}
+                  </span>
+                </p>
+                <p className="text-[11px] text-emerald-900/90">
+                  Entregador próprio da loja · O app cobra só{' '}
+                  <strong>4,7% de taxa de serviço</strong> (nenhuma outra taxa de entrega) e o frete vai 100% para sua loja.
+                </p>
+              </div>
+              {onUpdateLojaConfig && (
+                <button
+                  type="button"
+                  onClick={() => setQuickFeeEditorOpen((v) => !v)}
+                  className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors shrink-0"
+                >
+                  {quickFeeEditorOpen ? 'Fechar' : 'Alterar Taxa de Entrega'}
+                </button>
+              )}
+            </div>
+
+            {quickFeeEditorOpen && onUpdateLojaConfig && (
+              <form
+                onSubmit={(e) => void handleSaveQuickOwnDeliveryFee(e)}
+                className="bg-white border border-emerald-200 rounded-xl p-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end"
+              >
+                <div>
+                  <label className="block text-[11px] font-bold text-emerald-900 mb-1">
+                    Tipo do frete
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setConfigTaxaEntregaModo('FIXO')}
+                      className={`h-9 px-2 rounded-lg border text-[11px] font-extrabold ${
+                        configTaxaEntregaModo === 'FIXO'
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-emerald-50/40 text-emerald-900 border-emerald-200'
+                      }`}
+                    >
+                      Valor (R$)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfigTaxaEntregaModo('PERCENTUAL')}
+                      className={`h-9 px-2 rounded-lg border text-[11px] font-extrabold ${
+                        configTaxaEntregaModo === 'PERCENTUAL'
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-emerald-50/40 text-emerald-900 border-emerald-200'
+                      }`}
+                    >
+                      Percentual (%)
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-emerald-900 mb-1">
+                    {configTaxaEntregaModo === 'PERCENTUAL'
+                      ? 'Porcentagem (%)'
+                      : 'Valor fixo (R$)'}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max={configTaxaEntregaModo === 'PERCENTUAL' ? '100' : '500'}
+                    step="0.5"
+                    value={configTaxaEntregaValor}
+                    onChange={(e) => setConfigTaxaEntregaValor(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-emerald-300 text-xs font-mono-num"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="h-9 px-4 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold"
+                >
+                  Salvar Frete
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
+        {/* Banner Categoria aguardando aprovação */}
+        {loja.aprovadoAdm === false && (
+          <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 flex items-start gap-3 text-xs text-amber-950">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-extrabold text-amber-900">
+                Loja aguardando aprovação do ADM
+              </p>
+              <p className="mt-0.5">
+                Categoria informada:{' '}
+                <strong>
+                  {loja.categoriaOutro || loja.categoria || 'Delivery'}
+                </strong>
+                . Assim que o setor Administrativo do BTMFood aprovar, sua loja
+                aparecerá automaticamente no app dos clientes.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {!lojaIsAguaGas && !loja.usaEntregadorProprio && availableDrivers.length === 0 && (
+          <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 flex items-start gap-3 text-xs text-amber-950">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-extrabold">
+                Sem entregadores online na região no momento
+              </p>
+              <p className="mt-0.5 text-amber-900">
+                Enquanto não houver entregador online, você recebe pedidos para{' '}
+                <strong>Retirar no local</strong> (com{' '}
+                <strong>taxa R$ 0,00 para a loja</strong>) ou pode optar por
+                entregador próprio.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {!loja.emailVerificado && (
+          <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs text-amber-900">
+              <Mail className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
+              <div>
+                <p className="font-extrabold text-[#FF6A00]">
+                  Verifique seu e-mail, enviamos um código de confirmação
+                </p>
+                <p className="mt-0.5">
+                  E-mail da loja:{' '}
+                  <strong>{loja.email || 'Não informado'}</strong>. A loja
+                  permanece pausada até confirmar o e-mail.
+                </p>
+              </div>
+            </div>
+            {loja.email && (
+              <button
+                type="button"
+                onClick={() =>
+                  setPendingVerify({
+                    email: loja.email,
+                    tipo: 'LOJA',
+                    targetId: loja.id,
+                    nome: loja.nome,
+                  })
+                }
+                className="h-9 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold whitespace-nowrap shrink-0"
+              >
+                Confirmar E-mail
+              </button>
+            )}
+          </div>
+        )}
+
+        {activeSection === 'perfil' ? (
+          <div className="space-y-6">
+            <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#FFF0E6] pb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0 overflow-hidden">
+                    {isSafeImageSrc(loja.imagemUrl) ? (
+                      <img
+                        src={loja.imagemUrl}
+                        alt={`Logo ${loja.nome}`}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Store className="w-6 h-6" />
+                    )}
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-extrabold text-neutral-900">
+                      Perfil da Loja · {loja.nome}
+                    </h2>
+                    <p className="text-xs text-neutral-500">
+                      {loja.categoria}
+                      {loja.categoria === 'Outro' && loja.categoriaOutro
+                        ? ` (${loja.categoriaOutro})`
+                        : ''}{' '}
+                      · {loja.endereco}
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`px-3 py-1 rounded-xl text-xs font-extrabold ${
+                    loja.ativa
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-neutral-600 text-white'
+                  }`}
+                >
+                  {loja.ativa ? 'ABERTA' : 'PAUSADA'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3">
+                  <span className="text-neutral-500 block">CPF / CNPJ</span>
+                  <strong className="font-mono-num text-neutral-900">
+                    {loja.documento || 'Não informado'}
+                  </strong>
+                </div>
+                <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3">
+                  <span className="text-neutral-500 block">E-mail</span>
+                  <strong className="text-neutral-900 break-all">
+                    {loja.email || 'Não informado'}
+                  </strong>
+                </div>
+                <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3">
+                  <span className="text-neutral-500 block">Chave PIX</span>
+                  <strong className="font-mono-num text-[#FF6A00]">
+                    {loja.chavePix || 'Não informada'}
+                  </strong>
+                </div>
+                <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3">
+                  <span className="text-neutral-500 block">Tempo médio</span>
+                  <strong className="text-neutral-900">
+                    {loja.tempoEntrega}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="rounded-2xl p-3.5 border text-xs flex flex-wrap items-center justify-between gap-2 bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800">
+                <div>
+                  <span className="font-extrabold block text-sm">
+                    {lojaIsAguaGas
+                      ? `Comissão do App (Água e Gás): ${String(AGUA_E_GAS_COMMISSION_PCT).replace('.', ',')}% sobre a venda`
+                      : lojaIsDeliveryOwnDriver
+                      ? `Taxa de Serviço do App (Entrega Própria): ${String(DELIVERY_OWN_DRIVER_COMMISSION_PCT).replace('.', ',')}% sobre o valor do pedido`
+                      : `Taxa do App: ${String(activeCommissionPct).replace('.', ',')}% sobre o valor do pedido`}
+                  </span>
+                  <span className="text-neutral-600">
+                    Em um pedido de R$ 100,00, o app cobra só{' '}
+                    <strong className="font-mono-num text-[#FF6A00]">
+                      {formatBRL((100 * activeCommissionPct) / 100)}
+                    </strong>{' '}
+                    e sua loja recebe{' '}
+                    <strong className="font-mono-num text-emerald-700">
+                      {formatBRL(100 - (100 * activeCommissionPct) / 100)}
+                    </strong>
+                    {lojaUsesCustomOwnDelivery
+                      ? ' + 100% do frete configurado por você (sem outra taxa de entrega e sem entregador do app).'
+                      : '.'}
+                  </span>
+                </div>
+                <span className="px-3 py-1 rounded-xl font-extrabold bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] font-mono-num">
+                  {String(activeCommissionPct).replace('.', ',')}% POR PEDIDO
+                </span>
+              </div>
+            </div>
+
+            {/* Trocar Logo da Loja & Trocar Senha de Acesso */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* Trocar Logo */}
+              <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 space-y-4 shadow-xs">
+                <div className="flex items-center gap-2.5 border-b border-[#FFF0E6] pb-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
+                    <Camera className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-extrabold text-neutral-900">
+                      Logo da Loja
+                    </h3>
+                    <p className="text-xs text-neutral-500">
+                      Envie ou atualize a imagem que aparece para os clientes.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-center gap-4">
+                  <div className="w-24 h-24 rounded-2xl border-2 border-[#FFD6BA] bg-[#FFF8F3] overflow-hidden flex items-center justify-center shrink-0 shadow-xs">
+                    {isSafeImageSrc(logoDraft) ? (
+                      <img
+                        src={logoDraft}
+                        alt={`Prévia logo ${loja.nome}`}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Store className="w-9 h-9 text-[#FF6A00]" />
+                    )}
+                  </div>
+                  <div className="flex-1 w-full space-y-2.5">
+                    <label className="w-full h-10 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors">
+                      <ImageIcon className="w-4 h-4 shrink-0" />
+                      <span>Escolher nova logo (PNG, JPG ou WEBP)</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(e) => void handleSelectStoreLogoFile(e)}
+                        className="hidden"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={
+                        busy ||
+                        logoSaving ||
+                        !onUpdateLojaConfig ||
+                        !logoDraft.trim() ||
+                        logoDraft.trim() === (loja.imagemUrl || '').trim()
+                      }
+                      onClick={() => void handleSaveStoreLogo()}
+                      className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                    >
+                      <Check className="w-4 h-4" />
+                      {logoSaving ? 'Salvando logo...' : 'Salvar Nova Logo'}
+                    </button>
+                  </div>
+                </div>
+
+                {logoFeedback && (
+                  <p
+                    className={`text-xs font-bold px-3 py-2 rounded-xl border ${
+                      logoFeedback.type === 'ok'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-red-50 border-red-200 text-red-700'
+                    }`}
+                  >
+                    {logoFeedback.text}
+                  </p>
+                )}
+              </div>
+
+              {/* Trocar Senha */}
+              <form
+                onSubmit={(e) => void handleChangeStorePassword(e)}
+                className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 space-y-3.5 shadow-xs"
+              >
+                <div className="flex items-center gap-2.5 border-b border-[#FFF0E6] pb-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
+                    <KeyRound className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-extrabold text-neutral-900">
+                      Trocar Senha de Acesso
+                    </h3>
+                    <p className="text-xs text-neutral-500">
+                      Altere sua senha de login do painel da loja com segurança.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <div>
+                    <label className="block text-xs font-bold text-[#FF6A00] mb-1">
+                      Senha Atual
+                    </label>
+                    <PasswordInput
+                      required
+                      value={pwdCurrent}
+                      onChange={(e) => setPwdCurrent(e.target.value)}
+                      placeholder="Digite sua senha atual"
+                      className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-xs font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-bold text-[#FF6A00] mb-1">
+                        Nova Senha
+                      </label>
+                      <PasswordInput
+                        required
+                        minLength={8}
+                        value={pwdNew}
+                        onChange={(e) => setPwdNew(e.target.value)}
+                        placeholder="Mín. 8 chars (letras e números)"
+                        className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-xs font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-[#FF6A00] mb-1">
+                        Confirmar Nova Senha
+                      </label>
+                      <PasswordInput
+                        required
+                        minLength={8}
+                        value={pwdConfirm}
+                        onChange={(e) => setPwdConfirm(e.target.value)}
+                        placeholder="Repita a nova senha"
+                        className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-xs font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {pwdFeedback && (
+                  <p
+                    className={`text-xs font-bold px-3 py-2 rounded-xl border ${
+                      pwdFeedback.type === 'ok'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-red-50 border-red-200 text-red-700'
+                    }`}
+                  >
+                    {pwdFeedback.text}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={pwdSaving || busy}
+                  className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                >
+                  <Lock className="w-4 h-4" />
+                  {pwdSaving ? 'Atualizando senha...' : 'Atualizar Senha'}
+                </button>
+              </form>
+            </div>
+
+            {/* Controle de Peso por Categoria & Tipo de Entregador */}
+            <form
+              onSubmit={handleSaveLojaPesoConfig}
+              className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#FFF0E6] pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
+                    <Scale className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-extrabold text-neutral-900">
+                      Categoria, Limite de Peso &amp; Tipo de Entregador
+                    </h3>
+                    <p className="text-xs text-neutral-500">
+                      Regras automáticas aplicadas no carrinho e no servidor do
+                      BTMFood.
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`text-xs font-extrabold px-3 py-1 rounded-xl ${
+                    configUsesCustomOwnDelivery
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : !isSupermercadoCategory(
+                          configCategoria,
+                          weightRestrictedCats
+                        )
+                      ? 'bg-neutral-100 text-neutral-700'
+                      : configProprio
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-[#FFF0E6] text-[#FF6A00]'
+                  }`}
+                >
+                  {configIsAguaGas
+                    ? 'Água e Gás · Entrega própria · 4,5%'
+                    : configIsDelivery && configProprio
+                    ? 'Delivery · Entrega própria · 4,7%'
+                    : !isSupermercadoCategory(
+                        configCategoria,
+                        weightRestrictedCats
+                      )
+                    ? 'Sem limite de peso'
+                    : configProprio
+                    ? configLimitePeso.trim()
+                      ? `Entregador próprio · Limite ${configLimitePeso} kg`
+                      : 'Entregador próprio · Sem limite'
+                    : `Entregador BTMFood · Limite ${maxSupermarketKg} kg`}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-[#FF6A00] mb-1">
+                    Categoria do Estabelecimento
+                  </label>
+                  <select
+                    value={configCategoria}
+                    onChange={(e) => {
+                      const nextCat = e.target.value;
+                      setConfigCategoria(nextCat);
+                      if (isAguaEGasCategory(nextCat)) {
+                        setConfigProprio(true);
+                      }
+                    }}
+                    className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm font-medium focus:outline-none focus:border-[#FF6A00]"
+                  >
+                    {STORE_CATEGORY_PRESETS.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#FF6A00] mb-1">
+                    Modelo de Entregador Padrão{' '}
+                    {configIsDelivery ? '(troca 1x por dia)' : ''}
+                  </label>
+                  {configIsAguaGas ? (
+                    <div className="min-h-[44px] py-2 px-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-900 text-xs font-extrabold flex items-center justify-center text-center">
+                      Entrega Própria Obrigatória (Sem entregador do app)
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (
+                              configIsDelivery &&
+                              Boolean(loja.usaEntregadorProprio) &&
+                              !podeTrocarEntregaHoje
+                            ) {
+                              const msg = `Você só pode trocar 1 vez por dia. Você poderá trocar novamente ${proximaTrocaEntregaTexto}.`;
+                              setConfigFeedback(msg);
+                              onNotify?.('err', msg);
+                              return;
+                            }
+                            setConfigProprio(false);
+                          }}
+                          className={`min-h-[44px] py-1.5 px-2.5 rounded-xl border text-xs font-extrabold leading-tight text-center transition-colors ${
+                            !configProprio
+                              ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                              : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA]'
+                          }`}
+                        >
+                          Entrega do APP
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (
+                              configIsDelivery &&
+                              !Boolean(loja.usaEntregadorProprio) &&
+                              !podeTrocarEntregaHoje
+                            ) {
+                              const msg = `Você só pode trocar 1 vez por dia. Você poderá trocar novamente ${proximaTrocaEntregaTexto}.`;
+                              setConfigFeedback(msg);
+                              onNotify?.('err', msg);
+                              return;
+                            }
+                            setConfigProprio(true);
+                          }}
+                          className={`min-h-[44px] py-1.5 px-2.5 rounded-xl border text-xs font-extrabold leading-tight text-center transition-colors ${
+                            configProprio
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA]'
+                          }`}
+                        >
+                          Entrega PRÓPRIA
+                        </button>
+                      </div>
+                      {configIsDelivery && !podeTrocarEntregaHoje && (
+                        <p className="text-[11px] font-bold text-amber-800">
+                          Você só pode trocar 1 vez por dia · Próxima troca:{' '}
+                          {proximaTrocaEntregaTexto}.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {configUsesCustomOwnDelivery ? (
+                <div className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-4 space-y-3 text-xs text-emerald-950">
+                  <div className="space-y-1">
+                    <p className="font-extrabold text-emerald-900 text-sm">
+                      {configIsAguaGas
+                        ? 'Água e Gás — Entrega Própria da Loja (Comissão fixa de 4,5%)'
+                        : 'Delivery / Lanchonete — Entrega Própria (Taxa de serviço fixa de 4,7%)'}
+                    </p>
+                    <p className="text-emerald-900/90 leading-relaxed">
+                      {configIsAguaGas ? (
+                        <>
+                          O BTMFood apenas repassa os pedidos para sua loja e{' '}
+                          <strong>não utiliza entregador do app</strong> nesta categoria.
+                        </>
+                      ) : (
+                        <>
+                          Com <strong>Entrega PRÓPRIA</strong>, o entregador é da sua loja
+                          (não usa entregador do app), o app cobra{' '}
+                          <strong>só 4,7% de taxa de serviço</strong> sobre o pedido e o
+                          frete escolhido abaixo vai <strong>100% para sua loja</strong>.
+                        </>
+                      )}{' '}
+                      Escolha se deseja cobrar o frete em{' '}
+                      <strong>valor fixo (R$)</strong> ou em{' '}
+                      <strong>porcentagem (%)</strong> sobre o pedido:
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold text-emerald-900 mb-1">
+                        Tipo de taxa de entrega própria
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConfigTaxaEntregaModo('FIXO')}
+                          className={`h-10 px-3 rounded-xl border text-xs font-extrabold transition-colors ${
+                            configTaxaEntregaModo === 'FIXO'
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-white text-emerald-900 border-emerald-300'
+                          }`}
+                        >
+                          Valor fixo (R$)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfigTaxaEntregaModo('PERCENTUAL')}
+                          className={`h-10 px-3 rounded-xl border text-xs font-extrabold transition-colors ${
+                            configTaxaEntregaModo === 'PERCENTUAL'
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-white text-emerald-900 border-emerald-300'
+                          }`}
+                        >
+                          Porcentagem (%)
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-emerald-900 mb-1">
+                        {configTaxaEntregaModo === 'PERCENTUAL'
+                          ? 'Porcentagem da taxa de entrega (%)'
+                          : 'Valor da taxa de entrega (R$)'}
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        max={configTaxaEntregaModo === 'PERCENTUAL' ? '100' : '500'}
+                        step="0.5"
+                        value={configTaxaEntregaValor}
+                        onChange={(e) => setConfigTaxaEntregaValor(e.target.value)}
+                        placeholder={
+                          configTaxaEntregaModo === 'PERCENTUAL'
+                            ? 'Ex: 5 ou 10 (%)'
+                            : 'Ex: 5,00'
+                        }
+                        className="w-full h-10 px-3 rounded-xl border border-emerald-300 bg-white text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const numFee = Math.max(
+                      0,
+                      Number(configTaxaEntregaValor.replace(',', '.')) || 0
+                    );
+                    const exampleSale = 100;
+                    const exampleDeliveryFee =
+                      configTaxaEntregaModo === 'PERCENTUAL'
+                        ? Math.round((exampleSale * Math.min(100, numFee)) * 100) /
+                          10000
+                        : numFee;
+                    const pctRate = configIsAguaGas
+                      ? AGUA_E_GAS_COMMISSION_PCT
+                      : DELIVERY_OWN_DRIVER_COMMISSION_PCT;
+                    const appCommission = Math.round(exampleSale * pctRate) / 100;
+                    const storeNet = Math.max(
+                      0,
+                      exampleSale + exampleDeliveryFee - appCommission
+                    );
+                    return (
+                      <div className="bg-white border border-emerald-200 rounded-xl px-3 py-2.5 text-[11px] text-neutral-700 leading-relaxed">
+                        <strong>Simulação em um pedido de R$ 100,00:</strong>{' '}
+                        Cliente paga{' '}
+                        <strong className="font-mono-num text-neutral-900">
+                          {formatBRL(exampleSale + exampleDeliveryFee)}
+                        </strong>{' '}
+                        (produtos {formatBRL(exampleSale)} + frete{' '}
+                        {formatBRL(exampleDeliveryFee)}) · Taxa de serviço do app (
+                        {String(pctRate).replace('.', ',')}%):{' '}
+                        <strong className="font-mono-num text-[#FF6A00]">
+                          {formatBRL(appCommission)}
+                        </strong>{' '}
+                        (sem outra taxa de entrega) · Sua loja recebe:{' '}
+                        <strong className="font-mono-num text-emerald-700">
+                          {formatBRL(storeNet)}
+                        </strong>
+                        .
+                      </div>
+                    );
+                  })()}
+                </div>
+              ) : !isSupermercadoCategory(
+                configCategoria,
+                weightRestrictedCats
+              ) ? (
+                <div className="bg-neutral-50 border border-neutral-200 rounded-2xl p-3.5 text-xs text-neutral-700">
+                  {configIsFarmacia ? (
+                    <>
+                      <strong>Farmácia:</strong> sem limite de peso por pedido e
+                      com a regra de segurança ativa — o entregador informa a{' '}
+                      <strong>senha de confirmação</strong> ao cliente para
+                      liberar/receber o pedido.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Delivery:</strong> sem limite de peso por pedido.
+                      As categorias dos produtos (Restaurante, Pizzas,
+                      Hambúrgueres, Lanchonete, Açaí, Japonesa, etc.) são
+                      escolhidas abaixo no <strong>Cardápio / Produtos</strong>.
+                    </>
+                  )}
+                </div>
+              ) : !configProprio ? (
+                <div className="bg-[#FFF0E6] border-2 border-[#FF6A00]/40 rounded-2xl p-3.5 text-xs text-neutral-800 space-y-1">
+                  <p className="font-extrabold text-[#FF6A00]">
+                    Supermercado com entregador do BTMFood: Limite fixo de{' '}
+                    {maxSupermarketKg} KG por pedido
+                  </p>
+                  <p>
+                    Se o pedido passar de <strong>{maxSupermarketKg} kg</strong>,
+                    o checkout trava automaticamente e o cliente precisa retirar
+                    algum item para finalizar.
+                  </p>
+                </div>
+              ) : (
+                <div className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-4 space-y-3 text-xs text-emerald-950">
+                  <p className="font-extrabold text-emerald-800">
+                    Supermercado com entregador PRÓPRIO: o BTMFood não trava em{' '}
+                    {maxSupermarketKg} kg — você define o seu limite!
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="font-bold text-emerald-900">
+                      Limite máximo por pedido (kg):
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      placeholder="Ex: 10, 15, 20 (vazio = sem limite)"
+                      value={configLimitePeso}
+                      onChange={(e) => setConfigLimitePeso(e.target.value)}
+                      className="w-full sm:w-52 h-10 px-3 rounded-xl border border-emerald-300 bg-white text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-emerald-600"
+                    />
+                    {['10', '15', '20'].map((kg) => (
+                      <button
+                        key={kg}
+                        type="button"
+                        onClick={() => setConfigLimitePeso(kg)}
+                        className={`h-9 px-3 rounded-xl border text-xs font-extrabold transition-colors ${
+                          configLimitePeso === kg
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                        }`}
+                      >
+                        {kg} KG
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setConfigLimitePeso('')}
+                      className={`h-9 px-3 rounded-xl border text-xs font-extrabold transition-colors ${
+                        configLimitePeso.trim() === ''
+                          ? 'bg-emerald-700 text-white border-emerald-700'
+                          : 'bg-white text-neutral-700 border-emerald-300 hover:bg-emerald-100'
+                      }`}
+                    >
+                      Sem limite
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {configFeedback && (
+                <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold px-3.5 py-2.5 rounded-xl">
+                  {configFeedback}
+                </div>
+              )}
+
+              {onUpdateLojaConfig && (
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full sm:w-auto h-11 px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors"
+                  >
+                    Salvar Regra da Loja
+                  </button>
+                </div>
+              )}
+            </form>
+
+            {/* Catálogo de Produtos (Foto, Preço, Peso, Já vem montado vs Cliente monta) */}
+            <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-4 sm:p-6 space-y-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#FFF0E6] pb-3">
+                <div className="min-w-0">
+                  <h3 className="text-base font-extrabold text-neutral-900">
+                    Cardápio / Produtos, Fotos &amp; Montagem
+                  </h3>
+                  <p className="text-xs text-neutral-500">
+                    Adicione foto, preço, peso (kg) e escolha se o produto{' '}
+                    <strong>Já vem montado</strong> ou se o{' '}
+                    <strong>Cliente monta</strong>.
+                  </p>
+                </div>
+                {onUpdateLojaConfig && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleSaveCardapio()}
+                    className="w-full sm:w-auto h-10 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors"
+                  >
+                    Salvar Cardápio
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                {cardapioDraft.map((item, idx) => {
+                  const optDraft = draftOptInputs[item.id] ?? {
+                    nome: '',
+                    precoAdicional: '0',
+                    pesoKg: '0.1',
+                  };
+                  return (
+                    <div
+                      key={item.id}
+                      className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5 space-y-3"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <div className="w-14 h-14 rounded-xl bg-white border border-[#FFD6BA] overflow-hidden flex items-center justify-center shrink-0">
+                            {isSafeImageSrc(item.imagemUrl) ? (
+                              <img
+                                src={item.imagemUrl}
+                                alt={item.nome}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <ImageIcon className="w-5 h-5 text-[#FF6A00]/60" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-extrabold text-neutral-900 truncate">
+                                {item.nome}
+                              </p>
+                              {isDeliveryMenuEnabled && item.categoriaCardapio && (
+                                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00]">
+                                  {item.categoriaCardapio}
+                                </span>
+                              )}
+                              <span
+                                className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md ${
+                                  item.modoMontagem === 'CLIENTE_MONTA'
+                                    ? 'bg-[#FF6A00] text-white'
+                                    : 'bg-white border border-[#FFD6BA] text-neutral-700'
+                                }`}
+                              >
+                                {item.modoMontagem === 'CLIENTE_MONTA'
+                                  ? 'Cliente monta'
+                                  : 'Já vem montado'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-neutral-500 truncate mt-0.5">
+                              {item.descricao} ·{' '}
+                              <strong className="text-[#FF6A00] font-mono-num">
+                                {formatBRL(item.preco)}
+                              </strong>
+                              {item.pesoKg
+                                ? ` · ${formatWeightKg(item.pesoKg)}`
+                                : ''}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {isDeliveryMenuEnabled && (
+                            <select
+                              value={
+                                DELIVERY_MENU_CATEGORY_PRESETS.includes(
+                                  (item.categoriaCardapio || '') as (typeof DELIVERY_MENU_CATEGORY_PRESETS)[number]
+                                )
+                                  ? item.categoriaCardapio || 'Restaurante'
+                                  : item.categoriaCardapio
+                                  ? 'Outro'
+                                  : 'Restaurante'
+                              }
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setCardapioDraft((prev) =>
+                                  prev.map((it, i) =>
+                                    i === idx
+                                      ? { ...it, categoriaCardapio: val }
+                                      : it
+                                  )
+                                );
+                              }}
+                              aria-label={`Categoria do cardápio para ${item.nome}`}
+                              className="h-9 px-2.5 rounded-lg bg-white border border-[#FFD6BA] text-neutral-800 text-[11px] font-bold"
+                            >
+                              {DELIVERY_MENU_CATEGORY_PRESETS.map((cat) => (
+                                <option key={cat} value={cat}>
+                                  {cat}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCardapioDraft((prev) =>
+                                prev.map((it, i) =>
+                                  i === idx
+                                    ? {
+                                        ...it,
+                                        modoMontagem:
+                                          it.modoMontagem === 'CLIENTE_MONTA'
+                                            ? 'MONTADO'
+                                            : 'CLIENTE_MONTA',
+                                      }
+                                    : it
+                                )
+                              )
+                            }
+                            className="h-9 px-2.5 rounded-lg bg-white border border-[#FFD6BA] text-[#FF6A00] text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
+                          >
+                            <Layers className="w-3.5 h-3.5" />
+                            {item.modoMontagem === 'CLIENTE_MONTA'
+                              ? 'Mudar p/ Montado'
+                              : 'Mudar p/ Cliente monta'}
+                          </button>
+                          <div className="flex items-center gap-1">
+                            <label className="text-[11px] font-bold text-neutral-600">
+                              kg:
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.1"
+                              value={item.pesoKg ?? 0}
+                              onChange={(e) => {
+                                const val = Number(e.target.value);
+                                setCardapioDraft((prev) =>
+                                  prev.map((it, i) =>
+                                    i === idx
+                                      ? {
+                                          ...it,
+                                          pesoKg:
+                                            Number.isFinite(val) && val >= 0
+                                              ? val
+                                              : 0,
+                                        }
+                                      : it
+                                  )
+                                );
+                              }}
+                              className="w-20 h-9 px-2 rounded-lg border border-[#FFD6BA] bg-white text-xs font-mono-num font-bold"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCardapioDraft((prev) =>
+                                prev.filter((_, i) => i !== idx)
+                              )
+                            }
+                            aria-label={`Remover ${item.nome}`}
+                            className="h-9 px-2.5 rounded-lg bg-white border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <input
+                          type="text"
+                          placeholder="URL da foto do produto (opcional)"
+                          value={item.imagemUrl ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCardapioDraft((prev) =>
+                              prev.map((it, i) =>
+                                i === idx ? { ...it, imagemUrl: val } : it
+                              )
+                            );
+                          }}
+                          className="h-9 px-3 rounded-lg border border-[#FFD6BA] bg-white text-xs"
+                        />
+                        <label className="h-9 px-3 rounded-lg border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          Enviar Foto
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!file) return;
+                              try {
+                                const dataUrl = await compressImageFileToDataUrl(file);
+                                setCardapioDraft((prev) =>
+                                  prev.map((it, i) =>
+                                    i === idx ? { ...it, imagemUrl: dataUrl } : it
+                                  )
+                                );
+                              } catch (err) {
+                                onNotify?.(
+                                  'err',
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Erro ao carregar foto.'
+                                );
+                              }
+                            }}
+                          />
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <label className="text-[11px] font-bold text-neutral-600 shrink-0">
+                            Preço R$:
+                          </label>
+                          <input
+                            type="number"
+                            min="0.1"
+                            step="0.1"
+                            value={item.preco}
+                            onChange={(e) => {
+                              const val = Number(e.target.value);
+                              if (Number.isFinite(val) && val >= 0) {
+                                setCardapioDraft((prev) =>
+                                  prev.map((it, i) =>
+                                    i === idx ? { ...it, preco: val } : it
+                                  )
+                                );
+                              }
+                            }}
+                            className="flex-1 h-9 px-2.5 rounded-lg border border-[#FFD6BA] bg-white text-xs font-mono-num font-bold"
+                          />
+                        </div>
+                      </div>
+
+                      {item.modoMontagem === 'CLIENTE_MONTA' && (
+                        <div className="bg-white border border-[#FFD6BA] rounded-xl p-3 space-y-2">
+                          <p className="text-[11px] font-extrabold text-[#FF6A00]">
+                            Opções que o cliente escolhe ao montar:
+                          </p>
+                          {(item.opcoesMontagem ?? []).length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {(item.opcoesMontagem ?? []).map((op, opIdx) => (
+                                <span
+                                  key={op.id}
+                                  className="inline-flex items-center gap-1.5 text-[11px] bg-[#FFF0E6] border border-[#FFD6BA] text-neutral-800 px-2.5 py-1 rounded-lg font-semibold"
+                                >
+                                  {op.nome}
+                                  {op.precoAdicional > 0
+                                    ? ` (+${formatBRL(op.precoAdicional)})`
+                                    : ''}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setCardapioDraft((prev) =>
+                                        prev.map((it, i) =>
+                                          i === idx
+                                            ? {
+                                                ...it,
+                                                opcoesMontagem: (
+                                                  it.opcoesMontagem ?? []
+                                                ).filter((_, j) => j !== opIdx),
+                                              }
+                                            : it
+                                        )
+                                      )
+                                    }
+                                    className="text-red-600 font-bold ml-1"
+                                  >
+                                    ×
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-neutral-500">
+                              Nenhuma opção adicionada ainda (ex: Morango, Leite
+                              condensado, Bacon extra).
+                            </p>
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1">
+                            <input
+                              type="text"
+                              placeholder="Opção (ex: Morango)"
+                              value={optDraft.nome}
+                              onChange={(e) =>
+                                setDraftOptInputs((prev) => ({
+                                  ...prev,
+                                  [item.id]: {
+                                    ...optDraft,
+                                    nome: e.target.value,
+                                  },
+                                }))
+                              }
+                              className="sm:col-span-2 h-8 px-2.5 rounded-lg border border-[#FFD6BA] bg-[#FFF8F3] text-xs"
+                            />
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.5"
+                              placeholder="+ R$"
+                              value={optDraft.precoAdicional}
+                              onChange={(e) =>
+                                setDraftOptInputs((prev) => ({
+                                  ...prev,
+                                  [item.id]: {
+                                    ...optDraft,
+                                    precoAdicional: e.target.value,
+                                  },
+                                }))
+                              }
+                              className="h-8 px-2.5 rounded-lg border border-[#FFD6BA] bg-[#FFF8F3] text-xs font-mono-num"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nome = optDraft.nome.trim();
+                                if (!nome) return;
+                                const addVal = Number(
+                                  optDraft.precoAdicional.replace(',', '.')
+                                );
+                                const weightVal = Number(
+                                  optDraft.pesoKg.replace(',', '.')
+                                );
+                                setCardapioDraft((prev) =>
+                                  prev.map((it, i) =>
+                                    i === idx
+                                      ? {
+                                          ...it,
+                                          opcoesMontagem: [
+                                            ...(it.opcoesMontagem ?? []),
+                                            {
+                                              id: `opt-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+                                              nome,
+                                              precoAdicional:
+                                                Number.isFinite(addVal) &&
+                                                addVal >= 0
+                                                  ? Math.round(addVal * 100) /
+                                                    100
+                                                  : 0,
+                                              pesoKg:
+                                                Number.isFinite(weightVal) &&
+                                                weightVal > 0
+                                                  ? weightVal
+                                                  : 0,
+                                            },
+                                          ],
+                                        }
+                                      : it
+                                  )
+                                );
+                                setDraftOptInputs((prev) => ({
+                                  ...prev,
+                                  [item.id]: {
+                                    nome: '',
+                                    precoAdicional: '0',
+                                    pesoKg: '0.1',
+                                  },
+                                }));
+                              }}
+                              className="h-8 px-3 rounded-lg bg-[#FF6A00] text-white text-xs font-bold"
+                            >
+                              + Opção
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Adicionar novo produto */}
+              <div className="bg-[#FFF0E6]/60 border border-[#FFD6BA] rounded-2xl p-4 space-y-3">
+                <p className="text-xs font-extrabold text-[#FF6A00]">
+                  + Adicionar Produto ao Cardápio
+                </p>
+                {isDeliveryMenuEnabled && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#FF6A00] mb-1">
+                        Categoria do cardápio *
+                      </label>
+                      <select
+                        value={newItemForm.categoriaCardapio}
+                        onChange={(e) =>
+                          setNewItemForm((f) => ({
+                            ...f,
+                            categoriaCardapio: e.target.value,
+                            categoriaCardapioOutro:
+                              e.target.value === 'Outro'
+                                ? f.categoriaCardapioOutro
+                                : '',
+                          }))
+                        }
+                        className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-semibold"
+                      >
+                        {DELIVERY_MENU_CATEGORY_PRESETS.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {newItemForm.categoriaCardapio === 'Outro' && (
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#FF6A00] mb-1">
+                          Nome da categoria personalizada
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Ex: Espetinhos, Massas, Pastelaria..."
+                          value={newItemForm.categoriaCardapioOutro}
+                          onChange={(e) =>
+                            setNewItemForm((f) => ({
+                              ...f,
+                              categoriaCardapioOutro: e.target.value,
+                            }))
+                          }
+                          className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Nome do produto *"
+                    value={newItemForm.nome}
+                    onChange={(e) =>
+                      setNewItemForm((f) => ({ ...f, nome: e.target.value }))
+                    }
+                    className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Descrição"
+                    value={newItemForm.descricao}
+                    onChange={(e) =>
+                      setNewItemForm((f) => ({
+                        ...f,
+                        descricao: e.target.value,
+                      }))
+                    }
+                    className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs"
+                  />
+                  <input
+                    type="number"
+                    min="0.1"
+                    step="0.01"
+                    placeholder="Preço R$ *"
+                    value={newItemForm.preco}
+                    onChange={(e) =>
+                      setNewItemForm((f) => ({ ...f, preco: e.target.value }))
+                    }
+                    className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-mono-num"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    placeholder="Peso kg"
+                    value={newItemForm.pesoKg}
+                    onChange={(e) =>
+                      setNewItemForm((f) => ({ ...f, pesoKg: e.target.value }))
+                    }
+                    className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-mono-num"
+                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="URL da imagem (opcional)"
+                      value={newItemForm.imagemUrl}
+                      onChange={(e) =>
+                        setNewItemForm((f) => ({
+                          ...f,
+                          imagemUrl: e.target.value,
+                        }))
+                      }
+                      className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs"
+                    />
+                    <label
+                      title="Enviar foto do dispositivo"
+                      className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <ImageIcon className="w-4 h-4" />
+                      Foto
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            const dataUrl = await compressImageFileToDataUrl(file);
+                            setNewItemForm((f) => ({
+                              ...f,
+                              imagemUrl: dataUrl,
+                            }));
+                          } catch (err) {
+                            onNotify?.(
+                              'err',
+                              err instanceof Error
+                                ? err.message
+                                : 'Erro ao carregar foto.'
+                            );
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-neutral-700">
+                      Montagem:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewItemForm((f) => ({
+                          ...f,
+                          modoMontagem: 'MONTADO',
+                        }))
+                      }
+                      className={`h-9 px-3 rounded-xl text-xs font-extrabold border ${
+                        newItemForm.modoMontagem === 'MONTADO'
+                          ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                          : 'bg-white text-neutral-700 border-[#FFD6BA]'
+                      }`}
+                    >
+                      Já vem montado
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewItemForm((f) => ({
+                          ...f,
+                          modoMontagem: 'CLIENTE_MONTA',
+                        }))
+                      }
+                      className={`h-9 px-3 rounded-xl text-xs font-extrabold border ${
+                        newItemForm.modoMontagem === 'CLIENTE_MONTA'
+                          ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                          : 'bg-white text-neutral-700 border-[#FFD6BA]'
+                      }`}
+                    >
+                      Cliente monta
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleAddCardapioItem}
+                    className="h-10 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Adicionar ao Cardápio
+                  </button>
+                </div>
+
+                {newItemForm.modoMontagem === 'CLIENTE_MONTA' && (
+                  <div className="bg-white border border-[#FFD6BA] rounded-xl p-3 space-y-2">
+                    <p className="text-[11px] font-extrabold text-[#FF6A00]">
+                      Adicionais / ingredientes para o cliente montar este item:
+                    </p>
+                    {newItemForm.opcoesMontagem.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {newItemForm.opcoesMontagem.map((op, i) => (
+                          <span
+                            key={op.id}
+                            className="inline-flex items-center gap-1 text-[11px] bg-[#FFF0E6] border border-[#FFD6BA] px-2 py-0.5 rounded-md font-semibold"
+                          >
+                            {op.nome} (+{formatBRL(op.precoAdicional)})
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNewItemForm((f) => ({
+                                  ...f,
+                                  opcoesMontagem: f.opcoesMontagem.filter(
+                                    (_, idx) => idx !== i
+                                  ),
+                                }))
+                              }
+                              className="text-red-600 font-bold"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                      <input
+                        type="text"
+                        placeholder="Nome da opção"
+                        value={newOptDraft.nome}
+                        onChange={(e) =>
+                          setNewOptDraft((d) => ({
+                            ...d,
+                            nome: e.target.value,
+                          }))
+                        }
+                        className="sm:col-span-2 h-9 px-2.5 rounded-lg border border-[#FFD6BA] text-xs"
+                      />
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        placeholder="+ R$"
+                        value={newOptDraft.precoAdicional}
+                        onChange={(e) =>
+                          setNewOptDraft((d) => ({
+                            ...d,
+                            precoAdicional: e.target.value,
+                          }))
+                        }
+                        className="h-9 px-2.5 rounded-lg border border-[#FFD6BA] text-xs font-mono-num"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddNewItemOpt}
+                        className="h-9 px-3 rounded-lg bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold"
+                      >
+                        + Add Opção
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Extrato Financeiro da Loja (Taxa do App %) */}
+            {(() => {
+              const validPedidos = lojaPedidos.filter(
+                (p) =>
+                  p.status !== 'CANCELADO' &&
+                  p.status !== 'DEVOLVIDO' &&
+                  p.status !== 'NAO_DEVOLVIDO'
+              );
+              const totalValorCents = validPedidos.reduce(
+                (acc, p) => acc + Math.max(0, toCents(p.valorLoja) + toCents(p.taxaLoja)),
+                0
+              );
+              const totalTaxaAppCents = validPedidos.reduce(
+                (acc, p) => acc + toCents(p.taxaLoja),
+                0
+              );
+              const totalReceberLojaCents = validPedidos.reduce(
+                (acc, p) => acc + toCents(p.valorLoja),
+                0
+              );
+              const pctLabel = String(platformRules.taxaLojaAppPct).replace('.', ',');
+              const exAppCents = Math.round((10000 * platformRules.taxaLojaAppPct) / 100);
+              const exLojaCents = Math.max(0, 10000 - exAppCents);
+              return (
+                <div className="bg-white border-2 border-[#FF6A00]/40 rounded-3xl overflow-hidden shadow-xs">
+                  <div className="bg-[#FF6A00] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <ShieldCheck className="w-5 h-5 shrink-0" />
+                      <div>
+                        <h3 className="text-base font-extrabold">
+                          Extrato Financeiro da Loja
+                        </h3>
+                        <p className="text-xs text-white/90">
+                          Regra vigente: {pctLabel}% sobre o valor do pedido para o app (Pedido R$ 100,00 → App {formatCentsBRL(exAppCents)} · Loja recebe {formatCentsBRL(exLojaCents)}).
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-4 sm:p-5 space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                      <div className="rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] p-3.5">
+                        <span className="text-neutral-500 font-bold block">
+                          Valor total dos pedidos
+                        </span>
+                        <strong className="text-lg font-extrabold font-mono-num text-neutral-900 mt-0.5 block">
+                          {formatCentsBRL(totalValorCents)}
+                        </strong>
+                      </div>
+                      <div className="rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] p-3.5">
+                        <span className="text-neutral-500 font-bold block">
+                          Taxa do App ({pctLabel}%)
+                        </span>
+                        <strong className="text-lg font-extrabold font-mono-num text-[#FF6A00] mt-0.5 block">
+                          - {formatCentsBRL(totalTaxaAppCents)}
+                        </strong>
+                      </div>
+                      <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5">
+                        <span className="text-emerald-800 font-bold block">
+                          Valor que a loja recebe
+                        </span>
+                        <strong className="text-lg font-extrabold font-mono-num text-emerald-700 mt-0.5 block">
+                          {formatCentsBRL(totalReceberLojaCents)}
+                        </strong>
+                      </div>
+                    </div>
+
+                    {validPedidos.length > 0 ? (
+                      <div className="divide-y divide-[#FFE5D4] border border-[#FFD6BA] rounded-2xl overflow-hidden">
+                        {validPedidos.slice(0, 15).map((p) => {
+                          const valorPedidoCents = Math.max(
+                            0,
+                            toCents(p.valorLoja) + toCents(p.taxaLoja)
+                          );
+                          return (
+                            <div
+                              key={`ext-loja-${p.id}`}
+                              className="p-3 bg-white hover:bg-[#FFF8F3] flex flex-wrap items-center justify-between gap-2 text-xs"
+                            >
+                              <div>
+                                <p className="font-extrabold text-neutral-900">
+                                  Pedido #{p.id} · {p.clienteNome}
+                                </p>
+                                <p className="text-[11px] text-neutral-500">
+                                  {formatDateTime(p.createdAt)} · {formatOrderStatusLabel(p.status)}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-3 font-mono-num text-[11px]">
+                                <span>
+                                  Total: <strong className="text-neutral-900">{formatCentsBRL(valorPedidoCents)}</strong>
+                                </span>
+                                <span>
+                                  Taxa App: <strong className="text-[#FF6A00]">- {formatBRL(p.taxaLoja)}</strong>
+                                </span>
+                                <span>
+                                  Loja recebe: <strong className="text-emerald-700">{formatBRL(p.valorLoja)}</strong>
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-neutral-500 text-center py-3">
+                        Assim que novos pedidos chegarem, o extrato completo aparecerá aqui.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        ) : (
+          <>
+            {driverAcceptedBanner && (
+              <div className="bg-emerald-600 text-white rounded-2xl p-4 shadow-md flex items-center justify-between gap-3 animate-pulse">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <BellRing className="w-5 h-5 shrink-0" />
+                  <p className="text-sm font-extrabold leading-snug">
+                    {driverAcceptedBanner.message}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDriverAcceptedBanner(null)}
+                  aria-label="Fechar aviso"
+                  className="w-8 h-8 rounded-lg bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Pedidos Novos (apenas pedidos com pagamento aprovado pelo Mercado Pago ou Retirada em Dinheiro) */}
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-bold text-[#FF6A00]">
+                  Pedidos Novos ({pedidosNovos.length})
+                </h2>
+                <span className="text-xs text-neutral-500">
+                  Aceite e escolha entre Entregador do app ou Já tenho o meu
+                </span>
+              </div>
+
+              {pedidosNovos.length === 0 ? (
+                <div className="bg-[#FFF0E6]/60 border border-[#FFD6BA] rounded-2xl p-6 text-center text-sm text-neutral-600">
+                  Nenhum pedido novo aguardando aceite.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {pedidosNovos.map((p) => {
+                    const isRetirada = p.tipoEntrega === 'RETIRADA';
+                    const showingChoice = acceptChoicePedidoId === p.id;
+                    return (
+                      <div
+                        key={p.id}
+                        className="bg-white border-2 border-[#FF6A00]/40 rounded-2xl p-5 space-y-4 shadow-xs"
+                      >
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono-num font-bold text-base text-[#FF6A00]">
+                                Pedido #{p.id}
+                              </span>
+                              <span className="text-neutral-300">·</span>
+                              <span className="text-xs font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-md">
+                                {p.pixConfirmado || p.formaPagamento !== 'DINHEIRO'
+                                  ? 'Pagamento Aprovado'
+                                  : 'NOVO'}
+                              </span>
+                              {isRetirada && (
+                                <span className="text-xs font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
+                                  RETIRAR NA LOJA · TAXA R$ 0,00
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-neutral-500 mt-0.5">
+                              {p.clienteNome} · {formatDateTime(p.createdAt)}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <p className="font-mono-num font-bold text-base text-[#FF6A00]">
+                              {formatBRL(p.valorLoja)}
+                            </p>
+                            <p className="text-[11px] text-neutral-500">
+                              {p.formaPagamento}
+                              {p.parcelasCartao && p.parcelasCartao > 1
+                                ? ` (${p.parcelasCartao}x)`
+                                : ''}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="border-t border-b border-[#FFF0E6] py-3 space-y-1">
+                          {p.itens.map((it, idx) => (
+                            <div
+                              key={idx}
+                              className="flex justify-between text-sm text-neutral-700 gap-2"
+                            >
+                              <span>
+                                <strong className="font-mono-num text-[#FF6A00]">
+                                  {it.qtd}x
+                                </strong>{' '}
+                                {it.nome}
+                                {it.montagemEscolha ? (
+                                  <span className="block text-[11px] text-[#FF6A00] font-semibold">
+                                    Montagem: {it.montagemEscolha}
+                                  </span>
+                                ) : null}
+                                {it.pesoKg && it.pesoKg > 0 ? (
+                                  <span className="text-[11px] text-neutral-500 ml-1">
+                                    ({formatWeightKg(it.pesoKg * it.qtd)})
+                                  </span>
+                                ) : null}
+                              </span>
+                              <span className="font-mono-num shrink-0">
+                                {formatBRL(it.preco * it.qtd)}
+                              </span>
+                            </div>
+                          ))}
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <p className="text-xs text-neutral-500">
+                              {isRetirada
+                                ? 'Retirada no balcão (sem entrega)'
+                                : `Entrega (${Number(p.distanciaKm ?? 0).toFixed(1)} km): ${p.enderecoEntrega}`}
+                            </p>
+                            {renderTipoEnderecoBadge(p)}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 bg-[#FFF0E6] border border-[#FFD6BA] rounded-xl p-2.5 text-[11px]">
+                          <div>
+                            <span className="text-neutral-500 block">
+                              Valor total
+                            </span>
+                            <strong className="font-mono-num text-neutral-900">
+                              {formatCentsBRL(
+                                Math.max(0, toCents(p.valorLoja) + toCents(p.taxaLoja))
+                              )}
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="text-neutral-500 block">
+                              Taxa do App ({String(platformRules.taxaLojaAppPct).replace('.', ',')}%)
+                            </span>
+                            <strong className="font-mono-num text-[#FF6A00]">
+                              {formatBRL(p.taxaLoja)}
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="text-neutral-500 block">
+                              Loja recebe
+                            </span>
+                            <strong className="font-mono-num text-emerald-700">
+                              {formatBRL(p.valorLoja)}
+                            </strong>
+                          </div>
+                        </div>
+
+                        {isRetirada ? (
+                          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                onUpdatePedidoStatus(p.id, 'ACEITO', 'APP')
+                              }
+                              className="w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors"
+                            >
+                              <Check className="w-4 h-4 shrink-0" />
+                              ACEITAR PEDIDO (RETIRADA - SEM TAXA)
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                onUpdatePedidoStatus(p.id, 'CANCELADO')
+                              }
+                              className="w-full sm:w-auto h-11 px-4 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                            >
+                              Rejeitar Pedido
+                            </button>
+                          </div>
+                        ) : showingChoice ? (
+                          <div className="bg-[#FFF8F3] border-2 border-[#FF6A00] rounded-2xl p-3.5 space-y-2.5">
+                            <p className="text-xs font-extrabold text-[#FF6A00]">
+                              Como será feita a entrega do Pedido #{p.id}?
+                            </p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setAcceptChoicePedidoId(null);
+                                  void onUpdatePedidoStatus(
+                                    p.id,
+                                    'ACEITO',
+                                    'APP'
+                                  );
+                                }}
+                                className="min-h-[44px] py-2 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold leading-tight transition-colors"
+                              >
+                                Desejo um entregador
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setAcceptChoicePedidoId(null);
+                                  void onUpdatePedidoStatus(
+                                    p.id,
+                                    'ACEITO',
+                                    'PROPRIO'
+                                  );
+                                }}
+                                className="min-h-[44px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold leading-tight transition-colors"
+                              >
+                                Já tenho o meu
+                              </button>
+                            </div>
+                            <p className="text-[11px] text-neutral-700 bg-white border border-[#FFD6BA] rounded-lg px-2.5 py-2 leading-relaxed">
+                              Ao clicar em <strong>Já tenho o meu</strong>, será cobrada uma taxa de serviço de{' '}
+                              <strong className="text-[#FF6A00]">
+                                {formatBRL(ownDriverFeeReais)}
+                              </strong>
+                              . Se o cliente pagar para o app, o valor da entrega será repassado à loja de acordo com a tabela do entregador do app que o entregador receberia, e{' '}
+                              <strong>não precisa</strong> do código de 4 dígitos para finalizar.
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                if (lojaUsesCustomOwnDelivery) {
+                                  void onUpdatePedidoStatus(
+                                    p.id,
+                                    'ACEITO',
+                                    'PROPRIO'
+                                  );
+                                } else {
+                                  setAcceptChoicePedidoId(p.id);
+                                }
+                              }}
+                              className="w-full sm:flex-1 h-11 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors shadow-sm"
+                            >
+                              <Check className="w-4 h-4 shrink-0" />
+                              {lojaUsesCustomOwnDelivery
+                                ? 'ACEITAR PEDIDO (ENTREGA PRÓPRIA)'
+                                : 'ACEITAR PEDIDO'}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                onUpdatePedidoStatus(p.id, 'CANCELADO')
+                              }
+                              className="w-full sm:w-auto h-11 px-4 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                            >
+                              Rejeitar Pedido
+                            </button>
+                          </div>
+                        )}
+
+                        {renderClimaProofAndUnlock(p)}
+
+                        <OrderChatBox
+                          pedidoId={p.id}
+                          mensagens={data.pedidoMensagens ?? []}
+                          remetenteTipo="LOJA"
+                          remetenteNome={loja.nome}
+                          onSendMessage={handleSendChatMessage}
+                          climaRegistro={p.climaRegistro}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Em Preparo -> Marcar Pronto / Chamar Entregador */}
+            <section className="space-y-3">
+              <h2 className="text-lg font-bold text-[#FF6A00]">
+                Em Preparo ({pedidosAceitos.length})
+              </h2>
+
+              {pedidosAceitos.length === 0 ? (
+                <div className="bg-[#FFF0E6]/60 border border-[#FFD6BA] rounded-2xl p-6 text-center text-sm text-neutral-600">
+                  Nenhum pedido em preparo no momento.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {pedidosAceitos.map((p) => {
+                    const ent = p.entregadorId
+                      ? entregadorById[p.entregadorId]
+                      : null;
+                    const isRetirada = p.tipoEntrega === 'RETIRADA';
+                    const isProprio =
+                      lojaUsesCustomOwnDelivery || p.entregadorOrigem === 'PROPRIO';
+                    return (
+                      <div
+                        key={p.id}
+                        className="bg-white border border-[#FFD6BA] rounded-2xl p-5 space-y-4"
+                      >
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <ChefHat className="w-4 h-4 text-[#FF6A00]" />
+                              <span className="font-mono-num font-bold text-[#FF6A00]">
+                                Pedido #{p.id}
+                              </span>
+                              <span className="text-neutral-300">·</span>
+                              <span className="text-xs font-bold text-[#FF6A00]">
+                                EM PREPARO
+                              </span>
+                              {isRetirada && (
+                                <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md">
+                                  RETIRADA · TAXA R$ 0,00
+                                </span>
+                              )}
+                              {isProprio && !isRetirada && (
+                                <span className="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md">
+                                  {lojaIsAguaGas
+                                    ? 'ÁGUA E GÁS · ENTREGA PRÓPRIA · COMISSÃO 4,5%'
+                                    : lojaIsDeliveryOwnDriver
+                                    ? 'ENTREGA PRÓPRIA · TAXA APP 4,7% · FRETE P/ LOJA'
+                                    : `JÁ TENHO O MEU · TAXA ${formatBRL(ownDriverFeeReais)} · SEM CÓDIGO 4 DÍGITOS`}
+                                </span>
+                              )}
+                              {renderTipoEnderecoBadge(p)}
+                            </div>
+                            <p className="text-xs text-neutral-500 mt-0.5">
+                              {p.clienteNome} · {p.formaPagamento}
+                            </p>
+                          </div>
+                          <span className="font-mono-num font-bold text-[#FF6A00]">
+                            {formatBRL(p.valorLoja)}
+                          </span>
+                        </div>
+
+                        <div className="text-sm text-neutral-700 space-y-1">
+                          {p.itens.map((it, idx) => (
+                            <div key={idx}>
+                              <strong className="font-mono-num text-[#FF6A00]">
+                                {it.qtd}x
+                              </strong>{' '}
+                              {it.nome}
+                              {it.montagemEscolha
+                                ? ` (${it.montagemEscolha})`
+                                : ''}
+                            </div>
+                          ))}
+                        </div>
+
+                        {!isRetirada && !isProprio && (
+                          <div className="bg-[#FFF0E6] border border-[#FF6A00]/40 rounded-xl px-3 py-2 text-xs font-bold text-[#FF6A00]">
+                            Ao clicar em &ldquo;Chamar Entregador&rdquo;, o pedido
+                            toca para o entregador mais próximo e ele informará
+                            o número{' '}
+                            <span className="font-mono-num">#{p.id}</span> e o
+                            nome <strong>{p.clienteNome}</strong> no balcão.
+                          </div>
+                        )}
+
+                        {isProprio && !isRetirada && (
+                          <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-950 space-y-1">
+                            <p className="font-extrabold text-emerald-800">
+                              {lojaIsAguaGas
+                                ? 'Entrega Própria da Loja (Água e Gás · Comissão do app 4,5%)'
+                                : lojaIsDeliveryOwnDriver
+                                ? 'Entrega Própria da Loja (Taxa de serviço do app 4,7% · Frete 100% seu)'
+                                : `Entregador Próprio (Taxa de serviço ${formatBRL(ownDriverFeeReais)} · Sem código de 4 dígitos)`}
+                            </p>
+                            <p className="flex items-start gap-1">
+                              <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                              <span>
+                                <strong>Endereço:</strong> {p.enderecoEntrega}{' '}
+                                ({Number(p.distanciaKm ?? 0).toFixed(1)} km)
+                              </span>
+                            </p>
+                            <p>
+                              <strong>Cliente:</strong> {p.clienteNome} ·{' '}
+                              <strong>Pagamento:</strong> {p.formaPagamento}
+                            </p>
+                          </div>
+                        )}
+
+                        {ent && <DriverAvatarCard entregador={ent} />}
+
+                        {renderClimaProofAndUnlock(p)}
+
+                        <OrderChatBox
+                          pedidoId={p.id}
+                          mensagens={data.pedidoMensagens ?? []}
+                          remetenteTipo="LOJA"
+                          remetenteNome={loja.nome}
+                          onSendMessage={handleSendChatMessage}
+                          climaRegistro={p.climaRegistro}
+                        />
+
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                          {isProprio && !isRetirada ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                onUpdatePedidoStatus(p.id, 'EM_ENTREGA', 'PROPRIO')
+                              }
+                              className="w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors"
+                            >
+                              <Bike className="w-4 h-4 text-white shrink-0" />
+                              Saiu para entrega (Meu Entregador)
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={
+                                isRetirada
+                                  ? busy
+                                  : Boolean(callingDriverMap[p.id])
+                              }
+                              onClick={() =>
+                                isRetirada
+                                  ? void onUpdatePedidoStatus(p.id, 'PRONTO')
+                                  : void handleChamarEntregadorClick(p)
+                              }
+                              className={`w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors ${
+                                !isRetirada && Boolean(callingDriverMap[p.id])
+                                  ? 'bg-neutral-200 border border-neutral-300 text-neutral-500 cursor-not-allowed'
+                                  : 'bg-[#FF6A00] hover:bg-[#E55F00] text-white'
+                              }`}
+                            >
+                              {!isRetirada && Boolean(callingDriverMap[p.id]) ? (
+                                <>
+                                  <Clock className="w-4 h-4 shrink-0" />
+                                  Aguardando Entregador...
+                                </>
+                              ) : (
+                                <>
+                                  <PackageCheck className="w-4 h-4 text-white shrink-0" />
+                                  {isRetirada
+                                    ? 'MARCAR PRONTO P/ RETIRADA'
+                                    : 'Chamar Entregador'}
+                                </>
+                              )}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setDeleteConfirmPedido(p)}
+                            className="w-full sm:w-auto h-11 px-4 rounded-xl bg-[#FFF0E6] border border-[#FF6A00]/30 text-[#FF6A00] hover:bg-[#FFE3D1] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0"
+                          >
+                            <Trash2 className="w-4 h-4 shrink-0" />
+                            Excluir
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Prontos / Em Rota / Entregues */}
+            <section className="space-y-3">
+              <h2 className="text-lg font-bold text-[#FF6A00]">
+                Prontos, Em Rota &amp; Histórico (
+                {pedidosProntosOuHistorico.length})
+              </h2>
+              <div className="bg-white border border-[#FFD6BA] rounded-2xl divide-y divide-[#FFF0E6]">
+                {pedidosProntosOuHistorico.map((p) => {
+                  const ent = p.entregadorId
+                    ? entregadorById[p.entregadorId]
+                    : null;
+                  const isRetirada = p.tipoEntrega === 'RETIRADA';
+                  const isProprio =
+                    lojaUsesCustomOwnDelivery || p.entregadorOrigem === 'PROPRIO';
+                  const optimisticCallTs = callingDriverMap[p.id];
+                  const isAwaitingDriver =
+                    !isRetirada &&
+                    !isProprio &&
+                    (p.status === 'AGUARDANDO_ENTREGADOR' ||
+                      (p.status === 'PRONTO' && Boolean(optimisticCallTs)));
+                  const effectiveStatus: PedidoStatus = isAwaitingDriver
+                    ? 'AGUARDANDO_ENTREGADOR'
+                    : p.status;
+                  const callStartMs = isAwaitingDriver
+                    ? optimisticCallTs ??
+                      new Date(
+                        p.chamadaIniciadaEm ?? p.updatedAt ?? p.createdAt
+                      ).getTime()
+                    : 0;
+                  const remainingCallSec = isAwaitingDriver
+                    ? Math.max(
+                        0,
+                        Math.ceil(
+                          (DRIVER_CALL_TIMEOUT_MS -
+                            Math.max(0, dispatchNowMs - callStartMs)) /
+                            1000
+                        )
+                      )
+                    : 0;
+                  const remMin = Math.floor(remainingCallSec / 60);
+                  const remSec = String(remainingCallSec % 60).padStart(2, '0');
+                  return (
+                    <div
+                      key={p.id}
+                      className="p-4 space-y-3 hover:bg-[#FFF0E6]/40"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2 text-sm">
+                            <span className="font-mono-num font-bold text-[#FF6A00]">
+                              #{p.id}
+                            </span>
+                            <span className="text-neutral-300">·</span>
+                            <span className="font-semibold text-neutral-900">
+                              {p.clienteNome}
+                            </span>
+                            <span className="text-neutral-300">·</span>
+                            <span
+                              className={`text-xs font-bold ${
+                                effectiveStatus === 'ENTREGUE'
+                                  ? 'text-emerald-600'
+                                  : effectiveStatus === 'NAO_DEVOLVIDO'
+                                  ? 'text-red-600'
+                                  : effectiveStatus === 'DEVOLVIDO'
+                                  ? 'text-amber-700'
+                                  : effectiveStatus === 'AGUARDANDO_ENTREGADOR'
+                                  ? 'text-amber-600'
+                                  : 'text-[#FF6A00]'
+                              }`}
+                            >
+                              {formatOrderStatusLabel(effectiveStatus)}
+                            </span>
+                            {isRetirada && (
+                              <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md">
+                                RETIRAR NA LOJA · TAXA R$ 0,00
+                              </span>
+                            )}
+                            {isProprio && !isRetirada && (
+                              <span className="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md">
+                                JÁ TENHO O MEU · TAXA{' '}
+                                {formatBRL(ownDriverFeeReais)} · SEM CÓDIGO 4
+                                DÍGITOS
+                              </span>
+                            )}
+                            {renderTipoEnderecoBadge(p)}
+                            {p.codigoEntrega && !isProprio && (
+                              <>
+                                <span className="text-neutral-300">·</span>
+                                <span className="text-xs font-mono-num font-bold bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] px-2 py-0.5 rounded-md">
+                                  Cód Entrega: {p.codigoEntrega}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          <p className="text-xs text-neutral-500 mt-0.5">
+                            {p.itens
+                              .map(
+                                (i) =>
+                                  `${i.qtd}x ${i.nome}${i.montagemEscolha ? ` (${i.montagemEscolha})` : ''}`
+                              )
+                              .join(', ')}
+                          </p>
+                          <p className="text-[11px] font-mono-num text-neutral-600 mt-1">
+                            Valor total{' '}
+                            <strong className="text-neutral-900">
+                              {formatCentsBRL(
+                                Math.max(0, toCents(p.valorLoja) + toCents(p.taxaLoja))
+                              )}
+                            </strong>{' '}
+                            · Taxa do App ({String(activeCommissionPct).replace('.', ',')}%) {' '}
+                            <strong className="text-[#FF6A00]">
+                              {formatBRL(p.taxaLoja)}
+                            </strong>{' '}
+                            · Loja recebe{' '}
+                            <strong className="text-emerald-700">
+                              {formatBRL(p.valorLoja)}
+                            </strong>
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <div className="text-right mr-1">
+                            <p className="font-mono-num font-bold text-sm text-emerald-700">
+                              {formatBRL(p.valorLoja)}
+                            </p>
+                            <p className="text-[11px] text-neutral-500">
+                              {p.pagoLoja ? 'Repasse pago' : 'Valor que a loja recebe'}
+                            </p>
+                          </div>
+
+                          {p.status === 'PRONTO' && isRetirada && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                onUpdatePedidoStatus(p.id, 'ENTREGUE')
+                              }
+                              className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                            >
+                              Confirmar Retirada
+                            </button>
+                          )}
+
+                          {effectiveStatus === 'PRONTO' &&
+                            !isRetirada &&
+                            !isProprio && (
+                              <button
+                                type="button"
+                                onClick={() => void handleChamarEntregadorClick(p)}
+                                className="h-9 px-3.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.98] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs transition-all"
+                              >
+                                <Bike className="w-3.5 h-3.5 shrink-0" />
+                                Chamar Entregador
+                              </button>
+                            )}
+
+                          {isAwaitingDriver && (
+                            <button
+                              type="button"
+                              disabled
+                              className="h-9 px-3.5 rounded-lg bg-neutral-200 border border-neutral-300 text-neutral-500 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-not-allowed"
+                            >
+                              <Clock className="w-3.5 h-3.5 shrink-0" />
+                              Aguardando Entregador... ({remMin}:{remSec})
+                            </button>
+                          )}
+
+                          {p.status === 'PRONTO' &&
+                            isProprio &&
+                            !isRetirada && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  onUpdatePedidoStatus(p.id, 'EM_ENTREGA', 'PROPRIO')
+                                }
+                                className="min-h-[36px] py-1.5 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-bold"
+                              >
+                                Saiu para entrega
+                              </button>
+                            )}
+
+                          {p.status === 'EM_ENTREGA' &&
+                            isProprio &&
+                            !isRetirada && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  onUpdatePedidoStatus(p.id, 'ENTREGUE', 'PROPRIO')
+                                }
+                                className="min-h-[36px] py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
+                              >
+                                Finalizar Entrega (Sem Senha)
+                              </button>
+                            )}
+
+                          {p.status === 'EM_ENTREGA' &&
+                            !isProprio &&
+                            !isRetirada &&
+                            !p.coletadoLojaEm &&
+                            onConfirmPickup && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => onConfirmPickup(p.id)}
+                                className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                              >
+                                Entregador Retirou
+                              </button>
+                            )}
+
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setDeleteConfirmPedido(p)}
+                            className="h-9 px-3 rounded-lg bg-[#FFF0E6] border border-[#FF6A00]/30 text-[#FF6A00] hover:bg-[#FFE3D1] text-xs font-bold inline-flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Excluir
+                          </button>
+                        </div>
+                      </div>
+
+                      {isAwaitingDriver && (
+                        <div className="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs text-amber-950 space-y-1">
+                          <p className="font-extrabold text-amber-900 flex items-center gap-1.5">
+                            <BellRing className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
+                            {driverCallNoticeByPedido[p.id] ||
+                              'Entregador chamado! Aguardando ele aceitar.'}
+                          </p>
+                          <p className="text-[11px] text-amber-800">
+                            Se nenhum entregador aceitar em{' '}
+                            <strong className="font-mono-num">
+                              {remMin}:{remSec}
+                            </strong>
+                            , o botão &ldquo;Chamar Entregador&rdquo; volta automaticamente para tentar de novo.
+                          </p>
+                        </div>
+                      )}
+
+                      {effectiveStatus === 'PRONTO' && !isRetirada && !isProprio && (
+                        <div className="bg-[#FFF0E6] border border-[#FF6A00]/40 rounded-xl px-3 py-2 text-xs font-bold text-[#FF6A00]">
+                          Pedido pronto para coleta — clique em &ldquo;Chamar Entregador&rdquo; para avisar o entregador mais próximo (ele falará{' '}
+                          <span className="font-mono-num">#{p.id}</span> e{' '}
+                          <strong>{p.clienteNome}</strong> no balcão).
+                        </div>
+                      )}
+
+                      {p.status === 'EM_ENTREGA' &&
+                        !isRetirada &&
+                        !isProprio && (
+                          <div
+                            className={`rounded-xl px-3 py-2 text-xs font-bold border ${
+                              p.coletadoLojaEm
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                : 'bg-amber-50 border-amber-300 text-amber-900'
+                            }`}
+                          >
+                            {p.coletadoLojaEm
+                              ? 'Pedido coletado na loja — entregador a caminho do cliente.'
+                              : `Aguardando entregador retirar na loja falando o número #${p.id} (${p.clienteNome}).`}
+                          </div>
+                        )}
+
+                      {/* Código de devolução de 4 dígitos para a loja receber de volta */}
+                      {p.status === 'EM_ENTREGA' &&
+                        !isProprio &&
+                        !isRetirada && (
+                          <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-3 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-extrabold text-[#FF6A00] inline-flex items-center gap-1.5">
+                                <RotateCcw className="w-4 h-4 shrink-0" />
+                                Devolução na Loja (Código de 4 dígitos)
+                              </span>
+                              <button
+                                type="button"
+                                disabled={busy || returnCodeBusyId === p.id}
+                                onClick={() =>
+                                  void handleGenerateReturnCode(p.id)
+                                }
+                                className="min-h-[34px] py-1.5 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold text-center leading-tight disabled:opacity-50"
+                              >
+                                {returnCodeBusyId === p.id
+                                  ? 'Gerando...'
+                                  : p.codigoDevolucaoLoja
+                                  ? 'Ver / Manter Código'
+                                  : 'Gerar Código de Devolução (4 dígitos)'}
+                              </button>
+                            </div>
+                            {p.codigoDevolucaoLoja && (
+                              <div className="bg-white border-2 border-[#FF6A00] rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                                <span className="font-bold text-neutral-700">
+                                  Informe este código ao entregador somente ao
+                                  receber a encomenda de volta:
+                                </span>
+                                <span className="font-mono-num text-lg font-extrabold tracking-widest text-[#FF6A00]">
+                                  {p.codigoDevolucaoLoja}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                      {p.status === 'EM_ENTREGA' &&
+                        p.trocaVeiculoStatus === 'PENDENTE' && (
+                          <div className="bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold text-amber-900 inline-flex items-center gap-2">
+                            <Wrench className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                            Entregador informou veículo quebrado e pediu repasse
+                            ao Suporte. Aguardando decisão do Suporte.
+                          </div>
+                        )}
+
+                      {p.status === 'EM_ENTREGA' &&
+                        !isProprio &&
+                        !isRetirada &&
+                        (p.devolucaoStatus === 'AGUARDANDO_DEVOLUCAO' ||
+                          Boolean(p.chegouClienteEm)) &&
+                        onResolveOrderReturn && (
+                          <div className="bg-red-50 border border-red-300 rounded-xl p-3 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="font-extrabold text-red-800 inline-flex items-center gap-1.5">
+                                <RotateCcw className="w-4 h-4 shrink-0" />
+                                {p.devolucaoStatus === 'AGUARDANDO_DEVOLUCAO'
+                                  ? 'Cliente não localizado após 15 min — Devolução em andamento'
+                                  : 'Entregador chegou no endereço e aguarda cliente (15 min)'}
+                              </span>
+                              <span className="font-mono-num font-bold text-emerald-800">
+                                Taxa 75%:{' '}
+                                {formatBRL(
+                                  fromCents(
+                                    Math.round(
+                                      (toCents(p.valorEntregador) * 75) / 100
+                                    )
+                                  )
+                                )}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  onResolveOrderReturn(p.id, 'DEVOLVIDO')
+                                }
+                                className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
+                              >
+                                Confirmar Encomenda Devolvida
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  onResolveOrderReturn(p.id, 'NAO_DEVOLVIDO')
+                                }
+                                className="h-9 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold"
+                              >
+                                Reportar: Entregador Não Devolveu
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                      {p.status === 'DEVOLVIDO' && (
+                        <div className="bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold text-amber-900">
+                          Encomenda devolvida à loja — pagamento do entregador
+                          calculado ({formatBRL(p.valorEntregador)}).
+                        </div>
+                      )}
+
+                      {p.status === 'NAO_DEVOLVIDO' && (
+                        <div className="bg-red-50 border border-red-300 rounded-xl px-3 py-2 text-xs font-bold text-red-800">
+                          Devolução não realizada pelo entregador — ocorrência
+                          registrada com desconto e suspensão.
+                        </div>
+                      )}
+
+                      {isProprio && !isRetirada && p.status !== 'ENTREGUE' && (
+                        <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs text-emerald-900">
+                          <strong>
+                            Entrega Própria (Taxa {formatBRL(ownDriverFeeReais)}{' '}
+                            · Sem código de 4 dígitos):
+                          </strong>{' '}
+                          {p.enderecoEntrega} · Pagamento: {p.formaPagamento}
+                        </div>
+                      )}
+
+                      {ent && <DriverAvatarCard entregador={ent} />}
+
+                      {renderClimaProofAndUnlock(p)}
+
+                      <OrderChatBox
+                        pedidoId={p.id}
+                        mensagens={data.pedidoMensagens ?? []}
+                        remetenteTipo="LOJA"
+                        remetenteNome={loja.nome}
+                        onSendMessage={handleSendChatMessage}
+                        climaRegistro={p.climaRegistro}
+                      />
+                    </div>
+                  );
+                })}
+                {pedidosProntosOuHistorico.length === 0 && (
+                  <div className="p-6 text-center text-sm text-neutral-500">
+                    Sem pedidos prontos ou entregues ainda.
+                  </div>
+                )}
+              </div>
+            </section>
+          </>
+        )}
+
+        {/* Modal Obrigatório: Clima na Região ao Abrir Loja */}
+        {openStoreWeatherModal && loja && (
+          <div
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
+            onClick={() => setOpenStoreWeatherModal(false)}
+          >
+            <div
+              className="w-full max-w-lg bg-white border-2 border-[#FF6A00] rounded-3xl shadow-2xl apk-modal-card"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="bg-[#FF6A00] px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 text-white shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <CloudRain className="w-5 h-5 shrink-0" />
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-extrabold leading-tight">
+                      {loja.ativa
+                        ? 'Atualizar Clima na Região da Loja'
+                        : 'Obrigatório antes de ABRIR A LOJA'}
+                    </h3>
+                    <p className="text-[11px] text-white/90">
+                      Sua marcação fica sincronizada com entregadores e clientes.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOpenStoreWeatherModal(false)}
+                  className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-5 space-y-4 apk-modal-scroll">
+                <WeatherResponsibilityWarningBox />
+
+                <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-3 text-xs space-y-1">
+                  <p className="font-extrabold text-[#FF6A00]">
+                    Situação sincronizada na sua região agora:
+                  </p>
+                  <p className="text-neutral-700">
+                    Entregadores:{' '}
+                    <strong className="text-red-700">
+                      {regionalWeather.totalMauTempoDrivers} marcaram Mau tempo
+                    </strong>{' '}
+                    ·{' '}
+                    <strong className="text-emerald-700">
+                      {regionalWeather.totalTempoBomDrivers} marcaram Tempo bom
+                    </strong>
+                    .
+                  </p>
+                  <p className="text-neutral-700">
+                    Outras lojas: <strong>{regionalWeather.totalMauTempoLojas}</strong> Mau tempo ·{' '}
+                    <strong>{regionalWeather.totalTempoBomLojas}</strong> Tempo bom.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-xs font-extrabold text-neutral-900">
+                    Como está o tempo na sua região? (escolha obrigatória)
+                  </p>
+
+                  <label
+                    className={`flex items-center gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition-colors ${
+                      selectedStoreClima === 'TEMPO_BOM'
+                        ? 'bg-emerald-50 border-emerald-600'
+                        : 'bg-white border-neutral-200 hover:border-[#FF6A00]'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="loja-clima-abrir"
+                      checked={selectedStoreClima === 'TEMPO_BOM'}
+                      onChange={() => setSelectedStoreClima('TEMPO_BOM')}
+                      className="w-4 h-4 accent-emerald-600"
+                    />
+                    <Sun className="w-5 h-5 text-emerald-600 shrink-0" />
+                    <div className="text-xs">
+                      <span className="font-extrabold text-neutral-900 block">
+                        Tempo bom na minha região
+                      </span>
+                      <span className="text-[11px] text-neutral-600">
+                        Condições normais para entregas.
+                      </span>
+                    </div>
+                  </label>
+
+                  <label
+                    className={`flex items-center gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition-colors ${
+                      selectedStoreClima === 'MAU_TEMPO'
+                        ? 'bg-red-50 border-red-600'
+                        : 'bg-white border-neutral-200 hover:border-red-400'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="loja-clima-abrir"
+                      checked={selectedStoreClima === 'MAU_TEMPO'}
+                      onChange={() => setSelectedStoreClima('MAU_TEMPO')}
+                      className="w-4 h-4 accent-red-600"
+                    />
+                    <CloudRain className="w-5 h-5 text-red-600 shrink-0" />
+                    <div className="text-xs">
+                      <span className="font-extrabold text-red-900 block">
+                        Mau tempo na minha região
+                      </span>
+                      <span className="text-[11px] text-red-800">
+                        Chuva forte, barro ou estradas ruins na região.
+                      </span>
+                    </div>
+                  </label>
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setOpenStoreWeatherModal(false)}
+                    className="h-11 px-4 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-xs font-bold"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!selectedStoreClima || busy}
+                    onClick={handleConfirmOpenStoreWithWeather}
+                    className="flex-1 h-11 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold disabled:opacity-45"
+                  >
+                    {loja.ativa
+                      ? 'Confirmar e Atualizar Clima'
+                      : 'Confirmar Clima e Abrir Loja'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal: Loja corrige Estrada de chão travada do Cliente (com prova) */}
+        {unlockClientModal && (
+          <div
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
+            onClick={() => setUnlockClientModal(null)}
+          >
+            <div
+              className="w-full max-w-md bg-white border-2 border-red-500 rounded-3xl shadow-2xl apk-modal-card"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="bg-red-700 px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 text-white shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Lock className="w-4 h-4 shrink-0" />
+                  <h3 className="text-sm font-extrabold leading-tight">
+                    Corrigir Estrada de chão com Prova
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setUnlockClientModal(null)}
+                  className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-4 sm:p-5 space-y-3 text-xs apk-modal-scroll">
+                <p className="text-neutral-700">
+                  Cliente: <strong>{unlockClientModal.clienteNome}</strong>. Esta correção destrava o endereço do cliente para <strong>Estrada pavimentada</strong> e fica registrada com sua prova no histórico imutável.
+                </p>
+                <textarea
+                  rows={3}
+                  value={unlockProvaInput}
+                  onChange={(e) => setUnlockProvaInput(e.target.value)}
+                  placeholder="Descreva a prova (ex: foto do calçamento / rua asfaltada confirmada no WhatsApp...)"
+                  className="w-full p-3 rounded-xl border border-neutral-300 text-xs focus:outline-none focus:border-red-600"
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setUnlockClientModal(null)}
+                    className="h-10 px-4 rounded-xl bg-neutral-100 text-neutral-700 font-bold"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={unlockBusy || unlockProvaInput.trim().length < 5}
+                    onClick={handleUnlockClientEstradaChao}
+                    className="flex-1 h-10 px-4 rounded-xl bg-red-700 hover:bg-red-800 text-white font-extrabold disabled:opacity-45"
+                  >
+                    {unlockBusy ? 'Salvando...' : 'Confirmar Correção com Prova'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {deleteConfirmPedido && (
+          <div
+            onClick={() => {
+              if (deletingPedidoId === null) setDeleteConfirmPedido(null);
+            }}
+            className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white border-2 border-red-600 rounded-3xl w-full max-w-sm shadow-2xl apk-modal-card"
+            >
+              <div className="bg-red-600 text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Trash2 className="w-4 h-4 shrink-0" />
+                  <h3 className="text-sm font-extrabold truncate">
+                    Excluir Pedido #{deleteConfirmPedido.id}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  disabled={deletingPedidoId !== null}
+                  onClick={() => setDeleteConfirmPedido(null)}
+                  aria-label="Fechar confirmação"
+                  className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-5 space-y-4 apk-modal-scroll">
+                <div className="space-y-1.5">
+                  <p className="text-base font-extrabold text-neutral-900">
+                    Tem certeza que quer excluir?
+                  </p>
+                  <p className="text-xs text-neutral-600">
+                    Pedido <strong className="font-mono-num">#{deleteConfirmPedido.id}</strong> de{' '}
+                    <strong>{deleteConfirmPedido.clienteNome}</strong> ({formatBRL(deleteConfirmPedido.valorTotal)}). Essa ação apaga o pedido permanentemente.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={deletingPedidoId !== null}
+                    onClick={() => setDeleteConfirmPedido(null)}
+                    className="h-11 px-4 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-extrabold"
+                  >
+                    Não, voltar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingPedidoId !== null}
+                    onClick={() => void handleConfirmDeletePedido()}
+                    className="h-11 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold disabled:opacity-50"
+                  >
+                    {deletingPedidoId !== null ? 'Excluindo...' : 'Sim, excluir'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <EmailVerificationModal
+          pending={pendingVerify}
+          busy={busy}
+          onClose={() => setPendingVerify(null)}
+          onVerifyCode={onVerifyEmailCode}
+          onResendCode={onResendEmailCode}
+        />
+      </div>
+    </div>
+  );
+};

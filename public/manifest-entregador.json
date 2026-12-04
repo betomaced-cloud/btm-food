@@ -1,0 +1,38 @@
+{
+  "id": "/entregador",
+  "name": "BTM Food Entregador",
+  "short_name": "BTM Food",
+  "description": "Receba corridas e realize entregas em tempo real no BTM Food.",
+  "start_url": "/entregador",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "portrait",
+  "lang": "pt-BR",
+  "theme_color": "#FF6A00",
+  "background_color": "#FF6A00",
+  "prefer_related_applications": false,
+  "launch_handler": {
+    "client_mode": ["navigate-existing", "focus-existing", "auto"]
+  },
+  "icons": [
+    {
+      "src": "/pwa-entregador-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-entregador-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

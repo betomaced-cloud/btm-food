@@ -1,0 +1,2602 @@
+export type AppMode = 'ADM' | 'LOJA' | 'CLIENTE' | 'ENTREGADOR';
+
+export const BTMFOOD_LOGO_URL = '/assets/aistudio/btm_c_d0abfd2d.png';
+export const BTMFOOD_ICON_CLIENTE_URL = '/assets/aistudio/btm_c_d0abfd2d.png';
+export const BTMFOOD_ICON_LOJA_URL = '/assets/aistudio/btm_L_c3ae68a6.png';
+export const BTMFOOD_ICON_ENTREGADOR_URL = '/assets/aistudio/Btm_entregas_d62a1e12.png';
+export const BTMFOOD_ICON_ADM_URL = '/assets/aistudio/ADM_a5ef7976.png';
+export const BTMFOOD_BETO_AVATAR_URL =
+  '/src/assets/images/beto_admin_avatar_1795821056628.jpg';
+export const BTMFOOD_PROMO_COMBO_URL =
+  '/src/assets/images/btmfood_promo_combo_1795731802683.jpg';
+export const BTMFOOD_PROMO_PIZZA_URL =
+  '/src/assets/images/btmfood_promo_pizza_1795731803698.jpg';
+
+export const ADM_SIDEBAR_TABS = [
+  'Meu Painel',
+  'Loja',
+  'Entregador',
+  'Cliente',
+  'Pedidos',
+  'Cupom e Avisos',
+  'Cartões Presente BTM',
+  'Sócios',
+  'Colaboradores',
+  'Financeiro',
+  'Registros',
+  'Configurações',
+] as const;
+
+export const SOCIO_PERMISSION_TABS = [
+  'Meu Painel',
+  'Loja',
+  'Entregador',
+  'Cliente',
+  'Pedidos',
+  'Cupom e Avisos',
+  'Financeiro',
+] as const;
+
+export type AdmSidebarTab = (typeof ADM_SIDEBAR_TABS)[number];
+
+export const OWNER_BYPASS_EMAIL = 'beto.maced@gmail.com';
+
+export function isOwnerBypassEmail(email: string | null | undefined): boolean {
+  return String(email ?? '').trim().toLowerCase() === OWNER_BYPASS_EMAIL;
+}
+
+export const ALEGRE_ES_CENTER = {
+  lat: -20.7631,
+  lng: -41.5331,
+} as const;
+
+export const MAX_DISPATCH_RADIUS_KM = 12;
+export const MAX_DELIVERY_DISTANCE_KM = 15;
+export const MAX_BTM_SUPERMARKET_WEIGHT_KG = 7;
+
+export const STORE_CATEGORY_PRESETS = [
+  'Delivery',
+  'Supermercado',
+  'Farmácia',
+  'Água e Gás',
+] as const;
+
+export type StoreCategoryPreset = (typeof STORE_CATEGORY_PRESETS)[number];
+
+export const DELIVERY_MENU_CATEGORY_PRESETS = [
+  'Restaurante',
+  'Pizzas',
+  'Hambúrgueres',
+  'Lanchonete',
+  'Açaí & Sobremesas',
+  'Japonesa',
+  'Marmitex',
+  'Bebidas',
+  'Salgados & Padaria',
+  'Outro',
+] as const;
+
+export const AGUA_E_GAS_COMMISSION_PCT = 4.7;
+export const DELIVERY_OWN_DRIVER_COMMISSION_PCT = 4.7;
+export const AGUA_E_GAS_DELIVERY_FEE_CONFIG_KEY = 'loja_agua_gas_entrega_cfg';
+export const LOJA_DELIVERY_MODE_SWITCH_CONFIG_KEY =
+  'loja_entrega_modo_troca_v1';
+
+export type LojaTaxaEntregaModo = 'FIXO' | 'PERCENTUAL';
+
+export interface LojaAguaGasEntregaConfig {
+  modo: LojaTaxaEntregaModo;
+  valor: number;
+}
+
+export interface LojaEntregaTrocaRecord {
+  ultimaTrocaEm: string;
+  dataDiaBrt: string;
+  modoAtual: 'APP' | 'PROPRIO';
+}
+
+export function getBrazilDateKey(date: Date = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(date);
+    const y = parts.find((p) => p.type === 'year')?.value ?? '2026';
+    const m = parts.find((p) => p.type === 'month')?.value ?? '01';
+    const d = parts.find((p) => p.type === 'day')?.value ?? '01';
+    return `${y}-${m}-${d}`;
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}
+
+export function getNextBrazilDayInfo(fromDayKey: string): {
+  nextDayKey: string;
+  nextDayPtBr: string;
+  nextSwitchIso: string;
+  nextSwitchLabel: string;
+} {
+  const [yStr, mStr, dStr] = fromDayKey.split('-');
+  const y = Number(yStr) || 2026;
+  const m = Number(mStr) || 1;
+  const d = Number(dStr) || 1;
+  const nextUtc = new Date(Date.UTC(y, m - 1, d + 1, 3, 0, 0));
+  const ny = nextUtc.getUTCFullYear();
+  const nm = String(nextUtc.getUTCMonth() + 1).padStart(2, '0');
+  const nd = String(nextUtc.getUTCDate()).padStart(2, '0');
+  const nextDayKey = `${ny}-${nm}-${nd}`;
+  const nextDayPtBr = `${nd}/${nm}/${ny}`;
+  return {
+    nextDayKey,
+    nextDayPtBr,
+    nextSwitchIso: nextUtc.toISOString(),
+    nextSwitchLabel: `amanhã (${nextDayPtBr}) a partir das 00:00`,
+  };
+}
+
+export type DriverVehicleType =
+  | 'BICICLETA'
+  | 'BIKE_ELETRICA'
+  | 'MOTO'
+  | 'CARRO';
+
+export const DRIVER_VEHICLE_OPTIONS: Array<{
+  id: DriverVehicleType;
+  label: string;
+  defaultMaxKm: number;
+}> = [
+  { id: 'BICICLETA', label: 'Bicicleta', defaultMaxKm: 2 },
+  { id: 'BIKE_ELETRICA', label: 'Bike elétrica', defaultMaxKm: 4 },
+  { id: 'MOTO', label: 'Moto', defaultMaxKm: 7 },
+  { id: 'CARRO', label: 'Carro', defaultMaxKm: 9 },
+];
+
+export const DRIVER_VEHICLE_REQUESTS_CONFIG_KEY =
+  'entregador_troca_veiculo_pedidos';
+
+export interface DriverVehicleChangeRequest {
+  id: string;
+  entregadorId: number;
+  entregadorNome: string;
+  cidade?: string;
+  veiculoAtualTipo: DriverVehicleType;
+  veiculoAtualLabel: string;
+  veiculoSolicitadoTipo: DriverVehicleType;
+  veiculoSolicitadoLabel: string;
+  motivo: string;
+  status: 'PENDENTE' | 'APROVADO' | 'NEGADO';
+  solicitadoEm: string;
+  decididoEm?: string;
+  decididoPor?: string;
+  observacaoAdmin?: string;
+}
+
+export function normalizeDriverVehicleType(
+  raw: string | null | undefined
+): DriverVehicleType {
+  const norm = String(raw ?? 'MOTO').trim().toUpperCase();
+  if (norm === 'BICICLETA' || norm.includes('BICICLETA')) return 'BICICLETA';
+  if (
+    norm === 'BIKE_ELETRICA' ||
+    norm.includes('ELETRICA') ||
+    norm.includes('ELÉTRICA') ||
+    norm.includes('BIKE')
+  ) {
+    return 'BIKE_ELETRICA';
+  }
+  if (norm === 'CARRO' || norm.includes('CARRO')) return 'CARRO';
+  return 'MOTO';
+}
+
+export function getDriverVehicleDisplayLabel(
+  tipoVeiculo?: string | null,
+  veiculo?: string | null
+): string {
+  const normType = normalizeDriverVehicleType(tipoVeiculo || veiculo);
+  const found = DRIVER_VEHICLE_OPTIONS.find((opt) => opt.id === normType);
+  if (found) return found.label;
+  const trimmed = String(veiculo ?? '').trim();
+  return trimmed || 'Moto';
+}
+
+export function parseDriverVehicleChangeRequests(
+  configuracoes: Array<{ chave: string; valor: string }> | undefined
+): DriverVehicleChangeRequest[] {
+  const raw = configuracoes?.find(
+    (c) => c.chave === DRIVER_VEHICLE_REQUESTS_CONFIG_KEY
+  )?.valor;
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is DriverVehicleChangeRequest =>
+          Boolean(item) &&
+          typeof item.id === 'string' &&
+          typeof item.entregadorId === 'number' &&
+          typeof item.veiculoSolicitadoTipo === 'string'
+      )
+      .sort(
+        (a, b) =>
+          new Date(b.solicitadoEm || 0).getTime() -
+          new Date(a.solicitadoEm || 0).getTime()
+      );
+  } catch {
+    return [];
+  }
+}
+
+export const BTMFOOD_TERMO_CLIENTE: string[] = [
+  'Tenho mais de 18 anos ou estou usando com permissão de um responsável.',
+  'Meus dados (nome, telefone, endereço e localização) são verdadeiros e serão usados só para fazer a entrega do meu pedido, conforme a Lei LGPD.',
+  'Entendo que o BTMFood só faz a conexão entre mim, a loja e o entregador. A qualidade, preparo e preço da comida são responsabilidade da loja.',
+  'Vou pagar o valor total do pedido + taxa de entrega, conforme mostrado antes de confirmar.',
+  'Vou ficar atento ao celular e atender o entregador. Sei que ele vai esperar 15 minutos. Se eu não atender, o pedido pode ser devolvido e eu perco o valor pago.',
+  'Não vou xingar, ameaçar ou ofender o entregador e a loja. Se eu fizer isso, minha conta pode ser bloqueada.',
+  'Se eu cancelar depois que a loja já começou a preparar, entendo que posso não ter reembolso total.',
+  'Sei que posso pedir para ver, corrigir ou apagar meus dados a qualquer momento, falando com o suporte do BTMFood.',
+];
+
+export const BTMFOOD_TERMO_LOJA: string[] = [
+  'Sou maior de 18 anos e sou responsável pela minha loja.',
+  'Sou responsável pela qualidade, preparo, higiene, embalagem, preço e descrição dos meus produtos. O BTMFood não prepara comida.',
+  'Entendo que NÃO sou funcionário do BTMFood. Sou parceiro independente. Não tenho salário, horário fixo ou vínculo de emprego com o BTMFood.',
+  'Vou manter meu cardápio, preços e horário de funcionamento atualizados no BTMFood.',
+  'Concordo em pagar a taxa do BTMFood por pedido, conforme combinado. Sei que a taxa é descontada do meu repasse.',
+  'Vou aceitar e preparar os pedidos dentro do tempo que eu prometi no app. Se eu demorar muito ou cancelar muito, posso ser suspenso.',
+  'Concordo que o BTMFood use nome, logo, fotos e cardápio da minha loja só para divulgar no app.',
+  'Sou responsável pelos meus funcionários, entregas próprias (se tiver) e impostos da minha loja.',
+  'Vou tratar cliente e entregador com respeito. Se houver reclamação grave, fraude ou comida estragada, minha conta pode ser suspensa.',
+  'Entendo que meus dados serão usados só para fazer o app funcionar, conforme a Lei LGPD.',
+];
+
+export const BTMFOOD_TERMO_ENTREGADOR: string[] = [
+  'Tenho mais de 18 anos, documentação válida e capacidade legal para realizar entregas pelo BTMFood.',
+  'Meus dados (nome, CPF, endereço, cidade, telefone e tipo de veículo) e minha selfie são verdadeiros e conferidos conforme a LGPD.',
+  'Entendo que atuo de forma independente usando o BTMFood para receber corridas na região compatível com meu veículo.',
+  'Comprometo-me a usar GPS real e não utilizar apps de localização falsa (Fake GPS), Modo Desenvolvedor ativo ou ferramentas de fraude.',
+  'Estou ciente do prazo para aceitar corridas e do limite de tempo para coleta na loja após aceitar o pedido.',
+  'Ao chegar na loja (dentro de 50 metros), confirmarei a coleta e seguirei a rota até o endereço do cliente com segurança.',
+  'Só finalizarei a entrega após conferir com o cliente o código de 4 dígitos exibido no app do cliente.',
+  'Se o cliente não atender, aguardarei os 15 minutos obrigatórios e, se não localizar, devolverei o pedido à loja mediante código de devolução (recebendo R$ 0,60/km ou valor vigente).',
+  'Caso o veículo quebre ou fure o pneu, solicitarei ao Suporte do BTMFood a transferência do pedido antes de repassar a encomenda.',
+  'Sei que recusar corridas em sequência reduz meu nível (1 → 2 → 3) e aplica pausas automáticas progressivas na plataforma.',
+  'Tratarei clientes, lojistas e equipe do BTMFood com respeito, sem agressões verbais ou ameaças.',
+  'Sei que posso solicitar revisão, correção ou exclusão dos meus dados falando com o suporte do BTMFood.',
+];
+
+export const TERMS_CONFIG_KEY_CLIENTE = 'termo_digital_cliente';
+export const TERMS_CONFIG_KEY_LOJA = 'termo_escrito_loja';
+export const TERMS_CONFIG_KEY_ENTREGADOR = 'termo_escrito_entregador';
+
+export function resolveTermsClauses(
+  customText: string | null | undefined,
+  fallback: string[]
+): string[] {
+  const cleaned = String(customText ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return cleaned.length > 0 ? cleaned : fallback;
+}
+
+export function formatTermsClausesForEditor(
+  customText: string | null | undefined,
+  fallback: string[]
+): string {
+  const raw = String(customText ?? '').trim();
+  if (raw) return raw;
+  return fallback.join('\n');
+}
+
+export type WeightEvaluationMode =
+  | 'SEM_LIMITE'
+  | 'BTM_7KG'
+  | 'PROPRIO_COM_LIMITE'
+  | 'PROPRIO_SEM_LIMITE';
+
+export interface MenuCustomizationOption {
+  id: string;
+  nome: string;
+  precoAdicional: number;
+  pesoKg?: number;
+}
+
+export interface MenuItem {
+  id: string;
+  nome: string;
+  descricao: string;
+  preco: number;
+  categoriaCardapio?: string;
+  pesoKg?: number;
+  imagemUrl?: string;
+  modoMontagem?: 'MONTADO' | 'CLIENTE_MONTA';
+  opcoesMontagem?: MenuCustomizationOption[];
+}
+
+export interface OrderItem {
+  nome: string;
+  qtd: number;
+  preco: number;
+  pesoKg?: number;
+  montagemEscolha?: string;
+}
+
+export type ClimaDeclaracaoTipo = '' | 'TEMPO_BOM' | 'MAU_TEMPO';
+
+export interface PedidoClimaEvento {
+  id: string;
+  papel: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'SISTEMA';
+  autorNome: string;
+  declaracao: string;
+  descricao: string;
+  registradoEm: string;
+}
+
+export interface PedidoClimaIncidente {
+  reportadoPor: string;
+  mensagem: string;
+  reportadoEm: string;
+  responsavel: 'ENTREGADOR' | 'CLIENTE' | 'LOJA' | 'CLIMA';
+  resumoResponsabilidade: string;
+  clienteTravadoEstradaChao?: boolean;
+}
+
+export interface PedidoClimaRegistro {
+  clienteTipoEndereco: 'ESTRADA_DE_CHAO' | 'ZONA_URBANA';
+  clienteNome: string;
+  clienteDeclaradoEm: string;
+  lojaClima: ClimaDeclaracaoTipo;
+  lojaNome: string;
+  lojaDeclaradoEm: string | null;
+  entregadorClima: ClimaDeclaracaoTipo;
+  entregadorNome: string | null;
+  entregadorDeclaradoEm: string | null;
+  openMeteoChuvaForte: boolean;
+  openMeteoResumo: string;
+  openMeteoConsultadoEm: string;
+  incidenteBarro?: PedidoClimaIncidente | null;
+  eventos: PedidoClimaEvento[];
+}
+
+export const AVISO_RESPONSABILIDADE_CLIMA =
+  'ATENÇÃO: Marque a verdade. O sistema cruza sua informação com os outros entregadores, a loja e a previsão do tempo. Mentir para se beneficiar gera responsabilidade.';
+
+export function formatClimaDeclaracaoLabel(
+  clima: ClimaDeclaracaoTipo | string | null | undefined
+): string {
+  if (clima === 'TEMPO_BOM') return 'Tempo bom';
+  if (clima === 'MAU_TEMPO') return 'Mau tempo (chuva / barro / estrada ruim)';
+  return 'Não declarado';
+}
+
+export interface Loja {
+  id: number;
+  nome: string;
+  categoria: string;
+  categoriaOutro?: string;
+  aprovadoAdm?: boolean;
+  imagemUrl: string;
+  endereco: string;
+  cidade?: string;
+  estado?: string;
+  lat: number;
+  lng: number;
+  tempoEntrega: string;
+  taxaEntrega: string;
+  taxaEntregaModo?: LojaTaxaEntregaModo;
+  taxaEntregaValor?: number;
+  comissaoPct: string;
+  saldoReceber: string;
+  saldoDevedor?: string;
+  totalPago: string;
+  ativa: boolean;
+  climaDeclarado?: ClimaDeclaracaoTipo;
+  climaDeclaradoEm?: string | null;
+  usaEntregadorProprio?: boolean;
+  ultimaTrocaEntregaEm?: string | null;
+  proximaTrocaEntregaEm?: string | null;
+  proximaTrocaEntregaTexto?: string | null;
+  podeTrocarEntregaHoje?: boolean;
+  limitePesoKg?: number | null;
+  planoMensalista?: boolean;
+  documento: string;
+  email: string;
+  emailVerificado: boolean;
+  chavePix: string;
+  cardapio: MenuItem[];
+  createdAt: string;
+}
+
+export interface Entregador {
+  id: number;
+  nome: string;
+  telefone: string;
+  email: string;
+  emailVerificado: boolean;
+  cpf: string;
+  cnh: string;
+  crlv: string;
+  pix: string;
+  endereco?: string;
+  cidade?: string;
+  estado?: string;
+  veiculo: string;
+  tipoVeiculo?: DriverVehicleType | string;
+  distanciaMaxKm?: number;
+  fotoRosto: string;
+  dispensaReconhecimentoFacial?: boolean;
+  dispositivosConfiaveis: string[];
+  tentativasFalhasSenha: number;
+  bloqueadoAte: string | null;
+  ultimoLoginEm: string | null;
+  ultimoDispositivo: string;
+  ultimoLoginLat: number | null;
+  ultimoLoginLng: number | null;
+  nivel?: number;
+  recusasSeguidas?: number;
+  aceitesSeguidos?: number;
+  escalatedCooldownCount?: number;
+  inativoAte?: string | null;
+  naoDevolucoesCount?: number;
+  motivoSuspensao?: string;
+  ultimaAtividadeEm?: string | null;
+  avisoInatividadeEm?: string | null;
+  codigoSemCameraExpiraEm?: string | null;
+  status: 'RESERVA' | 'OFFLINE' | 'ONLINE' | 'EM_ROTA';
+  climaDeclarado?: ClimaDeclaracaoTipo;
+  climaDeclaradoEm?: string | null;
+  gpsAtivo: boolean;
+  lat: number | null;
+  lng: number | null;
+  gpsUpdatedAt: string | null;
+  saldoReceber: string;
+  saldoDevedor?: string;
+  totalPago: string;
+  createdAt: string;
+}
+
+export interface EntregadorLoginRecord {
+  id: number;
+  entregadorId: number | null;
+  email: string;
+  nome: string;
+  deviceId: string;
+  deviceInfo: string;
+  ipAddress: string;
+  lat: number | null;
+  lng: number | null;
+  localizacaoTexto: string;
+  novoDispositivo: boolean;
+  rostoReconhecido: boolean;
+  sucesso: boolean;
+  motivo: string;
+  createdAt: string;
+}
+
+export interface Cliente {
+  id: number;
+  nome: string;
+  telefone: string;
+  cpf: string;
+  email: string;
+  emailVerificado: boolean;
+  enderecoPadrao: string;
+  cidade?: string;
+  estado?: string;
+  bloqueado?: boolean;
+  estradaDeChao?: boolean;
+  estradaDeChaoTravada?: boolean;
+  estradaDeChaoTravadaEm?: string | null;
+  estradaDeChaoTravadaMotivo?: string;
+  cidadeCapital?: boolean;
+  lat: number;
+  lng: number;
+  saldoCreditos: string;
+  createdAt: string;
+}
+
+export interface Colaborador {
+  id: number;
+  nome: string;
+  cargo: string;
+  username?: string;
+  cpf?: string;
+  endereco?: string;
+  email: string;
+  emailVerificado: boolean;
+  senhaNumeric6Changed?: boolean;
+  isAdmin?: boolean;
+  permissoes?: string[];
+  telefone: string;
+  ativo: boolean;
+  createdAt: string;
+}
+
+export interface PedidoMensagem {
+  id: number;
+  pedidoId: number;
+  remetenteTipo: 'CLIENTE' | 'ENTREGADOR' | 'LOJA' | 'ADM';
+  remetenteNome: string;
+  mensagem: string;
+  createdAt: string;
+}
+
+export interface Cupom {
+  id: number;
+  codigo: string;
+  tipo: 'FIXO' | 'PERCENTUAL' | 'FRETE_GRATIS';
+  valor: string;
+  minSubtotal: string;
+  lojaId?: number | null;
+  lojasIds?: number[];
+  cidade?: string;
+  clienteId?: number | null;
+  maxUsos?: number | null;
+  validadeAte?: string | null;
+  ativo: boolean;
+  usos: number;
+  createdAt: string;
+}
+
+export interface Notificacao {
+  id: number;
+  portal: 'ALL' | 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
+  targetId: number | null;
+  cidade?: string;
+  expiresAt?: string | null;
+  titulo: string;
+  mensagem: string;
+  lida: boolean;
+  createdAt: string;
+}
+
+export interface FeedbackItem {
+  id: number;
+  portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR';
+  autorNome: string;
+  nota: number;
+  comentario: string;
+  createdAt: string;
+}
+
+export interface SocioCidadeRegra {
+  cidade: string;
+  pct: number;
+}
+
+export interface Socio {
+  id: number;
+  nome: string;
+  cpfCnpj: string;
+  email: string;
+  telefone: string;
+  participacaoPct: string;
+  cidadeTravada?: string;
+  permissoes?: string[];
+  cidadesRegras?: SocioCidadeRegra[];
+  chavePix: string;
+  saldoReceber: string;
+  totalPago: string;
+  ativo: boolean;
+  createdAt: string;
+}
+
+export type PedidoStatus =
+  | 'AGUARDANDO_CONFIRMACAO'
+  | 'NOVO'
+  | 'ACEITO'
+  | 'PRONTO'
+  | 'AGUARDANDO_ENTREGADOR'
+  | 'EM_ENTREGA'
+  | 'ENTREGUE'
+  | 'DEVOLVIDO'
+  | 'NAO_DEVOLVIDO'
+  | 'CANCELADO';
+
+export const DRIVER_CALL_TIMEOUT_MS = 2 * 60 * 1000;
+
+export type TipoEntrega = 'ENTREGA' | 'RETIRADA';
+export type EntregadorOrigem = 'APP' | 'PROPRIO';
+
+export interface Pedido {
+  id: number;
+  lojaId: number;
+  clienteId: number | null;
+  entregadorId: number | null;
+  clienteNome: string;
+  enderecoEntrega: string;
+  destinoLat: number;
+  destinoLng: number;
+  distanciaKm: number;
+  recusadoPorIds: number[];
+  itens: OrderItem[];
+  subtotal: string;
+  taxaEntrega: string;
+  valorTotal: string;
+  valorLoja: string;
+  valorEntregador: string;
+  taxaLoja: string;
+  valorApp: string;
+  formaPagamento: 'PIX' | 'DINHEIRO' | 'CARTAO';
+  parcelasCartao?: number;
+  tipoEntrega: TipoEntrega;
+  cupomCodigo: string;
+  descontoCupom: string;
+  entregadorOrigem: EntregadorOrigem;
+  status: PedidoStatus;
+  pixConfirmado: boolean;
+  pixChaveUsada: string;
+  creditoUsado: string;
+  codigoEntrega: string;
+  codigoDevolucaoLoja?: string;
+  clienteConfirmouRecebimento?: boolean;
+  avaliacaoEntregador?: number | null;
+  gorjetaEntregador?: string;
+  gorjetaForma?: string;
+  taxaServicoLojaProprio?: string;
+  taxaDevolucaoKm?: string;
+  pagoLoja: boolean;
+  pagoEntregador: boolean;
+  chamadaEntregadorId?: number | null;
+  chamadaIniciadaEm?: string | null;
+  aceitoEntregadorEm?: string | null;
+  coletadoLojaEm?: string | null;
+  chegouClienteEm?: string | null;
+  devolucaoStatus?:
+    | ''
+    | 'AGUARDANDO_DEVOLUCAO'
+    | 'DEVOLVIDO'
+    | 'NAO_DEVOLVIDO'
+    | 'LOCALIZADO_ENTREGUE';
+  devolucaoIniciadaEm?: string | null;
+  devolucaoResolvidaEm?: string | null;
+  devolucaoValorAjuste?: string;
+  trocaVeiculoStatus?: '' | 'PENDENTE' | 'APROVADA' | 'RECUSADA';
+  trocaVeiculoMotivo?: string;
+  trocaVeiculoSolicitadaEm?: string | null;
+  trocaVeiculoEntregadorId?: number | null;
+  climaRegistro?: PedidoClimaRegistro | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ClientPricingQuote {
+  subtotal: number;
+  taxaEntrega: number;
+  descontoCupom: number;
+  cupomCodigo: string;
+  cupomValido: boolean;
+  cupomMensagem: string;
+  valorTotal: number;
+  creditoAplicado: number;
+  valorPagarFinal: number;
+  distanciaKm: number;
+  kmExtras: number;
+  foraAreaEntrega?: boolean;
+  bloqueadoClimaEstradaChao?: boolean;
+  mensagemClima?: string;
+  climaChuvaForte?: boolean;
+  climaResumo?: string;
+  climaFonte?: 'open-meteo' | 'adm' | 'fallback';
+  estradaDeChao?: boolean;
+  entregadoresDisponiveis: number;
+  tipoEntrega: TipoEntrega;
+  pesoTotalKg?: number;
+  pesoLimiteKg?: number | null;
+  pesoExcedido?: boolean;
+  pesoModo?: WeightEvaluationMode;
+  pesoMensagem?: string;
+  usaEntregadorProprio?: boolean;
+}
+
+export function isSupermercadoCategory(
+  categoria: string | null | undefined,
+  restrictedCategoriesList?: string[]
+): boolean {
+  const norm = String(categoria ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+  if (!norm) return false;
+  if (restrictedCategoriesList && restrictedCategoriesList.length > 0) {
+    return restrictedCategoriesList.some((cat) => {
+      const catNorm = cat
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim()
+        .toLowerCase();
+      return catNorm && norm.includes(catNorm);
+    });
+  }
+  return /\b(supermercado|hipermercado|minimercado|mercado|mercearia|atacarejo)\b/.test(
+    norm
+  );
+}
+
+export function isFarmaciaCategory(
+  categoria: string | null | undefined
+): boolean {
+  const norm = String(categoria ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+  if (!norm) return false;
+  return /\b(farmacia|drogaria)\b/.test(norm);
+}
+
+export function isAguaEGasCategory(
+  categoria: string | null | undefined
+): boolean {
+  const norm = String(categoria ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+  if (!norm) return false;
+  return (
+    norm === 'agua e gas' ||
+    (norm.includes('agua') && norm.includes('gas')) ||
+    norm === 'agua/gas' ||
+    norm === 'gas e agua'
+  );
+}
+
+export function isDeliveryCategory(
+  categoria: string | null | undefined
+): boolean {
+  if (!categoria) return true;
+  if (isSupermercadoCategory(categoria)) return false;
+  if (isFarmaciaCategory(categoria)) return false;
+  if (isAguaEGasCategory(categoria)) return false;
+  return true;
+}
+
+export function normalizeStoreSignupCategory(
+  categoria: string | null | undefined
+): StoreCategoryPreset {
+  if (isSupermercadoCategory(categoria)) return 'Supermercado';
+  if (isFarmaciaCategory(categoria)) return 'Farmácia';
+  if (isAguaEGasCategory(categoria)) return 'Água e Gás';
+  return 'Delivery';
+}
+
+export function toGrams(kg: number | string | null | undefined): number {
+  const num =
+    typeof kg === 'number' ? kg : Number(String(kg ?? 0).replace(',', '.'));
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  return Math.round(num * 1000);
+}
+
+export function fromGrams(grams: number): number {
+  return Math.round(Math.max(0, grams)) / 1000;
+}
+
+export function formatWeightKg(kg: number | null | undefined): string {
+  const safe = Number(kg ?? 0);
+  if (!Number.isFinite(safe) || safe <= 0) return '0 kg';
+  const rounded = Math.round(safe * 100) / 100;
+  return `${rounded.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} kg`;
+}
+
+export interface OrderWeightEvaluation {
+  isSupermercado: boolean;
+  usaEntregadorProprio: boolean;
+  modoPeso: WeightEvaluationMode;
+  pesoTotalKg: number;
+  pesoTotalGrams: number;
+  limitePesoKg: number | null;
+  travaBtmAtiva: boolean;
+  pesoExcedido: boolean;
+  mensagem: string;
+}
+
+export function evaluateOrderWeightRules(params: {
+  loja?: Pick<Loja, 'categoria' | 'usaEntregadorProprio' | 'limitePesoKg'> | null;
+  itens: Array<{ qtd: number; pesoKg?: number | null }>;
+  tipoEntrega?: TipoEntrega;
+  maxAppSupermarketKg?: number;
+  restrictedCategories?: string[];
+}): OrderWeightEvaluation {
+  const {
+    loja,
+    itens,
+    tipoEntrega = 'ENTREGA',
+    maxAppSupermarketKg = MAX_BTM_SUPERMARKET_WEIGHT_KG,
+    restrictedCategories,
+  } = params;
+  const pesoTotalGrams = itens.reduce(
+    (sum, it) =>
+      sum + toGrams(it.pesoKg ?? 0) * Math.max(0, Math.floor(Number(it.qtd) || 0)),
+    0
+  );
+  const pesoTotalKg = fromGrams(pesoTotalGrams);
+  const isSupermercado = isSupermercadoCategory(
+    loja?.categoria,
+    restrictedCategories
+  );
+  const usaEntregadorProprio = Boolean(loja?.usaEntregadorProprio);
+
+  if (!isSupermercado) {
+    return {
+      isSupermercado: false,
+      usaEntregadorProprio,
+      modoPeso: 'SEM_LIMITE',
+      pesoTotalKg,
+      pesoTotalGrams,
+      limitePesoKg: null,
+      travaBtmAtiva: false,
+      pesoExcedido: false,
+      mensagem: 'Sem limite de peso.',
+    };
+  }
+
+  if (!usaEntregadorProprio) {
+    if (tipoEntrega === 'RETIRADA') {
+      return {
+        isSupermercado: true,
+        usaEntregadorProprio: false,
+        modoPeso: 'SEM_LIMITE',
+        pesoTotalKg,
+        pesoTotalGrams,
+        limitePesoKg: null,
+        travaBtmAtiva: false,
+        pesoExcedido: false,
+        mensagem: 'Retirada no local: sem trava de entregador do BTMFood.',
+      };
+    }
+
+    const limitKg = maxAppSupermarketKg > 0 ? maxAppSupermarketKg : 7;
+    const maxGrams = Math.round(limitKg * 1000);
+    const exceeded = pesoTotalGrams > maxGrams;
+    return {
+      isSupermercado: true,
+      usaEntregadorProprio: false,
+      modoPeso: 'BTM_7KG',
+      pesoTotalKg,
+      pesoTotalGrams,
+      limitePesoKg: limitKg,
+      travaBtmAtiva: true,
+      pesoExcedido: exceeded,
+      mensagem: exceeded
+        ? `Limite de ${formatWeightKg(limitKg)} excedido para entrega pelo BTMFood. Retire algum item do carrinho para continuar.`
+        : `Supermercado com entregador do BTMFood: limite de ${formatWeightKg(limitKg)} por pedido.`,
+    };
+  }
+
+  const rawCustom = Number(loja?.limitePesoKg ?? 0);
+  const customLimitKg =
+    Number.isFinite(rawCustom) && rawCustom > 0
+      ? Math.round(rawCustom * 100) / 100
+      : null;
+
+  if (customLimitKg !== null) {
+    const maxGrams = toGrams(customLimitKg);
+    const exceeded = tipoEntrega !== 'RETIRADA' && pesoTotalGrams > maxGrams;
+    return {
+      isSupermercado: true,
+      usaEntregadorProprio: true,
+      modoPeso: 'PROPRIO_COM_LIMITE',
+      pesoTotalKg,
+      pesoTotalGrams,
+      limitePesoKg: customLimitKg,
+      travaBtmAtiva: false,
+      pesoExcedido: exceeded,
+      mensagem: exceeded
+        ? `Peso total (${formatWeightKg(pesoTotalKg)}) acima do limite de ${formatWeightKg(customLimitKg)} definido pelo supermercado. Retire algum item.`
+        : `Entregador próprio do supermercado (limite definido: ${formatWeightKg(customLimitKg)} — BTMFood não trava).`,
+    };
+  }
+
+  return {
+    isSupermercado: true,
+    usaEntregadorProprio: true,
+    modoPeso: 'PROPRIO_SEM_LIMITE',
+    pesoTotalKg,
+    pesoTotalGrams,
+    limitePesoKg: null,
+    travaBtmAtiva: false,
+    pesoExcedido: false,
+    mensagem:
+      'Entregador próprio do supermercado — sem trava de peso pelo BTMFood.',
+  };
+}
+
+// Tabela BTMFood - Taxa da Loja (6 faixas de valor x 5 faixas de distância)
+export interface GfoodStoreFeeRow {
+  id: string;
+  label: string;
+  minCents: number;
+  maxCents: number | null; // null = sem limite superior
+  ate2kmCents: number;
+  ate5kmCents: number;
+  ate7kmCents: number;
+  ate9kmCents: number;
+  ate11kmCents: number;
+}
+
+export const DEFAULT_GFOOD_STORE_FEE_TABLE: GfoodStoreFeeRow[] = [
+  { id: 'f1', label: 'Até R$ 15,00', minCents: 0, maxCents: 1500, ate2kmCents: 10, ate5kmCents: 30, ate7kmCents: 50, ate9kmCents: 70, ate11kmCents: 100 },
+  { id: 'f2', label: 'Até R$ 30,00', minCents: 1501, maxCents: 3000, ate2kmCents: 20, ate5kmCents: 60, ate7kmCents: 100, ate9kmCents: 140, ate11kmCents: 200 },
+  { id: 'f3', label: 'Até R$ 50,00', minCents: 3001, maxCents: 5000, ate2kmCents: 34, ate5kmCents: 100, ate7kmCents: 167, ate9kmCents: 233, ate11kmCents: 333 },
+  { id: 'f4', label: 'Até R$ 80,00', minCents: 5001, maxCents: 8000, ate2kmCents: 54, ate5kmCents: 160, ate7kmCents: 266, ate9kmCents: 374, ate11kmCents: 534 },
+  { id: 'f5', label: 'Até R$ 120,00', minCents: 8001, maxCents: 14999, ate2kmCents: 80, ate5kmCents: 240, ate7kmCents: 400, ate9kmCents: 560, ate11kmCents: 800 },
+  { id: 'f6', label: 'R$ 150,00 ACIMA', minCents: 15000, maxCents: null, ate2kmCents: 100, ate5kmCents: 300, ate7kmCents: 500, ate9kmCents: 700, ate11kmCents: 1000 },
+];
+
+export const DEFAULT_TAXA_ENTREGADOR_APP_PCT = 25;
+export const DEFAULT_TAXA_LOJA_APP_PCT = 4.7;
+
+export interface GfoodPlatformRules {
+  taxaEntregadorAppPct: number;
+  taxaLojaAppPct: number;
+  raioClientePadraoKm: number;
+  raioClienteCapitalKm: number;
+  limitePesoSupermercadoKg: number;
+  categoriasLimitePeso: string[];
+  taxaServicoEntregadorProprioCents: number;
+  taxaDevolucaoPorKmCents: number;
+  fatorAte2kmPct: number;
+  aplicarFatorAte2km: boolean;
+  veiculoKmBicicleta: number;
+  veiculoKmBikeEletrica: number;
+  veiculoKmMoto: number;
+  veiculoKmCarro: number;
+  valorMinParcelamentoCartao: number;
+  linkCobrancaMercadoPago: string;
+  chovendoAgora: boolean;
+  lojaEntregadorUrl: string;
+  tabelaTaxasLoja: GfoodStoreFeeRow[];
+}
+
+export function parseGfoodStoreFeeTable(
+  configs: Array<{ chave: string; valor: string }>
+): GfoodStoreFeeRow[] {
+  const row = configs.find((c) => c.chave === 'tabela_taxas_loja_json');
+  if (!row || !row.valor) return DEFAULT_GFOOD_STORE_FEE_TABLE;
+  try {
+    const parsed = JSON.parse(row.valor) as GfoodStoreFeeRow[];
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed.map((r, idx) => ({
+        id: String(r.id || `f${idx + 1}`),
+        label: String(r.label || `Faixa ${idx + 1}`),
+        minCents: Math.max(0, Math.round(Number(r.minCents) || 0)),
+        maxCents:
+          r.maxCents === null || r.maxCents === undefined
+            ? null
+            : Math.max(0, Math.round(Number(r.maxCents) || 0)),
+        ate2kmCents: Math.max(0, Math.round(Number(r.ate2kmCents) || 0)),
+        ate5kmCents: Math.max(0, Math.round(Number(r.ate5kmCents) || 0)),
+        ate7kmCents: Math.max(0, Math.round(Number(r.ate7kmCents) || 0)),
+        ate9kmCents: Math.max(0, Math.round(Number(r.ate9kmCents) || 0)),
+        ate11kmCents: Math.max(0, Math.round(Number(r.ate11kmCents) || 0)),
+      }));
+    }
+  } catch {
+    // fallback to default table
+  }
+  return DEFAULT_GFOOD_STORE_FEE_TABLE;
+}
+
+export function parseGfoodPlatformRules(
+  configs: Array<{ chave: string; valor: string }> | undefined | null
+): GfoodPlatformRules {
+  const strMap: Record<string, string> = {};
+  const numMap: Record<string, number> = {};
+  for (const c of Array.isArray(configs) ? configs : []) {
+    strMap[c.chave] = c.valor;
+    const parsed = Number(String(c.valor).replace(',', '.'));
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      numMap[c.chave] = parsed;
+    }
+  }
+
+  const rawCats = strMap.categorias_limite_peso ?? 'Supermercado';
+  const categoriasLimitePeso = rawCats
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const rawEntregadorPct =
+    numMap.taxa_entregador_app_pct ?? DEFAULT_TAXA_ENTREGADOR_APP_PCT;
+  const rawLojaPct = numMap.taxa_loja_app_pct ?? DEFAULT_TAXA_LOJA_APP_PCT;
+
+  return {
+    taxaEntregadorAppPct: Math.min(
+      100,
+      Math.max(0, Math.round(rawEntregadorPct * 100) / 100)
+    ),
+    taxaLojaAppPct: Math.min(
+      100,
+      Math.max(0, Math.round(rawLojaPct * 100) / 100)
+    ),
+    raioClientePadraoKm: Math.max(1, numMap.raio_cliente_padrao_km ?? 7),
+    raioClienteCapitalKm: Math.max(1, numMap.raio_cliente_capital_km ?? 10),
+    limitePesoSupermercadoKg: Math.max(
+      0.5,
+      numMap.limite_peso_supermercado_kg ?? 7
+    ),
+    categoriasLimitePeso:
+      categoriasLimitePeso.length > 0 ? categoriasLimitePeso : ['Supermercado'],
+    taxaServicoEntregadorProprioCents: Math.round(
+      (numMap.taxa_servico_entregador_proprio ?? 0) * 100
+    ),
+    taxaDevolucaoPorKmCents: Math.round(
+      (numMap.taxa_devolucao_por_km ?? 0.6) * 100
+    ),
+    fatorAte2kmPct: Math.min(200, Math.max(1, numMap.fator_ate_2km_pct ?? 60)),
+    aplicarFatorAte2km:
+      String(strMap.aplicar_fator_ate_2km ?? 'false').toLowerCase() === 'true',
+    veiculoKmBicicleta: Math.max(0.5, numMap.veiculo_km_bicicleta ?? 2),
+    veiculoKmBikeEletrica: Math.max(0.5, numMap.veiculo_km_bike_eletrica ?? 4),
+    veiculoKmMoto: Math.max(0.5, numMap.veiculo_km_moto ?? 7),
+    veiculoKmCarro: Math.max(0.5, numMap.veiculo_km_carro ?? 9),
+    valorMinParcelamentoCartao: Math.max(
+      1,
+      numMap.valor_min_parcelamento_cartao ?? 50
+    ),
+    linkCobrancaMercadoPago: (strMap.link_cobranca_mercadopago ?? '').trim(),
+    chovendoAgora:
+      String(strMap.chovendo_agora ?? 'false').toLowerCase() === 'true',
+    lojaEntregadorUrl: (strMap.loja_entregador_url ?? '').trim(),
+    tabelaTaxasLoja: parseGfoodStoreFeeTable(Array.isArray(configs) ? configs : []),
+  };
+}
+
+export function getVehicleMaxKm(
+  tipoVeiculo: string | null | undefined,
+  rules?: GfoodPlatformRules
+): number {
+  const norm = String(tipoVeiculo ?? 'MOTO').trim().toUpperCase();
+  if (norm === 'BICICLETA') return rules?.veiculoKmBicicleta ?? 2;
+  if (norm === 'BIKE_ELETRICA' || norm === 'BIKE ELÉTRICA') {
+    return rules?.veiculoKmBikeEletrica ?? 4;
+  }
+  if (norm === 'CARRO') return rules?.veiculoKmCarro ?? 9;
+  return rules?.veiculoKmMoto ?? 7;
+}
+
+export interface DeliveryPricingRules {
+  taxaMinimaCliente: number;
+  repasseMinimoEntregador: number;
+  kmInclusosTaxaMinima: number;
+  valorKmExtraCliente: number;
+  pctEntregadorKmExtra: number;
+  taxaPedidoLoja: number;
+}
+
+export const DEFAULT_DELIVERY_PRICING: DeliveryPricingRules = {
+  taxaMinimaCliente: 5.0,
+  repasseMinimoEntregador: 4.0,
+  kmInclusosTaxaMinima: 4,
+  valorKmExtraCliente: 1.0,
+  pctEntregadorKmExtra: 80,
+  taxaPedidoLoja: 0.0,
+};
+
+export const PRICING_CONFIG_KEYS: Array<{
+  chave: string;
+  defaultValor: string;
+  label: string;
+  hint: string;
+}> = [
+  {
+    chave: 'taxa_entregador_app_pct',
+    defaultValor: '25',
+    label: '% do entregador para o app',
+    hint: 'Percentual descontado da taxa de entrega para o app (padrão 25%).',
+  },
+  {
+    chave: 'taxa_loja_app_pct',
+    defaultValor: '4.7',
+    label: '% da loja para o app',
+    hint: 'Percentual descontado sobre o valor do pedido da loja para o app (padrão 4,7%).',
+  },
+  {
+    chave: 'taxa_servico_entregador_proprio',
+    defaultValor: '0.00',
+    label: 'Taxa de serviço quando a loja usa entregador próprio (R$)',
+    hint: 'Substituída pelas taxas percentuais configuradas no Financeiro do ADM.',
+  },
+  {
+    chave: 'fator_ate_2km_pct',
+    defaultValor: '60',
+    label: 'Fator percentual para entregas até 2 km (%)',
+    hint: 'Editável pelo ADM (padrão 60%). Quando ativado, aplica essa % sobre as taxas até 2 km.',
+  },
+  {
+    chave: 'taxa_devolucao_por_km',
+    defaultValor: '0.60',
+    label: 'Valor pago ao entregador por km na devolução (R$/km)',
+    hint: 'Padrão: R$ 0,60 por km rodado quando cliente não atende em 15 min e há devolução à loja.',
+  },
+  {
+    chave: 'taxa_minima_cliente',
+    defaultValor: '5.00',
+    label: 'Taxa mínima de entrega (Cliente paga - R$)',
+    hint: 'Valor base exibido quando aplicável.',
+  },
+  {
+    chave: 'repasse_minimo_entregador',
+    defaultValor: '4.00',
+    label: 'Repasse mínimo do entregador (R$)',
+    hint: 'Valor mínimo repassado ao entregador por corrida.',
+  },
+  {
+    chave: 'km_inclusos_taxa_minima',
+    defaultValor: '4',
+    label: 'Distância inclusa na taxa mínima (km)',
+    hint: 'Até essa quilometragem vale a taxa fixa.',
+  },
+  {
+    chave: 'valor_km_extra_cliente',
+    defaultValor: '1.00',
+    label: 'Valor por km extra (R$/km)',
+    hint: 'Valor por km adicional.',
+  },
+  {
+    chave: 'pct_entregador_km_extra',
+    defaultValor: '80',
+    label: 'Percentual do entregador no km extra (%)',
+    hint: 'Ex: 80% vai para o entregador e 20% fica para o app.',
+  },
+  {
+    chave: 'taxa_pedido_loja',
+    defaultValor: '0.00',
+    label: 'Taxa padrão fallback por pedido (R$)',
+    hint: 'Usada apenas se a faixa não corresponder à tabela BTMFood.',
+  },
+];
+
+const BTM_PIX_KEY_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+export function isEmailLikePixKey(value: string | null | undefined): boolean {
+  const trimmed = String(value ?? '').trim();
+  if (!trimmed) return false;
+  return trimmed.includes('@');
+}
+
+export function generateRandomBtmPixKey(): string {
+  const randomBlock = (len: number): string => {
+    const chars: string[] = [];
+    const cryptoApi =
+      typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+    if (cryptoApi && typeof cryptoApi.getRandomValues === 'function') {
+      const bytes = new Uint8Array(len);
+      cryptoApi.getRandomValues(bytes);
+      for (let i = 0; i < len; i += 1) {
+        chars.push(BTM_PIX_KEY_ALPHABET[bytes[i] % BTM_PIX_KEY_ALPHABET.length]);
+      }
+      return chars.join('');
+    }
+    for (let i = 0; i < len; i += 1) {
+      chars.push(
+        BTM_PIX_KEY_ALPHABET[
+          Math.floor(Math.random() * BTM_PIX_KEY_ALPHABET.length)
+        ]
+      );
+    }
+    return chars.join('');
+  };
+  return `btmfood-${randomBlock(4)}-${randomBlock(4)}-pagamento`;
+}
+
+export function sanitizePublicPixKey(
+  rawKey?: string | null,
+  fallbackKey?: string | null
+): string {
+  const cleanRaw = String(rawKey ?? '').trim();
+  if (cleanRaw && !isEmailLikePixKey(cleanRaw)) {
+    return cleanRaw;
+  }
+  const cleanFallback = String(fallbackKey ?? '').trim();
+  if (cleanFallback && !isEmailLikePixKey(cleanFallback)) {
+    return cleanFallback;
+  }
+  return generateRandomBtmPixKey();
+}
+
+export const PIX_CONFIG_DEFAULTS = {
+  chavePixPlataforma: 'btmfood-8f3k-92md-pagamento',
+  nomeRecebedorPix: 'BTMFood Delivery',
+  cidadePix: 'BRASIL',
+} as const;
+
+export const DISPATCH_CONFIG_DEFAULTS = {
+  acceptSeconds: 45,
+  pickupMinutes: 10,
+  customerWaitMinutes: 15,
+} as const;
+
+export interface DispatchTimeoutRules {
+  acceptSeconds: number;
+  pickupMinutes: number;
+  customerWaitMinutes: number;
+}
+
+export function parseDispatchTimeoutRules(
+  configs: Array<{ chave: string; valor: string }> | undefined | null
+): DispatchTimeoutRules {
+  const map: Record<string, number> = {};
+  for (const c of Array.isArray(configs) ? configs : []) {
+    const parsed = Number(String(c.valor).replace(',', '.'));
+    if (Number.isFinite(parsed) && parsed > 0) {
+      map[c.chave] = parsed;
+    }
+  }
+  const rawAccept =
+    map.tempo_aceite_entregador_seg ?? DISPATCH_CONFIG_DEFAULTS.acceptSeconds;
+  const rawPickup =
+    map.tempo_busca_loja_min ?? DISPATCH_CONFIG_DEFAULTS.pickupMinutes;
+  const rawWait =
+    map.tempo_espera_cliente_min ?? DISPATCH_CONFIG_DEFAULTS.customerWaitMinutes;
+
+  return {
+    acceptSeconds: Math.min(300, Math.max(10, Math.round(rawAccept))),
+    pickupMinutes: Math.min(60, Math.max(1, Math.round(rawPickup))),
+    customerWaitMinutes: Math.min(60, Math.max(1, Math.round(rawWait))),
+  };
+}
+
+export const PLATFORM_CONFIG_KEYS: Array<{
+  chave: string;
+  defaultValor: string;
+  label: string;
+  hint: string;
+}> = [
+  ...PRICING_CONFIG_KEYS,
+  {
+    chave: 'aplicar_fator_ate_2km',
+    defaultValor: 'false',
+    label: 'Aplicar fator % até 2 km automaticamente sobre a coluna Até 5 km',
+    hint: 'true ou false. Se true, taxa até 2 km = % configurada da taxa até 5 km.',
+  },
+  {
+    chave: 'raio_cliente_padrao_km',
+    defaultValor: '7',
+    label: 'Raio de exibição para clientes fora de capitais (km)',
+    hint: 'Padrão: 7 km.',
+  },
+  {
+    chave: 'raio_cliente_capital_km',
+    defaultValor: '10',
+    label: 'Raio de exibição para clientes em capitais (km)',
+    hint: 'Padrão: 10 km.',
+  },
+  {
+    chave: 'limite_peso_supermercado_kg',
+    defaultValor: '7',
+    label: 'Limite de peso em supermercado com entregador do BTMFood (kg)',
+    hint: 'Padrão: 7 kg. Editável pelo ADM.',
+  },
+  {
+    chave: 'categorias_limite_peso',
+    defaultValor: 'Supermercado',
+    label: 'Categorias com trava de peso (separadas por vírgula)',
+    hint: 'Não se aplica a Lanchonete, Restaurante e Farmácia por padrão.',
+  },
+  {
+    chave: 'veiculo_km_bicicleta',
+    defaultValor: '2',
+    label: 'Distância máxima da loja — Bicicleta (km)',
+    hint: 'Padrão: 2 km via GPS.',
+  },
+  {
+    chave: 'veiculo_km_bike_eletrica',
+    defaultValor: '4',
+    label: 'Distância máxima da loja — Bike elétrica (km)',
+    hint: 'Padrão: 4 km via GPS.',
+  },
+  {
+    chave: 'veiculo_km_moto',
+    defaultValor: '7',
+    label: 'Distância máxima da loja — Moto (km)',
+    hint: 'Padrão: 7 km via GPS.',
+  },
+  {
+    chave: 'veiculo_km_carro',
+    defaultValor: '9',
+    label: 'Distância máxima da loja — Carro (km)',
+    hint: 'Padrão: 9 km via GPS.',
+  },
+  {
+    chave: 'valor_min_parcelamento_cartao',
+    defaultValor: '50.00',
+    label: 'Valor mínimo para compra dividida no cartão (R$)',
+    hint: 'Padrão: R$ 50,00 (cliente paga os juros).',
+  },
+  {
+    chave: 'link_cobranca_mercadopago',
+    defaultValor: '',
+    label: 'Link de cobrança do Mercado Pago (Cartão / Parcelamento)',
+    hint: 'Link oficial configurável pelo ADM para pagamentos no cartão.',
+  },
+  {
+    chave: 'chovendo_agora',
+    defaultValor: 'false',
+    label: 'Alerta climático: está chovendo agora? (true / false)',
+    hint: 'Se true, bloqueia pedidos para cliente em estrada de chão fora de capital.',
+  },
+  {
+    chave: 'loja_entregador_url',
+    defaultValor: '',
+    label: 'Link da Loja do Entregador (deixe vazio para exibir "Em breve")',
+    hint: 'Exibido no botão inferior do app do entregador.',
+  },
+  {
+    chave: 'tabela_taxas_loja_json',
+    defaultValor: JSON.stringify(DEFAULT_GFOOD_STORE_FEE_TABLE),
+    label: 'JSON da Tabela de Taxa BTMFood',
+    hint: 'Tabela editável de faixas de valor x distância.',
+  },
+  {
+    chave: 'tempo_aceite_entregador_seg',
+    defaultValor: String(DISPATCH_CONFIG_DEFAULTS.acceptSeconds),
+    label: 'Tempo para o entregador aceitar o pedido (segundos)',
+    hint: 'Se não aceitar dentro desse prazo, passa automaticamente para o próximo entregador.',
+  },
+  {
+    chave: 'tempo_busca_loja_min',
+    defaultValor: String(DISPATCH_CONFIG_DEFAULTS.pickupMinutes),
+    label: 'Tempo máximo para buscar na loja após aceitar (minutos)',
+    hint: 'Padrão: 10 min. Se aceitar e não coletar a tempo, vai para outro entregador.',
+  },
+  {
+    chave: 'tempo_espera_cliente_min',
+    defaultValor: String(DISPATCH_CONFIG_DEFAULTS.customerWaitMinutes),
+    label: 'Tempo de espera no endereço do cliente (minutos)',
+    hint: 'Padrão: 15 min. Após esse prazo sem localizar o cliente, inicia devolução.',
+  },
+  {
+    chave: 'chave_pix_plataforma',
+    defaultValor: PIX_CONFIG_DEFAULTS.chavePixPlataforma,
+    label: 'Chave PIX aleatória do BTMFood',
+    hint: 'Chave aleatória gerada pelo app para pagamentos PIX (nunca exibe e-mail pessoal).',
+  },
+  {
+    chave: 'nome_recebedor_pix',
+    defaultValor: PIX_CONFIG_DEFAULTS.nomeRecebedorPix,
+    label: 'Nome do recebedor no PIX',
+    hint: 'Nome exibido no comprovante e no QR Code PIX (sem e-mail pessoal).',
+  },
+];
+
+export function getPlatformPixConfig(
+  configs: Array<{ chave: string; valor: string }> | undefined | null
+): { chavePix: string; nomeRecebedor: string; cidade: string } {
+  const map: Record<string, string> = {};
+  for (const c of Array.isArray(configs) ? configs : []) {
+    map[c.chave] = c.valor;
+  }
+  const rawNome = (map.nome_recebedor_pix ?? '').trim();
+  const safeNome =
+    rawNome && !isEmailLikePixKey(rawNome)
+      ? rawNome
+      : PIX_CONFIG_DEFAULTS.nomeRecebedorPix;
+  return {
+    chavePix: sanitizePublicPixKey(
+      map.chave_pix_plataforma,
+      PIX_CONFIG_DEFAULTS.chavePixPlataforma
+    ),
+    nomeRecebedor: safeNome,
+    cidade: PIX_CONFIG_DEFAULTS.cidadePix,
+  };
+}
+
+export function formatOrderStatusLabel(status: string): string {
+  switch (status) {
+    case 'AGUARDANDO_CONFIRMACAO':
+      return 'Aguardando pagamento';
+    case 'NOVO':
+      return 'Pagamento Aprovado';
+    case 'ACEITO':
+      return 'Preparando o pedido';
+    case 'PRONTO':
+      return 'Pronto para coleta';
+    case 'AGUARDANDO_ENTREGADOR':
+      return 'Aguardando Entregador';
+    case 'EM_ENTREGA':
+      return 'Entregador saiu para entrega';
+    case 'ENTREGUE':
+      return 'Entregue';
+    case 'DEVOLVIDO':
+      return 'Devolvido à loja';
+    case 'NAO_DEVOLVIDO':
+      return 'Não devolvido';
+    case 'CANCELADO':
+      return 'Cancelado';
+    default:
+      return status;
+  }
+}
+
+function emvTag(id: string, value: string): string {
+  const len = String(value.length).padStart(2, '0');
+  return `${id}${len}${value}`;
+}
+
+function sanitizeAscii(text: string, maxLen: number): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9 .\-@/]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function crc16Ccitt(payload: string): string {
+  let crc = 0xffff;
+  for (let i = 0; i < payload.length; i += 1) {
+    crc ^= payload.charCodeAt(i) << 8;
+    for (let j = 0; j < 8; j += 1) {
+      if ((crc & 0x8000) !== 0) {
+        crc = ((crc << 1) ^ 0x1021) & 0xffff;
+      } else {
+        crc = (crc << 1) & 0xffff;
+      }
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+
+export function generatePixBrCode(params: {
+  chavePix: string;
+  valor: number;
+  nomeRecebedor?: string;
+  cidade?: string;
+  txId?: string;
+}): string {
+  const chave = sanitizePublicPixKey(
+    params.chavePix,
+    PIX_CONFIG_DEFAULTS.chavePixPlataforma
+  );
+  const rawNome = String(params.nomeRecebedor ?? '').trim();
+  const safeNomeSource =
+    rawNome && !isEmailLikePixKey(rawNome)
+      ? rawNome
+      : PIX_CONFIG_DEFAULTS.nomeRecebedorPix;
+  const nome = sanitizeAscii(safeNomeSource, 25).replace(/@/g, '') || 'BTMFOOD';
+  const cidade =
+    sanitizeAscii(params.cidade || PIX_CONFIG_DEFAULTS.cidadePix, 15)
+      .replace(/@/g, '')
+      .toUpperCase() || 'BRASIL';
+  const txId =
+    sanitizeAscii(params.txId || 'BTMFOOD', 25)
+      .replace(/[@\s]+/g, '') || 'BTMFOOD';
+
+  const merchantAccount =
+    emvTag('00', 'BR.GOV.BCB.PIX') + emvTag('01', chave.slice(0, 77));
+
+  const amountValue =
+    Number.isFinite(params.valor) && params.valor > 0
+      ? params.valor.toFixed(2)
+      : '';
+
+  const payloadWithoutCrc =
+    emvTag('00', '01') +
+    emvTag('26', merchantAccount) +
+    emvTag('52', '0000') +
+    emvTag('53', '986') +
+    (amountValue ? emvTag('54', amountValue) : '') +
+    emvTag('58', 'BR') +
+    emvTag('59', nome) +
+    emvTag('60', cidade) +
+    emvTag('62', emvTag('05', txId)) +
+    '6304';
+
+  return `${payloadWithoutCrc}${crc16Ccitt(payloadWithoutCrc)}`;
+}
+
+export function parseDeliveryPricingRules(
+  configs: Array<{ chave: string; valor: string }> | undefined | null
+): DeliveryPricingRules {
+  const map: Record<string, number> = {};
+  for (const c of Array.isArray(configs) ? configs : []) {
+    const parsed = Number(String(c.valor).replace(',', '.'));
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      map[c.chave] = parsed;
+    }
+  }
+  return {
+    taxaMinimaCliente:
+      map.taxa_minima_cliente ?? DEFAULT_DELIVERY_PRICING.taxaMinimaCliente,
+    repasseMinimoEntregador:
+      map.repasse_minimo_entregador ??
+      DEFAULT_DELIVERY_PRICING.repasseMinimoEntregador,
+    kmInclusosTaxaMinima:
+      map.km_inclusos_taxa_minima ??
+      DEFAULT_DELIVERY_PRICING.kmInclusosTaxaMinima,
+    valorKmExtraCliente:
+      map.valor_km_extra_cliente ??
+      DEFAULT_DELIVERY_PRICING.valorKmExtraCliente,
+    pctEntregadorKmExtra: Math.min(
+      100,
+      Math.max(
+        0,
+        map.pct_entregador_km_extra ??
+          DEFAULT_DELIVERY_PRICING.pctEntregadorKmExtra
+      )
+    ),
+    taxaPedidoLoja:
+      map.taxa_servico_entregador_proprio ??
+      map.taxa_pedido_loja ??
+      DEFAULT_DELIVERY_PRICING.taxaPedidoLoja,
+  };
+}
+
+export function calculateStoreFeeCents(params: {
+  subtotalCents: number;
+  distanciaKm?: number;
+  tipoEntrega?: TipoEntrega;
+  entregadorOrigem?: EntregadorOrigem;
+  mensalista?: boolean;
+  platformRules?: GfoodPlatformRules;
+}): number {
+  const { subtotalCents, platformRules } = params;
+  if (subtotalCents <= 0) return 0;
+  const taxaLojaPct = Math.min(
+    100,
+    Math.max(
+      0,
+      Number.isFinite(platformRules?.taxaLojaAppPct)
+        ? Number(platformRules?.taxaLojaAppPct)
+        : DEFAULT_TAXA_LOJA_APP_PCT
+    )
+  );
+  return Math.round((subtotalCents * taxaLojaPct) / 100);
+}
+
+export interface DeliveryFeeTierCents {
+  maxKm: number;
+  label: string;
+  entregadorCents: number;
+  appCents: number;
+  totalCents: number;
+}
+
+export const DELIVERY_FEE_TIERS_CENTS: DeliveryFeeTierCents[] = [
+  { maxKm: 0.5, label: '500m', entregadorCents: 350, appCents: 49, totalCents: 399 },
+  { maxKm: 1.0, label: '1km', entregadorCents: 400, appCents: 49, totalCents: 449 },
+  { maxKm: 1.5, label: '1.5km', entregadorCents: 450, appCents: 49, totalCents: 499 },
+  { maxKm: 2.0, label: '2km', entregadorCents: 500, appCents: 99, totalCents: 599 },
+  { maxKm: 2.5, label: '2.5km', entregadorCents: 550, appCents: 99, totalCents: 649 },
+  { maxKm: 3.0, label: '3km', entregadorCents: 600, appCents: 99, totalCents: 699 },
+  { maxKm: 3.5, label: '3.5km', entregadorCents: 650, appCents: 149, totalCents: 799 },
+  { maxKm: 4.0, label: '4km', entregadorCents: 700, appCents: 149, totalCents: 849 },
+  { maxKm: 4.5, label: '4.5km', entregadorCents: 750, appCents: 149, totalCents: 899 },
+  { maxKm: 5.0, label: '5km', entregadorCents: 800, appCents: 199, totalCents: 999 },
+  { maxKm: 5.5, label: '5.5km', entregadorCents: 850, appCents: 199, totalCents: 1049 },
+  { maxKm: 6.0, label: '6km', entregadorCents: 900, appCents: 199, totalCents: 1099 },
+  { maxKm: 6.5, label: '6.5km', entregadorCents: 950, appCents: 249, totalCents: 1199 },
+  { maxKm: 7.0, label: '7km', entregadorCents: 1000, appCents: 249, totalCents: 1249 },
+  { maxKm: 7.5, label: '7.5km', entregadorCents: 1050, appCents: 249, totalCents: 1299 },
+  { maxKm: 8.0, label: '8km', entregadorCents: 1100, appCents: 299, totalCents: 1399 },
+  { maxKm: 8.5, label: '8.5km', entregadorCents: 1150, appCents: 299, totalCents: 1449 },
+  { maxKm: 9.0, label: '9km', entregadorCents: 1200, appCents: 299, totalCents: 1499 },
+  { maxKm: 9.5, label: '9.5km', entregadorCents: 1250, appCents: 349, totalCents: 1599 },
+  { maxKm: 10.0, label: '10km', entregadorCents: 1300, appCents: 349, totalCents: 1649 },
+  { maxKm: 10.5, label: '10.5km', entregadorCents: 1350, appCents: 349, totalCents: 1699 },
+  { maxKm: 11.0, label: '11km', entregadorCents: 1400, appCents: 399, totalCents: 1799 },
+  { maxKm: 11.5, label: '11.5km', entregadorCents: 1450, appCents: 399, totalCents: 1849 },
+  { maxKm: 12.0, label: '12km', entregadorCents: 1500, appCents: 399, totalCents: 1899 },
+  { maxKm: 12.5, label: '12.5km', entregadorCents: 1550, appCents: 449, totalCents: 1999 },
+  { maxKm: 13.0, label: '13km', entregadorCents: 1600, appCents: 449, totalCents: 2049 },
+  { maxKm: 13.5, label: '13.5km', entregadorCents: 1650, appCents: 449, totalCents: 2099 },
+  { maxKm: 14.0, label: '14km', entregadorCents: 1700, appCents: 499, totalCents: 2199 },
+  { maxKm: 14.5, label: '14.5km', entregadorCents: 1750, appCents: 499, totalCents: 2249 },
+  { maxKm: 15.0, label: '15km', entregadorCents: 1800, appCents: 499, totalCents: 2299 },
+];
+
+export function getDeliveryFeeFromTableCents(
+  distanciaKm: number,
+  maxAllowedKm = MAX_DELIVERY_DISTANCE_KM
+): {
+  foraAreaEntrega: boolean;
+  tierLabel: string;
+  entregadorCents: number;
+  appCents: number;
+  totalCents: number;
+} {
+  const safeDist = Math.max(0, Number.isFinite(distanciaKm) ? distanciaKm : 0);
+  if (safeDist > maxAllowedKm) {
+    return {
+      foraAreaEntrega: true,
+      tierLabel: `Acima de ${maxAllowedKm}km`,
+      entregadorCents: 0,
+      appCents: 0,
+      totalCents: 0,
+    };
+  }
+  const matched =
+    DELIVERY_FEE_TIERS_CENTS.find((tier) => safeDist <= tier.maxKm) ??
+    DELIVERY_FEE_TIERS_CENTS[DELIVERY_FEE_TIERS_CENTS.length - 1];
+  return {
+    foraAreaEntrega: false,
+    tierLabel: matched.label,
+    entregadorCents: matched.entregadorCents,
+    appCents: matched.appCents,
+    totalCents: matched.totalCents,
+  };
+}
+
+export interface OrderPricingBreakdown {
+  distanciaKm: number;
+  kmExtras: number;
+  foraAreaEntrega: boolean;
+  subtotal: number;
+  taxaEntregaCliente: number;
+  descontoCupom: number;
+  valorTotalCliente: number;
+  valorEntregador: number;
+  taxaPedidoLoja: number;
+  valorLoja: number;
+  ganhoAppEntrega: number;
+  ganhoAppTotal: number;
+}
+
+function roundMoney(v: number): number {
+  return Math.round((Number.isFinite(v) ? v : 0) * 100) / 100;
+}
+
+export function toCents(v: number | string | null | undefined): number {
+  const num = typeof v === 'number' ? v : Number(v ?? 0);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round(num * 100);
+}
+
+export function fromCents(cents: number): number {
+  return Math.round(cents) / 100;
+}
+
+export function calculateOrderPricing(params: {
+  subtotal: number;
+  distanciaKm: number;
+  rules: DeliveryPricingRules;
+  platformRules?: GfoodPlatformRules;
+  maxAllowedKm?: number;
+  tipoEntrega?: TipoEntrega;
+  entregadorOrigem?: EntregadorOrigem;
+  descontoCupom?: number;
+  mensalista?: boolean;
+  isAguaEGas?: boolean;
+  isDeliveryOwnDriver?: boolean;
+  customDeliveryFeeMode?: LojaTaxaEntregaModo;
+  customDeliveryFeeValue?: number;
+}): OrderPricingBreakdown {
+  const {
+    subtotal,
+    distanciaKm,
+    platformRules,
+    maxAllowedKm = MAX_DELIVERY_DISTANCE_KM,
+    tipoEntrega = 'ENTREGA',
+    entregadorOrigem = 'APP',
+    descontoCupom = 0,
+    mensalista = false,
+    isAguaEGas = false,
+    isDeliveryOwnDriver = false,
+    customDeliveryFeeMode = 'FIXO',
+    customDeliveryFeeValue = 0,
+  } = params;
+  const subtotalCents = Math.max(0, toCents(subtotal));
+  const safeDist = Math.max(0, roundMoney(distanciaKm));
+  const isPickup = tipoEntrega === 'RETIRADA';
+
+  if (isAguaEGas || isDeliveryOwnDriver) {
+    const safeCustomVal = Number.isFinite(Number(customDeliveryFeeValue))
+      ? Math.max(0, Number(customDeliveryFeeValue))
+      : 0;
+    const taxaEntregaCents = isPickup
+      ? 0
+      : customDeliveryFeeMode === 'PERCENTUAL'
+      ? Math.round((subtotalCents * Math.min(100, safeCustomVal)) / 100)
+      : Math.max(0, toCents(safeCustomVal));
+    const grossTotalCents = subtotalCents + taxaEntregaCents;
+    const descontoCents = Math.min(
+      grossTotalCents,
+      Math.max(0, toCents(descontoCupom))
+    );
+    const valorTotalCents = Math.max(
+      0,
+      subtotalCents + taxaEntregaCents - descontoCents
+    );
+    const commissionPct = DELIVERY_OWN_DRIVER_COMMISSION_PCT;
+    const taxaPedidoLojaCents = Math.round(
+      (subtotalCents * commissionPct) / 100
+    );
+    const ganhoAppEntregaCents = 0;
+    const valorEntregadorCents = 0;
+    const ganhoAppTotalCents = taxaPedidoLojaCents;
+    const valorLojaCents = Math.max(
+      0,
+      subtotalCents + taxaEntregaCents - taxaPedidoLojaCents
+    );
+
+    return {
+      distanciaKm: safeDist,
+      kmExtras: 0,
+      foraAreaEntrega: false,
+      subtotal: fromCents(subtotalCents),
+      taxaEntregaCliente: fromCents(taxaEntregaCents),
+      descontoCupom: fromCents(descontoCents),
+      valorTotalCliente: fromCents(valorTotalCents),
+      valorEntregador: fromCents(valorEntregadorCents),
+      taxaPedidoLoja: fromCents(taxaPedidoLojaCents),
+      valorLoja: fromCents(valorLojaCents),
+      ganhoAppEntrega: fromCents(ganhoAppEntregaCents),
+      ganhoAppTotal: fromCents(ganhoAppTotalCents),
+    };
+  }
+
+  const isOwnDriver = entregadorOrigem === 'PROPRIO';
+
+  const feeLookup = isPickup
+    ? {
+        foraAreaEntrega: false,
+        tierLabel: 'Retirada',
+        entregadorCents: 0,
+        appCents: 0,
+        totalCents: 0,
+      }
+    : getDeliveryFeeFromTableCents(safeDist, maxAllowedKm);
+
+  const taxaEntregaCents = feeLookup.totalCents;
+  const grossTotalCents = subtotalCents + taxaEntregaCents;
+  const descontoCents = Math.min(grossTotalCents, Math.max(0, toCents(descontoCupom)));
+  const valorTotalCents = Math.max(0, subtotalCents + taxaEntregaCents - descontoCents);
+
+  // Regra de repasse: Entrega PRÓPRIA cobra só 4,7% de taxa de serviço e repassa resto + frete todo para o lojista
+  if (isOwnDriver && !isPickup) {
+    const taxaPedidoLojaCents = Math.round(
+      (subtotalCents * DELIVERY_OWN_DRIVER_COMMISSION_PCT) / 100
+    );
+    const ganhoAppEntregaCents = 0;
+    const valorEntregadorCents = 0;
+    const ganhoAppTotalCents = taxaPedidoLojaCents;
+    const valorLojaCents = Math.max(
+      0,
+      subtotalCents + taxaEntregaCents - taxaPedidoLojaCents
+    );
+
+    return {
+      distanciaKm: safeDist,
+      kmExtras: 0,
+      foraAreaEntrega: feeLookup.foraAreaEntrega,
+      subtotal: fromCents(subtotalCents),
+      taxaEntregaCliente: fromCents(taxaEntregaCents),
+      descontoCupom: fromCents(descontoCents),
+      valorTotalCliente: fromCents(valorTotalCents),
+      valorEntregador: fromCents(valorEntregadorCents),
+      taxaPedidoLoja: fromCents(taxaPedidoLojaCents),
+      valorLoja: fromCents(valorLojaCents),
+      ganhoAppEntrega: fromCents(ganhoAppEntregaCents),
+      ganhoAppTotal: fromCents(ganhoAppTotalCents),
+    };
+  }
+
+  const taxaEntregadorAppPct = Math.min(
+    100,
+    Math.max(
+      0,
+      Number.isFinite(platformRules?.taxaEntregadorAppPct)
+        ? Number(platformRules?.taxaEntregadorAppPct)
+        : DEFAULT_TAXA_ENTREGADOR_APP_PCT
+    )
+  );
+
+  let valorEntregadorCents = 0;
+  let ganhoAppEntregaCents = 0;
+  const taxaPedidoLojaCents = calculateStoreFeeCents({
+    subtotalCents,
+    distanciaKm: safeDist,
+    tipoEntrega,
+    entregadorOrigem,
+    mensalista,
+    platformRules,
+  });
+
+  if (isPickup || feeLookup.foraAreaEntrega || taxaEntregaCents <= 0) {
+    valorEntregadorCents = 0;
+    ganhoAppEntregaCents = 0;
+  } else {
+    ganhoAppEntregaCents = Math.round(
+      (taxaEntregaCents * taxaEntregadorAppPct) / 100
+    );
+    valorEntregadorCents = Math.max(0, taxaEntregaCents - ganhoAppEntregaCents);
+  }
+
+  const ganhoAppTotalCents = ganhoAppEntregaCents + taxaPedidoLojaCents;
+  const valorLojaCents = Math.max(0, subtotalCents - taxaPedidoLojaCents);
+
+  return {
+    distanciaKm: safeDist,
+    kmExtras: 0,
+    foraAreaEntrega: feeLookup.foraAreaEntrega,
+    subtotal: fromCents(subtotalCents),
+    taxaEntregaCliente: fromCents(taxaEntregaCents),
+    descontoCupom: fromCents(descontoCents),
+    valorTotalCliente: fromCents(valorTotalCents),
+    valorEntregador: fromCents(valorEntregadorCents),
+    taxaPedidoLoja: fromCents(taxaPedidoLojaCents),
+    valorLoja: fromCents(valorLojaCents),
+    ganhoAppEntrega: fromCents(ganhoAppEntregaCents),
+    ganhoAppTotal: fromCents(ganhoAppTotalCents),
+  };
+}
+
+export interface Registro {
+  id: number;
+  tipo: string;
+  admNome?: string;
+  descricao: string;
+  valor: string | null;
+  createdAt: string;
+}
+
+export interface Configuracao {
+  id: number;
+  chave: string;
+  valor: string;
+  updatedAt: string;
+}
+
+export interface ChamadoSuporte {
+  id: number;
+  origem: 'ENTREGADOR' | 'LOJA' | 'CLIENTE';
+  remetenteNome: string;
+  assunto: string;
+  mensagem: string;
+  status: 'ABERTO' | 'EM_ATENDIMENTO' | 'RESOLVIDO';
+  respostaAdm: string;
+  createdAt: string;
+}
+
+export interface BootstrapData {
+  ambiente?: 'PRODUÇÃO' | 'DESENVOLVIMENTO';
+  maintenanceMode?: boolean;
+  lojas: Loja[];
+  entregadores: Entregador[];
+  entregadorLogins: EntregadorLoginRecord[];
+  clientes: Cliente[];
+  colaboradores: Colaborador[];
+  pedidos: Pedido[];
+  pedidoMensagens: PedidoMensagem[];
+  cupons: Cupom[];
+  notificacoes: Notificacao[];
+  feedbacks: FeedbackItem[];
+  socios: Socio[];
+  registros: Registro[];
+  configuracoes: Configuracao[];
+  chamadosSuporte: ChamadoSuporte[];
+}
+
+export function haversineKm(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+export interface ProximityCandidate {
+  entregador: Entregador;
+  distanciaKm: number;
+  maxKm: number;
+}
+
+export function getAvailableDriversForStore(
+  loja: Loja | undefined,
+  entregadores: Entregador[],
+  recusadoPorIds: number[] = [],
+  platformRules?: GfoodPlatformRules
+): ProximityCandidate[] {
+  if (!loja) return [];
+  const recusados = new Set(recusadoPorIds);
+  const now = Date.now();
+
+  return entregadores
+    .filter((e) => {
+      const inativoCooldown =
+        e.inativoAte && new Date(e.inativoAte).getTime() > now;
+      return (
+        !inativoCooldown &&
+        e.status === 'ONLINE' &&
+        e.gpsAtivo &&
+        e.lat !== null &&
+        e.lng !== null &&
+        !recusados.has(e.id)
+      );
+    })
+    .map((e) => {
+      const vehicleKm = getVehicleMaxKm(e.tipoVeiculo || e.veiculo, platformRules);
+      const maxKm = Math.min(MAX_DISPATCH_RADIUS_KM, Math.max(vehicleKm, MAX_DISPATCH_RADIUS_KM));
+      return {
+        entregador: e,
+        distanciaKm: haversineKm(loja.lat, loja.lng, e.lat as number, e.lng as number),
+        maxKm,
+      };
+    })
+    .filter((item) => item.distanciaKm <= MAX_DISPATCH_RADIUS_KM)
+    .sort((a, b) => {
+      if (a.distanciaKm !== b.distanciaKm) {
+        return a.distanciaKm - b.distanciaKm;
+      }
+      return (a.entregador.nivel ?? 1) - (b.entregador.nivel ?? 1);
+    });
+}
+
+export function getProximityDispatchQueue(
+  pedido: Pedido,
+  loja: Loja | undefined,
+  entregadores: Entregador[],
+  platformRules?: GfoodPlatformRules
+): ProximityCandidate[] {
+  if (!loja) return [];
+  if (pedido.tipoEntrega === 'RETIRADA' || pedido.entregadorOrigem === 'PROPRIO') {
+    return [];
+  }
+  const hasDestino =
+    Number.isFinite(pedido.destinoLat) &&
+    Number.isFinite(pedido.destinoLng) &&
+    (pedido.destinoLat !== 0 || pedido.destinoLng !== 0);
+
+  const list = getAvailableDriversForStore(
+    loja,
+    entregadores,
+    pedido.recusadoPorIds ?? [],
+    platformRules
+  ).filter((item) => {
+    if (item.distanciaKm > MAX_DISPATCH_RADIUS_KM) return false;
+    if (hasDestino && item.entregador.lat !== null && item.entregador.lng !== null) {
+      const distCliente = haversineKm(
+        pedido.destinoLat,
+        pedido.destinoLng,
+        item.entregador.lat,
+        item.entregador.lng
+      );
+      if (distCliente > MAX_DISPATCH_RADIUS_KM) return false;
+    }
+    return true;
+  });
+
+  if (pedido.chamadaEntregadorId) {
+    const idx = list.findIndex(
+      (item) => item.entregador.id === pedido.chamadaEntregadorId
+    );
+    if (idx > 0) {
+      const [activeCall] = list.splice(idx, 1);
+      list.unshift(activeCall);
+    }
+  }
+  return list;
+}
+
+export function getNearbyTransferDriversForPedido(
+  pedido: Pedido,
+  loja: Loja | undefined,
+  entregadores: Entregador[],
+  excludeDriverId?: number | null
+): Array<{ entregador: Entregador; distanciaKm: number }> {
+  const brokenDriver = excludeDriverId
+    ? entregadores.find((e) => e.id === excludeDriverId)
+    : undefined;
+  const refLat =
+    brokenDriver && typeof brokenDriver.lat === 'number'
+      ? brokenDriver.lat
+      : loja?.lat ?? pedido.destinoLat;
+  const refLng =
+    brokenDriver && typeof brokenDriver.lng === 'number'
+      ? brokenDriver.lng
+      : loja?.lng ?? pedido.destinoLng;
+  const now = Date.now();
+
+  return entregadores
+    .filter((e) => {
+      if (excludeDriverId && e.id === excludeDriverId) return false;
+      const inativoCooldown =
+        e.inativoAte && new Date(e.inativoAte).getTime() > now;
+      return (
+        !inativoCooldown &&
+        e.status === 'ONLINE' &&
+        e.gpsAtivo &&
+        e.lat !== null &&
+        e.lng !== null
+      );
+    })
+    .map((e) => ({
+      entregador: e,
+      distanciaKm: haversineKm(refLat, refLng, e.lat as number, e.lng as number),
+    }))
+    .sort((a, b) => a.distanciaKm - b.distanciaKm);
+}
+
+export function formatCentsBRL(centavos: number): string {
+  const safeCents = Math.round(Number.isFinite(centavos) ? centavos : 0);
+  const valor_em_reais = safeCents / 100;
+  return valor_em_reais.toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+}
+
+export function formatBRL(val: string | number | null | undefined): string {
+  const centavos = toCents(val);
+  return formatCentsBRL(centavos);
+}
+
+export function formatDateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '-';
+  return date.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function isSameDay(iso: string): boolean {
+  const d = new Date(iso);
+  const now = new Date();
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  );
+}
+
+export function stripDocumentDigits(value: string): string {
+  return String(value ?? '').replace(/\D/g, '');
+}
+
+export function maskCpf(value: string): string {
+  const digits = stripDocumentDigits(value).slice(0, 11);
+  if (digits.length <= 3) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
+  if (digits.length <= 9) {
+    return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
+  }
+  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9, 11)}`;
+}
+
+export function maskCnpj(value: string): string {
+  const digits = stripDocumentDigits(value).slice(0, 14);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 5) return `${digits.slice(0, 2)}.${digits.slice(2)}`;
+  if (digits.length <= 8) {
+    return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5)}`;
+  }
+  if (digits.length <= 12) {
+    return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8)}`;
+  }
+  return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8, 12)}-${digits.slice(12, 14)}`;
+}
+
+export function maskCpfOrCnpj(value: string): string {
+  const digits = stripDocumentDigits(value).slice(0, 14);
+  return digits.length <= 11 ? maskCpf(digits) : maskCnpj(digits);
+}
+
+export function isValidCpf(value: string): boolean {
+  const digits = stripDocumentDigits(value);
+  if (digits.length !== 11 || /^(\d)\1{10}$/.test(digits)) return false;
+
+  let sum = 0;
+  for (let i = 0; i < 9; i += 1) {
+    sum += Number(digits[i]) * (10 - i);
+  }
+  let check1 = (sum * 10) % 11;
+  if (check1 === 10) check1 = 0;
+  if (check1 !== Number(digits[9])) return false;
+
+  sum = 0;
+  for (let i = 0; i < 10; i += 1) {
+    sum += Number(digits[i]) * (11 - i);
+  }
+  let check2 = (sum * 10) % 11;
+  if (check2 === 10) check2 = 0;
+  return check2 === Number(digits[10]);
+}
+
+export function isValidCnpj(value: string): boolean {
+  const digits = stripDocumentDigits(value);
+  if (digits.length !== 14 || /^(\d)\1{13}$/.test(digits)) return false;
+
+  const weights1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  let sum = 0;
+  for (let i = 0; i < 12; i += 1) {
+    sum += Number(digits[i]) * weights1[i];
+  }
+  let mod = sum % 11;
+  const check1 = mod < 2 ? 0 : 11 - mod;
+  if (check1 !== Number(digits[12])) return false;
+
+  const weights2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  sum = 0;
+  for (let i = 0; i < 13; i += 1) {
+    sum += Number(digits[i]) * weights2[i];
+  }
+  mod = sum % 11;
+  const check2 = mod < 2 ? 0 : 11 - mod;
+  return check2 === Number(digits[13]);
+}
+
+export function isValidCpfOrCnpj(value: string): boolean {
+  const digits = stripDocumentDigits(value);
+  if (digits.length === 11) return isValidCpf(digits);
+  if (digits.length === 14) return isValidCnpj(digits);
+  return false;
+}
+
+export function isValidEmail(value: string): boolean {
+  const trimmed = String(value ?? '').trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed);
+}
+
+export function isSafeExternalUrl(url: string | null | undefined): boolean {
+  const trimmed = String(url ?? '').trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export const GIFT_CARDS_CONFIG_KEY = 'btm_cartoes_presente_v1';
+export const WALLET_TOPUPS_CONFIG_KEY = 'btm_recargas_saldo_v1';
+export const ORDER_MP_PAYMENTS_CONFIG_KEY = 'btm_pedidos_mp_pagamentos_v1';
+
+export interface GiftCardBtm {
+  id: string;
+  codigo: string;
+  valor: number;
+  ativo: boolean;
+  usado: boolean;
+  usadoPorClienteId?: number | null;
+  usadoPorNome?: string | null;
+  usadoEm?: string | null;
+  criadoEm: string;
+  criadoPor?: string;
+}
+
+export type MercadoPagoMode = 'TESTE' | 'REAL';
+
+export interface MercadoPagoConfigSummary {
+  mode: MercadoPagoMode;
+  hasTestToken: boolean;
+  testTokenMasked: string;
+  testTokenValid: boolean;
+  testTokenError?: string;
+  hasProdToken: boolean;
+  prodTokenMasked: string;
+  prodTokenValid: boolean;
+  prodTokenError?: string;
+  tokensDuplicated: boolean;
+  hasTestPublicKey: boolean;
+  testPublicKeyMasked: string;
+  testPublicKeyValid: boolean;
+  testPublicKeyError?: string;
+  hasProdPublicKey: boolean;
+  prodPublicKeyMasked: string;
+  prodPublicKeyValid: boolean;
+  prodPublicKeyError?: string;
+  publicKeysDuplicated: boolean;
+  activeTokenReady: boolean;
+  activeTokenMasked: string;
+  activePublicKeyReady: boolean;
+  activePublicKeyMasked: string;
+  activeEnvironmentLabel: 'TESTE' | 'PRODUÇÃO';
+  webhookUrl: string;
+}
+
+export interface MercadoPagoPublicConfig {
+  mode: MercadoPagoMode;
+  publicKey: string;
+  pixReady: boolean;
+  cardReady: boolean;
+}
+
+export interface OrderMercadoPagoPayment {
+  pedidoId: number;
+  mpPaymentId: string;
+  metodo: 'PIX' | 'CARTAO';
+  modo: MercadoPagoMode;
+  status: 'PENDENTE' | 'APROVADO' | 'RECUSADO' | 'CANCELADO';
+  mpStatus: string;
+  mpStatusDetail?: string;
+  rejectionMessage?: string;
+  valor: number;
+  qrCode?: string;
+  qrCodeBase64?: string;
+  ticketUrl?: string;
+  expiraEm?: string | null;
+  cardLast4?: string;
+  paymentMethodId?: string;
+  installments?: number;
+  criadoEm: string;
+  atualizadoEm: string;
+  aprovadoEm?: string | null;
+}
+
+export interface MercadoPagoTestPixResult {
+  mpPaymentId: string;
+  status: string;
+  statusDetail: string;
+  amount: number;
+  qrCode: string;
+  qrCodeBase64: string;
+  ticketUrl: string;
+  dateOfExpiration: string | null;
+  mode: MercadoPagoMode;
+  tokenMasked: string;
+}
+
+export function isMercadoPagoTestToken(token: string | null | undefined): boolean {
+  const clean = String(token ?? '').trim();
+  return clean.startsWith('TEST-') && clean.length >= 16;
+}
+
+export function isMercadoPagoProdToken(token: string | null | undefined): boolean {
+  const clean = String(token ?? '').trim();
+  return clean.startsWith('APP_USR-') && clean.length >= 16;
+}
+
+function isLikelyCompleteMpAccessToken(clean: string): boolean {
+  // Access Tokens reais do Mercado Pago (TEST- e APP_USR-) têm ~68-80 caracteres e 5 partes separadas por hífen
+  return !/\s/.test(clean) && clean.length >= 45 && clean.split('-').length >= 5;
+}
+
+export function validateMercadoPagoTokenInput(
+  slot: MercadoPagoMode,
+  rawToken: string
+): string | null {
+  const clean = String(rawToken ?? '').trim();
+  if (!clean) return null;
+  if (slot === 'TESTE') {
+    if (clean.startsWith('APP_USR-')) {
+      return 'Esse é token de produção, cola no campo de produção';
+    }
+    if (!clean.startsWith('TEST-')) {
+      return 'O campo TESTE só aceita token que começa com TEST-.';
+    }
+    if (!isLikelyCompleteMpAccessToken(clean)) {
+      return 'Access Token TESTE incompleto ou inválido. Um Access Token completo do Mercado Pago tem cerca de 70 caracteres (ex.: TEST-123456...-010203-abc...-123456). Confira em Credenciais de teste.';
+    }
+    return null;
+  }
+  if (clean.startsWith('TEST-')) {
+    return 'Esse é token de teste, cola no campo de teste';
+  }
+  if (!clean.startsWith('APP_USR-')) {
+    return 'O campo PRODUÇÃO só aceita token que começa com APP_USR-.';
+  }
+  if (!isLikelyCompleteMpAccessToken(clean)) {
+    return 'Access Token PRODUÇÃO incompleto ou inválido. Um Access Token completo do Mercado Pago tem cerca de 72 caracteres (ex.: APP_USR-123456...-010203-abc...-123456). Confira em Credenciais de produção.';
+  }
+  return null;
+}
+
+export function validateMercadoPagoPublicKeyInput(
+  slot: MercadoPagoMode,
+  rawKey: string
+): string | null {
+  const clean = String(rawKey ?? '').trim();
+  if (!clean) return null;
+  if (slot === 'TESTE') {
+    if (clean.startsWith('APP_USR-')) {
+      return 'Essa é Public Key de produção, cola no campo de produção';
+    }
+    if (!clean.startsWith('TEST-')) {
+      return 'A Public Key TESTE só aceita chave que começa com TEST-.';
+    }
+    if (clean.length < 16) {
+      return 'Public Key TESTE incompleta. Cole a chave completa começando com TEST-.';
+    }
+    return null;
+  }
+  if (clean.startsWith('TEST-')) {
+    return 'Essa é Public Key de teste, cola no campo de teste';
+  }
+  if (!clean.startsWith('APP_USR-')) {
+    return 'A Public Key PRODUÇÃO só aceita chave que começa com APP_USR-.';
+  }
+  if (clean.length < 16) {
+    return 'Public Key PRODUÇÃO incompleta. Cole a chave completa começando com APP_USR-.';
+  }
+  return null;
+}
+
+export interface WalletTopUpPayment {
+  id: string;
+  clienteId: number;
+  clienteNome: string;
+  valor: number;
+  metodo: 'PIX' | 'CREDITO' | 'DEBITO';
+  status: 'PENDENTE' | 'APROVADO' | 'RECUSADO' | 'CANCELADO';
+  provider?: 'MERCADO_PAGO';
+  modo?: MercadoPagoMode;
+  mpPaymentId?: string;
+  mpStatus?: string;
+  qrCode?: string;
+  qrCodeBase64?: string;
+  ticketUrl?: string;
+  expiraEm?: string | null;
+  pixChave?: string;
+  cartaoFinal?: string;
+  cartaoBandeira?: string;
+  criadoEm: string;
+  aprovadoEm?: string | null;
+}
+
+export function parseGiftCardsBtm(
+  configs: Array<{ chave: string; valor: string }> | undefined | null
+): GiftCardBtm[] {
+  const raw = configs?.find((c) => c.chave === GIFT_CARDS_CONFIG_KEY)?.valor;
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is GiftCardBtm =>
+        Boolean(item) &&
+        typeof item.id === 'string' &&
+        typeof item.codigo === 'string' &&
+        typeof item.valor === 'number'
+    );
+  } catch {
+    return [];
+  }
+}
+
+export const ADULT_AGE_ERROR = 'Precisa ter 18 anos ou mais';
+export const PASSWORD_PERSONAL_INFO_ERROR =
+  'Sua senha não pode ser seu CPF, sua data de nascimento ou seu telefone. Crie outra senha';
+export const PASSWORD_STRENGTH_ERROR =
+  'A senha deve ter no mínimo 8 caracteres, com letras e números.';
+
+export function parseBirthDate(
+  raw: string | null | undefined
+): { year: number; month: number; day: number; isoDate: string } | null {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return null;
+
+  let year = 0;
+  let month = 0;
+  let day = 0;
+
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  const brMatch = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(trimmed);
+
+  if (isoMatch) {
+    year = Number(isoMatch[1]);
+    month = Number(isoMatch[2]);
+    day = Number(isoMatch[3]);
+  } else if (brMatch) {
+    day = Number(brMatch[1]);
+    month = Number(brMatch[2]);
+    year = Number(brMatch[3]);
+  } else {
+    return null;
+  }
+
+  if (year < 1900 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+  const dt = new Date(year, month - 1, day);
+  if (
+    dt.getFullYear() !== year ||
+    dt.getMonth() !== month - 1 ||
+    dt.getDate() !== day
+  ) {
+    return null;
+  }
+
+  const isoDate = `${String(year).padStart(4, '0')}-${String(month).padStart(
+    2,
+    '0'
+  )}-${String(day).padStart(2, '0')}`;
+  return { year, month, day, isoDate };
+}
+
+export function calculateAgeFromBirthDate(
+  raw: string | null | undefined,
+  now: Date = new Date()
+): number | null {
+  const parsed = parseBirthDate(raw);
+  if (!parsed) return null;
+
+  const birthDate = new Date(parsed.year, parsed.month - 1, parsed.day);
+  if (birthDate.getTime() > now.getTime()) return null;
+
+  let age = now.getFullYear() - parsed.year;
+  const monthDiff = now.getMonth() + 1 - parsed.month;
+  if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < parsed.day)) {
+    age -= 1;
+  }
+  if (age < 0 || age > 130) return null;
+  return age;
+}
+
+export function validateAdultBirthDate(
+  raw: string | null | undefined
+):
+  | { ok: true; age: number; isoDate: string }
+  | { ok: false; age: number | null; error: string } {
+  const parsed = parseBirthDate(raw);
+  if (!parsed) {
+    return {
+      ok: false,
+      age: null,
+      error: 'Informe uma Data de Nascimento válida.',
+    };
+  }
+  const age = calculateAgeFromBirthDate(parsed.isoDate);
+  if (age === null) {
+    return {
+      ok: false,
+      age: null,
+      error: 'Informe uma Data de Nascimento válida.',
+    };
+  }
+  if (age < 18) {
+    return {
+      ok: false,
+      age,
+      error: ADULT_AGE_ERROR,
+    };
+  }
+  return { ok: true, age, isoDate: parsed.isoDate };
+}
+
+export function validateStrongPassword(
+  password: string,
+  personal?: {
+    cpf?: string | null;
+    dataNascimento?: string | null;
+    telefone?: string | null;
+  }
+): string | null {
+  const pwd = String(password ?? '');
+  const pwdLower = pwd.toLowerCase();
+  const pwdDigits = pwd.replace(/\D/g, '');
+
+  // 1. Check CPF / CNPJ
+  const rawCpf = String(personal?.cpf ?? '').trim();
+  const cpfDigits = stripDocumentDigits(rawCpf);
+  if (cpfDigits.length >= 11) {
+    if (
+      pwdDigits.includes(cpfDigits) ||
+      pwdDigits.includes(cpfDigits.slice(0, 9)) ||
+      (rawCpf.length >= 11 && pwdLower.includes(rawCpf.toLowerCase()))
+    ) {
+      return PASSWORD_PERSONAL_INFO_ERROR;
+    }
+  }
+
+  // 2. Check Data de Nascimento
+  const parsedBirth = parseBirthDate(personal?.dataNascimento);
+  if (parsedBirth) {
+    const dd = String(parsedBirth.day).padStart(2, '0');
+    const mm = String(parsedBirth.month).padStart(2, '0');
+    const yyyy = String(parsedBirth.year).padStart(4, '0');
+    const yy = yyyy.slice(-2);
+
+    const digitPatterns = [
+      `${dd}${mm}${yyyy}`,
+      `${dd}${mm}${yy}`,
+      `${yyyy}${mm}${dd}`,
+    ];
+    const textPatterns = [
+      `${dd}/${mm}/${yyyy}`,
+      `${dd}-${mm}-${yyyy}`,
+      `${dd}.${mm}.${yyyy}`,
+      `${yyyy}-${mm}-${dd}`,
+      `${yyyy}/${mm}/${dd}`,
+      `${dd}/${mm}/${yy}`,
+      `${dd}-${mm}-${yy}`,
+    ];
+    if (
+      digitPatterns.some((pat) => pat.length >= 6 && pwdDigits.includes(pat)) ||
+      textPatterns.some((pat) => pwdLower.includes(pat))
+    ) {
+      return PASSWORD_PERSONAL_INFO_ERROR;
+    }
+  }
+
+  // 3. Check Telefone
+  const rawPhone = String(personal?.telefone ?? '').trim();
+  let phoneDigits = stripDocumentDigits(rawPhone);
+  if (phoneDigits.length >= 12 && phoneDigits.startsWith('55')) {
+    phoneDigits = phoneDigits.slice(2);
+  }
+  if (phoneDigits.length >= 8) {
+    const candidates = new Set<string>([
+      phoneDigits,
+      phoneDigits.slice(-8),
+    ]);
+    if (phoneDigits.length >= 9) {
+      candidates.add(phoneDigits.slice(-9));
+    }
+    if (
+      Array.from(candidates).some(
+        (cand) => cand.length >= 8 && pwdDigits.includes(cand)
+      ) ||
+      (rawPhone.length >= 8 && pwdLower.includes(rawPhone.toLowerCase()))
+    ) {
+      return PASSWORD_PERSONAL_INFO_ERROR;
+    }
+  }
+
+  // 4. Minimum 8 characters with letters AND numbers
+  if (pwd.length < 8 || !/[A-Za-zÀ-ÿ]/.test(pwd) || !/\d/.test(pwd)) {
+    return PASSWORD_STRENGTH_ERROR;
+  }
+
+  return null;
+}
+
+export const SIGNATURE_REVIEW_CONFIG_PREFIX = 'signature_review_v1_';
+
+export type SignatureReviewStatus =
+  | 'EM_ANALISE'
+  | 'APROVADO'
+  | 'PENDENCIA_ASSINATURA';
+
+export type SignatureReviewPortal = 'LOJA' | 'ENTREGADOR';
+
+export interface SignatureReviewRecord {
+  portal: SignatureReviewPortal;
+  targetId: number;
+  status: SignatureReviewStatus;
+  motivoPendencia?: string;
+  nome?: string;
+  email?: string;
+  documento?: string;
+  proprietarioNome?: string;
+  telefone?: string;
+  tipoVeiculo?: string;
+  logoDataUrl?: string;
+  termoAssinadoDataUrl?: string;
+  termoAssinadoNome?: string;
+  rgIdentidadeDataUrl?: string;
+  rgIdentidadeNome?: string;
+  cnhArquivoDataUrl?: string;
+  cnhArquivoNome?: string;
+  crlvArquivoDataUrl?: string;
+  crlvArquivoNome?: string;
+  fotoRosto?: string;
+  submittedAt: string;
+  updatedAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+}
+
+export const DRIVER_SIGNUP_VEHICLE_OPTIONS: Array<{
+  id: 'BICICLETA' | 'BIKE_ELETRICA' | 'MOTO';
+  label: string;
+  defaultMaxKm: number;
+}> = [
+  { id: 'BICICLETA', label: 'Bicicleta', defaultMaxKm: 2 },
+  { id: 'BIKE_ELETRICA', label: 'Bike elétrica', defaultMaxKm: 4 },
+  { id: 'MOTO', label: 'Moto', defaultMaxKm: 7 },
+];
+
+

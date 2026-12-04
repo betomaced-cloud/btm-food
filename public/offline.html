@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#FF6600" />
+    <title>BTMFood — Sem conexão</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: #000000;
+        color: #ffffff;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 360px;
+        background: #121212;
+        border: 1px solid rgba(255, 102, 0, 0.45);
+        border-radius: 24px;
+        padding: 28px 24px;
+        text-align: center;
+      }
+      .icon {
+        width: 88px;
+        height: 88px;
+        border-radius: 20px;
+        margin: 0 auto 16px;
+        display: block;
+      }
+      h1 { font-size: 22px; font-weight: 800; color: #FF6600; margin-bottom: 8px; }
+      p { font-size: 14px; line-height: 1.5; color: #d4d4d4; margin-bottom: 20px; }
+      button {
+        width: 100%;
+        border: none;
+        border-radius: 14px;
+        padding: 13px 16px;
+        background: #FF6600;
+        color: #ffffff;
+        font-size: 15px;
+        font-weight: 800;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <img class="icon" src="/pwa-192x192.png" alt="BTMFood" />
+      <h1>BTMFood</h1>
+      <p>Você está sem conexão com a internet no momento. Reconecte para ver as lojas e fazer seu pedido.</p>
+      <button type="button" onclick="window.location.reload()">Tentar novamente</button>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "name": "BTM Food",
+  "description": "Plataforma completa de delivery com 4 módulos integrados (ADM, Loja, Cliente e Entregador) sobre banco de dados PostgreSQL único.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

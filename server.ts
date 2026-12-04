@@ -1,0 +1,5673 @@
+import 'dotenv/config';
+import express from 'express';
+import fs from 'fs';
+import path from 'path';
+import zlib from 'zlib';
+import { createServer as createViteServer } from 'vite';
+import { eq } from 'drizzle-orm';
+import { db } from './src/db/index.ts';
+import {
+  clientes,
+  colaboradores,
+  configuracoes,
+  entregadores,
+  lojas,
+  pedidos,
+} from './src/db/schema.ts';
+import {
+  DRIVER_VEHICLE_OPTIONS,
+  DRIVER_VEHICLE_REQUESTS_CONFIG_KEY,
+  type DriverVehicleChangeRequest,
+  OWNER_BYPASS_EMAIL,
+  generateRandomBtmPixKey,
+  getDriverVehicleDisplayLabel,
+  isEmailLikePixKey,
+  isOwnerBypassEmail,
+  normalizeDriverVehicleType,
+  parseDriverVehicleChangeRequests,
+} from './src/types/btm.ts';
+import {
+  type AuthRequest,
+  clearPortalSessionCookie,
+  readPortalSessionFromRequest,
+  requireAuth,
+  requireVerifiedEmail,
+  setPortalSessionCookie,
+} from './src/middleware/auth.ts';
+import { adminAuth } from './src/lib/firebase-admin.ts';
+import { AMBIENTE } from './src/lib/ambiente.ts';
+import { isSmtpConfigured } from './src/lib/mailer.ts';
+import {
+  checkHeavyRainOpenMeteo,
+  HEAVY_RAIN_DIRT_ROAD_MSG,
+} from './src/lib/weather.ts';
+import {
+  decideSignatureReviewByAdm,
+  getSignatureReviewForEntity,
+  listAllSignatureReviewsForAdm,
+  resubmitSignatureDocuments,
+} from './src/lib/signature-review.ts';
+import {
+  getPublicPushConfig,
+  getPushPreference,
+  notifyClientePedidoEvent,
+  notifyClientesPromocao,
+  setPushPreference,
+  upsertPushSubscription,
+} from './src/lib/push-notifications.ts';
+import {
+  addPedidoMensagem,
+  adminConfirmPortalUserEmail,
+  admFinalizarPedido,
+  approveLojaOutroCategory,
+  changeColaboradorSixDigitPin,
+  changePortalPassword,
+  checkClienteCpfExists,
+  completeFirstAdmSetup,
+  confirmarChegadaEntregadorNaLoja,
+  confirmarDevolucaoComCodigoLoja,
+  confirmarRecebimentoAvaliarGorjeta,
+  confirmClienteEmailPasswordReset,
+  confirmEmailByToken,
+  confirmPasswordRecovery,
+  confirmWalletTopUpPix,
+  corrigirClienteEstradaDeChaoPorLoja,
+  createAdmMercadoPagoTestPix,
+  createCupom,
+  createFeedback,
+  createNotificacao,
+  createOrderMercadoPagoPix,
+  createSocio,
+  createWalletTopUp,
+  deleteCliente,
+  deleteClienteAccountByCpf,
+  deleteCupom,
+  deleteLoja,
+  deleteNotificacao,
+  deleteNotificacoesByPortal,
+  deleteSocio,
+  generateGiftCardsBtm,
+  gerarCodigoDevolucaoLoja,
+  registrarIncidenteBarroPedido,
+  completePasswordResetByLink,
+  getAdmPasswordConfig,
+  getFirstAdmSetupStatus,
+  getMercadoPagoConfigSummary,
+  getMercadoPagoPublicConfig,
+  getPasswordResetLinkInfo,
+  handleMercadoPagoWebhookPayment,
+  isAdmMasterPasswordConfigured,
+  isPortalEmailVerifiedInDb,
+  issuePortalEmailOtp,
+  listGiftCardsBtm,
+  markNotificacoesLidas,
+  pagarSocio,
+  payOrderWithMercadoPagoCard,
+  portalLogin,
+  portalSignup,
+  redeemGiftCardBtm,
+  requestClienteEmailPasswordReset,
+  requestPasswordRecovery,
+  resetClientePasswordByWhatsapp,
+  resetEntityTempPassword,
+  resolveAuthoritativePortalSessionFromDb,
+  saveMercadoPagoConfig,
+  setAdmMasterPassword,
+  settleEntityFinance,
+  syncOrderMercadoPagoPaymentStatus,
+  syncWalletTopUpStatus,
+  toggleClienteBloqueado,
+  toggleCupom,
+  toggleGiftCardBtm,
+  updateClienteFlags,
+  updateColaboradorAdmin,
+  updateEntregadorAdmin,
+  updateEntregadorVehicle,
+  updateSocio,
+  verifyAdmPassword,
+  verifyClienteEmailResetCode,
+  verifyClienteWhatsappForReset,
+  verifyPortalEmailCodePublic,
+} from './src/db/gfood-repository.ts';
+import {
+  addClienteCreditos,
+  buildLojasBackupCsv,
+  calculatePedidoQuoteServer,
+  chamarEntregadorPedido,
+  checkEntregadorLockout,
+  cityMatchesTarget,
+  confirmarColetaPedidoLoja,
+  confirmarDevolucaoPedido,
+  confirmEntregadorSensitiveChange,
+  confirmarPixPedido,
+  createAutomaticProductionBackup,
+  createChamadoSuporte,
+  createCliente,
+  createColaborador,
+  createEntregador,
+  createLoja,
+  createPedido,
+  deleteColaborador,
+  deleteEntregador,
+  deletePedido,
+  FakeGpsError,
+  generateEntregadorCameraBypassCode,
+  getBootstrapData,
+  getEntregadorSecurityStatus,
+  getMaintenanceMode,
+  getPublicCatalogBootstrapData,
+  iniciarDevolucaoPedido,
+  issueEmailVerification,
+  issueNewDeviceVerificationCode,
+  logRegistro,
+  marcarChegadaClientePedido,
+  pagarEntregador,
+  pagarLoja,
+  syncRegisteredStoresRealLocations,
+  pagarTodasLojas,
+  pagarTodosEntregadores,
+  recordEntregadorFailedPassword,
+  recusarPedidoEntregador,
+  registerPortalAccount,
+  requestEntregadorSensitiveChange,
+  resolverTrocaVeiculoSuporte,
+  reverterChamadaEntregadorSeExpirada,
+  saveConfiguracoes,
+  setMaintenanceMode,
+  solicitarTrocaVeiculoPedido,
+  syncVerifiedEmailFromFirebase,
+  timeoutAceitePedido,
+  unlockEntregadorSecurity,
+  updateChamadoSuporte,
+  updateCliente,
+  updateEntregadorGps,
+  updateEntregadorStatus,
+  updateLojaConfig,
+  updatePedidoStatus,
+  ValidationError,
+  type VerificationTipo,
+  verifyEmailCode,
+  verifyEntregadorCameraCodeAndLogin,
+  verifyEntregadorFaceAndLogin,
+  verifyNewDeviceEmailCode,
+} from './src/db/repository.ts';
+
+const app = express();
+app.set('trust proxy', 1);
+const PORT = 3000;
+
+app.use(express.json({ limit: '16mb' }));
+
+// Real-time sync hub (Server-Sent Events): notifies all 4 separated BTM apps
+// instantly when any order, status, store, driver, or ADM record changes.
+const realtimeClients = new Set<express.Response>();
+
+function broadcastRealtimeSync(topicPath: string) {
+  if (realtimeClients.size === 0) return;
+  const payload = `event: sync\ndata: ${JSON.stringify({
+    path: topicPath,
+    ts: Date.now(),
+  })}\n\n`;
+  for (const clientRes of realtimeClients) {
+    try {
+      clientRes.write(payload);
+    } catch {
+      realtimeClients.delete(clientRes);
+    }
+  }
+}
+
+app.get('/api/realtime/events', (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+  res.write(`event: connected\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`);
+
+  realtimeClients.add(res);
+  const keepAlive = setInterval(() => {
+    try {
+      res.write(': ping\n\n');
+    } catch {
+      clearInterval(keepAlive);
+      realtimeClients.delete(res);
+    }
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    realtimeClients.delete(res);
+  });
+});
+
+// Disable HTTP caching on API responses and broadcast instant sync on writes
+app.use('/api', (req, res, next) => {
+  if (req.path !== '/realtime/events') {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
+    const reqPath = req.path || '';
+    res.on('finish', () => {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        broadcastRealtimeSync(reqPath);
+      }
+    });
+  }
+  next();
+});
+
+// Global maintenance mode guard (persisted in PostgreSQL configuracoes for all devices)
+app.use('/api', async (req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    next();
+    return;
+  }
+  const urlPath = req.path || '';
+  if (urlPath === '/auth/logout' || urlPath === '/auth/adm-first-setup') {
+    next();
+    return;
+  }
+  const inMaintenance = await getMaintenanceMode();
+  if (!inMaintenance) {
+    next();
+    return;
+  }
+  const session = readPortalSessionFromRequest(req);
+  if (session?.portal === 'ADM') {
+    next();
+    return;
+  }
+  const bodyPortal = String((req.body as Record<string, unknown> | undefined)?.portal ?? '')
+    .trim()
+    .toUpperCase();
+  if (
+    bodyPortal === 'ADM' &&
+    (urlPath === '/auth/portal-login' ||
+      urlPath === '/auth/password-recovery/request' ||
+      urlPath === '/auth/password-recovery/confirm')
+  ) {
+    next();
+    return;
+  }
+  res.status(503).json({
+    error: 'BTMFOOD em manutenção, voltamos já!',
+    maintenanceMode: true,
+  });
+});
+
+app.get('/api/maintenance-status', async (_req, res) => {
+  const maintenanceMode = await getMaintenanceMode();
+  res.json({
+    maintenanceMode,
+    message: 'BTMFOOD em manutenção, voltamos já!',
+  });
+});
+
+function getBaseUrl(req: express.Request): string {
+  const configured = process.env.APP_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, '');
+  const protoHeader = req.headers['x-forwarded-proto'];
+  const proto = Array.isArray(protoHeader)
+    ? protoHeader[0]
+    : typeof protoHeader === 'string' && protoHeader
+    ? protoHeader.split(',')[0].trim()
+    : req.protocol || 'http';
+  const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+  const hostStr = Array.isArray(host) ? host[0] : host;
+  return `${proto}://${hostStr}`.replace(/\/+$/, '');
+}
+
+function getAdmActorName(req: AuthRequest): string {
+  return String(
+    req.customSession?.nome || req.dbUser?.nome || 'Gilberto Macedo'
+  ).trim();
+}
+
+function isAdmPortalSession(req: AuthRequest): boolean {
+  return req.customSession?.portal === 'ADM';
+}
+
+function assertAdmPortalSession(req: AuthRequest, res: express.Response): boolean {
+  if (!isAdmPortalSession(req)) {
+    res.status(403).json({
+      error: 'Acesso negado. Faça login com E-mail e Senha cadastrados no Painel ADM.',
+    });
+    return false;
+  }
+  return true;
+}
+
+function isMainAdmSession(req: AuthRequest): boolean {
+  if (!req.customSession) return false;
+  if (req.customSession.portal !== 'ADM') return false;
+  if (req.customSession.isSocio) return false;
+  return Boolean(req.customSession.isAdmin);
+}
+
+function assertMainAdmOnly(req: AuthRequest, res: express.Response): boolean {
+  if (req.customSession?.isSocio) {
+    res.status(403).json({
+      error: `Você só tem permissão para ${
+        req.customSession.cidadeTravada || 'sua cidade'
+      }`,
+    });
+    return false;
+  }
+  if (!isMainAdmSession(req)) {
+    res.status(403).json({
+      error: 'Acesso negado. Acesso restrito ao Administrador principal.',
+    });
+    return false;
+  }
+  return true;
+}
+
+async function assertMaintenanceAuthorized(
+  req: AuthRequest,
+  res: express.Response
+): Promise<boolean> {
+  const session = req.customSession;
+  if (!session || session.portal !== 'ADM' || session.isSocio) {
+    res.status(403).json({
+      error:
+        'Acesso negado. Apenas ADM, dono ou colaborador autorizado pode alterar o modo manutenção.',
+    });
+    return false;
+  }
+
+  if (session.targetId && Number.isInteger(session.targetId)) {
+    const [colab] = await db
+      .select({ id: colaboradores.id, ativo: colaboradores.ativo })
+      .from(colaboradores)
+      .where(eq(colaboradores.id, session.targetId))
+      .limit(1);
+    if (colab && colab.ativo) {
+      return true;
+    }
+  }
+
+  if (session.isAdmin) {
+    const [admEmailCfg] = await db
+      .select({ valor: configuracoes.valor })
+      .from(configuracoes)
+      .where(eq(configuracoes.chave, 'adm_master_email'))
+      .limit(1);
+    const masterEmail = String(admEmailCfg?.valor || OWNER_BYPASS_EMAIL)
+      .trim()
+      .toLowerCase();
+    const sessionEmail = String(session.email || '')
+      .trim()
+      .toLowerCase();
+    if (sessionEmail && sessionEmail === masterEmail) {
+      return true;
+    }
+  }
+
+  res.status(403).json({
+    error:
+      'Acesso negado. Apenas ADM, dono ou colaborador autorizado pode alterar o modo manutenção.',
+  });
+  return false;
+}
+
+function assertSocioEntityCity(
+  req: AuthRequest,
+  res: express.Response,
+  entityCity: string | null | undefined,
+  entityAddress?: string | null
+): boolean {
+  if (!req.customSession?.isSocio) return true;
+  const allowedCity = String(req.customSession.cidadeTravada ?? '').trim();
+  if (!allowedCity || !cityMatchesTarget(entityCity, entityAddress, allowedCity)) {
+    res.status(403).json({
+      error: `Você só tem permissão para ${allowedCity || 'sua cidade'}`,
+    });
+    return false;
+  }
+  return true;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isSameOriginRequest(req: express.Request): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  const expectedHostRaw = req.headers['x-forwarded-host'] || req.headers.host;
+  const expectedHost = Array.isArray(expectedHostRaw)
+    ? expectedHostRaw[0]
+    : expectedHostRaw;
+  if (!expectedHost) return true;
+  try {
+    return new URL(origin).host === expectedHost;
+  } catch {
+    return false;
+  }
+}
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true });
+});
+
+// CATÁLOGO PÚBLICO SOMENTE LEITURA (estilo iFood: cliente vê lojas e promoções sem login, sem expor dados privados)
+app.get('/api/public/catalog', async (_req, res) => {
+  try {
+    const data = await getPublicCatalogBootstrapData();
+    res.json(data);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Erro ao carregar catálogo público do BTMFood.';
+    res.status(500).json({ error: message });
+  }
+});
+
+// NOTIFICAÇÕES PUSH PWA (FCM + Web Push VAPID)
+app.get('/api/push/config', async (_req, res) => {
+  try {
+    const cfg = await getPublicPushConfig();
+    res.json(cfg);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao carregar configuração de push.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/push/subscribe', async (req, res) => {
+  try {
+    const session = readPortalSessionFromRequest(req);
+    const clienteId =
+      session?.portal === 'CLIENTE' && session.targetId ? Number(session.targetId) : null;
+    const { deviceId, fcmToken, webPushSubscription, enabled } = req.body ?? {};
+    const resolvedDeviceId =
+      typeof deviceId === 'string' && deviceId.trim()
+        ? deviceId.trim()
+        : typeof webPushSubscription?.endpoint === 'string'
+        ? `ep:${webPushSubscription.endpoint.slice(-48)}`
+        : typeof fcmToken === 'string' && fcmToken.trim()
+        ? `fcm:${fcmToken.trim().slice(-48)}`
+        : clienteId
+        ? `cliente:${clienteId}`
+        : '';
+
+    if (!resolvedDeviceId) {
+      res.status(400).json({ error: 'Dispositivo inválido para ativar notificações.' });
+      return;
+    }
+
+    const saved = await upsertPushSubscription({
+      deviceId: resolvedDeviceId,
+      clienteId,
+      enabled: typeof enabled === 'boolean' ? enabled : true,
+      fcmToken: typeof fcmToken === 'string' ? fcmToken : undefined,
+      webPushSubscription:
+        webPushSubscription && typeof webPushSubscription === 'object'
+          ? webPushSubscription
+          : undefined,
+      userAgent: String(req.headers['user-agent'] ?? ''),
+    });
+
+    res.json({
+      ok: true,
+      enabled: saved.enabled,
+      hasFcm: Boolean(saved.fcmToken),
+      hasWebPush: Boolean(saved.webPushSubscription?.endpoint),
+    });
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao registrar notificações push.';
+    res.status(400).json({ error: message });
+  }
+});
+
+app.get('/api/push/preference', async (req, res) => {
+  try {
+    const session = readPortalSessionFromRequest(req);
+    const clienteId =
+      session?.portal === 'CLIENTE' && session.targetId ? Number(session.targetId) : null;
+    const deviceId =
+      typeof req.query?.deviceId === 'string' ? req.query.deviceId.trim() : '';
+    const pref = await getPushPreference({ deviceId, clienteId });
+    res.json(pref);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao consultar preferência de push.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/push/preference', async (req, res) => {
+  try {
+    const session = readPortalSessionFromRequest(req);
+    const clienteId =
+      session?.portal === 'CLIENTE' && session.targetId ? Number(session.targetId) : null;
+    const deviceId =
+      typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim() : '';
+    const enabled = Boolean(req.body?.enabled);
+
+    if (!deviceId && !clienteId) {
+      res.status(400).json({ error: 'Identificador do dispositivo ou conta obrigatório.' });
+      return;
+    }
+
+    const result = await setPushPreference({ deviceId, clienteId, enabled });
+    res.json({ ok: true, ...result });
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao salvar preferência de notificações.';
+    res.status(400).json({ error: message });
+  }
+});
+
+// AUTH & CONFIRMAÇÃO DE EMAIL — sempre consulta o perfil real no PostgreSQL pelo ID
+app.get('/api/auth/status', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    if (!req.customSession) {
+      clearPortalSessionCookie(req, res);
+      res.status(401).json({
+        error: 'Sessão inválida. Faça login novamente.',
+        code: 'SESSION_EXPIRED',
+      });
+      return;
+    }
+
+    const dbSession = await resolveAuthoritativePortalSessionFromDb(req.customSession);
+    if (!dbSession) {
+      clearPortalSessionCookie(req, res);
+      res.status(401).json({
+        error: 'Conta não encontrada ou sessão expirada. Entre novamente.',
+        code: 'SESSION_EXPIRED',
+      });
+      return;
+    }
+
+    let emailVerificado = Boolean(
+      dbSession.emailVerificado || (dbSession.portal === 'ADM' && dbSession.isAdmin)
+    );
+    if (!emailVerificado) {
+      const dbVerified = await isPortalEmailVerifiedInDb(
+        dbSession.portal,
+        dbSession.targetId,
+        dbSession.email
+      );
+      if (dbVerified) {
+        emailVerificado = true;
+      }
+    }
+
+    const updatedSession = {
+      ...dbSession,
+      emailVerificado,
+    };
+    const token = setPortalSessionCookie(req, res, updatedSession);
+    res.json({
+      uid: `portal:${updatedSession.portal}:${updatedSession.targetId ?? updatedSession.email}`,
+      email: updatedSession.email,
+      emailVerificado,
+      portal: updatedSession.portal,
+      smtpConfigured: isSmtpConfigured(),
+      token,
+      customSession: updatedSession,
+    });
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao consultar status de verificação.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.get('/api/auth/confirm-email', async (req, res) => {
+  const token = String(req.query.token ?? '').trim();
+  if (!token) {
+    res.status(400).send(
+      `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8" /><title>BTMFood - Link inválido</title></head><body style="font-family:Arial,sans-serif;background:#FFF6EE;padding:32px;text-align:center;"><div style="max-width:440px;margin:0 auto;background:#fff;padding:28px;border-radius:16px;border:1px solid #FFD6BA;"><h2 style="color:#FF6A00;margin:0 0 8px;">Link inválido</h2><p style="color:#444;font-size:14px;">Solicite um novo e-mail de confirmação pelo aplicativo BTMFood.</p><a href="/" style="display:inline-block;margin-top:14px;background:#FF6A00;color:#fff;text-decoration:none;font-weight:bold;padding:10px 20px;border-radius:10px;">Voltar para o BTMFood</a></div></body></html>`
+    );
+    return;
+  }
+  try {
+    const result = await confirmEmailByToken(token);
+    res.status(200).send(
+      `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>E-mail confirmado - BTMFood</title></head><body style="font-family:Arial,sans-serif;background:#FFF6EE;padding:32px;text-align:center;"><div style="max-width:460px;margin:24px auto;background:#fff;padding:32px;border-radius:20px;border:1px solid #FFD6BA;"><div style="width:56px;height:56px;border-radius:14px;background:#10B981;color:#fff;font-size:28px;line-height:56px;margin:0 auto 14px;">&#10003;</div><h2 style="color:#111;margin:0 0 8px;">E-mail confirmado com sucesso!</h2><p style="color:#555;font-size:14px;line-height:1.5;">O endereço <strong>${escapeHtml(
+        result.email
+      )}</strong> foi confirmado no BTMFood. Seu acesso já está liberado — volte ao aplicativo para entrar.</p><a href="/" style="display:inline-block;margin-top:18px;background:#FF6A00;color:#fff;text-decoration:none;font-weight:bold;padding:12px 24px;border-radius:12px;font-size:14px;">VOLTAR AO BTMFOOD</a></div></body></html>`
+    );
+  } catch (error: unknown) {
+    const msg =
+      error instanceof Error
+        ? error.message
+        : 'Link inválido ou expirado. Clique em REENVIAR E-MAIL DE CONFIRMAÇÃO no app.';
+    res.status(400).send(
+      `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>BTMFood - Confirmação</title></head><body style="font-family:Arial,sans-serif;background:#FFF6EE;padding:32px;text-align:center;"><div style="max-width:460px;margin:24px auto;background:#fff;padding:32px;border-radius:20px;border:1px solid #FFD6BA;"><h2 style="color:#DC2626;margin:0 0 8px;">Não foi possível confirmar</h2><p style="color:#555;font-size:14px;line-height:1.5;">${escapeHtml(
+        msg
+      )}</p><a href="/" style="display:inline-block;margin-top:18px;background:#FF6A00;color:#fff;text-decoration:none;font-weight:bold;padding:12px 24px;border-radius:12px;font-size:14px;">Voltar para o BTMFood</a></div></body></html>`
+    );
+  }
+});
+
+app.post('/api/auth/portal-signup', async (req, res) => {
+  try {
+    if (String(req.body?.portal ?? '').trim().toUpperCase() === 'ADM') {
+      res.status(403).json({
+        error: 'Acesso negado. Não é permitido criar conta de ADM pelo login.',
+      });
+      return;
+    }
+    const result = await portalSignup({
+      ...(req.body ?? {}),
+      baseUrl: getBaseUrl(req),
+    });
+    const token = result.session
+      ? setPortalSessionCookie(req, res, result.session)
+      : undefined;
+    res.status(201).json({ ...result, ...(token ? { token } : {}) });
+  } catch (error: unknown) {
+    const code = error instanceof ValidationError ? error.code : undefined;
+    const status =
+      error instanceof ValidationError
+        ? code === 'CPF_ALREADY_EXISTS' || code === 'EMAIL_ALREADY_EXISTS'
+          ? 409
+          : 400
+        : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao criar cadastro no BTMFood.';
+    res.status(status).json({ error: message, ...(code ? { code } : {}) });
+  }
+});
+
+app.post('/api/auth/cliente-cpf-check', async (req, res) => {
+  try {
+    const { cpf } = req.body ?? {};
+    const result = await checkClienteCpfExists(String(cpf ?? ''));
+    res.json(result);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao verificar CPF.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/auth/cliente-verify-whatsapp', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
+  try {
+    const { cpf, whatsapp } = req.body ?? {};
+    const result = await verifyClienteWhatsappForReset({
+      cpf: String(cpf ?? ''),
+      whatsapp: String(whatsapp ?? ''),
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Erro ao validar CPF e WhatsApp.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/auth/cliente-reset-password-whatsapp', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
+  try {
+    const { cpf, whatsapp, resetToken, newPassword } = req.body ?? {};
+    const session = await resetClientePasswordByWhatsapp({
+      cpf: String(cpf ?? ''),
+      whatsapp: String(whatsapp ?? ''),
+      resetToken: String(resetToken ?? ''),
+      newPassword: String(newPassword ?? ''),
+    });
+    const token = setPortalSessionCookie(req, res, session);
+    res.json({
+      ok: true,
+      session,
+      token,
+      smtpConfigured: isSmtpConfigured(),
+    });
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao trocar a senha.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/auth/cliente-delete-by-cpf', async (_req: AuthRequest, res) => {
+  res.status(403).json({
+    error:
+      'Clientes reais só podem ser excluídos pelo Administrador com senha no Painel ADM.',
+  });
+});
+
+app.post('/api/auth/cliente-reset-email/request', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
+  try {
+    const { cpf, email } = req.body ?? {};
+    const result = await requestClienteEmailPasswordReset({
+      cpf: String(cpf ?? ''),
+      email: String(email ?? '').trim().toLowerCase(),
+      baseUrl: getBaseUrl(req),
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Erro ao enviar link de redefinição para o e-mail.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/auth/cliente-reset-email/verify-code', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
+  try {
+    const { cpf, email, code } = req.body ?? {};
+    const result = await verifyClienteEmailResetCode({
+      cpf: String(cpf ?? ''),
+      email: String(email ?? ''),
+      code: String(code ?? ''),
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Erro ao validar o código de 6 números.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/auth/cliente-reset-email/confirm', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
+  try {
+    const { cpf, email, resetToken, newPassword, confirmPassword } = req.body ?? {};
+    const session = await confirmClienteEmailPasswordReset({
+      cpf: String(cpf ?? ''),
+      email: String(email ?? ''),
+      resetToken: String(resetToken ?? ''),
+      newPassword: String(newPassword ?? ''),
+      confirmPassword:
+        typeof confirmPassword === 'string' ? confirmPassword : undefined,
+    });
+    const token = setPortalSessionCookie(req, res, session);
+    res.json({
+      ok: true,
+      session,
+      token,
+      smtpConfigured: isSmtpConfigured(),
+    });
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao trocar a senha.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.get('/api/auth/adm-first-setup-status', async (_req, res) => {
+  try {
+    const status = await getFirstAdmSetupStatus();
+    res.json(status);
+  } catch {
+    res.status(500).json({ error: 'Erro ao verificar status inicial do ADM.' });
+  }
+});
+
+app.post('/api/auth/adm-first-setup', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
+  try {
+    const { email, password, dataNascimento } = req.body ?? {};
+    const session = await completeFirstAdmSetup({
+      email: String(email ?? ''),
+      password: String(password ?? ''),
+      dataNascimento: typeof dataNascimento === 'string' ? dataNascimento : '',
+    });
+    const token = setPortalSessionCookie(req, res, session);
+    res.status(201).json({
+      session,
+      token,
+      needsFirstAdmSetup: false,
+      smtpConfigured: isSmtpConfigured(),
+    });
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao criar o primeiro ADM.';
+    const status =
+      error instanceof ValidationError
+        ? message.toLowerCase().startsWith('acesso negado')
+          ? 403
+          : 400
+        : 500;
+    res.status(status).json({ error: message });
+  }
+});
+
+// Proteção Anti-Hack (server-side): bloqueia após 3 senhas incorretas consecutivas por IP/portal/conta
+interface PasswordAntiHackRecord {
+  failedAttempts: number;
+  totalStrikes: number;
+  lastFailedAt: number;
+  lockedUntil: number;
+}
+
+const ANTI_HACK_MAX_ATTEMPTS = 3;
+const ANTI_HACK_WINDOW_MS = 15 * 60 * 1000;
+const ANTI_HACK_FIRST_COOLDOWN_MS = 15 * 1000;
+const ANTI_HACK_REPEAT_COOLDOWN_MS = 5 * 60 * 1000;
+const ANTI_HACK_MAX_TRACKED_KEYS = 5000;
+const passwordAntiHackMap = new Map<string, PasswordAntiHackRecord>();
+
+function getAntiHackClientIp(req: express.Request): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  const raw = Array.isArray(forwarded)
+    ? forwarded[0]
+    : typeof forwarded === 'string' && forwarded
+    ? forwarded.split(',')[0]
+    : req.socket.remoteAddress || 'unknown';
+  return String(raw || 'unknown').trim().toLowerCase().slice(0, 120);
+}
+
+function getAntiHackKeys(
+  req: express.Request,
+  portal: string,
+  identifier?: string
+): string[] {
+  const ip = getAntiHackClientIp(req);
+  const cleanPortal = String(portal || 'CLIENTE').trim().toUpperCase();
+  const cleanId = String(identifier || '').trim().toLowerCase().slice(0, 160);
+  const keys = [`${ip}::${cleanPortal}`];
+  if (cleanId) {
+    keys.push(`${ip}::${cleanPortal}::${cleanId}`);
+  }
+  return keys;
+}
+
+function getFreshAntiHackRecord(key: string, now: number): PasswordAntiHackRecord {
+  const existing = passwordAntiHackMap.get(key);
+  if (!existing) {
+    return { failedAttempts: 0, totalStrikes: 0, lastFailedAt: 0, lockedUntil: 0 };
+  }
+  if (now - existing.lastFailedAt > ANTI_HACK_WINDOW_MS && existing.lockedUntil <= now) {
+    passwordAntiHackMap.delete(key);
+    return { failedAttempts: 0, totalStrikes: 0, lastFailedAt: 0, lockedUntil: 0 };
+  }
+  return existing;
+}
+
+function setAntiHackRecord(key: string, record: PasswordAntiHackRecord): void {
+  if (!passwordAntiHackMap.has(key) && passwordAntiHackMap.size >= ANTI_HACK_MAX_TRACKED_KEYS) {
+    const oldestKey = passwordAntiHackMap.keys().next().value;
+    if (oldestKey) passwordAntiHackMap.delete(oldestKey);
+  }
+  passwordAntiHackMap.set(key, record);
+}
+
+function checkAntiHackLockout(
+  req: express.Request,
+  portal: string,
+  identifier?: string
+): { locked: boolean; retryAfterSeconds: number } {
+  const now = Date.now();
+  let maxLockedUntil = 0;
+  for (const key of getAntiHackKeys(req, portal, identifier)) {
+    const rec = getFreshAntiHackRecord(key, now);
+    if (rec.lockedUntil > maxLockedUntil) {
+      maxLockedUntil = rec.lockedUntil;
+    }
+  }
+  if (maxLockedUntil > now) {
+    return {
+      locked: true,
+      retryAfterSeconds: Math.max(1, Math.ceil((maxLockedUntil - now) / 1000)),
+    };
+  }
+  return { locked: false, retryAfterSeconds: 0 };
+}
+
+function recordWrongPasswordAttempt(
+  req: express.Request,
+  portal: string,
+  identifier?: string
+): { locked: boolean; failedAttempts: number; retryAfterSeconds: number } {
+  const now = Date.now();
+  const keys = getAntiHackKeys(req, portal, identifier);
+  let highestAttempts = 0;
+  let highestStrikes = 0;
+
+  for (const key of keys) {
+    const rec = getFreshAntiHackRecord(key, now);
+    highestAttempts = Math.max(highestAttempts, rec.failedAttempts);
+    highestStrikes = Math.max(highestStrikes, rec.totalStrikes);
+  }
+
+  const nextAttempts = highestAttempts + 1;
+  if (nextAttempts >= ANTI_HACK_MAX_ATTEMPTS) {
+    const nextStrikes = highestStrikes + 1;
+    const cooldownMs =
+      nextStrikes >= 2 ? ANTI_HACK_REPEAT_COOLDOWN_MS : ANTI_HACK_FIRST_COOLDOWN_MS;
+    const lockedUntil = now + cooldownMs;
+    for (const key of keys) {
+      setAntiHackRecord(key, {
+        failedAttempts: 0,
+        totalStrikes: nextStrikes,
+        lastFailedAt: now,
+        lockedUntil,
+      });
+    }
+    return {
+      locked: true,
+      failedAttempts: ANTI_HACK_MAX_ATTEMPTS,
+      retryAfterSeconds: Math.ceil(cooldownMs / 1000),
+    };
+  }
+
+  for (const key of keys) {
+    setAntiHackRecord(key, {
+      failedAttempts: nextAttempts,
+      totalStrikes: highestStrikes,
+      lastFailedAt: now,
+      lockedUntil: 0,
+    });
+  }
+  return { locked: false, failedAttempts: nextAttempts, retryAfterSeconds: 0 };
+}
+
+function clearWrongPasswordAttempts(
+  req: express.Request,
+  portal: string,
+  identifier?: string
+): void {
+  for (const key of getAntiHackKeys(req, portal, identifier)) {
+    passwordAntiHackMap.delete(key);
+  }
+}
+
+app.post('/api/auth/portal-login', async (req, res) => {
+  const body = req.body ?? {};
+  const normalizedPortal = String(body.portal ?? 'CLIENTE')
+    .trim()
+    .toUpperCase() as 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
+  const normalizedIdentifier = String(body.identifier ?? '').trim().toLowerCase();
+
+  const existingLock = checkAntiHackLockout(
+    req,
+    normalizedPortal,
+    normalizedIdentifier
+  );
+  if (existingLock.locked) {
+    clearPortalSessionCookie(req, res, normalizedPortal);
+    res.status(429).json({
+      error: `Bloqueio anti-hack ativo. Reinicie o aplicativo e aguarde ${existingLock.retryAfterSeconds}s antes de tentar novamente.`,
+      code: 'ANTI_HACK_LOCKOUT',
+      locked: true,
+      failedAttempts: ANTI_HACK_MAX_ATTEMPTS,
+      maxAttempts: ANTI_HACK_MAX_ATTEMPTS,
+      retryAfterSeconds: existingLock.retryAfterSeconds,
+    });
+    return;
+  }
+
+  try {
+    const session = await portalLogin({
+      ...body,
+      identifier: normalizedIdentifier,
+    });
+    clearWrongPasswordAttempts(req, normalizedPortal, normalizedIdentifier);
+    const token = setPortalSessionCookie(req, res, session);
+    res.json({
+      session,
+      token,
+      smtpConfigured: isSmtpConfigured(),
+    });
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao entrar no BTMFood.';
+    const code = error instanceof ValidationError ? error.code : undefined;
+
+    if (error instanceof ValidationError && code === 'WRONG_PASSWORD') {
+      const strike = recordWrongPasswordAttempt(
+        req,
+        normalizedPortal,
+        normalizedIdentifier
+      );
+      if (strike.locked) {
+        clearPortalSessionCookie(req, res, normalizedPortal);
+        res.status(429).json({
+          error:
+            'Você errou a senha 3 vezes seguidas. Por segurança (anti-hack), sua sessão foi encerrada e a página foi bloqueada. Reinicie o aplicativo.',
+          code: 'ANTI_HACK_LOCKOUT',
+          locked: true,
+          failedAttempts: ANTI_HACK_MAX_ATTEMPTS,
+          maxAttempts: ANTI_HACK_MAX_ATTEMPTS,
+          retryAfterSeconds: strike.retryAfterSeconds,
+        });
+        return;
+      }
+      const attemptMsg =
+        strike.failedAttempts === 2
+          ? 'Senha incorreta (2/3). Última tentativa antes do bloqueio anti-hack. Clique em Esqueci a senha.'
+          : 'Senha incorreta (1/3). Clique em Esqueci a senha.';
+      res.status(401).json({
+        error: attemptMsg,
+        code: 'WRONG_PASSWORD',
+        failedAttempts: strike.failedAttempts,
+        maxAttempts: ANTI_HACK_MAX_ATTEMPTS,
+      });
+      return;
+    }
+
+    const status =
+      error instanceof ValidationError
+        ? message.toLowerCase().startsWith('acesso negado')
+          ? 403
+          : 400
+        : 500;
+    res.status(status).json({ error: message, ...(code ? { code } : {}) });
+  }
+});
+
+app.post('/api/auth/portal-verify-email', async (req: AuthRequest, res) => {
+  try {
+    const { email, tipo, code } = req.body ?? {};
+    const resolvedTipo = String(tipo || 'CLIENTE').trim().toUpperCase();
+    const result = await verifyPortalEmailCodePublic({
+      email: String(email ?? ''),
+      tipo: (resolvedTipo || 'CLIENTE') as 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM' | 'USER',
+      code: String(code ?? ''),
+    });
+    let token: string | undefined;
+    const activeSession = req.customSession ?? readPortalSessionFromRequest(req);
+    if (
+      activeSession &&
+      activeSession.email.toLowerCase() === result.email &&
+      activeSession.portal === result.tipo
+    ) {
+      token = setPortalSessionCookie(req, res, {
+        ...activeSession,
+        emailVerificado: true,
+      });
+    }
+    res.json({ ...result, ...(token ? { token } : {}) });
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Código inválido ou expirado.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/auth/portal-resend-otp', async (req, res) => {
+  try {
+    const { email, tipo, nome } = req.body ?? {};
+    const result = await issuePortalEmailOtp({
+      email: String(email ?? ''),
+      tipo: tipo || 'CLIENTE',
+      nome: typeof nome === 'string' ? nome : undefined,
+      baseUrl: getBaseUrl(req),
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao reenviar e-mail.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/auth/password-recovery/request', async (req, res) => {
+  try {
+    const { portal, email, cpf } = req.body ?? {};
+    const result = await requestPasswordRecovery({
+      portal,
+      email: String(email ?? '').trim().toLowerCase(),
+      cpf: typeof cpf === 'string' ? cpf : undefined,
+      baseUrl: getBaseUrl(req),
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao solicitar recuperação de senha.';
+    res.status(status).json({ error: message });
+  }
+});
+
+function escapeResetHtml(value: string): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+app.get('/api/auth/reset-password-link', async (req, res) => {
+  const token = String(req.query.token ?? '').trim();
+  if (!token) {
+    res.status(400).send(
+      '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>BTMFood - Link inválido</title></head><body style="font-family:Arial,sans-serif;background:#FFF6EE;padding:24px;text-align:center;"><div style="max-width:420px;margin:24px auto;background:#fff;padding:28px;border-radius:16px;border:1px solid #FFD6BA;"><h2 style="color:#FF6A00;margin:0 0 8px;">Link inválido</h2><p style="color:#444;font-size:14px;">Solicite um novo link de redefinição de senha pelo aplicativo BTMFood.</p><a href="/" style="display:inline-block;margin-top:14px;background:#FF6A00;color:#fff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:12px;">Voltar para o BTMFood</a></div></body></html>'
+    );
+    return;
+  }
+  try {
+    const info = await getPasswordResetLinkInfo(token);
+    const safeToken = escapeResetHtml(token);
+    const safeEmail = escapeResetHtml(info.email);
+    res.status(200).send(
+      `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>BTMFood - Redefinir Senha</title></head><body style="font-family:Arial,sans-serif;background:#FFF6EE;padding:20px;margin:0;"><div style="max-width:420px;margin:24px auto;background:#fff;padding:28px;border-radius:20px;border:1px solid #FFD6BA;box-shadow:0 8px 24px rgba(0,0,0,0.06);"><h2 style="color:#FF6A00;margin:0 0 6px;font-size:20px;">Redefinir senha · BTMFood</h2><p style="color:#555;font-size:13px;margin:0 0 18px;">Conta: <strong>${safeEmail}</strong></p><form id="rf" style="display:flex;flex-direction:column;gap:12px;"><input type="hidden" name="token" value="${safeToken}" /><div><label style="display:block;font-size:12px;font-weight:bold;color:#333;margin-bottom:4px;">Nova senha (mín. 8 caracteres, letras e números)</label><input id="p1" type="password" required minlength="8" placeholder="Digite a nova senha" style="width:100%;box-sizing:border-box;height:44px;padding:0 12px;border:1px solid #FFD6BA;border-radius:12px;font-size:15px;" /></div><div><label style="display:block;font-size:12px;font-weight:bold;color:#333;margin-bottom:4px;">Confirmar nova senha</label><input id="p2" type="password" required minlength="8" placeholder="Repita a nova senha" style="width:100%;box-sizing:border-box;height:44px;padding:0 12px;border:1px solid #FFD6BA;border-radius:12px;font-size:15px;" /></div><div id="msg" style="font-size:13px;font-weight:bold;display:none;padding:10px;border-radius:10px;"></div><button id="btn" type="submit" style="height:46px;border:none;border-radius:12px;background:#FF6A00;color:#fff;font-weight:800;font-size:14px;cursor:pointer;">Salvar Nova Senha</button></form><script>document.getElementById('rf').addEventListener('submit',async function(e){e.preventDefault();var msg=document.getElementById('msg');var btn=document.getElementById('btn');msg.style.display='none';btn.disabled=true;btn.textContent='Salvando...';try{var r=await fetch('/api/auth/reset-password-link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:this.token.value,newPassword:document.getElementById('p1').value,confirmPassword:document.getElementById('p2').value})});var j=await r.json().catch(function(){return {};});if(!r.ok){msg.style.display='block';msg.style.background='#FEF2F2';msg.style.color='#B91C1C';msg.textContent=j.error||'Erro ao redefinir senha.';btn.disabled=false;btn.textContent='Salvar Nova Senha';}else{msg.style.display='block';msg.style.background='#ECFDF5';msg.style.color='#065F46';msg.textContent='Senha atualizada com sucesso! Agora você já pode entrar no BTMFood.';btn.style.display='none';setTimeout(function(){window.location.href='/';},2000);}}catch(err){msg.style.display='block';msg.style.background='#FEF2F2';msg.style.color='#B91C1C';msg.textContent='Erro de conexão.';btn.disabled=false;btn.textContent='Salvar Nova Senha';}});</script></div></body></html>`
+    );
+  } catch (error: unknown) {
+    const safeMsg = escapeResetHtml(
+      error instanceof Error ? error.message : 'Link inválido ou expirado.'
+    );
+    res.status(400).send(
+      `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>BTMFood - Link expirado</title></head><body style="font-family:Arial,sans-serif;background:#FFF6EE;padding:24px;text-align:center;"><div style="max-width:420px;margin:24px auto;background:#fff;padding:28px;border-radius:16px;border:1px solid #FFD6BA;"><h2 style="color:#FF6A00;margin:0 0 8px;">Link expirado</h2><p style="color:#444;font-size:14px;">${safeMsg}</p><a href="/" style="display:inline-block;margin-top:14px;background:#FF6A00;color:#fff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:12px;">Voltar para o BTMFood</a></div></body></html>`
+    );
+  }
+});
+
+app.post('/api/auth/reset-password-link', async (req, res) => {
+  try {
+    const { token, newPassword, confirmPassword } = req.body ?? {};
+    const result = await completePasswordResetByLink({
+      token: String(token ?? ''),
+      newPassword: String(newPassword ?? ''),
+      confirmPassword:
+        typeof confirmPassword === 'string' ? confirmPassword : undefined,
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao redefinir senha.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/auth/password-recovery/confirm', async (req, res) => {
+  try {
+    const { portal, email, cpf, code, newPassword, confirmPassword } = req.body ?? {};
+    const result = await confirmPasswordRecovery({
+      portal,
+      email: String(email ?? '').trim().toLowerCase(),
+      cpf: typeof cpf === 'string' ? cpf : undefined,
+      code: String(code ?? ''),
+      newPassword: String(newPassword ?? ''),
+      confirmPassword:
+        typeof confirmPassword === 'string' ? confirmPassword : undefined,
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao redefinir senha.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/auth/change-password', requireAuth, async (req: AuthRequest, res) => {
+  const session = req.customSession;
+  if (!session) {
+    res.status(401).json({ error: 'Sessão inválida. Faça login novamente.' });
+    return;
+  }
+  const normalizedEmail = String(session.email || req.user?.email || '').trim().toLowerCase();
+  try {
+    const { currentPassword, newPassword } = req.body ?? {};
+    const result = await changePortalPassword({
+      portal: session.portal,
+      targetId: session.targetId ?? null,
+      email: normalizedEmail,
+      currentPassword: typeof currentPassword === 'string' ? currentPassword : undefined,
+      newPassword: String(newPassword ?? ''),
+    });
+    clearWrongPasswordAttempts(req, session.portal, normalizedEmail);
+    res.json(result);
+  } catch (error: unknown) {
+    if (error instanceof ValidationError && error.code === 'WRONG_PASSWORD') {
+      const strike = recordWrongPasswordAttempt(req, session.portal, normalizedEmail);
+      if (strike.locked) {
+        clearPortalSessionCookie(req, res, session.portal);
+        res.status(429).json({
+          error:
+            'Você errou a senha 3 vezes seguidas. Por segurança (anti-hack), sua sessão foi encerrada. Reinicie o aplicativo.',
+          code: 'ANTI_HACK_LOCKOUT',
+          locked: true,
+          failedAttempts: ANTI_HACK_MAX_ATTEMPTS,
+          maxAttempts: ANTI_HACK_MAX_ATTEMPTS,
+          retryAfterSeconds: strike.retryAfterSeconds,
+        });
+        return;
+      }
+      res.status(400).json({
+        error: `Senha atual incorreta (${strike.failedAttempts}/${ANTI_HACK_MAX_ATTEMPTS}).`,
+        code: 'WRONG_PASSWORD',
+        failedAttempts: strike.failedAttempts,
+        maxAttempts: ANTI_HACK_MAX_ATTEMPTS,
+      });
+      return;
+    }
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao trocar senha.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/colaborador/change-pin', requireAuth, async (req: AuthRequest, res) => {
+  const session = req.customSession;
+  const colabKey = String(session?.email || req.body?.colaboradorId || '').trim().toLowerCase();
+  try {
+    const colaboradorId = Number(
+      req.body?.colaboradorId ?? req.customSession?.targetId
+    );
+    const { currentPassword, newPin6 } = req.body ?? {};
+    if (!Number.isInteger(colaboradorId) || colaboradorId <= 0) {
+      res.status(400).json({ error: 'Colaborador não identificado.' });
+      return;
+    }
+    const updated = await changeColaboradorSixDigitPin({
+      colaboradorId,
+      currentPassword: typeof currentPassword === 'string' ? currentPassword : undefined,
+      newPin6: String(newPin6 ?? ''),
+    });
+    clearWrongPasswordAttempts(req, session?.portal || 'ADM', colabKey);
+    let token: string | undefined;
+    if (req.customSession) {
+      token = setPortalSessionCookie(req, res, {
+        ...req.customSession,
+        senhaNumeric6Changed: true,
+      });
+    }
+    res.json({ ...updated, ...(token ? { token } : {}) });
+  } catch (error: unknown) {
+    if (error instanceof ValidationError && error.code === 'WRONG_PASSWORD') {
+      const strike = recordWrongPasswordAttempt(req, session?.portal || 'ADM', colabKey);
+      if (strike.locked) {
+        clearPortalSessionCookie(req, res, session?.portal || 'ADM');
+        res.status(429).json({
+          error:
+            'Você errou a senha 3 vezes seguidas. Por segurança (anti-hack), sua sessão foi encerrada. Reinicie o aplicativo.',
+          code: 'ANTI_HACK_LOCKOUT',
+          locked: true,
+          failedAttempts: ANTI_HACK_MAX_ATTEMPTS,
+          maxAttempts: ANTI_HACK_MAX_ATTEMPTS,
+          retryAfterSeconds: strike.retryAfterSeconds,
+        });
+        return;
+      }
+      res.status(400).json({
+        error: `Senha atual do colaborador incorreta (${strike.failedAttempts}/${ANTI_HACK_MAX_ATTEMPTS}).`,
+        code: 'WRONG_PASSWORD',
+        failedAttempts: strike.failedAttempts,
+        maxAttempts: ANTI_HACK_MAX_ATTEMPTS,
+      });
+      return;
+    }
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao definir senha de 6 dígitos.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  clearPortalSessionCookie(req, res);
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/register-portal', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { portal, data } = req.body ?? {};
+    if (portal === 'LOJA' || portal === 'ADM') {
+      res.status(403).json({
+        error:
+          portal === 'LOJA'
+            ? 'Lojas só podem ser cadastradas pelo Administrador no Painel ADM.'
+            : 'Acesso negado. Não é permitido criar conta de ADM por esta rota.',
+      });
+      return;
+    }
+    if (portal !== 'CLIENTE' && portal !== 'ENTREGADOR') {
+      res.status(400).json({ error: 'Plataforma de cadastro inválida.' });
+      return;
+    }
+
+    const email = String(req.user?.email || data?.email || '').trim().toLowerCase();
+    const result = await registerPortalAccount({
+      uid: req.user!.uid,
+      email,
+      portal,
+      data: data ?? {},
+    });
+    res.status(201).json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao registrar cadastro.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/auth/send-verification', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { email, tipo, targetId, nome } = req.body ?? {};
+    const validTipos: VerificationTipo[] = [
+      'USER',
+      'CLIENTE',
+      'ENTREGADOR',
+      'LOJA',
+      'ADM',
+    ];
+    const resolvedTipo: VerificationTipo = validTipos.includes(tipo) ? tipo : 'USER';
+    if (resolvedTipo !== 'USER') {
+      const callerVerified = Boolean(
+        req.user?.email_verified || req.dbUser?.emailVerificado
+      );
+      if (!callerVerified) {
+        res.status(403).json({
+          error: 'Verifique seu e-mail e clique no link para confirmar',
+          code: 'EMAIL_NOT_VERIFIED',
+        });
+        return;
+      }
+    }
+
+    const resolvedEmail =
+      resolvedTipo === 'USER'
+        ? String(req.user?.email || email || '').trim()
+        : String(email || '').trim();
+
+    const result = await issueEmailVerification({
+      email: resolvedEmail,
+      tipo: resolvedTipo,
+      targetId: targetId ? Number(targetId) : null,
+      nome: typeof nome === 'string' ? nome.trim() : req.dbUser?.nome || '',
+      baseUrl: getBaseUrl(req),
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao enviar e-mail de confirmação.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/auth/verify-code', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const { email, tipo, targetId, code } = req.body ?? {};
+    const validTipos: VerificationTipo[] = [
+      'USER',
+      'CLIENTE',
+      'ENTREGADOR',
+      'LOJA',
+      'ADM',
+    ];
+    const resolvedTipo: VerificationTipo = validTipos.includes(tipo) ? tipo : 'USER';
+    if (resolvedTipo !== 'USER') {
+      const callerVerified = Boolean(
+        req.user?.email_verified || req.dbUser?.emailVerificado
+      );
+      if (!callerVerified) {
+        res.status(403).json({
+          error: 'Verifique seu e-mail e clique no link para confirmar',
+          code: 'EMAIL_NOT_VERIFIED',
+        });
+        return;
+      }
+    }
+
+    const resolvedEmail =
+      resolvedTipo === 'USER'
+        ? String(req.user?.email || email || '').trim()
+        : String(email || '').trim();
+
+    const result = await verifyEmailCode({
+      email: resolvedEmail,
+      tipo: resolvedTipo,
+      targetId: targetId ? Number(targetId) : null,
+      code: String(code ?? ''),
+      uid: resolvedTipo === 'USER' ? req.user?.uid : null,
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao confirmar código de e-mail.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/auth/sync-verification', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const fbUser = await adminAuth.getUser(req.user!.uid);
+    const verified = Boolean(
+      fbUser.emailVerified ||
+        req.user?.email_verified ||
+        req.dbUser?.emailVerificado
+    );
+    if (!verified) {
+      res.status(400).json({
+        verified: false,
+        error:
+          'Seu e-mail ainda não foi confirmado. Clique no link enviado ou digite o código de 6 dígitos.',
+      });
+      return;
+    }
+    await syncVerifiedEmailFromFirebase({
+      uid: req.user!.uid,
+      email: fbUser.email || req.user?.email || '',
+    });
+    res.json({ verified: true });
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao sincronizar confirmação.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.get('/api/bootstrap', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!req.customSession) {
+      res.status(401).json({ error: 'Não autorizado. Faça login com E-mail ou CPF e Senha.' });
+      return;
+    }
+    const requestedPortal = String(req.query.portal ?? '').trim().toUpperCase();
+    if (requestedPortal === 'ADM' && req.customSession.portal !== 'ADM') {
+      res.status(403).json({
+        error: 'Acesso negado. Faça login com E-mail Administrativo e Senha cadastrados.',
+      });
+      return;
+    }
+    if (
+      requestedPortal &&
+      ['CLIENTE', 'LOJA', 'ENTREGADOR', 'ADM'].includes(requestedPortal) &&
+      req.customSession.portal !== 'ADM' &&
+      requestedPortal !== req.customSession.portal
+    ) {
+      res.status(403).json({
+        error: 'Acesso negado. Faça login com sua conta cadastrada neste aplicativo.',
+      });
+      return;
+    }
+    const callerPortal = req.customSession.portal;
+    const allowedCity = req.customSession.isSocio
+      ? req.customSession.cidadeTravada
+      : undefined;
+    const data = await getBootstrapData(callerPortal, {
+      allowedCity,
+      callerTargetId: req.customSession.targetId ?? null,
+    });
+    res.json(data);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao carregar dados.';
+    res.status(500).json({ error: message });
+  }
+});
+
+// SISTEMA ANTI-HACK + RECONHECIMENTO FACIAL (ENTREGADOR)
+app.post('/api/entregador/security/precheck', async (req, res) => {
+  try {
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    const status = await checkEntregadorLockout(email);
+    res.json(status);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao verificar bloqueio.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/entregador/security/failed-login', async (req, res) => {
+  try {
+    const { email, deviceId, deviceInfo, lat, lng } = req.body ?? {};
+    const forwarded = req.headers['x-forwarded-for'];
+    const ipAddress = Array.isArray(forwarded)
+      ? forwarded[0]
+      : typeof forwarded === 'string'
+      ? forwarded.split(',')[0].trim()
+      : req.socket.remoteAddress || '';
+
+    const result = await recordEntregadorFailedPassword({
+      email: String(email ?? ''),
+      deviceId: typeof deviceId === 'string' ? deviceId : '',
+      deviceInfo: typeof deviceInfo === 'string' ? deviceInfo : '',
+      ipAddress,
+      lat: typeof lat === 'number' && Number.isFinite(lat) ? lat : null,
+      lng: typeof lng === 'number' && Number.isFinite(lng) ? lng : null,
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao registrar tentativa.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.get(
+  '/api/signature-review/me',
+  requireAuth,
+  async (req: AuthRequest, res) => {
+    try {
+      const session = req.customSession;
+      if (
+        !session ||
+        (session.portal !== 'LOJA' && session.portal !== 'ENTREGADOR') ||
+        !session.targetId
+      ) {
+        res.status(403).json({
+          error: 'Análise de assinatura disponível apenas para Loja ou Entregador.',
+        });
+        return;
+      }
+      const review = await getSignatureReviewForEntity(
+        session.portal,
+        session.targetId
+      );
+      res.json(review);
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Erro ao consultar análise de assinatura.';
+      res.status(500).json({ error: message });
+    }
+  }
+);
+
+app.post(
+  '/api/signature-review/resubmit',
+  requireAuth,
+  async (req: AuthRequest, res) => {
+    try {
+      const session = req.customSession;
+      if (
+        !session ||
+        (session.portal !== 'LOJA' && session.portal !== 'ENTREGADOR') ||
+        !session.targetId
+      ) {
+        res.status(403).json({
+          error: 'Apenas Loja ou Entregador autenticado pode reenviar documentos.',
+        });
+        return;
+      }
+      const updated = await resubmitSignatureDocuments({
+        portal: session.portal,
+        targetId: session.targetId,
+        termoAssinadoDataUrl:
+          typeof req.body?.termoAssinadoDataUrl === 'string'
+            ? req.body.termoAssinadoDataUrl
+            : undefined,
+        termoAssinadoNome:
+          typeof req.body?.termoAssinadoNome === 'string'
+            ? req.body.termoAssinadoNome
+            : undefined,
+        rgIdentidadeDataUrl:
+          typeof req.body?.rgIdentidadeDataUrl === 'string'
+            ? req.body.rgIdentidadeDataUrl
+            : undefined,
+        rgIdentidadeNome:
+          typeof req.body?.rgIdentidadeNome === 'string'
+            ? req.body.rgIdentidadeNome
+            : undefined,
+        cnhArquivoDataUrl:
+          typeof req.body?.cnhArquivoDataUrl === 'string'
+            ? req.body.cnhArquivoDataUrl
+            : undefined,
+        cnhArquivoNome:
+          typeof req.body?.cnhArquivoNome === 'string'
+            ? req.body.cnhArquivoNome
+            : undefined,
+        crlvArquivoDataUrl:
+          typeof req.body?.crlvArquivoDataUrl === 'string'
+            ? req.body.crlvArquivoDataUrl
+            : undefined,
+        crlvArquivoNome:
+          typeof req.body?.crlvArquivoNome === 'string'
+            ? req.body.crlvArquivoNome
+            : undefined,
+      });
+      res.json(updated);
+    } catch (error: unknown) {
+      const status = error instanceof ValidationError ? 400 : 500;
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Erro ao reenviar documentos de assinatura.';
+      res.status(status).json({ error: message });
+    }
+  }
+);
+
+app.get(
+  '/api/adm/signature-reviews',
+  requireAuth,
+  async (req: AuthRequest, res) => {
+    if (!assertAdmPortalSession(req, res)) return;
+    try {
+      const list = await listAllSignatureReviewsForAdm();
+      res.json(list);
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Erro ao listar análises de assinatura.';
+      res.status(500).json({ error: message });
+    }
+  }
+);
+
+app.patch(
+  '/api/adm/signature-reviews/:portal/:targetId',
+  requireAuth,
+  async (req: AuthRequest, res) => {
+    if (!assertAdmPortalSession(req, res)) return;
+    try {
+      const portalRaw = String(req.params.portal ?? '').trim().toUpperCase();
+      if (portalRaw !== 'LOJA' && portalRaw !== 'ENTREGADOR') {
+        res.status(400).json({ error: 'Portal inválido para análise de assinatura.' });
+        return;
+      }
+      const targetId = Number(req.params.targetId);
+      if (!Number.isInteger(targetId) || targetId <= 0) {
+        res.status(400).json({ error: 'ID inválido.' });
+        return;
+      }
+      const status = String(req.body?.status ?? '').trim().toUpperCase();
+      if (
+        status !== 'EM_ANALISE' &&
+        status !== 'APROVADO' &&
+        status !== 'PENDENCIA_ASSINATURA'
+      ) {
+        res.status(400).json({ error: 'Status de análise inválido.' });
+        return;
+      }
+      const updated = await decideSignatureReviewByAdm({
+        portal: portalRaw,
+        targetId,
+        status,
+        motivoPendencia:
+          typeof req.body?.motivoPendencia === 'string'
+            ? req.body.motivoPendencia
+            : undefined,
+        reviewedBy: getAdmActorName(req),
+      });
+      res.json(updated);
+    } catch (error: unknown) {
+      const status = error instanceof ValidationError ? 400 : 500;
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Erro ao atualizar análise de assinatura.';
+      res.status(status).json({ error: message });
+    }
+  }
+);
+
+app.get(
+  '/api/entregador/security/session-status',
+  requireAuth,
+  requireVerifiedEmail,
+  async (req: AuthRequest, res) => {
+    try {
+      const deviceId = String(req.query.deviceId ?? '').trim();
+      const sessionEntId =
+        req.customSession?.portal === 'ENTREGADOR' && req.customSession.targetId
+          ? req.customSession.targetId
+          : null;
+      const queryEntId = req.query.entregadorId
+        ? Number(req.query.entregadorId)
+        : null;
+      const resolvedEntId =
+        sessionEntId ??
+        (queryEntId && Number.isInteger(queryEntId) && queryEntId > 0
+          ? queryEntId
+          : null);
+      const email = String(
+        req.customSession?.email || req.user?.email || req.dbUser?.email || ''
+      ).trim();
+      const status = await getEntregadorSecurityStatus({
+        email,
+        deviceId,
+        entregadorId: resolvedEntId,
+      });
+      res.json(status);
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error ? error.message : 'Erro ao checar segurança.';
+      res.status(500).json({ error: message });
+    }
+  }
+);
+
+app.post(
+  '/api/entregador/security/send-device-code',
+  requireAuth,
+  requireVerifiedEmail,
+  async (req: AuthRequest, res) => {
+    try {
+      const sessionEntId =
+        req.customSession?.portal === 'ENTREGADOR' && req.customSession.targetId
+          ? req.customSession.targetId
+          : null;
+      const bodyEntId = req.body?.entregadorId
+        ? Number(req.body.entregadorId)
+        : null;
+      const resolvedEntId =
+        sessionEntId ??
+        (bodyEntId && Number.isInteger(bodyEntId) && bodyEntId > 0
+          ? bodyEntId
+          : null);
+      const email = String(
+        req.customSession?.email || req.user?.email || req.dbUser?.email || ''
+      ).trim();
+      const result = await issueNewDeviceVerificationCode({
+        email,
+        entregadorId: resolvedEntId,
+      });
+      res.json(result);
+    } catch (error: unknown) {
+      const status = error instanceof ValidationError ? 400 : 500;
+      const message =
+        error instanceof Error ? error.message : 'Erro ao enviar código.';
+      res.status(status).json({ error: message });
+    }
+  }
+);
+
+app.post(
+  '/api/entregador/security/verify-device-code',
+  requireAuth,
+  requireVerifiedEmail,
+  async (req: AuthRequest, res) => {
+    try {
+      const { entregadorId, deviceId, code } = req.body ?? {};
+      const sessionEntId =
+        req.customSession?.portal === 'ENTREGADOR' && req.customSession.targetId
+          ? req.customSession.targetId
+          : null;
+      const resolvedEntId =
+        sessionEntId ??
+        (entregadorId && Number.isInteger(Number(entregadorId))
+          ? Number(entregadorId)
+          : null);
+      const email = String(
+        req.customSession?.email || req.user?.email || req.dbUser?.email || ''
+      ).trim();
+      const result = await verifyNewDeviceEmailCode({
+        email,
+        entregadorId: resolvedEntId,
+        deviceId: String(deviceId ?? ''),
+        code: String(code ?? ''),
+      });
+      res.json(result);
+    } catch (error: unknown) {
+      const status = error instanceof ValidationError ? 400 : 500;
+      const message =
+        error instanceof Error ? error.message : 'Código inválido.';
+      res.status(status).json({ error: message });
+    }
+  }
+);
+
+app.post(
+  '/api/entregador/security/verify-face',
+  requireAuth,
+  requireVerifiedEmail,
+  async (req: AuthRequest, res) => {
+    try {
+      const { entregadorId, deviceId, deviceInfo, lat, lng, liveFotoBase64 } =
+        req.body ?? {};
+      if (!liveFotoBase64 || typeof liveFotoBase64 !== 'string') {
+        res.status(400).json({ error: 'Capture a foto do rosto pela câmera frontal.' });
+        return;
+      }
+      const forwarded = req.headers['x-forwarded-for'];
+      const ipAddress = Array.isArray(forwarded)
+        ? forwarded[0]
+        : typeof forwarded === 'string'
+        ? forwarded.split(',')[0].trim()
+        : req.socket.remoteAddress || '';
+
+      const sessionEntId =
+        req.customSession?.portal === 'ENTREGADOR' && req.customSession.targetId
+          ? req.customSession.targetId
+          : null;
+      const resolvedEntId =
+        sessionEntId ??
+        (entregadorId && Number.isInteger(Number(entregadorId))
+          ? Number(entregadorId)
+          : null);
+      const email = String(
+        req.customSession?.email || req.user?.email || req.dbUser?.email || ''
+      ).trim();
+      const result = await verifyEntregadorFaceAndLogin({
+        email,
+        entregadorId: resolvedEntId,
+        deviceId: String(deviceId ?? ''),
+        deviceInfo: String(deviceInfo ?? ''),
+        ipAddress,
+        lat: typeof lat === 'number' && Number.isFinite(lat) ? lat : null,
+        lng: typeof lng === 'number' && Number.isFinite(lng) ? lng : null,
+        liveFotoBase64,
+      });
+      res.json(result);
+    } catch (error: unknown) {
+      const msg =
+        error instanceof Error ? error.message : 'Erro no reconhecimento facial.';
+      const status =
+        msg === 'Rosto não reconhecido'
+          ? 403
+          : error instanceof ValidationError
+          ? 400
+          : 500;
+      res.status(status).json({ error: msg });
+    }
+  }
+);
+
+app.post(
+  '/api/entregador/security/verify-camera-code',
+  requireAuth,
+  requireVerifiedEmail,
+  async (req: AuthRequest, res) => {
+    try {
+      const { entregadorId, deviceId, deviceInfo, lat, lng, code } =
+        req.body ?? {};
+      if (!code || typeof code !== 'string') {
+        res.status(400).json({ error: 'Informe o código fornecido pelo ADM.' });
+        return;
+      }
+      const forwarded = req.headers['x-forwarded-for'];
+      const ipAddress = Array.isArray(forwarded)
+        ? forwarded[0]
+        : typeof forwarded === 'string'
+        ? forwarded.split(',')[0].trim()
+        : req.socket.remoteAddress || '';
+
+      const email = String(req.user?.email || req.dbUser?.email || '').trim();
+      const result = await verifyEntregadorCameraCodeAndLogin({
+        email,
+        entregadorId:
+          entregadorId && Number.isInteger(Number(entregadorId))
+            ? Number(entregadorId)
+            : null,
+        deviceId: String(deviceId ?? ''),
+        deviceInfo: String(deviceInfo ?? ''),
+        ipAddress,
+        lat: typeof lat === 'number' && Number.isFinite(lat) ? lat : null,
+        lng: typeof lng === 'number' && Number.isFinite(lng) ? lng : null,
+        code,
+      });
+      res.json(result);
+    } catch (error: unknown) {
+      const status = error instanceof ValidationError ? 400 : 500;
+      const message =
+        error instanceof Error ? error.message : 'Código sem câmera inválido.';
+      res.status(status).json({ error: message });
+    }
+  }
+);
+
+app.post(
+  '/api/entregadores/:id/security/gerar-codigo-sem-camera',
+  requireAuth,
+  requireVerifiedEmail,
+  async (req: AuthRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'ID de entregador inválido.' });
+        return;
+      }
+      const generated = await generateEntregadorCameraBypassCode(id);
+      if (!generated) {
+        res.status(404).json({ error: 'Entregador não encontrado.' });
+        return;
+      }
+      res.json(generated);
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Erro ao gerar código de acesso sem câmera.';
+      res.status(500).json({ error: message });
+    }
+  }
+);
+
+app.post(
+  '/api/entregadores/:id/security/request-change',
+  requireAuth,
+  requireVerifiedEmail,
+  async (req: AuthRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      const { campo, novoValor } = req.body ?? {};
+      if (
+        !Number.isInteger(id) ||
+        id <= 0 ||
+        (campo !== 'CPF' && campo !== 'FOTO_ROSTO') ||
+        typeof novoValor !== 'string'
+      ) {
+        res.status(400).json({ error: 'Dados de alteração inválidos.' });
+        return;
+      }
+      const result = await requestEntregadorSensitiveChange({
+        entregadorId: id,
+        campo,
+        novoValor,
+      });
+      res.json(result);
+    } catch (error: unknown) {
+      const status = error instanceof ValidationError ? 400 : 500;
+      const message =
+        error instanceof Error ? error.message : 'Erro ao solicitar alteração.';
+      res.status(status).json({ error: message });
+    }
+  }
+);
+
+app.post(
+  '/api/entregadores/:id/security/confirm-change',
+  requireAuth,
+  requireVerifiedEmail,
+  async (req: AuthRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      const { campo, code } = req.body ?? {};
+      if (
+        !Number.isInteger(id) ||
+        id <= 0 ||
+        (campo !== 'CPF' && campo !== 'FOTO_ROSTO')
+      ) {
+        res.status(400).json({ error: 'Parâmetros inválidos.' });
+        return;
+      }
+      const updated = await confirmEntregadorSensitiveChange({
+        entregadorId: id,
+        campo,
+        code: String(code ?? ''),
+      });
+      res.json(updated);
+    } catch (error: unknown) {
+      const status = error instanceof ValidationError ? 400 : 500;
+      const message =
+        error instanceof Error ? error.message : 'Código de confirmação inválido.';
+      res.status(status).json({ error: message });
+    }
+  }
+);
+
+app.post(
+  '/api/entregadores/:id/security/unlock',
+  requireAuth,
+  requireVerifiedEmail,
+  async (req: AuthRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'ID inválido.' });
+        return;
+      }
+      const updated = await unlockEntregadorSecurity(id);
+      if (!updated) {
+        res.status(404).json({ error: 'Entregador não encontrado.' });
+        return;
+      }
+      res.json(updated);
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error ? error.message : 'Erro ao desbloquear conta.';
+      res.status(500).json({ error: message });
+    }
+  }
+);
+
+// ROTAS DE SEGURANÇA & AÇÕES DO ADM
+app.get('/api/adm/password-status', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    const configured = await isAdmMasterPasswordConfigured();
+    res.json({ configured });
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao consultar senha do ADM.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.get('/api/adm/password-config', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertMainAdmOnly(req, res)) return;
+    const cfg = await getAdmPasswordConfig();
+    res.json(cfg);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao carregar senha do ADM.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/adm/verify-password', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    await verifyAdmPassword(String(req.body?.password ?? ''));
+    res.json({ ok: true });
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 403 : 500;
+    const message = error instanceof Error ? error.message : 'Senha ADM incorreta.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/adm/set-master-password', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertMainAdmOnly(req, res)) return;
+    const { emailCode, newPassword } = req.body ?? {};
+    const result = await setAdmMasterPassword({
+      emailCode: typeof emailCode === 'string' ? emailCode : undefined,
+      newPassword: String(newPassword ?? ''),
+      admNome: getAdmActorName(req),
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao salvar senha ADM.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/adm/maintenance', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const originHeader = String(req.headers.origin ?? '').trim();
+    const expectedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    if (originHeader && expectedHost) {
+      try {
+        const originHost = new URL(originHeader).host.toLowerCase();
+        if (originHost !== expectedHost) {
+          res.status(403).json({ error: 'Origem da requisição não autorizada.' });
+          return;
+        }
+      } catch {
+        res.status(403).json({ error: 'Origem da requisição inválida.' });
+        return;
+      }
+    }
+    if (!(await assertMaintenanceAuthorized(req, res))) return;
+    const active = Boolean(req.body?.active);
+    const result = await setMaintenanceMode(active, getAdmActorName(req));
+    res.json(result);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao alterar modo manutenção.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.all(
+  [
+    '/api/adm/maintenance',
+    '/api/adm/manutencao',
+    '/api/manutencao',
+    '/api/maintenance',
+    '/api/loja/manutencao',
+    '/api/loja/maintenance',
+  ],
+  (_req, res) => {
+    res.status(403).json({
+      error: 'Acesso negado ao controle de manutenção.',
+    });
+  }
+);
+
+app.get('/api/adm/backup-lojas', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    const allowedCity = req.customSession?.isSocio
+      ? String(req.customSession.cidadeTravada ?? '').trim()
+      : undefined;
+    await createAutomaticProductionBackup('EXPORTACAO_MANUAL_BACKUP_LOJAS');
+    const backup = await buildLojasBackupCsv({ allowedCity });
+    await logRegistro(
+      'BACKUP',
+      `Backup CSV de lojas reais exportado por ${getAdmActorName(req)} (${backup.totalLojas} loja(s) · AMBIENTE=${backup.ambiente}).`
+    );
+    res.json(backup);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Erro ao exportar backup das lojas.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/adm/reset-temp-password', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    const { entityType, id } = req.body ?? {};
+    if (
+      !['LOJA', 'ENTREGADOR', 'COLABORADOR'].includes(entityType) ||
+      !Number.isInteger(Number(id))
+    ) {
+      res.status(400).json({ error: 'Tipo ou ID inválido.' });
+      return;
+    }
+    const numericId = Number(id);
+    if (entityType === 'COLABORADOR') {
+      if (!assertMainAdmOnly(req, res)) return;
+    } else if (entityType === 'LOJA') {
+      const [row] = await db.select().from(lojas).where(eq(lojas.id, numericId)).limit(1);
+      if (row && !assertSocioEntityCity(req, res, row.cidade, row.endereco)) return;
+    } else if (entityType === 'ENTREGADOR') {
+      const [row] = await db.select().from(entregadores).where(eq(entregadores.id, numericId)).limit(1);
+      if (row && !assertSocioEntityCity(req, res, row.cidade, row.endereco)) return;
+    }
+    const result = await resetEntityTempPassword({
+      entityType,
+      id: numericId,
+      admNome: getAdmActorName(req),
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao gerar senha provisória.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/adm/finance/settle', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    const { tipo, id, action, amount, admPassword } = req.body ?? {};
+    if (
+      !['LOJA', 'ENTREGADOR'].includes(tipo) ||
+      !['PAGAR', 'RECEBER'].includes(action) ||
+      !Number.isInteger(Number(id))
+    ) {
+      res.status(400).json({ error: 'Dados financeiros inválidos.' });
+      return;
+    }
+    const numericId = Number(id);
+    if (tipo === 'LOJA') {
+      const [row] = await db.select().from(lojas).where(eq(lojas.id, numericId)).limit(1);
+      if (row && !assertSocioEntityCity(req, res, row.cidade, row.endereco)) return;
+    } else {
+      const [row] = await db.select().from(entregadores).where(eq(entregadores.id, numericId)).limit(1);
+      if (row && !assertSocioEntityCity(req, res, row.cidade, row.endereco)) return;
+    }
+    const updated = await settleEntityFinance({
+      tipo,
+      id: numericId,
+      action,
+      amount: amount !== undefined && amount !== null ? Number(amount) : undefined,
+      admPassword: String(admPassword ?? ''),
+      admNome: getAdmActorName(req),
+    });
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao liquidar movimentação.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/adm/confirm-user-email', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    const { portal, targetId } = req.body ?? {};
+    if (
+      !['CLIENTE', 'LOJA', 'ENTREGADOR'].includes(portal) ||
+      !Number.isInteger(Number(targetId))
+    ) {
+      res.status(400).json({ error: 'Usuário ou portal inválido.' });
+      return;
+    }
+    if (req.customSession?.isSocio) {
+      const nid = Number(targetId);
+      if (portal === 'LOJA') {
+        const [r] = await db.select().from(lojas).where(eq(lojas.id, nid)).limit(1);
+        if (r && !assertSocioEntityCity(req, res, r.cidade, r.endereco)) return;
+      } else if (portal === 'ENTREGADOR') {
+        const [r] = await db.select().from(entregadores).where(eq(entregadores.id, nid)).limit(1);
+        if (r && !assertSocioEntityCity(req, res, r.cidade, r.endereco)) return;
+      } else {
+        const [r] = await db.select().from(clientes).where(eq(clientes.id, nid)).limit(1);
+        if (r && !assertSocioEntityCity(req, res, r.cidade, r.enderecoPadrao)) return;
+      }
+    }
+    const result = await adminConfirmPortalUserEmail({
+      portal,
+      targetId: Number(targetId),
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao confirmar e-mail.';
+    res.status(status).json({ error: message });
+  }
+});
+
+// LOJAS
+app.get('/api/lojas', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const allLojas = await db.select().from(lojas);
+    if (req.customSession?.isSocio && req.customSession.cidadeTravada) {
+      const allowed = req.customSession.cidadeTravada;
+      res.json(
+        allLojas.filter((l) => cityMatchesTarget(l.cidade, l.endereco, allowed))
+      );
+      return;
+    }
+    res.json(allLojas);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Erro ao listar lojas.';
+    res.status(500).json({ error: message });
+  }
+});
+
+function isSafeStoreLogoUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.length > 2_500_000) return false;
+  if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
+  if (trimmed.startsWith('https://')) return true;
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+app.post('/api/lojas', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!isAdmPortalSession(req)) {
+      res.status(403).json({
+        error: 'Acesso negado. Apenas Administradores podem criar lojas.',
+      });
+      return;
+    }
+    const {
+      nome,
+      categoria,
+      imagemUrl,
+      endereco,
+      cidade,
+      estado,
+      lat,
+      lng,
+      tempoEntrega,
+      taxaEntrega,
+      comissaoPct,
+      documento,
+      email,
+      senha,
+      chavePix,
+      usaEntregadorProprio,
+      limitePesoKg,
+      planoMensalista,
+      cardapio,
+    } = req.body ?? {};
+
+    if (
+      !nome ||
+      typeof nome !== 'string' ||
+      !nome.trim() ||
+      !email ||
+      typeof email !== 'string' ||
+      !email.trim()
+    ) {
+      res.status(400).json({
+        error: 'Nome e e-mail da loja são obrigatórios.',
+      });
+      return;
+    }
+
+    const senhaTrimmed = typeof senha === 'string' ? senha.trim() : '';
+    if (senhaTrimmed.length < 6) {
+      res.status(400).json({
+        error: 'Cadastre uma senha de pelo menos 6 caracteres para a loja.',
+      });
+      return;
+    }
+
+    if (
+      typeof cidade === 'string' &&
+      cidade.trim() &&
+      !assertSocioEntityCity(
+        req,
+        res,
+        cidade.trim(),
+        typeof endereco === 'string' ? endereco : ''
+      )
+    ) {
+      return;
+    }
+
+    const parsedLimite =
+      limitePesoKg !== undefined && limitePesoKg !== null && limitePesoKg !== ''
+        ? Number(limitePesoKg)
+        : null;
+
+    const safeImagemUrl =
+      typeof imagemUrl === 'string' && isSafeStoreLogoUrl(imagemUrl)
+        ? imagemUrl.trim()
+        : '/src/assets/images/store_burger_hero_1795286544284.jpg';
+
+    const created = await createLoja({
+      nome: nome.trim(),
+      categoria:
+        typeof categoria === 'string' && categoria.trim()
+          ? categoria.trim()
+          : 'Delivery',
+      imagemUrl: safeImagemUrl,
+      endereco: typeof endereco === 'string' ? endereco.trim() : '',
+      cidade: typeof cidade === 'string' ? cidade.trim() : '',
+      estado: typeof estado === 'string' ? estado.trim().toUpperCase() : '',
+      lat: typeof lat === 'number' && Number.isFinite(lat) ? lat : undefined,
+      lng: typeof lng === 'number' && Number.isFinite(lng) ? lng : undefined,
+      tempoEntrega:
+        typeof tempoEntrega === 'string' && tempoEntrega.trim()
+          ? tempoEntrega.trim()
+          : '25-35 min',
+      taxaEntrega: Number(taxaEntrega) >= 0 ? Number(taxaEntrega) : 5.0,
+      comissaoPct: Number(comissaoPct) >= 0 ? Number(comissaoPct) : 5,
+      documento: typeof documento === 'string' ? documento.trim() : '',
+      email: email.trim(),
+      senha: senhaTrimmed,
+      createdByAdm: true,
+      chavePix: typeof chavePix === 'string' ? chavePix.trim() : '',
+      usaEntregadorProprio: Boolean(usaEntregadorProprio),
+      limitePesoKg:
+        parsedLimite !== null && Number.isFinite(parsedLimite) && parsedLimite > 0
+          ? parsedLimite
+          : null,
+      planoMensalista: Boolean(planoMensalista),
+      cardapio: Array.isArray(cardapio) ? cardapio : undefined,
+      admNome: getAdmActorName(req),
+    });
+
+    const { senhaHash: _strippedSenhaHash, ...safeCreated } = created;
+    res.status(201).json(safeCreated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao criar loja.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.patch('/api/lojas/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de loja inválido.' });
+      return;
+    }
+    const isAdm = isAdmPortalSession(req);
+    const isOwnLoja =
+      req.customSession?.portal === 'LOJA' && req.customSession.targetId === id;
+    if (!isAdm && !isOwnLoja) {
+      res.status(403).json({
+        error: 'Acesso negado. Apenas Administradores ou a própria loja podem editar esta loja.',
+      });
+      return;
+    }
+    const {
+      ativa,
+      climaDeclarado,
+      nome,
+      endereco,
+      cidade,
+      estado,
+      lat,
+      lng,
+      comissaoPct,
+      imagemUrl,
+      chavePix,
+      categoria,
+      categoriaOutro,
+      usaEntregadorProprio,
+      limitePesoKg,
+      planoMensalista,
+      taxaEntregaModo,
+      taxaEntregaValor,
+      cardapio,
+    } = req.body ?? {};
+
+    let sanitizedImagemUrl: string | undefined = undefined;
+    if (imagemUrl !== undefined) {
+      if (typeof imagemUrl !== 'string' || !isSafeStoreLogoUrl(imagemUrl)) {
+        res.status(400).json({
+          error: 'Formato de logo inválido. Envie uma imagem PNG, JPG ou WEBP.',
+        });
+        return;
+      }
+      sanitizedImagemUrl = imagemUrl.trim();
+    }
+
+    let parsedLimite: number | null | undefined = undefined;
+    if (limitePesoKg !== undefined) {
+      if (limitePesoKg === null || limitePesoKg === '') {
+        parsedLimite = null;
+      } else {
+        const num = Number(limitePesoKg);
+        if (!Number.isFinite(num) || num < 0) {
+          res.status(400).json({ error: 'Limite de peso inválido.' });
+          return;
+        }
+        parsedLimite = num > 0 ? num : null;
+      }
+    }
+
+    let parsedTaxaEntregaModo: 'FIXO' | 'PERCENTUAL' | undefined = undefined;
+    if (taxaEntregaModo !== undefined) {
+      if (taxaEntregaModo !== 'FIXO' && taxaEntregaModo !== 'PERCENTUAL') {
+        res.status(400).json({ error: 'Modo de taxa de entrega inválido.' });
+        return;
+      }
+      parsedTaxaEntregaModo = taxaEntregaModo;
+    }
+
+    let parsedTaxaEntregaValor: number | undefined = undefined;
+    if (taxaEntregaValor !== undefined && taxaEntregaValor !== '') {
+      const numVal = Number(taxaEntregaValor);
+      if (!Number.isFinite(numVal) || numVal < 0) {
+        res.status(400).json({ error: 'Valor da taxa de entrega inválido.' });
+        return;
+      }
+      parsedTaxaEntregaValor = numVal;
+    }
+
+    if (req.customSession?.isSocio) {
+      const [existingLoja] = await db.select().from(lojas).where(eq(lojas.id, id)).limit(1);
+      if (existingLoja && !assertSocioEntityCity(req, res, existingLoja.cidade, existingLoja.endereco)) {
+        return;
+      }
+      if (typeof cidade === 'string' && cidade.trim() && !assertSocioEntityCity(req, res, cidade)) {
+        return;
+      }
+    }
+
+    const parsedClimaLoja =
+      climaDeclarado === 'TEMPO_BOM' || climaDeclarado === 'MAU_TEMPO'
+        ? climaDeclarado
+        : undefined;
+
+    const updated = await updateLojaConfig(id, {
+      ...(ativa !== undefined ? { ativa: Boolean(ativa) } : {}),
+      ...(parsedClimaLoja ? { climaDeclarado: parsedClimaLoja } : {}),
+      requireClimaOnOpen: req.customSession?.portal === 'LOJA',
+      ...(typeof nome === 'string' && nome.trim() ? { nome: nome.trim() } : {}),
+      ...(typeof endereco === 'string' && endereco.trim() ? { endereco: endereco.trim() } : {}),
+      ...(typeof cidade === 'string' ? { cidade: cidade.trim() } : {}),
+      ...(typeof estado === 'string' ? { estado: estado.trim().toUpperCase() } : {}),
+      ...(typeof lat === 'number' && Number.isFinite(lat) ? { lat } : {}),
+      ...(typeof lng === 'number' && Number.isFinite(lng) ? { lng } : {}),
+      ...(isAdm && comissaoPct !== undefined && Number.isFinite(Number(comissaoPct))
+        ? { comissaoPct: Number(comissaoPct) }
+        : {}),
+      ...(sanitizedImagemUrl ? { imagemUrl: sanitizedImagemUrl } : {}),
+      ...(typeof chavePix === 'string' ? { chavePix: chavePix.trim() } : {}),
+      ...(typeof categoria === 'string' ? { categoria: categoria.trim() } : {}),
+      ...(typeof categoriaOutro === 'string' ? { categoriaOutro: categoriaOutro.trim() } : {}),
+      ...(usaEntregadorProprio !== undefined
+        ? { usaEntregadorProprio: Boolean(usaEntregadorProprio) }
+        : {}),
+      ...(parsedLimite !== undefined ? { limitePesoKg: parsedLimite } : {}),
+      ...(isAdm && planoMensalista !== undefined
+        ? { planoMensalista: Boolean(planoMensalista) }
+        : {}),
+      ...(parsedTaxaEntregaModo !== undefined
+        ? { taxaEntregaModo: parsedTaxaEntregaModo }
+        : {}),
+      ...(parsedTaxaEntregaValor !== undefined
+        ? { taxaEntregaValor: parsedTaxaEntregaValor }
+        : {}),
+      ...(Array.isArray(cardapio) ? { cardapio } : {}),
+      admNome: getAdmActorName(req),
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Loja não encontrada.' });
+      return;
+    }
+    const { senhaHash: _strippedSenhaHash, ...safeUpdated } = updated;
+    res.json(safeUpdated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao atualizar loja.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/adm/sync-lojas-geo', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!isAdmPortalSession(req)) {
+      res.status(403).json({
+        error: 'Acesso negado. Apenas Administradores podem sincronizar localizações reais das lojas.',
+      });
+      return;
+    }
+    const result = await syncRegisteredStoresRealLocations();
+    res.json(result);
+  } catch (error: unknown) {
+    console.error('Erro ao sincronizar localizações reais das lojas:', error);
+    res.status(500).json({ error: 'Erro ao sincronizar localizações reais das lojas.' });
+  }
+});
+
+app.post('/api/lojas/:id/aprovar-outro', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const approved = Boolean(req.body?.approved);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de loja inválido.' });
+      return;
+    }
+    if (req.customSession?.isSocio) {
+      const [existingLoja] = await db.select().from(lojas).where(eq(lojas.id, id)).limit(1);
+      if (existingLoja && !assertSocioEntityCity(req, res, existingLoja.cidade, existingLoja.endereco)) {
+        return;
+      }
+    }
+    const updated = await approveLojaOutroCategory(id, approved);
+    if (!updated) {
+      res.status(404).json({ error: 'Loja não encontrada.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao aprovar loja.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.delete('/api/lojas/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!isAdmPortalSession(req)) {
+      res.status(403).json({
+        error: 'Acesso negado. Apenas Administradores podem excluir lojas.',
+      });
+      return;
+    }
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de loja inválido.' });
+      return;
+    }
+    if (req.customSession?.isSocio) {
+      const [existingLoja] = await db.select().from(lojas).where(eq(lojas.id, id)).limit(1);
+      if (existingLoja && !assertSocioEntityCity(req, res, existingLoja.cidade, existingLoja.endereco)) {
+        return;
+      }
+    }
+    const deleted = await deleteLoja(id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Loja não encontrada.' });
+      return;
+    }
+    res.json(deleted);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao excluir loja.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/lojas/pagar-todas', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertMainAdmOnly(req, res)) return;
+    const result = await pagarTodasLojas();
+    res.json(result);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao pagar todas as lojas.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/lojas/:id/pagar', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de loja inválido.' });
+      return;
+    }
+    if (req.customSession?.isSocio) {
+      const [existingLoja] = await db.select().from(lojas).where(eq(lojas.id, id)).limit(1);
+      if (existingLoja && !assertSocioEntityCity(req, res, existingLoja.cidade, existingLoja.endereco)) {
+        return;
+      }
+    }
+    const updated = await pagarLoja(id);
+    if (!updated) {
+      res.status(404).json({ error: 'Loja não encontrada.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Erro ao pagar loja.';
+    res.status(500).json({ error: message });
+  }
+});
+
+// ENTREGADORES + GPS
+app.post('/api/entregadores/self-register', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const {
+      nome,
+      telefone,
+      cpf,
+      cidade,
+      estado,
+      fotoRosto,
+      deviceId,
+      cnh,
+      crlv,
+      pix,
+      veiculo,
+      tipoVeiculo,
+    } = req.body ?? {};
+
+    if (
+      !nome ||
+      typeof nome !== 'string' ||
+      !nome.trim() ||
+      !telefone ||
+      typeof telefone !== 'string' ||
+      !telefone.trim() ||
+      !cpf ||
+      typeof cpf !== 'string' ||
+      !cpf.trim() ||
+      !cidade ||
+      typeof cidade !== 'string' ||
+      !cidade.trim()
+    ) {
+      res.status(400).json({
+        error: 'Informe nome completo, telefone, CPF e cidade.',
+      });
+      return;
+    }
+
+    if (!fotoRosto || typeof fotoRosto !== 'string' || !fotoRosto.trim()) {
+      res.status(400).json({
+        error: 'Tire uma selfie pela câmera frontal para confirmar que é você mesmo.',
+      });
+      return;
+    }
+
+    const email = String(req.user?.email || req.dbUser?.email || '').trim().toLowerCase();
+    const created = await createEntregador({
+      nome: nome.trim(),
+      telefone: telefone.trim(),
+      email,
+      cpf: cpf.trim(),
+      cidade: cidade.trim(),
+      estado: typeof estado === 'string' ? estado.trim().toUpperCase() : '',
+      cnh: typeof cnh === 'string' ? cnh.trim() : undefined,
+      crlv: typeof crlv === 'string' ? crlv.trim() : undefined,
+      pix: typeof pix === 'string' ? pix.trim() : undefined,
+      veiculo: typeof veiculo === 'string' && veiculo.trim() ? veiculo.trim() : 'Moto',
+      tipoVeiculo: typeof tipoVeiculo === 'string' ? tipoVeiculo.trim().toUpperCase() : 'MOTO',
+      fotoRosto,
+      deviceId: typeof deviceId === 'string' ? deviceId : undefined,
+      selfRegister: true,
+    });
+
+    res.status(201).json({ verified: true, entregador: created });
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao cadastrar entregador.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/entregadores', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const {
+      nome,
+      telefone,
+      email,
+      cpf,
+      senha,
+      cnh,
+      crlv,
+      pix,
+      endereco,
+      cidade,
+      estado,
+      veiculo,
+      tipoVeiculo,
+      fotoRosto,
+      deviceId,
+      selfRegister,
+    } = req.body ?? {};
+    const isSelf = Boolean(selfRegister);
+    if (!isSelf && !assertAdmPortalSession(req, res)) {
+      return;
+    }
+    if (
+      !nome ||
+      !telefone ||
+      !cpf ||
+      typeof nome !== 'string' ||
+      typeof cpf !== 'string' ||
+      !cidade ||
+      typeof cidade !== 'string' ||
+      !cidade.trim() ||
+      (!isSelf && (!email || typeof email !== 'string'))
+    ) {
+      res.status(400).json({
+        error: isSelf
+          ? 'Preencha nome, telefone, CPF, cidade e tire uma selfie.'
+          : 'Preencha nome, e-mail, telefone, CPF, cidade e senha do entregador.',
+      });
+      return;
+    }
+    if (!isSelf && (typeof senha !== 'string' || senha.trim().length < 6)) {
+      res.status(400).json({
+        error: 'Cadastre uma senha para o entregador com pelo menos 6 caracteres.',
+      });
+      return;
+    }
+
+    if (!isSelf && !assertSocioEntityCity(req, res, cidade)) {
+      return;
+    }
+
+    const resolvedEmail =
+      typeof email === 'string' && email.trim()
+        ? email.trim()
+        : String(req.user?.email || req.dbUser?.email || '').trim();
+
+    const created = await createEntregador({
+      nome: nome.trim(),
+      telefone: String(telefone).trim(),
+      email: resolvedEmail,
+      cpf: cpf.trim(),
+      senha: !isSelf && typeof senha === 'string' ? senha : undefined,
+      cnh: typeof cnh === 'string' ? cnh.trim() : undefined,
+      crlv: typeof crlv === 'string' ? crlv.trim() : undefined,
+      pix: typeof pix === 'string' ? pix.trim() : undefined,
+      endereco: typeof endereco === 'string' ? endereco.trim() : undefined,
+      cidade: cidade.trim(),
+      estado: typeof estado === 'string' ? estado.trim().toUpperCase() : '',
+      veiculo: typeof veiculo === 'string' && veiculo.trim() ? veiculo.trim() : 'Moto',
+      tipoVeiculo: typeof tipoVeiculo === 'string' ? tipoVeiculo.trim().toUpperCase() : 'MOTO',
+      fotoRosto: isSelf && typeof fotoRosto === 'string' ? fotoRosto : undefined,
+      deviceId: typeof deviceId === 'string' ? deviceId : undefined,
+      selfRegister: isSelf,
+      createdByAdm: !isSelf,
+      admNome: getAdmActorName(req),
+    });
+
+    const { senhaHash: _omitHash, codigoSemCameraHash: _omitCam, ...safeCreated } = created;
+    res.status(201).json({
+      ...safeCreated,
+      dispensaReconhecimentoFacial: !isSelf,
+    });
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao cadastrar entregador.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.patch('/api/entregadores/:id/status', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { status } = req.body ?? {};
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de entregador inválido.' });
+      return;
+    }
+    if (status !== 'RESERVA' && status !== 'ONLINE' && status !== 'OFFLINE') {
+      res.status(400).json({ error: 'Status permitido: RESERVA, ONLINE ou OFFLINE.' });
+      return;
+    }
+    if (req.customSession?.isSocio) {
+      const [ent] = await db.select().from(entregadores).where(eq(entregadores.id, id)).limit(1);
+      if (ent && !assertSocioEntityCity(req, res, ent.cidade, ent.endereco)) return;
+    }
+    const updated = await updateEntregadorStatus(id, status, getAdmActorName(req));
+    if (!updated) {
+      res.status(404).json({ error: 'Entregador não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const statusCode = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao alterar status.';
+    res.status(statusCode).json({ error: message });
+  }
+});
+
+app.post('/api/entregadores/:id/gps', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { gpsAtivo, lat, lng, mocked, accuracy, isSimulated, climaDeclarado } = req.body ?? {};
+    if (!Number.isInteger(id) || id <= 0 || typeof gpsAtivo !== 'boolean') {
+      res.status(400).json({ error: 'Dados de GPS inválidos.' });
+      return;
+    }
+
+    const parsedLat = lat !== undefined && lat !== null ? Number(lat) : undefined;
+    const parsedLng = lng !== undefined && lng !== null ? Number(lng) : undefined;
+    const parsedAccuracy =
+      accuracy !== undefined && accuracy !== null ? Number(accuracy) : undefined;
+    const parsedClima =
+      climaDeclarado === 'TEMPO_BOM' || climaDeclarado === 'MAU_TEMPO'
+        ? climaDeclarado
+        : undefined;
+
+    if (
+      parsedLat !== undefined &&
+      (!Number.isFinite(parsedLat) || parsedLat < -90 || parsedLat > 90)
+    ) {
+      res.status(400).json({ error: 'Latitude inválida.' });
+      return;
+    }
+    if (
+      parsedLng !== undefined &&
+      (!Number.isFinite(parsedLng) || parsedLng < -180 || parsedLng > 180)
+    ) {
+      res.status(400).json({ error: 'Longitude inválida.' });
+      return;
+    }
+
+    const updated = await updateEntregadorGps({
+      id,
+      gpsAtivo,
+      lat: parsedLat,
+      lng: parsedLng,
+      mocked: Boolean(mocked),
+      accuracy:
+        parsedAccuracy !== undefined && Number.isFinite(parsedAccuracy)
+          ? parsedAccuracy
+          : undefined,
+      isSimulated: Boolean(isSimulated),
+      climaDeclarado: parsedClima,
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Entregador não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    if (error instanceof FakeGpsError) {
+      res.status(403).json({
+        error: error.message,
+        code: 'FAKE_GPS_DETECTED',
+        fakeGpsDetected: true,
+      });
+      return;
+    }
+    const statusCode = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao atualizar GPS.';
+    res.status(statusCode).json({ error: message });
+  }
+});
+
+app.post('/api/entregadores/pagar-todos', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertMainAdmOnly(req, res)) return;
+    const result = await pagarTodosEntregadores();
+    res.json(result);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao pagar todos entregadores.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/entregadores/:id/pagar', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de entregador inválido.' });
+      return;
+    }
+    if (req.customSession?.isSocio) {
+      const [ent] = await db.select().from(entregadores).where(eq(entregadores.id, id)).limit(1);
+      if (ent && !assertSocioEntityCity(req, res, ent.cidade, ent.endereco)) return;
+    }
+    const updated = await pagarEntregador(id);
+    if (!updated) {
+      res.status(404).json({ error: 'Entregador não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao pagar entregador.';
+    res.status(500).json({ error: message });
+  }
+});
+
+async function loadDriverVehicleChangeRequests(): Promise<
+  DriverVehicleChangeRequest[]
+> {
+  const rows = await db
+    .select()
+    .from(configuracoes)
+    .where(eq(configuracoes.chave, DRIVER_VEHICLE_REQUESTS_CONFIG_KEY))
+    .limit(1);
+  return parseDriverVehicleChangeRequests(
+    rows.map((r) => ({ chave: r.chave, valor: r.valor }))
+  );
+}
+
+async function saveDriverVehicleChangeRequests(
+  requests: DriverVehicleChangeRequest[]
+): Promise<void> {
+  await saveConfiguracoes([
+    {
+      chave: DRIVER_VEHICLE_REQUESTS_CONFIG_KEY,
+      valor: JSON.stringify(requests.slice(0, 120)),
+    },
+  ]);
+}
+
+function isAdmOrSocioSession(req: AuthRequest): boolean {
+  return isMainAdmSession(req) || Boolean(req.customSession?.isSocio);
+}
+
+app.patch('/api/entregadores/:id/veiculo', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!isAdmOrSocioSession(req)) {
+      res.status(403).json({ error: 'Veículo travado. Peça para o Admin trocar.' });
+      return;
+    }
+    const id = Number(req.params.id);
+    const { tipoVeiculo } = req.body ?? {};
+    if (!Number.isInteger(id) || id <= 0 || !tipoVeiculo) {
+      res.status(400).json({ error: 'Entregador ou veículo inválido.' });
+      return;
+    }
+    if (req.customSession?.isSocio) {
+      const [ent] = await db.select().from(entregadores).where(eq(entregadores.id, id)).limit(1);
+      if (ent && !assertSocioEntityCity(req, res, ent.cidade, ent.endereco)) return;
+    }
+    const updated = await updateEntregadorVehicle({
+      id,
+      tipoVeiculo: String(tipoVeiculo),
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Entregador não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao atualizar veículo.';
+    res.status(500).json({ error: message });
+  }
+});
+
+// Entregador solicita troca de veículo ao Admin (NÃO altera o veículo até o Admin aprovar)
+app.post(
+  '/api/entregadores/:id/solicitar-troca-veiculo-cadastro',
+  requireAuth,
+  requireVerifiedEmail,
+  async (req: AuthRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      const { novoTipoVeiculo, motivo } = req.body ?? {};
+      if (!Number.isInteger(id) || id <= 0 || !novoTipoVeiculo) {
+        res.status(400).json({ error: 'Informe o novo veículo desejado.' });
+        return;
+      }
+
+      const [ent] = await db
+        .select()
+        .from(entregadores)
+        .where(eq(entregadores.id, id))
+        .limit(1);
+      if (!ent) {
+        res.status(404).json({ error: 'Entregador não encontrado.' });
+        return;
+      }
+
+      const currentType = normalizeDriverVehicleType(ent.tipoVeiculo || ent.veiculo);
+      const requestedType = normalizeDriverVehicleType(String(novoTipoVeiculo));
+      if (currentType === requestedType) {
+        res.status(400).json({
+          error: 'Selecione um veículo diferente do seu veículo atual cadastrado.',
+        });
+        return;
+      }
+
+      const currentLabel = getDriverVehicleDisplayLabel(ent.tipoVeiculo, ent.veiculo);
+      const requestedLabel =
+        DRIVER_VEHICLE_OPTIONS.find((v) => v.id === requestedType)?.label ??
+        requestedType;
+
+      const list = await loadDriverVehicleChangeRequests();
+      const filtered = list.filter(
+        (item) => !(item.entregadorId === id && item.status === 'PENDENTE')
+      );
+
+      const newReq: DriverVehicleChangeRequest = {
+        id: `vr_${Date.now()}_${id}`,
+        entregadorId: id,
+        entregadorNome: ent.nome,
+        cidade: ent.cidade || undefined,
+        veiculoAtualTipo: currentType,
+        veiculoAtualLabel: currentLabel,
+        veiculoSolicitadoTipo: requestedType,
+        veiculoSolicitadoLabel: requestedLabel,
+        motivo: String(motivo ?? '').trim().slice(0, 280),
+        status: 'PENDENTE',
+        solicitadoEm: new Date().toISOString(),
+      };
+
+      await saveDriverVehicleChangeRequests([newReq, ...filtered]);
+
+      try {
+        await createNotificacao({
+          portal: 'ADM',
+          targetId: id,
+          cidade: ent.cidade || undefined,
+          titulo: `Pedido de troca de veículo — ${ent.nome}`,
+          mensagem: `${ent.nome} pediu para trocar de ${currentLabel} para ${requestedLabel}.${
+            newReq.motivo ? ` Motivo: ${newReq.motivo}` : ''
+          } Aprove ou negue na aba Entregadores.`,
+        });
+      } catch {
+        // Notificação opcional
+      }
+
+      res.json({
+        request: newReq,
+        message: `Pedido enviado ao Admin para trocar de ${currentLabel} para ${requestedLabel}. Enquanto não for aprovado, você continua recebendo corridas de ${currentLabel}.`,
+      });
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Erro ao solicitar troca de veículo.';
+      res.status(500).json({ error: message });
+    }
+  }
+);
+
+// Admin aprova ou nega solicitação de troca de veículo do entregador
+app.post(
+  '/api/entregadores/troca-veiculo-pedidos/:requestId/decidir',
+  requireAuth,
+  requireVerifiedEmail,
+  async (req: AuthRequest, res) => {
+    try {
+      if (!isAdmOrSocioSession(req)) {
+        res.status(403).json({
+          error: 'Apenas o Admin pode aprovar ou negar troca de veículo.',
+        });
+        return;
+      }
+
+      const requestId = String(req.params.requestId || '').trim();
+      const decisao = String(req.body?.decisao || '').trim().toUpperCase();
+      const observacao = String(req.body?.observacao ?? '').trim().slice(0, 240);
+
+      if (!requestId || (decisao !== 'APROVAR' && decisao !== 'NEGAR')) {
+        res.status(400).json({ error: 'Decisão inválida. Use APROVAR ou NEGAR.' });
+        return;
+      }
+
+      const list = await loadDriverVehicleChangeRequests();
+      const idx = list.findIndex((item) => item.id === requestId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Solicitação de troca não encontrada.' });
+        return;
+      }
+
+      const target = list[idx];
+      if (target.status !== 'PENDENTE') {
+        res.status(400).json({ error: 'Esta solicitação já foi decidida.' });
+        return;
+      }
+
+      const [ent] = await db
+        .select()
+        .from(entregadores)
+        .where(eq(entregadores.id, target.entregadorId))
+        .limit(1);
+
+      if (req.customSession?.isSocio && ent) {
+        if (!assertSocioEntityCity(req, res, ent.cidade, ent.endereco)) return;
+      }
+
+      let updatedDriver = null;
+      if (decisao === 'APROVAR') {
+        updatedDriver = await updateEntregadorVehicle({
+          id: target.entregadorId,
+          tipoVeiculo: target.veiculoSolicitadoTipo,
+        });
+        if (!updatedDriver) {
+          res.status(404).json({ error: 'Entregador não encontrado.' });
+          return;
+        }
+      }
+
+      const decidedReq: DriverVehicleChangeRequest = {
+        ...target,
+        status: decisao === 'APROVAR' ? 'APROVADO' : 'NEGADO',
+        decididoEm: new Date().toISOString(),
+        decididoPor: getAdmActorName(req),
+        observacaoAdmin: observacao || undefined,
+      };
+      list[idx] = decidedReq;
+      await saveDriverVehicleChangeRequests(list);
+
+      try {
+        await createNotificacao({
+          portal: 'ENTREGADOR',
+          targetId: target.entregadorId,
+          cidade: ent?.cidade || target.cidade,
+          titulo:
+            decisao === 'APROVAR'
+              ? `Troca de veículo aprovada (${target.veiculoSolicitadoLabel})`
+              : 'Pedido de troca de veículo negado',
+          mensagem:
+            decisao === 'APROVAR'
+              ? `O Admin aprovou sua troca para ${target.veiculoSolicitadoLabel}. Seu novo raio de corridas já está ativo.`
+              : `O Admin negou sua troca para ${target.veiculoSolicitadoLabel}. Você continua com ${target.veiculoAtualLabel}.${
+                  observacao ? ` Motivo: ${observacao}` : ''
+                }`,
+        });
+      } catch {
+        // Notificação opcional
+      }
+
+      res.json({
+        request: decidedReq,
+        entregador: updatedDriver,
+      });
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Erro ao processar solicitação de troca de veículo.';
+      res.status(500).json({ error: message });
+    }
+  }
+);
+
+app.patch('/api/entregadores/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de entregador inválido.' });
+      return;
+    }
+    const wantsVehicleChange =
+      req.body &&
+      (req.body.tipoVeiculo !== undefined || req.body.veiculo !== undefined);
+    if (wantsVehicleChange && !isAdmOrSocioSession(req)) {
+      res.status(403).json({ error: 'Veículo travado. Peça para o Admin trocar.' });
+      return;
+    }
+    if (req.customSession?.isSocio) {
+      const [ent] = await db.select().from(entregadores).where(eq(entregadores.id, id)).limit(1);
+      if (ent && !assertSocioEntityCity(req, res, ent.cidade, ent.endereco)) return;
+      if (
+        typeof req.body?.cidade === 'string' &&
+        req.body.cidade.trim() &&
+        !assertSocioEntityCity(req, res, req.body.cidade)
+      ) {
+        return;
+      }
+    }
+    const updated = await updateEntregadorAdmin(id, {
+      ...(req.body ?? {}),
+      admNome: getAdmActorName(req),
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Entregador não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao atualizar entregador.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.delete('/api/entregadores/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID inválido.' });
+      return;
+    }
+    const confirmDelete =
+      req.body?.confirmDelete === true ||
+      String(req.headers['x-confirm-delete'] ?? '').toLowerCase() === 'true';
+    if (!confirmDelete) {
+      res.status(400).json({ error: 'Confirmação obrigatória para excluir o entregador.' });
+      return;
+    }
+    const admPassword = String(
+      req.body?.admPassword || req.headers['x-adm-password'] || ''
+    );
+    if (!admPassword.trim()) {
+      res.status(403).json({ error: 'Digite a senha do ADM para confirmar a exclusão.' });
+      return;
+    }
+    try {
+      await verifyAdmPassword(admPassword);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Senha do ADM incorreta.';
+      res.status(403).json({ error: msg });
+      return;
+    }
+    if (req.customSession?.isSocio) {
+      const [ent] = await db.select().from(entregadores).where(eq(entregadores.id, id)).limit(1);
+      if (ent && !assertSocioEntityCity(req, res, ent.cidade, ent.endereco)) return;
+    }
+    const deleted = await deleteEntregador(id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Entregador não encontrado.' });
+      return;
+    }
+    res.json(deleted);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao excluir entregador.';
+    res.status(500).json({ error: message });
+  }
+});
+
+// CLIENTES
+app.post('/api/clientes', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const {
+      nome,
+      telefone,
+      cpf,
+      email,
+      enderecoPadrao,
+      lat,
+      lng,
+      saldoCreditos,
+      estradaDeChao,
+      cidadeCapital,
+    } = req.body ?? {};
+    if (!nome || !telefone || !cpf || !email || !enderecoPadrao) {
+      res.status(400).json({
+        error: 'Nome, e-mail, telefone, CPF e endereço são obrigatórios.',
+      });
+      return;
+    }
+    const created = await createCliente({
+      nome: String(nome).trim(),
+      telefone: String(telefone).trim(),
+      cpf: String(cpf).trim(),
+      email: String(email).trim(),
+      enderecoPadrao: String(enderecoPadrao).trim(),
+      lat: typeof lat === 'number' && Number.isFinite(lat) ? lat : undefined,
+      lng: typeof lng === 'number' && Number.isFinite(lng) ? lng : undefined,
+      saldoCreditos:
+        typeof saldoCreditos === 'number' && Number.isFinite(saldoCreditos)
+          ? Math.max(0, saldoCreditos)
+          : 0,
+      estradaDeChao: Boolean(estradaDeChao),
+      cidadeCapital: Boolean(cidadeCapital) && !Boolean(estradaDeChao),
+    });
+
+    await issueEmailVerification({
+      email: created.email,
+      tipo: 'CLIENTE',
+      targetId: created.id,
+      nome: created.nome,
+    });
+
+    res.status(201).json(created);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao criar cliente.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.patch('/api/clientes/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de cliente inválido.' });
+      return;
+    }
+    const {
+      nome,
+      telefone,
+      cpf,
+      email,
+      enderecoPadrao,
+      lat,
+      lng,
+      estradaDeChao,
+      cidadeCapital,
+    } = req.body ?? {};
+    if (!nome || !telefone || !cpf || !enderecoPadrao) {
+      res
+        .status(400)
+        .json({ error: 'Nome, telefone, CPF e endereço são obrigatórios.' });
+      return;
+    }
+    const updated = await updateCliente(id, {
+      nome: String(nome).trim(),
+      telefone: String(telefone).trim(),
+      cpf: String(cpf).trim(),
+      email: typeof email === 'string' ? email.trim() : undefined,
+      enderecoPadrao: String(enderecoPadrao).trim(),
+      lat: typeof lat === 'number' && Number.isFinite(lat) ? lat : undefined,
+      lng: typeof lng === 'number' && Number.isFinite(lng) ? lng : undefined,
+      ...(estradaDeChao !== undefined
+        ? { estradaDeChao: Boolean(estradaDeChao) }
+        : {}),
+      ...(cidadeCapital !== undefined
+        ? { cidadeCapital: Boolean(cidadeCapital) }
+        : estradaDeChao !== undefined
+        ? { cidadeCapital: false }
+        : {}),
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Cliente não encontrado.' });
+      return;
+    }
+    if (!updated.emailVerificado && updated.email) {
+      await issueEmailVerification({
+        email: updated.email,
+        tipo: 'CLIENTE',
+        targetId: updated.id,
+        nome: updated.nome,
+      });
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao atualizar cadastro.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.patch('/api/clientes/:id/flags', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de cliente inválido.' });
+      return;
+    }
+    const { estradaDeChao, cidadeCapital, enderecoPadrao, lat, lng } = req.body ?? {};
+    const updated = await updateClienteFlags({
+      id,
+      ...(estradaDeChao !== undefined ? { estradaDeChao: Boolean(estradaDeChao) } : {}),
+      ...(cidadeCapital !== undefined ? { cidadeCapital: Boolean(cidadeCapital) } : {}),
+      ...(typeof enderecoPadrao === 'string' ? { enderecoPadrao } : {}),
+      ...(typeof lat === 'number' ? { lat } : {}),
+      ...(typeof lng === 'number' ? { lng } : {}),
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Cliente não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao atualizar endereço do cliente.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/clientes/:id/corrigir-estrada-chao', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const portal = req.customSession?.portal;
+    if (portal !== 'LOJA' && portal !== 'ADM') {
+      res.status(403).json({
+        error: 'Apenas a loja (com prova) ou o ADM podem corrigir o endereço travado em Estrada de chão.',
+      });
+      return;
+    }
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de cliente inválido.' });
+      return;
+    }
+    const { lojaNome, prova, pedidoId } = req.body ?? {};
+    const updated = await corrigirClienteEstradaDeChaoPorLoja({
+      clienteId: id,
+      lojaNome: String(lojaNome || req.customSession?.nome || 'Loja').trim(),
+      prova: String(prova ?? ''),
+      pedidoId: pedidoId ? Number(pedidoId) : null,
+    });
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao corrigir endereço do cliente.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.delete('/api/clientes/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID inválido.' });
+      return;
+    }
+    const confirmDelete =
+      req.body?.confirmDelete === true ||
+      String(req.headers['x-confirm-delete'] ?? '').toLowerCase() === 'true';
+    if (!confirmDelete) {
+      res.status(400).json({ error: 'Confirmação obrigatória para excluir o cliente.' });
+      return;
+    }
+    const admPassword = String(
+      req.body?.admPassword || req.headers['x-adm-password'] || ''
+    );
+    if (!admPassword.trim()) {
+      res.status(403).json({ error: 'Digite a senha do ADM para confirmar a exclusão.' });
+      return;
+    }
+    try {
+      await verifyAdmPassword(admPassword);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Senha do ADM incorreta.';
+      res.status(403).json({ error: msg });
+      return;
+    }
+    const [cli] = await db.select().from(clientes).where(eq(clientes.id, id)).limit(1);
+    if (!cli) {
+      res.status(404).json({ error: 'Cliente não encontrado.' });
+      return;
+    }
+    if (req.customSession?.isSocio) {
+      if (!assertSocioEntityCity(req, res, cli.cidade, cli.enderecoPadrao)) return;
+    }
+    const deleted = await deleteCliente(id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Cliente não encontrado.' });
+      return;
+    }
+    res.json({ ok: true, deleted });
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao excluir cliente.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/clientes/:id/creditos', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const valor = Number(req.body?.valor);
+    const origem = String(req.body?.origem ?? '').trim().toUpperCase();
+    if (!Number.isInteger(id) || id <= 0 || !Number.isFinite(valor) || valor === 0) {
+      res.status(400).json({ error: 'Cliente ou valor de crédito inválido.' });
+      return;
+    }
+    const isAdmCaller =
+      isMainAdmSession(req) ||
+      req.customSession?.portal === 'ADM' ||
+      Boolean(req.customSession?.isAdmin);
+
+    if (!isAdmCaller) {
+      const ownsViaCustomSession =
+        req.customSession?.portal === 'CLIENTE' && req.customSession.targetId === id;
+      let ownsViaFirebase = false;
+      const callerEmail = String(req.user?.email || req.dbUser?.email || '')
+        .trim()
+        .toLowerCase();
+      if (!ownsViaCustomSession && callerEmail) {
+        const [cliCheck] = await db
+          .select()
+          .from(clientes)
+          .where(eq(clientes.id, id))
+          .limit(1);
+        if (cliCheck && String(cliCheck.email || '').trim().toLowerCase() === callerEmail) {
+          ownsViaFirebase = true;
+        }
+      }
+      if (!ownsViaCustomSession && !ownsViaFirebase) {
+        res.status(403).json({
+          error: 'Você só pode movimentar saldo da sua própria conta.',
+        });
+        return;
+      }
+      // Cliente NÃO pode mais adicionar saldo de graça — só resgate de fidelidade autorizado
+      if (origem !== 'FIDELIDADE' || valor < 20) {
+        res.status(403).json({
+          error:
+            'Recarga gratuita desativada. Pague com PIX/Cartão ou resgate um Cartão Presente BTM.',
+        });
+        return;
+      }
+    }
+    if (req.customSession?.isSocio) {
+      const [cli] = await db.select().from(clientes).where(eq(clientes.id, id)).limit(1);
+      if (cli && !assertSocioEntityCity(req, res, cli.cidade, cli.enderecoPadrao)) return;
+    }
+    const updated = await addClienteCreditos(id, valor);
+    if (!updated) {
+      res.status(404).json({ error: 'Cliente não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao atualizar créditos do cliente.';
+    res.status(500).json({ error: message });
+  }
+});
+
+// ======================== MERCADO PAGO CONFIG & WEBHOOK + CARTEIRA PAGA ========================
+function resolvePublicWebhookUrl(req: express.Request): string {
+  const envUrl = String(process.env.APP_URL ?? '').trim().replace(/\/+$/, '');
+  if (envUrl.startsWith('https://')) {
+    return `${envUrl}/api/mercadopago/webhook`;
+  }
+  const proto = String(req.headers['x-forwarded-proto'] ?? req.protocol ?? 'http')
+    .split(',')[0]
+    .trim();
+  const host = String(req.headers['x-forwarded-host'] ?? req.get('host') ?? '')
+    .split(',')[0]
+    .trim();
+  if (proto === 'https' && host) {
+    return `https://${host}/api/mercadopago/webhook`;
+  }
+  return '';
+}
+
+// Public config segura para o navegador (apenas Public Key ativa e status — nunca Access Token!)
+app.get('/api/mercadopago/public-config', async (_req, res) => {
+  try {
+    const pub = await getMercadoPagoPublicConfig();
+    res.json(pub);
+  } catch {
+    res.status(500).json({ error: 'Erro ao carregar configuração pública do Mercado Pago.' });
+  }
+});
+
+app.get(
+  '/api/adm/mercadopago/config',
+  requireAuth,
+  requireVerifiedEmail,
+  async (req: AuthRequest, res) => {
+    try {
+      if (!assertMainAdmOnly(req, res)) return;
+      const summary = await getMercadoPagoConfigSummary(resolvePublicWebhookUrl(req));
+      res.json(summary);
+    } catch {
+      res.status(500).json({ error: 'Erro ao carregar configuração do Mercado Pago.' });
+    }
+  }
+);
+
+app.post(
+  '/api/adm/mercadopago/config',
+  requireAuth,
+  requireVerifiedEmail,
+  async (req: AuthRequest, res) => {
+    try {
+      if (!assertMainAdmOnly(req, res)) return;
+      const modeRaw = String(req.body?.mode ?? '').trim().toUpperCase();
+      const mode = modeRaw === 'REAL' ? 'REAL' : modeRaw === 'TESTE' ? 'TESTE' : undefined;
+      const summary = await saveMercadoPagoConfig({
+        mode,
+        testToken: typeof req.body?.testToken === 'string' ? req.body.testToken : undefined,
+        prodToken: typeof req.body?.prodToken === 'string' ? req.body.prodToken : undefined,
+        clearTestToken: Boolean(req.body?.clearTestToken),
+        clearProdToken: Boolean(req.body?.clearProdToken),
+        testPublicKey:
+          typeof req.body?.testPublicKey === 'string' ? req.body.testPublicKey : undefined,
+        prodPublicKey:
+          typeof req.body?.prodPublicKey === 'string' ? req.body.prodPublicKey : undefined,
+        clearTestPublicKey: Boolean(req.body?.clearTestPublicKey),
+        clearProdPublicKey: Boolean(req.body?.clearProdPublicKey),
+        admNome: getAdmActorName(req),
+        webhookUrl: resolvePublicWebhookUrl(req),
+      });
+      res.json(summary);
+    } catch (error: unknown) {
+      const status = error instanceof ValidationError ? 400 : 500;
+      const message =
+        error instanceof Error ? error.message : 'Erro ao salvar configuração do Mercado Pago.';
+      res.status(status).json({ error: message });
+    }
+  }
+);
+
+app.post(
+  '/api/adm/mercadopago/test-pix',
+  requireAuth,
+  requireVerifiedEmail,
+  async (req: AuthRequest, res) => {
+    try {
+      if (!assertMainAdmOnly(req, res)) return;
+      const valorRaw = req.body?.valor !== undefined ? Number(req.body.valor) : 1;
+      const result = await createAdmMercadoPagoTestPix({
+        valor: valorRaw,
+        admNome: getAdmActorName(req),
+        notificationUrl: resolvePublicWebhookUrl(req),
+      });
+      res.json(result);
+    } catch (error: unknown) {
+      const status = error instanceof ValidationError ? 400 : 500;
+      const message =
+        error instanceof Error ? error.message : 'Erro ao gerar PIX de teste no Mercado Pago.';
+      res.status(status).json({ error: message });
+    }
+  }
+);
+
+// Webhook oficial do Mercado Pago (verifica o pagamento direto na API do Mercado Pago antes de aprovar pedido ou saldo)
+app.get('/api/mercadopago/webhook', (_req, res) => {
+  res.status(200).json({ ok: true });
+});
+
+app.post('/api/mercadopago/webhook', async (req, res) => {
+  try {
+    const queryId =
+      (typeof req.query['data.id'] === 'string' && req.query['data.id']) ||
+      (typeof req.query.id === 'string' && req.query.id) ||
+      '';
+    const bodyId =
+      req.body?.data?.id !== undefined && req.body?.data?.id !== null
+        ? String(req.body.data.id)
+        : req.body?.id !== undefined && req.body?.id !== null
+        ? String(req.body.id)
+        : '';
+    const resourceStr = typeof req.body?.resource === 'string' ? req.body.resource : '';
+    const resourceMatch = resourceStr.match(/(\d{5,30})$/);
+    const mpPaymentId = (bodyId || queryId || (resourceMatch ? resourceMatch[1] : '')).trim();
+    if (mpPaymentId && /^\d{1,30}$/.test(mpPaymentId)) {
+      await handleMercadoPagoWebhookPayment(mpPaymentId);
+    }
+    res.status(200).json({ ok: true });
+  } catch {
+    res.status(200).json({ ok: true });
+  }
+});
+
+app.post('/api/carteira/recargas', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const clienteId =
+      req.customSession?.portal === 'CLIENTE' && req.customSession.targetId
+        ? req.customSession.targetId
+        : Number(req.body?.clienteId);
+    const valor = Number(req.body?.valor);
+    const metodo = String(req.body?.metodo ?? '').trim().toUpperCase() as
+      | 'PIX'
+      | 'CREDITO'
+      | 'DEBITO';
+    const result = await createWalletTopUp({
+      clienteId,
+      valor,
+      metodo,
+      notificationUrl: resolvePublicWebhookUrl(req),
+      cardToken: typeof req.body?.cardToken === 'string' ? req.body.cardToken : undefined,
+      paymentMethodId:
+        typeof req.body?.paymentMethodId === 'string' ? req.body.paymentMethodId : undefined,
+      issuerId: typeof req.body?.issuerId === 'string' ? req.body.issuerId : undefined,
+      installments: req.body?.installments ? Number(req.body.installments) : 1,
+      payerCpf: typeof req.body?.payerCpf === 'string' ? req.body.payerCpf : undefined,
+    });
+    res.status(201).json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao processar pagamento de saldo.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.get('/api/carteira/recargas/:id/status', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const paymentId = String(req.params.id ?? '').trim();
+    const isAdm =
+      isMainAdmSession(req) ||
+      req.customSession?.portal === 'ADM' ||
+      Boolean(req.customSession?.isAdmin);
+    const clienteId =
+      req.customSession?.portal === 'CLIENTE'
+        ? req.customSession.targetId
+        : req.query.clienteId
+        ? Number(req.query.clienteId)
+        : null;
+    const result = await syncWalletTopUpStatus({
+      paymentId,
+      clienteId,
+      isAdm,
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao consultar status do pagamento PIX.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/carteira/recargas/:id/confirmar-pix', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const paymentId = String(req.params.id ?? '').trim();
+    const isAdm =
+      isMainAdmSession(req) ||
+      req.customSession?.portal === 'ADM' ||
+      Boolean(req.customSession?.isAdmin);
+    const clienteId =
+      req.customSession?.portal === 'CLIENTE'
+        ? req.customSession.targetId
+        : req.body?.clienteId
+        ? Number(req.body.clienteId)
+        : null;
+    const result = await confirmWalletTopUpPix({
+      paymentId,
+      clienteId,
+      isAdm,
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao verificar pagamento PIX.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.get('/api/cartoes-presente', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const isAdm =
+      isMainAdmSession(req) ||
+      req.customSession?.portal === 'ADM' ||
+      Boolean(req.customSession?.isAdmin);
+    if (!isAdm) {
+      res.status(403).json({ error: 'Apenas o ADM pode visualizar os códigos.' });
+      return;
+    }
+    const list = await listGiftCardsBtm();
+    res.json(list);
+  } catch (error: unknown) {
+    res.status(500).json({ error: 'Erro ao listar Cartões Presente BTM.' });
+  }
+});
+
+app.post('/api/cartoes-presente/gerar', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const isAdm =
+      isMainAdmSession(req) ||
+      req.customSession?.portal === 'ADM' ||
+      Boolean(req.customSession?.isAdmin);
+    if (!isAdm) {
+      res.status(403).json({ error: 'Apenas o ADM pode gerar Cartões Presente BTM.' });
+      return;
+    }
+    const result = await generateGiftCardsBtm({
+      valor: Number(req.body?.valor),
+      quantidade: Number(req.body?.quantidade ?? 1),
+      criadoPor: getAdmActorName(req),
+    });
+    res.status(201).json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao gerar código de Cartão Presente.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.patch('/api/cartoes-presente/:id/status', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const isAdm =
+      isMainAdmSession(req) ||
+      req.customSession?.portal === 'ADM' ||
+      Boolean(req.customSession?.isAdmin);
+    if (!isAdm) {
+      res.status(403).json({ error: 'Apenas o ADM pode alterar Cartões Presente BTM.' });
+      return;
+    }
+    const updated = await toggleGiftCardBtm({
+      id: String(req.params.id ?? ''),
+      ativo: Boolean(req.body?.ativo),
+      admNome: getAdmActorName(req),
+    });
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao atualizar Cartão Presente.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/cartoes-presente/resgatar', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const clienteId =
+      req.customSession?.portal === 'CLIENTE' && req.customSession.targetId
+        ? req.customSession.targetId
+        : Number(req.body?.clienteId);
+    const result = await redeemGiftCardBtm({
+      codigo: String(req.body?.codigo ?? ''),
+      clienteId,
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao resgatar código.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.patch('/api/clientes/:id/bloquear', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de cliente inválido.' });
+      return;
+    }
+    if (req.customSession?.isSocio) {
+      const [cli] = await db.select().from(clientes).where(eq(clientes.id, id)).limit(1);
+      if (cli && !assertSocioEntityCity(req, res, cli.cidade, cli.enderecoPadrao)) return;
+    }
+    const updated = await toggleClienteBloqueado(
+      id,
+      Boolean(req.body?.bloqueado),
+      getAdmActorName(req)
+    );
+    if (!updated) {
+      res.status(404).json({ error: 'Cliente não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao alterar bloqueio do cliente.';
+    res.status(500).json({ error: message });
+  }
+});
+
+// COLABORADORES
+app.post('/api/colaboradores', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertMainAdmOnly(req, res)) return;
+    const {
+      nome,
+      cargo,
+      email,
+      telefone,
+      username,
+      cpf,
+      dataNascimento,
+      endereco,
+      password,
+      isAdmin,
+      permissoes,
+    } = req.body ?? {};
+    if (!nome || !email) {
+      res.status(400).json({ error: 'Nome e e-mail são obrigatórios.' });
+      return;
+    }
+    const created = await createColaborador({
+      nome: String(nome).trim(),
+      cargo: typeof cargo === 'string' && cargo.trim() ? cargo.trim() : 'Colaborador',
+      email: String(email).trim(),
+      telefone: typeof telefone === 'string' ? telefone.trim() : '',
+      username: typeof username === 'string' ? username.trim() : undefined,
+      cpf: typeof cpf === 'string' ? cpf.trim() : undefined,
+      dataNascimento: typeof dataNascimento === 'string' ? dataNascimento.trim() : '',
+      requireBirthDate: true,
+      endereco: typeof endereco === 'string' ? endereco.trim() : undefined,
+      password: typeof password === 'string' ? password.trim() : undefined,
+      isAdmin: Boolean(isAdmin),
+      permissoes: Array.isArray(permissoes) ? permissoes : undefined,
+      admNome: getAdmActorName(req),
+    });
+
+    if (!created.emailVerificado) {
+      await issueEmailVerification({
+        email: created.email,
+        tipo: 'ADM',
+        targetId: created.id,
+        nome: created.nome,
+        baseUrl: getBaseUrl(req),
+      });
+    }
+
+    res.status(201).json(created);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao cadastrar colaborador.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.patch('/api/colaboradores/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertMainAdmOnly(req, res)) return;
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID inválido.' });
+      return;
+    }
+    const updated = await updateColaboradorAdmin(id, {
+      ...(req.body ?? {}),
+      admNome: getAdmActorName(req),
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Colaborador não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao atualizar colaborador.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.delete('/api/colaboradores/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertMainAdmOnly(req, res)) return;
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID inválido.' });
+      return;
+    }
+    const deleted = await deleteColaborador(id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Colaborador não encontrado.' });
+      return;
+    }
+    res.json(deleted);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao excluir colaborador.';
+    res.status(500).json({ error: message });
+  }
+});
+
+// CLIMA (Open-Meteo gratuito, sem chave)
+app.get('/api/clima', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
+      res.status(400).json({ error: 'Coordenadas GPS inválidas para consulta de clima.' });
+      return;
+    }
+    const result = await checkHeavyRainOpenMeteo(lat, lng);
+    res.json({
+      ...result,
+      mensagemBloqueio: result.heavyRain ? HEAVY_RAIN_DIRT_ROAD_MSG : undefined,
+    });
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao consultar previsão do tempo.';
+    res.status(500).json({ error: message });
+  }
+});
+
+// PEDIDOS
+app.post('/api/pedidos/calcular', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const {
+      lojaId,
+      clienteId,
+      destinoLat,
+      destinoLng,
+      itens,
+      tipoEntrega,
+      cupomCodigo,
+      usarCreditos,
+      estradaDeChao,
+    } = req.body ?? {};
+    if (!Number.isInteger(Number(lojaId))) {
+      res.status(400).json({ error: 'Loja inválida para cálculo.' });
+      return;
+    }
+
+    const quote = await calculatePedidoQuoteServer({
+      lojaId: Number(lojaId),
+      clienteId: clienteId ? Number(clienteId) : null,
+      destinoLat:
+        typeof destinoLat === 'number' && Number.isFinite(destinoLat)
+          ? destinoLat
+          : undefined,
+      destinoLng:
+        typeof destinoLng === 'number' && Number.isFinite(destinoLng)
+          ? destinoLng
+          : undefined,
+      itens: Array.isArray(itens)
+        ? itens.map((it: { id?: string; nome: string; qtd: number; preco?: number; montagemEscolha?: string; opcoesIds?: string[] }) => ({
+            id: typeof it.id === 'string' ? it.id : undefined,
+            nome: String(it.nome ?? ''),
+            qtd: Math.max(1, Number(it.qtd) || 1),
+            preco: Number(it.preco) || 0,
+            ...(typeof it.montagemEscolha === 'string' ? { montagemEscolha: it.montagemEscolha } : {}),
+            ...(Array.isArray(it.opcoesIds) ? { opcoesIds: it.opcoesIds } : {}),
+          }))
+        : [],
+      tipoEntrega: tipoEntrega === 'RETIRADA' ? 'RETIRADA' : 'ENTREGA',
+      cupomCodigo: typeof cupomCodigo === 'string' ? cupomCodigo : '',
+      usarCreditos: Boolean(usarCreditos),
+      ...(typeof estradaDeChao === 'boolean' ? { estradaDeChao } : {}),
+    });
+
+    res.json(quote);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao calcular pedido.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const {
+      lojaId,
+      clienteId,
+      clienteNome,
+      enderecoEntrega,
+      destinoLat,
+      destinoLng,
+      itens,
+      formaPagamento,
+      parcelasCartao,
+      tipoEntrega,
+      cupomCodigo,
+      status,
+      usarCreditos,
+      pixChaveUsada,
+    } = req.body ?? {};
+    const validPayments = ['PIX', 'DINHEIRO', 'CARTAO'];
+    const resolvedTipoEntrega = tipoEntrega === 'RETIRADA' ? 'RETIRADA' : 'ENTREGA';
+    if (
+      !Number.isInteger(Number(lojaId)) ||
+      !clienteNome ||
+      (resolvedTipoEntrega === 'ENTREGA' && !enderecoEntrega) ||
+      !Array.isArray(itens) ||
+      itens.length === 0 ||
+      !validPayments.includes(formaPagamento)
+    ) {
+      res.status(400).json({
+        error: 'Dados do pedido incompletos (loja, endereço, itens e pagamento obrigatórios).',
+      });
+      return;
+    }
+
+    const created = await createPedido({
+      lojaId: Number(lojaId),
+      clienteId: clienteId ? Number(clienteId) : null,
+      clienteNome: String(clienteNome).trim(),
+      enderecoEntrega: String(enderecoEntrega || 'Retirada no local').trim(),
+      destinoLat:
+        typeof destinoLat === 'number' && Number.isFinite(destinoLat)
+          ? destinoLat
+          : undefined,
+      destinoLng:
+        typeof destinoLng === 'number' && Number.isFinite(destinoLng)
+          ? destinoLng
+          : undefined,
+      itens: itens.map((it: { id?: string; nome: string; qtd: number; preco?: number; montagemEscolha?: string; opcoesIds?: string[] }) => ({
+        id: typeof it.id === 'string' ? it.id : undefined,
+        nome: String(it.nome),
+        qtd: Math.max(1, Number(it.qtd) || 1),
+        preco: Math.max(0, Number(it.preco) || 0),
+        ...(typeof it.montagemEscolha === 'string' ? { montagemEscolha: it.montagemEscolha } : {}),
+        ...(Array.isArray(it.opcoesIds) ? { opcoesIds: it.opcoesIds } : {}),
+      })),
+      formaPagamento,
+      parcelasCartao: parcelasCartao ? Number(parcelasCartao) : 1,
+      tipoEntrega: resolvedTipoEntrega,
+      cupomCodigo: typeof cupomCodigo === 'string' ? cupomCodigo.trim() : '',
+      status:
+        status === 'AGUARDANDO_CONFIRMACAO' || status === 'NOVO'
+          ? status
+          : undefined,
+      usarCreditos: Boolean(usarCreditos),
+      pixChaveUsada: typeof pixChaveUsada === 'string' ? pixChaveUsada.trim() : undefined,
+    });
+    if (created?.id && created?.clienteId) {
+      void notifyClientePedidoEvent('NOVO', {
+        id: created.id,
+        clienteId: created.clienteId,
+        lojaId: created.lojaId,
+      }).catch(() => {});
+    }
+    res.status(201).json(created);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao criar pedido.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/pagamento/pix', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    const isAdm =
+      isMainAdmSession(req) ||
+      req.customSession?.portal === 'ADM' ||
+      Boolean(req.customSession?.isAdmin);
+    const clienteId =
+      req.customSession?.portal === 'CLIENTE' ? req.customSession.targetId : null;
+    const result = await createOrderMercadoPagoPix({
+      pedidoId: id,
+      clienteId,
+      isAdm,
+      notificationUrl: resolvePublicWebhookUrl(req),
+    });
+    res.status(201).json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao gerar PIX no Mercado Pago.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/pagamento/cartao', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    const isAdm =
+      isMainAdmSession(req) ||
+      req.customSession?.portal === 'ADM' ||
+      Boolean(req.customSession?.isAdmin);
+    const clienteId =
+      req.customSession?.portal === 'CLIENTE' ? req.customSession.targetId : null;
+    const result = await payOrderWithMercadoPagoCard({
+      pedidoId: id,
+      clienteId,
+      isAdm,
+      cardToken: String(req.body?.cardToken ?? ''),
+      paymentMethodId: String(req.body?.paymentMethodId ?? ''),
+      issuerId: typeof req.body?.issuerId === 'string' ? req.body.issuerId : undefined,
+      installments: req.body?.installments ? Number(req.body.installments) : 1,
+      payerCpf: typeof req.body?.payerCpf === 'string' ? req.body.payerCpf : undefined,
+      notificationUrl: resolvePublicWebhookUrl(req),
+    });
+    res.status(201).json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Pagamento recusado no Mercado Pago.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.get('/api/pedidos/:id/pagamento/status', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    const isAdm =
+      isMainAdmSession(req) ||
+      req.customSession?.portal === 'ADM' ||
+      Boolean(req.customSession?.isAdmin);
+    const clienteId =
+      req.customSession?.portal === 'CLIENTE' ? req.customSession.targetId : null;
+    const result = await syncOrderMercadoPagoPaymentStatus({
+      pedidoId: id,
+      clienteId,
+      isAdm,
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao consultar status do pagamento.';
+    res.status(status).json({ error: message });
+  }
+});
+
+// Verifica pagamento diretamente no Mercado Pago (sem confirmação manual falsa)
+app.post('/api/pedidos/:id/confirmar-pix', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    const isAdm =
+      isMainAdmSession(req) ||
+      req.customSession?.portal === 'ADM' ||
+      Boolean(req.customSession?.isAdmin);
+    const clienteId =
+      req.customSession?.portal === 'CLIENTE' ? req.customSession.targetId : null;
+    const result = await syncOrderMercadoPagoPaymentStatus({
+      pedidoId: id,
+      clienteId,
+      isAdm,
+    });
+    res.json(result.pedido);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao verificar pagamento do pedido.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.patch('/api/pedidos/:id/status', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const {
+      status,
+      entregadorId,
+      entregadorOrigem,
+      codigoConfirmacao,
+      validarCodigo,
+    } = req.body ?? {};
+    const validStatuses = [
+      'AGUARDANDO_CONFIRMACAO',
+      'NOVO',
+      'ACEITO',
+      'PRONTO',
+      'AGUARDANDO_ENTREGADOR',
+      'EM_ENTREGA',
+      'ENTREGUE',
+      'CANCELADO',
+    ];
+    if (!Number.isInteger(id) || id <= 0 || !validStatuses.includes(status)) {
+      res.status(400).json({ error: 'ID ou status de pedido inválido.' });
+      return;
+    }
+    const [beforePedido] = await db
+      .select({ status: pedidos.status })
+      .from(pedidos)
+      .where(eq(pedidos.id, id))
+      .limit(1);
+
+    const updated = await updatePedidoStatus({
+      id,
+      status,
+      entregadorId:
+        entregadorId !== undefined && entregadorId !== null
+          ? Number(entregadorId)
+          : undefined,
+      entregadorOrigem:
+        entregadorOrigem === 'PROPRIO' || entregadorOrigem === 'APP'
+          ? entregadorOrigem
+          : undefined,
+      codigoConfirmacao:
+        typeof codigoConfirmacao === 'string' ? codigoConfirmacao : undefined,
+      validarCodigo: Boolean(validarCodigo),
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+
+    if (updated.clienteId && beforePedido?.status !== updated.status) {
+      if (updated.status === 'ACEITO') {
+        void notifyClientePedidoEvent('ACEITO', {
+          id: updated.id,
+          clienteId: updated.clienteId,
+          lojaId: updated.lojaId,
+        }).catch(() => {});
+      } else if (updated.status === 'EM_ENTREGA') {
+        void notifyClientePedidoEvent('EM_ENTREGA', {
+          id: updated.id,
+          clienteId: updated.clienteId,
+          lojaId: updated.lojaId,
+        }).catch(() => {});
+      } else if (updated.status === 'ENTREGUE') {
+        void notifyClientePedidoEvent('ENTREGUE', {
+          id: updated.id,
+          clienteId: updated.clienteId,
+          lojaId: updated.lojaId,
+        }).catch(() => {});
+      }
+    }
+
+    res.json(updated);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao atualizar pedido.';
+    res.status(400).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/chamar-entregador', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    if (
+      req.customSession &&
+      req.customSession.portal !== 'LOJA' &&
+      req.customSession.portal !== 'ADM'
+    ) {
+      res.status(403).json({
+        error: 'Apenas a loja ou o administrador pode chamar entregador.',
+      });
+      return;
+    }
+    if (
+      req.customSession?.portal === 'LOJA' &&
+      req.customSession.targetId
+    ) {
+      const [existing] = await db
+        .select({ lojaId: pedidos.lojaId })
+        .from(pedidos)
+        .where(eq(pedidos.id, id))
+        .limit(1);
+      if (!existing) {
+        res.status(404).json({ error: 'Pedido não encontrado.' });
+        return;
+      }
+      if (existing.lojaId !== req.customSession.targetId) {
+        res.status(403).json({
+          error: 'Você só pode chamar entregador para pedidos da sua própria loja.',
+        });
+        return;
+      }
+    }
+    const updated = await chamarEntregadorPedido(id);
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const statusCode = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao chamar entregador.';
+    res.status(statusCode).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/expirar-chamada', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    const updated = await reverterChamadaEntregadorSeExpirada(id);
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao atualizar chamada do entregador.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/recusar', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const entregadorId = Number(req.body?.entregadorId);
+    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(entregadorId) || entregadorId <= 0) {
+      res.status(400).json({ error: 'Pedido ou entregador inválido.' });
+      return;
+    }
+    const updated = await recusarPedidoEntregador(id, entregadorId);
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao recusar pedido.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/timeout-aceite', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const entregadorId = Number(req.body?.entregadorId);
+    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(entregadorId) || entregadorId <= 0) {
+      res.status(400).json({ error: 'Pedido ou entregador inválido.' });
+      return;
+    }
+    const updated = await timeoutAceitePedido(id, entregadorId);
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao repassar pedido por tempo esgotado.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/coletado', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const rawEntregadorId = req.body?.entregadorId;
+    const entregadorId =
+      rawEntregadorId !== undefined && rawEntregadorId !== null
+        ? Number(rawEntregadorId)
+        : null;
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    const updated = await confirmarColetaPedidoLoja(
+      id,
+      entregadorId && Number.isInteger(entregadorId) ? entregadorId : null
+    );
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    if (updated.clienteId) {
+      void notifyClientePedidoEvent('EM_ENTREGA', {
+        id: updated.id,
+        clienteId: updated.clienteId,
+        lojaId: updated.lojaId,
+      }).catch(() => {});
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao confirmar retirada na loja.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/solicitar-troca-veiculo', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const entregadorId = Number(req.body?.entregadorId);
+    const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo.trim() : '';
+    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(entregadorId) || entregadorId <= 0) {
+      res.status(400).json({ error: 'Pedido ou entregador inválido.' });
+      return;
+    }
+    const updated = await solicitarTrocaVeiculoPedido({
+      pedidoId: id,
+      entregadorId,
+      motivo,
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao solicitar repasse ao Suporte.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/suporte-troca-veiculo', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { acao, novoEntregadorId, observacao } = req.body ?? {};
+    if (
+      !Number.isInteger(id) ||
+      id <= 0 ||
+      (acao !== 'APROVAR' && acao !== 'RECUSAR')
+    ) {
+      res.status(400).json({ error: 'Dados inválidos para decisão do Suporte.' });
+      return;
+    }
+    const updated = await resolverTrocaVeiculoSuporte({
+      pedidoId: id,
+      acao,
+      novoEntregadorId:
+        novoEntregadorId !== undefined && novoEntregadorId !== null
+          ? Number(novoEntregadorId)
+          : undefined,
+      observacao: typeof observacao === 'string' ? observacao : undefined,
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao resolver repasse de veículo.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/chegou-cliente', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const rawEnt = req.body?.entregadorId;
+    const entregadorId =
+      rawEnt !== undefined && rawEnt !== null ? Number(rawEnt) : null;
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    const updated = await marcarChegadaClientePedido(
+      id,
+      entregadorId && Number.isInteger(entregadorId) ? entregadorId : null
+    );
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    if (updated.clienteId) {
+      void notifyClientePedidoEvent('CHEGOU', {
+        id: updated.id,
+        clienteId: updated.clienteId,
+        lojaId: updated.lojaId,
+      }).catch(() => {});
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao registrar chegada no cliente.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/iniciar-devolucao', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const rawEnt = req.body?.entregadorId;
+    const entregadorId =
+      rawEnt !== undefined && rawEnt !== null ? Number(rawEnt) : null;
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    const updated = await iniciarDevolucaoPedido(
+      id,
+      entregadorId && Number.isInteger(entregadorId) ? entregadorId : null
+    );
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao iniciar devolução do pedido.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/resolver-devolucao', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { resultado, observacao } = req.body ?? {};
+    if (
+      !Number.isInteger(id) ||
+      id <= 0 ||
+      (resultado !== 'DEVOLVIDO' && resultado !== 'NAO_DEVOLVIDO')
+    ) {
+      res.status(400).json({ error: 'Dados inválidos para encerrar devolução.' });
+      return;
+    }
+    const updated = await confirmarDevolucaoPedido({
+      pedidoId: id,
+      resultado,
+      observacao: typeof observacao === 'string' ? observacao : undefined,
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao processar devolução.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.delete('/api/pedidos/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    const deleted = await deletePedido(id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    res.json(deleted);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao excluir pedido.';
+    res.status(500).json({ error: message });
+  }
+});
+
+// TERMOS EDITÁVEIS (leitura pública para telas de cadastro e PDF)
+app.get('/api/public/termos', async (_req, res) => {
+  try {
+    const rows = await db.select().from(configuracoes);
+    const findVal = (key: string) =>
+      String(rows.find((r) => r.chave === key)?.valor ?? '').trim();
+    res.json({
+      cliente: findVal('termo_digital_cliente'),
+      loja: findVal('termo_escrito_loja'),
+      entregador: findVal('termo_escrito_entregador'),
+    });
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao carregar termos do app.';
+    res.status(500).json({ error: message });
+  }
+});
+
+// CONFIGURAÇÕES
+app.post('/api/configuracoes', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertMainAdmOnly(req, res)) return;
+    const { items } = req.body ?? {};
+    if (!Array.isArray(items)) {
+      res.status(400).json({ error: 'Formato inválido de configurações.' });
+      return;
+    }
+    const sanitized = items
+      .filter((i) => typeof i?.chave === 'string' && typeof i?.valor === 'string')
+      .map((i) => ({ chave: i.chave.trim(), valor: i.valor.trim() }));
+
+    for (const item of sanitized) {
+      if (
+        item.chave === 'termo_digital_cliente' ||
+        item.chave === 'termo_escrito_loja' ||
+        item.chave === 'termo_escrito_entregador'
+      ) {
+        if (item.valor.length > 20000) {
+          res.status(400).json({
+            error: 'O texto do termo excede o limite máximo de 20.000 caracteres.',
+          });
+          return;
+        }
+      }
+      if (item.chave === 'chave_pix_plataforma') {
+        if (isEmailLikePixKey(item.valor)) {
+          res.status(400).json({
+            error:
+              'Por privacidade, não é permitido usar e-mail como Chave PIX. Use apenas uma chave aleatória gerada pelo app.',
+          });
+          return;
+        }
+        if (!item.valor) {
+          item.valor = generateRandomBtmPixKey();
+        }
+      }
+      if (item.chave === 'nome_recebedor_pix' && isEmailLikePixKey(item.valor)) {
+        res.status(400).json({
+          error:
+            'Por privacidade, não use e-mail pessoal no nome do recebedor PIX.',
+        });
+        return;
+      }
+      if (
+        item.chave === 'taxa_entregador_app_pct' ||
+        item.chave === 'taxa_loja_app_pct'
+      ) {
+        const parsed = Number(item.valor.replace(',', '.'));
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+          res.status(400).json({
+            error:
+              'As taxas percentuais do app devem ser números entre 0 e 100.',
+          });
+          return;
+        }
+        item.valor = String(Math.round(parsed * 100) / 100);
+      }
+    }
+
+    const saved = await saveConfiguracoes(sanitized);
+    res.json(saved);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao salvar configurações.';
+    res.status(500).json({ error: message });
+  }
+});
+
+// SUPORTE
+app.post('/api/suporte', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const { origem, remetenteNome, assunto, mensagem } = req.body ?? {};
+    const sessionPortal = req.customSession?.portal;
+    const resolvedOrigem =
+      sessionPortal && ['ENTREGADOR', 'LOJA', 'CLIENTE'].includes(sessionPortal)
+        ? (sessionPortal as 'ENTREGADOR' | 'LOJA' | 'CLIENTE')
+        : origem;
+    const resolvedRemetente =
+      sessionPortal && sessionPortal !== 'ADM' && req.customSession?.nome
+        ? String(req.customSession.nome).trim()
+        : String(remetenteNome ?? '').trim();
+
+    if (
+      !['ENTREGADOR', 'LOJA', 'CLIENTE'].includes(resolvedOrigem) ||
+      !resolvedRemetente ||
+      !assunto ||
+      !mensagem
+    ) {
+      res.status(400).json({ error: 'Preencha origem, remetente, assunto e mensagem.' });
+      return;
+    }
+    const created = await createChamadoSuporte({
+      origem: resolvedOrigem,
+      remetenteNome: resolvedRemetente.slice(0, 120),
+      assunto: String(assunto).trim().slice(0, 160),
+      mensagem: String(mensagem).trim().slice(0, 2000),
+    });
+    res.status(201).json(created);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao enviar chamado.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.patch('/api/suporte/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    const id = Number(req.params.id);
+    const { status, respostaAdm } = req.body ?? {};
+    if (
+      !Number.isInteger(id) ||
+      id <= 0 ||
+      !['ABERTO', 'EM_ATENDIMENTO', 'RESOLVIDO'].includes(status)
+    ) {
+      res.status(400).json({ error: 'Chamado ou status inválido.' });
+      return;
+    }
+    const updated = await updateChamadoSuporte({
+      id,
+      status,
+      respostaAdm: typeof respostaAdm === 'string' ? respostaAdm.trim().slice(0, 2000) : '',
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Chamado não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao atualizar chamado.';
+    res.status(500).json({ error: message });
+  }
+});
+
+// ROTAS BTMFOOD: CHEGADA 50M LOJA, DEVOLUÇÃO CÓDIGO, CHAT, AVALIAÇÃO/GORJETA, CUPONS, NOTIFICAÇÕES, FEEDBACKS, SÓCIOS
+app.post('/api/pedidos/:id/cheguei-loja', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { entregadorId, lat, lng } = req.body ?? {};
+    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(Number(entregadorId))) {
+      res.status(400).json({ error: 'Pedido ou entregador inválido.' });
+      return;
+    }
+    const result = await confirmarChegadaEntregadorNaLoja({
+      pedidoId: id,
+      entregadorId: Number(entregadorId),
+      lat: typeof lat === 'number' ? lat : null,
+      lng: typeof lng === 'number' ? lng : null,
+    });
+    if (!result) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao confirmar chegada na loja.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/gerar-codigo-devolucao', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'Pedido inválido.' });
+      return;
+    }
+    const updated = await gerarCodigoDevolucaoLoja(id);
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Erro ao gerar código de devolução.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/devolver-com-codigo', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { entregadorId, codigo } = req.body ?? {};
+    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(Number(entregadorId))) {
+      res.status(400).json({ error: 'Dados inválidos.' });
+      return;
+    }
+    const updated = await confirmarDevolucaoComCodigoLoja({
+      pedidoId: id,
+      entregadorId: Number(entregadorId),
+      codigo: String(codigo ?? ''),
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao confirmar devolução.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/mensagens', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { remetenteTipo, remetenteNome, mensagem } = req.body ?? {};
+    if (!Number.isInteger(id) || id <= 0 || !['CLIENTE', 'ENTREGADOR', 'LOJA', 'ADM'].includes(remetenteTipo)) {
+      res.status(400).json({ error: 'Dados de mensagem inválidos.' });
+      return;
+    }
+    const created = await addPedidoMensagem({
+      pedidoId: id,
+      remetenteTipo,
+      remetenteNome: String(remetenteNome ?? remetenteTipo),
+      mensagem: String(mensagem ?? ''),
+    });
+    res.status(201).json(created);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao enviar mensagem.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/incidente-barro', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    const { autorNome, mensagem, clienteMentiuEstradaDeChao } = req.body ?? {};
+    const cleanMsg = String(mensagem ?? '').trim();
+    if (!cleanMsg) {
+      res.status(400).json({ error: 'Descreva a ocorrência de barro/estrada antes de registrar.' });
+      return;
+    }
+    await addPedidoMensagem({
+      pedidoId: id,
+      remetenteTipo: 'ENTREGADOR',
+      remetenteNome: String(autorNome || req.customSession?.nome || 'Entregador'),
+      mensagem: `[OCORRÊNCIA BARRO/ESTRADA] ${cleanMsg}`,
+      skipAutoMudCheck: true,
+    });
+    const registro = await registrarIncidenteBarroPedido({
+      pedidoId: id,
+      autorNome: String(autorNome || req.customSession?.nome || 'Entregador'),
+      mensagem: cleanMsg,
+      clienteMentiuEstradaDeChao: Boolean(clienteMentiuEstradaDeChao),
+    });
+    res.status(201).json(registro);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao registrar ocorrência.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/receber-avaliar-gorjeta', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { clienteId, avaliacaoEntregador, gorjetaValor, gorjetaForma } = req.body ?? {};
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    const updated = await confirmarRecebimentoAvaliarGorjeta({
+      pedidoId: id,
+      clienteId: clienteId ? Number(clienteId) : null,
+      avaliacaoEntregador:
+        avaliacaoEntregador !== undefined && avaliacaoEntregador !== null
+          ? Number(avaliacaoEntregador)
+          : null,
+      gorjetaValor: gorjetaValor ? Number(gorjetaValor) : 0,
+      gorjetaForma:
+        gorjetaForma === 'SALDO' || gorjetaForma === 'CARTAO' ? gorjetaForma : '',
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao confirmar recebimento.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/adm-finalizar', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    if (req.customSession?.isSocio) {
+      const [p] = await db.select().from(pedidos).where(eq(pedidos.id, id)).limit(1);
+      if (p) {
+        const [loja] = await db.select().from(lojas).where(eq(lojas.id, p.lojaId)).limit(1);
+        if (!assertSocioEntityCity(req, res, loja?.cidade, p.enderecoEntrega)) return;
+      }
+    }
+    const updated = await admFinalizarPedido(id, getAdmActorName(req));
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    if (updated.clienteId) {
+      void notifyClientePedidoEvent('ENTREGUE', {
+        id: updated.id,
+        clienteId: updated.clienteId,
+        lojaId: updated.lojaId,
+      }).catch(() => {});
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao finalizar pedido.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/cupons', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const {
+      codigo,
+      tipo,
+      valor,
+      minSubtotal,
+      lojaScope,
+      lojaId,
+      lojasIds,
+      cidade,
+      clienteId,
+      maxUsos,
+      validadeAte,
+    } = req.body ?? {};
+
+    if (req.customSession?.isSocio) {
+      const allowedCity = String(req.customSession.cidadeTravada ?? '').trim();
+      const scopeUpper = String(lojaScope ?? '').trim().toUpperCase();
+      if (scopeUpper === 'ALL' && !clienteId) {
+        res.status(403).json({ error: `Você só tem permissão para ${allowedCity}` });
+        return;
+      }
+      if (scopeUpper === 'CITY' && !assertSocioEntityCity(req, res, typeof cidade === 'string' ? cidade : '')) {
+        return;
+      }
+      if (clienteId) {
+        const [cli] = await db.select().from(clientes).where(eq(clientes.id, Number(clienteId))).limit(1);
+        if (cli && !assertSocioEntityCity(req, res, cli.cidade, cli.enderecoPadrao)) return;
+      }
+      if (scopeUpper === 'SELECTED' && Array.isArray(lojasIds)) {
+        for (const lid of lojasIds) {
+          const [l] = await db.select().from(lojas).where(eq(lojas.id, Number(lid))).limit(1);
+          if (l && !assertSocioEntityCity(req, res, l.cidade, l.endereco)) return;
+        }
+      } else if (lojaId) {
+        const [l] = await db.select().from(lojas).where(eq(lojas.id, Number(lojaId))).limit(1);
+        if (l && !assertSocioEntityCity(req, res, l.cidade, l.endereco)) return;
+      }
+    }
+
+    const created = await createCupom({
+      codigo: String(codigo ?? ''),
+      tipo: tipo === 'PERCENTUAL' || tipo === 'FRETE_GRATIS' ? tipo : 'FIXO',
+      valor: Number(valor) || 0,
+      minSubtotal: Number(minSubtotal) || 0,
+      lojaScope:
+        lojaScope !== undefined
+          ? lojaScope
+          : lojaId === null
+          ? 'ALL'
+          : lojaId !== undefined
+          ? lojaId
+          : '',
+      lojasIds: Array.isArray(lojasIds) ? lojasIds : undefined,
+      cidade: typeof cidade === 'string' ? cidade : undefined,
+      clienteId: clienteId !== undefined && clienteId !== null ? Number(clienteId) : null,
+      maxUsos: maxUsos ?? null,
+      validadeAte: typeof validadeAte === 'string' ? validadeAte : null,
+      admNome: getAdmActorName(req),
+    });
+    if (created) {
+      const descText =
+        created.tipo === 'FRETE_GRATIS'
+          ? 'Frete Grátis'
+          : created.tipo === 'PERCENTUAL'
+          ? `${Number(created.valor || 0)}% OFF`
+          : `R$ ${Number(created.valor || 0).toFixed(2).replace('.', ',')} OFF`;
+      void notifyClientesPromocao({
+        titulo: `Nova promoção no BTMFood! Cupom ${created.codigo}`,
+        mensagem: `Aproveite ${descText} usando o cupom ${created.codigo} no seu próximo pedido!`,
+        clienteId: created.clienteId ?? null,
+      }).catch(() => {});
+    }
+    res.status(201).json(created);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao criar cupom.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.patch('/api/cupons/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const updated = await toggleCupom(id, Boolean(req.body?.ativo), getAdmActorName(req));
+    if (!updated) {
+      res.status(404).json({ error: 'Cupom não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    res.status(500).json({ error: 'Erro ao atualizar cupom.' });
+  }
+});
+
+app.delete('/api/cupons/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const deleted = await deleteCupom(id, getAdmActorName(req));
+    if (!deleted) {
+      res.status(404).json({ error: 'Cupom não encontrado.' });
+      return;
+    }
+    res.json(deleted);
+  } catch (error: unknown) {
+    res.status(500).json({ error: 'Erro ao remover cupom.' });
+  }
+});
+
+app.post('/api/notificacoes', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const { portal, portals, targetId, cidade, durationDays, titulo, mensagem } =
+      req.body ?? {};
+    let resolvedCidade = typeof cidade === 'string' ? cidade : '';
+    if (req.customSession?.isSocio) {
+      if (resolvedCidade.trim()) {
+        if (!assertSocioEntityCity(req, res, resolvedCidade)) return;
+      } else {
+        resolvedCidade = String(req.customSession.cidadeTravada ?? '').trim();
+      }
+    }
+    const created = await createNotificacao({
+      portal: portal || 'ALL',
+      portals: Array.isArray(portals) ? portals : undefined,
+      targetId: targetId ? Number(targetId) : null,
+      cidade: resolvedCidade,
+      durationDays:
+        durationDays !== undefined && durationDays !== null
+          ? Number(durationDays)
+          : null,
+      titulo: String(titulo ?? ''),
+      mensagem: String(mensagem ?? ''),
+      admNome: getAdmActorName(req),
+    });
+    const normalizedPortals = Array.isArray(portals)
+      ? portals.map((p: unknown) => String(p ?? '').toUpperCase())
+      : [String(portal || 'ALL').toUpperCase()];
+    if (
+      normalizedPortals.includes('CLIENTE') ||
+      normalizedPortals.includes('ALL')
+    ) {
+      void notifyClientesPromocao({
+        titulo: String(titulo ?? '').trim() || 'Nova promoção no BTMFood!',
+        mensagem: String(mensagem ?? '').trim(),
+        clienteId: targetId ? Number(targetId) : null,
+      }).catch(() => {});
+    }
+    res.status(201).json(created);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao criar notificação.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/notificacoes/ler', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const result = await markNotificacoesLidas(
+      typeof req.body?.portal === 'string' ? req.body.portal : undefined
+    );
+    res.json(result);
+  } catch (error: unknown) {
+    res.status(500).json({ error: 'Erro ao marcar notificações como lidas.' });
+  }
+});
+
+app.delete('/api/notificacoes/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const callerPortal = req.customSession?.portal;
+    const callerTargetId = req.customSession?.targetId ?? null;
+    const result = await deleteNotificacao(id, callerPortal, callerTargetId);
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao apagar notificação.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.delete('/api/notificacoes', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const portalParam =
+      typeof req.query?.portal === 'string'
+        ? req.query.portal
+        : typeof req.body?.portal === 'string'
+        ? req.body.portal
+        : req.customSession?.portal;
+    const callerPortal = req.customSession?.portal;
+    const callerTargetId = req.customSession?.targetId ?? null;
+    const result = await deleteNotificacoesByPortal(
+      portalParam,
+      callerTargetId,
+      callerPortal
+    );
+    res.json(result);
+  } catch (error: unknown) {
+    res.status(500).json({ error: 'Erro ao apagar notificações.' });
+  }
+});
+
+app.post('/api/feedbacks', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const { portal, autorNome, nota, comentario } = req.body ?? {};
+    const created = await createFeedback({
+      portal: portal === 'LOJA' || portal === 'ENTREGADOR' ? portal : 'CLIENTE',
+      autorNome: String(autorNome ?? 'Usuário'),
+      nota: Number(nota) || 5,
+      comentario: String(comentario ?? ''),
+    });
+    res.status(201).json(created);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao enviar feedback.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/socios', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertMainAdmOnly(req, res)) return;
+    const {
+      nome,
+      cpfCnpj,
+      email,
+      telefone,
+      dataNascimento,
+      participacaoPct,
+      cidadeTravada,
+      permissoes,
+      password,
+      cidadesRegras,
+      chavePix,
+    } = req.body ?? {};
+    const created = await createSocio({
+      nome: String(nome ?? ''),
+      cpfCnpj: typeof cpfCnpj === 'string' ? cpfCnpj : '',
+      email: typeof email === 'string' ? email : '',
+      telefone: typeof telefone === 'string' ? telefone : '',
+      dataNascimento: typeof dataNascimento === 'string' ? dataNascimento : '',
+      participacaoPct: Number(participacaoPct) || 0,
+      cidadeTravada: typeof cidadeTravada === 'string' ? cidadeTravada : '',
+      permissoes: Array.isArray(permissoes) ? permissoes : undefined,
+      password: typeof password === 'string' ? password : '',
+      cidadesRegras: Array.isArray(cidadesRegras) ? cidadesRegras : undefined,
+      chavePix: typeof chavePix === 'string' ? chavePix : '',
+      admNome: getAdmActorName(req),
+    });
+    res.status(201).json(created);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao cadastrar sócio.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.patch('/api/socios/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertMainAdmOnly(req, res)) return;
+    const id = Number(req.params.id);
+    const updated = await updateSocio(id, {
+      ...(req.body ?? {}),
+      admNome: getAdmActorName(req),
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Sócio não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao atualizar sócio.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.delete('/api/socios/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertMainAdmOnly(req, res)) return;
+    const id = Number(req.params.id);
+    const admPassword = String(
+      req.body?.admPassword || req.headers['x-adm-password'] || ''
+    );
+    await verifyAdmPassword(admPassword);
+    const deleted = await deleteSocio(id, getAdmActorName(req));
+    if (!deleted) {
+      res.status(404).json({ error: 'Sócio não encontrado.' });
+      return;
+    }
+    res.json(deleted);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 403 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao excluir sócio.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/socios/:id/pagar', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertMainAdmOnly(req, res)) return;
+    const id = Number(req.params.id);
+    const updated = await pagarSocio(id, getAdmActorName(req));
+    if (!updated) {
+      res.status(404).json({ error: 'Sócio não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    res.status(500).json({ error: 'Erro ao registrar pagamento ao sócio.' });
+  }
+});
+
+async function startServer() {
+  // Lazy DB connection: never run eager SQL queries before Express listens (avoids Cloud SQL Proxy cold-start ENOENT).
+  // Garante que nenhuma rota /api/* caia no fallback HTML do Vite/SPA
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Rota da API não encontrada.' });
+  });
+  app.use(
+    (
+      err: unknown,
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (req.path.startsWith('/api')) {
+        const message = err instanceof Error ? err.message : 'Erro interno no servidor.';
+        if (!res.headersSent) {
+          res.status(500).json({ error: message });
+        }
+        return;
+      }
+      next(err);
+    }
+  );
+
+  // Digital Asset Links para verificação do APK TWA na Google Play Store (remove barra de URL no Android em btm-food.ai.studio)
+  const DEFAULT_PLAY_STORE_SHA256_LIST = [
+    'D0:3F:C6:9E:79:50:34:AB:A0:AA:ED:0D:E3:F4:4E:A4:6D:40:A7:90:0B:58:46:9F:6E:83:43:19:26:86:4D:75',
+    'E0:2C:6C:11:DA:66:F8:B9:CE:93:75:9C:95:ED:6C:EB:86:1E:F5:96:F5:C0:57:56:9D:06:81:D6:31:E7:11:85',
+  ];
+  const DEFAULT_PLAY_STORE_PACKAGES = ['studio.ai.btm_food.twa'];
+
+  app.get('/.well-known/assetlinks.json', (_req, res) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'no-cache');
+
+    const packageFingerprints = new Map<string, Set<string>>();
+    const addEntry = (pkg: string, fps: string[]) => {
+      const cleanPkg = pkg.trim();
+      if (!cleanPkg) return;
+      let set = packageFingerprints.get(cleanPkg);
+      if (!set) {
+        set = new Set<string>();
+        packageFingerprints.set(cleanPkg, set);
+      }
+      for (const fp of fps) {
+        const cleanFp = fp.trim().toUpperCase();
+        if (cleanFp) set.add(cleanFp);
+      }
+    };
+
+    const envPackages = (process.env.PLAY_STORE_PACKAGE_NAME || '')
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    const envFingerprints = (process.env.PLAY_STORE_SHA256_FINGERPRINTS || '')
+      .split(',')
+      .map((fp) => fp.trim().toUpperCase())
+      .filter(Boolean);
+    const allFingerprints = Array.from(
+      new Set([...DEFAULT_PLAY_STORE_SHA256_LIST, ...envFingerprints])
+    );
+
+    for (const pkg of [...envPackages, ...DEFAULT_PLAY_STORE_PACKAGES]) {
+      addEntry(pkg, allFingerprints);
+    }
+
+    const custom = process.env.PLAY_STORE_ASSETLINKS_JSON?.trim();
+    if (custom) {
+      try {
+        const parsed = JSON.parse(custom);
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            const pkg =
+              typeof item?.target?.package_name === 'string'
+                ? item.target.package_name
+                : '';
+            const fps = Array.isArray(item?.target?.sha256_cert_fingerprints)
+              ? item.target.sha256_cert_fingerprints.filter(
+                  (v: unknown): v is string => typeof v === 'string'
+                )
+              : [];
+            if (pkg) {
+              addEntry(pkg, [...fps, ...allFingerprints]);
+            }
+          }
+        }
+      } catch {
+        // Ignora JSON inválido em PLAY_STORE_ASSETLINKS_JSON e mantém os pacotes padrão válidos
+      }
+    }
+
+    res.status(200).json(
+      Array.from(packageFingerprints.entries()).map(([packageName, fpSet]) => ({
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: packageName,
+          sha256_cert_fingerprints: Array.from(fpSet),
+        },
+      }))
+    );
+  });
+
+  // Cabeçalhos padrão PWA para Play Store (TWA), Android e iOS + bloqueio da API de compartilhar do navegador
+  app.use((req, res, next) => {
+    res.setHeader('Permissions-Policy', 'web-share=()');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    if (/^\/manifest(?:-[a-z]+)?\.json$/i.test(req.path)) {
+      res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+    } else if (req.path === '/sw.js') {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Service-Worker-Allowed', '/');
+      res.setHeader('Cache-Control', 'no-cache');
+    }
+    next();
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: { overlay: false },
+        ws: false,
+      },
+      appType: 'spa',
+    });
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest('/@vite/client');
+        if (!result) {
+          next();
+          return;
+        }
+        const patched = result.code
+          .replace(
+            'transport.connect(createHMRHandler(handleMessage));',
+            '/* HMR WebSocket disabled */'
+          )
+          .replace(
+            /const enableOverlay = (?:true|false);/,
+            'const enableOverlay = false;'
+          );
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.end(patched);
+      } catch {
+        next();
+      }
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(process.cwd(), 'dist');
+
+    // Compressão gzip leve para bundles JS/CSS/HTML/SVG em produção (reduz ~70% do tráfego no celular)
+    app.use((req, res, next) => {
+      if (
+        (req.method !== 'GET' && req.method !== 'HEAD') ||
+        req.path.startsWith('/api/')
+      ) {
+        next();
+        return;
+      }
+      const acceptEncoding = String(req.headers['accept-encoding'] || '');
+      if (!acceptEncoding.includes('gzip')) {
+        next();
+        return;
+      }
+      if (!/\.(js|css|svg|json|html)$/i.test(req.path)) {
+        next();
+        return;
+      }
+      const rel = req.path.replace(/^\/+/, '');
+      const fullPath = path.resolve(distPath, rel);
+      if (!fullPath.startsWith(distPath + path.sep)) {
+        next();
+        return;
+      }
+      fs.stat(fullPath, (err, stat) => {
+        if (err || !stat.isFile() || stat.size < 1024) {
+          next();
+          return;
+        }
+        const ext = path.extname(fullPath).toLowerCase();
+        const mimeMap: Record<string, string> = {
+          '.js': 'application/javascript; charset=utf-8',
+          '.css': 'text/css; charset=utf-8',
+          '.svg': 'image/svg+xml; charset=utf-8',
+          '.json': 'application/json; charset=utf-8',
+          '.html': 'text/html; charset=utf-8',
+        };
+        res.setHeader('Content-Type', mimeMap[ext] || 'application/octet-stream');
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        if (req.path.startsWith('/assets/') && (ext === '.js' || ext === '.css')) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (ext === '.html' || req.path === '/sw.js' || /^\/manifest(?:-[a-z]+)?\.json$/i.test(req.path)) {
+          res.setHeader('Cache-Control', 'no-cache');
+        } else {
+          res.setHeader('Cache-Control', 'public, max-age=2592000');
+        }
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
+        }
+        const stream = fs.createReadStream(fullPath);
+        stream.on('error', () => {
+          if (!res.headersSent) next();
+        });
+        stream.pipe(zlib.createGzip({ level: 6 })).pipe(res);
+      });
+    });
+
+    app.use(
+      express.static(distPath, {
+        index: false,
+        dotfiles: 'allow',
+        etag: true,
+        lastModified: true,
+        setHeaders: (res, filePath) => {
+          const norm = filePath.replace(/\\/g, '/');
+          if (norm.endsWith('/index.html') || norm.endsWith('/sw.js') || /\/manifest(?:-[a-z]+)?\.json$/i.test(norm)) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (/\/assets\/[^/]+\.(js|css)$/i.test(norm)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (/\.(jpg|jpeg|png|webp|gif|svg|ico|mp3|ogg|wav|woff2?)$/i.test(norm)) {
+            // Mídias públicas não sensíveis ficam armazenadas localmente no navegador/aparelho
+            res.setHeader('Cache-Control', 'public, max-age=2592000');
+          }
+        },
+      })
+    );
+    const indexHtmlPath = path.join(distPath, 'index.html');
+    const baseIndexHtml = fs.existsSync(indexHtmlPath)
+      ? fs.readFileSync(indexHtmlPath, 'utf8')
+      : null;
+
+    app.get('*', (req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      if (!baseIndexHtml) {
+        res.sendFile(indexHtmlPath);
+        return;
+      }
+      const cleanPath = (req.path || '/').replace(/\/+$/, '').toLowerCase();
+      let manifestHref = '/manifest.json';
+      let pageTitle = 'BTM Food';
+      let appIcon = '/pwa-192x192.png';
+      let canonicalPath = '/';
+      if (cleanPath === '/adm' || cleanPath === '/admin') {
+        manifestHref = '/manifest-adm.json';
+        pageTitle = 'BTM Food ADM';
+        appIcon = '/pwa-adm-192x192.png';
+        canonicalPath = '/adm';
+      } else if (cleanPath === '/negocios' || cleanPath === '/loja') {
+        manifestHref = '/manifest-negocios.json';
+        pageTitle = 'BTM Food Negócios';
+        appIcon = '/pwa-negocios-192x192.png';
+        canonicalPath = '/negocios';
+      } else if (cleanPath === '/entregador') {
+        manifestHref = '/manifest-entregador.json';
+        pageTitle = 'BTM Food Entregador';
+        appIcon = '/pwa-entregador-192x192.png';
+        canonicalPath = '/entregador';
+      } else if (cleanPath === '/cliente') {
+        canonicalPath = '/cliente';
+      }
+
+      const html = baseIndexHtml
+        .replace(
+          /<link rel="manifest" href="[^"]*"\s*\/?>/i,
+          `<link rel="manifest" href="${manifestHref}" />`
+        )
+        .replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`)
+        .replace(
+          /<meta name="application-name" content="[^"]*"\s*\/?>/i,
+          `<meta name="application-name" content="${pageTitle}" />`
+        )
+        .replace(
+          /<meta name="apple-mobile-web-app-title" content="[^"]*"\s*\/?>/i,
+          `<meta name="apple-mobile-web-app-title" content="${pageTitle}" />`
+        )
+        .replace(
+          /<link rel="canonical" href="[^"]*"\s*\/?>/i,
+          `<link rel="canonical" href="https://btm-food.ai.studio${canonicalPath}" />`
+        )
+        .replace(
+          /<link rel="icon" type="image\/png" sizes="192x192" href="[^"]*"\s*\/?>/i,
+          `<link rel="icon" type="image/png" sizes="192x192" href="${appIcon}" />`
+        );
+
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.status(200).send(html);
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`BTMFood server listening on port ${PORT} (AMBIENTE = ${AMBIENTE})`);
+  });
+}
+
+startServer();
