@@ -5478,7 +5478,7 @@ async function startServer() {
   app.use((req, res, next) => {
     res.setHeader('Permissions-Policy', 'web-share=()');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    if (/^\/manifest(?:-[a-z]+)?\.json$/i.test(req.path)) {
+    if (/^\/manifest(?:-[a-z]+)?\.(?:json|webmanifest)$/i.test(req.path)) {
       res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache');
     } else if (req.path === '/sw.js') {
@@ -5566,7 +5566,7 @@ async function startServer() {
         res.setHeader('Vary', 'Accept-Encoding');
         if (req.path.startsWith('/assets/') && (ext === '.js' || ext === '.css')) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-        } else if (ext === '.html' || req.path === '/sw.js' || /^\/manifest(?:-[a-z]+)?\.json$/i.test(req.path)) {
+        } else if (ext === '.html' || req.path === '/sw.js' || /^\/manifest(?:-[a-z]+)?\.(?:json|webmanifest)$/i.test(req.path)) {
           res.setHeader('Cache-Control', 'no-cache');
         } else {
           res.setHeader('Cache-Control', 'public, max-age=2592000');
@@ -5591,7 +5591,7 @@ async function startServer() {
         lastModified: true,
         setHeaders: (res, filePath) => {
           const norm = filePath.replace(/\\/g, '/');
-          if (norm.endsWith('/index.html') || norm.endsWith('/sw.js') || /\/manifest(?:-[a-z]+)?\.json$/i.test(norm)) {
+          if (norm.endsWith('/index.html') || norm.endsWith('/sw.js') || /\/manifest(?:-[a-z]+)?\.(?:json|webmanifest)$/i.test(norm)) {
             res.setHeader('Cache-Control', 'no-cache');
           } else if (/\/assets\/[^/]+\.(js|css)$/i.test(norm)) {
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
@@ -5614,12 +5614,12 @@ async function startServer() {
         return;
       }
       const cleanPath = (req.path || '/').replace(/\/+$/, '').toLowerCase();
-      let manifestHref = '/manifest.json';
+      let manifestHref = '/manifest.webmanifest';
       let pageTitle = 'BTM Food';
       let appIcon = '/pwa-192x192.png';
       let canonicalPath = '/';
       if (cleanPath === '/apps') {
-        manifestHref = '/manifest.json';
+        manifestHref = '/manifest.webmanifest';
         pageTitle = 'BTM Food — Apps';
         appIcon = '/pwa-192x192.png';
         canonicalPath = '/apps';

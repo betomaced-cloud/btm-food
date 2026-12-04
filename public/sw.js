@@ -1,10 +1,11 @@
-const SHELL_CACHE = 'btmfood-shell-v13';
+const SHELL_CACHE = 'btmfood-shell-v14';
 const MEDIA_CACHE = 'btmfood-media-v12';
 const ACTIVE_CACHES = [SHELL_CACHE, MEDIA_CACHE];
 
 const APP_SHELL_ASSETS = [
   '/',
   '/offline.html',
+  '/manifest.webmanifest',
   '/manifest.json',
   '/favicon.ico',
   '/pwa-192x192.png',
@@ -289,7 +290,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Stale-while-revalidate leve para manifests e outros JSON estáticos públicos
-  if (/\.json$/i.test(url.pathname)) {
+  if (/\.(json|webmanifest)$/i.test(url.pathname)) {
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {
         const cached = await cache.match(request);
