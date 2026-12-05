@@ -17,11 +17,11 @@ export const PWAInstallButton: React.FC = () => {
         onClick={() => {
           void install();
         }}
-        className="h-9 px-2.5 sm:px-3 rounded-xl bg-neutral-950 hover:bg-neutral-900 text-white text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm transition-colors shrink-0 cursor-pointer"
-        title="Instalar BTM Food no celular"
+        className="h-9 px-3 rounded-xl bg-neutral-950 hover:bg-neutral-900 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm transition-colors shrink-0 cursor-pointer whitespace-nowrap"
+        title="Instalar BTM Food em tela cheia"
       >
         <Download className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
-        <span className="hidden xs:inline sm:inline">Instalar App</span>
+        <span>Instalar App</span>
       </button>
     );
   }
@@ -32,11 +32,11 @@ export const PWAInstallButton: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="h-9 px-2.5 sm:px-3 rounded-xl bg-neutral-950 hover:bg-neutral-900 text-white text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm transition-colors shrink-0 cursor-pointer"
+          className="h-9 px-3 rounded-xl bg-neutral-950 hover:bg-neutral-900 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm transition-colors shrink-0 cursor-pointer whitespace-nowrap"
           title="Instalar BTM Food no iPhone"
         >
           <Download className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
-          <span className="hidden sm:inline">Instalar App</span>
+          <span>Instalar App</span>
         </button>
 
         {showIOSGuide && (
@@ -56,10 +56,10 @@ export const PWAInstallButton: React.FC = () => {
                 </button>
               </div>
               <p className="text-sm text-neutral-200 leading-relaxed">
-                1. Toque no ícone de opções na barra inferior do Safari.
+                1. Toque no botão <strong>Compartilhar</strong> na barra inferior do Safari.
                 <br />
                 2. Role para baixo e toque em{' '}
-                <strong>Adicionar à Tela de Início</strong>.
+                <strong>Adicionar à Tela de Início</strong> para abrir o BTM Food em tela cheia, sem barra do navegador.
               </p>
               <button
                 type="button"

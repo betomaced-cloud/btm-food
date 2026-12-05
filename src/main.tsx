@@ -3,8 +3,10 @@ import App from './App.tsx';
 import './index.css';
 import { installAppLinkLockdown } from './lib/app-lockdown.ts';
 import { warmNonSensitiveLocalMediaCache } from './lib/local-media-cache.ts';
+import { initPWAInstallListener } from './hooks/usePWAInstall.ts';
 
 installAppLinkLockdown();
+initPWAInstallListener();
 
 (window as unknown as { gm_authFailure?: () => void }).gm_authFailure = () => {
   window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));

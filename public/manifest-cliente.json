@@ -2,16 +2,18 @@
   "id": "/",
   "name": "BTM Food",
   "short_name": "BTM Food",
-  "description": "Peça comida em qualquer cidade do Brasil",
-  "start_url": "/cliente",
+  "description": "Peça comida nos melhores restaurantes da sua cidade",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["fullscreen", "standalone"],
-  "orientation": "portrait",
+  "display_override": ["standalone", "fullscreen"],
+  "orientation": "portrait-primary",
+  "dir": "ltr",
   "lang": "pt-BR",
-  "theme_color": "#FF6A00",
-  "background_color": "#FF6A00",
+  "theme_color": "#EA580C",
+  "background_color": "#FFF7ED",
   "prefer_related_applications": false,
+  "categories": ["food", "shopping"],
   "launch_handler": {
     "client_mode": ["navigate-existing", "focus-existing", "auto"]
   },
@@ -33,6 +35,22 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshot-mobile.png",
+      "sizes": "540x960",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "BTM Food no celular"
+    },
+    {
+      "src": "/screenshot-desktop.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "BTM Food no computador"
     }
   ]
 }

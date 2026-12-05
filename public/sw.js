@@ -1,13 +1,14 @@
-const SHELL_CACHE = 'btmfood-shell-v14';
+const SHELL_CACHE = 'btmfood-shell-v17';
 const MEDIA_CACHE = 'btmfood-media-v12';
 const ACTIVE_CACHES = [SHELL_CACHE, MEDIA_CACHE];
 
 const APP_SHELL_ASSETS = [
   '/',
   '/offline.html',
-  '/manifest.webmanifest',
   '/manifest.json',
   '/favicon.ico',
+  '/icon-192.png',
+  '/icon-512.png',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/pwa-maskable-512x512.png',

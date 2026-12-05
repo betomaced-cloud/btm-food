@@ -306,6 +306,161 @@ app.get('/api/maintenance-status', async (_req, res) => {
   });
 });
 
+// Consulta pública de CEP com validação estrita de 8 dígitos e cache em memória (ViaCEP + fallback BrasilAPI)
+interface CachedCepEntry {
+  data: {
+    cep: string;
+    logradouro: string;
+    bairro: string;
+    cidade: string;
+    uf: string;
+    complemento: string;
+    enderecoFormatado: string;
+  };
+  expiresAt: number;
+}
+const CEP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const CEP_CACHE_MAX_ENTRIES = 2000;
+const serverCepCache = new Map<string, CachedCepEntry>();
+
+function formatServerCepAddress(parts: {
+  logradouro: string;
+  bairro: string;
+  cidade: string;
+  uf: string;
+  cep: string;
+}): string {
+  const segs: string[] = [];
+  if (parts.logradouro) segs.push(parts.logradouro);
+  if (parts.bairro) segs.push(parts.bairro);
+  if (parts.cidade) segs.push(parts.uf ? `${parts.cidade}/${parts.uf}` : parts.cidade);
+  if (parts.cep) segs.push(`CEP ${parts.cep}`);
+  return segs.join(' - ');
+}
+
+app.get('/api/cep/:cep', async (req, res) => {
+  const digits = String(req.params.cep || '').replace(/\D/g, '');
+  if (!/^\d{8}$/.test(digits)) {
+    res.status(400).json({ error: 'CEP inválido. Informe 8 dígitos.' });
+    return;
+  }
+
+  const now = Date.now();
+  const cached = serverCepCache.get(digits);
+  if (cached && cached.expiresAt > now) {
+    res.json(cached.data);
+    return;
+  }
+
+  const formattedCep = `${digits.slice(0, 5)}-${digits.slice(5)}`;
+  const saveAndSend = (payload: CachedCepEntry['data']) => {
+    if (!serverCepCache.has(digits) && serverCepCache.size >= CEP_CACHE_MAX_ENTRIES) {
+      const oldest = serverCepCache.keys().next().value;
+      if (oldest) serverCepCache.delete(oldest);
+    }
+    serverCepCache.set(digits, { data: payload, expiresAt: now + CEP_CACHE_TTL_MS });
+    res.json(payload);
+  };
+
+  // 1. ViaCEP (host fixo HTTPS)
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const viaRes = await fetch(`https://viacep.com.br/ws/${digits}/json/`, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    }).finally(() => clearTimeout(timer));
+
+    if (viaRes.ok) {
+      const data = (await viaRes.json()) as {
+        erro?: boolean | string;
+        cep?: string;
+        logradouro?: string;
+        bairro?: string;
+        localidade?: string;
+        uf?: string;
+        complemento?: string;
+      };
+      if (data?.erro === true || data?.erro === 'true') {
+        res.status(404).json({ error: 'CEP não encontrado.' });
+        return;
+      }
+      if (data?.localidade || data?.logradouro) {
+        const logradouro = String(data.logradouro || '').trim();
+        const bairro = String(data.bairro || '').trim();
+        const cidade = String(data.localidade || '').trim();
+        const uf = String(data.uf || '').trim().toUpperCase();
+        const complemento = String(data.complemento || '').trim();
+        const cepOut = String(data.cep || formattedCep).trim();
+        saveAndSend({
+          cep: cepOut,
+          logradouro,
+          bairro,
+          cidade,
+          uf,
+          complemento,
+          enderecoFormatado: formatServerCepAddress({
+            logradouro,
+            bairro,
+            cidade,
+            uf,
+            cep: cepOut,
+          }),
+        });
+        return;
+      }
+    }
+  } catch {
+    // Tenta fallback BrasilAPI
+  }
+
+  // 2. Fallback BrasilAPI (host fixo HTTPS)
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const brRes = await fetch(`https://brasilapi.com.br/api/cep/v1/${digits}`, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    }).finally(() => clearTimeout(timer));
+
+    if (brRes.ok) {
+      const data = (await brRes.json()) as {
+        cep?: string;
+        street?: string;
+        neighborhood?: string;
+        city?: string;
+        state?: string;
+      };
+      if (data?.city || data?.street) {
+        const logradouro = String(data.street || '').trim();
+        const bairro = String(data.neighborhood || '').trim();
+        const cidade = String(data.city || '').trim();
+        const uf = String(data.state || '').trim().toUpperCase();
+        saveAndSend({
+          cep: formattedCep,
+          logradouro,
+          bairro,
+          cidade,
+          uf,
+          complemento: '',
+          enderecoFormatado: formatServerCepAddress({
+            logradouro,
+            bairro,
+            cidade,
+            uf,
+            cep: formattedCep,
+          }),
+        });
+        return;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  res.status(404).json({ error: 'CEP não encontrado.' });
+});
+
 function getBaseUrl(req: express.Request): string {
   const configured = process.env.APP_URL?.trim();
   if (configured) return configured.replace(/\/+$/, '');
@@ -5480,6 +5635,7 @@ async function startServer() {
     res.setHeader('Referrer-Policy', 'no-referrer');
     if (/^\/manifest(?:-[a-z]+)?\.(?:json|webmanifest)$/i.test(req.path)) {
       res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+      res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Cache-Control', 'no-cache');
     } else if (req.path === '/sw.js') {
       res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
@@ -5561,7 +5717,13 @@ async function startServer() {
           '.json': 'application/json; charset=utf-8',
           '.html': 'text/html; charset=utf-8',
         };
-        res.setHeader('Content-Type', mimeMap[ext] || 'application/octet-stream');
+        const isManifestRequest = /^\/manifest(?:-[a-z]+)?\.(?:json|webmanifest)$/i.test(req.path);
+        res.setHeader(
+          'Content-Type',
+          isManifestRequest
+            ? 'application/manifest+json; charset=utf-8'
+            : mimeMap[ext] || 'application/octet-stream'
+        );
         res.setHeader('Content-Encoding', 'gzip');
         res.setHeader('Vary', 'Accept-Encoding');
         if (req.path.startsWith('/assets/') && (ext === '.js' || ext === '.css')) {
@@ -5614,12 +5776,12 @@ async function startServer() {
         return;
       }
       const cleanPath = (req.path || '/').replace(/\/+$/, '').toLowerCase();
-      let manifestHref = '/manifest.webmanifest';
+      let manifestHref = '/manifest.json';
       let pageTitle = 'BTM Food';
       let appIcon = '/pwa-192x192.png';
       let canonicalPath = '/';
       if (cleanPath === '/apps') {
-        manifestHref = '/manifest.webmanifest';
+        manifestHref = '/manifest.json';
         pageTitle = 'BTM Food — Apps';
         appIcon = '/pwa-192x192.png';
         canonicalPath = '/apps';
@@ -5649,7 +5811,7 @@ async function startServer() {
       const html = baseIndexHtml
         .replace(
           /<link rel="manifest" href="[^"]*"\s*\/?>/i,
-          `<link rel="manifest" href="${manifestHref}" />`
+          `<link rel="manifest" href="${manifestHref}">`
         )
         .replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`)
         .replace(

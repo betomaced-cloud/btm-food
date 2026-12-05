@@ -44,6 +44,7 @@ import {
   X,
 } from 'lucide-react';
 import { PasswordInput } from './PortalChrome.tsx';
+import { CepAddressInput } from './CepAddressFields.tsx';
 import { isAiStudioEditMode } from '../lib/runtime-mode.ts';
 import {
   disableClientPushNotifications,
@@ -5182,26 +5183,22 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
             {tipoEntrega === 'ENTREGA' ? (
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-[#FF6A00]">
-                    Endereço de Entrega ({distanciaKm.toFixed(2)} km da loja)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleUseMyGps}
-                    className="text-[11px] font-bold text-[#FF6A00] inline-flex items-center gap-1 hover:underline"
-                  >
-                    <LocateFixed className="w-3 h-3" />
-                    Usar GPS
-                  </button>
-                </div>
-                <input
-                  type="text"
+                <CepAddressInput
+                  label={`Endereço de Entrega (${distanciaKm.toFixed(2)} km da loja)`}
                   required
                   value={customEndereco}
-                  onChange={(e) => setCustomEndereco(e.target.value)}
+                  onChange={setCustomEndereco}
                   placeholder="Rua, número, complemento e bairro"
-                  className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
+                  headerRight={
+                    <button
+                      type="button"
+                      onClick={handleUseMyGps}
+                      className="text-[11px] font-bold text-[#FF6A00] inline-flex items-center gap-1 hover:underline"
+                    >
+                      <LocateFixed className="w-3 h-3" />
+                      Usar GPS
+                    </button>
+                  }
                 />
                 <div className="flex flex-wrap gap-1.5">
                   <button
@@ -7387,21 +7384,17 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-neutral-700 block">
-                  Endereço
-                </label>
-                <input
-                  type="text"
+                <CepAddressInput
+                  label="Endereço"
                   required
                   placeholder="Rua, número, complemento e bairro"
                   value={profileForm.enderecoPadrao}
-                  onChange={(e) =>
+                  onChange={(nextVal) =>
                     setProfileForm((f) => ({
                       ...f,
-                      enderecoPadrao: e.target.value,
+                      enderecoPadrao: nextVal,
                     }))
                   }
-                  className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
                 />
               </div>
 
@@ -7645,15 +7638,13 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
                 />
 
-                <input
-                  type="text"
+                <CepAddressInput
                   placeholder="Rua, número, bairro e ponto de referência"
                   value={addressDraft}
-                  onChange={(e) => {
-                    setAddressDraft(e.target.value);
+                  onChange={(nextVal) => {
+                    setAddressDraft(nextVal);
                     if (addressSavedMsg) setAddressSavedMsg(null);
                   }}
-                  className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
                 />
 
                 <AddressPinMap
@@ -8742,12 +8733,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       placeholder="Apelido (ex: Casa, Trabalho)"
                       className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
                     />
-                    <input
-                      type="text"
+                    <CepAddressInput
+                      compact
                       value={quickAddrText}
-                      onChange={(e) => setQuickAddrText(e.target.value)}
+                      onChange={setQuickAddrText}
                       placeholder="Rua, número, bairro e cidade (ex: Rua José, 45 - Ibitirama)"
-                      className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
                     />
                     <AddressPinMap
                       value={quickAddrPinCoords}

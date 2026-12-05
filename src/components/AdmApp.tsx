@@ -41,6 +41,7 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { AdmSignatureReviewsPanel } from './SignatureReviewGate.tsx';
+import { CepAddressInput } from './CepAddressFields.tsx';
 import { isAiStudioEditMode } from '../lib/runtime-mode.ts';
 import {
   ADM_SIDEBAR_TABS,
@@ -4600,18 +4601,17 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-[#FF6A00]"
                   />
                 </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Endereço *
-                  </label>
-                  <input
-                    type="text"
+                <div className="sm:col-span-2">
+                  <CepAddressInput
+                    variant="slate"
+                    compact
+                    label="Endereço *"
                     required
                     value={colabForm.endereco}
-                    onChange={(e) =>
-                      setColabForm((f) => ({ ...f, endereco: e.target.value }))
+                    onChange={(nextVal) =>
+                      setColabForm((f) => ({ ...f, endereco: nextVal }))
                     }
-                    className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-[#FF6A00]"
+                    placeholder="Rua, número, bairro e cidade"
                   />
                 </div>
                 <div>
@@ -6845,17 +6845,18 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Endereço Completo (opcional)
-                  </label>
-                  <input
-                    type="text"
+                  <CepAddressInput
+                    variant="slate"
+                    compact
+                    label="Endereço Completo (opcional)"
                     value={newLoja.endereco}
-                    onChange={(e) =>
-                      setNewLoja((f) => ({ ...f, endereco: e.target.value }))
+                    onChange={(nextVal) =>
+                      setNewLoja((f) => ({ ...f, endereco: nextVal }))
                     }
-                    placeholder="Não informado"
-                    className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs"
+                    onCepResolved={(r) =>
+                      setNewLoja((f) => ({ ...f, cidade: r.cidade || f.cidade }))
+                    }
+                    placeholder="Rua, número, bairro e cidade"
                   />
                 </div>
                 <div>
@@ -7482,17 +7483,18 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Endereço
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Não informado"
+                  <CepAddressInput
+                    variant="slate"
+                    compact
+                    label="Endereço"
+                    placeholder="Rua, número, bairro e cidade"
                     value={newDriver.endereco}
-                    onChange={(e) =>
-                      setNewDriver((f) => ({ ...f, endereco: e.target.value }))
+                    onChange={(nextVal) =>
+                      setNewDriver((f) => ({ ...f, endereco: nextVal }))
                     }
-                    className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs"
+                    onCepResolved={(r) =>
+                      setNewDriver((f) => ({ ...f, cidade: r.cidade || f.cidade }))
+                    }
                   />
                 </div>
               </div>

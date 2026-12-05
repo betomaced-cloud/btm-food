@@ -71,6 +71,7 @@ import {
 import { WeatherResponsibilityWarningBox } from './components/WeatherAccountabilityBanner.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
+import { CepAddressInput } from './components/CepAddressFields.tsx';
 import {
   enableClientPushNotifications,
   getPushPermissionState,
@@ -193,7 +194,7 @@ const PORTAL_ENTRIES: (PortalEntryMeta & {
     headerLabel: '',
     appIconUrl: BTMFOOD_ICON_CLIENTE_URL,
     routePath: '/',
-    manifestUrl: '/manifest.webmanifest',
+    manifestUrl: '/manifest.json',
     icon: <ShoppingBag className="w-4 h-4" />,
   },
   {
@@ -715,6 +716,7 @@ const BtmfoodWorkspace: React.FC = () => {
   const [clienteResetConfirmPassword, setClienteResetConfirmPassword] =
     useState('');
   const [clienteDeletingCpf, setClienteDeletingCpf] = useState(false);
+  const [signupCpfDuplicateError, setSignupCpfDuplicateError] = useState<string | null>(null);
   const lastCheckedSignupCpfRef = useRef<string>('');
 
   // Signup form
@@ -2324,10 +2326,10 @@ const BtmfoodWorkspace: React.FC = () => {
     if (portal === 'CLIENTE' && result.errorCode === 'CPF_ALREADY_EXISTS') {
       pendingPortalRef.current = null;
       setPortalSubmitting(false);
-      setCpfConflictValue(maskCpf(signupForm.cpf));
-      setPortalFormError(null);
+      const dupMsg = 'Este CPF já está cadastrado.';
+      setSignupCpfDuplicateError(dupMsg);
+      setPortalFormError(dupMsg);
       clearAuthError();
-      setPortalAuthView('cpf_existe');
       return;
     }
 
@@ -2371,7 +2373,10 @@ const BtmfoodWorkspace: React.FC = () => {
 
   const checkSignupClienteCpfDuplicate = async (rawCpf: string) => {
     const digits = stripDocumentDigits(rawCpf);
-    if (digits.length !== 11 || !isValidCpf(digits)) return;
+    if (digits.length !== 11 || !isValidCpf(digits)) {
+      setSignupCpfDuplicateError(null);
+      return;
+    }
     if (lastCheckedSignupCpfRef.current === digits) return;
     lastCheckedSignupCpfRef.current = digits;
     try {
@@ -2382,10 +2387,12 @@ const BtmfoodWorkspace: React.FC = () => {
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json?.exists) {
-        setCpfConflictValue(maskCpf(digits));
-        setPortalFormError(null);
+        const dupMsg = 'Este CPF já está cadastrado.';
+        setSignupCpfDuplicateError(dupMsg);
+        setPortalFormError(dupMsg);
         clearAuthError();
-        setPortalAuthView('cpf_existe');
+      } else {
+        setSignupCpfDuplicateError(null);
       }
     } catch {
       // ignore transient lookup failure; server validates on submit too
@@ -3675,8 +3682,8 @@ const BtmfoodWorkspace: React.FC = () => {
                 : 'max-w-lg w-full bg-white text-neutral-800 rounded-3xl p-4 sm:p-8 space-y-4 sm:space-y-5 shadow-2xl border border-[#FFF0E6] my-2 sm:my-4 overflow-hidden'
             }
           >
-            {isEditMode && (
-              <div className={isUnifiedLoginPortal ? 'flex justify-center' : ''}>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              {isEditMode ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -3698,8 +3705,11 @@ const BtmfoodWorkspace: React.FC = () => {
                     ? 'Voltar para as lojas'
                     : 'Trocar de aplicativo'}
                 </button>
-              </div>
-            )}
+              ) : (
+                <span />
+              )}
+              <PWAInstallButton />
+            </div>
 
             {isUnifiedLoginPortal ? (
               <div className="flex flex-col items-center justify-center pt-1 pb-1 text-center space-y-2">
@@ -3971,6 +3981,7 @@ const BtmfoodWorkspace: React.FC = () => {
                         type="button"
                         onClick={() => {
                           lastCheckedSignupCpfRef.current = '';
+                          setSignupCpfDuplicateError(null);
                           setPortalAuthView('cadastro');
                           setPortalFormError(null);
                           clearAuthError();
@@ -4716,32 +4727,42 @@ const BtmfoodWorkspace: React.FC = () => {
                               maxLength={14}
                               required
                               value={signupForm.cpf}
-                              onChange={(e) => {
-                                const masked = maskCpf(e.target.value);
-                                setSignupForm((f) => ({
-                                  ...f,
-                                  cpf: masked,
-                                }));
-                                if (activePortalMeta.id === 'CLIENTE') {
-                                  const d = stripDocumentDigits(masked);
-                                  if (d.length < 11) {
-                                    lastCheckedSignupCpfRef.current = '';
-                                  } else if (d.length === 11) {
-                                    void checkSignupClienteCpfDuplicate(masked);
+                                onChange={(e) => {
+                                  const masked = maskCpf(e.target.value);
+                                  setSignupForm((f) => ({
+                                    ...f,
+                                    cpf: masked,
+                                  }));
+                                  if (activePortalMeta.id === 'CLIENTE') {
+                                    setSignupCpfDuplicateError(null);
+                                    setPortalFormError((prev) =>
+                                      prev === 'Este CPF já está cadastrado.' ? null : prev
+                                    );
+                                    const d = stripDocumentDigits(masked);
+                                    if (d.length < 11) {
+                                      lastCheckedSignupCpfRef.current = '';
+                                    } else if (d.length === 11) {
+                                      void checkSignupClienteCpfDuplicate(masked);
+                                    }
                                   }
-                                }
-                              }}
-                              onBlur={() => {
-                                if (activePortalMeta.id === 'CLIENTE') {
-                                  void checkSignupClienteCpfDuplicate(
-                                    signupForm.cpf
-                                  );
-                                }
-                              }}
-                              placeholder="000.000.000-00"
-                              className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm font-mono-num focus:outline-none focus:border-[#FF6A00]"
-                            />
-                          </div>
+                                }}
+                                onBlur={() => {
+                                  if (activePortalMeta.id === 'CLIENTE') {
+                                    void checkSignupClienteCpfDuplicate(
+                                      signupForm.cpf
+                                    );
+                                  }
+                                }}
+                                placeholder="000.000.000-00"
+                                className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm font-mono-num focus:outline-none focus:border-[#FF6A00]"
+                              />
+                              {activePortalMeta.id === 'CLIENTE' &&
+                                signupCpfDuplicateError && (
+                                  <p className="mt-1 text-xs font-bold text-red-600">
+                                    {signupCpfDuplicateError}
+                                  </p>
+                                )}
+                            </div>
 
                           <div>
                             <label className="block text-xs font-bold text-[#FF6A00] mb-1">
@@ -4767,21 +4788,23 @@ const BtmfoodWorkspace: React.FC = () => {
                       {activePortalMeta.id === 'CLIENTE' && (
                         <>
                           <div className="sm:col-span-2">
-                            <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                              Endereço completo *
-                            </label>
-                            <input
-                              type="text"
+                            <CepAddressInput
+                              label="Endereço completo *"
                               required
                               value={signupForm.endereco}
-                              onChange={(e) =>
+                              onChange={(nextVal) =>
                                 setSignupForm((f) => ({
                                   ...f,
-                                  endereco: e.target.value,
+                                  endereco: nextVal,
+                                }))
+                              }
+                              onCepResolved={(r) =>
+                                setSignupForm((f) => ({
+                                  ...f,
+                                  cidade: r.cidade || f.cidade,
                                 }))
                               }
                               placeholder="Rua, número e bairro"
-                              className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
                             />
                           </div>
 
@@ -4962,21 +4985,23 @@ const BtmfoodWorkspace: React.FC = () => {
                           </div>
 
                           <div className="sm:col-span-2">
-                            <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                              Endereço completo da loja *
-                            </label>
-                            <input
-                              type="text"
+                            <CepAddressInput
+                              label="Endereço completo da loja *"
                               required
                               value={signupForm.endereco}
-                              onChange={(e) =>
+                              onChange={(nextVal) =>
                                 setSignupForm((f) => ({
                                   ...f,
-                                  endereco: e.target.value,
+                                  endereco: nextVal,
+                                }))
+                              }
+                              onCepResolved={(r) =>
+                                setSignupForm((f) => ({
+                                  ...f,
+                                  cidade: r.cidade || f.cidade,
                                 }))
                               }
                               placeholder="Rua, número, bairro e cidade"
-                              className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
                             />
                           </div>
 
@@ -5148,22 +5173,24 @@ const BtmfoodWorkspace: React.FC = () => {
                       {activePortalMeta.id === 'ENTREGADOR' &&
                         !isOwnerEntregadorTyped && (
                           <>
-                            <div>
-                              <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                                Endereço *
-                              </label>
-                              <input
-                                type="text"
+                            <div className="sm:col-span-2">
+                              <CepAddressInput
+                                label="Endereço *"
                                 required
                                 value={signupForm.endereco}
-                                onChange={(e) =>
+                                onChange={(nextVal) =>
                                   setSignupForm((f) => ({
                                     ...f,
-                                    endereco: e.target.value,
+                                    endereco: nextVal,
+                                  }))
+                                }
+                                onCepResolved={(r) =>
+                                  setSignupForm((f) => ({
+                                    ...f,
+                                    cidade: r.cidade || f.cidade,
                                   }))
                                 }
                                 placeholder="Rua, número e bairro"
-                                className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm"
                               />
                             </div>
 
@@ -5484,6 +5511,7 @@ const BtmfoodWorkspace: React.FC = () => {
 
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 {renderEditAppSwitcher()}
+                <PWAInstallButton />
 
                 <button
                   type="button"
