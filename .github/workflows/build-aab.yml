@@ -1,0 +1,50 @@
+name: Build AAB
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install deps
+        run: |
+          if [ -f "bun.lock" ]; then npm install -g bun && bun install; else npm ci; fi
+
+      - name: Build web
+        run: |
+          if [ -f "bun.lock" ]; then bun run build; else npm run build; fi
+
+      - name: Setup Capacitor
+        run: |
+          npx cap init "BTM Food" com.btmfood.app --web-dir=dist || true
+          npx cap add android || true
+          npx cap sync android || true
+
+      - name: Build AAB
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew bundleRelease
+
+      - name: Upload AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: btm-food-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
