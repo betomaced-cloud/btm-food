@@ -1,16 +1,18 @@
-const SHELL_CACHE = 'btmfood-shell-v17';
-const MEDIA_CACHE = 'btmfood-media-v12';
+const SHELL_CACHE = 'btmfood-shell-v18';
+const MEDIA_CACHE = 'btmfood-media-v14';
 const ACTIVE_CACHES = [SHELL_CACHE, MEDIA_CACHE];
 
 const APP_SHELL_ASSETS = [
   '/',
   '/offline.html',
   '/manifest.json',
+  '/manifest-cliente.json',
+  '/manifest-entregador.json',
+  '/manifest-adm.json',
+  '/manifest-negocios.json',
   '/favicon.ico',
   '/icon-192.png',
   '/icon-512.png',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
   '/pwa-maskable-512x512.png',
   '/apple-touch-icon.png',
 ];
@@ -104,8 +106,8 @@ self.addEventListener('push', (event) => {
     Promise.all([
       self.registration.showNotification(title, {
         body,
-        icon: '/pwa-192x192.png',
-        badge: '/pwa-192x192.png',
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
         vibrate: [400, 150, 400, 150, 500],
         requireInteraction: true,
         renotify: true,
@@ -235,7 +237,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetchWithTimeout(request, 3500)
         .then((response) => {
-          if (response && response.ok) {
+          if (response && response.ok && url.pathname === '/') {
             const copy = response.clone();
             caches
               .open(SHELL_CACHE)

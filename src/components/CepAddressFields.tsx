@@ -9,6 +9,8 @@ export interface CepLookupResult {
   uf: string;
   complemento: string;
   enderecoFormatado: string;
+  lat?: number | null;
+  lng?: number | null;
 }
 
 export function stripCepDigits(raw: string): string {
@@ -68,6 +70,78 @@ function extractCepFromAddress(address: string): string {
 
 const clientCepCache = new Map<string, CepLookupResult>();
 
+function parseValidCoord(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && Math.abs(n) > 0.0001 ? n : null;
+}
+
+export async function geocodeBrazilianAddressClient(params: {
+  endereco?: string;
+  bairro?: string;
+  cidade?: string;
+  estado?: string;
+  cep?: string;
+}): Promise<{ lat: number; lng: number } | null> {
+  const sp = new URLSearchParams();
+  if (params.endereco?.trim()) sp.set('endereco', params.endereco.trim());
+  if (params.bairro?.trim()) sp.set('bairro', params.bairro.trim());
+  if (params.cidade?.trim()) sp.set('cidade', params.cidade.trim());
+  if (params.estado?.trim()) sp.set('estado', params.estado.trim());
+  if (params.cep?.trim()) sp.set('cep', stripCepDigits(params.cep));
+
+  try {
+    const res = await fetch(`/api/geocode?${sp.toString()}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    const ct = res.headers.get('content-type') || '';
+    if (res.ok && ct.includes('application/json')) {
+      const json = (await res.json()) as { lat?: number; lng?: number };
+      const lat = parseValidCoord(json?.lat);
+      const lng = parseValidCoord(json?.lng);
+      if (lat !== null && lng !== null) {
+        return { lat, lng };
+      }
+    }
+  } catch {
+    // fallback Nominatim abaixo
+  }
+
+  const queryParts = [
+    params.endereco?.trim(),
+    params.bairro?.trim(),
+    params.cidade?.trim(),
+    params.estado?.trim(),
+    params.cep ? formatCepMask(params.cep) : '',
+    'Brasil',
+  ].filter(Boolean);
+  if (queryParts.length < 2) return null;
+
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4500);
+    const resp = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=${encodeURIComponent(
+        queryParts.join(', ')
+      )}`,
+      { signal: controller.signal }
+    );
+    window.clearTimeout(timer);
+    if (resp.ok) {
+      const arr = (await resp.json()) as Array<{ lat?: string; lon?: string }>;
+      const lat = parseValidCoord(arr?.[0]?.lat);
+      const lng = parseValidCoord(arr?.[0]?.lon);
+      if (lat !== null && lng !== null) {
+        return { lat, lng };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 export async function lookupCepAddress(rawCep: string): Promise<CepLookupResult> {
   const digits = stripCepDigits(rawCep);
   if (digits.length !== 8) {
@@ -77,7 +151,7 @@ export async function lookupCepAddress(rawCep: string): Promise<CepLookupResult>
   const cached = clientCepCache.get(digits);
   if (cached) return cached;
 
-  // 1. Proxy do servidor BTMFood (com cache + ViaCEP + BrasilAPI)
+  // 1. Proxy do servidor BTMFood (com cache + ViaCEP + BrasilAPI + geocodificação real)
   try {
     const res = await fetch(`/api/cep/${digits}`, {
       method: 'GET',
@@ -103,6 +177,8 @@ export async function lookupCepAddress(rawCep: string): Promise<CepLookupResult>
               uf: json.uf,
               cep: digits,
             }),
+          lat: parseValidCoord(json.lat),
+          lng: parseValidCoord(json.lng),
         };
         clientCepCache.set(digits, result);
         return result;
@@ -207,6 +283,11 @@ interface CepAddressInputProps {
   value: string;
   onChange: (nextAddress: string) => void;
   onCepResolved?: (result: CepLookupResult) => void;
+  onLocationResolved?: (coords: {
+    lat: number;
+    lng: number;
+    source: 'cep' | 'address';
+  }) => void;
   label?: string;
   placeholder?: string;
   required?: boolean;
@@ -219,6 +300,7 @@ export const CepAddressInput: React.FC<CepAddressInputProps> = ({
   value,
   onChange,
   onCepResolved,
+  onLocationResolved,
   label,
   placeholder = 'Rua, número, bairro e cidade',
   required = false,
@@ -245,10 +327,22 @@ export const CepAddressInput: React.FC<CepAddressInputProps> = ({
   const prevValueRef = useRef<string>(value);
   const numeroInputRef = useRef<HTMLInputElement | null>(null);
   const ruaInputRef = useRef<HTMLInputElement | null>(null);
+  const refineTimerRef = useRef<number | null>(null);
+  const refineSeqRef = useRef<number>(0);
   const onChangeRef = useRef(onChange);
   const onCepResolvedRef = useRef(onCepResolved);
+  const onLocationResolvedRef = useRef(onLocationResolved);
   onChangeRef.current = onChange;
   onCepResolvedRef.current = onCepResolved;
+  onLocationResolvedRef.current = onLocationResolved;
+
+  useEffect(() => {
+    return () => {
+      if (refineTimerRef.current !== null) {
+        window.clearTimeout(refineTimerRef.current);
+      }
+    };
+  }, []);
 
   // Limpa o estado local do CEP apenas quando o formulário pai resetar um endereço que já estava preenchido
   useEffect(() => {
@@ -298,6 +392,31 @@ export const CepAddressInput: React.FC<CepAddressInputProps> = ({
         ...result,
         enderecoFormatado: formatted,
       });
+
+      // Posiciona o alfinete automaticamente na localização exata do CEP
+      const lat = parseValidCoord(result.lat);
+      const lng = parseValidCoord(result.lng);
+      if (lat !== null && lng !== null) {
+        onLocationResolvedRef.current?.({ lat, lng, source: 'cep' });
+      } else if (onLocationResolvedRef.current) {
+        const seq = ++refineSeqRef.current;
+        void geocodeBrazilianAddressClient({
+          endereco: result.logradouro,
+          bairro: result.bairro,
+          cidade: result.cidade,
+          estado: result.uf,
+          cep: result.cep,
+        }).then((point) => {
+          if (point && refineSeqRef.current === seq) {
+            onLocationResolvedRef.current?.({
+              lat: point.lat,
+              lng: point.lng,
+              source: 'cep',
+            });
+          }
+        });
+      }
+
       window.setTimeout(() => {
         if (result.logradouro) {
           numeroInputRef.current?.focus();
@@ -332,6 +451,42 @@ export const CepAddressInput: React.FC<CepAddressInputProps> = ({
     const next = { ...resolvedParts, [field]: fieldVal };
     setResolvedParts(next);
     onChange(composeAddressFromParts(next));
+
+    // Ao informar rua, número ou bairro após o CEP, refina o alfinete automaticamente no mapa
+    if (
+      onLocationResolvedRef.current &&
+      (field === 'logradouro' || field === 'numero' || field === 'bairro')
+    ) {
+      if (refineTimerRef.current !== null) {
+        window.clearTimeout(refineTimerRef.current);
+      }
+      const ruaClean = next.logradouro.trim();
+      const numClean = next.numero.trim();
+      if (!ruaClean && !next.bairro.trim()) return;
+      const enderecoQuery = ruaClean
+        ? numClean && numClean.toUpperCase() !== 'S/N'
+          ? `${ruaClean}, ${numClean}`
+          : ruaClean
+        : '';
+      const seq = ++refineSeqRef.current;
+      refineTimerRef.current = window.setTimeout(() => {
+        void geocodeBrazilianAddressClient({
+          endereco: enderecoQuery,
+          bairro: next.bairro,
+          cidade: next.cidade,
+          estado: next.uf,
+          cep: next.cep,
+        }).then((point) => {
+          if (point && refineSeqRef.current === seq) {
+            onLocationResolvedRef.current?.({
+              lat: point.lat,
+              lng: point.lng,
+              source: 'address',
+            });
+          }
+        });
+      }, 650);
+    }
   };
 
   const isSlate = variant === 'slate';

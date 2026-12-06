@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Award,
   Bell,
+  Bike,
   Check,
   CheckCheck,
   CheckCircle2,
@@ -245,6 +246,7 @@ interface GfoodBellAndMenuProps {
       | 'PERFIL'
       | 'PEDIDOS'
       | 'ENDERECO'
+      | 'MEU_VEICULO'
       | 'CARTOES'
       | 'TROCAR_SENHA'
       | 'CHAT'
@@ -696,6 +698,20 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
                 <MapPin className="w-4 h-4 text-[#FF6A00]" />
                 Meu endereço
               </button>
+
+              {portal === 'ENTREGADOR' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onSelectMenuAction('MEU_VEICULO');
+                  }}
+                  className="w-full px-4 py-2.5 text-left text-xs font-bold text-neutral-800 hover:bg-[#FFF0E6] hover:text-[#FF6A00] flex items-center gap-2.5 transition-colors"
+                >
+                  <Bike className="w-4 h-4 text-[#FF6A00]" />
+                  Meu veículo
+                </button>
+              )}
 
               {portal === 'CLIENTE' && (
                 <button

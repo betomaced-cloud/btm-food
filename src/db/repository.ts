@@ -33,6 +33,8 @@ import {
 } from '../lib/face-recognition.ts';
 import { geocodeBrazilianAddressServer } from '../lib/server-geocoder.ts';
 import {
+  DRIVER_ONLINE_HEARTBEAT_TTL_MS,
+  isDriverHeartbeatFresh,
   isLegacyStorePlaceholderCoords,
   isValidNonZeroCoords,
 } from '../lib/geo-validation.ts';
@@ -404,6 +406,7 @@ export function cityMatchesTarget(
 let pricingConfigsEnsured = false;
 let pricingConfigsInFlight: Promise<void> | null = null;
 let lastBackgroundMaintenanceMs = 0;
+let lastDriverPresenceSweepMs = 0;
 
 export async function ensurePricingConfigs() {
   if (pricingConfigsEnsured) return;
@@ -994,11 +997,82 @@ async function processEntregadorInactivity30Days() {
         })
         .where(eq(entregadores.id, ent.id));
 
-      await logRegistro(
+    await logRegistro(
         'ENTREGADOR_STATUS',
         `Entregador ${ent.nome} retornou para RESERVA após aviso de 30 dias de inatividade.`
       );
     }
+  }
+}
+
+/**
+ * Marca automaticamente como OFFLINE (gpsAtivo = false) qualquer entregador
+ * que ficou preso como ONLINE sem enviar batimento de GPS dentro do TTL.
+ * Mantém gpsUpdatedAt intacto para registrar corretamente a última vez em que esteve ativo.
+ */
+export async function expireStaleOnlineEntregadores(nowMs: number = Date.now()) {
+  try {
+    const candidates = await db
+      .select({
+        id: entregadores.id,
+        status: entregadores.status,
+        gpsAtivo: entregadores.gpsAtivo,
+        gpsUpdatedAt: entregadores.gpsUpdatedAt,
+      })
+      .from(entregadores)
+      .where(eq(entregadores.gpsAtivo, true));
+
+    const onlineWithoutGps = await db
+      .select({
+        id: entregadores.id,
+        status: entregadores.status,
+        gpsAtivo: entregadores.gpsAtivo,
+        gpsUpdatedAt: entregadores.gpsUpdatedAt,
+      })
+      .from(entregadores)
+      .where(eq(entregadores.status, 'ONLINE'));
+
+    const seen = new Set<number>();
+    const combined = [...candidates, ...onlineWithoutGps].filter((row) => {
+      if (seen.has(row.id)) return false;
+      seen.add(row.id);
+      return true;
+    });
+
+    for (const ent of combined) {
+      if (ent.status === 'RESERVA') {
+        if (ent.gpsAtivo) {
+          await db
+            .update(entregadores)
+            .set({ gpsAtivo: false })
+            .where(eq(entregadores.id, ent.id));
+        }
+        continue;
+      }
+
+      // Não interrompe entregador com corrida ativa em andamento (EM_ROTA)
+      if (ent.status === 'EM_ROTA') continue;
+
+      const fresh =
+        ent.gpsAtivo &&
+        isDriverHeartbeatFresh(
+          ent.gpsUpdatedAt,
+          nowMs,
+          DRIVER_ONLINE_HEARTBEAT_TTL_MS
+        );
+
+      if (!fresh && (ent.status === 'ONLINE' || ent.gpsAtivo)) {
+        await db
+          .update(entregadores)
+          .set({
+            status: 'OFFLINE',
+            gpsAtivo: false,
+          })
+          .where(eq(entregadores.id, ent.id));
+      }
+    }
+  } catch (err) {
+    console.warn('Falha ao expirar entregadores ONLINE sem batimento GPS:', err);
   }
 }
 
@@ -1049,6 +1123,7 @@ async function findEligibleProximityDriversForPedido(params: {
         !inativoCooldown &&
         e.status === 'ONLINE' &&
         e.gpsAtivo &&
+        isDriverHeartbeatFresh(e.gpsUpdatedAt, nowMs) &&
         e.lat !== null &&
         e.lng !== null &&
         !recusados.has(e.id)
@@ -1337,6 +1412,10 @@ export async function getBootstrapData(
   try {
     await ensurePricingConfigs();
     const nowMs = Date.now();
+    if (nowMs - lastDriverPresenceSweepMs > 10_000) {
+      lastDriverPresenceSweepMs = nowMs;
+      await expireStaleOnlineEntregadores(nowMs);
+    }
     if (nowMs - lastBackgroundMaintenanceMs > 20000) {
       lastBackgroundMaintenanceMs = nowMs;
       await processEntregadorInactivity30Days();
@@ -2586,10 +2665,11 @@ export async function updateEntregadorStatus(
       );
     }
 
-    // Regra GPS obrigatório: se ADM ativa para ONLINE, mas GPS está desligado, sai da RESERVA para OFFLINE
-    // (ou se o entregador já tem GPS ligado, entra direto como ONLINE)
+    // Regra GPS obrigatório: só entra como ONLINE se tiver GPS ativo E batimento recente
+    const hasFreshGps =
+      current.gpsAtivo && isDriverHeartbeatFresh(current.gpsUpdatedAt);
     let finalStatus = requestedStatus;
-    if (requestedStatus === 'ONLINE' && !current.gpsAtivo) {
+    if (requestedStatus === 'ONLINE' && !hasFreshGps) {
       finalStatus = 'OFFLINE';
     }
 
@@ -2597,7 +2677,7 @@ export async function updateEntregadorStatus(
       .update(entregadores)
       .set({
         status: finalStatus,
-        ...(finalStatus === 'RESERVA'
+        ...(finalStatus === 'RESERVA' || finalStatus === 'OFFLINE'
           ? {
               gpsAtivo: false,
             }
@@ -3589,6 +3669,7 @@ export async function countAvailableDriversNearStore(
   const now = Date.now();
   return onlineDrivers.filter((e) => {
     if (e.inativoAte && e.inativoAte.getTime() > now) return false;
+    if (!isDriverHeartbeatFresh(e.gpsUpdatedAt, now)) return false;
     if (e.lat === null || e.lng === null) return false;
     return haversineKmServer(loja.lat, loja.lng, e.lat, e.lng) <= MAX_DISPATCH_RADIUS_KM;
   }).length;

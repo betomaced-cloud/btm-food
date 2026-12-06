@@ -371,8 +371,8 @@ export function subscribeForegroundPushMessages(
             .then((reg) =>
               reg.showNotification(title, {
                 body,
-                icon: '/pwa-192x192.png',
-                badge: '/pwa-192x192.png',
+                icon: '/icon-192.png',
+                badge: '/icon-192.png',
                 tag: pedidoId ? `btm-pedido-${pedidoId}` : `btm-fg-${Date.now()}`,
                 data: { url, pedidoId },
               })

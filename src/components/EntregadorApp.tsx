@@ -49,7 +49,6 @@ import {
   fromCents,
   getDriverVehicleDisplayLabel,
   getProximityDispatchQueue,
-  getVehicleMaxKm,
   haversineKm,
   isSafeExternalUrl,
   isValidCpf,
@@ -293,7 +292,10 @@ interface EntregadorAppProps {
   simulatingGpsForId: number | null;
   gpsWarningMessage?: string | null;
   apiFetch: <T>(url: string, options?: RequestInit) => Promise<T>;
-  menuSignal?: { type: 'PERFIL' | 'PEDIDOS' | 'ENDERECO'; tick: number } | null;
+  menuSignal?: {
+    type: 'PERFIL' | 'PEDIDOS' | 'ENDERECO' | 'MEU_VEICULO';
+    tick: number;
+  } | null;
   onNotify?: (type: 'ok' | 'err', text: string) => void;
   onToggleSimulatingGps: (entregadorId: number) => void;
   onToggleGps: (
@@ -482,17 +484,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     [myVehicleRequests]
   );
 
-  const maxDriverKm = useMemo(
-    () =>
-      activeEntregador
-        ? getVehicleMaxKm(
-            activeEntregador.tipoVeiculo || activeEntregador.veiculo,
-            platformRules
-          )
-        : platformRules.veiculoKmMoto,
-    [activeEntregador, platformRules]
-  );
-
   const [runMinimizedToHome, setRunMinimizedToHome] = useState(false);
   const [runMapExpandTick, setRunMapExpandTick] = useState(0);
   const [driverStoreModalOpen, setDriverStoreModalOpen] = useState(false);
@@ -522,18 +513,15 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
 
   const isShowingDeliveryScreen = Boolean(activeRun) && !runMinimizedToHome;
 
+  const lastProcessedMenuTickRef = useRef<number | null>(null);
+
   useEffect(() => {
     if (!menuSignal) return;
-    if (menuSignal.type === 'PERFIL' || menuSignal.type === 'ENDERECO') {
-      if (activeRunRef.current) {
-        setRunMinimizedToHome(true);
-      }
+    if (lastProcessedMenuTickRef.current === menuSignal.tick) return;
+    lastProcessedMenuTickRef.current = menuSignal.tick;
+    if (menuSignal.type === 'MEU_VEICULO') {
+      setProfileVehicleLockWarning(false);
       setSecurityPanelOpen(true);
-      window.setTimeout(() => {
-        document
-          .getElementById('entregador-security-section')
-          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 60);
     } else if (menuSignal.type === 'PEDIDOS') {
       setSecurityPanelOpen(false);
       if (activeRunRef.current) {
@@ -541,7 +529,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-  }, [menuSignal]);
+  }, [menuSignal?.type, menuSignal?.tick]);
 
   const regionalWeather = useMemo(() => {
     if (!activeEntregador) {
@@ -1087,188 +1075,138 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
 
   return (
     <div className="pb-4">
-      {/* Top Switcher - Laranja #FF6A00 contínuo com o cabeçalho, sem faixa branca */}
-      <div className="bg-[#FF6A00] text-white pt-2 pb-6 px-4 sm:px-6 rounded-b-3xl shadow-md shadow-[#FF6A00]/15">
-        <div className="max-w-4xl mx-auto space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <img
-              src={BTMFOOD_ICON_ENTREGADOR_URL}
-              alt="BTM para Entregador"
-              className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover bg-[#FF6A00] border-2 border-white/45 shadow-md shrink-0"
-            />
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-white/90">
-                BTM para Entregador · Onde você estiver
-              </p>
-              {activeEntregador ? (
-                (() => {
-                  const isDriverOnline =
-                    activeEntregador.status === 'ONLINE' ||
-                    activeEntregador.status === 'EM_ROTA' ||
-                    Boolean(activeEntregador.gpsAtivo);
-                  const isDriverCooldownPaused = Boolean(
-                    activeEntregador.inativoAte &&
-                      new Date(activeEntregador.inativoAte).getTime() >
-                        Date.now()
-                  );
-                  const isToggleDisabled =
-                    busy ||
-                    activeEntregador.status === 'RESERVA' ||
-                    (!isDriverOnline && isDriverCooldownPaused);
-                  return (
-                    <div className="mt-0.5 space-y-1.5">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <h1 className="text-lg font-bold text-white truncate">
-                          {activeEntregador.nome}
-                        </h1>
-                        <span
-                          aria-label={isDriverOnline ? 'Online' : 'Offline'}
-                          className={`w-3 h-3 rounded-full shrink-0 ring-2 ${
-                            isDriverOnline
-                              ? 'bg-emerald-400 ring-white shadow-xs'
-                              : 'bg-neutral-300 ring-white/60'
-                          }`}
-                        />
-                      </div>
+      {/* Cabeçalho do Entregador — compacto e profissional para celular */}
+      <div className="bg-gradient-to-br from-[#FF7518] via-[#FF6A00] to-[#E55600] text-white pt-3 pb-4 px-4 sm:px-6 rounded-b-3xl shadow-md shadow-[#FF6A00]/20">
+        <div className="max-w-4xl mx-auto space-y-3">
+          <div className="flex items-start sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <img
+                src={BTMFOOD_ICON_ENTREGADOR_URL}
+                alt="BTM para Entregador"
+                referrerPolicy="no-referrer"
+                className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl object-cover bg-[#FF6A00] border border-white/40 shadow-sm shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                {activeEntregador ? (
+                  (() => {
+                    const isDriverOnline =
+                      activeEntregador.status === 'ONLINE' ||
+                      activeEntregador.status === 'EM_ROTA' ||
+                      Boolean(activeEntregador.gpsAtivo);
+                    const isDriverCooldownPaused = Boolean(
+                      activeEntregador.inativoAte &&
+                        new Date(activeEntregador.inativoAte).getTime() >
+                          Date.now()
+                    );
+                    const isToggleDisabled =
+                      busy ||
+                      activeEntregador.status === 'RESERVA' ||
+                      (!isDriverOnline && isDriverCooldownPaused);
+                    return (
+                      <div className="space-y-1.5">
+                        <div className="flex items-baseline gap-1.5 min-w-0">
+                          <h1 className="text-base sm:text-lg font-extrabold text-white truncate leading-tight">
+                            {activeEntregador.nome}
+                          </h1>
+                          <span className="text-[10px] font-semibold text-white/85 whitespace-nowrap shrink-0">
+                            · Nível {activeEntregador.nivel ?? 1}
+                          </span>
+                        </div>
 
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={isDriverOnline}
-                        aria-label={
-                          isDriverOnline
-                            ? 'Desligar status do entregador'
-                            : 'Ligar status do entregador'
-                        }
-                        disabled={isToggleDisabled}
-                        onClick={() => {
-                          if (isDriverOnline) {
-                            void onToggleGps(activeEntregador.id, false);
-                          } else {
-                            openOnlineWeatherModal();
-                          }
-                        }}
-                        className="inline-flex items-center gap-2 rounded-full bg-white/95 hover:bg-white pl-1.5 pr-2.5 py-1 shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
-                      >
-                        <span
-                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                            isDriverOnline
-                              ? 'bg-emerald-500'
-                              : 'bg-neutral-400'
-                          }`}
-                        >
-                          <span
-                            className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={isDriverOnline}
+                            aria-label={
                               isDriverOnline
-                                ? 'translate-x-4.5'
-                                : 'translate-x-0.5'
-                            }`}
-                          />
-                        </span>
-                        <span
-                          className={`text-[11px] font-black tracking-wide ${
-                            isDriverOnline
-                              ? 'text-emerald-700'
-                              : 'text-neutral-600'
-                          }`}
-                        >
-                          {isDriverOnline ? 'ON' : 'OFF'}
-                        </span>
-                      </button>
-                    </div>
-                  );
-                })()
-              ) : (
-                <h1 className="text-lg font-bold text-white">
-                  Painel do Entregador
-                </h1>
-              )}
+                                ? 'Desligar status do entregador'
+                                : 'Ligar status do entregador'
+                            }
+                            disabled={isToggleDisabled}
+                            onClick={() => {
+                              if (isDriverOnline) {
+                                void onToggleGps(activeEntregador.id, false);
+                              } else {
+                                openOnlineWeatherModal();
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-white/95 hover:bg-white pl-1 pr-2.5 h-7 shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer shrink-0"
+                          >
+                            <span
+                              className={`relative inline-flex h-5 w-8.5 shrink-0 items-center rounded-full transition-colors ${
+                                isDriverOnline
+                                  ? 'bg-emerald-500'
+                                  : 'bg-neutral-400'
+                              }`}
+                            >
+                              <span
+                                className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
+                                  isDriverOnline
+                                    ? 'translate-x-4.5'
+                                    : 'translate-x-0.5'
+                                }`}
+                              />
+                            </span>
+                            <span
+                              className={`text-[10px] font-black tracking-wide ${
+                                isDriverOnline
+                                  ? 'text-emerald-700'
+                                  : 'text-neutral-600'
+                              }`}
+                            >
+                              {isDriverOnline ? 'ONLINE' : 'OFFLINE'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()
+                ) : (
+                  <h1 className="text-base sm:text-lg font-extrabold text-white">
+                    Painel do Entregador
+                  </h1>
+                )}
+              </div>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={() =>
                 onOpenSupport(activeEntregador?.nome || 'Entregador BTMFood')
               }
-              className="w-full sm:w-auto h-10 px-4 rounded-xl bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs"
+              className="h-10 px-3 sm:px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors active:scale-95 shrink-0 cursor-pointer whitespace-nowrap"
             >
               <Headphones className="w-4 h-4 shrink-0" />
-              Fale com Suporte
+              <span className="sm:hidden">Suporte</span>
+              <span className="hidden sm:inline">Fale com Suporte</span>
             </button>
           </div>
-        </div>
 
-        {/* Saldo + Status + Nível & GPS (oculto durante tela focada da entrega) */}
-        {mode === 'painel' && activeEntregador && !isShowingDeliveryScreen && (
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-white/20">
-            <div className="bg-white rounded-2xl p-4 text-neutral-800">
-              <div className="flex items-center justify-between text-xs text-neutral-500 font-semibold">
-                <span>Saldo a receber</span>
-                <Wallet className="w-4 h-4 text-[#FF6A00]" />
+          {/* Caixinhas compactas de Saldo a receber e Já recebido (ocultas durante tela focada da entrega) */}
+          {mode === 'painel' && activeEntregador && !isShowingDeliveryScreen && (
+            <div className="grid grid-cols-2 gap-2.5 pt-2.5 border-t border-white/15">
+              <div className="bg-white rounded-xl px-3 py-2.5 text-neutral-900 shadow-xs">
+                <div className="flex items-center justify-between gap-1 text-[11px] text-neutral-500 font-semibold">
+                  <span className="truncate">Saldo a receber</span>
+                  <Wallet className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
+                </div>
+                <p className="text-base sm:text-lg font-extrabold text-[#FF6A00] font-mono-num leading-tight mt-0.5 truncate">
+                  {formatBRL(activeEntregador.saldoReceber)}
+                </p>
               </div>
-              <p className="text-2xl font-bold text-[#FF6A00] font-mono-num mt-1">
-                {formatBRL(activeEntregador.saldoReceber)}
-              </p>
-            </div>
 
-            <div className="bg-[#FFF0E6] rounded-2xl p-4 text-neutral-800">
-              <p className="text-xs text-neutral-600 font-semibold">
-                Já recebido (Pix)
-              </p>
-              <p className="text-2xl font-bold text-[#FF6A00] font-mono-num mt-1">
-                {formatBRL(activeEntregador.totalPago)}
-              </p>
+              <div className="bg-white/92 rounded-xl px-3 py-2.5 text-neutral-900 shadow-xs">
+                <div className="flex items-center justify-between gap-1 text-[11px] text-neutral-500 font-semibold">
+                  <span className="truncate">Já recebido</span>
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                </div>
+                <p className="text-base sm:text-lg font-extrabold text-emerald-700 font-mono-num leading-tight mt-0.5 truncate">
+                  {formatBRL(activeEntregador.totalPago)}
+                </p>
+              </div>
             </div>
-
-            <div className="bg-[#FFF0E6] rounded-2xl p-4 text-neutral-800">
-              <p className="text-xs text-neutral-600 font-semibold">
-                Status & Localização
-              </p>
-              <p
-                className={`text-lg font-bold mt-1 ${
-                  activeEntregador.status === 'ONLINE'
-                    ? 'text-emerald-600'
-                    : activeEntregador.status === 'EM_ROTA'
-                    ? 'text-[#FF6A00]'
-                    : activeEntregador.status === 'OFFLINE'
-                    ? 'text-neutral-500'
-                    : 'text-amber-600'
-                }`}
-              >
-                {activeEntregador.status}
-              </p>
-              <p className="text-[11px] text-neutral-600 font-medium">
-                {activeEntregador.gpsAtivo ? 'GPS Ligado' : 'GPS Desligado'}
-              </p>
-            </div>
-
-            <div className="bg-white rounded-2xl p-4 text-neutral-800">
-              <p className="text-xs text-neutral-500 font-semibold">
-                Nível & Desempenho
-              </p>
-              <p
-                className={`text-lg font-extrabold mt-1 ${
-                  (activeEntregador.nivel ?? 1) === 1
-                    ? 'text-emerald-600'
-                    : (activeEntregador.nivel ?? 1) === 2
-                    ? 'text-amber-600'
-                    : 'text-red-600'
-                }`}
-              >
-                NÍVEL {activeEntregador.nivel ?? 1}
-              </p>
-              <p className="text-[11px] text-neutral-600 font-medium">
-                Recusas: {activeEntregador.recusasSeguidas ?? 0}/3
-                {(activeEntregador.nivel ?? 1) > 1
-                  ? ` · Aceites: ${activeEntregador.aceitesSeguidos ?? 0}/7`
-                  : ''}
-              </p>
-            </div>
-          </div>
-        )}
+          )}
         </div>
       </div>
 
@@ -1630,38 +1568,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
             >
               Atualizar Clima
             </button>
-          )}
-        </div>
-      )}
-
-      {/* Veículo Travado (oculto durante tela focada da entrega) */}
-      {mode === 'painel' && activeEntregador && !isShowingDeliveryScreen && (
-        <div className="bg-white border border-[#FFD6BA] rounded-2xl px-4 py-3 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs sm:text-sm font-bold text-neutral-800 flex items-center gap-1.5">
-              <Lock className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
-              <span>
-                Seu veículo:{' '}
-                <strong className="text-[#FF6A00]">{activeVehicleLabel}</strong> -
-                Raio: <strong className="font-mono-num">até {maxDriverKm} km</strong>
-              </span>
-            </p>
-            <button
-              type="button"
-              disabled={vehicleBusy || busy}
-              onClick={openVehicleChangeRequestModal}
-              className="h-8 px-3 rounded-lg bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-[11px] font-extrabold transition-colors disabled:opacity-50"
-            >
-              Pedir para trocar veículo
-            </button>
-          </div>
-          {myPendingVehicleRequest && (
-            <p className="text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5">
-              Pedido enviado ao Admin: troca para{' '}
-              <strong>{myPendingVehicleRequest.veiculoSolicitadoLabel}</strong>{' '}
-              aguardando aprovação. Enquanto não for aprovado, você continua recebendo corridas de{' '}
-              <strong>{activeVehicleLabel}</strong>.
-            </p>
           )}
         </div>
       )}
@@ -2242,8 +2148,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
               <section className="space-y-3">
                 <div className="flex items-center justify-between">
                   <h2 className="text-lg font-bold text-[#FF6A00]">
-                    Chamadas para Você (Raio {maxDriverKm} km ·{' '}
-                    {dispatchOverview.ringingForMe.length})
+                    Chamadas para Você ({dispatchOverview.ringingForMe.length})
                   </h2>
                   <button
                     type="button"
@@ -2454,10 +2359,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
               const validDelivered = deliveredByMe.filter(
                 (p) => p.status !== 'NAO_DEVOLVIDO'
               );
-              const totalEntregaCents = validDelivered.reduce(
-                (acc, p) => acc + toCents(p.taxaEntrega),
-                0
-              );
               const totalEntregadorCents = validDelivered.reduce(
                 (acc, p) => acc + toCents(p.valorEntregador),
                 0
@@ -2470,28 +2371,17 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                     </h2>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                    <div className="bg-white border border-[#FFD6BA] rounded-2xl p-3">
-                      <span className="text-neutral-500 font-semibold block">
-                        Valor total das entregas
-                      </span>
-                      <strong className="text-base font-extrabold font-mono-num text-neutral-900 mt-0.5 block">
-                        {formatBRL(fromCents(totalEntregaCents))}
-                      </strong>
-                    </div>
-                    <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3">
-                      <span className="text-emerald-800 font-semibold block">
-                        Valor que o entregador recebe
-                      </span>
-                      <strong className="text-base font-extrabold font-mono-num text-emerald-700 mt-0.5 block">
-                        {formatBRL(fromCents(totalEntregadorCents))}
-                      </strong>
-                    </div>
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 text-xs">
+                    <span className="text-emerald-800 font-semibold block">
+                      Total que você ganhou
+                    </span>
+                    <strong className="text-base font-extrabold font-mono-num text-emerald-700 mt-0.5 block">
+                      {formatBRL(fromCents(totalEntregadorCents))}
+                    </strong>
                   </div>
 
                   <div className="bg-white border border-[#FFD6BA] rounded-2xl divide-y divide-[#FFF0E6]">
                     {deliveredByMe.map((p) => {
-                      const totalCents = toCents(p.taxaEntrega);
                       const driverCents = toCents(p.valorEntregador);
                       return (
                         <div
@@ -2518,8 +2408,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                             </p>
                             {p.status !== 'NAO_DEVOLVIDO' && (
                               <p className="text-[11px] font-mono-num text-neutral-600 mt-1">
-                                Total: <strong className="text-neutral-900">{formatBRL(fromCents(totalCents))}</strong>{' '}
-                                · Você recebe: <strong className="text-emerald-700">{formatBRL(fromCents(driverCents))}</strong>
+                                Você ganhou: <strong className="text-emerald-700">{formatBRL(fromCents(driverCents))}</strong>
                               </p>
                             )}
                           </div>
@@ -2558,57 +2447,48 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           </div>
         )}
 
-      {/* Meu Veículo (sem campos de CPF ou Foto dentro do app) */}
-      {mode === 'painel' && activeEntregador && !isShowingDeliveryScreen && (
-        <section
-          id="entregador-security-section"
-          className="bg-white border border-[#FFD6BA] rounded-3xl p-5 space-y-4"
+      {/* Modal Meu Veículo (aberto pela aba Meu veículo no menu) */}
+      {securityPanelOpen && activeEntregador && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
+          onClick={() => setSecurityPanelOpen(false)}
         >
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-[#FFF0E6] text-[#FF6A00] flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-6 h-6" />
+          <div
+            className="w-full max-w-md bg-white border border-[#FFD6BA] rounded-3xl shadow-2xl overflow-hidden apk-modal-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#FF6A00] px-4 sm:px-5 py-3.5 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="w-5 h-5 shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="text-sm font-extrabold leading-tight">
+                    Meu Veículo
+                  </h3>
+                  <p className="text-[11px] text-white/90 truncate">
+                    {activeVehicleLabel}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h2 className="text-sm font-extrabold text-[#FF6A00] flex items-center gap-1.5">
-                  <Lock className="w-4 h-4" />
-                  Meu Veículo
-                </h2>
-                <p className="text-xs text-neutral-600">
-                  {activeVehicleLabel} · Raio de entrega: até {maxDriverKm} km.
-                </p>
-              </div>
+              <button
+                type="button"
+                aria-label="Fechar Meu Veículo"
+                onClick={() => setSecurityPanelOpen(false)}
+                className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setSecurityPanelOpen((o) => !o)}
-              className="w-full sm:w-auto min-h-[40px] py-2 px-4 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold text-center"
-            >
-              {securityPanelOpen ? 'Fechar Detalhes' : 'Ver / Trocar Veículo'}
-            </button>
-          </div>
-
-          {securityPanelOpen && (
-            <div className="border-t border-[#FFF0E6] pt-4 space-y-4">
-              <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-3.5 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-extrabold text-neutral-800 flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]" />
-                    Veículo cadastrado (travado)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={openVehicleChangeRequestModal}
-                    className="text-[11px] font-extrabold text-[#FF6A00] hover:underline"
-                  >
-                    Pedir para trocar veículo
-                  </button>
-                </div>
+            <div className="p-4 sm:p-5 space-y-4 apk-modal-scroll">
+              <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-3.5 space-y-2.5">
+                <label className="text-xs font-extrabold text-neutral-800 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-[#FF6A00]" />
+                  Veículo cadastrado (travado)
+                </label>
                 <input
                   type="text"
                   readOnly
-                  value={`${activeVehicleLabel} - Raio: até ${maxDriverKm} km`}
+                  value={activeVehicleLabel}
                   onClick={() => {
                     setProfileVehicleLockWarning(true);
                     onNotify?.('err', 'Veículo travado. Peça para o Admin trocar.');
@@ -2621,7 +2501,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                     setProfileVehicleLockWarning(true);
                     onNotify?.('err', 'Veículo travado. Peça para o Admin trocar.');
                   }}
-                  className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-neutral-100 text-neutral-700 text-xs font-bold cursor-not-allowed"
+                  className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-neutral-100 text-neutral-800 text-sm font-bold cursor-not-allowed"
                 />
                 {profileVehicleLockWarning && (
                   <p className="text-xs font-extrabold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
@@ -2629,9 +2509,30 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                   </p>
                 )}
               </div>
+
+              {myPendingVehicleRequest && (
+                <p className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-2xl px-3.5 py-2.5 leading-relaxed">
+                  Pedido enviado ao Admin: troca para{' '}
+                  <strong>{myPendingVehicleRequest.veiculoSolicitadoLabel}</strong>{' '}
+                  aguardando aprovação. Enquanto não for aprovado, você continua usando{' '}
+                  <strong>{activeVehicleLabel}</strong>.
+                </p>
+              )}
+
+              <button
+                type="button"
+                disabled={vehicleBusy || busy}
+                onClick={() => {
+                  setSecurityPanelOpen(false);
+                  openVehicleChangeRequestModal();
+                }}
+                className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                Pedir para trocar veículo
+              </button>
             </div>
-          )}
-        </section>
+          </div>
+        </div>
       )}
 
       {/* Loja do Entregador (oculta durante tela focada da entrega) */}
@@ -2879,9 +2780,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
             >
               <div className="rounded-xl bg-[#FFF8F3] border border-[#FFD6BA] px-3 py-2.5 text-xs text-neutral-800">
                 Veículo atual travado:{' '}
-                <strong className="text-[#FF6A00]">
-                  {activeVehicleLabel} (até {maxDriverKm} km)
-                </strong>
+                <strong className="text-[#FF6A00]">{activeVehicleLabel}</strong>
               </div>
 
               <div className="space-y-1.5">
@@ -2900,7 +2799,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                     (opt) => opt.id !== activeVehicleType
                   ).map((opt) => (
                     <option key={opt.id} value={opt.id}>
-                      {opt.label} (até {getVehicleMaxKm(opt.id, platformRules)} km)
+                      {opt.label}
                     </option>
                   ))}
                 </select>

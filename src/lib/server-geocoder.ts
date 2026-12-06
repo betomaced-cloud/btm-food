@@ -25,25 +25,39 @@ function sanitizePart(value: string | null | undefined): string {
 
 function buildCandidateQueries(params: {
   endereco?: string | null;
+  bairro?: string | null;
   cidade?: string | null;
   estado?: string | null;
+  cep?: string | null;
 }): string[] {
   const endereco = sanitizePart(params.endereco);
+  const bairro = sanitizePart(params.bairro);
   const cidade = sanitizePart(params.cidade);
   const estado = sanitizePart(params.estado);
+  const cepDigits = String(params.cep ?? '').replace(/\D/g, '');
+  const cep =
+    cepDigits.length === 8
+      ? `${cepDigits.slice(0, 5)}-${cepDigits.slice(5)}`
+      : '';
 
   const queries: string[] = [];
-  const fullParts = [endereco, cidade, estado, 'Brasil'].filter(Boolean);
-  if (fullParts.length >= 2) {
-    queries.push(fullParts.join(', '));
-  }
-  const cityParts = [cidade, estado, 'Brasil'].filter(Boolean);
-  if (cityParts.length >= 2) {
-    const cityQuery = cityParts.join(', ');
-    if (!queries.includes(cityQuery)) {
-      queries.push(cityQuery);
+  const pushUnique = (parts: string[]) => {
+    const cleaned = parts.filter(Boolean);
+    if (cleaned.length < 2) return;
+    const q = cleaned.join(', ');
+    if (!queries.includes(q)) {
+      queries.push(q);
     }
+  };
+
+  if (endereco) {
+    pushUnique([endereco, bairro, cidade, estado, cep, 'Brasil']);
+    pushUnique([endereco, cidade, estado, 'Brasil']);
   }
+  if (cep) {
+    pushUnique([cep, cidade, estado, 'Brasil']);
+  }
+  pushUnique([cidade, estado, 'Brasil']);
   return queries;
 }
 
@@ -152,8 +166,10 @@ async function queryNominatimFallback(addressQuery: string): Promise<GeocodedPoi
  */
 export async function geocodeBrazilianAddressServer(params: {
   endereco?: string | null;
+  bairro?: string | null;
   cidade?: string | null;
   estado?: string | null;
+  cep?: string | null;
 }): Promise<GeocodedPoint | null> {
   const queries = buildCandidateQueries(params);
   if (queries.length === 0) return null;

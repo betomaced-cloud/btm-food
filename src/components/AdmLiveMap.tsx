@@ -26,8 +26,12 @@ import {
   subscribeOnlineDriversFirestore,
 } from '../lib/firestore-gps.ts';
 import {
+  DRIVER_ONLINE_HEARTBEAT_TTL_MS,
+  formatGpsElapsed,
   hasRealDriverGpsCoords,
+  isDriverHeartbeatFresh,
   isLegacyStorePlaceholderCoords,
+  parseTimestampToMs,
 } from '../lib/geo-validation.ts';
 
 // Centro neutro do Brasil usado SOMENTE quando ainda não há nenhuma loja nem entregador real no mapa
@@ -65,20 +69,8 @@ interface RankedDriverEntry {
 
 type MarkerAnchor = ReturnType<typeof useAdvancedMarkerRef>[1];
 
-function parseIsoMs(value: string | null | undefined): number | null {
-  if (!value) return null;
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 function formatSyncAge(updatedAtMs: number | null, nowMs: number): string {
-  if (!updatedAtMs) return 'GPS real ativo';
-  const diffSec = Math.max(0, Math.round((nowMs - updatedAtMs) / 1000));
-  if (diffSec < 15) return 'agora mesmo';
-  if (diffSec < 60) return `há ${diffSec}s`;
-  const diffMin = Math.round(diffSec / 60);
-  if (diffMin < 60) return `há ${diffMin} min`;
-  return `há ${Math.round(diffMin / 60)}h`;
+  return formatGpsElapsed(updatedAtMs, nowMs) ?? 'agora mesmo';
 }
 
 interface RadiusCircleProps {
@@ -175,23 +167,36 @@ const CourierPin: React.FC<CourierPinProps> = ({
       position={{ lat: entregador.lat, lng: entregador.lng }}
       title={
         distKm !== null
-          ? `${entregador.nome} · ONLINE · ${distKm.toFixed(2)} km`
-          : `${entregador.nome} · ONLINE`
+          ? `${entregador.nome} · ${isInRoute ? 'EM ROTA' : 'ONLINE'} · ${distKm.toFixed(2)} km`
+          : `${entregador.nome} · ${isInRoute ? 'EM ROTA' : 'ONLINE'}`
       }
       onClick={() => onSelect(entry, marker)}
     >
       <div className="flex flex-col items-center -translate-y-1/2 cursor-pointer select-none">
         <div
-          className={`px-2.5 py-1 rounded-lg shadow-md border text-[11px] font-bold whitespace-nowrap mb-1 ${
+          className={`px-2.5 py-1 rounded-lg shadow-md border text-[11px] font-bold whitespace-nowrap mb-1 inline-flex items-center gap-1.5 ${
             isSelected
-              ? 'bg-emerald-600 text-white border-white'
+              ? isInRoute
+                ? 'bg-[#FF6A00] text-white border-white'
+                : 'bg-emerald-600 text-white border-white'
+              : isInRoute
+              ? 'bg-white text-neutral-900 border-[#FF6A00]'
               : 'bg-white text-neutral-900 border-emerald-500'
           }`}
         >
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              isSelected
+                ? 'bg-white'
+                : isInRoute
+                ? 'bg-[#FF6A00]'
+                : 'bg-emerald-500'
+            }`}
+          />
           <span>{entregador.nome}</span>
           {distKm !== null && (
             <>
-              <span className="mx-1 opacity-45">·</span>
+              <span className="opacity-40">·</span>
               <span
                 className={`font-mono-num ${
                   isSelected ? 'text-white' : 'text-[#FF6A00]'
@@ -397,32 +402,45 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     return realLojas.find((l) => l.id === refLojaId) ?? null;
   }, [realLojas, refLojaId]);
 
-  // Mescla dados de entregadores do servidor com GPS em tempo real do Firestore,
-  // usando SEMPRE a leitura mais recente e filtrando fora qualquer coordenada falsa/placeholder.
+  // Mescla entregadores reais do servidor com telemetria ao vivo do Firestore,
+  // exibindo SOMENTE quem está realmente ONLINE com batimento recente de GPS
+  // (<= 75s). Nunca mantém entregador desligado/fechado "preso" na última posição.
   const realOnlineDrivers = useMemo<AdmLiveDriverEntry[]>(() => {
-    const seenIds = new Set<number>();
     const list: AdmLiveDriverEntry[] = [];
 
     for (const ent of entregadores) {
-      seenIds.add(ent.id);
+      if (ent.status === 'RESERVA') continue;
+
       const live = firestoreDrivers[ent.id];
-      const serverUpdatedMs = parseIsoMs(ent.gpsUpdatedAt);
+      const serverUpdatedMs = parseTimestampToMs(ent.gpsUpdatedAt);
       const firestoreUpdatedMs = live?.atualizadoEmMs ?? null;
 
-      const firestoreHasRealGps = Boolean(
+      const firestoreIsFresh = Boolean(
         live &&
           live.online &&
+          firestoreUpdatedMs !== null &&
+          isDriverHeartbeatFresh(
+            firestoreUpdatedMs,
+            nowMs,
+            DRIVER_ONLINE_HEARTBEAT_TTL_MS
+          ) &&
           hasRealDriverGpsCoords({
             lat: live.lat,
             lng: live.lng,
             gpsAtivo: true,
-            firestoreUpdatedMs: firestoreUpdatedMs ?? Date.now(),
+            firestoreUpdatedMs,
           })
       );
 
-      const serverHasRealGps = Boolean(
+      const serverIsFresh = Boolean(
         (ent.status === 'ONLINE' || ent.status === 'EM_ROTA') &&
           ent.gpsAtivo &&
+          serverUpdatedMs !== null &&
+          isDriverHeartbeatFresh(
+            serverUpdatedMs,
+            nowMs,
+            DRIVER_ONLINE_HEARTBEAT_TTL_MS
+          ) &&
           hasRealDriverGpsCoords({
             lat: ent.lat,
             lng: ent.lng,
@@ -431,25 +449,25 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
           })
       );
 
-      // Se o servidor já marcou o entregador explicitamente OFFLINE / RESERVA após o último ping do Firestore, respeita o status real
+      // Se o servidor já registrou desligamento explícito (OFFLINE / gpsAtivo=false)
+      // em momento igual ou posterior ao Firestore, respeita o desligamento imediatamente.
       const serverExplicitlyOffline =
         !ent.gpsAtivo &&
-        (ent.status === 'OFFLINE' || ent.status === 'RESERVA') &&
-        serverUpdatedMs !== null &&
-        (firestoreUpdatedMs === null || serverUpdatedMs >= firestoreUpdatedMs);
+        ent.status === 'OFFLINE' &&
+        (firestoreUpdatedMs === null ||
+          (serverUpdatedMs !== null && serverUpdatedMs >= firestoreUpdatedMs - 3000));
 
       if (serverExplicitlyOffline) continue;
 
       if (
-        firestoreHasRealGps &&
+        firestoreIsFresh &&
         live &&
-        (!serverHasRealGps ||
-          (firestoreUpdatedMs ?? 0) >= (serverUpdatedMs ?? 0))
+        (!serverIsFresh || (firestoreUpdatedMs ?? 0) >= (serverUpdatedMs ?? 0))
       ) {
         list.push({
           id: ent.id,
           nome: ent.nome,
-          veiculo: ent.veiculo,
+          veiculo: ent.veiculo || ent.tipoVeiculo || 'Moto',
           status: ent.status === 'EM_ROTA' ? 'EM_ROTA' : 'ONLINE',
           gpsAtivo: true,
           lat: live.lat,
@@ -457,11 +475,11 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
           updatedAtMs: firestoreUpdatedMs,
           source: 'firestore',
         });
-      } else if (serverHasRealGps && ent.lat !== null && ent.lng !== null) {
+      } else if (serverIsFresh && ent.lat !== null && ent.lng !== null) {
         list.push({
           id: ent.id,
           nome: ent.nome,
-          veiculo: ent.veiculo,
+          veiculo: ent.veiculo || ent.tipoVeiculo || 'Moto',
           status: ent.status === 'EM_ROTA' ? 'EM_ROTA' : 'ONLINE',
           gpsAtivo: true,
           lat: ent.lat,
@@ -472,34 +490,8 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
       }
     }
 
-    // Inclui entregadores ONLINE com GPS real gravado no Firestore que ainda não apareceram no snapshot anterior
-    for (const live of Object.values(firestoreDrivers)) {
-      if (seenIds.has(live.id) || !live.online) continue;
-      if (
-        !hasRealDriverGpsCoords({
-          lat: live.lat,
-          lng: live.lng,
-          gpsAtivo: true,
-          firestoreUpdatedMs: live.atualizadoEmMs ?? Date.now(),
-        })
-      ) {
-        continue;
-      }
-      list.push({
-        id: live.id,
-        nome: live.nome || `Entregador #${live.id}`,
-        veiculo: 'Entregador',
-        status: 'ONLINE',
-        gpsAtivo: true,
-        lat: live.lat,
-        lng: live.lng,
-        updatedAtMs: live.atualizadoEmMs,
-        source: 'firestore',
-      });
-    }
-
     return list;
-  }, [entregadores, firestoreDrivers]);
+  }, [entregadores, firestoreDrivers, nowMs]);
 
   // Calcula distância real até a loja selecionada (ou até a loja cadastrada mais próxima quando em "Todas as lojas")
   const { visibleDrivers, outsideRadiusCount } = useMemo(() => {
@@ -586,6 +578,18 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     );
   }, [selectedCourier, visibleDrivers]);
 
+  // Fecha o InfoWindow automaticamente caso o entregador fique OFFLINE
+  useEffect(() => {
+    if (selectedCourier && !selectedLiveEntry) {
+      setSelectedCourier(null);
+    }
+  }, [selectedCourier, selectedLiveEntry]);
+
+  const inRouteOnlineCount = useMemo(
+    () => realOnlineDrivers.filter((d) => d.status === 'EM_ROTA').length,
+    [realOnlineDrivers]
+  );
+
   const selectedStoreEntry = useMemo(() => {
     if (!selectedStore) return null;
     return realLojas.find((l) => l.id === selectedStore.id) ?? null;
@@ -613,18 +617,40 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
 
   return (
     <div className="bg-white border border-[#FFD6BA] rounded-2xl overflow-hidden shadow-xs">
-      <div className="px-5 py-4 bg-[#FFF0E6] border-b border-[#FFD6BA] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-        <div>
+      <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-[#FFF4EB] via-[#FFF8F2] to-white border-b border-[#FFD6BA] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <Radio className="w-4 h-4 text-emerald-600" />
-            <h2 className="text-base font-bold text-[#FF6A00]">
-              Mapa Real ao Vivo — Lojas Cadastradas e Entregadores ONLINE
+            <span
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                realOnlineDrivers.length > 0
+                  ? 'bg-emerald-500 shadow-[0_0_0_4px_rgba(16,185,129,0.18)]'
+                  : 'bg-slate-300'
+              }`}
+            />
+            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight">
+              Mapa Operacional em Tempo Real
             </h2>
+            <span
+              className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
+                realOnlineDrivers.length > 0
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-slate-100 text-slate-600 border-slate-200'
+              }`}
+            >
+              {realOnlineDrivers.length > 0
+                ? `${realOnlineDrivers.length} online agora`
+                : '0 online'}
+            </span>
+            {inRouteOnlineCount > 0 && (
+              <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-orange-50 text-[#FF6A00] border border-orange-200">
+                {inRouteOnlineCount} em rota
+              </span>
+            )}
           </div>
-          <p className="text-xs text-neutral-600 mt-0.5">
+          <p className="text-xs text-slate-600 mt-1">
             {activeLoja
-              ? `Sincronizado em tempo real · Raio de ${MAX_DISPATCH_RADIUS_KM} km ao redor de ${activeLoja.nome} (${activeLoja.cidade || activeLoja.endereco}).`
-              : `Sincronizado em tempo real com ${realLojas.length} loja(s) localizada(s) e ${realOnlineDrivers.length} entregador(es) ONLINE com GPS ativo.`}
+              ? `Raio de ${MAX_DISPATCH_RADIUS_KM} km ao redor de ${activeLoja.nome} (${activeLoja.cidade || activeLoja.endereco}) · Somente entregadores com GPS ativo agora.`
+              : `${realLojas.length} loja(s) mapeada(s) · Exibe apenas entregadores com GPS ativo em tempo real.`}
           </p>
         </div>
 
@@ -794,21 +820,26 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                 anchor={selectedCourier.marker}
                 onCloseClick={() => setSelectedCourier(null)}
               >
-                <div className="p-1 min-w-[215px] space-y-1 text-xs text-neutral-800">
-                  <p className="font-bold text-sm text-[#FF6A00]">
-                    {selectedLiveEntry.entregador.nome}
-                  </p>
-                  <p>
-                    Status:{' '}
-                    <strong className="text-emerald-600">
+                <div className="p-1 min-w-[220px] space-y-1.5 text-xs text-neutral-800">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-extrabold text-sm text-slate-900">
+                      {selectedLiveEntry.entregador.nome}
+                    </p>
+                    <span
+                      className={`text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded ${
+                        selectedLiveEntry.entregador.status === 'EM_ROTA'
+                          ? 'bg-orange-100 text-[#FF6A00]'
+                          : 'bg-emerald-100 text-emerald-700'
+                      }`}
+                    >
                       {selectedLiveEntry.entregador.status === 'EM_ROTA'
-                        ? 'ONLINE (EM ROTA)'
+                        ? 'EM ROTA'
                         : 'ONLINE'}
-                    </strong>
-                  </p>
+                    </span>
+                  </div>
                   {selectedLiveEntry.distKm !== null &&
                     selectedLiveEntry.refLojaNome && (
-                      <p className="font-mono-num">
+                      <p className="font-mono-num text-slate-700">
                         Distância até{' '}
                         <strong>{selectedLiveEntry.refLojaNome}</strong>:{' '}
                         <strong className="text-[#FF6A00]">
@@ -816,28 +847,35 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                         </strong>
                       </p>
                     )}
-                  <p className="text-neutral-500">
-                    {selectedLiveEntry.entregador.veiculo} · GPS real (
-                    {formatSyncAge(
-                      selectedLiveEntry.entregador.updatedAtMs,
-                      nowMs
-                    )}
-                    )
+                  <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
+                    <span>
+                      {selectedLiveEntry.entregador.veiculo} · GPS ativo (
+                      {formatSyncAge(
+                        selectedLiveEntry.entregador.updatedAtMs,
+                        nowMs
+                      )}
+                      )
+                    </span>
                   </p>
                 </div>
               </InfoWindow>
             )}
           </GoogleMap>
 
-          {/* Aviso sobreposto apenas quando ainda não há nenhum ponto real cadastrado/online */}
-          {allMapPoints.length === 0 && (
+          {/* Aviso discreto quando não há nenhum entregador realmente ONLINE no mapa */}
+          {visibleDrivers.length === 0 && (
             <div className="absolute inset-x-4 bottom-4 pointer-events-none flex justify-center">
               <div className="bg-white/95 backdrop-blur-xs border border-[#FFD6BA] rounded-xl px-4 py-2.5 shadow-md text-center max-w-md">
-                <p className="text-xs font-bold text-neutral-800">
-                  Nenhuma localização real ativa no mapa ainda
+                <p className="text-xs font-bold text-slate-800">
+                  {allMapPoints.length === 0
+                    ? 'Nenhuma localização ativa no mapa no momento'
+                    : activeLoja
+                    ? `Nenhum entregador online até ${MAX_DISPATCH_RADIUS_KM} km de ${activeLoja.nome}`
+                    : 'Nenhum entregador online no mapa no momento'}
                 </p>
-                <p className="text-[11px] text-neutral-600 mt-0.5">
-                  Assim que uma loja tiver endereço válido cadastrado ou um entregador ficar ONLINE com GPS real, eles aparecerão aqui automaticamente.
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Apenas entregadores com o app aberto e GPS ativo em tempo real são exibidos aqui.
                 </p>
               </div>
             </div>
@@ -882,81 +920,89 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                 )}
 
                 {visibleDrivers.length === 0 ? (
-                  <div className="px-4 py-8 text-center space-y-1.5">
-                    <p className="text-xs font-bold text-neutral-700">
+                  <div className="px-5 py-10 text-center space-y-2">
+                    <div className="w-10 h-10 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                      <Radio className="w-4 h-4" />
+                    </div>
+                    <p className="text-xs font-bold text-slate-700">
                       {activeLoja
-                        ? `Nenhum entregador ONLINE com GPS real dentro de ${MAX_DISPATCH_RADIUS_KM} km de ${activeLoja.nome}.`
-                        : 'Nenhum entregador ONLINE com GPS real no momento.'}
+                        ? `Nenhum entregador online até ${MAX_DISPATCH_RADIUS_KM} km de ${activeLoja.nome}.`
+                        : 'Nenhum entregador online no momento.'}
                     </p>
-                    <p className="text-[11px] text-neutral-500">
-                      Apenas entregadores reais com GPS ativo no celular aparecem aqui em tempo real.
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      Quando um entregador ligar o GPS no app, ele aparecerá aqui automaticamente e sairá assim que ficar offline.
                     </p>
                   </div>
                 ) : (
-                  visibleDrivers.map(({ entregador, distKm, refLojaNome }, idx) => (
-                    <button
-                      key={entregador.id}
-                      type="button"
-                      onClick={() =>
-                        setFocusTarget({
-                          lat: entregador.lat,
-                          lng: entregador.lng,
-                          zoom: 15,
-                          tick: Date.now(),
-                        })
-                      }
-                      className="w-full text-left px-4 py-3 flex items-center justify-between gap-2 text-sm hover:bg-[#FFF0E6]/50 transition-colors"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-mono-num font-extrabold text-[#FF6A00] bg-[#FFF0E6] px-1.5 py-0.5 rounded">
-                            #{idx + 1}
-                          </span>
-                          <span
-                            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                              entregador.status === 'EM_ROTA'
-                                ? 'bg-[#FF6A00]'
-                                : 'bg-emerald-500'
-                            }`}
-                          />
-                          <span className="font-bold text-neutral-900 truncate">
-                            {entregador.nome}
-                          </span>
+                  visibleDrivers.map(({ entregador, distKm, refLojaNome }, idx) => {
+                    const isInRoute = entregador.status === 'EM_ROTA';
+                    return (
+                      <button
+                        key={entregador.id}
+                        type="button"
+                        onClick={() =>
+                          setFocusTarget({
+                            lat: entregador.lat,
+                            lng: entregador.lng,
+                            zoom: 15,
+                            tick: Date.now(),
+                          })
+                        }
+                        className="w-full text-left px-4 py-3 flex items-center justify-between gap-2 text-sm hover:bg-[#FFF8F2] transition-colors cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-mono-num font-extrabold text-[#FF6A00] bg-[#FFF0E6] px-1.5 py-0.5 rounded">
+                              #{idx + 1}
+                            </span>
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                isInRoute ? 'bg-[#FF6A00]' : 'bg-emerald-500'
+                              }`}
+                            />
+                            <span className="font-bold text-slate-900 truncate">
+                              {entregador.nome}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5 pl-7 flex-wrap">
+                            <span
+                              className={`font-bold ${
+                                isInRoute ? 'text-[#FF6A00]' : 'text-emerald-700'
+                              }`}
+                            >
+                              {isInRoute ? 'EM ROTA' : 'ONLINE'}
+                            </span>
+                            <span>·</span>
+                            <span>{entregador.veiculo}</span>
+                            <span>·</span>
+                            <span className="text-slate-600">
+                              GPS {formatSyncAge(entregador.updatedAtMs, nowMs)}
+                            </span>
+                          </div>
                         </div>
-                        <div className="text-[11px] text-neutral-500 mt-0.5 flex items-center gap-1.5 pl-7 flex-wrap">
-                          <span className="font-semibold text-emerald-600">
-                            {entregador.status === 'EM_ROTA'
-                              ? 'ONLINE · EM ROTA'
-                              : 'ONLINE'}
-                          </span>
-                          <span>·</span>
-                          <span>
-                            {formatSyncAge(entregador.updatedAtMs, nowMs)}
-                          </span>
-                        </div>
-                      </div>
 
-                      <div className="text-right shrink-0">
-                        {distKm !== null ? (
-                          <>
-                            <p className="font-mono-num font-bold text-xs text-[#FF6A00] inline-flex items-center gap-1">
-                              <Navigation className="w-3 h-3 text-[#FF6A00]" />
-                              {distKm.toFixed(2)} km
-                            </p>
-                            {refLojaNome && (
-                              <p className="text-[10px] text-neutral-500 max-w-[115px] truncate">
-                                até {refLojaNome}
+                        <div className="text-right shrink-0">
+                          {distKm !== null ? (
+                            <>
+                              <p className="font-mono-num font-bold text-xs text-[#FF6A00] inline-flex items-center gap-1">
+                                <Navigation className="w-3 h-3 text-[#FF6A00]" />
+                                {distKm.toFixed(2)} km
                               </p>
-                            )}
-                          </>
-                        ) : (
-                          <p className="text-[11px] font-semibold text-emerald-600">
-                            GPS real
-                          </p>
-                        )}
-                      </div>
-                    </button>
-                  ))
+                              {refLojaNome && (
+                                <p className="text-[10px] text-slate-500 max-w-[115px] truncate">
+                                  até {refLojaNome}
+                                </p>
+                              )}
+                            </>
+                          ) : (
+                            <p className="text-[11px] font-semibold text-emerald-700">
+                              GPS ao vivo
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })
                 )}
               </>
             ) : (

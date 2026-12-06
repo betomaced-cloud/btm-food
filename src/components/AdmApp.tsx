@@ -44,6 +44,11 @@ import { AdmSignatureReviewsPanel } from './SignatureReviewGate.tsx';
 import { CepAddressInput } from './CepAddressFields.tsx';
 import { isAiStudioEditMode } from '../lib/runtime-mode.ts';
 import {
+  formatGpsElapsed,
+  getEffectiveDriverStatus,
+  isDriverHeartbeatFresh,
+} from '../lib/geo-validation.ts';
+import {
   ADM_SIDEBAR_TABS,
   AdmSidebarTab,
   BootstrapData,
@@ -240,6 +245,16 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [actionBusy, setActionBusy] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        setPresenceNowMs(Date.now());
+      }
+    }, 10_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // Sync active tab if allowedTabs changes
   useEffect(() => {
@@ -248,9 +263,13 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     }
   }, [allowedTabs, activeTab]);
 
+  const lastProcessedMenuTickRef = useRef<number | null>(null);
+
   // Listen to header casinha (ADM_HOME) and 3-dots menu signal (PERFIL)
   useEffect(() => {
     if (!menuSignal || menuSignal.tick <= 0) return;
+    if (lastProcessedMenuTickRef.current === menuSignal.tick) return;
+    lastProcessedMenuTickRef.current = menuSignal.tick;
     if (menuSignal.type === 'PERFIL') {
       setProfileModalOpen(true);
       return;
@@ -274,7 +293,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       setPwdModal(null);
       setTempPwdDialog(null);
     }
-  }, [menuSignal, allowedTabs]);
+  }, [menuSignal?.type, menuSignal?.tick, allowedTabs]);
 
   // ADM master password state
   const [admPasswordConfigured, setAdmPasswordConfigured] = useState<boolean | null>(
@@ -1698,9 +1717,40 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
   const isWorking = busy || actionBusy;
 
-  const activeDrivers = useMemo(
-    () => filteredDrivers.filter((e) => e.status !== 'RESERVA'),
-    [filteredDrivers]
+  const activeDrivers = useMemo(() => {
+    const rank = (status: string) =>
+      status === 'EM_ROTA' ? 0 : status === 'ONLINE' ? 1 : 2;
+    return filteredDrivers
+      .filter((e) => e.status !== 'RESERVA')
+      .slice()
+      .sort((a, b) => {
+        const ra = rank(getEffectiveDriverStatus(a, presenceNowMs));
+        const rb = rank(getEffectiveDriverStatus(b, presenceNowMs));
+        if (ra !== rb) return ra - rb;
+        return a.nome.localeCompare(b.nome, 'pt-BR');
+      });
+  }, [filteredDrivers, presenceNowMs]);
+
+  const activeDriverStats = useMemo(() => {
+    let online = 0;
+    let inRoute = 0;
+    let offline = 0;
+    for (const ent of activeDrivers) {
+      const effective = getEffectiveDriverStatus(ent, presenceNowMs);
+      if (effective === 'ONLINE') online += 1;
+      else if (effective === 'EM_ROTA') inRoute += 1;
+      else offline += 1;
+    }
+    return { online, inRoute, offline };
+  }, [activeDrivers, presenceNowMs]);
+
+  const overviewOnlineDriversCount = useMemo(
+    () =>
+      data.entregadores.filter((e) => {
+        const effective = getEffectiveDriverStatus(e, presenceNowMs);
+        return effective === 'ONLINE' || effective === 'EM_ROTA';
+      }).length,
+    [data.entregadores, presenceNowMs]
   );
 
   const reserveDrivers = useMemo(
@@ -1709,29 +1759,67 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   );
 
   const renderDriverRow = (ent: Entregador) => {
-    const isReserve = ent.status === 'RESERVA';
+    const effectiveStatus = getEffectiveDriverStatus(ent, presenceNowMs);
+    const isReserve = effectiveStatus === 'RESERVA';
+    const gpsFresh = Boolean(
+      ent.gpsAtivo && isDriverHeartbeatFresh(ent.gpsUpdatedAt, presenceNowMs)
+    );
+    const gpsElapsed = formatGpsElapsed(ent.gpsUpdatedAt, presenceNowMs);
+
     return (
       <div
         key={ent.id}
-        className="p-3.5 sm:px-4 flex flex-wrap items-center justify-between gap-3 hover:bg-[#FFF8F3]"
+        className="p-3.5 sm:px-4 flex flex-wrap items-center justify-between gap-3 hover:bg-[#FFF8F3] transition-colors"
       >
-        <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-extrabold text-slate-900">{ent.nome}</span>
             <span className="text-xs text-slate-500">
               · {ent.veiculo || ent.tipoVeiculo || 'Moto'}
             </span>
             <span
-              className={`text-[11px] font-bold ${
-                ent.status === 'ONLINE'
-                  ? 'text-emerald-700'
-                  : ent.status === 'EM_ROTA' || ent.status === 'RESERVA'
-                  ? 'text-[#FF6A00]'
-                  : 'text-slate-500'
+              className={`inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wide px-2 py-0.5 rounded-md border ${
+                effectiveStatus === 'ONLINE'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : effectiveStatus === 'EM_ROTA'
+                  ? 'bg-orange-50 text-[#FF6A00] border-orange-200'
+                  : effectiveStatus === 'RESERVA'
+                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  : 'bg-slate-100 text-slate-600 border-slate-200'
               }`}
             >
-              • {ent.status}
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  effectiveStatus === 'ONLINE'
+                    ? 'bg-emerald-500'
+                    : effectiveStatus === 'EM_ROTA'
+                    ? 'bg-[#FF6A00]'
+                    : effectiveStatus === 'RESERVA'
+                    ? 'bg-amber-500'
+                    : 'bg-slate-400'
+                }`}
+              />
+              {effectiveStatus === 'EM_ROTA' ? 'EM ROTA' : effectiveStatus}
             </span>
+            {effectiveStatus === 'ONLINE' && gpsElapsed && (
+              <span className="text-[11px] font-semibold text-emerald-700">
+                GPS ao vivo · {gpsElapsed}
+              </span>
+            )}
+            {effectiveStatus === 'EM_ROTA' && gpsElapsed && (
+              <span
+                className={`text-[11px] font-semibold ${
+                  gpsFresh ? 'text-[#FF6A00]' : 'text-amber-700'
+                }`}
+              >
+                {gpsFresh ? `GPS ao vivo · ${gpsElapsed}` : `Sem sinal GPS · ${gpsElapsed}`}
+              </span>
+            )}
+            {effectiveStatus === 'OFFLINE' && gpsElapsed && (
+              <span className="text-[11px] text-slate-400">
+                Último GPS {gpsElapsed}
+              </span>
+            )}
             {!ent.emailVerificado && (
               <span className="text-[11px] font-bold text-amber-700">
                 • E-mail pendente
@@ -2084,12 +2172,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   {data.entregadores.length}
                 </p>
                 <p className="text-[11px] text-white/85 mt-1">
-                  {
-                    data.entregadores.filter(
-                      (e) => e.status === 'ONLINE' || e.status === 'EM_ROTA'
-                    ).length
-                  }{' '}
-                  online agora
+                  {overviewOnlineDriversCount} online agora
                 </p>
               </div>
 
@@ -2755,9 +2838,21 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                 <span className="text-xs font-extrabold uppercase tracking-wide">
                   ENTREGADORES ATIVOS ({activeDrivers.length})
                 </span>
-                <span className="text-[11px] text-white/90">
-                  Podem receber corridas quando estão online
-                </span>
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-white/95">
+                  <span className="inline-flex items-center gap-1 bg-white/15 px-2 py-0.5 rounded">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
+                    {activeDriverStats.online} online
+                  </span>
+                  {activeDriverStats.inRoute > 0 && (
+                    <span className="inline-flex items-center gap-1 bg-white/15 px-2 py-0.5 rounded">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-200" />
+                      {activeDriverStats.inRoute} em rota
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1 bg-black/15 px-2 py-0.5 rounded">
+                    {activeDriverStats.offline} offline
+                  </span>
+                </div>
               </div>
               <div className="divide-y divide-orange-100">
                 {activeDrivers.length === 0 ? (

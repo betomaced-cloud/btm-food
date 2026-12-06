@@ -41,6 +41,7 @@ import {
   checkHeavyRainOpenMeteo,
   HEAVY_RAIN_DIRT_ROAD_MSG,
 } from './src/lib/weather.ts';
+import { geocodeBrazilianAddressServer } from './src/lib/server-geocoder.ts';
 import {
   decideSignatureReviewByAdm,
   getSignatureReviewForEntity,
@@ -306,7 +307,7 @@ app.get('/api/maintenance-status', async (_req, res) => {
   });
 });
 
-// Consulta pública de CEP com validação estrita de 8 dígitos e cache em memória (ViaCEP + fallback BrasilAPI)
+// Consulta pública de CEP com validação estrita de 8 dígitos e cache em memória (ViaCEP + fallback BrasilAPI + geocodificação real)
 interface CachedCepEntry {
   data: {
     cep: string;
@@ -316,6 +317,8 @@ interface CachedCepEntry {
     uf: string;
     complemento: string;
     enderecoFormatado: string;
+    lat: number | null;
+    lng: number | null;
   };
   expiresAt: number;
 }
@@ -362,6 +365,17 @@ app.get('/api/cep/:cep', async (req, res) => {
     res.json(payload);
   };
 
+  let resolved: {
+    cep: string;
+    logradouro: string;
+    bairro: string;
+    cidade: string;
+    uf: string;
+    complemento: string;
+    lat?: number | null;
+    lng?: number | null;
+  } | null = null;
+
   // 1. ViaCEP (host fixo HTTPS)
   try {
     const controller = new AbortController();
@@ -386,79 +400,136 @@ app.get('/api/cep/:cep', async (req, res) => {
         return;
       }
       if (data?.localidade || data?.logradouro) {
-        const logradouro = String(data.logradouro || '').trim();
-        const bairro = String(data.bairro || '').trim();
-        const cidade = String(data.localidade || '').trim();
-        const uf = String(data.uf || '').trim().toUpperCase();
-        const complemento = String(data.complemento || '').trim();
-        const cepOut = String(data.cep || formattedCep).trim();
-        saveAndSend({
-          cep: cepOut,
-          logradouro,
-          bairro,
-          cidade,
-          uf,
-          complemento,
-          enderecoFormatado: formatServerCepAddress({
-            logradouro,
-            bairro,
-            cidade,
-            uf,
-            cep: cepOut,
-          }),
-        });
-        return;
+        resolved = {
+          cep: String(data.cep || formattedCep).trim(),
+          logradouro: String(data.logradouro || '').trim(),
+          bairro: String(data.bairro || '').trim(),
+          cidade: String(data.localidade || '').trim(),
+          uf: String(data.uf || '').trim().toUpperCase(),
+          complemento: String(data.complemento || '').trim(),
+        };
       }
     }
   } catch {
     // Tenta fallback BrasilAPI
   }
 
-  // 2. Fallback BrasilAPI (host fixo HTTPS)
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
-    const brRes = await fetch(`https://brasilapi.com.br/api/cep/v1/${digits}`, {
-      signal: controller.signal,
-      headers: { Accept: 'application/json' },
-    }).finally(() => clearTimeout(timer));
+  // 2. Fallback BrasilAPI v2 (retorna coordenadas quando disponíveis)
+  if (!resolved) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      const brRes = await fetch(`https://brasilapi.com.br/api/cep/v2/${digits}`, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      }).finally(() => clearTimeout(timer));
 
-    if (brRes.ok) {
-      const data = (await brRes.json()) as {
-        cep?: string;
-        street?: string;
-        neighborhood?: string;
-        city?: string;
-        state?: string;
-      };
-      if (data?.city || data?.street) {
-        const logradouro = String(data.street || '').trim();
-        const bairro = String(data.neighborhood || '').trim();
-        const cidade = String(data.city || '').trim();
-        const uf = String(data.state || '').trim().toUpperCase();
-        saveAndSend({
-          cep: formattedCep,
-          logradouro,
-          bairro,
-          cidade,
-          uf,
-          complemento: '',
-          enderecoFormatado: formatServerCepAddress({
-            logradouro,
-            bairro,
-            cidade,
-            uf,
+      if (brRes.ok) {
+        const data = (await brRes.json()) as {
+          cep?: string;
+          street?: string;
+          neighborhood?: string;
+          city?: string;
+          state?: string;
+          location?: {
+            coordinates?: {
+              latitude?: string | number;
+              longitude?: string | number;
+            };
+          };
+        };
+        if (data?.city || data?.street) {
+          const latNum = Number(data.location?.coordinates?.latitude);
+          const lngNum = Number(data.location?.coordinates?.longitude);
+          resolved = {
             cep: formattedCep,
-          }),
-        });
-        return;
+            logradouro: String(data.street || '').trim(),
+            bairro: String(data.neighborhood || '').trim(),
+            cidade: String(data.city || '').trim(),
+            uf: String(data.state || '').trim().toUpperCase(),
+            complemento: '',
+            lat: Number.isFinite(latNum) && latNum !== 0 ? latNum : null,
+            lng: Number.isFinite(lngNum) && lngNum !== 0 ? lngNum : null,
+          };
+        }
       }
+    } catch {
+      // ignore
     }
-  } catch {
-    // ignore
   }
 
-  res.status(404).json({ error: 'CEP não encontrado.' });
+  if (!resolved) {
+    res.status(404).json({ error: 'CEP não encontrado.' });
+    return;
+  }
+
+  let lat = resolved.lat ?? null;
+  let lng = resolved.lng ?? null;
+
+  // Geocodifica o CEP + rua/bairro/cidade no servidor (Google Maps API -> fallback Nominatim)
+  const geocoded = await geocodeBrazilianAddressServer({
+    endereco: resolved.logradouro,
+    bairro: resolved.bairro,
+    cidade: resolved.cidade,
+    estado: resolved.uf,
+    cep: resolved.cep,
+  });
+  if (geocoded) {
+    lat = geocoded.lat;
+    lng = geocoded.lng;
+  }
+
+  saveAndSend({
+    cep: resolved.cep,
+    logradouro: resolved.logradouro,
+    bairro: resolved.bairro,
+    cidade: resolved.cidade,
+    uf: resolved.uf,
+    complemento: resolved.complemento,
+    enderecoFormatado: formatServerCepAddress({
+      logradouro: resolved.logradouro,
+      bairro: resolved.bairro,
+      cidade: resolved.cidade,
+      uf: resolved.uf,
+      cep: resolved.cep,
+    }),
+    lat,
+    lng,
+  });
+});
+
+// Geocodificação de endereço brasileiro (usada para refinar o alfinete no mapa ao informar rua e número)
+app.get('/api/geocode', async (req, res) => {
+  const endereco = String(req.query.endereco ?? '').trim().slice(0, 180);
+  const bairro = String(req.query.bairro ?? '').trim().slice(0, 100);
+  const cidade = String(req.query.cidade ?? '').trim().slice(0, 100);
+  const estado = String(req.query.estado ?? '').trim().toUpperCase().slice(0, 2);
+  const cep = String(req.query.cep ?? '').replace(/\D/g, '').slice(0, 8);
+
+  if (!endereco && !cidade && cep.length !== 8) {
+    res.status(400).json({ error: 'Informe um endereço, cidade ou CEP válido.' });
+    return;
+  }
+
+  const point = await geocodeBrazilianAddressServer({
+    endereco,
+    bairro,
+    cidade,
+    estado,
+    cep,
+  });
+
+  if (!point) {
+    res.status(404).json({ error: 'Localização exata não encontrada para este endereço.' });
+    return;
+  }
+
+  res.json({
+    lat: point.lat,
+    lng: point.lng,
+    source: point.source,
+    formattedAddress: point.formattedAddress ?? null,
+  });
 });
 
 function getBaseUrl(req: express.Request): string {
@@ -3036,6 +3107,18 @@ app.post('/api/entregadores/:id/gps', requireAuth, requireVerifiedEmail, async (
     const { gpsAtivo, lat, lng, mocked, accuracy, isSimulated, climaDeclarado } = req.body ?? {};
     if (!Number.isInteger(id) || id <= 0 || typeof gpsAtivo !== 'boolean') {
       res.status(400).json({ error: 'Dados de GPS inválidos.' });
+      return;
+    }
+
+    if (
+      req.customSession &&
+      req.customSession.portal !== 'ADM' &&
+      (req.customSession.portal !== 'ENTREGADOR' ||
+        req.customSession.targetId !== id)
+    ) {
+      res.status(403).json({
+        error: 'Sem permissão para atualizar o GPS de outro entregador.',
+      });
       return;
     }
 
@@ -5778,12 +5861,12 @@ async function startServer() {
       const cleanPath = (req.path || '/').replace(/\/+$/, '').toLowerCase();
       let manifestHref = '/manifest.json';
       let pageTitle = 'BTM Food';
-      let appIcon = '/pwa-192x192.png';
+      let appIcon = '/icon-192.png';
       let canonicalPath = '/';
       if (cleanPath === '/apps') {
         manifestHref = '/manifest.json';
         pageTitle = 'BTM Food — Apps';
-        appIcon = '/pwa-192x192.png';
+        appIcon = '/icon-192.png';
         canonicalPath = '/apps';
       } else if (cleanPath === '/adm' || cleanPath === '/admin') {
         manifestHref = '/manifest-adm.json';
@@ -5805,6 +5888,9 @@ async function startServer() {
         appIcon = '/pwa-entregador-192x192.png';
         canonicalPath = cleanPath === '/delivery' ? '/delivery' : '/entregador';
       } else if (cleanPath === '/cliente') {
+        manifestHref = '/manifest-cliente.json';
+        pageTitle = 'BTM Food Cliente';
+        appIcon = '/icon-192.png';
         canonicalPath = '/cliente';
       }
 

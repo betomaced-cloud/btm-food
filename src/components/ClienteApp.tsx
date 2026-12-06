@@ -100,6 +100,10 @@ import {
   EmailVerificationModal,
   PendingEmailVerification,
 } from './EmailVerificationModal.tsx';
+import {
+  isLegacyStorePlaceholderCoords,
+  isValidNonZeroCoords,
+} from '../lib/geo-validation.ts';
 
 interface SavedClientAddress {
   id: string;
@@ -902,6 +906,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     ALEGRE_ES_CENTER
   );
   const [quickAddrPinMoved, setQuickAddrPinMoved] = useState(false);
+  const [quickAddrRealLocationOk, setQuickAddrRealLocationOk] = useState(false);
+  const [quickAddrLocationSource, setQuickAddrLocationSource] = useState<
+    'gps' | 'cep' | 'address' | null
+  >(null);
   const [gpsLocatingNow, setGpsLocatingNow] = useState(false);
   const [editingAddressId, setEditingAddressId] = useState<string | 'NEW'>('NEW');
   const [addressApelidoDraft, setAddressApelidoDraft] = useState('');
@@ -910,6 +918,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     ALEGRE_ES_CENTER
   );
   const [editAddrPinMoved, setEditAddrPinMoved] = useState(false);
+  const [editAddrRealLocationOk, setEditAddrRealLocationOk] = useState(false);
+  const [editAddrLocationSource, setEditAddrLocationSource] = useState<
+    'gps' | 'cep' | 'address' | null
+  >(null);
   const [addressSavedMsg, setAddressSavedMsg] = useState<string | null>(null);
   const [addressWeatherCheck, setAddressWeatherCheck] = useState<{
     loading: boolean;
@@ -1080,16 +1092,31 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       setAddressApelidoDraft(activeAddr.apelido);
       setAddressDraft(activeAddr.endereco);
       setEstradaDeChaoDraft(Boolean(activeAddr.estradaDeChao));
+      setEditAddrPinCoords({ lat: activeAddr.lat, lng: activeAddr.lng });
+      setEditAddrPinMoved(false);
+      const hasValidSavedRealLoc =
+        isValidNonZeroCoords(activeAddr.lat, activeAddr.lng) &&
+        !isLegacyStorePlaceholderCoords({
+          lat: activeAddr.lat,
+          lng: activeAddr.lng,
+          endereco: activeAddr.endereco,
+        });
+      setEditAddrRealLocationOk(hasValidSavedRealLoc);
+      setEditAddrLocationSource(null);
     } else {
       setEditingAddressId('NEW');
       setAddressApelidoDraft('Endereço principal');
       setAddressDraft(customEndereco || myCliente?.enderecoPadrao || '');
       setEstradaDeChaoDraft(Boolean(myCliente?.estradaDeChao));
+      setEditAddrPinCoords(destinoCoords);
+      setEditAddrPinMoved(false);
+      setEditAddrRealLocationOk(false);
+      setEditAddrLocationSource(null);
     }
     setCidadeCapitalDraft(false);
     setAddressSavedMsg(null);
     setActiveMenuScreen('enderecos');
-  }, [isGuestMode, onRequireLogin, savedAddresses, selectedAddressId, customEndereco, myCliente]);
+  }, [isGuestMode, onRequireLogin, savedAddresses, selectedAddressId, customEndereco, myCliente, destinoCoords]);
 
   const lastProcessedMenuTickRef = useRef<number | null>(null);
   const openPerfilScreenRef = useRef(openPerfilScreen);
@@ -1538,47 +1565,18 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const handleSaveQuickAddress = useCallback(async () => {
     const cleaned = quickAddrText.trim();
     if (!cleaned || quickAddrBusy) return;
+    if (
+      !quickAddrRealLocationOk ||
+      !isValidNonZeroCoords(quickAddrPinCoords.lat, quickAddrPinCoords.lng)
+    ) {
+      onNotify?.(
+        'err',
+        'Puxe sua localização real (GPS) antes de finalizar o cadastro do endereço.'
+      );
+      return;
+    }
     setQuickAddrBusy(true);
     try {
-      let resolved = quickAddrPinMoved
-        ? {
-            lat: quickAddrPinCoords.lat,
-            lng: quickAddrPinCoords.lng,
-            cidade: '',
-            matched: true,
-          }
-        : resolveCoordsForAddressText(cleaned, visibleLojas, quickAddrPinCoords);
-      // Se o cliente não arrastou o alfinete e não bateu com cidade conhecida, tenta geocodificar via Nominatim
-      if (!quickAddrPinMoved && !resolved.matched) {
-        try {
-          const controller = new AbortController();
-          const timer = window.setTimeout(() => controller.abort(), 2400);
-          const resp = await fetch(
-            `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=${encodeURIComponent(
-              cleaned
-            )}`,
-            { signal: controller.signal }
-          );
-          window.clearTimeout(timer);
-          if (resp.ok) {
-            const arr = (await resp.json()) as Array<{ lat?: string; lon?: string }>;
-            const first = arr?.[0];
-            const latNum = Number(first?.lat);
-            const lngNum = Number(first?.lon);
-            if (Number.isFinite(latNum) && Number.isFinite(lngNum) && latNum !== 0) {
-              resolved = {
-                lat: latNum,
-                lng: lngNum,
-                cidade: resolved.cidade,
-                matched: true,
-              };
-            }
-          }
-        } catch {
-          // segue com fallback
-        }
-      }
-
       const apelidoClean =
         quickAddrApelido.trim() || `Endereço ${savedAddresses.length + 1}`;
       const effectiveEstrada = isEstradaDeChaoTravada ? true : quickAddrEstrada;
@@ -1587,8 +1585,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         apelido: apelidoClean,
         endereco: cleaned,
         estradaDeChao: effectiveEstrada,
-        lat: resolved.lat,
-        lng: resolved.lng,
+        lat: quickAddrPinCoords.lat,
+        lng: quickAddrPinCoords.lng,
       };
       const targetCli = activeCliente ?? myCliente;
       const nextList = [...savedAddresses, newAddr];
@@ -1597,6 +1595,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       setQuickAddrText('');
       setQuickAddrEstrada(false);
       setQuickAddrPinMoved(false);
+      setQuickAddrRealLocationOk(false);
+      setQuickAddrLocationSource(null);
       setAddressQuickAddOpen(false);
       await handleSelectSavedAddress(newAddr);
     } finally {
@@ -1608,14 +1608,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     quickAddrEstrada,
     quickAddrBusy,
     quickAddrPinCoords,
-    quickAddrPinMoved,
-    visibleLojas,
+    quickAddrRealLocationOk,
     savedAddresses,
     isEstradaDeChaoTravada,
     activeCliente,
     myCliente,
     persistSavedAddresses,
     handleSelectSavedAddress,
+    onNotify,
   ]);
 
   const activeSavedAddress = useMemo(
@@ -5188,6 +5188,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   required
                   value={customEndereco}
                   onChange={setCustomEndereco}
+                  onLocationResolved={({ lat, lng }) => {
+                    if (isValidNonZeroCoords(lat, lng)) {
+                      setDestinoCoords({ lat, lng });
+                      setQuoteCheckTick((t) => t + 1);
+                    }
+                  }}
                   placeholder="Rua, número, complemento e bairro"
                   headerRight={
                     <button
@@ -7533,6 +7539,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       setEstradaDeChaoDraft(isEstradaDeChaoTravada ? true : false);
                       setEditAddrPinCoords(destinoCoords);
                       setEditAddrPinMoved(false);
+                      setEditAddrRealLocationOk(false);
+                      setEditAddrLocationSource(null);
                       setAddressSavedMsg(null);
                     }}
                     className="h-8 px-2.5 rounded-lg bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] hover:bg-[#FFE3D1] text-[11px] font-extrabold inline-flex items-center gap-1"
@@ -7560,6 +7568,15 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             onClick={() => {
                               setEditAddrPinCoords({ lat: addr.lat, lng: addr.lng });
                               setEditAddrPinMoved(false);
+                              const hasValidSavedRealLoc =
+                                isValidNonZeroCoords(addr.lat, addr.lng) &&
+                                !isLegacyStorePlaceholderCoords({
+                                  lat: addr.lat,
+                                  lng: addr.lng,
+                                  endereco: addr.endereco,
+                                });
+                              setEditAddrRealLocationOk(hasValidSavedRealLoc);
+                              setEditAddrLocationSource(null);
                               void handleSelectSavedAddress(addr);
                             }}
                             className="flex-1 text-left space-y-1 min-w-0"
@@ -7645,13 +7662,33 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     setAddressDraft(nextVal);
                     if (addressSavedMsg) setAddressSavedMsg(null);
                   }}
+                  onLocationResolved={({ lat, lng, source }) => {
+                    if (!isValidNonZeroCoords(lat, lng)) return;
+                    setEditAddrPinCoords({ lat, lng });
+                    setEditAddrPinMoved(true);
+                    setEditAddrRealLocationOk(true);
+                    setEditAddrLocationSource(source);
+                    setAddressSavedMsg(null);
+                  }}
                 />
 
                 <AddressPinMap
                   value={editAddrPinCoords}
-                  onChange={(coords) => {
+                  requireRealLocation
+                  realLocationObtained={editAddrRealLocationOk}
+                  locationSource={editAddrLocationSource}
+                  onRealLocationObtained={(coords) => {
                     setEditAddrPinCoords(coords);
                     setEditAddrPinMoved(true);
+                    setEditAddrRealLocationOk(true);
+                    setEditAddrLocationSource('gps');
+                    setAddressSavedMsg(null);
+                  }}
+                  onChange={(coords) => {
+                    setEditAddrPinCoords(coords);
+                    if (editAddrRealLocationOk) {
+                      setEditAddrPinMoved(true);
+                    }
                   }}
                 />
 
@@ -7727,42 +7764,37 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   )}
                 </div>
 
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      requestClientGps();
-                      setAddressSavedMsg(
-                        'Localização GPS atualizada para sua entrega.'
-                      );
-                    }}
-                    className="h-9 px-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-emerald-100"
-                  >
-                    <LocateFixed className="w-3.5 h-3.5" />
-                    Atualizar GPS
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAddressDraft('Região central')}
-                    className="h-9 px-3 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-bold hover:bg-[#FFE3D1]"
-                  >
-                    Região central
-                  </button>
-                </div>
-
                 {addressSavedMsg && (
                   <p className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
                     {addressSavedMsg}
                   </p>
                 )}
 
-                <div className="pt-2">
+                <div className="pt-2 space-y-2">
+                  {!editAddrRealLocationOk && (
+                    <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center">
+                      Digite o CEP acima ou puxe sua localização real (GPS) para liberar o botão Salvar Endereço.
+                    </p>
+                  )}
                   <button
                     type="button"
-                    disabled={busy || !addressDraft.trim()}
+                    disabled={busy || !addressDraft.trim() || !editAddrRealLocationOk}
                     onClick={async () => {
                       const cleaned = addressDraft.trim();
                       if (!cleaned) return;
+                      if (
+                        !editAddrRealLocationOk ||
+                        !isValidNonZeroCoords(
+                          editAddrPinCoords.lat,
+                          editAddrPinCoords.lng
+                        )
+                      ) {
+                        onNotify?.(
+                          'err',
+                          'Puxe sua localização real (GPS) antes de finalizar o cadastro do endereço.'
+                        );
+                        return;
+                      }
                       const effectiveEstrada = isEstradaDeChaoTravada
                         ? true
                         : estradaDeChaoDraft;
@@ -7772,18 +7804,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           ? `Endereço ${savedAddresses.length + 1}`
                           : 'Endereço principal');
 
-                      const resolvedCoords = editAddrPinMoved
-                        ? {
-                            lat: editAddrPinCoords.lat,
-                            lng: editAddrPinCoords.lng,
-                            cidade: '',
-                            matched: true,
-                          }
-                        : resolveCoordsForAddressText(
-                            cleaned,
-                            visibleLojas,
-                            { lat: editAddrPinCoords.lat, lng: editAddrPinCoords.lng }
-                          );
+                      const resolvedCoords = {
+                        lat: editAddrPinCoords.lat,
+                        lng: editAddrPinCoords.lng,
+                      };
 
                       let savedItem: SavedClientAddress;
                       let nextList: SavedClientAddress[];
@@ -7848,7 +7872,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       }
                       setActiveMenuScreen('none');
                     }}
-                    className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors disabled:opacity-50"
+                    className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                   >
                     Salvar Endereço
                   </button>
@@ -8704,6 +8728,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     setQuickAddrEstrada(Boolean(isEstradaDeChaoTravada));
                     setQuickAddrPinCoords(destinoCoords);
                     setQuickAddrPinMoved(false);
+                    setQuickAddrRealLocationOk(false);
+                    setQuickAddrLocationSource(null);
                     setAddressQuickAddOpen(true);
                   }}
                   className="w-full h-11 px-4 rounded-2xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border-2 border-dashed border-[#FF6A00] text-[#FF6A00] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
@@ -8719,7 +8745,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={() => setAddressQuickAddOpen(false)}
+                      onClick={() => {
+                        setQuickAddrRealLocationOk(false);
+                        setQuickAddrLocationSource(null);
+                        setAddressQuickAddOpen(false);
+                      }}
                       className="text-[11px] font-bold text-neutral-500 hover:text-neutral-800 cursor-pointer"
                     >
                       Cancelar
@@ -8737,13 +8767,31 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       compact
                       value={quickAddrText}
                       onChange={setQuickAddrText}
+                      onLocationResolved={({ lat, lng, source }) => {
+                        if (!isValidNonZeroCoords(lat, lng)) return;
+                        setQuickAddrPinCoords({ lat, lng });
+                        setQuickAddrPinMoved(true);
+                        setQuickAddrRealLocationOk(true);
+                        setQuickAddrLocationSource(source);
+                      }}
                       placeholder="Rua, número, bairro e cidade (ex: Rua José, 45 - Ibitirama)"
                     />
                     <AddressPinMap
                       value={quickAddrPinCoords}
-                      onChange={(coords) => {
+                      requireRealLocation
+                      realLocationObtained={quickAddrRealLocationOk}
+                      locationSource={quickAddrLocationSource}
+                      onRealLocationObtained={(coords) => {
                         setQuickAddrPinCoords(coords);
                         setQuickAddrPinMoved(true);
+                        setQuickAddrRealLocationOk(true);
+                        setQuickAddrLocationSource('gps');
+                      }}
+                      onChange={(coords) => {
+                        setQuickAddrPinCoords(coords);
+                        if (quickAddrRealLocationOk) {
+                          setQuickAddrPinMoved(true);
+                        }
                       }}
                     />
                     <label className="flex items-center gap-2 text-xs font-bold text-neutral-700 cursor-pointer select-none">
@@ -8757,29 +8805,40 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       Estrada de chão
                     </label>
                   </div>
+                  {!quickAddrRealLocationOk && (
+                    <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center">
+                      Digite o CEP acima ou puxe sua localização real (GPS) para liberar o cadastro do endereço.
+                    </p>
+                  )}
                   <button
                     type="button"
-                    disabled={quickAddrBusy || !quickAddrText.trim()}
+                    disabled={
+                      quickAddrBusy ||
+                      !quickAddrText.trim() ||
+                      !quickAddrRealLocationOk
+                    }
                     onClick={() => void handleSaveQuickAddress()}
-                    className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                    className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {quickAddrBusy ? 'Salvando endereço...' : 'Salvar e usar esse endereço'}
                   </button>
                 </div>
               )}
 
-              {/* Botão Usar minha localização atual (GPS) */}
-              <button
-                type="button"
-                disabled={gpsLocatingNow}
-                onClick={handleUseCurrentGpsAddress}
-                className="w-full h-11 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-60 transition-colors"
-              >
-                <LocateFixed className="w-4 h-4 shrink-0" />
-                {gpsLocatingNow
-                  ? 'Buscando sua localização GPS...'
-                  : 'Usar minha localização atual (GPS)'}
-              </button>
+              {/* Botão Usar minha localização atual (GPS) — oculto enquanto o formulário de novo endereço está aberto */}
+              {!addressQuickAddOpen && (
+                <button
+                  type="button"
+                  disabled={gpsLocatingNow}
+                  onClick={handleUseCurrentGpsAddress}
+                  className="w-full h-11 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-60 transition-colors"
+                >
+                  <LocateFixed className="w-4 h-4 shrink-0" />
+                  {gpsLocatingNow
+                    ? 'Buscando sua localização GPS...'
+                    : 'Usar minha localização atual (GPS)'}
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -363,8 +363,8 @@ export async function sendPushNotificationToSubscribers(params: {
     pedidoId: params.pedidoId ? String(params.pedidoId) : '',
     tag: params.tag || `btm-${params.type.toLowerCase()}`,
     type: params.type,
-    icon: '/pwa-192x192.png',
-    badge: '/pwa-192x192.png',
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
   };
 
   let sent = 0;

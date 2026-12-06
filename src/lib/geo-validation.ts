@@ -102,3 +102,126 @@ export function hasRealAddressText(params: {
   };
   return Boolean(clean(params.endereco) || clean(params.cidade));
 }
+
+/**
+ * Tempo máximo sem batimento real de GPS para um entregador ser considerado ONLINE.
+ * O app do entregador envia heartbeat a cada 10s enquanto está ativo.
+ * 75s tolera oscilações breves de rede móvel sem piscar status, e tira do mapa
+ * rapidamente qualquer entregador que fechou o app ou perdeu sinal.
+ */
+export const DRIVER_ONLINE_HEARTBEAT_TTL_MS = 75_000;
+
+export function parseTimestampToMs(
+  value: string | Date | number | null | undefined
+): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value > 0 ? value : null;
+  }
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) && ms > 0 ? ms : null;
+  }
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }
+  return null;
+}
+
+/**
+ * Retorna true somente se o último batimento de GPS estiver dentro da janela ativa.
+ * Permite até 30s de folga futura para pequenas diferenças de relógio entre cliente e servidor.
+ */
+export function isDriverHeartbeatFresh(
+  updatedAt: string | Date | number | null | undefined,
+  nowMs: number = Date.now(),
+  ttlMs: number = DRIVER_ONLINE_HEARTBEAT_TTL_MS
+): boolean {
+  const ts = parseTimestampToMs(updatedAt);
+  if (ts === null) return false;
+  const ageMs = nowMs - ts;
+  return ageMs >= -30_000 && ageMs <= ttlMs;
+}
+
+export type EffectiveDriverPresenceStatus =
+  | 'ONLINE'
+  | 'EM_ROTA'
+  | 'OFFLINE'
+  | 'RESERVA';
+
+/**
+ * Calcula o status efetivo real de um entregador levando em conta o batimento do GPS.
+ * Um entregador marcado como ONLINE no banco, mas sem atualização recente de GPS,
+ * é tratado como OFFLINE para evitar entregadores "fantasmas" no ADM e no mapa.
+ */
+export function getEffectiveDriverStatus(
+  ent: {
+    status: string;
+    gpsAtivo?: boolean | null;
+    gpsUpdatedAt?: string | Date | number | null;
+  },
+  nowMs: number = Date.now(),
+  ttlMs: number = DRIVER_ONLINE_HEARTBEAT_TTL_MS
+): EffectiveDriverPresenceStatus {
+  if (ent.status === 'RESERVA') return 'RESERVA';
+  if (ent.status === 'EM_ROTA') return 'EM_ROTA';
+  if (
+    ent.status === 'ONLINE' &&
+    Boolean(ent.gpsAtivo) &&
+    isDriverHeartbeatFresh(ent.gpsUpdatedAt, nowMs, ttlMs)
+  ) {
+    return 'ONLINE';
+  }
+  return 'OFFLINE';
+}
+
+/**
+ * Retorna true apenas se o entregador estiver realmente ONLINE (ou EM_ROTA com GPS ativo),
+ * com coordenadas válidas e batimento recente dentro do TTL.
+ */
+export function isDriverTrulyOnlineWithLiveGps(
+  ent: {
+    status: string;
+    gpsAtivo?: boolean | null;
+    gpsUpdatedAt?: string | Date | number | null;
+    lat?: number | null;
+    lng?: number | null;
+  },
+  nowMs: number = Date.now(),
+  ttlMs: number = DRIVER_ONLINE_HEARTBEAT_TTL_MS
+): boolean {
+  if (ent.status !== 'ONLINE' && ent.status !== 'EM_ROTA') return false;
+  if (!ent.gpsAtivo) return false;
+  if (!isDriverHeartbeatFresh(ent.gpsUpdatedAt, nowMs, ttlMs)) return false;
+  return hasRealDriverGpsCoords({
+    lat: ent.lat,
+    lng: ent.lng,
+    gpsAtivo: true,
+    gpsUpdatedAt:
+      typeof ent.gpsUpdatedAt === 'number'
+        ? new Date(ent.gpsUpdatedAt)
+        : ent.gpsUpdatedAt,
+  });
+}
+
+/**
+ * Formata o tempo decorrido desde a última atualização de GPS de forma legível.
+ */
+export function formatGpsElapsed(
+  updatedAt: string | Date | number | null | undefined,
+  nowMs: number = Date.now()
+): string | null {
+  const ts = parseTimestampToMs(updatedAt);
+  if (ts === null) return null;
+  const diffSec = Math.max(0, Math.round((nowMs - ts) / 1000));
+  if (diffSec < 15) return 'agora mesmo';
+  if (diffSec < 60) return `há ${diffSec}s`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `há ${diffMin} min`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `há ${diffHours}h`;
+  const diffDays = Math.floor(diffHours / 24);
+  return `há ${diffDays}d`;
+}
+

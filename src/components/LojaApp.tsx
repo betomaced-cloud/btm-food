@@ -250,14 +250,18 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     'pedidos'
   );
 
+  const lastProcessedMenuTickRef = useRef<number | null>(null);
+
   useEffect(() => {
     if (!menuSignal) return;
+    if (lastProcessedMenuTickRef.current === menuSignal.tick) return;
+    lastProcessedMenuTickRef.current = menuSignal.tick;
     if (menuSignal.type === 'PEDIDOS') {
       setActiveSection('pedidos');
     } else if (menuSignal.type === 'PERFIL' || menuSignal.type === 'ENDERECO') {
       setActiveSection('perfil');
     }
-  }, [menuSignal]);
+  }, [menuSignal?.type, menuSignal?.tick]);
 
   const platformRules = useMemo(
     () => parseGfoodPlatformRules(data.configuracoes),

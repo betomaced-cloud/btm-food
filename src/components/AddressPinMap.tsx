@@ -5,8 +5,9 @@ import {
   Pin,
   useMap,
 } from '@vis.gl/react-google-maps';
-import { Crosshair, MapPin, Minus, Plus } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Crosshair, MapPin, Minus, Plus } from 'lucide-react';
 import { ALEGRE_ES_CENTER } from '../types/btm.ts';
+import { isValidNonZeroCoords } from '../lib/geo-validation.ts';
 
 export interface PinCoords {
   lat: number;
@@ -16,6 +17,10 @@ export interface PinCoords {
 interface AddressPinMapProps {
   value: PinCoords;
   onChange: (coords: PinCoords) => void;
+  requireRealLocation?: boolean;
+  realLocationObtained?: boolean;
+  locationSource?: 'gps' | 'cep' | 'address' | null;
+  onRealLocationObtained?: (coords: PinCoords) => void;
   title?: string;
   helperText?: string;
 }
@@ -33,13 +38,19 @@ function roundCoord(n: number): number {
 }
 
 const GoogleMapPanController: React.FC<{
-  target: PinCoords | null;
+  target: (PinCoords & { zoom?: number }) | null;
   onDone: () => void;
 }> = ({ target, onDone }) => {
   const map = useMap();
   useEffect(() => {
     if (!map || !target) return;
-    map.panTo(target);
+    map.panTo({ lat: target.lat, lng: target.lng });
+    if (typeof target.zoom === 'number') {
+      const currentZoom = map.getZoom();
+      if (typeof currentZoom !== 'number' || currentZoom < target.zoom) {
+        map.setZoom(target.zoom);
+      }
+    }
     onDone();
   }, [map, target, onDone]);
   return null;
@@ -201,8 +212,12 @@ const InteractiveFallbackPinPad: React.FC<{
 export const AddressPinMap: React.FC<AddressPinMapProps> = ({
   value,
   onChange,
-  title = 'Arraste o alfinete até sua casa ou localização',
-  helperText = 'Posicione o alfinete exatamente no ponto de entrega para o entregador chegar certinho.',
+  requireRealLocation = false,
+  realLocationObtained = false,
+  locationSource = null,
+  onRealLocationObtained,
+  title = 'Localização exata no mapa',
+  helperText = 'Digite o CEP acima ou puxe pelo GPS — o alfinete vai direto para o local exato.',
 }) => {
   const safeValue: PinCoords = {
     lat: Number.isFinite(value.lat) ? value.lat : ALEGRE_ES_CENTER.lat,
@@ -210,44 +225,127 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
   };
 
   const [anchorCenter, setAnchorCenter] = useState<PinCoords>(safeValue);
-  const [panTarget, setPanTarget] = useState<PinCoords | null>(null);
+  const [panTarget, setPanTarget] = useState<(PinCoords & { zoom?: number }) | null>(null);
   const [gpsBusy, setGpsBusy] = useState(false);
-  const [gpsMsg, setGpsMsg] = useState<string | null>(null);
+  const [gpsFeedback, setGpsFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+
+  const lastInternalEmitRef = useRef<PinCoords | null>(null);
+  const prevExternalRef = useRef<PinCoords>(safeValue);
+
+  const emitUserPinChange = useCallback(
+    (next: PinCoords) => {
+      lastInternalEmitRef.current = next;
+      onChange(next);
+    },
+    [onChange]
+  );
+
+  // Move e centraliza o mapa automaticamente sempre que o CEP ou endereço atualizar as coordenadas
+  useEffect(() => {
+    const prev = prevExternalRef.current;
+    const changed =
+      Math.abs(safeValue.lat - prev.lat) > 0.00001 ||
+      Math.abs(safeValue.lng - prev.lng) > 0.00001;
+    prevExternalRef.current = safeValue;
+    if (!changed) return;
+
+    const lastInternal = lastInternalEmitRef.current;
+    if (
+      lastInternal &&
+      Math.abs(safeValue.lat - lastInternal.lat) < 0.00001 &&
+      Math.abs(safeValue.lng - lastInternal.lng) < 0.00001
+    ) {
+      return;
+    }
+
+    setAnchorCenter(safeValue);
+    setPanTarget({ lat: safeValue.lat, lng: safeValue.lng, zoom: 17 });
+  }, [safeValue.lat, safeValue.lng]);
+
+  // Limpa aviso anterior caso o formulário pai reinicie o estado de confirmação
+  useEffect(() => {
+    if (requireRealLocation && !realLocationObtained) {
+      setGpsFeedback((prev) => (prev?.type === 'ok' ? null : prev));
+    }
+  }, [requireRealLocation, realLocationObtained]);
 
   const handleUseGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGpsMsg('GPS não disponível neste dispositivo.');
+      setGpsFeedback({
+        type: 'err',
+        text: 'GPS não disponível neste dispositivo. Digite o CEP acima para posicionar no mapa.',
+      });
       return;
     }
     setGpsBusy(true);
-    setGpsMsg(null);
+    setGpsFeedback(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const next = {
           lat: roundCoord(pos.coords.latitude),
           lng: roundCoord(pos.coords.longitude),
         };
+        if (!isValidNonZeroCoords(next.lat, next.lng)) {
+          setGpsBusy(false);
+          setGpsFeedback({
+            type: 'err',
+            text: 'Coordenadas inválidas retornadas pelo GPS. Tente puxar novamente.',
+          });
+          return;
+        }
         setAnchorCenter(next);
-        setPanTarget(next);
-        onChange(next);
+        setPanTarget({ ...next, zoom: 17 });
+        emitUserPinChange(next);
+        onRealLocationObtained?.(next);
         setGpsBusy(false);
-        setGpsMsg('Alfinete posicionado na sua localização atual!');
+        setGpsFeedback({
+          type: 'ok',
+          text: 'Localização real puxada com sucesso!',
+        });
       },
-      () => {
+      (err) => {
         setGpsBusy(false);
-        setGpsMsg(
-          'Não foi possível obter o GPS agora. Arraste o alfinete manualmente no mapa.'
-        );
+        const deniedMsg =
+          err?.code === 1
+            ? 'Permissão de GPS negada. Libere a localização ou digite o CEP acima para puxar no mapa.'
+            : 'Não foi possível puxar o GPS agora. Ligue o GPS do celular ou digite o CEP acima.';
+        setGpsFeedback({
+          type: 'err',
+          text: deniedMsg,
+        });
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
     );
   };
 
   const clearPanTarget = useCallback(() => setPanTarget(null), []);
+  const waitingRealLocation = requireRealLocation && !realLocationObtained;
+
+  const sourceOkText =
+    gpsFeedback?.type === 'ok'
+      ? gpsFeedback.text
+      : realLocationObtained && locationSource === 'address'
+      ? 'Alfinete ajustado para o endereço exato!'
+      : realLocationObtained && locationSource === 'cep'
+      ? 'Localização exata puxada pelo CEP!'
+      : realLocationObtained && locationSource === 'gps'
+      ? 'Localização real puxada pelo GPS!'
+      : null;
 
   return (
-    <div className="rounded-2xl border border-[#FFD6BA] bg-[#FFFDFB] p-3 space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div
+      className={`rounded-2xl border p-3 space-y-2.5 ${
+        waitingRealLocation
+          ? 'border-amber-300 bg-[#FFFDF9]'
+          : requireRealLocation && realLocationObtained
+          ? 'border-emerald-300 bg-emerald-50/25'
+          : 'border-[#FFD6BA] bg-[#FFFDFB]'
+      }`}
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="text-xs font-extrabold text-neutral-900 flex items-center gap-1.5">
             <MapPin className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
@@ -259,12 +357,36 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
           type="button"
           disabled={gpsBusy}
           onClick={handleUseGps}
-          className="h-8 px-2.5 rounded-lg bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-[11px] font-extrabold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60"
+          className={`h-9 px-3 rounded-xl text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60 transition-colors ${
+            waitingRealLocation
+              ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs w-full sm:w-auto'
+              : 'bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00]'
+          }`}
         >
-          <Crosshair className="w-3.5 h-3.5" />
-          {gpsBusy ? 'Localizando...' : 'Usar minha localização'}
+          <Crosshair className={`w-3.5 h-3.5 ${gpsBusy ? 'animate-spin' : ''}`} />
+          {gpsBusy
+            ? 'Puxando localização real...'
+            : waitingRealLocation
+            ? 'Puxar localização real (GPS)'
+            : 'Atualizar localização (GPS)'}
         </button>
       </div>
+
+      {waitingRealLocation && (
+        <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-bold text-amber-900 flex items-start gap-2">
+          <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+          <span>
+            Obrigatório: digite o <strong>CEP</strong> acima (o alfinete puxa automaticamente) ou toque em <strong>Puxar localização real (GPS)</strong> antes de salvar o endereço.
+          </span>
+        </div>
+      )}
+
+      {gpsFeedback?.type === 'err' && (
+        <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-[11px] font-bold text-red-700 flex items-start gap-2">
+          <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
+          <span>{gpsFeedback.text}</span>
+        </div>
+      )}
 
       {HAS_GOOGLE_MAPS_KEY ? (
         <div className="w-full h-[220px] rounded-xl overflow-hidden border border-[#FFD6BA]">
@@ -281,7 +403,7 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
             onClick={(ev) => {
               const ll = ev.detail.latLng;
               if (!ll) return;
-              onChange({
+              emitUserPinChange({
                 lat: roundCoord(ll.lat),
                 lng: roundCoord(ll.lng),
               });
@@ -295,15 +417,15 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
               onDragEnd={(e) => {
                 const ll = e.latLng;
                 if (!ll) return;
-                onChange({
+                emitUserPinChange({
                   lat: roundCoord(ll.lat()),
                   lng: roundCoord(ll.lng()),
                 });
               }}
             >
               <Pin
-                background="#FF6A00"
-                borderColor="#B43B00"
+                background={waitingRealLocation ? '#94A3B8' : '#FF6A00'}
+                borderColor={waitingRealLocation ? '#475569' : '#B43B00'}
                 glyphColor="#FFFFFF"
               />
             </AdvancedMarker>
@@ -312,18 +434,29 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
       ) : (
         <InteractiveFallbackPinPad
           value={safeValue}
-          onChange={onChange}
+          onChange={emitUserPinChange}
           anchorCenter={anchorCenter}
         />
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <span className="font-mono-num text-neutral-600">
-          Alfinete: <strong>{safeValue.lat.toFixed(5)}</strong>,{' '}
-          <strong>{safeValue.lng.toFixed(5)}</strong>
-        </span>
-        {gpsMsg && (
-          <span className="text-emerald-700 font-semibold">{gpsMsg}</span>
+        {waitingRealLocation ? (
+          <span className="font-bold text-amber-800">
+            Aguardando localização real (CEP ou GPS)...
+          </span>
+        ) : (
+          <span className="font-mono-num text-neutral-600 inline-flex items-center gap-1.5">
+            {requireRealLocation && realLocationObtained && (
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            )}
+            <span>
+              Localização: <strong>{safeValue.lat.toFixed(5)}</strong>,{' '}
+              <strong>{safeValue.lng.toFixed(5)}</strong>
+            </span>
+          </span>
+        )}
+        {sourceOkText && (
+          <span className="text-emerald-700 font-bold">{sourceOkText}</span>
         )}
       </div>
     </div>

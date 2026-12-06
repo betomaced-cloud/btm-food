@@ -2026,7 +2026,20 @@ export function getNearbyTransferDriversForPedido(
     .sort((a, b) => a.distanciaKm - b.distanciaKm);
 }
 
+let moneyValuesHidden = false;
+
+export function setMoneyValuesHidden(hidden: boolean): void {
+  moneyValuesHidden = Boolean(hidden);
+}
+
+export function isMoneyValuesHidden(): boolean {
+  return moneyValuesHidden;
+}
+
 export function formatCentsBRL(centavos: number): string {
+  if (moneyValuesHidden) {
+    return 'R$ •••••';
+  }
   const safeCents = Math.round(Number.isFinite(centavos) ? centavos : 0);
   const valor_em_reais = safeCents / 100;
   return valor_em_reais.toLocaleString('pt-BR', {

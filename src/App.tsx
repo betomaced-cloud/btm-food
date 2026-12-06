@@ -7,6 +7,8 @@ import {
   CheckCircle2,
   ChevronRight,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   Home,
   KeyRound,
@@ -145,6 +147,7 @@ import {
   isValidEmail,
   maskCpf,
   maskCpfOrCnpj,
+  setMoneyValuesHidden,
   stripDocumentDigits,
   validateAdultBirthDate,
   validateStrongPassword,
@@ -155,6 +158,7 @@ export type PortalMenuSignalType =
   | 'PERFIL'
   | 'PEDIDOS'
   | 'ENDERECO'
+  | 'MEU_VEICULO'
   | 'CARTOES'
   | 'FIDELIDADE'
   | 'SACOLA'
@@ -562,7 +566,7 @@ const BtmfoodWorkspace: React.FC = () => {
     document.title = meta ? meta.homeTitle : 'BTM Food';
 
     const iconHref =
-      meta && meta.id !== 'CLIENTE' ? meta.appIconUrl : '/pwa-512x512.png';
+      meta && meta.id !== 'CLIENTE' ? meta.appIconUrl : '/icon-512.png';
     document
       .querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="shortcut icon"]')
       .forEach((el) => {
@@ -571,9 +575,9 @@ const BtmfoodWorkspace: React.FC = () => {
         } else if (el.rel === 'shortcut icon') {
           el.href = '/favicon.ico';
         } else if (el.getAttribute('sizes') === '192x192') {
-          el.href = '/pwa-192x192.png';
+          el.href = '/icon-192.png';
         } else {
-          el.href = '/pwa-512x512.png';
+          el.href = '/icon-512.png';
         }
       });
     const appleIcon = document.querySelector<HTMLLinkElement>(
@@ -585,6 +589,14 @@ const BtmfoodWorkspace: React.FC = () => {
     }
 
     if (meta) {
+      const currentPath =
+        typeof window !== 'undefined'
+          ? window.location.pathname.replace(/\/+$/, '').toLowerCase()
+          : '';
+      const resolvedManifestUrl =
+        meta.id === 'CLIENTE' && currentPath === '/cliente'
+          ? '/manifest-cliente.json'
+          : meta.manifestUrl;
       let manifestLink = document.querySelector<HTMLLinkElement>(
         'link[rel="manifest"]'
       );
@@ -593,14 +605,41 @@ const BtmfoodWorkspace: React.FC = () => {
         manifestLink.rel = 'manifest';
         document.head.appendChild(manifestLink);
       }
-      if (manifestLink.getAttribute('href') !== meta.manifestUrl) {
-        manifestLink.setAttribute('href', meta.manifestUrl);
+      if (manifestLink.getAttribute('href') !== resolvedManifestUrl) {
+        manifestLink.setAttribute('href', resolvedManifestUrl);
       }
     }
   }, [enteredPortal, selectedPortal, dedicatedApp]);
 
   // Chrome & menu signals across portals
   const [menuSignal, setMenuSignal] = useState<PortalMenuSignal | null>(null);
+  const [moneyHiddenByPortal, setMoneyHiddenByPortal] = useState<
+    Record<'CLIENTE' | 'LOJA' | 'ENTREGADOR', boolean>
+  >(() => {
+    const readFlag = (key: string) => {
+      try {
+        return typeof window !== 'undefined' && window.localStorage.getItem(key) === '1';
+      } catch {
+        return false;
+      }
+    };
+    return {
+      CLIENTE: readFlag('btm_hide_money_CLIENTE'),
+      LOJA: readFlag('btm_hide_money_LOJA'),
+      ENTREGADOR: readFlag('btm_hide_money_ENTREGADOR'),
+    };
+  });
+  const toggleMoneyPrivacy = useCallback((portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR') => {
+    setMoneyHiddenByPortal((prev) => {
+      const nextVal = !prev[portal];
+      try {
+        window.localStorage.setItem(`btm_hide_money_${portal}`, nextVal ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return { ...prev, [portal]: nextVal };
+    });
+  }, []);
   const [clientCartSummary, setClientCartSummary] = useState<{
     itemCount: number;
     total: number;
@@ -1990,6 +2029,47 @@ const BtmfoodWorkspace: React.FC = () => {
     startRealGpsTracking(candidate.id);
   }, [enteredPortal, data, verifiedEntregadorId, startRealGpsTracking]);
 
+  // Ao fechar a aba ou sair do app do entregador, envia sinal imediato para ficar OFFLINE
+  // (exceto quando o entregador está EM_ROTA em uma entrega ativa).
+  useEffect(() => {
+    if (enteredPortal !== 'ENTREGADOR') return;
+
+    const handleDriverPageHide = () => {
+      const activeId =
+        gpsWatchRef.current?.entregadorId ?? verifiedEntregadorId ?? null;
+      if (!activeId) return;
+      const currentEnt = latestDataRef.current?.entregadores.find(
+        (e) => e.id === activeId
+      );
+      if (!currentEnt || !currentEnt.gpsAtivo || currentEnt.status === 'EM_ROTA') {
+        return;
+      }
+
+      void syncDriverGpsToFirestore({
+        entregadorId: activeId,
+        online: false,
+        nome: currentEnt.nome,
+      });
+
+      try {
+        void fetch(`/api/entregadores/${activeId}/gps`, {
+          method: 'POST',
+          credentials: 'include',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ gpsAtivo: false }),
+        }).catch(() => {});
+      } catch {
+        // ignore pagehide transport errors
+      }
+    };
+
+    window.addEventListener('pagehide', handleDriverPageHide);
+    return () => {
+      window.removeEventListener('pagehide', handleDriverPageHide);
+    };
+  }, [enteredPortal, verifiedEntregadorId]);
+
   const handlePortalLoginSubmit = async (
     e: React.FormEvent,
     portal: AppMode
@@ -2871,6 +2951,31 @@ const BtmfoodWorkspace: React.FC = () => {
   };
 
   const handleSignOutAll = async () => {
+    const activeDriverId =
+      gpsWatchRef.current?.entregadorId ??
+      (enteredPortal === 'ENTREGADOR' ? verifiedEntregadorId : null);
+    stopGpsWatch();
+    if (activeDriverId) {
+      const driverObj = latestDataRef.current?.entregadores.find(
+        (e) => e.id === activeDriverId
+      );
+      void syncDriverGpsToFirestore({
+        entregadorId: activeDriverId,
+        online: false,
+        nome: driverObj?.nome,
+      });
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        try {
+          await apiFetch(`/api/entregadores/${activeDriverId}/gps`, {
+            method: 'POST',
+            body: JSON.stringify({ gpsAtivo: false }),
+          });
+        } catch {
+          // ignore offline/network errors during sign out
+        }
+      }
+    }
+
     const stayOnDedicatedApp =
       dedicatedApp && dedicatedApp !== 'CLIENTE' ? dedicatedApp : null;
     pendingPortalRef.current = null;
@@ -2903,6 +3008,7 @@ const BtmfoodWorkspace: React.FC = () => {
       | 'PERFIL'
       | 'PEDIDOS'
       | 'ENDERECO'
+      | 'MEU_VEICULO'
       | 'CARTOES'
       | 'TROCAR_SENHA'
       | 'CHAT'
@@ -5494,6 +5600,8 @@ const BtmfoodWorkspace: React.FC = () => {
         chamadosSuporte: [],
       };
 
+      setMoneyValuesHidden(false);
+
       return (
         <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#FFF6EE] text-neutral-800 flex flex-col">
           <header className="sticky top-0 z-40 w-full bg-[#FF6A00] text-white shadow-sm">
@@ -5740,6 +5848,14 @@ const BtmfoodWorkspace: React.FC = () => {
     }
   };
 
+  const activePortalMoneyHidden =
+    enteredPortal === 'CLIENTE' ||
+    enteredPortal === 'LOJA' ||
+    enteredPortal === 'ENTREGADOR'
+      ? moneyHiddenByPortal[enteredPortal]
+      : false;
+  setMoneyValuesHidden(activePortalMoneyHidden);
+
   return (
     <div
       className={`min-h-screen w-full max-w-full overflow-x-clip text-neutral-800 flex flex-col ${
@@ -5878,6 +5994,34 @@ const BtmfoodWorkspace: React.FC = () => {
             <div className="flex items-center gap-1.5 shrink-0">
               {renderEditAppSwitcher()}
               <PWAInstallButton />
+              {(enteredPortal === 'CLIENTE' ||
+                enteredPortal === 'LOJA' ||
+                enteredPortal === 'ENTREGADOR') && (() => {
+                const isHidden = moneyHiddenByPortal[enteredPortal];
+                return (
+                  <button
+                    type="button"
+                    aria-label={
+                      isHidden
+                        ? 'Mostrar valores em dinheiro'
+                        : 'Esconder valores em dinheiro'
+                    }
+                    title={isHidden ? 'Mostrar valores' : 'Esconder valores'}
+                    onClick={() => toggleMoneyPrivacy(enteredPortal)}
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+                      isHidden
+                        ? 'bg-white text-[#FF6A00] shadow-xs'
+                        : 'bg-white/15 hover:bg-white/25 text-white'
+                    }`}
+                  >
+                    {isHidden ? (
+                      <EyeOff className="w-5 h-5" />
+                    ) : (
+                      <Eye className="w-5 h-5" />
+                    )}
+                  </button>
+                );
+              })()}
               {enteredPortal === 'CLIENTE' || enteredPortal === 'ENTREGADOR' ? (
                 <button
                   type="button"
@@ -6541,7 +6685,8 @@ const BtmfoodWorkspace: React.FC = () => {
                   menuSignal &&
                   (menuSignal.type === 'PERFIL' ||
                     menuSignal.type === 'PEDIDOS' ||
-                    menuSignal.type === 'ENDERECO')
+                    menuSignal.type === 'ENDERECO' ||
+                    menuSignal.type === 'MEU_VEICULO')
                     ? { type: menuSignal.type, tick: menuSignal.tick }
                     : null
                 }

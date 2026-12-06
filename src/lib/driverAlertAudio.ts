@@ -1,141 +1,110 @@
-// Alerta sonoro exclusivo do entregador BTM Food:
-// - MP3 comprimido (< 200KB, ~172KB, 96kbps 44.1kHz) embutido DENTRO do app via asset local (?inline)
-// - Zero streaming / zero download por internet: convertido uma única vez para Blob em memória (RAM)
-// - Pré-carregado na memória assim que o entregador fica ONLINE, pronto para tocar instantaneamente
-// - Toca liso no volume máximo (1.0), sem picotar e sem cortar início/fim, mesmo sem internet ou em 4G fraco
+// Alerta sonoro leve e sem falhas do entregador BTM Food:
+// - Usa Web Audio API (AudioContext + AudioBuffer decodificado uma única vez em RAM)
+//   para tocar diretamente na thread de áudio do sistema — zero travamento, zero picote e zero conflito de gesto
+// - Arquivo MP3 leve (~87 KB mono normalizado) pré-carregado no cache local do PWA (sem inchar o bundle JS)
+// - Fallback automático para HTMLAudioElement + toque sintetizado leve caso o navegador bloqueie decodificação
 // - Repete a cada 3 segundos até aceitar ou recusar, com vibração e suporte a tela bloqueada / app minimizado
 
-import { DRIVER_ORDER_ALERT_MP3_BASE64 } from '../assets/driverOrderAlertMp3Base64.ts';
-
+const DRIVER_ALERT_MP3_URL = '/assets/aistudio/Battletoad_c67d5289.mp3';
 const REPEAT_DELAY_MS = 3000;
-const DRIVER_VIBRATION_PATTERN = [400, 150, 400, 150, 500];
+const DRIVER_VIBRATION_PATTERN = [350, 140, 350];
 const DRIVER_NOTIF_TAG = 'btm-driver-ride-alert';
 
 let activeRunId = 0;
-let activeAudio: HTMLAudioElement | null = null;
+let audioCtx: AudioContext | null = null;
+let decodedBuffer: AudioBuffer | null = null;
+let decodePromise: Promise<AudioBuffer | null> | null = null;
+let rawArrayBufferPromise: Promise<ArrayBuffer | null> | null = null;
+
+let activeBufferSource: AudioBufferSourceNode | null = null;
+let activeFallbackAudio: HTMLAudioElement | null = null;
 let repeatTimerId: number | null = null;
-let localBlobUrl: string | null = null;
-let preloadReadyPromise: Promise<HTMLAudioElement | null> | null = null;
-let audioBufferedInMemory = false;
-let audioUnlocked = false;
-let unlockInProgress = false;
 let isRingingActive = false;
 
-/**
- * Converte o asset MP3 embutido DENTRO do app diretamente em um Blob local na memória RAM
- * — sem nenhuma chamada de rede, sem URL externa, sem streaming e sem baixar de novo a cada pedido.
- */
-function ensureLocalMemoryBlobUrl(): string | null {
-  if (localBlobUrl) return localBlobUrl;
-  if (typeof window === 'undefined' || typeof Blob === 'undefined') {
-    return null;
-  }
+type WebkitAudioWindow = Window & {
+  webkitAudioContext?: typeof AudioContext;
+};
 
+function getAudioContextConstructor(): typeof AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as WebkitAudioWindow;
+  return window.AudioContext || w.webkitAudioContext || null;
+}
+
+function ensureAudioContext(): AudioContext | null {
+  if (audioCtx && audioCtx.state !== 'closed') {
+    return audioCtx;
+  }
+  const Ctx = getAudioContextConstructor();
+  if (!Ctx) return null;
   try {
-    const binaryString = window.atob(DRIVER_ORDER_ALERT_MP3_BASE64);
-    const len = binaryString.length;
-    const bytes = new Uint8Array(len);
-    for (let i = 0; i < len; i += 1) {
-      bytes[i] = binaryString.charCodeAt(i);
-    }
-    const blob = new Blob([bytes], { type: 'audio/mpeg' });
-    localBlobUrl = URL.createObjectURL(blob);
-    return localBlobUrl;
+    audioCtx = new Ctx();
+    return audioCtx;
   } catch {
-    return `data:audio/mpeg;base64,${DRIVER_ORDER_ALERT_MP3_BASE64}`;
-  }
-}
-
-/**
- * Retorna a instância única de HTMLAudioElement já apontada para o Blob em memória.
- */
-function getOrCreateMemoryAudioElement(): HTMLAudioElement | null {
-  if (typeof window === 'undefined' || typeof Audio === 'undefined') {
     return null;
   }
-
-  const memorySrc = ensureLocalMemoryBlobUrl();
-  if (!memorySrc) return null;
-
-  if (!activeAudio) {
-    const el = new Audio();
-    el.preload = 'auto';
-    el.volume = 1.0;
-    el.loop = false;
-    el.src = memorySrc;
-    activeAudio = el;
-  } else if (activeAudio.src !== memorySrc && !isRingingActive) {
-    activeAudio.src = memorySrc;
-    audioBufferedInMemory = false;
-  }
-
-  return activeAudio;
 }
 
 /**
- * Pré-carrega o MP3 local na memória do aparelho assim que o entregador fica ONLINE
- * (ou abre o painel), deixando-o 100% pronto (HAVE_ENOUGH_DATA) para tocar na hora,
- * sem atraso e sem depender da internet quando o pedido chegar.
+ * Baixa o MP3 leve (já em cache local do Service Worker / navegador) uma única vez em memória.
  */
-export function preloadDriverAlertAudio(): Promise<HTMLAudioElement | null> {
-  const el = getOrCreateMemoryAudioElement();
-  if (!el) return Promise.resolve(null);
+function fetchMp3BytesOnce(): Promise<ArrayBuffer | null> {
+  if (rawArrayBufferPromise) return rawArrayBufferPromise;
+  if (typeof fetch !== 'function') return Promise.resolve(null);
 
-  if (audioBufferedInMemory && el.readyState >= 3) {
-    return Promise.resolve(el);
-  }
+  rawArrayBufferPromise = fetch(DRIVER_ALERT_MP3_URL, {
+    method: 'GET',
+    cache: 'force-cache',
+  })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      return await res.arrayBuffer();
+    })
+    .catch(() => {
+      rawArrayBufferPromise = null;
+      return null;
+    });
 
-  if (preloadReadyPromise) {
-    return preloadReadyPromise;
-  }
+  return rawArrayBufferPromise;
+}
 
-  preloadReadyPromise = new Promise<HTMLAudioElement | null>((resolve) => {
-    if (el.readyState >= 3) {
-      audioBufferedInMemory = true;
-      resolve(el);
-      return;
-    }
+/**
+ * Decodifica o MP3 leve em um AudioBuffer em RAM uma única vez.
+ * Depois de decodificado, cada toque inicia em < 2ms sem buffering e sem picotar.
+ */
+async function ensureDecodedAudioBuffer(): Promise<AudioBuffer | null> {
+  if (decodedBuffer) return decodedBuffer;
+  if (decodePromise) return decodePromise;
 
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      el.removeEventListener('canplaythrough', finish);
-      el.removeEventListener('loadeddata', finish);
-      el.removeEventListener('error', onError);
-      if (el.readyState >= 2) {
-        audioBufferedInMemory = true;
-      }
-      resolve(el);
-    };
+  const ctx = ensureAudioContext();
+  if (!ctx) return null;
 
-    const onError = () => {
-      if (done) return;
-      done = true;
-      el.removeEventListener('canplaythrough', finish);
-      el.removeEventListener('loadeddata', finish);
-      el.removeEventListener('error', onError);
-      preloadReadyPromise = null;
-      resolve(el);
-    };
-
-    el.addEventListener('canplaythrough', finish, { once: true });
-    el.addEventListener('loadeddata', finish, { once: true });
-    el.addEventListener('error', onError, { once: true });
-
-    // Timeout de segurança para nunca travar a promise em navegadores lentos
-    window.setTimeout(finish, 2000);
-
+  decodePromise = (async () => {
     try {
-      if (!isRingingActive && el.readyState === 0) {
-        el.load();
+      const bytes = await fetchMp3BytesOnce();
+      if (!bytes || bytes.byteLength === 0) {
+        decodePromise = null;
+        return null;
       }
+      // Usa uma cópia do ArrayBuffer para evitar detach caso precise decodificar de novo
+      const copy = bytes.slice(0);
+      const buffer = await ctx.decodeAudioData(copy);
+      decodedBuffer = buffer;
+      return buffer;
     } catch {
-      finish();
+      decodePromise = null;
+      return null;
     }
-  });
+  })();
 
-  return preloadReadyPromise;
+  return decodePromise;
+}
+
+/**
+ * Pré-carrega os bytes do MP3 leve na memória em segundo plano (sem bloquear a interface).
+ */
+export function preloadDriverAlertAudio(): Promise<boolean> {
+  return fetchMp3BytesOnce().then((bytes) => Boolean(bytes && bytes.byteLength > 0));
 }
 
 function clearRepeatTimer(): void {
@@ -150,7 +119,7 @@ function triggerDriverVibration(): void {
     try {
       navigator.vibrate(DRIVER_VIBRATION_PATTERN);
     } catch {
-      // Ignora caso o dispositivo bloqueie vibração
+      // Ignora se dispositivo bloquear vibração
     }
   }
 }
@@ -239,162 +208,195 @@ function clearDriverBackgroundNotifications(): void {
     .catch(() => {});
 }
 
-/**
- * Desbloqueia o elemento de áudio em memória no primeiro toque do entregador (ex.: ao ficar ONLINE)
- * sem nunca interromper, mutar ou pausar um toque que já esteja tocando.
- */
-export function unlockDriverAudio(): void {
-  void preloadDriverAlertAudio();
-
-  if (audioUnlocked || isRingingActive || unlockInProgress) return;
-  const el = getOrCreateMemoryAudioElement();
-  if (!el) return;
-
-  unlockInProgress = true;
-  try {
-    el.muted = true;
-    el.volume = 1.0;
-    const p = el.play();
-    if (p && typeof p.then === 'function') {
-      p.then(() => {
-        unlockInProgress = false;
-        audioUnlocked = true;
-        // Nunca interrompe se um pedido ou teste começou a tocar durante o unlock
-        if (!isRingingActive) {
-          el.pause();
-          el.currentTime = 0;
-          el.muted = false;
-          el.volume = 1.0;
-        }
-      }).catch(() => {
-        unlockInProgress = false;
-        if (!isRingingActive) {
-          el.muted = false;
-          el.volume = 1.0;
-        }
-      });
-    } else {
-      unlockInProgress = false;
-      audioUnlocked = true;
-      if (!isRingingActive) {
-        el.pause();
-        el.currentTime = 0;
-        el.muted = false;
-        el.volume = 1.0;
-      }
+function stopActiveSoundNodes(): void {
+  if (activeBufferSource) {
+    try {
+      activeBufferSource.onended = null;
+      activeBufferSource.stop();
+      activeBufferSource.disconnect();
+    } catch {
+      // Já encerrado
     }
-  } catch {
-    unlockInProgress = false;
-    if (!isRingingActive) {
-      el.muted = false;
-      el.volume = 1.0;
+    activeBufferSource = null;
+  }
+
+  if (activeFallbackAudio) {
+    try {
+      activeFallbackAudio.onended = null;
+      activeFallbackAudio.onerror = null;
+      activeFallbackAudio.pause();
+      activeFallbackAudio.currentTime = 0;
+    } catch {
+      // Ignora
     }
+    activeFallbackAudio = null;
   }
 }
 
 /**
- * Para imediatamente o som MP3, a repetição de 3 segundos, a vibração e a notificação,
- * mantendo o áudio carregado em memória e pronto no instante 0.00s para o próximo pedido.
+ * Desbloqueia o AudioContext no primeiro toque do entregador sem nunca conflitar,
+ * mutar ou pausar o som caso o toque já tenha sido acionado.
+ */
+export function unlockDriverAudio(): void {
+  const ctx = ensureAudioContext();
+  if (ctx && ctx.state === 'suspended') {
+    void ctx.resume().catch(() => {});
+  }
+  if (!decodedBuffer) {
+    void ensureDecodedAudioBuffer();
+  }
+}
+
+/**
+ * Para imediatamente o som, a repetição, a vibração e a notificação.
  */
 export function stopDriverAlert(): void {
   activeRunId += 1;
   isRingingActive = false;
   clearRepeatTimer();
+  stopActiveSoundNodes();
   stopDriverVibration();
   setMediaSessionPlaying(false);
   clearDriverBackgroundNotifications();
-
-  if (activeAudio) {
-    try {
-      activeAudio.onended = null;
-      activeAudio.onerror = null;
-      activeAudio.pause();
-      activeAudio.currentTime = 0;
-      activeAudio.muted = false;
-      activeAudio.volume = 1.0;
-    } catch {
-      // Ignora erro ao pausar
-    }
-  }
 }
 
 /**
- * Toca o arquivo MP3 local da memória RAM do início (0.00s) até o fim natural (`ended`),
- * no volume máximo (1.0), sem download, sem buffering e sem cortar início nem fim.
+ * Fallback ultraleve sintetizado via Web Audio caso o arquivo MP3 não possa ser carregado.
  */
-async function playFullMp3Once(runId: number): Promise<boolean> {
-  if (runId !== activeRunId) return false;
-  const el = await preloadDriverAlertAudio();
-  if (!el || runId !== activeRunId) return false;
-
-  return new Promise<boolean>((resolve) => {
-    let settled = false;
-    const finish = (completed: boolean) => {
-      if (settled) return;
-      settled = true;
-      el.onended = null;
-      el.onerror = null;
-      resolve(completed && runId === activeRunId);
-    };
-
+function playSynthChimeOnce(ctx: AudioContext, runId: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (runId !== activeRunId) {
+      resolve(false);
+      return;
+    }
     try {
-      el.onended = () => finish(true);
-      el.onerror = () => finish(false);
-
-      if (!el.paused) {
-        el.pause();
-      }
-      el.muted = false;
-      el.volume = 1.0;
-      el.loop = false;
-      el.currentTime = 0;
-
-      triggerDriverVibration();
-
-      const startPlayback = () => {
-        if (runId !== activeRunId) {
-          finish(false);
-          return;
-        }
-        el.muted = false;
-        el.volume = 1.0;
-        try {
-          el.currentTime = 0;
-        } catch {
-          // Ignora se currentTime ainda estiver em 0
-        }
-        const playPromise = el.play();
-        if (playPromise && typeof playPromise.then === 'function') {
-          playPromise
-            .then(() => {
-              audioUnlocked = true;
-            })
-            .catch(() => {
-              finish(false);
-            });
-        } else {
-          audioUnlocked = true;
-        }
-      };
-
-      // Como o Blob já está em RAM, readyState >= 2 é imediato; aguarda canplay se for o 1º uso absoluto
-      if (el.readyState >= 2) {
-        startPlayback();
-      } else {
-        const onReady = () => {
-          el.removeEventListener('canplaythrough', onReady);
-          el.removeEventListener('canplay', onReady);
-          audioBufferedInMemory = true;
-          startPlayback();
-        };
-        el.addEventListener('canplaythrough', onReady, { once: true });
-        el.addEventListener('canplay', onReady, { once: true });
-        el.load();
-      }
+      const now = ctx.currentTime;
+      const notes = [880, 1174.66, 1318.51];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const start = now + idx * 0.14;
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.exponentialRampToValueAtTime(0.45, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.13);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.14);
+      });
+      window.setTimeout(() => resolve(runId === activeRunId), 550);
     } catch {
-      finish(false);
+      resolve(false);
     }
   });
+}
+
+/**
+ * Fallback com HTMLAudioElement limpo (sempre uma instância dedicada sem conflito de unlock).
+ */
+function playFallbackHtmlAudioOnce(runId: number): Promise<boolean> {
+  if (runId !== activeRunId || typeof Audio === 'undefined') {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (activeFallbackAudio === audio) {
+        activeFallbackAudio = null;
+      }
+      audio.onended = null;
+      audio.onerror = null;
+      resolve(ok && runId === activeRunId);
+    };
+
+    const audio = new Audio(DRIVER_ALERT_MP3_URL);
+    audio.volume = 1.0;
+    audio.preload = 'auto';
+    activeFallbackAudio = audio;
+
+    audio.onended = () => finish(true);
+    audio.onerror = () => finish(false);
+
+    const p = audio.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => finish(false));
+    }
+  });
+}
+
+/**
+ * Toca o áudio 1 vez completa diretamente da RAM via Web Audio API (zero engasgo / zero falha).
+ */
+async function playAlertSoundOnce(runId: number): Promise<boolean> {
+  if (runId !== activeRunId) return false;
+
+  const ctx = ensureAudioContext();
+  if (ctx) {
+    // Retoma o AudioContext imediatamente (preservando gesto de clique no celular)
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        // Continua para tentar fallback se necessário
+      }
+    }
+    if (runId !== activeRunId) return false;
+
+    const buffer = decodedBuffer || (await ensureDecodedAudioBuffer());
+    if (runId !== activeRunId) return false;
+
+    if (buffer && ctx.state === 'running') {
+      return await new Promise<boolean>((resolve) => {
+        if (runId !== activeRunId) {
+          resolve(false);
+          return;
+        }
+        try {
+          stopActiveSoundNodes();
+          const source = ctx.createBufferSource();
+          const gain = ctx.createGain();
+          gain.gain.value = 1.0;
+          source.buffer = buffer;
+          source.connect(gain);
+          gain.connect(ctx.destination);
+          activeBufferSource = source;
+
+          source.onended = () => {
+            if (activeBufferSource === source) {
+              activeBufferSource = null;
+            }
+            try {
+              source.disconnect();
+              gain.disconnect();
+            } catch {
+              // Ignora
+            }
+            resolve(runId === activeRunId);
+          };
+
+          triggerDriverVibration();
+          source.start(0);
+        } catch {
+          resolve(false);
+        }
+      });
+    }
+  }
+
+  // Fallback HTMLAudioElement caso Web Audio não esteja disponível
+  triggerDriverVibration();
+  const htmlPlayed = await playFallbackHtmlAudioOnce(runId);
+  if (htmlPlayed || runId !== activeRunId) return htmlPlayed;
+
+  // Último fallback ultraleve: toque sintetizado para nunca falhar silenciosamente
+  if (ctx && ctx.state === 'running') {
+    return await playSynthChimeOnce(ctx, runId);
+  }
+  return false;
 }
 
 function waitRepeatGap(ms: number, runId: number): Promise<boolean> {
@@ -412,27 +414,35 @@ function waitRepeatGap(ms: number, runId: number): Promise<boolean> {
 }
 
 /**
- * Toca o MP3 local da memória 1 vez completa no volume máximo (botão TESTAR SOM).
+ * Toca o som de aviso 1 vez completa (botão TESTAR SOM) — rápido, leve e sem falhas.
  */
 export async function playDriverAlertTest(): Promise<void> {
   stopDriverAlert();
+  // Retoma o AudioContext SINCRONAMENTE dentro do evento de clique (exigência do Android/iOS)
+  const ctx = ensureAudioContext();
+  if (ctx && ctx.state === 'suspended') {
+    void ctx.resume().catch(() => {});
+  }
+
   const runId = activeRunId;
   isRingingActive = true;
-  setMediaSessionPlaying(true, 'Teste de som de pedido');
-  await playFullMp3Once(runId);
+  await playAlertSoundOnce(runId);
   if (runId === activeRunId) {
     isRingingActive = false;
-    setMediaSessionPlaying(false);
   }
 }
 
 /**
- * Toca o MP3 local da memória do início ao fim no volume máximo com vibração
- * e repete a cada 3 segundos até o entregador aceitar (deslizar verde) ou recusar (deslizar vermelho).
- * Funciona liso sem internet/4G fraco e continua tocando com o app minimizado e a tela bloqueada.
+ * Toca o som de alerta no volume máximo com vibração e repete a cada 3 segundos
+ * até o entregador aceitar ou recusar a corrida.
  */
 export async function playDriverNewRideAlert(subtitle?: string): Promise<void> {
   stopDriverAlert();
+  const ctx = ensureAudioContext();
+  if (ctx && ctx.state === 'suspended') {
+    void ctx.resume().catch(() => {});
+  }
+
   const runId = activeRunId;
   isRingingActive = true;
   setMediaSessionPlaying(true, subtitle);
@@ -442,7 +452,7 @@ export async function playDriverNewRideAlert(subtitle?: string): Promise<void> {
   }
 
   while (runId === activeRunId) {
-    const played = await playFullMp3Once(runId);
+    const played = await playAlertSoundOnce(runId);
     if (runId !== activeRunId) break;
 
     if (typeof document !== 'undefined' && document.hidden) {
