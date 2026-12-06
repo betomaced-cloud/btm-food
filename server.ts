@@ -5910,7 +5910,7 @@ async function startServer() {
         )
         .replace(
           /<link rel="canonical" href="[^"]*"\s*\/?>/i,
-          `<link rel="canonical" href="https://btm-food.ai.studio${canonicalPath}" />`
+          `<link rel="canonical" href="https://btmfood.com.br${canonicalPath}" />`
         )
         .replace(
           /<link rel="icon" type="image\/png" sizes="192x192" href="[^"]*"\s*\/?>/i,

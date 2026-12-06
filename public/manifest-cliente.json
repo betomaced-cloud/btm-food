@@ -1,10 +1,10 @@
 {
   "id": "/cliente",
-  "name": "BTM Food Cliente",
-  "short_name": "BTM Cliente",
+  "name": "BTMFood",
+  "short_name": "BTMFood",
   "description": "Peça comida nos melhores restaurantes da sua cidade",
   "start_url": "/cliente",
-  "scope": "/",
+  "scope": "/cliente",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait-primary",
@@ -49,14 +49,14 @@
       "sizes": "540x960",
       "type": "image/png",
       "form_factor": "narrow",
-      "label": "BTM Food no celular"
+      "label": "BTMFood no celular"
     },
     {
       "src": "/screenshot-desktop.png",
       "sizes": "1280x720",
       "type": "image/png",
       "form_factor": "wide",
-      "label": "BTM Food no computador"
+      "label": "BTMFood no computador"
     }
   ]
 }
