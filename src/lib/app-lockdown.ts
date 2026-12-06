@@ -21,7 +21,10 @@ function containsProtectedAppUrl(text: string): boolean {
     lower.includes('.ai.studio') ||
     lower.includes('ais-pre-') ||
     lower.includes('ais-dev-') ||
-    lower.includes('.run.app')
+    lower.includes('.run.app') ||
+    lower.includes('.github.io') ||
+    lower.includes('.web.app') ||
+    lower.includes('.firebaseapp.com')
   );
 }
 

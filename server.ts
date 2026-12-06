@@ -198,6 +198,76 @@ const app = express();
 app.set('trust proxy', 1);
 const PORT = 3000;
 
+const OFFICIAL_PUBLIC_HOSTS = new Set(['btmfood.com.br', 'www.btmfood.com.br']);
+const PRIVATE_PUBLISH_ROBOTS_CONTENT =
+  'noindex, nofollow, noarchive, nosnippet, noimageindex';
+
+function getRequestHostName(req: express.Request): string {
+  const raw = req.headers['x-forwarded-host'] || req.headers.host || '';
+  const first = (Array.isArray(raw) ? raw[0] : String(raw))
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  return first.replace(/:\d+$/, '');
+}
+
+function isOfficialPublicDomainRequest(req: express.Request): boolean {
+  return OFFICIAL_PUBLIC_HOSTS.has(getRequestHostName(req));
+}
+
+function applyHtmlRobotsMeta(html: string, allowIndex: boolean): string {
+  const robotsValue = allowIndex
+    ? 'index, follow'
+    : 'noindex, nofollow, noarchive, nosnippet';
+  let out = html;
+  if (/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i.test(out)) {
+    out = out.replace(
+      /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="robots" content="${robotsValue}" />`
+    );
+  } else {
+    out = out.replace(
+      /<head>/i,
+      `<head>\n    <meta name="robots" content="${robotsValue}" />`
+    );
+  }
+  if (/<meta\s+name="googlebot"\s+content="[^"]*"\s*\/?>/i.test(out)) {
+    out = out.replace(
+      /<meta\s+name="googlebot"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="googlebot" content="${robotsValue}" />`
+    );
+  } else {
+    out = out.replace(
+      /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="robots" content="${robotsValue}" />\n    <meta name="googlebot" content="${robotsValue}" />`
+    );
+  }
+  return out;
+}
+
+// Bloqueia indexação no Google e buscadores em qualquer link de publish/preview/staging
+// (ex.: *.run.app, ais-pre-*, ais-dev-*, *.ai.studio). Apenas o domínio oficial btmfood.com.br é público.
+app.use((req, res, next) => {
+  if (!isOfficialPublicDomainRequest(req)) {
+    res.setHeader('X-Robots-Tag', PRIVATE_PUBLISH_ROBOTS_CONTENT);
+  }
+  next();
+});
+
+app.get('/robots.txt', (req, res) => {
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  if (!isOfficialPublicDomainRequest(req)) {
+    res.setHeader('X-Robots-Tag', PRIVATE_PUBLISH_ROBOTS_CONTENT);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).send('User-agent: *\nDisallow: /\n');
+    return;
+  }
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res
+    .status(200)
+    .send('User-agent: *\nAllow: /\nDisallow: /adm\nDisallow: /admin\nDisallow: /api/\n');
+});
+
 app.use(express.json({ limit: '16mb' }));
 
 // Real-time sync hub (Server-Sent Events): notifies all 4 separated BTM apps
@@ -5829,7 +5899,15 @@ async function startServer() {
           return;
         }
         const rawTemplate = fs.readFileSync(templatePath, 'utf8');
-        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const cleanDevPath = (req.path || '/').replace(/\/+$/, '').toLowerCase();
+        const allowDevIndex =
+          isOfficialPublicDomainRequest(req) &&
+          cleanDevPath !== '/adm' &&
+          cleanDevPath !== '/admin';
+        const transformed = applyHtmlRobotsMeta(
+          await vite.transformIndexHtml(req.originalUrl, rawTemplate),
+          allowDevIndex
+        );
         res
           .status(200)
           .setHeader('Content-Type', 'text/html; charset=utf-8')
@@ -5974,28 +6052,36 @@ async function startServer() {
         canonicalPath = '/cliente';
       }
 
-      const html = baseIndexHtml
-        .replace(
-          /<link rel="manifest" href="[^"]*"\s*\/?>/i,
-          `<link rel="manifest" href="${manifestHref}">`
-        )
-        .replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`)
-        .replace(
-          /<meta name="application-name" content="[^"]*"\s*\/?>/i,
-          `<meta name="application-name" content="${pageTitle}" />`
-        )
-        .replace(
-          /<meta name="apple-mobile-web-app-title" content="[^"]*"\s*\/?>/i,
-          `<meta name="apple-mobile-web-app-title" content="${pageTitle}" />`
-        )
-        .replace(
-          /<link rel="canonical" href="[^"]*"\s*\/?>/i,
-          `<link rel="canonical" href="https://btmfood.com.br${canonicalPath}" />`
-        )
-        .replace(
-          /<link rel="icon" type="image\/png" sizes="192x192" href="[^"]*"\s*\/?>/i,
-          `<link rel="icon" type="image/png" sizes="192x192" href="${appIcon}" />`
-        );
+      const allowProdIndex =
+        isOfficialPublicDomainRequest(req) &&
+        cleanPath !== '/adm' &&
+        cleanPath !== '/admin';
+
+      const html = applyHtmlRobotsMeta(
+        baseIndexHtml
+          .replace(
+            /<link rel="manifest" href="[^"]*"\s*\/?>/i,
+            `<link rel="manifest" href="${manifestHref}">`
+          )
+          .replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`)
+          .replace(
+            /<meta name="application-name" content="[^"]*"\s*\/?>/i,
+            `<meta name="application-name" content="${pageTitle}" />`
+          )
+          .replace(
+            /<meta name="apple-mobile-web-app-title" content="[^"]*"\s*\/?>/i,
+            `<meta name="apple-mobile-web-app-title" content="${pageTitle}" />`
+          )
+          .replace(
+            /<link rel="canonical" href="[^"]*"\s*\/?>/i,
+            `<link rel="canonical" href="https://btmfood.com.br${canonicalPath}" />`
+          )
+          .replace(
+            /<link rel="icon" type="image\/png" sizes="192x192" href="[^"]*"\s*\/?>/i,
+            `<link rel="icon" type="image/png" sizes="192x192" href="${appIcon}" />`
+          ),
+        allowProdIndex
+      );
 
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.status(200).send(html);

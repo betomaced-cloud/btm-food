@@ -2,18 +2,18 @@
 // (imagens de interface, ícones, banners e áudio de toque).
 // Dados sigilosos (CPF, PIX, senhas, pedidos, chats, tokens) ficam SEMPRE exclusivamente na nuvem.
 
-export const LOCAL_MEDIA_CACHE_NAME = 'btmfood-media-v16';
+export const LOCAL_MEDIA_CACHE_NAME = 'btmfood-media-v18';
 
 const NON_SENSITIVE_PUBLIC_MEDIA_URLS: readonly string[] = [
-  '/assets/aistudio/btm_c_d0abfd2d.png?v=20261206b',
-  '/assets/aistudio/btm_L_c3ae68a6.png?v=20261206b',
+  '/assets/aistudio/btm_c_d0abfd2d.png?v=20261206d',
+  '/assets/aistudio/btm_L_c3ae68a6.png?v=20261206c',
   '/assets/aistudio/Btm_entregas_d62a1e12.png?v=20261206b',
   '/assets/aistudio/ADM_a5ef7976.png?v=20261206b',
   '/assets/aistudio/Battletoad_c67d5289.mp3',
-  '/icon-192.png?v=20261206b',
-  '/icon-512.png?v=20261206b',
+  '/icon-192.png?v=20261206d',
+  '/icon-512.png?v=20261206d',
   '/pwa-entregador-192x192.png?v=20261206b',
-  '/apple-touch-icon.png?v=20261206b',
+  '/apple-touch-icon.png?v=20261206d',
   '/src/assets/images/btmfood_promo_combo_1795731802683.jpg',
   '/src/assets/images/btmfood_promo_pizza_1795731803698.jpg',
   '/src/assets/images/store_burger_hero_1795286544284.jpg',

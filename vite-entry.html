@@ -4,6 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>BTM Food</title>
+    <meta name="robots" content="index, follow" />
+    <meta name="googlebot" content="index, follow" />
     <link rel="manifest" href="/manifest-cliente.json" />
     <meta name="theme-color" content="#FF4D00" />
     <meta name="application-name" content="BTM Food" />
@@ -21,10 +23,10 @@
     <meta property="og:image" content="/icon-512.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="canonical" href="https://btmfood.com.br/" />
-    <link rel="shortcut icon" href="/favicon.ico?v=20261206b" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=20261206b" />
-    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png?v=20261206b" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261206b" />
+    <link rel="shortcut icon" href="/favicon.ico?v=20261206d" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=20261206d" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png?v=20261206d" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261206d" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -74,6 +76,17 @@
         } catch (_) {}
         try {
           var p = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase();
+          var h = (window.location.hostname || '').toLowerCase();
+          var isOfficialHost = h === 'btmfood.com.br' || h === 'www.btmfood.com.br';
+          var isPrivatePage = p === '/adm' || p === '/admin';
+          if (!isOfficialHost || isPrivatePage) {
+            var privRobots = 'noindex, nofollow, noarchive, nosnippet';
+            document
+              .querySelectorAll('meta[name="robots"], meta[name="googlebot"]')
+              .forEach(function (rm) {
+                rm.setAttribute('content', privRobots);
+              });
+          }
           var m = document.querySelector('link[rel="manifest"]');
           if (m) {
             if (p === '/adm' || p === '/admin') {

@@ -566,18 +566,18 @@ const BtmfoodWorkspace: React.FC = () => {
     document.title = meta ? meta.homeTitle : 'BTM Food';
 
     const iconHref =
-      meta && meta.id !== 'CLIENTE' ? meta.appIconUrl : '/icon-512.png?v=20261206b';
+      meta && meta.id !== 'CLIENTE' ? meta.appIconUrl : '/icon-512.png?v=20261206d';
     document
       .querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="shortcut icon"]')
       .forEach((el) => {
         if (meta && meta.id !== 'CLIENTE') {
           el.href = iconHref;
         } else if (el.rel === 'shortcut icon') {
-          el.href = '/favicon.ico?v=20261206b';
+          el.href = '/favicon.ico?v=20261206d';
         } else if (el.getAttribute('sizes') === '192x192') {
-          el.href = '/icon-192.png?v=20261206b';
+          el.href = '/icon-192.png?v=20261206d';
         } else {
-          el.href = '/icon-512.png?v=20261206b';
+          el.href = '/icon-512.png?v=20261206d';
         }
       });
     const appleIcon = document.querySelector<HTMLLinkElement>(
@@ -585,7 +585,7 @@ const BtmfoodWorkspace: React.FC = () => {
     );
     if (appleIcon) {
       appleIcon.href =
-        meta && meta.id !== 'CLIENTE' ? iconHref : '/apple-touch-icon.png?v=20261206b';
+        meta && meta.id !== 'CLIENTE' ? iconHref : '/apple-touch-icon.png?v=20261206d';
     }
 
     if (meta) {
