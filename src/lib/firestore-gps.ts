@@ -1,14 +1,3 @@
-import {
-  collection,
-  doc,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  where,
-  type Timestamp,
-} from 'firebase/firestore';
-import { firestore } from './firebase.ts';
 import { encodeGeohash } from './geohash.ts';
 
 export interface FirestoreDriverGpsDoc {
@@ -21,27 +10,92 @@ export interface FirestoreDriverGpsDoc {
   nome?: string;
 }
 
-function parseTimestampMs(raw: unknown): number | null {
-  if (!raw) return null;
-  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
-  if (typeof raw === 'string') {
-    const parsed = Date.parse(raw);
-    return Number.isFinite(parsed) ? parsed : null;
+const GPS_CHANNEL_NAME = 'btmfood_live_driver_gps_v1';
+const localDriversById: Record<number, FirestoreDriverGpsDoc> = {};
+const onlineListeners = new Set<
+  (driversById: Record<number, FirestoreDriverGpsDoc>) => void
+>();
+const singleDriverListeners = new Map<
+  number,
+  Set<(docData: FirestoreDriverGpsDoc | null) => void>
+>();
+
+let broadcastChannel: BroadcastChannel | null = null;
+
+function getOnlineSnapshot(): Record<number, FirestoreDriverGpsDoc> {
+  const next: Record<number, FirestoreDriverGpsDoc> = {};
+  for (const doc of Object.values(localDriversById)) {
+    if (doc.online) {
+      next[doc.id] = doc;
+    }
   }
-  if (
-    typeof raw === 'object' &&
-    raw !== null &&
-    'toMillis' in raw &&
-    typeof (raw as Timestamp).toMillis === 'function'
-  ) {
-    return (raw as Timestamp).toMillis();
+  return next;
+}
+
+function notifyAllSubscribers(updatedId?: number): void {
+  if (onlineListeners.size > 0) {
+    const snapshot = getOnlineSnapshot();
+    onlineListeners.forEach((cb) => cb(snapshot));
   }
-  return null;
+  if (typeof updatedId === 'number') {
+    const set = singleDriverListeners.get(updatedId);
+    if (set && set.size > 0) {
+      const current = localDriversById[updatedId] ?? null;
+      set.forEach((cb) => cb(current));
+    }
+  }
+}
+
+function applyIncomingGpsDoc(doc: FirestoreDriverGpsDoc): void {
+  if (!Number.isInteger(doc.id) || doc.id <= 0) return;
+  if (!Number.isFinite(doc.lat) || !Number.isFinite(doc.lng)) return;
+  localDriversById[doc.id] = doc;
+  notifyAllSubscribers(doc.id);
+}
+
+function ensureBroadcastChannel(): BroadcastChannel | null {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') {
+    return null;
+  }
+  if (!broadcastChannel) {
+    try {
+      broadcastChannel = new BroadcastChannel(GPS_CHANNEL_NAME);
+      broadcastChannel.onmessage = (event: MessageEvent<unknown>) => {
+        const payload = event.data as Partial<FirestoreDriverGpsDoc> | null;
+        if (
+          payload &&
+          typeof payload.id === 'number' &&
+          typeof payload.lat === 'number' &&
+          typeof payload.lng === 'number'
+        ) {
+          applyIncomingGpsDoc({
+            id: payload.id,
+            lat: payload.lat,
+            lng: payload.lng,
+            geohash:
+              typeof payload.geohash === 'string' && payload.geohash
+                ? payload.geohash
+                : encodeGeohash(payload.lat, payload.lng, 9),
+            online: Boolean(payload.online),
+            atualizadoEmMs:
+              typeof payload.atualizadoEmMs === 'number'
+                ? payload.atualizadoEmMs
+                : Date.now(),
+            nome: typeof payload.nome === 'string' ? payload.nome : undefined,
+          });
+        }
+      };
+    } catch {
+      broadcastChannel = null;
+    }
+  }
+  return broadcastChannel;
 }
 
 /**
- * Persists driver live location in Firestore at entregadores/{id}
- * with fields: lat, lng, geohash, atualizadoEm, online.
+ * Broadcasts driver live location locally across same-origin tabs alongside the
+ * authoritative PostgreSQL backend (/api/entregadores/:id/gps).
+ * Does not call Cloud Firestore (Firestore API is not provisioned on this Cloud SQL project).
  */
 export async function syncDriverGpsToFirestore(params: {
   entregadorId: number;
@@ -53,107 +107,68 @@ export async function syncDriverGpsToFirestore(params: {
   const { entregadorId, online, lat, lng, nome } = params;
   if (!Number.isInteger(entregadorId) || entregadorId <= 0) return;
 
-  try {
-    const ref = doc(firestore, 'entregadores', String(entregadorId));
-    if (
-      online &&
-      typeof lat === 'number' &&
-      typeof lng === 'number' &&
-      Number.isFinite(lat) &&
-      Number.isFinite(lng)
-    ) {
-      await setDoc(
-        ref,
-        {
-          lat,
-          lng,
-          geohash: encodeGeohash(lat, lng, 9),
-          atualizadoEm: serverTimestamp(),
-          online: true,
-          ...(nome ? { nome } : {}),
-        },
-        { merge: true }
-      );
-    } else {
-      await setDoc(
-        ref,
-        {
-          online: false,
-          atualizadoEm: serverTimestamp(),
-          ...(typeof lat === 'number' &&
-          typeof lng === 'number' &&
-          Number.isFinite(lat) &&
-          Number.isFinite(lng)
-            ? {
-                lat,
-                lng,
-                geohash: encodeGeohash(lat, lng, 9),
-              }
-            : {}),
-          ...(nome ? { nome } : {}),
-        },
-        { merge: true }
-      );
+  const existing = localDriversById[entregadorId];
+  const hasCoords =
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng);
+
+  const nextLat = hasCoords ? lat : existing?.lat;
+  const nextLng = hasCoords ? lng : existing?.lng;
+  if (typeof nextLat !== 'number' || typeof nextLng !== 'number') {
+    if (!online && existing) {
+      const offlineDoc: FirestoreDriverGpsDoc = {
+        ...existing,
+        online: false,
+        atualizadoEmMs: Date.now(),
+      };
+      applyIncomingGpsDoc(offlineDoc);
+      try {
+        ensureBroadcastChannel()?.postMessage(offlineDoc);
+      } catch {
+        // Ignore cross-tab channel errors
+      }
     }
-  } catch (err) {
-    // Non-fatal fallback: PostgreSQL backend GPS update remains active even if Firestore rules block writes
-    console.warn('[Firestore GPS] Não foi possível sincronizar entregadores/' + entregadorId, err);
+    return;
+  }
+
+  const nextDoc: FirestoreDriverGpsDoc = {
+    id: entregadorId,
+    lat: nextLat,
+    lng: nextLng,
+    geohash: encodeGeohash(nextLat, nextLng, 9),
+    online: Boolean(online),
+    atualizadoEmMs: Date.now(),
+    ...(nome ? { nome } : existing?.nome ? { nome: existing.nome } : {}),
+  };
+
+  applyIncomingGpsDoc(nextDoc);
+  try {
+    ensureBroadcastChannel()?.postMessage(nextDoc);
+  } catch {
+    // Ignore cross-tab channel errors
   }
 }
 
 /**
- * Subscribes in real time to all ONLINE drivers stored in Firestore entregadores/{id}.
+ * Subscribes to same-origin live driver GPS broadcasts (cross-device updates
+ * come continuously from the PostgreSQL backend polling).
  */
 export function subscribeOnlineDriversFirestore(
   onUpdate: (driversById: Record<number, FirestoreDriverGpsDoc>) => void
 ): () => void {
-  try {
-    const q = query(
-      collection(firestore, 'entregadores'),
-      where('online', '==', true)
-    );
-    return onSnapshot(
-      q,
-      (snapshot) => {
-        const next: Record<number, FirestoreDriverGpsDoc> = {};
-        snapshot.forEach((snap) => {
-          const id = Number(snap.id);
-          const data = snap.data() as Record<string, unknown>;
-          const lat = Number(data.lat);
-          const lng = Number(data.lng);
-          if (
-            Number.isInteger(id) &&
-            id > 0 &&
-            Number.isFinite(lat) &&
-            Number.isFinite(lng)
-          ) {
-            next[id] = {
-              id,
-              lat,
-              lng,
-              geohash:
-                typeof data.geohash === 'string' && data.geohash
-                  ? data.geohash
-                  : encodeGeohash(lat, lng, 9),
-              online: Boolean(data.online),
-              atualizadoEmMs: parseTimestampMs(data.atualizadoEm),
-              nome: typeof data.nome === 'string' ? data.nome : undefined,
-            };
-          }
-        });
-        onUpdate(next);
-      },
-      (err) => {
-        console.warn('[Firestore GPS] Listener online indisponível:', err);
-      }
-    );
-  } catch {
-    return () => {};
-  }
+  ensureBroadcastChannel();
+  onlineListeners.add(onUpdate);
+  onUpdate(getOnlineSnapshot());
+  return () => {
+    onlineListeners.delete(onUpdate);
+  };
 }
 
 /**
- * Subscribes in real time to a single driver's location in Firestore entregadores/{id}.
+ * Subscribes to a single driver's same-origin live GPS updates (cross-device
+ * updates come continuously from the PostgreSQL backend polling).
  */
 export function subscribeDriverGpsFirestore(
   entregadorId: number | null | undefined,
@@ -164,43 +179,21 @@ export function subscribeDriverGpsFirestore(
     return () => {};
   }
 
-  try {
-    const ref = doc(firestore, 'entregadores', String(entregadorId));
-    return onSnapshot(
-      ref,
-      (snap) => {
-        if (!snap.exists()) {
-          onUpdate(null);
-          return;
-        }
-        const data = snap.data() as Record<string, unknown>;
-        const lat = Number(data.lat);
-        const lng = Number(data.lng);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-          onUpdate(null);
-          return;
-        }
-        onUpdate({
-          id: entregadorId,
-          lat,
-          lng,
-          geohash:
-            typeof data.geohash === 'string' && data.geohash
-              ? data.geohash
-              : encodeGeohash(lat, lng, 9),
-          online: Boolean(data.online),
-          atualizadoEmMs: parseTimestampMs(data.atualizadoEm),
-          nome: typeof data.nome === 'string' ? data.nome : undefined,
-        });
-      },
-      (err) => {
-        console.warn(
-          '[Firestore GPS] Listener do entregador #' + entregadorId + ' indisponível:',
-          err
-        );
-      }
-    );
-  } catch {
-    return () => {};
+  ensureBroadcastChannel();
+  let set = singleDriverListeners.get(entregadorId);
+  if (!set) {
+    set = new Set();
+    singleDriverListeners.set(entregadorId, set);
   }
+  set.add(onUpdate);
+  onUpdate(localDriversById[entregadorId] ?? null);
+
+  return () => {
+    const currentSet = singleDriverListeners.get(entregadorId);
+    if (!currentSet) return;
+    currentSet.delete(onUpdate);
+    if (currentSet.size === 0) {
+      singleDriverListeners.delete(entregadorId);
+    }
+  };
 }

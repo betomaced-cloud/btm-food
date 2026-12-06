@@ -2768,15 +2768,6 @@ export async function updateEntregadorGps(input: {
         ? input.climaDeclarado
         : undefined;
 
-    const turningOnline =
-      input.gpsAtivo && (!current.gpsAtivo || current.status === 'OFFLINE');
-
-    if (turningOnline && current.status !== 'RESERVA' && !validClima) {
-      throw new ValidationError(
-        'Antes de ficar ONLINE, marque obrigatoriamente Tempo bom ou Mau tempo na sua região.'
-      );
-    }
-
     if (validClima === 'TEMPO_BOM') {
       const allDrivers = await db.select().from(entregadores);
       const regional = summarizeRegionalWeather({

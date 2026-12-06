@@ -115,6 +115,7 @@ import {
   saveMercadoPagoConfig,
   setAdmMasterPassword,
   settleEntityFinance,
+  updateEntregadorBalancesByAdm,
   syncOrderMercadoPagoPaymentStatus,
   syncWalletTopUpStatus,
   toggleClienteBloqueado,
@@ -2466,6 +2467,47 @@ app.post('/api/adm/finance/settle', requireAuth, requireVerifiedEmail, async (re
   } catch (error: unknown) {
     const status = error instanceof ValidationError ? 400 : 500;
     const message = error instanceof Error ? error.message : 'Erro ao liquidar movimentação.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/adm/entregadores/:id/saldo', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    const numericId = Number(req.params.id);
+    if (!Number.isInteger(numericId) || numericId <= 0) {
+      res.status(400).json({ error: 'ID do entregador inválido.' });
+      return;
+    }
+    const { saldoReceber, liberadoReceber, admPassword } = req.body ?? {};
+    const parsedSaldoReceber = Number(String(saldoReceber ?? '').replace(',', '.'));
+    const parsedLiberadoReceber = Number(String(liberadoReceber ?? '').replace(',', '.'));
+    if (!Number.isFinite(parsedSaldoReceber) || !Number.isFinite(parsedLiberadoReceber)) {
+      res.status(400).json({ error: 'Valores de saldo inválidos.' });
+      return;
+    }
+    const [row] = await db
+      .select()
+      .from(entregadores)
+      .where(eq(entregadores.id, numericId))
+      .limit(1);
+    if (!row) {
+      res.status(404).json({ error: 'Entregador não encontrado.' });
+      return;
+    }
+    if (!assertSocioEntityCity(req, res, row.cidade, row.endereco)) return;
+
+    const updated = await updateEntregadorBalancesByAdm({
+      id: numericId,
+      saldoReceber: parsedSaldoReceber,
+      liberadoReceber: parsedLiberadoReceber,
+      admPassword: String(admPassword ?? ''),
+      admNome: getAdmActorName(req),
+    });
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao atualizar saldo do entregador.';
     res.status(status).json({ error: message });
   }
 });

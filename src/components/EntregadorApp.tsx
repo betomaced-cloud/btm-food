@@ -25,7 +25,6 @@ import {
   ShoppingBag,
   User,
   Volume2,
-  VolumeX,
   Wallet,
   Wifi,
   WifiOff,
@@ -969,42 +968,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     }
   }, [activeRun, nowMs, dispatchTimeouts.pickupMinutes, isOnline, onRefresh]);
 
-  const [soundAlertEnabled, setSoundAlertEnabled] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    try {
-      const saved = window.localStorage.getItem('btmfood_driver_sound_enabled');
-      if (saved === 'false') return false;
-      return true;
-    } catch {
-      return true;
-    }
-  });
   const [testingAlertSound, setTestingAlertSound] = useState(false);
-
-  const handleSetSoundAlertEnabled = (enabled: boolean) => {
-    setSoundAlertEnabled(enabled);
-    if (!enabled) {
-      stopDriverAlert();
-      setTestingAlertSound(false);
-    } else {
-      unlockDriverAudio();
-      if (
-        typeof window !== 'undefined' &&
-        'Notification' in window &&
-        Notification.permission === 'default'
-      ) {
-        void Notification.requestPermission().catch(() => {});
-      }
-    }
-    try {
-      window.localStorage.setItem(
-        'btmfood_driver_sound_enabled',
-        enabled ? 'true' : 'false'
-      );
-    } catch {
-      // Ignora erro de armazenamento local
-    }
-  };
 
   const testingAlertSoundRef = useRef(false);
 
@@ -1044,14 +1008,13 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     }
     if (
       activeEntregador?.gpsAtivo &&
-      soundAlertEnabled &&
       typeof window !== 'undefined' &&
       'Notification' in window &&
       Notification.permission === 'default'
     ) {
       void Notification.requestPermission().catch(() => {});
     }
-  }, [activeEntregador?.gpsAtivo, activeEntregador?.status, soundAlertEnabled]);
+  }, [activeEntregador?.gpsAtivo, activeEntregador?.status]);
 
   const ringingKey = dispatchOverview.ringingForMe
     .map((r) => `${r.pedido.id}:${r.pedido.chamadaIniciadaEm ?? ''}`)
@@ -1063,14 +1026,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
 
   const prevRingingKeyRef = useRef<string>('');
   useEffect(() => {
-    if (!soundAlertEnabled) {
-      testingAlertSoundRef.current = false;
-      setTestingAlertSound(false);
-      stopDriverAlert();
-      prevRingingKeyRef.current = '';
-      return;
-    }
-
     if (!ringingKey) {
       if (prevRingingKeyRef.current && !testingAlertSoundRef.current) {
         stopDriverAlert();
@@ -1085,7 +1040,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
       void playDriverNewRideAlert(firstRingingSubtitle);
     }
     prevRingingKeyRef.current = ringingKey;
-  }, [ringingKey, soundAlertEnabled, firstRingingSubtitle]);
+  }, [ringingKey, firstRingingSubtitle]);
 
   void simulatingGpsForId;
   void onToggleSimulatingGps;
@@ -1197,7 +1152,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
 
               <div className="bg-gradient-to-br from-white/95 to-[#FFF7F0] rounded-2xl px-3.5 py-2.5 text-neutral-900 shadow-sm border border-white/60">
                 <div className="flex items-center justify-between gap-1 text-[11px] text-neutral-600 font-bold">
-                  <span className="truncate">Já recebido</span>
+                  <span className="truncate">Liberado para receber</span>
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                 </div>
                 <p className="text-base sm:text-lg font-extrabold text-emerald-700 font-mono-num leading-tight mt-0.5 truncate">
@@ -1349,71 +1304,61 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           </div>
         )}
 
-      {/* Configuração de Som de Aviso (oculto durante tela focada da entrega) */}
-      {mode === 'painel' && activeEntregador && !isShowingDeliveryScreen && (
-        <div className="bg-gradient-to-br from-white via-[#FFF9F4] to-[#FFEFE3] border border-[#FFBE8C] rounded-3xl p-4 sm:p-5 shadow-sm shadow-[#FF6A00]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3 min-w-0">
-            <div
-              className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
-                soundAlertEnabled
-                  ? 'bg-[#FF6A00] text-white'
-                  : 'bg-neutral-100 text-neutral-500'
-              }`}
+      {/* Faixa animada de Educação no Trânsito para motoqueiros (editável e ligável/desligável no ADM) */}
+      {mode === 'painel' &&
+        activeEntregador &&
+        !isShowingDeliveryScreen &&
+        platformRules.transitoMensagensAtivo &&
+        platformRules.transitoMensagens.length > 0 && (() => {
+          const totalChars = platformRules.transitoMensagens.reduce(
+            (acc, msg) => acc + msg.length,
+            0
+          );
+          const durationSec = Math.max(24, Math.min(110, Math.round(totalChars * 0.14)));
+          return (
+            <section
+              aria-label="Mensagens de educação no trânsito"
+              className="rounded-2xl bg-gradient-to-r from-[#FFF0E4] via-white to-[#FFF0E4] border border-[#FFBE8C] shadow-xs overflow-hidden"
             >
-              {soundAlertEnabled ? (
-                <Volume2 className="w-5 h-5" />
-              ) : (
-                <VolumeX className="w-5 h-5" />
-              )}
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-sm font-extrabold text-neutral-900">
-                Som de aviso
-              </h3>
-              <p className="text-xs text-neutral-600 mt-0.5">
-                {soundAlertEnabled
-                  ? 'Ligado · Toca o toque oficial do entregador no volume máximo com vibração (repete a cada 3s até aceitar ou recusar).'
-                  : 'Desligado · Nenhum som será tocado ao chegar corrida.'}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto shrink-0">
-            <div className="grid grid-cols-2 rounded-xl bg-[#FFF0E6] p-1 border border-[#FFD6BA]">
-              <button
-                type="button"
-                onClick={() => handleSetSoundAlertEnabled(true)}
-                className={`min-h-[38px] px-3.5 rounded-lg text-xs font-extrabold transition-colors ${
-                  soundAlertEnabled
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'text-neutral-700 hover:text-[#FF6A00]'
-                }`}
-              >
-                Ligado
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSetSoundAlertEnabled(false)}
-                className={`min-h-[38px] px-3.5 rounded-lg text-xs font-extrabold transition-colors ${
-                  !soundAlertEnabled
-                    ? 'bg-neutral-700 text-white shadow-xs'
-                    : 'text-neutral-700 hover:text-neutral-900'
-                }`}
-              >
-                Desligado
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void handleTestDriverSound()}
-              className="min-h-[44px] px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.99] text-white text-xs sm:text-sm font-extrabold transition-all shadow-xs"
-            >
-              {testingAlertSound ? '⏹ PARAR SOM' : '🔊 TESTAR SOM'}
-            </button>
-          </div>
-        </div>
-      )}
+              <div className="flex items-center">
+                <div className="bg-gradient-to-r from-[#FF6A00] to-[#E55600] text-white px-3 py-2.5 flex items-center gap-1.5 shrink-0">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-[10px] font-black uppercase tracking-wider whitespace-nowrap">
+                    Trânsito Seguro
+                  </span>
+                </div>
+                <div className="btm-traffic-marquee-wrap flex-1 min-w-0 overflow-hidden py-2.5">
+                  <div
+                    className="btm-traffic-marquee-track"
+                    style={
+                      {
+                        '--btm-marquee-duration': `${durationSec}s`,
+                      } as React.CSSProperties
+                    }
+                  >
+                    {[0, 1].map((dupIdx) => (
+                      <div
+                        key={dupIdx}
+                        aria-hidden={dupIdx === 1}
+                        className="inline-flex items-center shrink-0"
+                      >
+                        {platformRules.transitoMensagens.map((msg, idx) => (
+                          <span
+                            key={`${dupIdx}-${idx}`}
+                            className="inline-flex items-center text-xs font-bold text-[#7A2E00] whitespace-nowrap pr-8"
+                          >
+                            <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#FF6A00] mr-2.5 shrink-0" />
+                            {msg}
+                          </span>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </section>
+          );
+        })()}
 
 
 
@@ -2327,61 +2272,27 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
       </section>
       )}
 
-      {/* Faixa animada de Educação no Trânsito para motoqueiros (editável e ligável/desligável no ADM) */}
-      {mode === 'painel' &&
-        activeEntregador &&
-        !isShowingDeliveryScreen &&
-        platformRules.transitoMensagensAtivo &&
-        platformRules.transitoMensagens.length > 0 && (() => {
-          const totalChars = platformRules.transitoMensagens.reduce(
-            (acc, msg) => acc + msg.length,
-            0
-          );
-          const durationSec = Math.max(24, Math.min(110, Math.round(totalChars * 0.14)));
-          return (
-            <section
-              aria-label="Mensagens de educação no trânsito"
-              className="rounded-2xl bg-gradient-to-r from-[#FFF0E4] via-white to-[#FFF0E4] border border-[#FFBE8C] shadow-xs overflow-hidden"
-            >
-              <div className="flex items-center">
-                <div className="bg-gradient-to-r from-[#FF6A00] to-[#E55600] text-white px-3 py-2.5 flex items-center gap-1.5 shrink-0">
-                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                  <span className="text-[10px] font-black uppercase tracking-wider whitespace-nowrap">
-                    Trânsito Seguro
-                  </span>
-                </div>
-                <div className="btm-traffic-marquee-wrap flex-1 min-w-0 overflow-hidden py-2.5">
-                  <div
-                    className="btm-traffic-marquee-track"
-                    style={
-                      {
-                        '--btm-marquee-duration': `${durationSec}s`,
-                      } as React.CSSProperties
-                    }
-                  >
-                    {[0, 1].map((dupIdx) => (
-                      <div
-                        key={dupIdx}
-                        aria-hidden={dupIdx === 1}
-                        className="inline-flex items-center shrink-0"
-                      >
-                        {platformRules.transitoMensagens.map((msg, idx) => (
-                          <span
-                            key={`${dupIdx}-${idx}`}
-                            className="inline-flex items-center text-xs font-bold text-[#7A2E00] whitespace-nowrap pr-8"
-                          >
-                            <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#FF6A00] mr-2.5 shrink-0" />
-                            {msg}
-                          </span>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </section>
-          );
-        })()}
+      {/* Som de aviso compacto (sempre ligado, abaixo da Loja do Entregador) */}
+      {mode === 'painel' && activeEntregador && !isShowingDeliveryScreen && (
+        <div className="bg-gradient-to-r from-white via-[#FFF9F4] to-[#FFF1E6] border border-[#FFBE8C] rounded-2xl px-3 py-2 shadow-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-xl bg-[#FF6A00] text-white flex items-center justify-center shrink-0">
+              <Volume2 className="w-3.5 h-3.5" />
+            </div>
+            <p className="text-xs font-extrabold text-neutral-900 leading-tight truncate">
+              Som de aviso
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleTestDriverSound()}
+            className="h-7 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] active:scale-95 text-white text-[10px] font-extrabold transition-all shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {testingAlertSound ? '⏹ Parar' : '🔊 Testar som'}
+          </button>
+        </div>
+      )}
 
       {/* Botão discreto no canto inferior direito para relatar erro */}
       {mode === 'painel' && activeEntregador && (

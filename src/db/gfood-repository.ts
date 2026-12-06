@@ -4511,6 +4511,66 @@ export async function settleEntityFinance(input: {
   return safe;
 }
 
+export async function updateEntregadorBalancesByAdm(input: {
+  id: number;
+  saldoReceber: number;
+  liberadoReceber: number;
+  admPassword: string;
+  admNome?: string;
+}) {
+  await verifyAdmPassword(input.admPassword);
+
+  if (
+    !Number.isFinite(input.saldoReceber) ||
+    input.saldoReceber < 0 ||
+    input.saldoReceber > 1_000_000
+  ) {
+    throw new ValidationError(
+      'Valor inválido para Saldo a receber. Informe um valor entre R$ 0,00 e R$ 1.000.000,00.'
+    );
+  }
+  if (
+    !Number.isFinite(input.liberadoReceber) ||
+    input.liberadoReceber < 0 ||
+    input.liberadoReceber > 1_000_000
+  ) {
+    throw new ValidationError(
+      'Valor inválido para Liberado para receber. Informe um valor entre R$ 0,00 e R$ 1.000.000,00.'
+    );
+  }
+
+  const [ent] = await db
+    .select()
+    .from(entregadores)
+    .where(eq(entregadores.id, input.id))
+    .limit(1);
+  if (!ent) throw new ValidationError('Entregador não encontrado.');
+
+  const prevSaldoReceber = parseMoney(ent.saldoReceber);
+  const prevLiberado = parseMoney(ent.totalPago);
+  const nextSaldoReceber = Math.round(input.saldoReceber * 100) / 100;
+  const nextLiberado = Math.round(input.liberadoReceber * 100) / 100;
+
+  const [updated] = await db
+    .update(entregadores)
+    .set({
+      saldoReceber: toMoneyString(nextSaldoReceber),
+      totalPago: toMoneyString(nextLiberado),
+    })
+    .where(eq(entregadores.id, ent.id))
+    .returning();
+
+  await logRegistro(
+    'EDICAO_SALDO_ENTREGADOR',
+    `Saldo editado para ${ent.nome}: Saldo a receber R$ ${prevSaldoReceber.toFixed(2)} -> R$ ${nextSaldoReceber.toFixed(2)} | Liberado para receber R$ ${prevLiberado.toFixed(2)} -> R$ ${nextLiberado.toFixed(2)}.`,
+    nextLiberado,
+    input.admNome || 'ADM'
+  );
+
+  const { senhaHash: _s, codigoSemCameraHash: _c, ...safe } = updated;
+  return safe;
+}
+
 export async function updateEntregadorAdmin(
   id: number,
   input: {
