@@ -5823,7 +5823,7 @@ async function startServer() {
         return;
       }
       try {
-        const templatePath = path.resolve(process.cwd(), 'app.html');
+        const templatePath = path.resolve(process.cwd(), 'vite-entry.html');
         if (!fs.existsSync(templatePath)) {
           next();
           return;

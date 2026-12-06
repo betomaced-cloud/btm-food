@@ -10,10 +10,11 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ and syncs the compiled static build
-      // (index.html, 404.html, cliente/index.html, assets/, .nojekyll, CNAME)
-      // to the repository root so GitHub Pages serves btmfood.com.br directly
-      // from branch main without 404 or uncompiled /src/main.tsx errors.
+      // Builds from vite-entry.html and outputs compiled production HTML
+      // (with hashed /assets/*.js and /assets/*.css, zero /src/main.tsx) to
+      // dist/ AND mirrors exact byte-for-byte compiled index.html, app.html,
+      // 404.html, cliente/index.html, assets/, .nojekyll, and CNAME to root
+      // for GitHub Pages (btmfood.com.br).
       {
         name: 'copy-unbundled-src-assets-and-gh-pages',
         apply: 'build',
@@ -34,11 +35,11 @@ export default defineConfig(() => {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
 
-          // 2. Rename Vite entry dist/app.html -> dist/index.html
-          const builtAppHtml = path.resolve(distDir, 'app.html');
+          // 2. Rename Vite entry dist/vite-entry.html -> dist/index.html
+          const builtEntryHtml = path.resolve(distDir, 'vite-entry.html');
           const builtIndex = path.resolve(distDir, 'index.html');
-          if (fs.existsSync(builtAppHtml)) {
-            fs.renameSync(builtAppHtml, builtIndex);
+          if (fs.existsSync(builtEntryHtml)) {
+            fs.renameSync(builtEntryHtml, builtIndex);
           }
 
           // 3. Ensure manifest copies exist in dist/
@@ -48,7 +49,7 @@ export default defineConfig(() => {
             fs.copyFileSync(publicManifestCliente, path.resolve(distDir, 'manifest.json'));
           }
 
-          // 4. Populate SPA fallback & subpath HTMLs in dist/
+          // 4. Populate compiled production HTML in dist/ and repository root
           if (fs.existsSync(builtIndex)) {
             const subpaths = ['cliente', 'entregador', 'negocios', 'adm'];
             for (const sub of subpaths) {
@@ -57,9 +58,25 @@ export default defineConfig(() => {
               fs.copyFileSync(builtIndex, path.resolve(distSubDir, 'index.html'));
             }
             fs.copyFileSync(builtIndex, path.resolve(distDir, '404.html'));
+
+            // Mirror exact compiled production HTML to root: index.html === app.html === 404.html
+            fs.copyFileSync(builtIndex, path.resolve(rootDir, 'app.html'));
+            fs.copyFileSync(builtIndex, path.resolve(rootDir, 'index.html'));
+            fs.copyFileSync(builtIndex, path.resolve(rootDir, '404.html'));
+            const rootClienteDir = path.resolve(rootDir, 'cliente');
+            fs.mkdirSync(rootClienteDir, {recursive: true});
+            fs.copyFileSync(builtIndex, path.resolve(rootClienteDir, 'index.html'));
           }
 
-          // 5. Ensure CNAME (btmfood.com.br) and .nojekyll exist in both root and dist/
+          // 5. Mirror compiled JS/CSS + static assets from dist/assets -> /assets
+          const distBuiltAssets = path.resolve(distDir, 'assets');
+          const rootAssets = path.resolve(rootDir, 'assets');
+          if (fs.existsSync(distBuiltAssets)) {
+            fs.rmSync(rootAssets, {recursive: true, force: true});
+            fs.cpSync(distBuiltAssets, rootAssets, {recursive: true, force: true});
+          }
+
+          // 6. Ensure CNAME (btmfood.com.br) and .nojekyll exist in both root and dist/
           const cnameContent = 'btmfood.com.br\n';
           fs.writeFileSync(path.resolve(rootDir, 'CNAME'), cnameContent, 'utf8');
           fs.writeFileSync(path.resolve(distDir, 'CNAME'), cnameContent, 'utf8');
@@ -88,7 +105,7 @@ export default defineConfig(() => {
       cssCodeSplit: true,
       chunkSizeWarningLimit: 900,
       rollupOptions: {
-        input: path.resolve(__dirname, 'app.html'),
+        input: path.resolve(__dirname, 'vite-entry.html'),
         output: {
           manualChunks(id) {
             if (id.includes('node_modules')) {
