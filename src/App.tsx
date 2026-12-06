@@ -198,7 +198,7 @@ const PORTAL_ENTRIES: (PortalEntryMeta & {
     headerLabel: '',
     appIconUrl: BTMFOOD_ICON_CLIENTE_URL,
     routePath: '/',
-    manifestUrl: '/manifest.json',
+    manifestUrl: '/manifest-cliente.json',
     icon: <ShoppingBag className="w-4 h-4" />,
   },
   {

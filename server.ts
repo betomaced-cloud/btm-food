@@ -5859,12 +5859,12 @@ async function startServer() {
         return;
       }
       const cleanPath = (req.path || '/').replace(/\/+$/, '').toLowerCase();
-      let manifestHref = '/manifest.json';
+      let manifestHref = '/manifest-cliente.json';
       let pageTitle = 'BTM Food';
       let appIcon = '/icon-192.png';
       let canonicalPath = '/';
       if (cleanPath === '/apps') {
-        manifestHref = '/manifest.json';
+        manifestHref = '/manifest-cliente.json';
         pageTitle = 'BTM Food — Apps';
         appIcon = '/icon-192.png';
         canonicalPath = '/apps';

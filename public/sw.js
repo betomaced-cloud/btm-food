@@ -1,5 +1,5 @@
-const SHELL_CACHE = 'btmfood-shell-v18';
-const MEDIA_CACHE = 'btmfood-media-v14';
+const SHELL_CACHE = 'btmfood-shell-v19';
+const MEDIA_CACHE = 'btmfood-media-v15';
 const ACTIVE_CACHES = [SHELL_CACHE, MEDIA_CACHE];
 
 const APP_SHELL_ASSETS = [
@@ -13,7 +13,8 @@ const APP_SHELL_ASSETS = [
   '/favicon.ico',
   '/icon-192.png',
   '/icon-512.png',
-  '/pwa-maskable-512x512.png',
+  '/icon-maskable-192.png',
+  '/icon-maskable-512.png',
   '/apple-touch-icon.png',
 ];
 

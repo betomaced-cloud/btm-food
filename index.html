@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>BTM Food</title>
-    <link rel="manifest" href="/manifest.json">
+    <link rel="manifest" href="/manifest-cliente.json" />
     <meta name="theme-color" content="#EA580C" />
     <meta name="application-name" content="BTM Food" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -70,6 +70,31 @@
                 }
               },
             });
+          }
+        } catch (_) {}
+        try {
+          var p = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase();
+          var m = document.querySelector('link[rel="manifest"]');
+          if (m) {
+            if (p === '/adm' || p === '/admin') {
+              m.setAttribute('href', '/manifest-adm.json');
+            } else if (p === '/negocios' || p === '/business' || p === '/loja') {
+              m.setAttribute('href', '/manifest-negocios.json');
+            } else if (p === '/entregador' || p === '/delivery') {
+              m.setAttribute('href', '/manifest-entregador.json');
+            } else {
+              m.setAttribute('href', '/manifest-cliente.json');
+            }
+          }
+          if ('serviceWorker' in navigator) {
+            var regSw = function () {
+              navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
+            };
+            if (document.readyState === 'complete') {
+              regSw();
+            } else {
+              window.addEventListener('load', regSw, { once: true });
+            }
           }
         } catch (_) {}
       })();

@@ -23,16 +23,20 @@ console.error = (...args: unknown[]) => {
 
 createRoot(document.getElementById('root')!).render(<App />);
 
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
+const initServiceWorkerAndCache = () => {
+  if ('serviceWorker' in navigator) {
     navigator.serviceWorker
       .register('/sw.js', { scope: '/' })
       .catch(() => {});
-    // Pré-armazena apenas mídias estáticas não sensíveis (imagens/áudio) no dispositivo em segundo plano
-    warmNonSensitiveLocalMediaCache();
-  });
-} else if (typeof window !== 'undefined') {
-  window.addEventListener('load', () => {
-    warmNonSensitiveLocalMediaCache();
-  });
+  }
+  // Pré-armazena apenas mídias estáticas não sensíveis (imagens/áudio) no dispositivo em segundo plano
+  warmNonSensitiveLocalMediaCache();
+};
+
+if (typeof window !== 'undefined') {
+  if (document.readyState === 'complete') {
+    initServiceWorkerAndCache();
+  } else {
+    window.addEventListener('load', initServiceWorkerAndCache, { once: true });
+  }
 }
