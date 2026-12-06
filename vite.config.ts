@@ -48,7 +48,7 @@ export default defineConfig(() => {
             fs.copyFileSync(publicManifestCliente, path.resolve(distDir, 'manifest.json'));
           }
 
-          // 4. Populate SPA fallback & subpath HTMLs in dist/ and repository root
+          // 4. Populate SPA fallback & subpath HTMLs in dist/
           if (fs.existsSync(builtIndex)) {
             const subpaths = ['cliente', 'entregador', 'negocios', 'adm'];
             for (const sub of subpaths) {
@@ -57,24 +57,9 @@ export default defineConfig(() => {
               fs.copyFileSync(builtIndex, path.resolve(distSubDir, 'index.html'));
             }
             fs.copyFileSync(builtIndex, path.resolve(distDir, '404.html'));
-
-            // Mirror compiled HTML to repository root for GitHub Pages (branch main /)
-            fs.copyFileSync(builtIndex, path.resolve(rootDir, 'index.html'));
-            fs.copyFileSync(builtIndex, path.resolve(rootDir, '404.html'));
-            const rootClienteDir = path.resolve(rootDir, 'cliente');
-            fs.mkdirSync(rootClienteDir, {recursive: true});
-            fs.copyFileSync(builtIndex, path.resolve(rootClienteDir, 'index.html'));
           }
 
-          // 5. Mirror compiled JS/CSS + static assets from dist/assets -> /assets
-          const distBuiltAssets = path.resolve(distDir, 'assets');
-          const rootAssets = path.resolve(rootDir, 'assets');
-          if (fs.existsSync(distBuiltAssets)) {
-            fs.rmSync(rootAssets, {recursive: true, force: true});
-            fs.cpSync(distBuiltAssets, rootAssets, {recursive: true, force: true});
-          }
-
-          // 6. Ensure CNAME (btmfood.com.br) and .nojekyll exist in both root and dist/
+          // 5. Ensure CNAME (btmfood.com.br) and .nojekyll exist in both root and dist/
           const cnameContent = 'btmfood.com.br\n';
           fs.writeFileSync(path.resolve(rootDir, 'CNAME'), cnameContent, 'utf8');
           fs.writeFileSync(path.resolve(distDir, 'CNAME'), cnameContent, 'utf8');
