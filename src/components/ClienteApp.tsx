@@ -606,7 +606,7 @@ const StoreSquarePhoto: React.FC<{
             <img
               src={BTMFOOD_LOGO_URL}
               alt={alt}
-              className="w-12 h-12 sm:w-16 sm:h-16 rounded-xl object-cover bg-[#FF6A00]"
+              className="w-12 h-12 sm:w-16 sm:h-16 rounded-xl object-contain p-1 bg-[#FF6A00]"
             />
           </div>
           <span className="text-xs font-bold text-center opacity-95 line-clamp-1">
@@ -656,7 +656,7 @@ const StoreListLogo: React.FC<{
           <img
             src={BTMFOOD_LOGO_URL}
             alt={alt}
-            className={`w-full h-full object-cover bg-[#FF6A00] ${
+            className={`w-full h-full object-contain p-1.5 bg-[#FF6A00] ${
               ativa ? '' : 'grayscale-[65%] opacity-70'
             }`}
           />
@@ -688,7 +688,7 @@ const MenuItemSquarePhoto: React.FC<{ src: string; alt: string }> = ({
         <img
           src={BTMFOOD_LOGO_URL}
           alt={alt}
-          className="w-14 h-14 rounded-xl object-cover bg-[#FF6A00] shadow-xs"
+          className="w-14 h-14 rounded-xl object-contain p-1 bg-[#FF6A00] shadow-xs"
         />
       </div>
     );

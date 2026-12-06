@@ -1172,7 +1172,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               <img
                 src={BTMFOOD_ICON_LOJA_URL}
                 alt="BTM Para seus Negócios"
-                className="w-12 h-12 rounded-2xl object-cover bg-[#FF6A00] border-2 border-white/45 shadow-md shrink-0"
+                className="w-12 h-12 object-contain drop-shadow-sm shrink-0"
               />
               <p className="text-sm font-bold text-white/95">
                 BTM Para seus Negócios
@@ -1199,7 +1199,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               <img
                 src={BTMFOOD_ICON_LOJA_URL}
                 alt="BTM Para seus Negócios"
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover bg-[#FF6A00] border-2 border-white/45 shadow-md shrink-0"
+                className="w-14 h-14 sm:w-16 sm:h-16 object-contain drop-shadow-sm shrink-0"
               />
               <div className="min-w-0">
                 <p className="text-xs text-white/90 font-semibold">

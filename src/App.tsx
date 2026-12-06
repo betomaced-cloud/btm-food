@@ -566,18 +566,18 @@ const BtmfoodWorkspace: React.FC = () => {
     document.title = meta ? meta.homeTitle : 'BTM Food';
 
     const iconHref =
-      meta && meta.id !== 'CLIENTE' ? meta.appIconUrl : '/icon-512.png';
+      meta && meta.id !== 'CLIENTE' ? meta.appIconUrl : '/icon-512.png?v=20261206b';
     document
       .querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="shortcut icon"]')
       .forEach((el) => {
         if (meta && meta.id !== 'CLIENTE') {
           el.href = iconHref;
         } else if (el.rel === 'shortcut icon') {
-          el.href = '/favicon.ico';
+          el.href = '/favicon.ico?v=20261206b';
         } else if (el.getAttribute('sizes') === '192x192') {
-          el.href = '/icon-192.png';
+          el.href = '/icon-192.png?v=20261206b';
         } else {
-          el.href = '/icon-512.png';
+          el.href = '/icon-512.png?v=20261206b';
         }
       });
     const appleIcon = document.querySelector<HTMLLinkElement>(
@@ -585,7 +585,7 @@ const BtmfoodWorkspace: React.FC = () => {
     );
     if (appleIcon) {
       appleIcon.href =
-        meta && meta.id !== 'CLIENTE' ? iconHref : '/apple-touch-icon.png';
+        meta && meta.id !== 'CLIENTE' ? iconHref : '/apple-touch-icon.png?v=20261206b';
     }
 
     if (meta) {
@@ -3223,7 +3223,7 @@ const BtmfoodWorkspace: React.FC = () => {
                     <img
                       src={portal.appIconUrl}
                       alt={portal.homeTitle}
-                      className="w-8 h-8 rounded-lg object-cover bg-[#FF6A00] shrink-0"
+                      className="w-8 h-8 rounded-lg object-contain p-1 bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#E54D00] shrink-0"
                     />
                     <div className="min-w-0 flex-1">
                       <p className="text-xs leading-tight truncate">
@@ -3383,17 +3383,13 @@ const BtmfoodWorkspace: React.FC = () => {
     const loadingIconUrl = loadingPortalMeta?.appIconUrl ?? BTMFOOD_LOGO_URL;
     const loadingTitle = loadingPortalMeta?.homeTitle ?? 'BTMFood';
     return (
-      <div className="min-h-screen bg-gradient-to-br from-[#FF6A00] via-[#FF7417] to-[#E55300] text-white flex flex-col items-center justify-center p-6 select-none">
+      <div className="min-h-screen bg-[#FF4D00] text-white flex flex-col items-center justify-center p-6 select-none">
         <div className="relative flex items-center justify-center">
-          <span
-            aria-hidden="true"
-            className="absolute w-32 h-32 sm:w-36 sm:h-36 rounded-[2.25rem] border-4 border-white/50 btm-splash-ring"
-          />
-          <div className="relative z-10 w-28 h-28 sm:w-32 sm:h-32 rounded-[2rem] bg-[#FF6A00] border-2 border-white/40 shadow-2xl shadow-black/20 overflow-hidden flex items-center justify-center btm-splash-logo">
+          <div className="relative z-10 w-36 h-36 sm:w-40 sm:h-40 flex items-center justify-center btm-splash-logo">
             <img
               src={loadingIconUrl}
               alt={loadingTitle}
-              className="w-full h-full object-cover"
+              className="w-full h-full object-contain"
             />
           </div>
         </div>
@@ -3419,17 +3415,13 @@ const BtmfoodWorkspace: React.FC = () => {
       PORTAL_ENTRIES.find((p) => p.id === enteringSplashPortal) ??
       PORTAL_ENTRIES[0];
     return (
-      <div className="fixed inset-0 z-[100] bg-gradient-to-br from-[#FF6A00] via-[#FF7417] to-[#E55300] text-white flex flex-col items-center justify-center px-6 select-none">
+      <div className="fixed inset-0 z-[100] bg-[#FF4D00] text-white flex flex-col items-center justify-center px-6 select-none">
         <div className="relative flex items-center justify-center">
-          <span
-            aria-hidden="true"
-            className="absolute w-32 h-32 sm:w-36 sm:h-36 rounded-[2.25rem] border-4 border-white/60 btm-splash-ring"
-          />
-          <div className="relative z-10 w-28 h-28 sm:w-32 sm:h-32 rounded-[2rem] bg-[#FF6A00] border-2 border-white/45 shadow-2xl shadow-black/20 overflow-hidden flex items-center justify-center btm-splash-logo">
+          <div className="relative z-10 w-36 h-36 sm:w-40 sm:h-40 flex items-center justify-center btm-splash-logo">
             <img
               src={splashPortalMeta.appIconUrl}
               alt={splashPortalMeta.homeTitle}
-              className="w-full h-full object-cover"
+              className="w-full h-full object-contain"
             />
           </div>
         </div>
@@ -3510,14 +3502,12 @@ const BtmfoodWorkspace: React.FC = () => {
             </div>
 
             <div className="flex flex-col items-center text-center max-w-2xl mx-auto">
-              <div className="p-1.5 rounded-[28px] bg-white/20 shadow-2xl shadow-black/20 mb-4 sm:mb-5">
-                <img
-                  src={BTMFOOD_LOGO_URL}
-                  alt="BTM Food"
-                  referrerPolicy="no-referrer"
-                  className="w-22 h-22 sm:w-28 sm:h-28 rounded-[22px] object-cover bg-[#FF6600]"
-                />
-              </div>
+              <img
+                src={BTMFOOD_LOGO_URL}
+                alt="BTM Food"
+                referrerPolicy="no-referrer"
+                className="w-28 h-28 sm:w-36 sm:h-36 object-contain mb-3 sm:mb-4"
+              />
               <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white [text-wrap:balance]">
                 Central BTM Food
               </h1>
@@ -3550,12 +3540,14 @@ const BtmfoodWorkspace: React.FC = () => {
                 className="group rounded-3xl bg-white border border-[#FF6600]/15 hover:border-[#FF6600] shadow-lg shadow-[#FF6600]/10 hover:shadow-xl hover:shadow-[#FF6600]/20 transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between p-5 sm:p-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6600]"
               >
                 <div className="flex items-start gap-4">
-                  <img
-                    src={portal.appIconUrl}
-                    alt={portal.homeTitle}
-                    referrerPolicy="no-referrer"
-                    className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl object-cover shrink-0 shadow-md border border-[#FF6600]/15 bg-[#FF6600]"
-                  />
+                  <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#E54D00] p-2 shrink-0 shadow-md shadow-[#FF6600]/25 ring-1 ring-inset ring-white/20 flex items-center justify-center">
+                    <img
+                      src={portal.appIconUrl}
+                      alt={portal.homeTitle}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
                   <div className="min-w-0 flex-1 pt-0.5">
                     <p className="text-xs font-bold text-[#FF6600] tracking-wide">
                       {portalOrderLabels[portal.id]}
@@ -3742,7 +3734,7 @@ const BtmfoodWorkspace: React.FC = () => {
                 <img
                   src={activePortalMeta.appIconUrl}
                   alt={activePortalMeta.homeTitle}
-                  className="w-20 h-20 rounded-3xl object-cover bg-[#FF6A00] shadow-md"
+                  className="w-20 h-20 rounded-3xl object-contain p-2 bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#E54D00] shadow-md shadow-[#FF6600]/25 ring-1 ring-inset ring-white/20"
                 />
                 <div className="w-12 h-12 rounded-2xl bg-[#FFF0E6] text-[#FF6A00] flex items-center justify-center">
                   <Wrench className="w-6 h-6" />
@@ -3822,7 +3814,7 @@ const BtmfoodWorkspace: React.FC = () => {
                 <img
                   src={activePortalMeta.appIconUrl}
                   alt={activePortalMeta.homeTitle}
-                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl object-cover bg-[#FF6A00] shadow-lg shadow-[#FF6A00]/20"
+                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl object-contain p-2.5 bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#E54D00] shadow-lg shadow-[#FF6600]/25 ring-1 ring-inset ring-white/20"
                 />
                 <div className="space-y-0.5">
                   <span className="inline-block text-[11px] font-extrabold text-[#FF6A00] bg-[#FFF0E6] border border-[#FFD6BA] px-2.5 py-0.5 rounded-full">
@@ -3857,7 +3849,7 @@ const BtmfoodWorkspace: React.FC = () => {
                 <img
                   src={activePortalMeta.appIconUrl}
                   alt={activePortalMeta.loginTitle}
-                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover bg-[#FF6A00] shrink-0 shadow-sm border border-[#FFD6BA]"
+                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-contain p-1.5 bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#E54D00] shrink-0 shadow-sm shadow-[#FF6600]/20 ring-1 ring-inset ring-white/20"
                 />
                 <div className="min-w-0">
                   <span className="inline-block text-[11px] font-extrabold text-[#FF6A00] bg-[#FFF0E6] border border-[#FFD6BA] px-2.5 py-0.5 rounded-lg mb-1">
@@ -5610,7 +5602,7 @@ const BtmfoodWorkspace: React.FC = () => {
                 <img
                   src={BTMFOOD_LOGO_URL}
                   alt="BTMFood"
-                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover bg-[#FF6A00] border border-white/50 shrink-0 shadow-xs"
+                  className="w-9 h-9 sm:w-10 sm:h-10 object-contain drop-shadow-xs shrink-0"
                 />
                 <span className="font-display text-xs sm:text-base font-extrabold tracking-tight text-white truncate">
                   BTMFood - Bora tá na Mesa!
@@ -5697,7 +5689,7 @@ const BtmfoodWorkspace: React.FC = () => {
                   <img
                     src={BTMFOOD_LOGO_URL}
                     alt="BTMFood"
-                    className="w-20 h-20 rounded-3xl object-cover bg-[#FF6A00] shadow-md"
+                    className="w-20 h-20 rounded-3xl object-contain p-2 bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#E54D00] shadow-md shadow-[#FF6600]/25 ring-1 ring-inset ring-white/20"
                   />
                   <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-800 text-xs font-extrabold">
                     <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
@@ -5784,7 +5776,7 @@ const BtmfoodWorkspace: React.FC = () => {
             <img
               src={currentPortalMeta.appIconUrl}
               alt={currentPortalMeta.homeTitle}
-              className="w-20 h-20 rounded-3xl object-cover bg-[#FF6A00] shadow-md"
+              className="w-20 h-20 rounded-3xl object-contain p-2 bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#E54D00] shadow-md shadow-[#FF6600]/25 ring-1 ring-inset ring-white/20"
             />
             <div className="w-12 h-12 rounded-2xl bg-[#FFF0E6] text-[#FF6A00] flex items-center justify-center">
               <Wrench className="w-6 h-6" />
@@ -5870,7 +5862,7 @@ const BtmfoodWorkspace: React.FC = () => {
               <img
                 src={BTMFOOD_ICON_ADM_URL}
                 alt="BTM Área Administrativa"
-                className="w-8 h-8 rounded-lg object-cover border border-white/60 shrink-0 bg-[#FF6A00]"
+                className="w-9 h-9 object-contain drop-shadow-xs shrink-0"
               />
               <span className="font-display text-sm sm:text-base font-extrabold tracking-tight text-white truncate">
                 BTM Área Administrativa
@@ -5975,7 +5967,7 @@ const BtmfoodWorkspace: React.FC = () => {
                       : BTMFOOD_LOGO_URL
                   }
                   alt={currentPortalMeta.homeTitle}
-                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover bg-[#FF6A00] border border-white/40 shadow-sm shrink-0"
+                  className="w-9 h-9 sm:w-10 sm:h-10 object-contain drop-shadow-xs shrink-0"
                 />
                 <span className="truncate">
                   {enteredPortal === 'CLIENTE'
@@ -6242,11 +6234,11 @@ const BtmfoodWorkspace: React.FC = () => {
             <div>
               <div className="bg-[#FF6A00] pt-4 pb-8 px-4 sm:px-6 rounded-b-3xl shadow-md shadow-[#FF6A00]/15">
                 <div className="max-w-5xl mx-auto flex flex-col items-center text-center text-white space-y-3">
-                  <div className="w-20 h-20 rounded-3xl bg-[#FF6A00] border-2 border-white/45 shadow-lg overflow-hidden btm-splash-logo">
+                  <div className="w-24 h-24 flex items-center justify-center btm-splash-logo">
                     <img
                       src={currentPortalMeta.appIconUrl}
                       alt={currentPortalMeta.homeTitle}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain drop-shadow-md"
                     />
                   </div>
                   <div className="space-y-0.5">
@@ -6267,7 +6259,7 @@ const BtmfoodWorkspace: React.FC = () => {
                     <img
                       src={currentPortalMeta.appIconUrl}
                       alt={currentPortalMeta.homeTitle}
-                      className="w-14 h-14 rounded-2xl object-cover bg-[#FF6A00] mx-auto shadow-sm border border-[#FFD6BA]"
+                      className="w-14 h-14 rounded-2xl object-contain p-1.5 bg-[#FF6A00] mx-auto shadow-sm border border-[#FFD6BA]"
                     />
                     <p className="text-sm font-bold text-neutral-800">
                       Carregando lojas e dados do BTMFood...

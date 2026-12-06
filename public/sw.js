@@ -1,5 +1,5 @@
-const SHELL_CACHE = 'btmfood-shell-v19';
-const MEDIA_CACHE = 'btmfood-media-v15';
+const SHELL_CACHE = 'btmfood-shell-v20';
+const MEDIA_CACHE = 'btmfood-media-v16';
 const ACTIVE_CACHES = [SHELL_CACHE, MEDIA_CACHE];
 
 const APP_SHELL_ASSETS = [
@@ -10,20 +10,20 @@ const APP_SHELL_ASSETS = [
   '/manifest-entregador.json',
   '/manifest-adm.json',
   '/manifest-negocios.json',
-  '/favicon.ico',
-  '/icon-192.png',
-  '/icon-512.png',
-  '/icon-maskable-192.png',
-  '/icon-maskable-512.png',
-  '/apple-touch-icon.png',
+  '/favicon.ico?v=20261206b',
+  '/icon-192.png?v=20261206b',
+  '/icon-512.png?v=20261206b',
+  '/icon-maskable-192.png?v=20261206b',
+  '/icon-maskable-512.png?v=20261206b',
+  '/apple-touch-icon.png?v=20261206b',
 ];
 
 // Mídias públicas não sensíveis armazenadas no dispositivo do usuário (imagens e áudio)
 const STATIC_MEDIA_PRECACHE = [
-  '/assets/aistudio/btm_c_d0abfd2d.png',
-  '/assets/aistudio/btm_L_c3ae68a6.png',
-  '/assets/aistudio/Btm_entregas_d62a1e12.png',
-  '/assets/aistudio/ADM_a5ef7976.png',
+  '/assets/aistudio/btm_c_d0abfd2d.png?v=20261206b',
+  '/assets/aistudio/btm_L_c3ae68a6.png?v=20261206b',
+  '/assets/aistudio/Btm_entregas_d62a1e12.png?v=20261206b',
+  '/assets/aistudio/ADM_a5ef7976.png?v=20261206b',
   '/assets/aistudio/Battletoad_c67d5289.mp3',
 ];
 

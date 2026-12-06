@@ -1368,7 +1368,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           <img
             src={BTMFOOD_ICON_ENTREGADOR_URL}
             alt="BTM para Entregador"
-            className="w-16 h-16 rounded-2xl object-cover bg-[#FF6A00] mx-auto shadow-md border border-[#FFD6BA] btm-splash-logo"
+            className="w-16 h-16 rounded-2xl object-contain p-1 bg-[#FF6A00] mx-auto shadow-md border border-[#FFD6BA] btm-splash-logo"
           />
           <h2 className="text-base font-bold text-[#FF6A00]">
             Carregando seu perfil de entregador...

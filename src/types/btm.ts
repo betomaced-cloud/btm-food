@@ -1,10 +1,10 @@
 export type AppMode = 'ADM' | 'LOJA' | 'CLIENTE' | 'ENTREGADOR';
 
-export const BTMFOOD_LOGO_URL = '/assets/aistudio/btm_c_d0abfd2d.png';
-export const BTMFOOD_ICON_CLIENTE_URL = '/assets/aistudio/btm_c_d0abfd2d.png';
-export const BTMFOOD_ICON_LOJA_URL = '/assets/aistudio/btm_L_c3ae68a6.png';
-export const BTMFOOD_ICON_ENTREGADOR_URL = '/assets/aistudio/Btm_entregas_d62a1e12.png';
-export const BTMFOOD_ICON_ADM_URL = '/assets/aistudio/ADM_a5ef7976.png';
+export const BTMFOOD_LOGO_URL = '/assets/aistudio/btm_c_d0abfd2d.png?v=20261206b';
+export const BTMFOOD_ICON_CLIENTE_URL = '/assets/aistudio/btm_c_d0abfd2d.png?v=20261206b';
+export const BTMFOOD_ICON_LOJA_URL = '/assets/aistudio/btm_L_c3ae68a6.png?v=20261206b';
+export const BTMFOOD_ICON_ENTREGADOR_URL = '/assets/aistudio/Btm_entregas_d62a1e12.png?v=20261206b';
+export const BTMFOOD_ICON_ADM_URL = '/assets/aistudio/ADM_a5ef7976.png?v=20261206b';
 export const BTMFOOD_BETO_AVATAR_URL =
   '/src/assets/images/beto_admin_avatar_1795821056628.jpg';
 export const BTMFOOD_PROMO_COMBO_URL =
