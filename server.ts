@@ -5801,6 +5801,44 @@ async function startServer() {
         next();
       }
     });
+    app.use(async (req, res, next) => {
+      if (
+        req.method !== 'GET' ||
+        req.path.startsWith('/api/') ||
+        req.path.startsWith('/@') ||
+        req.path.startsWith('/src/') ||
+        req.path.startsWith('/node_modules/')
+      ) {
+        next();
+        return;
+      }
+      const ext = path.extname(req.path);
+      const isHtmlNav =
+        !ext ||
+        req.path === '/index.html' ||
+        req.path === '/app.html' ||
+        req.path === '/cliente/index.html';
+      if (!isHtmlNav) {
+        next();
+        return;
+      }
+      try {
+        const templatePath = path.resolve(process.cwd(), 'app.html');
+        if (!fs.existsSync(templatePath)) {
+          next();
+          return;
+        }
+        const rawTemplate = fs.readFileSync(templatePath, 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        res
+          .status(200)
+          .setHeader('Content-Type', 'text/html; charset=utf-8')
+          .setHeader('Cache-Control', 'no-cache')
+          .end(transformed);
+      } catch (err) {
+        next(err);
+      }
+    });
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
