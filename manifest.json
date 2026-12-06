@@ -1,10 +1,10 @@
 {
-  "id": "/",
+  "id": "/cliente",
   "name": "BTMFood",
   "short_name": "BTMFood",
   "description": "Peça comida nos melhores restaurantes da sua cidade",
   "start_url": "/cliente",
-  "scope": "/",
+  "scope": "/cliente",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait-primary",

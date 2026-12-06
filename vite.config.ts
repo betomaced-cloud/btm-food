@@ -32,6 +32,11 @@ export default defineConfig(() => {
             fs.copyFileSync(builtIndex, path.resolve(clienteDir, 'index.html'));
             fs.copyFileSync(builtIndex, path.resolve(distDir, '404.html'));
           }
+          const publicManifestCliente = path.resolve(__dirname, 'public/manifest-cliente.json');
+          if (fs.existsSync(distDir) && fs.existsSync(publicManifestCliente)) {
+            fs.copyFileSync(publicManifestCliente, path.resolve(distDir, 'manifest-cliente.json'));
+            fs.copyFileSync(publicManifestCliente, path.resolve(distDir, 'manifest.json'));
+          }
         },
       },
     ],
