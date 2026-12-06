@@ -3,11 +3,8 @@
     "relation": ["delegate_permission/common.handle_all_urls"],
     "target": {
       "namespace": "android_app",
-      "package_name": "studio.ai.btm_food.twa",
-      "sha256_cert_fingerprints": [
-        "D0:3F:C6:9E:79:50:34:AB:A0:AA:ED:0D:E3:F4:4E:A4:6D:40:A7:90:0B:58:46:9F:6E:83:43:19:26:86:4D:75",
-        "E0:2C:6C:11:DA:66:F8:B9:CE:93:75:9C:95:ED:6C:EB:86:1E:F5:96:F5:C0:57:56:9D:06:81:D6:31:E7:11:85"
-      ]
+      "package_name": "br.com.btmfood.twa",
+      "sha256_cert_fingerprints": ["EC:26:34:76:68:F8:81:D0:0A:D5:F4:84:4E:D6:1C:45:98:D7:9B:F1:C5:83:EA:D9:83:03:02:4F:95:57:BA:AD"]
     }
   }
 ]

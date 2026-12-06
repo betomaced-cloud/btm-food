@@ -83,7 +83,7 @@ export default defineConfig(() => {
           fs.writeFileSync(path.resolve(rootDir, '.nojekyll'), '', 'utf8');
           fs.writeFileSync(path.resolve(distDir, '.nojekyll'), '', 'utf8');
 
-          // 7. Mirror public/ root files (icons, manifests, sw.js, etc.) to repo root
+          // 7. Mirror public/ root files (icons, manifests, sw.js, etc.) and .well-known to repo root
           const publicDir = path.resolve(rootDir, 'public');
           if (fs.existsSync(publicDir)) {
             for (const entry of fs.readdirSync(publicDir, {withFileTypes: true})) {
@@ -94,6 +94,8 @@ export default defineConfig(() => {
               const destPath = path.resolve(rootDir, entry.name);
               if (entry.isFile()) {
                 fs.copyFileSync(srcPath, destPath);
+              } else if (entry.isDirectory() && entry.name === '.well-known') {
+                fs.cpSync(srcPath, destPath, {recursive: true, force: true});
               }
             }
           }

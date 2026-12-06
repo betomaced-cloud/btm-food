@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "br.com.btmfood.twa",
+      "sha256_cert_fingerprints": ["EC:26:34:76:68:F8:81:D0:0A:D5:F4:84:4E:D6:1C:45:98:D7:9B:F1:C5:83:EA:D9:83:03:02:4F:95:57:BA:AD"]
+    }
+  }
+]

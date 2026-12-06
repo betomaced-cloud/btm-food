@@ -5744,84 +5744,23 @@ async function startServer() {
     }
   );
 
-  // Digital Asset Links para verificação do APK TWA na Google Play Store (remove barra de URL no Android em btm-food.ai.studio)
-  const DEFAULT_PLAY_STORE_SHA256_LIST = [
-    'D0:3F:C6:9E:79:50:34:AB:A0:AA:ED:0D:E3:F4:4E:A4:6D:40:A7:90:0B:58:46:9F:6E:83:43:19:26:86:4D:75',
-    'E0:2C:6C:11:DA:66:F8:B9:CE:93:75:9C:95:ED:6C:EB:86:1E:F5:96:F5:C0:57:56:9D:06:81:D6:31:E7:11:85',
-  ];
-  const DEFAULT_PLAY_STORE_PACKAGES = ['studio.ai.btm_food.twa'];
-
+  // Digital Asset Links para verificação do APK TWA na Google Play Store (br.com.btmfood.twa)
   app.get('/.well-known/assetlinks.json', (_req, res) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cache-Control', 'no-cache');
-
-    const packageFingerprints = new Map<string, Set<string>>();
-    const addEntry = (pkg: string, fps: string[]) => {
-      const cleanPkg = pkg.trim();
-      if (!cleanPkg) return;
-      let set = packageFingerprints.get(cleanPkg);
-      if (!set) {
-        set = new Set<string>();
-        packageFingerprints.set(cleanPkg, set);
-      }
-      for (const fp of fps) {
-        const cleanFp = fp.trim().toUpperCase();
-        if (cleanFp) set.add(cleanFp);
-      }
-    };
-
-    const envPackages = (process.env.PLAY_STORE_PACKAGE_NAME || '')
-      .split(',')
-      .map((p) => p.trim())
-      .filter(Boolean);
-    const envFingerprints = (process.env.PLAY_STORE_SHA256_FINGERPRINTS || '')
-      .split(',')
-      .map((fp) => fp.trim().toUpperCase())
-      .filter(Boolean);
-    const allFingerprints = Array.from(
-      new Set([...DEFAULT_PLAY_STORE_SHA256_LIST, ...envFingerprints])
-    );
-
-    for (const pkg of [...envPackages, ...DEFAULT_PLAY_STORE_PACKAGES]) {
-      addEntry(pkg, allFingerprints);
-    }
-
-    const custom = process.env.PLAY_STORE_ASSETLINKS_JSON?.trim();
-    if (custom) {
-      try {
-        const parsed = JSON.parse(custom);
-        if (Array.isArray(parsed)) {
-          for (const item of parsed) {
-            const pkg =
-              typeof item?.target?.package_name === 'string'
-                ? item.target.package_name
-                : '';
-            const fps = Array.isArray(item?.target?.sha256_cert_fingerprints)
-              ? item.target.sha256_cert_fingerprints.filter(
-                  (v: unknown): v is string => typeof v === 'string'
-                )
-              : [];
-            if (pkg) {
-              addEntry(pkg, [...fps, ...allFingerprints]);
-            }
-          }
-        }
-      } catch {
-        // Ignora JSON inválido em PLAY_STORE_ASSETLINKS_JSON e mantém os pacotes padrão válidos
-      }
-    }
-
-    res.status(200).json(
-      Array.from(packageFingerprints.entries()).map(([packageName, fpSet]) => ({
+    res.status(200).json([
+      {
         relation: ['delegate_permission/common.handle_all_urls'],
         target: {
           namespace: 'android_app',
-          package_name: packageName,
-          sha256_cert_fingerprints: Array.from(fpSet),
+          package_name: 'br.com.btmfood.twa',
+          sha256_cert_fingerprints: [
+            'EC:26:34:76:68:F8:81:D0:0A:D5:F4:84:4E:D6:1C:45:98:D7:9B:F1:C5:83:EA:D9:83:03:02:4F:95:57:BA:AD',
+          ],
         },
-      }))
-    );
+      },
+    ]);
   });
 
   // Cabeçalhos padrão PWA para Play Store (TWA), Android e iOS + bloqueio da API de compartilhar do navegador
