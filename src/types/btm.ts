@@ -932,6 +932,15 @@ export const DEFAULT_GFOOD_STORE_FEE_TABLE: GfoodStoreFeeRow[] = [
 export const DEFAULT_TAXA_ENTREGADOR_APP_PCT = 25;
 export const DEFAULT_TAXA_LOJA_APP_PCT = 4.7;
 
+export const DEFAULT_TRANSITO_MENSAGENS: string[] = [
+  'Use sempre o capacete bem afivelado — sua segurança vem em primeiro lugar.',
+  'Respeite o sinal vermelho e a faixa de pedestres em todas as entregas.',
+  'Mantenha distância segura dos carros e redobre a atenção nos cruzamentos.',
+  'Evite mexer no celular com a moto em movimento — pare em local seguro.',
+  'Use a seta antes de mudar de faixa e mantenha os faróis sempre acesos.',
+  'Em pista molhada ou à noite, reduza a velocidade — nenhuma entrega vale sua vida.',
+];
+
 export interface GfoodPlatformRules {
   taxaEntregadorAppPct: number;
   taxaLojaAppPct: number;
@@ -951,6 +960,8 @@ export interface GfoodPlatformRules {
   linkCobrancaMercadoPago: string;
   chovendoAgora: boolean;
   lojaEntregadorUrl: string;
+  transitoMensagensAtivo: boolean;
+  transitoMensagens: string[];
   tabelaTaxasLoja: GfoodStoreFeeRow[];
 }
 
@@ -1044,6 +1055,19 @@ export function parseGfoodPlatformRules(
     chovendoAgora:
       String(strMap.chovendo_agora ?? 'false').toLowerCase() === 'true',
     lojaEntregadorUrl: (strMap.loja_entregador_url ?? '').trim(),
+    transitoMensagensAtivo:
+      String(strMap.transito_mensagens_ativo ?? 'true').toLowerCase() !== 'false',
+    transitoMensagens: (() => {
+      const raw = strMap.transito_mensagens_lista;
+      if (typeof raw !== 'string' || !raw.trim()) {
+        return DEFAULT_TRANSITO_MENSAGENS;
+      }
+      const lines = raw
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      return lines.length > 0 ? lines : DEFAULT_TRANSITO_MENSAGENS;
+    })(),
     tabelaTaxasLoja: parseGfoodStoreFeeTable(Array.isArray(configs) ? configs : []),
   };
 }
@@ -1327,6 +1351,18 @@ export const PLATFORM_CONFIG_KEYS: Array<{
     defaultValor: '',
     label: 'Link da Loja do Entregador (deixe vazio para exibir "Em breve")',
     hint: 'Exibido no botão inferior do app do entregador.',
+  },
+  {
+    chave: 'transito_mensagens_ativo',
+    defaultValor: 'true',
+    label: 'Exibir mensagens de educação no trânsito no App Entregador (true / false)',
+    hint: 'Liga ou desliga a faixa de mensagens passando na parte inferior do App Entregador.',
+  },
+  {
+    chave: 'transito_mensagens_lista',
+    defaultValor: DEFAULT_TRANSITO_MENSAGENS.join('\n'),
+    label: 'Mensagens de educação no trânsito para motoqueiros (1 por linha)',
+    hint: 'Mensagens exibidas em movimento contínuo na parte inferior do App Entregador.',
   },
   {
     chave: 'tabela_taxas_loja_json',

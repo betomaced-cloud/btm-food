@@ -687,17 +687,19 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
                 Meus pedidos
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onSelectMenuAction('ENDERECO');
-                }}
-                className="w-full px-4 py-2.5 text-left text-xs font-bold text-neutral-800 hover:bg-[#FFF0E6] hover:text-[#FF6A00] flex items-center gap-2.5 transition-colors"
-              >
-                <MapPin className="w-4 h-4 text-[#FF6A00]" />
-                Meu endereço
-              </button>
+              {portal !== 'ENTREGADOR' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onSelectMenuAction('ENDERECO');
+                  }}
+                  className="w-full px-4 py-2.5 text-left text-xs font-bold text-neutral-800 hover:bg-[#FFF0E6] hover:text-[#FF6A00] flex items-center gap-2.5 transition-colors"
+                >
+                  <MapPin className="w-4 h-4 text-[#FF6A00]" />
+                  Meu endereço
+                </button>
+              )}
 
               {portal === 'ENTREGADOR' && (
                 <button

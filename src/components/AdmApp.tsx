@@ -54,6 +54,7 @@ import {
   BootstrapData,
   Cliente,
   Colaborador,
+  DEFAULT_TRANSITO_MENSAGENS,
   DRIVER_VEHICLE_OPTIONS,
   DriverVehicleType,
   Entregador,
@@ -1169,6 +1170,24 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     () => parseGfoodPlatformRules(data.configuracoes),
     [data.configuracoes]
   );
+
+  const [transitoAtivoInput, setTransitoAtivoInput] = useState<boolean>(
+    admPlatformRules.transitoMensagensAtivo
+  );
+  const [transitoMensagensInput, setTransitoMensagensInput] = useState<string>(
+    admPlatformRules.transitoMensagens.join('\n')
+  );
+  const transitoMensagensDirtyRef = useRef(false);
+
+  useEffect(() => {
+    setTransitoAtivoInput(admPlatformRules.transitoMensagensAtivo);
+    if (!transitoMensagensDirtyRef.current) {
+      setTransitoMensagensInput(admPlatformRules.transitoMensagens.join('\n'));
+    }
+  }, [
+    admPlatformRules.transitoMensagensAtivo,
+    admPlatformRules.transitoMensagens,
+  ]);
 
   const pendingVehicleChangeRequests = useMemo(() => {
     const all = parseDriverVehicleChangeRequests(data.configuracoes).filter(
@@ -3736,6 +3755,168 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                 })}
               </div>
             </div>
+
+            {/* Faixa de Educação no Trânsito — App Entregador */}
+            {isMainAdmin && (
+              <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-[#FFF4EC] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
+                      <ShieldCheck className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-extrabold text-slate-900">
+                        Educação no Trânsito — App Entregador
+                      </h2>
+                      <p className="text-[11px] text-slate-500">
+                        Mensagens educativas que passam na parte inferior da tela dos entregadores.
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={transitoAtivoInput}
+                    disabled={isWorking}
+                    onClick={async () => {
+                      const next = !transitoAtivoInput;
+                      setTransitoAtivoInput(next);
+                      const ok = await runAdmCall(
+                        () =>
+                          apiFetch('/api/configuracoes', {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              items: [
+                                {
+                                  chave: 'transito_mensagens_ativo',
+                                  valor: next ? 'true' : 'false',
+                                },
+                              ],
+                            }),
+                          }),
+                        next
+                          ? 'Mensagens de educação no trânsito LIGADAS no App Entregador.'
+                          : 'Mensagens de educação no trânsito DESLIGADAS no App Entregador.'
+                      );
+                      if (!ok) {
+                        setTransitoAtivoInput(!next);
+                      }
+                    }}
+                    className={`inline-flex items-center gap-2 rounded-full pl-1.5 pr-3 h-9 border transition-colors cursor-pointer disabled:opacity-50 shrink-0 ${
+                      transitoAtivoInput
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                        : 'bg-slate-100 border-slate-300 text-slate-600'
+                    }`}
+                  >
+                    <span
+                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                        transitoAtivoInput ? 'bg-emerald-500' : 'bg-slate-400'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
+                          transitoAtivoInput ? 'translate-x-4.5' : 'translate-x-1'
+                        }`}
+                      />
+                    </span>
+                    <span className="text-xs font-extrabold uppercase tracking-wide">
+                      {transitoAtivoInput ? 'Ligado' : 'Desligado'}
+                    </span>
+                  </button>
+                </div>
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const cleanedLines = transitoMensagensInput
+                      .split(/\r?\n/)
+                      .map((line) => line.trim())
+                      .filter(Boolean);
+                    if (cleanedLines.length === 0) {
+                      onNotify(
+                        'err',
+                        'Escreva pelo menos 1 mensagem de educação no trânsito (ou clique em Restaurar padrão).'
+                      );
+                      return;
+                    }
+                    const payloadValue = cleanedLines.join('\n');
+                    const ok = await runAdmCall(
+                      () =>
+                        apiFetch('/api/configuracoes', {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            items: [
+                              {
+                                chave: 'transito_mensagens_ativo',
+                                valor: transitoAtivoInput ? 'true' : 'false',
+                              },
+                              {
+                                chave: 'transito_mensagens_lista',
+                                valor: payloadValue,
+                              },
+                            ],
+                          }),
+                        }),
+                      'Mensagens de educação no trânsito atualizadas no App Entregador!'
+                    );
+                    if (ok) {
+                      transitoMensagensDirtyRef.current = false;
+                      setTransitoMensagensInput(payloadValue);
+                    }
+                  }}
+                  className="space-y-3"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-700">
+                        Mensagens passando para motoqueiros (1 mensagem por linha)
+                      </label>
+                      <span className="text-[11px] font-bold text-[#FF6A00] font-mono-num">
+                        {
+                          transitoMensagensInput
+                            .split(/\r?\n/)
+                            .map((l) => l.trim())
+                            .filter(Boolean).length
+                        }{' '}
+                        mensagens
+                      </span>
+                    </div>
+                    <textarea
+                      rows={6}
+                      value={transitoMensagensInput}
+                      onChange={(e) => {
+                        transitoMensagensDirtyRef.current = true;
+                        setTransitoMensagensInput(e.target.value);
+                      }}
+                      placeholder="Escreva uma mensagem educativa por linha..."
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#FF6A00] focus:bg-white resize-y"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      disabled={isWorking}
+                      onClick={() => {
+                        transitoMensagensDirtyRef.current = true;
+                        setTransitoMensagensInput(DEFAULT_TRANSITO_MENSAGENS.join('\n'));
+                      }}
+                      className="h-9 px-3.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      Restaurar padrão
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isWorking}
+                      className="h-9 px-5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      Salvar mensagens
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
           </div>
         )}
 

@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   BellRing,
+  Bug,
   Camera,
   CheckCircle2,
   Clock,
@@ -22,7 +23,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
-  Sun,
+  User,
   Volume2,
   VolumeX,
   Wallet,
@@ -43,9 +44,7 @@ import {
   MAX_DISPATCH_RADIUS_KM,
   Pedido,
   formatBRL,
-  formatClimaDeclaracaoLabel,
   formatDateTime,
-  formatOrderStatusLabel,
   fromCents,
   getDriverVehicleDisplayLabel,
   getProximityDispatchQueue,
@@ -61,7 +60,6 @@ import {
   stripDocumentDigits,
   toCents,
 } from '../types/btm.ts';
-import { summarizeRegionalWeather } from '../lib/weather.ts';
 import {
   playDriverAlertTest,
   playDriverNewRideAlert,
@@ -75,7 +73,6 @@ import {
 } from './EmailVerificationModal.tsx';
 import { OrderChatBox } from './OrderChatBox.tsx';
 import { EntregadorRunMap } from './EntregadorRunMap.tsx';
-import { WeatherResponsibilityWarningBox } from './WeatherAccountabilityBanner.tsx';
 
 interface SingleSwipeTrackProps {
   disabled?: boolean;
@@ -425,11 +422,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   const [vehicleReqError, setVehicleReqError] = useState<string | null>(null);
   const [profileVehicleLockWarning, setProfileVehicleLockWarning] = useState(false);
 
-  // Sistema de Responsabilidade por Tempo / Estrada
-  const [onlineWeatherModalOpen, setOnlineWeatherModalOpen] = useState(false);
-  const [selectedClimaOnline, setSelectedClimaOnline] = useState<
-    '' | 'TEMPO_BOM' | 'MAU_TEMPO'
-  >('');
+  // Sistema de ocorrência em estrada / barro durante a entrega
   const [mudReportOpen, setMudReportOpen] = useState(false);
   const [mudReportMensagem, setMudReportMensagem] = useState(
     'Agarrei no barro a caminho do cliente.'
@@ -437,8 +430,13 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   const [mudReportClienteMentiu, setMudReportClienteMentiu] = useState(false);
   const [mudReportBusy, setMudReportBusy] = useState(false);
 
-  // Painel de veículo do entregador (CPF e Foto são pedidos apenas no cadastro inicial)
+  // Modais do menu do entregador (Meu Perfil / Meu Veículo) e relato de erro
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileModalSection, setProfileModalSection] = useState<'PERFIL' | 'ENDERECO'>('PERFIL');
   const [securityPanelOpen, setSecurityPanelOpen] = useState(false);
+  const [bugReportOpen, setBugReportOpen] = useState(false);
+  const [bugReportText, setBugReportText] = useState('');
+  const [bugReportBusy, setBugReportBusy] = useState(false);
 
   const platformRules = useMemo(
     () => parseGfoodPlatformRules(data.configuracoes),
@@ -519,10 +517,20 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     if (!menuSignal) return;
     if (lastProcessedMenuTickRef.current === menuSignal.tick) return;
     lastProcessedMenuTickRef.current = menuSignal.tick;
-    if (menuSignal.type === 'MEU_VEICULO') {
+    if (menuSignal.type === 'PERFIL') {
+      setSecurityPanelOpen(false);
+      setProfileModalSection('PERFIL');
+      setProfileModalOpen(true);
+    } else if (menuSignal.type === 'ENDERECO') {
+      setSecurityPanelOpen(false);
+      setProfileModalSection('ENDERECO');
+      setProfileModalOpen(true);
+    } else if (menuSignal.type === 'MEU_VEICULO') {
+      setProfileModalOpen(false);
       setProfileVehicleLockWarning(false);
       setSecurityPanelOpen(true);
     } else if (menuSignal.type === 'PEDIDOS') {
+      setProfileModalOpen(false);
       setSecurityPanelOpen(false);
       if (activeRunRef.current) {
         setRunMinimizedToHome(true);
@@ -531,54 +539,56 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     }
   }, [menuSignal?.type, menuSignal?.tick]);
 
-  const regionalWeather = useMemo(() => {
-    if (!activeEntregador) {
-      return {
-        peerMauTempoDrivers: 0,
-        peerTempoBomDrivers: 0,
-        totalMauTempoDrivers: 0,
-        totalTempoBomDrivers: 0,
-        totalMauTempoLojas: 0,
-        totalTempoBomLojas: 0,
-        allOtherDriversMarkedBadWeather: false,
-      };
-    }
-    return summarizeRegionalWeather({
-      entregadores: data.entregadores,
-      lojas: data.lojas,
-      region: {
-        cidade: activeEntregador.cidade,
-        lat: activeEntregador.lat,
-        lng: activeEntregador.lng,
-      },
-      excludeEntregadorId: activeEntregador.id,
-    });
-  }, [data.entregadores, data.lojas, activeEntregador]);
+  useEffect(() => {
+    if (!profileModalOpen && !securityPanelOpen && !bugReportOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setProfileModalOpen(false);
+        setSecurityPanelOpen(false);
+        setBugReportOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [profileModalOpen, securityPanelOpen, bugReportOpen]);
 
-  const openOnlineWeatherModal = () => {
-    setSelectedClimaOnline('');
-    setOnlineWeatherModalOpen(true);
-  };
-
-  const handleConfirmOnlineWithWeather = async () => {
-    if (!activeEntregador || !selectedClimaOnline) return;
-    if (
-      selectedClimaOnline === 'TEMPO_BOM' &&
-      regionalWeather.allOtherDriversMarkedBadWeather
-    ) {
-      onNotify?.(
-        'err',
-        'Todos os outros entregadores da sua região marcaram Mau tempo. Não é permitido marcar Tempo bom sozinho.'
-      );
+  const handleSubmitBugReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeEntregador || bugReportBusy) return;
+    const msg = bugReportText.trim();
+    if (msg.length < 4) {
+      onNotify?.('err', 'Descreva brevemente o erro encontrado.');
       return;
     }
-    const chosen = selectedClimaOnline;
-    setOnlineWeatherModalOpen(false);
-    setSelectedClimaOnline('');
-    // Pré-carrega e desbloqueia o MP3 local na memória assim que o entregador fica ONLINE
+    setBugReportBusy(true);
+    try {
+      await apiFetch('/api/suporte', {
+        method: 'POST',
+        body: JSON.stringify({
+          origem: 'ENTREGADOR',
+          remetenteNome: activeEntregador.nome || 'Entregador BTMFood',
+          assunto: 'Relato de erro no App Entregador',
+          mensagem: msg,
+        }),
+      });
+      setBugReportText('');
+      setBugReportOpen(false);
+      onNotify?.('ok', 'Erro relatado com sucesso! Nossa equipe vai verificar.');
+    } catch (err: unknown) {
+      onNotify?.(
+        'err',
+        err instanceof Error ? err.message : 'Não foi possível enviar o relato.'
+      );
+    } finally {
+      setBugReportBusy(false);
+    }
+  };
+
+  const handleGoOnlineDirect = async () => {
+    if (!activeEntregador) return;
     void preloadDriverAlertAudio();
     unlockDriverAudio();
-    await onToggleGps(activeEntregador.id, true, chosen);
+    await onToggleGps(activeEntregador.id, true);
   };
 
   const handleReportMudIncident = async () => {
@@ -996,16 +1006,21 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     }
   };
 
+  const testingAlertSoundRef = useRef(false);
+
   const handleTestDriverSound = async () => {
-    if (testingAlertSound) {
+    if (testingAlertSoundRef.current || testingAlertSound) {
+      testingAlertSoundRef.current = false;
       stopDriverAlert();
       setTestingAlertSound(false);
       return;
     }
+    testingAlertSoundRef.current = true;
     setTestingAlertSound(true);
     try {
       await playDriverAlertTest();
     } finally {
+      testingAlertSoundRef.current = false;
       setTestingAlertSound(false);
     }
   };
@@ -1017,6 +1032,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     window.addEventListener('pointerdown', onPointer, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', onPointer);
+      testingAlertSoundRef.current = false;
       stopDriverAlert();
     };
   }, []);
@@ -1037,55 +1053,50 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     }
   }, [activeEntregador?.gpsAtivo, activeEntregador?.status, soundAlertEnabled]);
 
+  const ringingKey = dispatchOverview.ringingForMe
+    .map((r) => `${r.pedido.id}:${r.pedido.chamadaIniciadaEm ?? ''}`)
+    .join(',');
+  const firstRingingRide = dispatchOverview.ringingForMe[0];
+  const firstRingingSubtitle = firstRingingRide
+    ? `Pedido #${firstRingingRide.pedido.id} · ${firstRingingRide.loja?.nome ?? 'Coleta disponível'}`
+    : undefined;
+
   const prevRingingKeyRef = useRef<string>('');
   useEffect(() => {
-    const key = dispatchOverview.ringingForMe
-      .map((r) => `${r.pedido.id}:${r.pedido.chamadaIniciadaEm ?? ''}`)
-      .join(',');
-
-    if (!key || !soundAlertEnabled) {
+    if (!soundAlertEnabled) {
+      testingAlertSoundRef.current = false;
+      setTestingAlertSound(false);
       stopDriverAlert();
-      prevRingingKeyRef.current = key;
+      prevRingingKeyRef.current = '';
       return;
     }
 
-    if (key !== prevRingingKeyRef.current) {
-      const firstRide = dispatchOverview.ringingForMe[0];
-      const subtitle = firstRide
-        ? `Pedido #${firstRide.pedido.id} · ${firstRide.loja?.nome ?? 'Coleta disponível'}`
-        : undefined;
-      void playDriverNewRideAlert(subtitle);
+    if (!ringingKey) {
+      if (prevRingingKeyRef.current && !testingAlertSoundRef.current) {
+        stopDriverAlert();
+      }
+      prevRingingKeyRef.current = '';
+      return;
     }
-    prevRingingKeyRef.current = key;
-  }, [dispatchOverview.ringingForMe, soundAlertEnabled]);
 
-  const deliveredByMe = useMemo(() => {
-    if (!activeEntregador) return [];
-    return data.pedidos.filter(
-      (p) =>
-        p.entregadorId === activeEntregador.id &&
-        (p.status === 'ENTREGUE' ||
-          p.status === 'DEVOLVIDO' ||
-          p.status === 'NAO_DEVOLVIDO')
-    );
-  }, [data.pedidos, activeEntregador]);
+    if (ringingKey !== prevRingingKeyRef.current) {
+      testingAlertSoundRef.current = false;
+      setTestingAlertSound(false);
+      void playDriverNewRideAlert(firstRingingSubtitle);
+    }
+    prevRingingKeyRef.current = ringingKey;
+  }, [ringingKey, soundAlertEnabled, firstRingingSubtitle]);
 
-  const isSimulating =
-    activeEntregador !== null && simulatingGpsForId === activeEntregador.id;
+  void simulatingGpsForId;
+  void onToggleSimulatingGps;
 
   return (
-    <div className="pb-4">
-      {/* Cabeçalho do Entregador — compacto e profissional para celular */}
-      <div className="bg-gradient-to-br from-[#FF7518] via-[#FF6A00] to-[#E55600] text-white pt-3 pb-4 px-4 sm:px-6 rounded-b-3xl shadow-md shadow-[#FF6A00]/20">
+    <div className="min-h-[calc(100vh-4rem)] bg-gradient-to-b from-[#FFF1E5] via-[#FFF7F0] to-[#FFECDD] pb-16">
+      {/* Cabeçalho do Entregador — vibrante, compacto e profissional para celular */}
+      <div className="bg-gradient-to-br from-[#FF7D1F] via-[#FF6A00] to-[#D94D00] text-white pt-3.5 pb-5 px-4 sm:px-6 rounded-b-[28px] shadow-lg shadow-[#FF6A00]/25 border-b border-[#FF9447]/35">
         <div className="max-w-4xl mx-auto space-y-3">
           <div className="flex items-start sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0 flex-1">
-              <img
-                src={BTMFOOD_ICON_ENTREGADOR_URL}
-                alt="BTM para Entregador"
-                referrerPolicy="no-referrer"
-                className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl object-cover bg-[#FF6A00] border border-white/40 shadow-sm shrink-0"
-              />
+            <div className="flex items-center min-w-0 flex-1">
               <div className="min-w-0 flex-1">
                 {activeEntregador ? (
                   (() => {
@@ -1128,7 +1139,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                               if (isDriverOnline) {
                                 void onToggleGps(activeEntregador.id, false);
                               } else {
-                                openOnlineWeatherModal();
+                                void handleGoOnlineDirect();
                               }
                             }}
                             className="inline-flex items-center gap-1.5 rounded-full bg-white/95 hover:bg-white pl-1 pr-2.5 h-7 shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer shrink-0"
@@ -1169,25 +1180,13 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                 )}
               </div>
             </div>
-
-            <button
-              type="button"
-              onClick={() =>
-                onOpenSupport(activeEntregador?.nome || 'Entregador BTMFood')
-              }
-              className="h-10 px-3 sm:px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors active:scale-95 shrink-0 cursor-pointer whitespace-nowrap"
-            >
-              <Headphones className="w-4 h-4 shrink-0" />
-              <span className="sm:hidden">Suporte</span>
-              <span className="hidden sm:inline">Fale com Suporte</span>
-            </button>
           </div>
 
           {/* Caixinhas compactas de Saldo a receber e Já recebido (ocultas durante tela focada da entrega) */}
           {mode === 'painel' && activeEntregador && !isShowingDeliveryScreen && (
-            <div className="grid grid-cols-2 gap-2.5 pt-2.5 border-t border-white/15">
-              <div className="bg-white rounded-xl px-3 py-2.5 text-neutral-900 shadow-xs">
-                <div className="flex items-center justify-between gap-1 text-[11px] text-neutral-500 font-semibold">
+            <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-white/20">
+              <div className="bg-gradient-to-br from-white to-[#FFF4EB] rounded-2xl px-3.5 py-2.5 text-neutral-900 shadow-sm border border-white/70">
+                <div className="flex items-center justify-between gap-1 text-[11px] text-[#B84700] font-bold">
                   <span className="truncate">Saldo a receber</span>
                   <Wallet className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
                 </div>
@@ -1196,8 +1195,8 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                 </p>
               </div>
 
-              <div className="bg-white/92 rounded-xl px-3 py-2.5 text-neutral-900 shadow-xs">
-                <div className="flex items-center justify-between gap-1 text-[11px] text-neutral-500 font-semibold">
+              <div className="bg-gradient-to-br from-white/95 to-[#FFF7F0] rounded-2xl px-3.5 py-2.5 text-neutral-900 shadow-sm border border-white/60">
+                <div className="flex items-center justify-between gap-1 text-[11px] text-neutral-600 font-bold">
                   <span className="truncate">Já recebido</span>
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                 </div>
@@ -1338,106 +1337,21 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           </div>
         )}
 
-      {/* Controle Obrigatório de GPS (oculto durante tela focada da entrega) */}
+      {/* Alerta compacto caso a permissão de GPS seja bloqueada ao ativar o modo ONLINE */}
       {mode === 'painel' &&
         activeEntregador &&
         !isShowingDeliveryScreen &&
-        activeEntregador.status !== 'RESERVA' && (() => {
-          const isCooldownPaused = Boolean(
-            activeEntregador.inativoAte &&
-              new Date(activeEntregador.inativoAte).getTime() > Date.now()
-          );
-          return (
-            <div
-              className={`rounded-3xl p-5 border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 ${
-                activeEntregador.gpsAtivo
-                  ? 'bg-[#FFF0E6] border-[#FF6A00]/30'
-                  : 'bg-[#FFF0E6]/60 border-[#FFD6BA]'
-              }`}
-            >
-              <div className="flex items-start gap-3">
-                <div
-                  className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
-                    activeEntregador.gpsAtivo
-                      ? 'bg-[#FF6A00] text-white'
-                      : 'bg-white text-[#FF6A00] border border-[#FFD6BA]'
-                  }`}
-                >
-                  {activeEntregador.gpsAtivo ? (
-                    <LocateFixed className="w-5 h-5" />
-                  ) : (
-                    <LocateOff className="w-5 h-5" />
-                  )}
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-[#FF6A00]">
-                    {activeEntregador.gpsAtivo
-                      ? 'Localização GPS Real Ligada — Você está ONLINE'
-                      : 'Localização GPS Desligada — Você está OFFLINE'}
-                  </h2>
-                  <p className="text-xs text-neutral-700 mt-0.5">
-                    {activeEntregador.gpsAtivo
-                      ? `GPS real atualizando a cada 10 segundos. Você recebe pedidos no raio de ${MAX_DISPATCH_RADIUS_KM} km da loja e do cliente (mais próximo toca primeiro).`
-                      : 'Ligue o GPS para ficar ONLINE e receber pedidos'}
-                  </p>
-                  {gpsWarningMessage && !activeEntregador.gpsAtivo && (
-                    <div className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-red-50 border border-red-200 px-3 py-1.5 text-xs font-extrabold text-red-700">
-                      <AlertTriangle className="w-4 h-4 shrink-0" />
-                      <span>{gpsWarningMessage}</span>
-                    </div>
-                  )}
-                  {activeEntregador.lat !== null && activeEntregador.lng !== null && (
-                    <p className="text-[11px] font-mono-num text-[#FF6A00] font-semibold mt-1">
-                      Posição atual: {activeEntregador.lat.toFixed(5)},{' '}
-                      {activeEntregador.lng.toFixed(5)}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto shrink-0">
-                <button
-                  type="button"
-                  disabled={busy || (!activeEntregador.gpsAtivo && isCooldownPaused)}
-                  onClick={() => {
-                    if (activeEntregador.gpsAtivo) {
-                      void onToggleGps(activeEntregador.id, false);
-                    } else {
-                      openOnlineWeatherModal();
-                    }
-                  }}
-                  className="w-full sm:w-auto min-h-[44px] py-2 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-bold text-center leading-tight transition-colors disabled:opacity-45"
-                >
-                  {isCooldownPaused && !activeEntregador.gpsAtivo
-                    ? 'Suspenso / Inativo'
-                    : activeEntregador.gpsAtivo
-                    ? 'Desligar GPS (Ficar OFFLINE)'
-                    : 'Ligar GPS (Ficar ONLINE)'}
-                </button>
-
-                {activeEntregador.gpsAtivo && (
-                  <button
-                    type="button"
-                    onClick={() => onToggleSimulatingGps(activeEntregador.id)}
-                    className={`w-full sm:w-auto min-h-[44px] py-2 px-4 rounded-xl text-xs font-bold text-center leading-tight border transition-colors ${
-                      isSimulating
-                        ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                        : 'bg-white text-[#FF6A00] border-[#FF6A00]/40 hover:bg-[#FFF0E6]'
-                    }`}
-                  >
-                    {isSimulating
-                      ? 'Movendo na sua região...'
-                      : 'Simular Movimento GPS'}
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })()}
+        gpsWarningMessage &&
+        !activeEntregador.gpsAtivo && (
+          <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 flex items-center gap-2.5 text-xs font-extrabold text-red-700">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{gpsWarningMessage}</span>
+          </div>
+        )}
 
       {/* Configuração de Som de Aviso (oculto durante tela focada da entrega) */}
       {mode === 'painel' && activeEntregador && !isShowingDeliveryScreen && (
-        <div className="bg-white border border-[#FFD6BA] rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="bg-gradient-to-br from-white via-[#FFF9F4] to-[#FFEFE3] border border-[#FFBE8C] rounded-3xl p-4 sm:p-5 shadow-sm shadow-[#FF6A00]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
             <div
               className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
@@ -1501,76 +1415,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
         </div>
       )}
 
-      {/* Clima Sincronizado da Região (oculto durante tela focada da entrega) */}
-      {mode === 'painel' && activeEntregador && !isShowingDeliveryScreen && (
-        <div
-          className={`rounded-3xl p-4 sm:p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-            activeEntregador.climaDeclarado === 'MAU_TEMPO' ||
-            regionalWeather.totalMauTempoDrivers > 0
-              ? 'bg-red-50 border-red-300'
-              : 'bg-emerald-50/70 border-emerald-200'
-          }`}
-        >
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              {activeEntregador.climaDeclarado === 'MAU_TEMPO' ||
-              regionalWeather.totalMauTempoDrivers > 0 ? (
-                <CloudRain className="w-4 h-4 text-red-700 shrink-0" />
-              ) : (
-                <Sun className="w-4 h-4 text-emerald-700 shrink-0" />
-              )}
-              <span className="text-xs font-extrabold uppercase tracking-wide text-neutral-900">
-                Clima Sincronizado na Sua Região{' '}
-                {activeEntregador.cidade ? `(${activeEntregador.cidade})` : ''}
-              </span>
-              {activeEntregador.climaDeclarado && (
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
-                    activeEntregador.climaDeclarado === 'MAU_TEMPO'
-                      ? 'bg-red-600 text-white'
-                      : 'bg-emerald-600 text-white'
-                  }`}
-                >
-                  Sua marcação:{' '}
-                  {formatClimaDeclaracaoLabel(activeEntregador.climaDeclarado)}
-                </span>
-              )}
-            </div>
 
-            {activeEntregador.climaDeclarado === 'MAU_TEMPO' ? (
-              <p className="text-xs font-extrabold text-red-900">
-                Você e mais {regionalWeather.peerMauTempoDrivers} entregadores marcaram Mau tempo na sua região
-              </p>
-            ) : regionalWeather.peerMauTempoDrivers > 0 ? (
-              <p className="text-xs font-bold text-red-800">
-                Atenção: {regionalWeather.peerMauTempoDrivers} entregador(es) na sua região marcaram Mau tempo agora.
-              </p>
-            ) : (
-              <p className="text-xs text-neutral-700">
-                Sua marcação de clima fica visível para todos os outros entregadores da região, para a loja e para o sistema.
-              </p>
-            )}
-
-            <p className="text-[11px] text-neutral-600">
-              Região agora: <strong>{regionalWeather.totalMauTempoDrivers}</strong> entregador(es) em Mau tempo ·{' '}
-              <strong>{regionalWeather.totalTempoBomDrivers}</strong> em Tempo bom · Lojas:{' '}
-              <strong>{regionalWeather.totalMauTempoLojas}</strong> Mau tempo /{' '}
-              <strong>{regionalWeather.totalTempoBomLojas}</strong> Tempo bom.
-            </p>
-          </div>
-
-          {activeEntregador.gpsAtivo && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={openOnlineWeatherModal}
-              className="w-full sm:w-auto h-9 px-3.5 rounded-xl bg-white border border-neutral-300 hover:border-[#FF6A00] text-xs font-extrabold text-neutral-800 shrink-0"
-            >
-              Atualizar Clima
-            </button>
-          )}
-        </div>
-      )}
 
       {/* Aviso quando perfil do entregador ainda está sincronizando */}
       {!activeEntregador && (
@@ -1674,7 +1519,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                   if (activeEntregador.gpsAtivo) {
                     void onToggleGps(activeEntregador.id, false);
                   } else {
-                    openOnlineWeatherModal();
+                    void handleGoOnlineDirect();
                   }
                 }}
                 className="h-11 px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-bold inline-flex items-center gap-2"
@@ -2145,15 +1990,15 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
 
             {/* Chamada de Corrida por Proximidade (Raio do Veículo, Mais Próximo Primeiro) */}
             {!activeRun && (
-              <section className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-lg font-bold text-[#FF6A00]">
+              <section className="bg-white/95 border border-[#FFC496] rounded-3xl p-4 sm:p-5 shadow-sm shadow-[#FF6A00]/10 space-y-3.5">
+                <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#FFE2CC]">
+                  <h2 className="text-base sm:text-lg font-extrabold text-[#E55600]">
                     Chamadas para Você ({dispatchOverview.ringingForMe.length})
                   </h2>
                   <button
                     type="button"
                     onClick={onRefresh}
-                    className="text-xs font-bold text-[#FF6A00] inline-flex items-center gap-1 hover:underline"
+                    className="h-8 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3CE] border border-[#FFC99E] text-xs font-extrabold text-[#FF6A00] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     Atualizar
@@ -2162,22 +2007,26 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
 
                 {activeEntregador.status === 'OFFLINE' ||
                 !activeEntregador.gpsAtivo ? (
-                  <div className="bg-[#FFF0E6]/60 border border-[#FFD6BA] rounded-2xl p-6 text-center space-y-2">
-                    <LocateOff className="w-6 h-6 text-[#FF6A00] mx-auto" />
-                    <p className="text-sm font-bold text-[#FF6A00]">
-                      Ligue o GPS para ficar ONLINE e receber pedidos
+                  <div className="bg-gradient-to-br from-[#FFF1E5] to-[#FFE4CE] border border-[#FFBE8C] rounded-2xl p-6 text-center space-y-2">
+                    <div className="w-11 h-11 rounded-2xl bg-[#FF6A00] text-white flex items-center justify-center mx-auto shadow-sm shadow-[#FF6A00]/30">
+                      <LocateOff className="w-5 h-5" />
+                    </div>
+                    <p className="text-sm font-extrabold text-[#D94E00]">
+                      Você está OFFLINE
                     </p>
-                    <p className="text-xs text-neutral-600">
-                      Ative a permissão de localização GPS acima para entrar no radar de {MAX_DISPATCH_RADIUS_KM} km das lojas e clientes na sua região.
+                    <p className="text-xs text-neutral-700 max-w-xs mx-auto">
+                      Ative a chave ONLINE no topo da tela para começar a receber corridas na sua região.
                     </p>
                   </div>
                 ) : dispatchOverview.ringingForMe.length === 0 ? (
-                  <div className="bg-[#FFF0E6]/60 border border-[#FFD6BA] rounded-2xl p-6 text-center space-y-2">
-                    <Clock className="w-6 h-6 text-[#FF6A00] mx-auto" />
-                    <p className="text-sm font-semibold text-neutral-700">
+                  <div className="bg-gradient-to-br from-[#FFF3E8] to-[#FFE8D6] border border-[#FFC496] rounded-2xl p-6 text-center space-y-2">
+                    <div className="w-11 h-11 rounded-2xl bg-[#FF6A00]/15 text-[#FF6A00] flex items-center justify-center mx-auto">
+                      <Clock className="w-5 h-5" />
+                    </div>
+                    <p className="text-sm font-bold text-[#C84A00]">
                       Nenhuma corrida tocando para você neste instante.
                     </p>
-                    <p className="text-xs text-neutral-500">
+                    <p className="text-xs text-neutral-600 max-w-sm mx-auto">
                       Pedidos novos aparecem apenas no raio de {MAX_DISPATCH_RADIUS_KM} km da loja e do cliente, tocando primeiro para quem está mais perto.
                     </p>
                   </div>
@@ -2354,96 +2203,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
               </section>
             )}
 
-            {/* Histórico e Extrato de Entregas (oculto durante tela focada da entrega) */}
-            {!isShowingDeliveryScreen && (() => {
-              const validDelivered = deliveredByMe.filter(
-                (p) => p.status !== 'NAO_DEVOLVIDO'
-              );
-              const totalEntregadorCents = validDelivered.reduce(
-                (acc, p) => acc + toCents(p.valorEntregador),
-                0
-              );
-              return (
-                <section className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-base font-bold text-[#FF6A00]">
-                      Extrato e Entregas Concluídas ({deliveredByMe.length})
-                    </h2>
-                  </div>
-
-                  <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 text-xs">
-                    <span className="text-emerald-800 font-semibold block">
-                      Total que você ganhou
-                    </span>
-                    <strong className="text-base font-extrabold font-mono-num text-emerald-700 mt-0.5 block">
-                      {formatBRL(fromCents(totalEntregadorCents))}
-                    </strong>
-                  </div>
-
-                  <div className="bg-white border border-[#FFD6BA] rounded-2xl divide-y divide-[#FFF0E6]">
-                    {deliveredByMe.map((p) => {
-                      const driverCents = toCents(p.valorEntregador);
-                      return (
-                        <div
-                          key={p.id}
-                          className="p-4 flex flex-wrap items-center justify-between gap-2 text-sm hover:bg-[#FFF0E6]/40"
-                        >
-                          <div>
-                            <p className="font-semibold text-neutral-900">
-                              Pedido #{p.id} · {lojaById[p.lojaId]?.nome ?? 'Loja'}{' '}
-                              {p.status !== 'ENTREGUE' && (
-                                <span
-                                  className={`ml-1.5 text-[11px] font-bold px-2 py-0.5 rounded-md ${
-                                    p.status === 'DEVOLVIDO'
-                                      ? 'bg-amber-100 text-amber-800'
-                                      : 'bg-red-100 text-red-700'
-                                  }`}
-                                >
-                                  {formatOrderStatusLabel(p.status)}
-                                </span>
-                              )}
-                            </p>
-                            <p className="text-xs text-neutral-500">
-                              {p.clienteNome} · {formatDateTime(p.updatedAt)}
-                            </p>
-                            {p.status !== 'NAO_DEVOLVIDO' && (
-                              <p className="text-[11px] font-mono-num text-neutral-600 mt-1">
-                                Você ganhou: <strong className="text-emerald-700">{formatBRL(fromCents(driverCents))}</strong>
-                              </p>
-                            )}
-                          </div>
-                          <div className="text-right">
-                            {p.status === 'NAO_DEVOLVIDO' ? (
-                              <p className="font-mono-num font-bold text-red-600">
-                                - {formatBRL(p.devolucaoValorAjuste ?? 0)}
-                              </p>
-                            ) : (
-                              <p className="font-mono-num font-bold text-emerald-700">
-                                + {formatBRL(p.valorEntregador)}
-                              </p>
-                            )}
-                            <p className="text-[11px] text-neutral-500">
-                              {p.status === 'DEVOLVIDO'
-                                ? '75% pago (devolução)'
-                                : p.status === 'NAO_DEVOLVIDO'
-                                ? 'Desconto não devolução'
-                                : p.pagoEntregador
-                                ? 'Pago via Pix'
-                                : 'No saldo'}
-                            </p>
-                          </div>
-                        </div>
-                      );
-                    })}
-                    {deliveredByMe.length === 0 && (
-                      <div className="p-6 text-center text-xs text-neutral-500">
-                        Nenhuma entrega concluída ainda com este entregador.
-                      </div>
-                    )}
-                  </div>
-                </section>
-              );
-            })()}
           </div>
         )}
 
@@ -2537,16 +2296,16 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
 
       {/* Loja do Entregador (oculta durante tela focada da entrega) */}
       {!isShowingDeliveryScreen && (
-      <section className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <section className="bg-gradient-to-r from-[#FF7A1A] via-[#FF6A00] to-[#DE5000] text-white border border-[#FF9B52]/40 rounded-3xl p-5 shadow-md shadow-[#FF6A00]/25 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#FF6A00] text-white flex items-center justify-center shrink-0">
+          <div className="w-11 h-11 rounded-2xl bg-white/20 border border-white/25 text-white flex items-center justify-center shrink-0">
             <ShoppingBag className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-sm font-extrabold text-[#FF6A00]">
+            <h3 className="text-sm font-extrabold text-white">
               Loja do Entregador BTMFood
             </h3>
-            <p className="text-xs text-neutral-600">
+            <p className="text-xs text-white/90">
               Bags térmicas, jaquetas e equipamentos oficiais para entregadores.
             </p>
           </div>
@@ -2555,17 +2314,145 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           <button
             type="button"
             onClick={() => setDriverStoreModalOpen(true)}
-            className="w-full sm:w-auto min-h-[40px] py-2 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 text-center cursor-pointer"
+            className="w-full sm:w-auto min-h-[42px] py-2 px-4 rounded-xl bg-white hover:bg-[#FFF4EB] text-[#E55600] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 text-center shadow-xs transition-colors cursor-pointer"
           >
             <ShoppingBag className="w-4 h-4 shrink-0" />
             Acessar Loja do Entregador
           </button>
         ) : (
-          <span className="h-10 px-4 rounded-xl bg-white border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center shrink-0">
+          <span className="h-10 px-4 rounded-xl bg-white/20 border border-white/30 text-white text-xs font-extrabold inline-flex items-center justify-center shrink-0">
             Em breve
           </span>
         )}
       </section>
+      )}
+
+      {/* Faixa animada de Educação no Trânsito para motoqueiros (editável e ligável/desligável no ADM) */}
+      {mode === 'painel' &&
+        activeEntregador &&
+        !isShowingDeliveryScreen &&
+        platformRules.transitoMensagensAtivo &&
+        platformRules.transitoMensagens.length > 0 && (() => {
+          const totalChars = platformRules.transitoMensagens.reduce(
+            (acc, msg) => acc + msg.length,
+            0
+          );
+          const durationSec = Math.max(24, Math.min(110, Math.round(totalChars * 0.14)));
+          return (
+            <section
+              aria-label="Mensagens de educação no trânsito"
+              className="rounded-2xl bg-gradient-to-r from-[#FFF0E4] via-white to-[#FFF0E4] border border-[#FFBE8C] shadow-xs overflow-hidden"
+            >
+              <div className="flex items-center">
+                <div className="bg-gradient-to-r from-[#FF6A00] to-[#E55600] text-white px-3 py-2.5 flex items-center gap-1.5 shrink-0">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-[10px] font-black uppercase tracking-wider whitespace-nowrap">
+                    Trânsito Seguro
+                  </span>
+                </div>
+                <div className="btm-traffic-marquee-wrap flex-1 min-w-0 overflow-hidden py-2.5">
+                  <div
+                    className="btm-traffic-marquee-track"
+                    style={
+                      {
+                        '--btm-marquee-duration': `${durationSec}s`,
+                      } as React.CSSProperties
+                    }
+                  >
+                    {[0, 1].map((dupIdx) => (
+                      <div
+                        key={dupIdx}
+                        aria-hidden={dupIdx === 1}
+                        className="inline-flex items-center shrink-0"
+                      >
+                        {platformRules.transitoMensagens.map((msg, idx) => (
+                          <span
+                            key={`${dupIdx}-${idx}`}
+                            className="inline-flex items-center text-xs font-bold text-[#7A2E00] whitespace-nowrap pr-8"
+                          >
+                            <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#FF6A00] mr-2.5 shrink-0" />
+                            {msg}
+                          </span>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </section>
+          );
+        })()}
+
+      {/* Botão discreto no canto inferior direito para relatar erro */}
+      {mode === 'painel' && activeEntregador && (
+        <div className="flex justify-end pt-1">
+          <button
+            type="button"
+            onClick={() => setBugReportOpen(true)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-bold text-[#B84700]/80 hover:text-[#FF6A00] hover:bg-[#FFE6D3]/80 transition-colors cursor-pointer"
+            title="Relatar erro no aplicativo"
+          >
+            <Bug className="w-3 h-3 shrink-0" />
+            <span>Relatar erro</span>
+          </button>
+        </div>
+      )}
+
+      {/* Modal discreto: Relatar erro */}
+      {bugReportOpen && activeEntregador && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
+          onClick={() => setBugReportOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-white border border-[#FFBE8C] rounded-3xl shadow-2xl overflow-hidden apk-modal-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-gradient-to-r from-[#FF7518] to-[#E55600] px-4 py-3 text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Bug className="w-4 h-4 shrink-0" />
+                <h3 className="text-sm font-extrabold truncate">Relatar erro</h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setBugReportOpen(false)}
+                className="w-7 h-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSubmitBugReport} className="p-4 space-y-3">
+              <p className="text-xs text-neutral-600">
+                Encontrou algum problema no app? Escreva abaixo para nossa equipe corrigir rápido.
+              </p>
+              <textarea
+                rows={3}
+                value={bugReportText}
+                onChange={(e) => setBugReportText(e.target.value)}
+                placeholder="Ex: tela travou ao aceitar pedido, som não tocou..."
+                className="w-full rounded-xl border border-[#FFC496] bg-[#FFFBF8] px-3 py-2.5 text-xs text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-[#FF6A00] resize-none"
+                required
+              />
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBugReportOpen(false)}
+                  className="h-10 px-3.5 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-xs font-bold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={bugReportBusy || bugReportText.trim().length < 4}
+                  className="flex-1 h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55600] text-white text-xs font-extrabold disabled:opacity-45 cursor-pointer"
+                >
+                  {bugReportBusy ? 'Enviando...' : 'Enviar relato'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {driverStoreModalOpen && isSafeExternalUrl(platformRules.lojaEntregadorUrl) && (
@@ -2603,142 +2490,179 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
         </div>
       )}
 
-      {/* Modal Obrigatório: Clima na Região ao Ficar ONLINE */}
-      {onlineWeatherModalOpen && activeEntregador && (
+      {/* Modal Meu Perfil / Meu Endereço (aberto pelo menu 3 pontinhos) */}
+      {profileModalOpen && activeEntregador && (
         <div
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
-          onClick={() => setOnlineWeatherModalOpen(false)}
+          onClick={() => setProfileModalOpen(false)}
         >
           <div
-            className="w-full max-w-lg bg-white border-2 border-[#FF6A00] rounded-3xl shadow-2xl apk-modal-card"
+            className="w-full max-w-md bg-white border border-[#FFD6BA] rounded-3xl shadow-2xl overflow-hidden apk-modal-card"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="bg-[#FF6A00] px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 text-white shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <CloudRain className="w-5 h-5 shrink-0" />
+            <div className="bg-[#FF6A00] px-4 sm:px-5 py-3.5 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                  {profileModalSection === 'ENDERECO' ? (
+                    <MapPin className="w-5 h-5" />
+                  ) : (
+                    <User className="w-5 h-5" />
+                  )}
+                </div>
                 <div className="min-w-0">
-                  <h3 className="text-sm font-extrabold leading-tight">
-                    Obrigatório antes de ficar ONLINE
+                  <h3 className="text-sm sm:text-base font-extrabold leading-tight truncate">
+                    {profileModalSection === 'ENDERECO' ? 'Meu Endereço' : 'Meu Perfil'}
                   </h3>
-                  <p className="text-[11px] text-white/90">
-                    Informe como está o tempo e a estrada na sua região agora.
+                  <p className="text-[11px] text-white/90 truncate">
+                    {activeEntregador.nome} · Nível {activeEntregador.nivel ?? 1}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setOnlineWeatherModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0"
+                aria-label="Fechar Meu Perfil"
+                onClick={() => setProfileModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 sm:p-5 space-y-4 apk-modal-scroll">
-              <WeatherResponsibilityWarningBox />
+            <div className="p-4 sm:p-5 space-y-3.5 apk-modal-scroll">
+              {/* Dados principais */}
+              <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#FF6A00]">
+                    Dados do Entregador
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black tracking-wide ${
+                      activeEntregador.status === 'ONLINE' || activeEntregador.status === 'EM_ROTA'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : activeEntregador.status === 'RESERVA'
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-neutral-200 text-neutral-700'
+                    }`}
+                  >
+                    {activeEntregador.status}
+                  </span>
+                </div>
 
-              {/* Status sincronizado da região */}
-              <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-3 text-xs space-y-1">
-                <p className="font-extrabold text-[#FF6A00]">
-                  Situação sincronizada na sua região{' '}
-                  {activeEntregador.cidade ? `(${activeEntregador.cidade})` : ''}:
+                <div className="grid grid-cols-1 gap-2 text-xs">
+                  <div className="flex items-center justify-between gap-2 py-1 border-b border-[#FFE5D4]">
+                    <span className="text-neutral-500 font-semibold">Nome</span>
+                    <strong className="text-neutral-900 text-right truncate">
+                      {activeEntregador.nome}
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 py-1 border-b border-[#FFE5D4]">
+                    <span className="text-neutral-500 font-semibold">Telefone</span>
+                    <strong className="text-neutral-900 font-mono-num text-right">
+                      {activeEntregador.telefone || 'Não informado'}
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 py-1 border-b border-[#FFE5D4]">
+                    <span className="text-neutral-500 font-semibold">E-mail</span>
+                    <strong className="text-neutral-900 text-right truncate">
+                      {activeEntregador.email || 'Não informado'}
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 py-1 border-b border-[#FFE5D4]">
+                    <span className="text-neutral-500 font-semibold">CPF</span>
+                    <strong className="text-neutral-900 font-mono-num text-right">
+                      {activeEntregador.cpf ? maskCpf(activeEntregador.cpf) : 'Não informado'}
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 py-1">
+                    <span className="text-neutral-500 font-semibold">Chave PIX</span>
+                    <strong className="text-[#FF6A00] font-mono-num text-right truncate">
+                      {activeEntregador.pix || 'Não informada'}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* Endereço e Região */}
+              <div
+                className={`rounded-2xl p-3.5 space-y-2 border ${
+                  profileModalSection === 'ENDERECO'
+                    ? 'bg-[#FFF0E6] border-[#FF6A00]'
+                    : 'bg-white border-[#FFD6BA]'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide text-[#FF6A00]">
+                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                  <span>Endereço cadastrado</span>
+                </div>
+                <p className="text-xs font-bold text-neutral-900 leading-relaxed">
+                  {activeEntregador.endereco || 'Endereço não informado no cadastro.'}
                 </p>
-                <p className="text-neutral-700">
-                  Outros entregadores: <strong>{regionalWeather.peerMauTempoDrivers}</strong> marcaram{' '}
-                  <strong className="text-red-700">Mau tempo</strong> ·{' '}
-                  <strong>{regionalWeather.peerTempoBomDrivers}</strong> marcaram{' '}
-                  <strong className="text-emerald-700">Tempo bom</strong>.
-                </p>
-                <p className="text-neutral-700">
-                  Lojas abertas: <strong>{regionalWeather.totalMauTempoLojas}</strong> Mau tempo ·{' '}
-                  <strong>{regionalWeather.totalTempoBomLojas}</strong> Tempo bom.
-                </p>
-                {regionalWeather.allOtherDriversMarkedBadWeather && (
-                  <p className="text-red-800 font-extrabold bg-red-100 border border-red-300 rounded-xl px-2.5 py-2 mt-1.5">
-                    Todos os entregadores ativos da sua região marcaram Mau tempo ({regionalWeather.peerMauTempoDrivers}). O sistema bloqueou marcar Tempo bom sozinho para pegar corrida.
+                {(activeEntregador.cidade || activeEntregador.estado) && (
+                  <p className="text-[11px] font-semibold text-neutral-600">
+                    {[activeEntregador.cidade, activeEntregador.estado]
+                      .filter(Boolean)
+                      .join(' - ')}
                   </p>
                 )}
               </div>
 
-              {/* Opções obrigatórias (rádio) */}
-              <div className="space-y-2">
-                <p className="text-xs font-extrabold text-neutral-900">
-                  Como está o tempo agora? (escolha obrigatória)
-                </p>
-
-                <label
-                  className={`flex items-center gap-3 p-3.5 rounded-2xl border-2 transition-colors ${
-                    regionalWeather.allOtherDriversMarkedBadWeather
-                      ? 'bg-neutral-100 border-neutral-200 opacity-60 cursor-not-allowed'
-                      : selectedClimaOnline === 'TEMPO_BOM'
-                      ? 'bg-emerald-50 border-emerald-600 cursor-pointer'
-                      : 'bg-white border-neutral-200 hover:border-[#FF6A00] cursor-pointer'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="entregador-clima-online"
-                    disabled={regionalWeather.allOtherDriversMarkedBadWeather}
-                    checked={selectedClimaOnline === 'TEMPO_BOM'}
-                    onChange={() => setSelectedClimaOnline('TEMPO_BOM')}
-                    className="w-4 h-4 accent-emerald-600"
-                  />
-                  <Sun className="w-5 h-5 text-emerald-600 shrink-0" />
-                  <div className="text-xs">
-                    <span className="font-extrabold text-neutral-900 block">
-                      Tempo bom
+              {/* Documentos e Veículo */}
+              <div className="rounded-2xl bg-white border border-[#FFD6BA] p-3.5 grid grid-cols-2 gap-2.5 text-xs">
+                <div>
+                  <span className="text-[11px] text-neutral-500 font-semibold block">
+                    CNH / RG
+                  </span>
+                  <strong className="text-neutral-900 font-mono-num">
+                    {activeEntregador.cnh || '—'}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-[11px] text-neutral-500 font-semibold block">
+                    CRLV
+                  </span>
+                  <strong className="text-neutral-900 font-mono-num">
+                    {activeEntregador.crlv || '—'}
+                  </strong>
+                </div>
+                <div className="col-span-2 pt-2 border-t border-[#FFE5D4] flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[11px] text-neutral-500 font-semibold block">
+                      Veículo cadastrado
                     </span>
-                    <span className="text-[11px] text-neutral-600">
-                      {regionalWeather.allOtherDriversMarkedBadWeather
-                        ? 'Bloqueado: todos os outros entregadores da região marcaram Mau tempo.'
-                        : 'Sem chuva forte e estradas transitáveis.'}
-                    </span>
+                    <strong className="text-neutral-900">{activeVehicleLabel}</strong>
                   </div>
-                </label>
-
-                <label
-                  className={`flex items-center gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition-colors ${
-                    selectedClimaOnline === 'MAU_TEMPO'
-                      ? 'bg-red-50 border-red-600'
-                      : 'bg-white border-neutral-200 hover:border-red-400'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="entregador-clima-online"
-                    checked={selectedClimaOnline === 'MAU_TEMPO'}
-                    onChange={() => setSelectedClimaOnline('MAU_TEMPO')}
-                    className="w-4 h-4 accent-red-600"
-                  />
-                  <CloudRain className="w-5 h-5 text-red-600 shrink-0" />
-                  <div className="text-xs">
-                    <span className="font-extrabold text-red-900 block">
-                      Mau tempo - chuva / barro / estrada ruim
-                    </span>
-                    <span className="text-[11px] text-red-800">
-                      {`Vai sincronizar como: "Você e mais ${regionalWeather.peerMauTempoDrivers} entregadores marcaram Mau tempo na sua região"`}
-                    </span>
-                  </div>
-                </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileModalOpen(false);
+                      setProfileVehicleLockWarning(false);
+                      setSecurityPanelOpen(true);
+                    }}
+                    className="h-8 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-[11px] font-extrabold cursor-pointer"
+                  >
+                    Meu Veículo
+                  </button>
+                </div>
               </div>
 
               <div className="flex items-center gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setOnlineWeatherModalOpen(false)}
-                  className="h-11 px-4 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-xs font-bold"
+                  onClick={() => {
+                    setProfileModalOpen(false);
+                    onOpenSupport(activeEntregador.nome);
+                  }}
+                  className="flex-1 h-10 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  Cancelar
+                  <Headphones className="w-3.5 h-3.5" />
+                  Suporte
                 </button>
                 <button
                   type="button"
-                  disabled={!selectedClimaOnline || busy}
-                  onClick={handleConfirmOnlineWithWeather}
-                  className="flex-1 h-11 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold disabled:opacity-45"
+                  onClick={() => setProfileModalOpen(false)}
+                  className="flex-1 h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer"
                 >
-                  {activeEntregador.gpsAtivo
-                    ? 'Confirmar e Atualizar Clima'
-                    : 'Confirmar Clima e Ficar ONLINE'}
+                  Fechar
                 </button>
               </div>
             </div>

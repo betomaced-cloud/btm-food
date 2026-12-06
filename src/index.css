@@ -215,4 +215,33 @@
   animation: btmSplashProgress 2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes btmTrafficMarquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.btm-traffic-marquee-track {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  will-change: transform;
+  animation: btmTrafficMarquee var(--btm-marquee-duration, 38s) linear infinite;
+}
+
+.btm-traffic-marquee-wrap:hover .btm-traffic-marquee-track,
+.btm-traffic-marquee-wrap:active .btm-traffic-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btm-traffic-marquee-track {
+    animation-duration: 90s;
+  }
+}
+
+
 
