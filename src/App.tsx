@@ -122,6 +122,10 @@ import {
   subscribeMaintenanceModeFirestore,
 } from './lib/firestore-maintenance.ts';
 import {
+  loadBootstrapFromFirestore,
+  loadPublicCatalogFromFirestore,
+} from './lib/firestore-bootstrap.ts';
+import {
   ALEGRE_ES_CENTER,
   AppMode,
   BootstrapData,
@@ -959,13 +963,13 @@ const BtmfoodWorkspace: React.FC = () => {
   const forceEnterAdm = useCallback(() => {
     if (customSession?.portal !== 'ADM') return;
     const cached = readPersistentBootstrapCache();
-    if (cached) {
-      setData(applyOfflineQueueToBootstrap(cached, readOfflineQueue()));
-      setUsingFallbackData(false);
-    } else {
-      setData(EMPTY_BOOTSTRAP_FALLBACK);
-      setUsingFallbackData(true);
-    }
+    setData(
+      cached
+        ? applyOfflineQueueToBootstrap(cached, readOfflineQueue())
+        : EMPTY_BOOTSTRAP_FALLBACK
+    );
+    setBootstrapError(null);
+    setUsingFallbackData(false);
     setFetching(false);
   }, [customSession?.portal]);
 
@@ -973,8 +977,20 @@ const BtmfoodWorkspace: React.FC = () => {
 
   const refreshAll = useCallback(async () => {
     if (!isAuthenticated || !isEmailConfirmed) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-    if (isBackendApiUnavailable()) {
+    const reqSeq = ++bootstrapSeqRef.current;
+    setFetching(true);
+    try {
+      const payload = await loadBootstrapFromFirestore();
+      if (reqSeq < bootstrapSeqRef.current) return;
+      const normalized =
+        normalizeBootstrapData(payload) ?? EMPTY_BOOTSTRAP_FALLBACK;
+      const merged = applyOfflineQueueToBootstrap(normalized, readOfflineQueue());
+      setData(merged);
+      setBootstrapError(null);
+      setUsingFallbackData(false);
+      writePersistentBootstrapCache(merged);
+    } catch {
+      if (reqSeq < bootstrapSeqRef.current) return;
       const cached = readPersistentBootstrapCache();
       setData(
         cached
@@ -982,116 +998,38 @@ const BtmfoodWorkspace: React.FC = () => {
           : EMPTY_BOOTSTRAP_FALLBACK
       );
       setBootstrapError(null);
-      setUsingFallbackData(true);
-      setFetching(false);
-      return;
-    }
-    const reqSeq = ++bootstrapSeqRef.current;
-    setFetching(true);
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 12000);
-    try {
-      const payload = await apiFetch<BootstrapData>(
-        `/api/bootstrap?portal=${encodeURIComponent(resolvedBootstrapPortal)}`,
-        { signal: controller.signal }
-      );
-      if (reqSeq < bootstrapSeqRef.current) return;
-      const normalized = normalizeBootstrapData(payload);
-      if (!normalized) {
-        throw new Error('Dados do servidor temporariamente indisponíveis. Tente novamente.');
-      }
-      const merged = applyOfflineQueueToBootstrap(normalized, readOfflineQueue());
-      setData(merged);
-      setBootstrapError(null);
       setUsingFallbackData(false);
-      writePersistentBootstrapCache(merged);
-    } catch (err: unknown) {
-      if (reqSeq < bootstrapSeqRef.current) return;
-      const status =
-        typeof err === 'object' && err !== null && 'status' in err
-          ? Number((err as { status?: number }).status)
-          : 0;
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: string }).code)
-          : '';
-      if (status === 401 || code === 'SESSION_EXPIRED') {
-        setBootstrapError(null);
-        setUsingFallbackData(false);
-        return;
-      }
-      if (code === 'STATIC_API_UNAVAILABLE' || status === 404) {
-        const cached = readPersistentBootstrapCache();
-        setData(
-          cached
-            ? applyOfflineQueueToBootstrap(cached, readOfflineQueue())
-            : EMPTY_BOOTSTRAP_FALLBACK
-        );
-        setBootstrapError(null);
-        setUsingFallbackData(true);
-        return;
-      }
-      const isAbort =
-        (err instanceof DOMException && err.name === 'AbortError') ||
-        (err instanceof Error && err.name === 'AbortError');
-      const msg = isAbort
-        ? 'Tempo limite de conexão excedido ao carregar os dados.'
-        : err instanceof Error
-        ? err.message
-        : 'Falha ao carregar dados.';
-      setBootstrapError(msg);
-      if (!isNetworkUnavailableError(err) && !isAbort) {
-        notify('err', msg);
-      }
     } finally {
-      window.clearTimeout(timeoutId);
       setFetching(false);
     }
-  }, [isAuthenticated, isEmailConfirmed, resolvedBootstrapPortal, apiFetch, notify]);
+  }, [isAuthenticated, isEmailConfirmed]);
 
   const reloadDataWithFreshToken = useCallback(async () => {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-    setFetching(true);
-    try {
-      const status = await refreshVerificationStatus();
-      if (!status?.customSession) {
-        return;
-      }
-      await refreshAll();
-    } finally {
-      setFetching(false);
-    }
-  }, [refreshVerificationStatus, refreshAll]);
+    await refreshAll();
+  }, [refreshAll]);
 
   const silentRefresh = useCallback(async () => {
     if (!isAuthenticated || !isEmailConfirmed || silentFetchingRef.current)
       return;
-    if (isBackendApiUnavailable()) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     const reqSeq = ++bootstrapSeqRef.current;
     silentFetchingRef.current = true;
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 6000);
     try {
-      const payload = await apiFetch<BootstrapData>(
-        `/api/bootstrap?portal=${encodeURIComponent(resolvedBootstrapPortal)}`,
-        { signal: controller.signal }
-      );
+      const payload = await loadBootstrapFromFirestore();
       if (reqSeq < bootstrapSeqRef.current) return;
-      const normalized = normalizeBootstrapData(payload);
-      if (!normalized) return;
+      const normalized =
+        normalizeBootstrapData(payload) ?? EMPTY_BOOTSTRAP_FALLBACK;
       const merged = applyOfflineQueueToBootstrap(normalized, readOfflineQueue());
       setData(merged);
       setBootstrapError(null);
       setUsingFallbackData(false);
       writePersistentBootstrapCache(merged);
     } catch {
-      // silent polling
+      // silent refresh mantém estado atual sem exibir erro
     } finally {
-      window.clearTimeout(timeoutId);
       silentFetchingRef.current = false;
     }
-  }, [isAuthenticated, isEmailConfirmed, resolvedBootstrapPortal, apiFetch]);
+  }, [isAuthenticated, isEmailConfirmed]);
 
   const handleFlushOfflineQueue = useCallback(async () => {
     if (flushingOfflineRef.current || !isAuthenticated || !isEmailConfirmed)
@@ -1320,26 +1258,15 @@ const BtmfoodWorkspace: React.FC = () => {
     handleFlushOfflineQueue,
   ]);
 
-  // Carrega catálogo público (somente leitura, sem dados privados) para a vitrine aberta antes do login
+  // Carrega catálogo público diretamente do Firestore para a vitrine aberta antes do login
   useEffect(() => {
     if (isAuthenticated && (!isEditMode || enteredPortal)) return;
-    if (isBackendApiUnavailable()) return;
     let active = true;
     const loadPublicCatalog = async () => {
       setPublicCatalogLoading(true);
       try {
-        const res = await fetch('/api/public/catalog', {
-          cache: 'no-store',
-          credentials: 'same-origin',
-        });
-        const ct = (res.headers.get('content-type') || '').toLowerCase();
-        if (res.status === 404 || res.status === 405 || ct.includes('text/html')) {
-          markBackendApiUnavailable();
-          return;
-        }
-        if (!res.ok) return;
-        const json = (await res.json()) as BootstrapData;
-        const normalized = normalizeBootstrapData(json);
+        const catalog = await loadPublicCatalogFromFirestore();
+        const normalized = normalizeBootstrapData(catalog);
         if (active && normalized) {
           setPublicCatalogData(normalized);
         }
@@ -1403,52 +1330,12 @@ const BtmfoodWorkspace: React.FC = () => {
 
   // Auto-poll link verification when waiting on email confirmation gate
   useEffect(() => {
-    if (!isAuthenticated || isEmailConfirmed) return;
+    if (!isAuthenticated || isEmailConfirmed || isBackendApiUnavailable()) return;
     const intervalId = window.setInterval(() => {
       void refreshVerificationStatus();
     }, 4000);
     return () => window.clearInterval(intervalId);
   }, [isAuthenticated, isEmailConfirmed, refreshVerificationStatus]);
-
-  // Sincronização em tempo real entre os 4 apps (SSE instantâneo + backup a cada 2s quando backend existe)
-  useEffect(() => {
-    if (!isAuthenticated || !isEmailConfirmed || isBackendApiUnavailable()) return;
-    const intervalId = window.setInterval(() => {
-      if (isBackendApiUnavailable()) return;
-      void silentRefresh();
-    }, 2000);
-
-    let es: EventSource | null = null;
-    let debounceTimer: number | null = null;
-    if (typeof window !== 'undefined' && typeof EventSource !== 'undefined') {
-      try {
-        es = new EventSource('/api/realtime/events');
-        es.addEventListener('sync', () => {
-          if (debounceTimer !== null) {
-            window.clearTimeout(debounceTimer);
-          }
-          debounceTimer = window.setTimeout(() => {
-            debounceTimer = null;
-            void silentRefresh();
-          }, 120);
-        });
-        es.onerror = () => {
-          if (isBackendApiUnavailable() && es) {
-            es.close();
-            es = null;
-          }
-        };
-      } catch {
-        // Fallback automático para polling de 2s
-      }
-    }
-
-    return () => {
-      window.clearInterval(intervalId);
-      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
-      if (es) es.close();
-    };
-  }, [isAuthenticated, isEmailConfirmed, silentRefresh]);
 
   useEffect(() => {
     return () => {
@@ -5472,22 +5359,10 @@ const BtmfoodWorkspace: React.FC = () => {
                 onSignOut={handleSignOutAll}
                 onOpenSupport={() => openClienteLoginModal('login')}
                 onRefresh={async () => {
-                  if (isBackendApiUnavailable()) return;
                   try {
-                    const res = await fetch('/api/public/catalog', {
-                      cache: 'no-store',
-                      credentials: 'same-origin',
-                    });
-                    const ct = (res.headers.get('content-type') || '').toLowerCase();
-                    if (res.status === 404 || res.status === 405 || ct.includes('text/html')) {
-                      markBackendApiUnavailable();
-                      return;
-                    }
-                    if (res.ok) {
-                      const json = (await res.json()) as BootstrapData;
-                      const normalized = normalizeBootstrapData(json);
-                      if (normalized) setPublicCatalogData(normalized);
-                    }
+                    const catalog = await loadPublicCatalogFromFirestore();
+                    const normalized = normalizeBootstrapData(catalog);
+                    if (normalized) setPublicCatalogData(normalized);
                   } catch {
                     // ignore
                   }
@@ -6039,11 +5914,11 @@ const BtmfoodWorkspace: React.FC = () => {
           <>
             {enteredPortal === 'ADM' && isAdmSessionAuthorized && (
               <>
-                {(bootstrapError || usingFallbackData) && (
+                {bootstrapError && (
                   <div className="max-w-[1440px] mx-auto px-4 sm:px-5 pt-3">
                     <div className="p-3 rounded-xl bg-red-50 border border-red-300 flex flex-wrap items-center justify-between gap-3">
                       <p className="text-xs font-bold text-red-700 break-words">
-                        Erro ao sincronizar dados: {bootstrapError || 'Exibindo carregamento forçado.'}
+                        Erro ao sincronizar dados: {bootstrapError}
                       </p>
                       <button
                         type="button"
