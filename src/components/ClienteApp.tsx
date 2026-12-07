@@ -104,6 +104,7 @@ import {
   isLegacyStorePlaceholderCoords,
   isValidNonZeroCoords,
 } from '../lib/geo-validation.ts';
+import { ClientFoodCarousel } from './ClientFoodCarousel.tsx';
 
 interface SavedClientAddress {
   id: string;
@@ -809,6 +810,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const [gpsStatus, setGpsStatus] = useState<
     'requesting' | 'granted' | 'denied' | 'simulated'
   >('requesting');
+  const [selectedCityFilter, setSelectedCityFilter] = useState<string>('');
+  const [gpsDetectedCity, setGpsDetectedCity] = useState<string | null>(null);
+  const selectedCityFilterRef = useRef<string>('');
+  useEffect(() => {
+    selectedCityFilterRef.current = selectedCityFilter;
+  }, [selectedCityFilter]);
 
   const [destinoCoords, setDestinoCoords] = useState<{
     lat: number;
@@ -988,32 +995,86 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     }
   }, [tipoEntrega, formaPagamento]);
 
-  const requestClientGps = useCallback((applyToDestination = false) => {
-    if (!navigator.geolocation) {
-      setGpsStatus('denied');
-      return;
-    }
-    setGpsStatus('requesting');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const coords = {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-        };
-        setClientGpsCoords(coords);
-        if (applyToDestination || addressModeRef.current === 'GPS') {
-          setDestinoCoords(coords);
+  const detectCityFromCoords = useCallback(
+    async (coords: { lat: number; lng: number }): Promise<string | null> => {
+      try {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 2600);
+        const resp = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(
+            String(coords.lat)
+          )}&lon=${encodeURIComponent(String(coords.lng))}&zoom=12&addressdetails=1`,
+          { signal: controller.signal }
+        );
+        window.clearTimeout(timer);
+        if (resp.ok) {
+          const json = (await resp.json()) as {
+            address?: {
+              city?: string;
+              town?: string;
+              village?: string;
+              municipality?: string;
+            };
+          };
+          const a = json?.address;
+          const cityName = (a?.city || a?.town || a?.village || a?.municipality || '').trim();
+          if (cityName) return cityName;
         }
-        setGpsStatus('granted');
-      },
-      () => {
-        setGpsStatus('denied');
-      },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
-    );
-  }, []);
+      } catch {
+        // fallback para cidade conhecida mais próxima
+      }
+      let bestLabel: string | null = null;
+      let bestDist = Infinity;
+      for (const entry of Object.values(REGIONAL_CITY_COORDS)) {
+        const d = haversineKm(coords.lat, coords.lng, entry.lat, entry.lng);
+        if (d < bestDist) {
+          bestDist = d;
+          bestLabel = entry.label;
+        }
+      }
+      if (bestLabel && bestDist <= 30) {
+        return bestLabel;
+      }
+      return null;
+    },
+    []
+  );
 
-  // Atualiza GPS automaticamente ao abrir o app; só move destinoCoords se cliente escolheu modo GPS
+  const requestClientGps = useCallback(
+    (applyToDestination = false) => {
+      if (!navigator.geolocation) {
+        setGpsStatus('denied');
+        return;
+      }
+      setGpsStatus('requesting');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const coords = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+          };
+          setClientGpsCoords(coords);
+          if (
+            !selectedCityFilterRef.current &&
+            (applyToDestination || addressModeRef.current === 'GPS' || !customEndereco)
+          ) {
+            setDestinoCoords(coords);
+          }
+          setGpsStatus('granted');
+          void detectCityFromCoords(coords).then((city) => {
+            if (city) setGpsDetectedCity(city);
+          });
+        },
+        () => {
+          setGpsStatus('denied');
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+      );
+    },
+    [customEndereco, detectCityFromCoords]
+  );
+
+  // Atualiza GPS automaticamente ao abrir o app; só move destinoCoords se nenhuma cidade manual foi fixada
   useEffect(() => {
     requestClientGps(false);
     if (!navigator.geolocation || typeof navigator.geolocation.watchPosition !== 'function') {
@@ -1026,7 +1087,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           lng: pos.coords.longitude,
         };
         setClientGpsCoords(coords);
-        if (addressModeRef.current === 'GPS') {
+        if (!selectedCityFilterRef.current && addressModeRef.current === 'GPS') {
           setDestinoCoords(coords);
         }
         setGpsStatus('granted');
@@ -1464,6 +1525,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         setGpsStatus('granted');
         setAddressMode('GPS');
         setSelectedAddressId('');
+        setSelectedCityFilter('');
 
         let resolvedLabel = 'Minha localização atual (GPS)';
         try {
@@ -1494,6 +1556,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               const street = [a.road, a.house_number].filter(Boolean).join(', ');
               const bairro = a.suburb || a.neighbourhood || '';
               const cidade = a.city || a.town || a.village || a.municipality || '';
+              if (cidade) setGpsDetectedCity(cidade);
               const parts = [street, bairro, cidade].filter(Boolean);
               if (parts.length > 0) {
                 resolvedLabel = parts.join(' - ');
@@ -1677,10 +1740,91 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     return Array.from(set);
   }, [visibleLojas]);
 
+  const availableCities = useMemo(() => {
+    const cityMap = new Map<string, string>();
+    const addCity = (raw?: string | null) => {
+      const cleaned = String(raw || '').trim();
+      const norm = normalizeCityText(cleaned);
+      if (norm.length >= 2 && !cityMap.has(norm)) {
+        cityMap.set(norm, cleaned);
+      }
+    };
+    for (const loja of visibleLojas) addCity(loja.cidade);
+    for (const entry of Object.values(REGIONAL_CITY_COORDS)) addCity(entry.label);
+    addCity(gpsDetectedCity);
+    addCity(myCliente?.cidade);
+    return Array.from(cityMap.values()).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [visibleLojas, gpsDetectedCity, myCliente?.cidade]);
+
+  const handleSelectCityFilter = useCallback(
+    (cityLabel: string) => {
+      const trimmed = cityLabel.trim();
+      setSelectedCityFilter(trimmed);
+      if (!trimmed) {
+        if (gpsStatus === 'granted') {
+          setDestinoCoords(clientGpsCoords);
+          setAddressMode('GPS');
+        } else {
+          handleUseCurrentGpsAddress();
+        }
+        return;
+      }
+      const resolved = resolveCoordsForAddressText(
+        trimmed,
+        visibleLojas,
+        destinoCoords
+      );
+      if (resolved.matched && isValidNonZeroCoords(resolved.lat, resolved.lng)) {
+        setDestinoCoords({ lat: resolved.lat, lng: resolved.lng });
+      }
+      setQuoteCheckTick((t) => t + 1);
+    },
+    [
+      gpsStatus,
+      clientGpsCoords,
+      handleUseCurrentGpsAddress,
+      visibleLojas,
+      destinoCoords,
+    ]
+  );
+
   const activeAddressCityNorm = useMemo(() => {
+    if (selectedCityFilter.trim()) {
+      return normalizeCityText(selectedCityFilter);
+    }
+    if (addressMode === 'GPS' && gpsDetectedCity) {
+      return normalizeCityText(gpsDetectedCity);
+    }
     const cityHint = extractCityFromAddressText(customEndereco, visibleLojas);
-    return normalizeCityText(cityHint || '');
-  }, [customEndereco, visibleLojas]);
+    if (cityHint) return normalizeCityText(cityHint);
+    if (gpsDetectedCity) return normalizeCityText(gpsDetectedCity);
+    if (myCliente?.cidade?.trim()) return normalizeCityText(myCliente.cidade);
+    return '';
+  }, [
+    selectedCityFilter,
+    addressMode,
+    gpsDetectedCity,
+    customEndereco,
+    visibleLojas,
+    myCliente?.cidade,
+  ]);
+
+  const activeRegionDisplayLabel = useMemo(() => {
+    if (selectedCityFilter.trim()) return selectedCityFilter.trim();
+    if (addressMode === 'GPS' && gpsDetectedCity) return `${gpsDetectedCity} (GPS)`;
+    const fromAddr = extractCityFromAddressText(customEndereco, visibleLojas);
+    if (fromAddr) return fromAddr;
+    if (gpsDetectedCity) return `${gpsDetectedCity} (GPS)`;
+    if (myCliente?.cidade?.trim()) return myCliente.cidade.trim();
+    return customEndereco || 'sua região atual';
+  }, [
+    selectedCityFilter,
+    addressMode,
+    gpsDetectedCity,
+    customEndereco,
+    visibleLojas,
+    myCliente?.cidade,
+  ]);
 
   const lojasComDistanciaSemCategoria = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1713,22 +1857,38 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       });
   }, [visibleLojas, search, destinoCoords]);
 
+  const matchesUserRegion = useCallback(
+    (item: { loja: Loja; distKm: number }) => {
+      const storeCityNorm = normalizeCityText(item.loja.cidade || '');
+      const selectedCityNorm = normalizeCityText(selectedCityFilter);
+      if (selectedCityNorm) {
+        if (storeCityNorm) {
+          return (
+            storeCityNorm === selectedCityNorm ||
+            storeCityNorm.includes(selectedCityNorm) ||
+            selectedCityNorm.includes(storeCityNorm)
+          );
+        }
+        return item.distKm <= clientMaxRadiusKm;
+      }
+      if (activeAddressCityNorm && storeCityNorm) {
+        const sameCity =
+          storeCityNorm === activeAddressCityNorm ||
+          storeCityNorm.includes(activeAddressCityNorm) ||
+          activeAddressCityNorm.includes(storeCityNorm);
+        if (!sameCity) return false;
+      }
+      return item.distKm <= clientMaxRadiusKm;
+    },
+    [selectedCityFilter, activeAddressCityNorm, clientMaxRadiusKm]
+  );
+
   const lojasBaseDentroRaio = useMemo(
     () => {
       if (isGuestMode) return lojasComDistanciaSemCategoria;
-      return lojasComDistanciaSemCategoria.filter((item) => {
-        const storeCityNorm = normalizeCityText(item.loja.cidade || '');
-        if (activeAddressCityNorm && storeCityNorm) {
-          const sameCity =
-            storeCityNorm === activeAddressCityNorm ||
-            storeCityNorm.includes(activeAddressCityNorm) ||
-            activeAddressCityNorm.includes(storeCityNorm);
-          if (!sameCity) return false;
-        }
-        return item.distKm <= clientMaxRadiusKm;
-      });
+      return lojasComDistanciaSemCategoria.filter(matchesUserRegion);
     },
-    [isGuestMode, lojasComDistanciaSemCategoria, clientMaxRadiusKm, activeAddressCityNorm]
+    [isGuestMode, lojasComDistanciaSemCategoria, matchesUserRegion]
   );
 
   const lojasDestaques = useMemo(
@@ -1751,19 +1911,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const lojasDentroRaio = useMemo(
     () => {
       if (isGuestMode) return lojasComDistancia;
-      return lojasComDistancia.filter((item) => {
-        const storeCityNorm = normalizeCityText(item.loja.cidade || '');
-        if (activeAddressCityNorm && storeCityNorm) {
-          const sameCity =
-            storeCityNorm === activeAddressCityNorm ||
-            storeCityNorm.includes(activeAddressCityNorm) ||
-            activeAddressCityNorm.includes(storeCityNorm);
-          if (!sameCity) return false;
-        }
-        return item.distKm <= clientMaxRadiusKm;
-      });
+      return lojasComDistancia.filter(matchesUserRegion);
     },
-    [isGuestMode, lojasComDistancia, clientMaxRadiusKm, activeAddressCityNorm]
+    [isGuestMode, lojasComDistancia, matchesUserRegion]
   );
 
   const lojasForaRaioCount = useMemo(
@@ -3930,29 +4080,70 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           </div>
         </div>
 
-        {/* Seletor de endereço estilo iFood — clicável para trocar na hora */}
-        <button
-          type="button"
-          onClick={() =>
-            requireAuthOrRun(() => {
-              setAddressQuickAddOpen(false);
-              setAddressPickerOpen(true);
-            })
-          }
-          className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[#FFF8F3] hover:bg-[#FFF0E6] border border-[#FFD6BA] hover:border-[#FF6A00] text-left transition-all cursor-pointer group"
-        >
-          <span className="flex items-center gap-2 min-w-0">
-            <MapPin className="w-4 h-4 text-[#FF6A00] shrink-0" />
-            <span className="text-xs sm:text-sm font-extrabold text-neutral-900 truncate">
-              {isGuestMode
-                ? 'Faça seu login para escolher ou cadastrar seu endereço'
-                : customEndereco ||
-                  activeCliente?.enderecoPadrao ||
-                  'Escolher seu endereço de entrega'}
+        {/* Seletor de endereço + Seletor de Cidade / Geolocalização */}
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              requireAuthOrRun(() => {
+                setAddressQuickAddOpen(false);
+                setAddressPickerOpen(true);
+              })
+            }
+            className="w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[#FFF8F3] hover:bg-[#FFF0E6] border border-[#FFD6BA] hover:border-[#FF6A00] text-left transition-all cursor-pointer group"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <MapPin className="w-4 h-4 text-[#FF6A00] shrink-0" />
+              <span className="text-xs sm:text-sm font-extrabold text-neutral-900 truncate">
+                {isGuestMode
+                  ? 'Faça seu login para escolher ou cadastrar seu endereço'
+                  : customEndereco ||
+                    activeCliente?.enderecoPadrao ||
+                    'Escolher seu endereço de entrega'}
+              </span>
             </span>
-          </span>
-          <ChevronDown className="w-4 h-4 text-[#FF6A00] shrink-0 group-hover:translate-y-0.5 transition-transform" />
-        </button>
+            <ChevronDown className="w-4 h-4 text-[#FF6A00] shrink-0 group-hover:translate-y-0.5 transition-transform" />
+          </button>
+
+          {!isGuestMode && (
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 sm:w-56">
+                <select
+                  aria-label="Selecionar cidade"
+                  value={selectedCityFilter}
+                  onChange={(e) => handleSelectCityFilter(e.target.value)}
+                  className="w-full min-h-[44px] pl-3.5 pr-9 rounded-2xl bg-white hover:bg-[#FFF8F3] border border-[#FFD6BA] focus:border-[#FF6A00] focus:outline-none text-xs sm:text-sm font-bold text-neutral-800 appearance-none cursor-pointer transition-colors"
+                >
+                  <option value="">
+                    {gpsDetectedCity
+                      ? `Minha região · ${gpsDetectedCity}`
+                      : 'Minha localização (GPS)'}
+                  </option>
+                  {availableCities.map((city) => (
+                    <option key={city} value={city}>
+                      {city}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none w-4 h-4 text-[#FF6A00] absolute right-3 top-1/2 -translate-y-1/2" />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleUseCurrentGpsAddress}
+                disabled={gpsLocatingNow}
+                title="Usar minha localização atual (GPS)"
+                aria-label="Usar minha localização atual (GPS)"
+                className="min-h-[44px] px-3.5 rounded-2xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors disabled:opacity-50"
+              >
+                <LocateFixed className={`w-4 h-4 shrink-0 ${gpsLocatingNow ? 'animate-spin' : ''}`} />
+                <span className="hidden md:inline whitespace-nowrap">
+                  {gpsLocatingNow ? 'Localizando...' : 'GPS'}
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* Barra limpa: Saldo BTM + Adicionar saldo (somente quando logado) */}
         {!isGuestMode && (
@@ -4487,43 +4678,77 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           )}
 
           {lojasBaseDentroRaio.length === 0 ? (
-            <div className="bg-amber-50 border-2 border-amber-300 rounded-3xl p-6 sm:p-8 text-center space-y-3">
-              <div className="w-14 h-14 rounded-2xl bg-amber-100 text-[#FF6A00] flex items-center justify-center mx-auto">
-                <MapPin className="w-7 h-7" />
-              </div>
-              <h3 className="text-lg sm:text-xl font-extrabold text-amber-950">
-                Nenhuma loja atende esse endereço ainda
-              </h3>
-              <p className="text-sm text-amber-900/80 max-w-lg mx-auto">
-                {customEndereco
-                  ? `Endereço atual: ${customEndereco}. Escolha outro endereço ou use sua localização GPS para ver as lojas disponíveis.`
-                  : 'Escolha outro endereço ou use sua localização GPS para ver as lojas disponíveis.'}
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAddressQuickAddOpen(false);
-                    setAddressPickerOpen(true);
-                  }}
-                  className="h-11 px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
-                >
-                  <MapPin className="w-4 h-4" />
-                  Trocar endereço
-                </button>
-                <button
-                  type="button"
-                  onClick={handleUseCurrentGpsAddress}
-                  disabled={gpsLocatingNow}
-                  className="h-11 px-4 rounded-xl bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <LocateFixed className="w-4 h-4" />
-                  {gpsLocatingNow
-                    ? 'Localizando GPS...'
-                    : 'Usar minha localização atual (GPS)'}
-                </button>
-              </div>
-            </div>
+            <ClientFoodCarousel
+              variant="empty-region"
+              bottomSlot={
+                <section className="rounded-3xl bg-white border border-neutral-200/90 shadow-sm px-6 py-7 sm:px-10 sm:py-8 text-center space-y-5">
+                  <div className="space-y-2 max-w-2xl mx-auto">
+                    <p className="text-xs sm:text-sm font-medium text-neutral-500">
+                      <span>Região atual</span>
+                      <span aria-hidden="true" className="mx-2 text-neutral-300">
+                        ·
+                      </span>
+                      <span className="font-semibold text-neutral-700">
+                        {activeRegionDisplayLabel}
+                      </span>
+                    </p>
+                    <h2 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-neutral-900 [text-wrap:balance]">
+                      Ainda não temos restaurantes na sua região, mas já já chegamos!
+                    </h2>
+                    <p className="text-sm text-neutral-600 leading-relaxed">
+                      Enquanto chegamos por aí, você pode escolher outra cidade próxima ou atualizar sua localização por GPS.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                    <div className="relative min-w-[220px]">
+                      <select
+                        aria-label="Escolher outra cidade"
+                        value={selectedCityFilter}
+                        onChange={(e) => handleSelectCityFilter(e.target.value)}
+                        className="w-full min-h-[44px] pl-4 pr-10 rounded-xl bg-neutral-50 hover:bg-neutral-100 border border-neutral-300 focus:border-[#FF6A00] focus:outline-none text-sm font-bold text-neutral-800 appearance-none cursor-pointer transition-colors"
+                      >
+                        <option value="">
+                          {gpsDetectedCity
+                            ? `Usar GPS · ${gpsDetectedCity}`
+                            : 'Selecionar outra cidade'}
+                        </option>
+                        {availableCities.map((city) => (
+                          <option key={city} value={city}>
+                            {city}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="pointer-events-none w-4 h-4 text-neutral-500 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleUseCurrentGpsAddress}
+                      disabled={gpsLocatingNow}
+                      className="min-h-[44px] px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors whitespace-nowrap disabled:opacity-50"
+                    >
+                      <LocateFixed className={`w-4 h-4 shrink-0 ${gpsLocatingNow ? 'animate-spin' : ''}`} />
+                      <span>
+                        {gpsLocatingNow ? 'Localizando GPS...' : 'Usar minha localização'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddressQuickAddOpen(false);
+                        setAddressPickerOpen(true);
+                      }}
+                      className="min-h-[44px] px-5 rounded-xl bg-white hover:bg-neutral-50 border border-neutral-300 text-neutral-800 text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
+                    >
+                      <MapPin className="w-4 h-4 shrink-0 text-[#FF6A00]" />
+                      <span>Trocar endereço</span>
+                    </button>
+                  </div>
+                </section>
+              }
+            />
           ) : (
             <>
               {/* 2. DESTAQUES: Produtos em destaque clicáveis + Lojas em destaque */}

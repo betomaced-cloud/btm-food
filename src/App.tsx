@@ -56,6 +56,7 @@ const SignatureReviewGate = lazy(() =>
 const SupportModal = lazy(() =>
   import('./components/SupportModal.tsx').then((m) => ({ default: m.SupportModal }))
 );
+import { ClientFoodCarousel } from './components/ClientFoodCarousel.tsx';
 import {
   AdmSupportMessagesModal,
   BirthDateAgeFields,
@@ -5298,29 +5299,12 @@ const BtmfoodWorkspace: React.FC = () => {
       );
     }
 
-    // Vitrine Aberta do Cliente (padrão ao abrir o app sem login — vê lojas e promoções, mas só compra/interage após fazer login)
+    // Tela inicial do Cliente antes do login: carrossel automático 4K em tela cheia com pratos em destaque
     if (!showPortalLauncher) {
-      const guestBootstrap: BootstrapData = publicCatalogData ?? {
-        lojas: [],
-        entregadores: [],
-        entregadorLogins: [],
-        clientes: [],
-        colaboradores: [],
-        pedidos: [],
-        pedidoMensagens: [],
-        cupons: [],
-        notificacoes: [],
-        feedbacks: [],
-        socios: [],
-        registros: [],
-        configuracoes: [],
-        chamadosSuporte: [],
-      };
-
       setMoneyValuesHidden(false);
 
       return (
-        <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#FFF6EE] text-neutral-800 flex flex-col">
+        <div className="min-h-screen w-full max-w-full overflow-x-clip bg-neutral-950 text-white flex flex-col">
           <header className="sticky top-0 z-40 w-full bg-[#FF6A00] text-white shadow-sm">
             <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -5350,7 +5334,7 @@ const BtmfoodWorkspace: React.FC = () => {
           </header>
 
           {showPushPrompt && (
-            <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4">
+            <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4 text-neutral-800">
               <div className="bg-white border-2 border-[#FF6A00] rounded-3xl w-full max-w-sm shadow-2xl overflow-hidden">
                 <div className="bg-[#FF6A00] text-white px-5 py-4 flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
@@ -5408,7 +5392,7 @@ const BtmfoodWorkspace: React.FC = () => {
           )}
 
           {maintenanceMode ? (
-            <main className="flex-1 w-full flex items-center justify-center p-6">
+            <main className="flex-1 w-full bg-[#FFF6EE] flex items-center justify-center p-6">
               <div className="max-w-md w-full bg-white text-neutral-900 rounded-3xl p-7 shadow-xl border border-amber-200 text-center space-y-5">
                 <div className="flex flex-col items-center gap-3">
                   <img
@@ -5433,45 +5417,9 @@ const BtmfoodWorkspace: React.FC = () => {
             </main>
           ) : (
             <main className="flex-1 w-full">
-              <ClienteApp
-                data={guestBootstrap}
-                busy={publicCatalogLoading}
-                userEmail=""
-                userName=""
-                userPhotoUrl=""
-                customSessionTargetId={null}
-                menuSignal={null}
-                isGuestMode
-                onRequireLogin={() => openClienteLoginModal('login')}
-                apiFetch={apiFetch}
-                onNotify={notify}
-                onSignOut={handleSignOutAll}
-                onOpenSupport={() => openClienteLoginModal('login')}
-                onRefresh={async () => {
-                  try {
-                    const catalog = await loadPublicCatalogFromFirestore();
-                    const normalized = normalizeBootstrapData(catalog);
-                    if (normalized) setPublicCatalogData(normalized);
-                  } catch {
-                    // ignore
-                  }
-                }}
-                onCalculatePedido={async () => {
-                  openClienteLoginModal('login');
-                  throw new Error('Faça seu login para continuar.');
-                }}
-                onCreatePedido={async () => {
-                  openClienteLoginModal('login');
-                  return null;
-                }}
-                onCreateCliente={async () => {
-                  openClienteLoginModal('cadastro');
-                }}
-                onUpdateCliente={async () => {
-                  openClienteLoginModal('login');
-                }}
-                onVerifyEmailCode={async () => false}
-                onResendEmailCode={async () => false}
+              <ClientFoodCarousel
+                variant="fullscreen-prelogin"
+                onOrderNow={() => openClienteLoginModal('login')}
               />
             </main>
           )}

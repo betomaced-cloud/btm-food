@@ -243,5 +243,28 @@
   }
 }
 
+@keyframes btmCarouselProgress {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.btm-carousel-progress {
+  width: 100%;
+  transform-origin: left center;
+  will-change: transform;
+  animation: btmCarouselProgress 4s linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btm-carousel-progress {
+    animation: none;
+    transform: scaleX(1);
+  }
+}
+
 
 
