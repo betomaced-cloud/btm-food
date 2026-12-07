@@ -118,6 +118,10 @@ import {
 } from './lib/offline-sync.ts';
 import { syncDriverGpsToFirestore } from './lib/firestore-gps.ts';
 import {
+  setMaintenanceModeFirestore,
+  subscribeMaintenanceModeFirestore,
+} from './lib/firestore-maintenance.ts';
+import {
   ALEGRE_ES_CENTER,
   AppMode,
   BootstrapData,
@@ -861,87 +865,14 @@ const BtmfoodWorkspace: React.FC = () => {
 
   useEffect(() => {
     latestDataRef.current = data;
-    if (typeof data?.maintenanceMode === 'boolean') {
-      setMaintenanceMode(data.maintenanceMode);
-    }
   }, [data]);
 
   useEffect(() => {
-    let active = true;
-    let timer: number | null = null;
-    let es: EventSource | null = null;
-
-    const stopMaintenanceRealtime = () => {
-      if (timer !== null) {
-        window.clearInterval(timer);
-        timer = null;
-      }
-      if (es) {
-        es.close();
-        es = null;
-      }
-    };
-
-    const pollMaintenance = async (): Promise<boolean> => {
-      if (isBackendApiUnavailable()) {
-        stopMaintenanceRealtime();
-        return false;
-      }
-      try {
-        const res = await fetch('/api/maintenance-status', {
-          cache: 'no-store',
-        });
-        const ct = (res.headers.get('content-type') || '').toLowerCase();
-        if (
-          res.status === 404 ||
-          res.status === 405 ||
-          ct.includes('text/html')
-        ) {
-          // Hospedagem estática (GitHub Pages sem backend): ignora silenciosamente sem bloquear login/Auth
-          markBackendApiUnavailable();
-          stopMaintenanceRealtime();
-          if (active) setMaintenanceMode(false);
-          return false;
-        }
-        if (!res.ok) return false;
-        const json = await res.json().catch(() => null);
-        if (active && typeof json?.maintenanceMode === 'boolean') {
-          setMaintenanceMode(json.maintenanceMode);
-          return true;
-        }
-        return false;
-      } catch {
-        // Não-bloqueante: erro de rede nunca impede login ou Firebase Auth
-        return false;
-      }
-    };
-
-    void pollMaintenance().then((backendAvailable) => {
-      if (!active || !backendAvailable || isBackendApiUnavailable()) return;
-      timer = window.setInterval(() => {
-        void pollMaintenance();
-      }, 2500);
-      if (typeof window !== 'undefined' && typeof EventSource !== 'undefined') {
-        try {
-          es = new EventSource('/api/realtime/events');
-          es.addEventListener('sync', () => {
-            void pollMaintenance();
-          });
-          es.onerror = () => {
-            if (isBackendApiUnavailable() && es) {
-              es.close();
-              es = null;
-            }
-          };
-        } catch {
-          // fallback to 2.5s polling
-        }
-      }
+    const unsubscribe = subscribeMaintenanceModeFirestore((active) => {
+      setMaintenanceMode(active);
     });
-
     return () => {
-      active = false;
-      stopMaintenanceRealtime();
+      unsubscribe();
     };
   }, []);
 
@@ -5642,23 +5573,21 @@ const BtmfoodWorkspace: React.FC = () => {
     setMaintenanceBusy(true);
     try {
       const nextActive = !maintenanceMode;
-      const res = await apiFetch<{ maintenanceMode: boolean }>('/api/adm/maintenance', {
-        method: 'POST',
-        body: JSON.stringify({ active: nextActive }),
-      });
-      setMaintenanceMode(Boolean(res.maintenanceMode));
-      await refreshAll();
+      const savedActive = await setMaintenanceModeFirestore(nextActive);
+      setMaintenanceMode(savedActive);
       notify(
         'ok',
-        res.maintenanceMode
+        savedActive
           ? 'Modo MANUTENÇÃO ATIVADO em todos os celulares!'
           : 'Modo MANUTENÇÃO DESATIVADO — BTMFood voltou ao normal!'
       );
     } catch (err: unknown) {
-      notify(
-        'err',
-        err instanceof Error ? err.message : 'Erro ao alterar modo manutenção.'
-      );
+      const rawMsg =
+        err instanceof Error ? err.message : 'Erro ao alterar modo manutenção.';
+      const friendlyMsg = rawMsg.toLowerCase().includes('permission')
+        ? 'Permissão negada no Firestore ao salvar settings/config. Libere a escrita em settings/config nas Regras do Firestore.'
+        : rawMsg;
+      notify('err', friendlyMsg);
     } finally {
       setMaintenanceBusy(false);
     }
