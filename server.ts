@@ -247,6 +247,50 @@ function applyHtmlRobotsMeta(html: string, allowIndex: boolean): string {
   return out;
 }
 
+function getRuntimeFirebaseApiKey(): string {
+  return (
+    process.env.FIREBASE_API_KEY ||
+    process.env.VITE_FIREBASE_API_KEY ||
+    ''
+  ).trim();
+}
+
+function injectRuntimeFirebaseApiKey(html: string): string {
+  const key = getRuntimeFirebaseApiKey();
+  if (!key) return html;
+  const safeJson = JSON.stringify(key).replace(/</g, '\\u003c');
+  const scriptTag = `<script>window.__BTM_FIREBASE_API_KEY__=${safeJson};</script>`;
+  if (/<\/head>/i.test(html)) {
+    return html.replace(/<\/head>/i, `    ${scriptTag}\n  </head>`);
+  }
+  return `${scriptTag}${html}`;
+}
+
+app.get('/firebase-messaging-sw.js', (_req, res, next) => {
+  const key = getRuntimeFirebaseApiKey();
+  if (!key) {
+    next();
+    return;
+  }
+  const swCandidates = [
+    path.resolve(process.cwd(), 'dist', 'firebase-messaging-sw.js'),
+    path.resolve(process.cwd(), 'public', 'firebase-messaging-sw.js'),
+  ];
+  const swFile = swCandidates.find((p) => fs.existsSync(p));
+  if (!swFile) {
+    next();
+    return;
+  }
+  const raw = fs.readFileSync(swFile, 'utf8');
+  const patched = raw.replace(
+    /apiKey:\s*['"][^'"]*['"]/,
+    `apiKey: ${JSON.stringify(key)}`
+  );
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.status(200).send(patched);
+});
+
 // Bloqueia indexação no Google e buscadores em qualquer link de publish/preview/staging
 // (ex.: *.run.app, ais-pre-*, ais-dev-*, *.ai.studio). Apenas o domínio oficial btmfood.com.br é público.
 app.use((req, res, next) => {
@@ -5904,9 +5948,11 @@ async function startServer() {
           isOfficialPublicDomainRequest(req) &&
           cleanDevPath !== '/adm' &&
           cleanDevPath !== '/admin';
-        const transformed = applyHtmlRobotsMeta(
-          await vite.transformIndexHtml(req.originalUrl, rawTemplate),
-          allowDevIndex
+        const transformed = injectRuntimeFirebaseApiKey(
+          applyHtmlRobotsMeta(
+            await vite.transformIndexHtml(req.originalUrl, rawTemplate),
+            allowDevIndex
+          )
         );
         res
           .status(200)
@@ -6057,30 +6103,32 @@ async function startServer() {
         cleanPath !== '/adm' &&
         cleanPath !== '/admin';
 
-      const html = applyHtmlRobotsMeta(
-        baseIndexHtml
-          .replace(
-            /<link rel="manifest" href="[^"]*"\s*\/?>/i,
-            `<link rel="manifest" href="${manifestHref}">`
-          )
-          .replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`)
-          .replace(
-            /<meta name="application-name" content="[^"]*"\s*\/?>/i,
-            `<meta name="application-name" content="${pageTitle}" />`
-          )
-          .replace(
-            /<meta name="apple-mobile-web-app-title" content="[^"]*"\s*\/?>/i,
-            `<meta name="apple-mobile-web-app-title" content="${pageTitle}" />`
-          )
-          .replace(
-            /<link rel="canonical" href="[^"]*"\s*\/?>/i,
-            `<link rel="canonical" href="https://btmfood.com.br${canonicalPath}" />`
-          )
-          .replace(
-            /<link rel="icon" type="image\/png" sizes="192x192" href="[^"]*"\s*\/?>/i,
-            `<link rel="icon" type="image/png" sizes="192x192" href="${appIcon}" />`
-          ),
-        allowProdIndex
+      const html = injectRuntimeFirebaseApiKey(
+        applyHtmlRobotsMeta(
+          baseIndexHtml
+            .replace(
+              /<link rel="manifest" href="[^"]*"\s*\/?>/i,
+              `<link rel="manifest" href="${manifestHref}">`
+            )
+            .replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`)
+            .replace(
+              /<meta name="application-name" content="[^"]*"\s*\/?>/i,
+              `<meta name="application-name" content="${pageTitle}" />`
+            )
+            .replace(
+              /<meta name="apple-mobile-web-app-title" content="[^"]*"\s*\/?>/i,
+              `<meta name="apple-mobile-web-app-title" content="${pageTitle}" />`
+            )
+            .replace(
+              /<link rel="canonical" href="[^"]*"\s*\/?>/i,
+              `<link rel="canonical" href="https://btmfood.com.br${canonicalPath}" />`
+            )
+            .replace(
+              /<link rel="icon" type="image\/png" sizes="192x192" href="[^"]*"\s*\/?>/i,
+              `<link rel="icon" type="image/png" sizes="192x192" href="${appIcon}" />`
+            ),
+          allowProdIndex
+        )
       );
 
       res.setHeader('Content-Type', 'text/html; charset=utf-8');

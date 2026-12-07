@@ -18,6 +18,10 @@ import {
 } from 'firebase/auth';
 import { auth } from '../lib/firebase.ts';
 import { clearStaleBrowserSessionData } from '../lib/offline-sync.ts';
+import {
+  isBackendApiUnavailable,
+  markBackendApiUnavailable,
+} from '../lib/runtime-mode.ts';
 
 export interface CustomPortalSessionInfo {
   portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
@@ -139,6 +143,14 @@ function getFirebaseErrorCode(err: unknown): string {
 
 function translateFirebaseError(err: unknown): string {
   const code = getFirebaseErrorCode(err);
+  const rawMessage = err instanceof Error ? err.message : String(err ?? '');
+  if (
+    code.includes('api-key-not-valid') ||
+    rawMessage.toLowerCase().includes('api-key-not-valid') ||
+    rawMessage.toLowerCase().includes('api_key_invalid')
+  ) {
+    return 'A chave de API do Firebase (apiKey) está inválida no firebase-applet-config.json. Atualize a configuração do projeto Firebase.';
+  }
   switch (code) {
     case 'auth/invalid-email':
       return 'O endereço de e-mail informado é inválido.';
@@ -156,7 +168,7 @@ function translateFirebaseError(err: unknown): string {
     case 'auth/too-many-requests':
       return 'Muitas tentativas em sequência. Aguarde alguns instantes e tente novamente.';
     case 'auth/network-request-failed':
-      return 'Falha de conexão com a internet. Verifique seu sinal e tente novamente.';
+      return 'Não foi possível conectar ao Firebase Authentication. Verifique sua internet ou se este domínio está autorizado no Firebase.';
     case 'auth/popup-closed-by-user':
       return 'Login cancelado antes da conclusão.';
     case 'auth/operation-not-allowed':
@@ -294,10 +306,19 @@ function isStaticOrMissingApiResponse(
   response: Response,
   rawText?: string
 ): boolean {
-  if (response.status === 404 || response.status === 405) return true;
+  if (response.status === 404 || response.status === 405) {
+    markBackendApiUnavailable();
+    return true;
+  }
   const ct = (response.headers.get('content-type') || '').toLowerCase();
-  if (ct.includes('text/html')) return true;
-  if (rawText && rawText.trimStart().startsWith('<')) return true;
+  if (ct.includes('text/html')) {
+    markBackendApiUnavailable();
+    return true;
+  }
+  if (rawText && rawText.trimStart().startsWith('<')) {
+    markBackendApiUnavailable();
+    return true;
+  }
   return false;
 }
 
@@ -423,6 +444,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       | { status: 'forbidden'; error: string }
       | { status: 'unavailable' }
     > => {
+      if (isBackendApiUnavailable()) {
+        return { status: 'unavailable' };
+      }
       try {
         const idToken = await fbUser.getIdToken();
         const response = await fetch('/api/auth/firebase-session', {
@@ -735,6 +759,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     clearLegacySharedAuthToken();
 
     const restoreExpressSession = async () => {
+      if (isBackendApiUnavailable()) {
+        activePortalRef.current = null;
+        setCustomSession(null);
+        setVerificationStatus(null);
+        return;
+      }
       const storedToken = readStoredSessionToken(targetPortal);
       sessionTokenRef.current = storedToken;
       const hadCachedSession = Boolean(storedToken);
@@ -1051,6 +1081,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           }
         }
 
+        // Em hospedagem estática (sem backend Express), retorna direto o erro real do Firebase sem tentar /api/auth/portal-login
+        if (isBackendApiUnavailable()) {
+          const fbCode = getFirebaseErrorCode(fbErr);
+          const baseMsg = translateFirebaseError(fbErr);
+          if (
+            payload.portal === 'ADM' &&
+            (fbCode === 'auth/user-not-found' ||
+              fbCode === 'auth/invalid-credential')
+          ) {
+            setAuthError(
+              `${baseMsg} Se o primeiro ADM ainda não foi criado, clique em "Criar Primeiro ADM".`
+            );
+          } else {
+            setAuthError(baseMsg);
+          }
+          return null;
+        }
+
         // Fallback de migração transparente: se a conta só existia no banco Express da prévia, autentica e sincroniza com o Firebase Auth
         try {
           const response = await fetch('/api/auth/portal-login', {
@@ -1317,8 +1365,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       // Sincroniza também com o backend Express quando disponível (sem falhar em hospedagem estática)
-      try {
-        const response = await fetch('/api/auth/adm-first-setup', {
+      if (!isBackendApiUnavailable()) {
+        try {
+          const response = await fetch('/api/auth/adm-first-setup', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -1345,8 +1394,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             return { ok: true, session: json.session };
           }
         }
-      } catch {
-        // Ambiente estático publicado: segue normalmente com a conta criada no Firebase Auth
+        } catch {
+          // Ambiente estático publicado: segue normalmente com a conta criada no Firebase Auth
+        }
       }
 
       const fbSession = buildFirebasePortalSession(fbUser, 'ADM', {
@@ -1395,6 +1445,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             return null;
           }
         }
+      }
+
+      if (isBackendApiUnavailable()) {
+        if (!fbUser) {
+          setAuthError(
+            'Este e-mail já está cadastrado. Faça login ou clique em Esqueci a senha.'
+          );
+          return null;
+        }
+        const fbSession = buildFirebasePortalSession(fbUser, portal, {
+          email,
+          nome: nome || fbUser.displayName || email.split('@')[0],
+          emailVerificado: true,
+        });
+        applyFirebaseSession(fbUser, fbSession, false, null);
+        return {
+          session: fbSession,
+          email,
+          targetId: null,
+          smtpConfigured: false,
+          sent: false,
+          needsEmailVerification: false,
+        };
       }
 
       try {

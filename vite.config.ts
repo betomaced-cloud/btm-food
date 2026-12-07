@@ -2,11 +2,23 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, loadEnv} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({mode}) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const firebaseApiKey = (
+    env.FIREBASE_API_KEY ||
+    env.VITE_FIREBASE_API_KEY ||
+    process.env.FIREBASE_API_KEY ||
+    process.env.VITE_FIREBASE_API_KEY ||
+    ''
+  ).trim();
+
   return {
     base: '/',
+    define: {
+      'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify(firebaseApiKey),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -96,6 +108,24 @@ export default defineConfig(() => {
                 fs.copyFileSync(srcPath, destPath);
               } else if (entry.isDirectory() && entry.name === '.well-known') {
                 fs.cpSync(srcPath, destPath, {recursive: true, force: true});
+              }
+            }
+          }
+
+          // 8. Patch firebase-messaging-sw.js with FIREBASE_API_KEY secret when provided
+          if (firebaseApiKey) {
+            const swTargets = [
+              path.resolve(distDir, 'firebase-messaging-sw.js'),
+              path.resolve(rootDir, 'firebase-messaging-sw.js'),
+            ];
+            for (const swPath of swTargets) {
+              if (fs.existsSync(swPath)) {
+                const rawSw = fs.readFileSync(swPath, 'utf8');
+                const patchedSw = rawSw.replace(
+                  /apiKey:\s*['"][^'"]*['"]/,
+                  `apiKey: ${JSON.stringify(firebaseApiKey)}`
+                );
+                fs.writeFileSync(swPath, patchedSw, 'utf8');
               }
             }
           }

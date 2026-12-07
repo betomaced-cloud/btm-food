@@ -98,7 +98,9 @@ import {
 } from './lib/termsPdf.ts';
 import {
   isAiStudioEditMode,
+  isBackendApiUnavailable,
   lockPortalNavigationHistory,
+  markBackendApiUnavailable,
   reinforcePortalHistoryGuard,
   resetPortalNavigationHistory,
 } from './lib/runtime-mode.ts';
@@ -703,9 +705,17 @@ const BtmfoodWorkspace: React.FC = () => {
   }>({ cliente: '', loja: '', entregador: '' });
 
   useEffect(() => {
+    if (isBackendApiUnavailable()) return;
     let active = true;
     fetch('/api/public/termos', { credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.status === 404 || res.status === 405 || ct.includes('text/html')) {
+          markBackendApiUnavailable();
+          return null;
+        }
+        return res.ok ? res.json() : null;
+      })
       .then((payload) => {
         if (!active || !payload || typeof payload !== 'object') return;
         setEditableTerms({
@@ -715,7 +725,7 @@ const BtmfoodWorkspace: React.FC = () => {
         });
       })
       .catch(() => {
-        // Fallback to built-in default terms
+        // Fallback to built-in default terms (non-blocking)
       });
     return () => {
       active = false;
@@ -858,39 +868,80 @@ const BtmfoodWorkspace: React.FC = () => {
 
   useEffect(() => {
     let active = true;
-    const pollMaintenance = async () => {
+    let timer: number | null = null;
+    let es: EventSource | null = null;
+
+    const stopMaintenanceRealtime = () => {
+      if (timer !== null) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+      if (es) {
+        es.close();
+        es = null;
+      }
+    };
+
+    const pollMaintenance = async (): Promise<boolean> => {
+      if (isBackendApiUnavailable()) {
+        stopMaintenanceRealtime();
+        return false;
+      }
       try {
         const res = await fetch('/api/maintenance-status', {
           cache: 'no-store',
         });
-        if (!res.ok) return;
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (
+          res.status === 404 ||
+          res.status === 405 ||
+          ct.includes('text/html')
+        ) {
+          // Hospedagem estática (GitHub Pages sem backend): ignora silenciosamente sem bloquear login/Auth
+          markBackendApiUnavailable();
+          stopMaintenanceRealtime();
+          if (active) setMaintenanceMode(false);
+          return false;
+        }
+        if (!res.ok) return false;
         const json = await res.json().catch(() => null);
         if (active && typeof json?.maintenanceMode === 'boolean') {
           setMaintenanceMode(json.maintenanceMode);
+          return true;
         }
+        return false;
       } catch {
-        // ignore transient network errors
+        // Não-bloqueante: erro de rede nunca impede login ou Firebase Auth
+        return false;
       }
     };
-    void pollMaintenance();
-    const timer = window.setInterval(() => {
-      void pollMaintenance();
-    }, 2500);
-    let es: EventSource | null = null;
-    if (typeof window !== 'undefined' && typeof EventSource !== 'undefined') {
-      try {
-        es = new EventSource('/api/realtime/events');
-        es.addEventListener('sync', () => {
-          void pollMaintenance();
-        });
-      } catch {
-        // fallback to 2.5s polling
+
+    void pollMaintenance().then((backendAvailable) => {
+      if (!active || !backendAvailable || isBackendApiUnavailable()) return;
+      timer = window.setInterval(() => {
+        void pollMaintenance();
+      }, 2500);
+      if (typeof window !== 'undefined' && typeof EventSource !== 'undefined') {
+        try {
+          es = new EventSource('/api/realtime/events');
+          es.addEventListener('sync', () => {
+            void pollMaintenance();
+          });
+          es.onerror = () => {
+            if (isBackendApiUnavailable() && es) {
+              es.close();
+              es = null;
+            }
+          };
+        } catch {
+          // fallback to 2.5s polling
+        }
       }
-    }
+    });
+
     return () => {
       active = false;
-      window.clearInterval(timer);
-      if (es) es.close();
+      stopMaintenanceRealtime();
     };
   }, []);
 
@@ -901,6 +952,7 @@ const BtmfoodWorkspace: React.FC = () => {
 
   const refreshSignatureReview = useCallback(async () => {
     if (
+      isBackendApiUnavailable() ||
       !customSession ||
       (customSession.portal !== 'LOJA' &&
         customSession.portal !== 'ENTREGADOR') ||
@@ -991,6 +1043,18 @@ const BtmfoodWorkspace: React.FC = () => {
   const refreshAll = useCallback(async () => {
     if (!isAuthenticated || !isEmailConfirmed) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (isBackendApiUnavailable()) {
+      const cached = readPersistentBootstrapCache();
+      setData(
+        cached
+          ? applyOfflineQueueToBootstrap(cached, readOfflineQueue())
+          : EMPTY_BOOTSTRAP_FALLBACK
+      );
+      setBootstrapError(null);
+      setUsingFallbackData(true);
+      setFetching(false);
+      return;
+    }
     const reqSeq = ++bootstrapSeqRef.current;
     setFetching(true);
     const controller = new AbortController();
@@ -1071,6 +1135,7 @@ const BtmfoodWorkspace: React.FC = () => {
   const silentRefresh = useCallback(async () => {
     if (!isAuthenticated || !isEmailConfirmed || silentFetchingRef.current)
       return;
+    if (isBackendApiUnavailable()) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     const reqSeq = ++bootstrapSeqRef.current;
     silentFetchingRef.current = true;
@@ -1179,21 +1244,27 @@ const BtmfoodWorkspace: React.FC = () => {
 
   useEffect(() => {
     if (selectedPortal !== 'ADM' && enteredPortal !== 'ADM') return;
+    if (isBackendApiUnavailable()) {
+      setNeedsFirstAdmSetup(true);
+      return;
+    }
     let active = true;
     fetch('/api/auth/adm-first-setup-status', { credentials: 'include' })
       .then((r) => {
         const ct = (r.headers.get('content-type') || '').toLowerCase();
-        if (!r.ok || ct.includes('text/html')) return null;
+        if (r.status === 404 || r.status === 405 || ct.includes('text/html')) {
+          markBackendApiUnavailable();
+          return null;
+        }
+        if (!r.ok) return null;
         return r.json();
       })
       .then((json: { needsFirstAdmSetup?: boolean } | null) => {
         if (!active) return;
-        // Se a API não existir (site estático publicado), mantém o botão "Criar Primeiro ADM" visível
         if (!json) {
           setNeedsFirstAdmSetup(true);
           return;
         }
-        // Mantém disponível caso ainda precise criar no Firebase Auth ou primeiro setup do banco
         setNeedsFirstAdmSetup(true);
       })
       .catch(() => {
@@ -1321,6 +1392,7 @@ const BtmfoodWorkspace: React.FC = () => {
   // Carrega catálogo público (somente leitura, sem dados privados) para a vitrine aberta antes do login
   useEffect(() => {
     if (isAuthenticated && (!isEditMode || enteredPortal)) return;
+    if (isBackendApiUnavailable()) return;
     let active = true;
     const loadPublicCatalog = async () => {
       setPublicCatalogLoading(true);
@@ -1329,6 +1401,11 @@ const BtmfoodWorkspace: React.FC = () => {
           cache: 'no-store',
           credentials: 'same-origin',
         });
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.status === 404 || res.status === 405 || ct.includes('text/html')) {
+          markBackendApiUnavailable();
+          return;
+        }
         if (!res.ok) return;
         const json = (await res.json()) as BootstrapData;
         const normalized = normalizeBootstrapData(json);
@@ -1402,10 +1479,11 @@ const BtmfoodWorkspace: React.FC = () => {
     return () => window.clearInterval(intervalId);
   }, [isAuthenticated, isEmailConfirmed, refreshVerificationStatus]);
 
-  // Sincronização em tempo real entre os 4 apps (SSE instantâneo + backup a cada 2s)
+  // Sincronização em tempo real entre os 4 apps (SSE instantâneo + backup a cada 2s quando backend existe)
   useEffect(() => {
-    if (!isAuthenticated || !isEmailConfirmed) return;
+    if (!isAuthenticated || !isEmailConfirmed || isBackendApiUnavailable()) return;
     const intervalId = window.setInterval(() => {
+      if (isBackendApiUnavailable()) return;
       void silentRefresh();
     }, 2000);
 
@@ -1423,6 +1501,12 @@ const BtmfoodWorkspace: React.FC = () => {
             void silentRefresh();
           }, 120);
         });
+        es.onerror = () => {
+          if (isBackendApiUnavailable() && es) {
+            es.close();
+            es = null;
+          }
+        };
       } catch {
         // Fallback automático para polling de 2s
       }
@@ -2478,6 +2562,10 @@ const BtmfoodWorkspace: React.FC = () => {
   };
 
   const checkSignupClienteCpfDuplicate = async (rawCpf: string) => {
+    if (isBackendApiUnavailable()) {
+      setSignupCpfDuplicateError(null);
+      return;
+    }
     const digits = stripDocumentDigits(rawCpf);
     if (digits.length !== 11 || !isValidCpf(digits)) {
       setSignupCpfDuplicateError(null);
@@ -5453,11 +5541,17 @@ const BtmfoodWorkspace: React.FC = () => {
                 onSignOut={handleSignOutAll}
                 onOpenSupport={() => openClienteLoginModal('login')}
                 onRefresh={async () => {
+                  if (isBackendApiUnavailable()) return;
                   try {
                     const res = await fetch('/api/public/catalog', {
                       cache: 'no-store',
                       credentials: 'same-origin',
                     });
+                    const ct = (res.headers.get('content-type') || '').toLowerCase();
+                    if (res.status === 404 || res.status === 405 || ct.includes('text/html')) {
+                      markBackendApiUnavailable();
+                      return;
+                    }
                     if (res.ok) {
                       const json = (await res.json()) as BootstrapData;
                       const normalized = normalizeBootstrapData(json);

@@ -134,3 +134,25 @@ export function resetPortalNavigationHistory(targetPath: string): void {
     // Ignora restrições de histórico
   }
 }
+
+let backendApiUnavailable = false;
+
+export function isStaticHostingWithoutBackend(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = (window.location.hostname || '').toLowerCase();
+  return (
+    host === 'btmfood.com.br' ||
+    host === 'www.btmfood.com.br' ||
+    host.endsWith('.github.io')
+  );
+}
+
+export function markBackendApiUnavailable(): void {
+  backendApiUnavailable = true;
+}
+
+export function isBackendApiUnavailable(): boolean {
+  return backendApiUnavailable || isStaticHostingWithoutBackend();
+}
+
+
