@@ -140,7 +140,7 @@ export const ClientFoodCarousel: React.FC<ClientFoodCarouselProps> = ({
         className={
           isFullscreen
             ? 'relative w-full min-h-[calc(100dvh-56px)] overflow-hidden bg-neutral-950 select-none flex flex-col justify-end'
-            : 'relative w-full h-[52vh] min-h-[360px] max-h-[560px] rounded-3xl overflow-hidden bg-neutral-950 shadow-xl select-none flex flex-col justify-end'
+            : 'relative w-full h-[60vh] min-h-[420px] sm:min-h-[480px] max-h-[660px] rounded-3xl overflow-hidden bg-neutral-950 shadow-xl select-none flex flex-col justify-end'
         }
       >
         {/* Slides empilhados com crossfade e zoom cinematográfico suave */}
@@ -163,7 +163,7 @@ export const ClientFoodCarousel: React.FC<ClientFoodCarouselProps> = ({
                     src={slide.image}
                     alt={slide.alt}
                     referrerPolicy="no-referrer"
-                    loading={idx === 0 ? 'eager' : 'lazy'}
+                    loading="eager"
                     decoding="async"
                     onError={() =>
                       setFailedImages((prev) => ({ ...prev, [slide.id]: true }))

@@ -101,7 +101,14 @@
           }
           if ('serviceWorker' in navigator) {
             var regSw = function () {
-              navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
+              navigator.serviceWorker
+                .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+                .then(function (reg) {
+                  if (reg && typeof reg.update === 'function') {
+                    reg.update().catch(function () {});
+                  }
+                })
+                .catch(function () {});
             };
             if (document.readyState === 'complete') {
               regSw();

@@ -4678,77 +4678,82 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           )}
 
           {lojasBaseDentroRaio.length === 0 ? (
-            <ClientFoodCarousel
-              variant="empty-region"
-              bottomSlot={
-                <section className="rounded-3xl bg-white border border-neutral-200/90 shadow-sm px-6 py-7 sm:px-10 sm:py-8 text-center space-y-5">
-                  <div className="space-y-2 max-w-2xl mx-auto">
-                    <p className="text-xs sm:text-sm font-medium text-neutral-500">
-                      <span>Região atual</span>
-                      <span aria-hidden="true" className="mx-2 text-neutral-300">
-                        ·
-                      </span>
-                      <span className="font-semibold text-neutral-700">
-                        {activeRegionDisplayLabel}
-                      </span>
-                    </p>
-                    <h2 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-neutral-900 [text-wrap:balance]">
-                      Ainda não temos restaurantes na sua região, mas já já chegamos!
-                    </h2>
-                    <p className="text-sm text-neutral-600 leading-relaxed">
-                      Enquanto chegamos por aí, você pode escolher outra cidade próxima ou atualizar sua localização por GPS.
-                    </p>
-                  </div>
+            <div className="space-y-5">
+              <section className="rounded-3xl bg-white border border-neutral-200/90 shadow-sm px-5 py-6 sm:px-8 sm:py-7 text-center space-y-4">
+                <div className="space-y-1.5 max-w-2xl mx-auto">
+                  <p className="text-xs sm:text-sm font-medium text-neutral-500">
+                    <span>Região atual</span>
+                    <span aria-hidden="true" className="mx-2 text-neutral-300">
+                      ·
+                    </span>
+                    <span className="font-semibold text-neutral-700">
+                      {activeRegionDisplayLabel}
+                    </span>
+                  </p>
+                  <h2 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-neutral-900 [text-wrap:balance]">
+                    Nenhuma loja atende esse endereço ainda
+                  </h2>
+                  <p className="text-sm sm:text-base font-semibold text-[#FF6A00]">
+                    Ainda não temos restaurantes na sua região, mas já já chegamos!
+                  </p>
+                  <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed">
+                    {customEndereco
+                      ? `Endereço atual: ${customEndereco}. Escolha outra cidade, troque o endereço ou use sua localização GPS.`
+                      : 'Escolha outra cidade, troque o endereço ou use sua localização GPS para ver as lojas disponíveis.'}
+                  </p>
+                </div>
 
-                  <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                    <div className="relative min-w-[220px]">
-                      <select
-                        aria-label="Escolher outra cidade"
-                        value={selectedCityFilter}
-                        onChange={(e) => handleSelectCityFilter(e.target.value)}
-                        className="w-full min-h-[44px] pl-4 pr-10 rounded-xl bg-neutral-50 hover:bg-neutral-100 border border-neutral-300 focus:border-[#FF6A00] focus:outline-none text-sm font-bold text-neutral-800 appearance-none cursor-pointer transition-colors"
-                      >
-                        <option value="">
-                          {gpsDetectedCity
-                            ? `Usar GPS · ${gpsDetectedCity}`
-                            : 'Selecionar outra cidade'}
+                <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddressQuickAddOpen(false);
+                      setAddressPickerOpen(true);
+                    }}
+                    className="min-h-[44px] px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors whitespace-nowrap"
+                  >
+                    <MapPin className="w-4 h-4 shrink-0" />
+                    <span>Trocar endereço</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleUseCurrentGpsAddress}
+                    disabled={gpsLocatingNow}
+                    className="min-h-[44px] px-5 rounded-xl bg-white hover:bg-neutral-50 border border-neutral-300 text-neutral-900 text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap disabled:opacity-50"
+                  >
+                    <LocateFixed className={`w-4 h-4 shrink-0 text-[#FF6A00] ${gpsLocatingNow ? 'animate-spin' : ''}`} />
+                    <span>
+                      {gpsLocatingNow ? 'Localizando GPS...' : 'Usar minha localização'}
+                    </span>
+                  </button>
+
+                  <div className="relative min-w-[210px]">
+                    <select
+                      aria-label="Escolher outra cidade"
+                      value={selectedCityFilter}
+                      onChange={(e) => handleSelectCityFilter(e.target.value)}
+                      className="w-full min-h-[44px] pl-4 pr-10 rounded-xl bg-neutral-50 hover:bg-neutral-100 border border-neutral-300 focus:border-[#FF6A00] focus:outline-none text-sm font-bold text-neutral-800 appearance-none cursor-pointer transition-colors"
+                    >
+                      <option value="">
+                        {gpsDetectedCity
+                          ? `Usar GPS · ${gpsDetectedCity}`
+                          : 'Selecionar outra cidade'}
+                      </option>
+                      {availableCities.map((city) => (
+                        <option key={city} value={city}>
+                          {city}
                         </option>
-                        {availableCities.map((city) => (
-                          <option key={city} value={city}>
-                            {city}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown className="pointer-events-none w-4 h-4 text-neutral-500 absolute right-3.5 top-1/2 -translate-y-1/2" />
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleUseCurrentGpsAddress}
-                      disabled={gpsLocatingNow}
-                      className="min-h-[44px] px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors whitespace-nowrap disabled:opacity-50"
-                    >
-                      <LocateFixed className={`w-4 h-4 shrink-0 ${gpsLocatingNow ? 'animate-spin' : ''}`} />
-                      <span>
-                        {gpsLocatingNow ? 'Localizando GPS...' : 'Usar minha localização'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAddressQuickAddOpen(false);
-                        setAddressPickerOpen(true);
-                      }}
-                      className="min-h-[44px] px-5 rounded-xl bg-white hover:bg-neutral-50 border border-neutral-300 text-neutral-800 text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
-                    >
-                      <MapPin className="w-4 h-4 shrink-0 text-[#FF6A00]" />
-                      <span>Trocar endereço</span>
-                    </button>
+                      ))}
+                    </select>
+                    <ChevronDown className="pointer-events-none w-4 h-4 text-neutral-500 absolute right-3.5 top-1/2 -translate-y-1/2" />
                   </div>
-                </section>
-              }
-            />
+                </div>
+              </section>
+
+              {/* Carrossel automático grande com pratos em alta qualidade SEMPRE visível quando não há loja na região */}
+              <ClientFoodCarousel variant="empty-region" />
+            </div>
           ) : (
             <>
               {/* 2. DESTAQUES: Produtos em destaque clicáveis + Lojas em destaque */}
@@ -4905,8 +4910,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 </div>
 
                 {lojasDentroRaio.length === 0 ? (
-                  <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-6 text-center text-sm text-neutral-600">
-                    Nenhuma loja encontrada nessa categoria dentro de {clientMaxRadiusKm} km.
+                  <div className="space-y-5">
+                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-6 text-center text-sm text-neutral-600">
+                      Nenhuma loja encontrada nessa categoria dentro de {clientMaxRadiusKm} km.
+                    </div>
+                    <ClientFoodCarousel variant="empty-region" />
                   </div>
                 ) : (
                   <div className="flex flex-col gap-3">
