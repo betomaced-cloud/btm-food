@@ -1,5 +1,6 @@
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import {
+  auth,
   buildFirestoreErrorInfo,
   db,
   handleFirestoreError,
@@ -10,12 +11,16 @@ const MAINTENANCE_DOC_PATH = 'settings/config';
 
 /**
  * Escuta em tempo real o campo `maintenanceMode` no documento Firestore `settings/config`.
- * Não-bloqueante: se o documento não existir ou ocorrer erro de leitura/rede,
- * mantém o app funcionando normalmente sem impedir login ou Firebase Auth.
+ * Só conecta o listener quando o usuário está autenticado no Firebase Auth.
  */
 export function subscribeMaintenanceModeFirestore(
   onUpdate: (maintenanceMode: boolean) => void
 ): () => void {
+  if (!auth.currentUser) {
+    onUpdate(false);
+    return () => {};
+  }
+
   const configRef = doc(db, 'settings', 'config');
 
   const unsubscribe = onSnapshot(
@@ -29,6 +34,9 @@ export function subscribeMaintenanceModeFirestore(
       onUpdate(Boolean(data?.maintenanceMode));
     },
     (error) => {
+      if (!auth.currentUser) {
+        return;
+      }
       const errInfo = buildFirestoreErrorInfo(
         error,
         OperationType.GET,

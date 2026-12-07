@@ -345,6 +345,7 @@ const EMPTY_BOOTSTRAP_FALLBACK: BootstrapData = {
 
 const BtmfoodWorkspace: React.FC = () => {
   const {
+    user,
     customSession,
     isAuthenticated,
     loading,
@@ -889,14 +890,20 @@ const BtmfoodWorkspace: React.FC = () => {
     latestDataRef.current = data;
   }, [data]);
 
+  const firebaseUid = user?.uid ?? null;
+
   useEffect(() => {
+    if (loading || !firebaseUid) {
+      setMaintenanceMode(false);
+      return;
+    }
     const unsubscribe = subscribeMaintenanceModeFirestore((active) => {
       setMaintenanceMode(active);
     });
     return () => {
       unsubscribe();
     };
-  }, []);
+  }, [loading, firebaseUid]);
 
   useEffect(() => {
     // Sempre limpa sessão salva do entregador no navegador — entregador nunca fica logado

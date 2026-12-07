@@ -179,6 +179,9 @@ async function ensureInitialEmptyCollections(params: {
  * Quando o Firestore está vazio, inicializa as coleções iniciais vazias e retorna arrays vazios normalmente.
  */
 export async function loadBootstrapFromFirestore(): Promise<BootstrapData> {
+  if (!auth.currentUser) {
+    return createEmptyBootstrapData(false);
+  }
   let maintenanceMode = false;
   let configExists = false;
   let collectionsInitialized = false;
@@ -255,6 +258,9 @@ export async function loadBootstrapFromFirestore(): Promise<BootstrapData> {
  */
 export async function loadPublicCatalogFromFirestore(): Promise<BootstrapData> {
   const empty = createEmptyBootstrapData(false);
+  if (!auth.currentUser) {
+    return empty;
+  }
   try {
     const q = query(collection(db, 'lojas'), limit(200));
     const snap = await getDocs(q);
