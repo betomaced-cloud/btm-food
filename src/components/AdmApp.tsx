@@ -42,6 +42,8 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { AdmSignatureReviewsPanel } from './SignatureReviewGate.tsx';
 import { CepAddressInput } from './CepAddressFields.tsx';
+import { sendPasswordResetEmail } from 'firebase/auth';
+import { auth } from '../lib/firebase.ts';
 import { isAiStudioEditMode } from '../lib/runtime-mode.ts';
 import {
   formatGpsElapsed,
@@ -606,28 +608,25 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       }
       setConfigForgotBusy(true);
       try {
-        const res = await fetch('/api/auth/password-recovery/request', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ portal: 'ADM', email: emailNorm }),
-        });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          setConfigForgotError(
-            json?.error || 'Não foi possível enviar o código de recuperação.'
-          );
-          return;
-        }
+        await sendPasswordResetEmail(auth, emailNorm);
         setConfigForgotEmail(emailNorm);
-        setConfigForgotCode('');
-        setConfigForgotNewPwd('');
-        setConfigForgotConfirmPwd('');
-        setConfigForgotStep('confirm');
         setConfigForgotInfo(
-          json?.message || 'Se esse e-mail estiver cadastrado, você receberá um código.'
+          `Enviamos um link de redefinição de senha para ${emailNorm}. Verifique sua caixa de entrada e a pasta de spam.`
         );
-      } catch {
-        setConfigForgotError('Erro de conexão ao enviar o código de recuperação.');
+      } catch (err: unknown) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: string }).code ?? '')
+            : '';
+        if (code === 'auth/user-not-found') {
+          setConfigForgotError('Nenhuma conta encontrada com este e-mail no Firebase.');
+        } else if (code === 'auth/invalid-email') {
+          setConfigForgotError('O endereço de e-mail informado é inválido.');
+        } else if (code === 'auth/too-many-requests') {
+          setConfigForgotError('Muitas tentativas em sequência. Aguarde alguns minutos.');
+        } else {
+          setConfigForgotError('Não foi possível enviar o e-mail de redefinição de senha.');
+        }
       } finally {
         setConfigForgotBusy(false);
       }
@@ -5884,80 +5883,23 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   </form>
                 ) : (
                   <form
-                    onSubmit={
-                      configForgotStep === 'request'
-                        ? handleConfigForgotRequest
-                        : handleConfigForgotReset
-                    }
+                    onSubmit={handleConfigForgotRequest}
                     className="space-y-3.5"
                   >
-                    {configForgotStep === 'request' ? (
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          E-mail do ADM cadastrado *
-                        </label>
-                        <input
-                          type="email"
-                          required
-                          autoFocus
-                          value={configForgotEmail}
-                          onChange={(e) => setConfigForgotEmail(e.target.value)}
-                          placeholder="E-mail do ADM cadastrado"
-                          className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3]/60 text-sm focus:outline-none focus:border-[#FF6A00]"
-                        />
-                      </div>
-                    ) : (
-                      <>
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Código de 6 dígitos recebido no e-mail *
-                          </label>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            maxLength={6}
-                            required
-                            autoFocus
-                            value={configForgotCode}
-                            onChange={(e) =>
-                              setConfigForgotCode(
-                                e.target.value.replace(/\D/g, '').slice(0, 6)
-                              )
-                            }
-                            placeholder="000000"
-                            className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-white text-center font-mono-num text-lg font-extrabold tracking-widest text-[#FF6A00]"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Nova senha (mín. 8 caracteres, letras e números) *
-                          </label>
-                          <PasswordInput
-                            required
-                            minLength={8}
-                            value={configForgotNewPwd}
-                            onChange={(e) => setConfigForgotNewPwd(e.target.value)}
-                            placeholder="Mín. 8 caracteres com letras e números"
-                            className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3]/60 text-sm focus:outline-none focus:border-[#FF6A00]"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Confirmar nova senha *
-                          </label>
-                          <PasswordInput
-                            required
-                            minLength={8}
-                            value={configForgotConfirmPwd}
-                            onChange={(e) => setConfigForgotConfirmPwd(e.target.value)}
-                            placeholder="Repita a nova senha"
-                            className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3]/60 text-sm focus:outline-none focus:border-[#FF6A00]"
-                          />
-                        </div>
-                      </>
-                    )}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        E-mail do ADM cadastrado *
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        autoFocus
+                        value={configForgotEmail}
+                        onChange={(e) => setConfigForgotEmail(e.target.value)}
+                        placeholder="beto.maced@gmail.com"
+                        className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3]/60 text-sm focus:outline-none focus:border-[#FF6A00]"
+                      />
+                    </div>
 
                     {configForgotInfo && (
                       <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
@@ -5977,12 +5919,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                       className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50 cursor-pointer"
                     >
                       {configForgotBusy
-                        ? configForgotStep === 'request'
-                          ? 'Enviando código...'
-                          : 'Salvando...'
-                        : configForgotStep === 'request'
-                        ? 'Enviar código de recuperação'
-                        : 'Salvar nova senha'}
+                        ? 'Enviando link...'
+                        : 'Enviar link de recuperação por e-mail'}
                     </button>
 
                     <button
@@ -6777,7 +6715,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                       Trocar Senha do ADM
                     </h2>
                     <p className="text-[11px] text-slate-500">
-                      Por segurança, exige código de 6 dígitos enviado para o e-mail do ADM (válido por 10 min).
+                      Envie o link oficial de redefinição de senha do Firebase para o e-mail do ADM.
                     </p>
                   </div>
                 </div>
@@ -6787,28 +6725,21 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     type="button"
                     disabled={configChangeSendingCode}
                     onClick={async () => {
+                      const targetEmail = (admPasswordEmail || 'beto.maced@gmail.com')
+                        .trim()
+                        .toLowerCase();
                       setConfigChangeSendingCode(true);
                       setConfigChangeCodeSentMsg(null);
                       try {
-                        const res = await fetch('/api/auth/password-recovery/request', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({
-                            portal: 'ADM',
-                            email: admPasswordEmail.trim().toLowerCase(),
-                          }),
-                        });
-                        const json = await res.json().catch(() => ({}));
-                        if (res.ok) {
-                          setConfigChangeCodeSentMsg(
-                            json?.message ||
-                              'Se esse e-mail estiver cadastrado, você receberá um código.'
-                          );
-                        } else {
-                          onNotify('err', json?.error || 'Erro ao enviar código.');
-                        }
+                        await sendPasswordResetEmail(auth, targetEmail);
+                        setConfigChangeCodeSentMsg(
+                          `Link de redefinição de senha enviado para ${targetEmail}. Verifique seu e-mail e a caixa de spam.`
+                        );
                       } catch {
-                        onNotify('err', 'Erro de conexão ao enviar código.');
+                        onNotify(
+                          'err',
+                          'Não foi possível enviar o link de redefinição de senha pelo Firebase.'
+                        );
                       } finally {
                         setConfigChangeSendingCode(false);
                       }
@@ -6816,8 +6747,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     className="w-full h-9 rounded-lg border border-[#FFD6BA] bg-[#FFF4EC] hover:bg-[#FFE8D6] text-[#FF6A00] text-xs font-extrabold disabled:opacity-50"
                   >
                     {configChangeSendingCode
-                      ? 'Enviando código...'
-                      : 'Enviar código de recuperação para o e-mail do ADM'}
+                      ? 'Enviando link...'
+                      : 'Enviar link de redefinição de senha (Firebase)'}
                   </button>
                   {configChangeCodeSentMsg && (
                     <p className="text-[11px] font-bold text-emerald-700">

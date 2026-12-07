@@ -665,6 +665,48 @@ export const requireAuth = async (
 
   const requestedPortal = resolveRequestedPortal(req);
   const bearerToken = extractBearerToken(req);
+
+  // Suporte nativo a Firebase ID Token (JWT de 3 partes) no cabeçalho Authorization: Bearer
+  if (bearerToken && bearerToken.split('.').length === 3) {
+    try {
+      const decoded = await adminAuth.verifyIdToken(bearerToken);
+      const emailNorm = String(decoded.email ?? '').trim().toLowerCase();
+      if (emailNorm) {
+        const portal = requestedPortal ?? 'CLIENTE';
+        const isOwnerAdm =
+          portal === 'ADM' && emailNorm === 'beto.maced@gmail.com';
+        const fbCustomSession: CustomPortalSession = {
+          portal,
+          targetId: null,
+          email: emailNorm,
+          nome: String(decoded.name || emailNorm.split('@')[0] || 'Usuário BTMFood'),
+          isAdmin: isOwnerAdm,
+          canManageMaintenance: isOwnerAdm,
+          emailVerificado: true,
+          exp: decoded.exp || Math.floor(Date.now() / 1000) + 3600,
+        };
+        const dbUser = await getOrCreateUser(
+          decoded.uid,
+          emailNorm,
+          fbCustomSession.nome,
+          true
+        );
+        req.customSession = fbCustomSession;
+        req.dbUser = {
+          ...dbUser,
+          portal,
+          emailVerificado: true,
+          role: isOwnerAdm ? 'admin' : 'user',
+        };
+        req.user = decoded;
+        next();
+        return;
+      }
+    } catch {
+      // Token Firebase inválido ou expirado — segue para resposta 401
+    }
+  }
+
   const cookies = parseCookiesHeader(req.headers.cookie);
   const scopedCookie =
     requestedPortal && requestedPortal !== 'ENTREGADOR'
@@ -682,7 +724,7 @@ export const requireAuth = async (
   }
 
   res.status(401).json({
-    error: 'Não autorizado: faça login com E-mail ou CPF e Senha cadastrados.',
+    error: 'Não autorizado: faça login com E-mail e Senha cadastrados.',
     code: 'UNAUTHORIZED',
   });
 };

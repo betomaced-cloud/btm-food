@@ -25,6 +25,8 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { sendPasswordResetEmail } from 'firebase/auth';
+import { auth } from '../lib/firebase.ts';
 import { isAiStudioEditMode } from '../lib/runtime-mode.ts';
 import {
   ADULT_AGE_ERROR,
@@ -1105,26 +1107,24 @@ export const ChangePasswordModal: React.FC<{
     }
     setBusy(true);
     try {
-      const res = await fetch('/api/auth/password-recovery/request', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          portal,
-          email: cleanEmail,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(json?.error || 'Não foi possível enviar o código no e-mail.');
-        return;
-      }
-      setStep('confirm');
+      await sendPasswordResetEmail(auth, cleanEmail);
       setInfoMsg(
-        'Código de 6 dígitos enviado para o seu e-mail. Confirme abaixo para trocar a senha.'
+        `Link de redefinição de senha enviado para ${cleanEmail}. Abra seu e-mail (verifique também a caixa de spam) e clique no link para criar uma nova senha.`
       );
-    } catch {
-      setError('Erro de conexão ao enviar código de confirmação.');
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: string }).code ?? '')
+          : '';
+      if (code === 'auth/user-not-found') {
+        setError('Nenhuma conta encontrada com este e-mail no Firebase.');
+      } else if (code === 'auth/invalid-email') {
+        setError('O endereço de e-mail informado é inválido.');
+      } else if (code === 'auth/too-many-requests') {
+        setError('Muitas tentativas seguidas. Aguarde alguns minutos.');
+      } else {
+        setError('Não foi possível enviar o link de redefinição no e-mail.');
+      }
     } finally {
       setBusy(false);
     }
@@ -1202,12 +1202,12 @@ export const ChangePasswordModal: React.FC<{
         </div>
 
         <form
-          onSubmit={step === 'request' ? handleRequestCode : handleConfirmChange}
+          onSubmit={handleRequestCode}
           className="p-4 sm:p-5 space-y-3.5 apk-modal-scroll"
         >
           <div className="rounded-xl bg-[#FFF6EE] border border-[#FFD6BA] p-3 text-xs text-neutral-700 leading-relaxed">
-            Por segurança, todas as trocas de senha no BTMFood exigem confirmação
-            por código de 6 dígitos enviado para o seu e-mail cadastrado.
+            Enviaremos um link oficial do Firebase para o seu e-mail cadastrado
+            para você redefinir sua senha com segurança.
           </div>
 
           <div>
@@ -1226,57 +1226,6 @@ export const ChangePasswordModal: React.FC<{
               }`}
             />
           </div>
-
-          {step === 'confirm' && (
-            <>
-              <div>
-                <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                  Código de 6 dígitos recebido no e-mail *
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  required
-                  autoFocus
-                  value={emailCode}
-                  onChange={(e) =>
-                    setEmailCode(e.target.value.replace(/\D/g, '').slice(0, 6))
-                  }
-                  placeholder="000000"
-                  className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-white text-center font-mono-num text-lg font-extrabold tracking-widest text-[#FF6A00]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                  Nova senha (mín. 8 caracteres, letras e números) *
-                </label>
-                <PasswordInput
-                  required
-                  minLength={8}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Mín. 8 caracteres com letras e números"
-                  className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm focus:outline-none focus:border-[#FF6A00]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                  Confirmar nova senha *
-                </label>
-                <PasswordInput
-                  required
-                  minLength={8}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Repita a nova senha"
-                  className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm focus:outline-none focus:border-[#FF6A00]"
-                />
-              </div>
-            </>
-          )}
 
           {infoMsg && (
             <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700">
@@ -1297,12 +1246,8 @@ export const ChangePasswordModal: React.FC<{
               className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold disabled:opacity-50"
             >
               {busy
-                ? step === 'request'
-                  ? 'Enviando código...'
-                  : 'Salvando...'
-                : step === 'request'
-                ? 'Enviar código de confirmação no e-mail'
-                : 'Confirmar e-mail e salvar nova senha'}
+                ? 'Enviando link...'
+                : 'Enviar link de redefinição no e-mail'}
             </button>
             {step === 'confirm' && (
               <button

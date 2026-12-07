@@ -1376,6 +1376,191 @@ export async function resolveAuthoritativePortalSessionFromDb(session: {
   return null;
 }
 
+export async function resolvePortalSessionByFirebaseEmail(input: {
+  email: string;
+  portal: AppMode;
+  displayName?: string | null;
+}): Promise<PortalAuthSessionPayload | null> {
+  const emailNorm = String(input.email ?? '').trim().toLowerCase();
+  if (!emailNorm) return null;
+  const fallbackName =
+    (input.displayName || '').trim() ||
+    emailNorm.split('@')[0] ||
+    'Usuário BTMFood';
+
+  if (input.portal === 'ADM') {
+    const [admEmailCfg] = await db
+      .select()
+      .from(configuracoes)
+      .where(eq(configuracoes.chave, 'adm_master_email'))
+      .limit(1);
+    const masterEmail = (admEmailCfg?.valor || OWNER_BYPASS_EMAIL)
+      .trim()
+      .toLowerCase();
+
+    if (emailNorm === masterEmail || emailNorm === OWNER_BYPASS_EMAIL) {
+      const allColabs = await db.select().from(colaboradores);
+      const ownerColab = allColabs.find(
+        (c) => (c.email || '').trim().toLowerCase() === emailNorm
+      );
+      return {
+        portal: 'ADM',
+        targetId: ownerColab?.id ?? null,
+        email: emailNorm,
+        nome: ownerColab?.nome || 'Gilberto Macedo',
+        isAdmin: true,
+        isSocio: false,
+        canManageMaintenance: true,
+        permissoes: [...ADM_SIDEBAR_TABS],
+        emailVerificado: true,
+      };
+    }
+
+    const allColabs = await db.select().from(colaboradores);
+    const matchedColab = allColabs.find(
+      (c) => (c.email || '').trim().toLowerCase() === emailNorm && c.ativo
+    );
+    if (matchedColab) {
+      return {
+        portal: 'ADM',
+        targetId: matchedColab.id,
+        email: emailNorm,
+        nome: matchedColab.nome,
+        isAdmin: Boolean(matchedColab.isAdmin),
+        isSocio: false,
+        canManageMaintenance: true,
+        username: matchedColab.username || matchedColab.email,
+        permissoes: matchedColab.isAdmin
+          ? [...ADM_SIDEBAR_TABS]
+          : Array.isArray(matchedColab.permissoes)
+          ? matchedColab.permissoes
+          : [],
+        emailVerificado: true,
+      };
+    }
+
+    const allSocios = await db.select().from(socios);
+    const matchedSocio = allSocios.find(
+      (s) => (s.email || '').trim().toLowerCase() === emailNorm && s.ativo
+    );
+    if (matchedSocio) {
+      const lockedCity = String(
+        matchedSocio.cidadeTravada ||
+          matchedSocio.cidadesRegras?.[0]?.cidade ||
+          ''
+      ).trim();
+      const cleanPerms = (Array.isArray(matchedSocio.permissoes)
+        ? matchedSocio.permissoes
+        : []
+      ).filter((p) => (SOCIO_PERMISSION_TABS as readonly string[]).includes(p));
+      if (lockedCity && cleanPerms.length > 0) {
+        return {
+          portal: 'ADM',
+          targetId: matchedSocio.id,
+          email: emailNorm,
+          nome: matchedSocio.nome,
+          isAdmin: false,
+          isSocio: true,
+          canManageMaintenance: false,
+          cidadeTravada: lockedCity,
+          permissoes: cleanPerms,
+          emailVerificado: true,
+        };
+      }
+    }
+
+    return null;
+  }
+
+  if (input.portal === 'CLIENTE') {
+    const allClientes = await db.select().from(clientes);
+    const cli = allClientes.find(
+      (c) => (c.email || '').trim().toLowerCase() === emailNorm
+    );
+    if (cli) {
+      if (cli.bloqueado) return null;
+      const sessionNonce = await issueClienteSingleDeviceSessionNonce(cli.id);
+      return {
+        portal: 'CLIENTE',
+        targetId: cli.id,
+        email: emailNorm,
+        nome: cli.nome || fallbackName,
+        isAdmin: false,
+        emailVerificado: true,
+        sessionNonce,
+      };
+    }
+    return {
+      portal: 'CLIENTE',
+      targetId: null,
+      email: emailNorm,
+      nome: fallbackName,
+      isAdmin: false,
+      emailVerificado: true,
+    };
+  }
+
+  if (input.portal === 'LOJA') {
+    const allLojas = await db.select().from(lojas);
+    const loja = allLojas.find(
+      (l) => (l.email || '').trim().toLowerCase() === emailNorm
+    );
+    if (loja) {
+      return {
+        portal: 'LOJA',
+        targetId: loja.id,
+        email: emailNorm,
+        nome: loja.nome || fallbackName,
+        isAdmin: false,
+        emailVerificado: true,
+      };
+    }
+    return {
+      portal: 'LOJA',
+      targetId: null,
+      email: emailNorm,
+      nome: fallbackName,
+      isAdmin: false,
+      emailVerificado: true,
+    };
+  }
+
+  if (input.portal === 'ENTREGADOR') {
+    const allEnt = await db.select().from(entregadores);
+    const ent = allEnt.find(
+      (e) => (e.email || '').trim().toLowerCase() === emailNorm
+    );
+    if (ent) {
+      if (ent.motivoSuspensao && ent.motivoSuspensao.trim()) return null;
+      if (ent.bloqueadoAte && new Date(ent.bloqueadoAte).getTime() > Date.now()) {
+        return null;
+      }
+      const admFaceExemptIds = await getAdmFaceExemptDriverIds();
+      return {
+        portal: 'ENTREGADOR',
+        targetId: ent.id,
+        email: emailNorm,
+        nome: ent.nome || fallbackName,
+        isAdmin: false,
+        canManageMaintenance: false,
+        dispensaReconhecimentoFacial: admFaceExemptIds.has(ent.id),
+        emailVerificado: true,
+      };
+    }
+    return {
+      portal: 'ENTREGADOR',
+      targetId: null,
+      email: emailNorm,
+      nome: fallbackName,
+      isAdmin: false,
+      canManageMaintenance: false,
+      emailVerificado: true,
+    };
+  }
+
+  return null;
+}
+
 const ADM_FIRST_SETUP_FLAG_KEY = 'adm_first_setup_completed';
 
 export async function getFirstAdmSetupStatus(): Promise<{

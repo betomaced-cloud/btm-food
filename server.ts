@@ -29,6 +29,7 @@ import {
 import {
   type AuthRequest,
   clearPortalSessionCookie,
+  extractBearerToken,
   readPortalSessionFromRequest,
   requireAuth,
   requireVerifiedEmail,
@@ -112,6 +113,7 @@ import {
   resetClientePasswordByWhatsapp,
   resetEntityTempPassword,
   resolveAuthoritativePortalSessionFromDb,
+  resolvePortalSessionByFirebaseEmail,
   saveMercadoPagoConfig,
   setAdmMasterPassword,
   settleEntityFinance,
@@ -879,7 +881,19 @@ app.get('/api/auth/status', requireAuth, async (req: AuthRequest, res) => {
       return;
     }
 
-    const dbSession = await resolveAuthoritativePortalSessionFromDb(req.customSession);
+    let dbSession = await resolveAuthoritativePortalSessionFromDb(req.customSession);
+    if (
+      !dbSession &&
+      req.user?.uid &&
+      !String(req.user.uid).startsWith('portal:') &&
+      req.customSession.email
+    ) {
+      dbSession = await resolvePortalSessionByFirebaseEmail({
+        email: req.customSession.email,
+        portal: req.customSession.portal,
+        displayName: req.customSession.nome,
+      });
+    }
     if (!dbSession) {
       clearPortalSessionCookie(req, res);
       res.status(401).json({
@@ -1389,6 +1403,53 @@ app.post('/api/auth/portal-login', async (req, res) => {
           : 400
         : 500;
     res.status(status).json({ error: message, ...(code ? { code } : {}) });
+  }
+});
+
+app.post('/api/auth/firebase-session', async (req, res) => {
+  const bearer = extractBearerToken(req);
+  if (!bearer) {
+    res.status(401).json({ error: 'Token Firebase ausente.' });
+    return;
+  }
+  try {
+    const decoded = await adminAuth.verifyIdToken(bearer);
+    const email = String(decoded.email ?? '').trim().toLowerCase();
+    if (!email) {
+      res.status(401).json({ error: 'Conta Firebase sem e-mail associado.' });
+      return;
+    }
+    const rawPortal = String(req.body?.portal ?? req.headers['x-btm-portal'] ?? 'CLIENTE')
+      .trim()
+      .toUpperCase();
+    const portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM' =
+      rawPortal === 'ADM' || rawPortal === 'LOJA' || rawPortal === 'ENTREGADOR'
+        ? rawPortal
+        : 'CLIENTE';
+
+    const session = await resolvePortalSessionByFirebaseEmail({
+      email,
+      portal,
+      displayName: typeof decoded.name === 'string' ? decoded.name : null,
+    });
+    if (!session) {
+      res.status(403).json({
+        error:
+          portal === 'ADM'
+            ? 'Este e-mail não tem permissão administrativa no BTMFood.'
+            : 'Sua conta não está liberada para acessar este portal.',
+      });
+      return;
+    }
+
+    const token = setPortalSessionCookie(req, res, session);
+    res.json({
+      session,
+      token,
+      smtpConfigured: isSmtpConfigured(),
+    });
+  } catch {
+    res.status(401).json({ error: 'Sessão Firebase inválida ou expirada.' });
   }
 });
 

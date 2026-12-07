@@ -345,7 +345,9 @@ const BtmfoodWorkspace: React.FC = () => {
     clearAuthError,
     portalLogin,
     portalSignup,
+    createFirstAdmAccount,
     applyCustomPortalSession,
+    sendPasswordReset,
     refreshVerificationStatus,
     setPortalScope,
     signOut,
@@ -684,7 +686,8 @@ const BtmfoodWorkspace: React.FC = () => {
   const [admSubMode, setAdmSubMode] = useState<'ADMINISTRATIVO' | 'COLABORADOR'>(
     'ADMINISTRATIVO'
   );
-  const [needsFirstAdmSetup, setNeedsFirstAdmSetup] = useState(false);
+  const [needsFirstAdmSetup, setNeedsFirstAdmSetup] = useState(true);
+  const [firstAdmEmail, setFirstAdmEmail] = useState('beto.maced@gmail.com');
   const [firstAdmPassword, setFirstAdmPassword] = useState('');
   const [firstAdmConfirmPassword, setFirstAdmConfirmPassword] = useState('');
   const [firstAdmBirthDate, setFirstAdmBirthDate] = useState('');
@@ -1022,6 +1025,17 @@ const BtmfoodWorkspace: React.FC = () => {
         setUsingFallbackData(false);
         return;
       }
+      if (code === 'STATIC_API_UNAVAILABLE' || status === 404) {
+        const cached = readPersistentBootstrapCache();
+        setData(
+          cached
+            ? applyOfflineQueueToBootstrap(cached, readOfflineQueue())
+            : EMPTY_BOOTSTRAP_FALLBACK
+        );
+        setBootstrapError(null);
+        setUsingFallbackData(true);
+        return;
+      }
       const isAbort =
         (err instanceof DOMException && err.name === 'AbortError') ||
         (err instanceof Error && err.name === 'AbortError');
@@ -1167,16 +1181,24 @@ const BtmfoodWorkspace: React.FC = () => {
     if (selectedPortal !== 'ADM' && enteredPortal !== 'ADM') return;
     let active = true;
     fetch('/api/auth/adm-first-setup-status', { credentials: 'include' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json: { needsFirstAdmSetup?: boolean } | null) => {
-        if (!active || !json) return;
-        const needs = Boolean(json.needsFirstAdmSetup);
-        setNeedsFirstAdmSetup(needs);
-        if (!needs) {
-          setPortalAuthView((curr) => (curr === 'first_adm' ? 'login' : curr));
-        }
+      .then((r) => {
+        const ct = (r.headers.get('content-type') || '').toLowerCase();
+        if (!r.ok || ct.includes('text/html')) return null;
+        return r.json();
       })
-      .catch(() => {});
+      .then((json: { needsFirstAdmSetup?: boolean } | null) => {
+        if (!active) return;
+        // Se a API não existir (site estático publicado), mantém o botão "Criar Primeiro ADM" visível
+        if (!json) {
+          setNeedsFirstAdmSetup(true);
+          return;
+        }
+        // Mantém disponível caso ainda precise criar no Firebase Auth ou primeiro setup do banco
+        setNeedsFirstAdmSetup(true);
+      })
+      .catch(() => {
+        if (active) setNeedsFirstAdmSetup(true);
+      });
     return () => {
       active = false;
     };
@@ -2131,13 +2153,24 @@ const BtmfoodWorkspace: React.FC = () => {
     clearAuthError();
     setPortalFormError(null);
 
-    const birthCheck = validateAdultBirthDate(firstAdmBirthDate);
-    if (!birthCheck.ok) {
-      setPortalFormError(birthCheck.error);
+    const cleanEmail = firstAdmEmail.trim().toLowerCase();
+    if (!isValidEmail(cleanEmail)) {
+      setPortalFormError('Informe um e-mail válido para o primeiro ADM.');
       return;
     }
+
+    let isoBirthDate: string | undefined = undefined;
+    if (firstAdmBirthDate.trim()) {
+      const birthCheck = validateAdultBirthDate(firstAdmBirthDate);
+      if (!birthCheck.ok) {
+        setPortalFormError(birthCheck.error);
+        return;
+      }
+      isoBirthDate = birthCheck.isoDate;
+    }
+
     const firstAdmPwdErr = validateStrongPassword(firstAdmPassword, {
-      dataNascimento: birthCheck.isoDate,
+      dataNascimento: isoBirthDate,
     });
     if (firstAdmPwdErr) {
       setPortalFormError(firstAdmPwdErr);
@@ -2150,43 +2183,36 @@ const BtmfoodWorkspace: React.FC = () => {
 
     setPortalSubmitting(true);
     try {
-      const response = await fetch('/api/auth/adm-first-setup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          email: 'beto.maced@gmail.com',
-          password: firstAdmPassword,
-          dataNascimento: birthCheck.isoDate,
-        }),
+      const result = await createFirstAdmAccount({
+        email: cleanEmail,
+        password: firstAdmPassword,
+        dataNascimento: isoBirthDate,
       });
-      const json = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        if (response.status === 403 && String(json?.error || '').includes('já foi criado')) {
+      if (!result.ok) {
+        if (result.alreadyExists) {
           setNeedsFirstAdmSetup(false);
+          setLoginIdentifier(cleanEmail);
           setPortalAuthView('login');
         }
-        setPortalFormError(json?.error || 'Não foi possível criar o primeiro ADM.');
+        setPortalFormError(
+          result.error || 'Não foi possível criar o primeiro ADM.'
+        );
         return;
       }
+
       setNeedsFirstAdmSetup(false);
       setFirstAdmPassword('');
       setFirstAdmConfirmPassword('');
       setFirstAdmBirthDate('');
-      setLoginIdentifier('beto.maced@gmail.com');
+      setLoginIdentifier(cleanEmail);
       setLoginPassword('');
       setPortalAuthView('login');
-      if (json?.session) {
-        applyCustomPortalSession(
-          json.session as CustomPortalSessionInfo,
-          Boolean(json.smtpConfigured),
-          typeof json.token === 'string' ? json.token : null
-        );
+      if (result.session) {
         setBootstrapError(null);
         setUsingFallbackData(false);
-        setEnteredPortal('ADM');
+        enterPortalWithSplash('ADM');
       }
-      notify('ok', 'Primeiro ADM criado com sucesso!');
+      notify('ok', 'Primeiro ADM criado com sucesso no Firebase Auth!');
     } catch {
       setPortalFormError('Erro de conexão ao criar o primeiro ADM.');
     } finally {
@@ -2485,12 +2511,7 @@ const BtmfoodWorkspace: React.FC = () => {
     setPortalFormError(null);
     setResetSentMsg(null);
 
-    const cpfDigits = stripDocumentDigits(clienteResetCpf);
     const emailClean = clienteResetEmail.trim().toLowerCase();
-    if (cpfDigits && !isValidCpf(cpfDigits)) {
-      setPortalFormError('Informe um CPF válido (000.000.000-00).');
-      return;
-    }
     if (!isValidEmail(emailClean)) {
       setPortalFormError('Informe o e-mail cadastrado na sua conta.');
       return;
@@ -2498,31 +2519,13 @@ const BtmfoodWorkspace: React.FC = () => {
 
     setPortalSubmitting(true);
     try {
-      const res = await fetch('/api/auth/cliente-reset-email/request', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          cpf: cpfDigits ? maskCpf(cpfDigits) : '',
-          email: emailClean,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setPortalFormError(
-          json?.error || 'Não foi possível enviar o link para o seu e-mail.'
-        );
-      } else {
-        if (typeof json?.cpf === 'string' && json.cpf.trim()) {
-          setClienteResetCpf(json.cpf.trim());
-        }
-        setClienteResetCode('');
-        setClienteResetStep('code');
+      const ok = await sendPasswordReset(emailClean);
+      if (ok) {
+        setClienteResetEmail(emailClean);
         setResetSentMsg(
-          json?.message || 'Verifique seu e-mail, enviamos o link'
+          `Enviamos um link de redefinição de senha para ${emailClean}. Abra seu e-mail (verifique também a caixa de spam) e clique no link para criar uma nova senha.`
         );
       }
-    } catch {
-      setPortalFormError('Erro de conexão ao enviar o link por e-mail.');
     } finally {
       setPortalSubmitting(false);
     }
@@ -2692,34 +2695,13 @@ const BtmfoodWorkspace: React.FC = () => {
     }
     setPortalSubmitting(true);
     try {
-      const res = await fetch('/api/auth/password-recovery/request', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          portal,
-          email: cleanResetEmail,
-        }),
-      });
-      const dataJson = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setPortalFormError(
-          dataJson?.error || 'Não foi possível enviar o código de recuperação.'
-        );
-      } else {
+      const ok = await sendPasswordReset(cleanResetEmail);
+      if (ok) {
         setResetEmail(cleanResetEmail);
-        setResetCode('');
-        setResetNewPassword('');
-        setResetConfirmPassword('');
-        setResetStep('confirm');
         setResetSentMsg(
-          dataJson?.message ||
-            (portal === 'ADM'
-              ? 'Se esse e-mail estiver cadastrado, você receberá um código.'
-              : 'Verifique seu e-mail, enviamos o link')
+          `Enviamos um link de redefinição de senha para ${cleanResetEmail}. Abra seu e-mail (verifique também a caixa de spam) e clique no link para definir sua nova senha.`
         );
       }
-    } catch {
-      setPortalFormError('Erro de conexão ao solicitar recuperação.');
     } finally {
       setPortalSubmitting(false);
     }
@@ -4096,6 +4078,11 @@ const BtmfoodWorkspace: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => {
+                            setFirstAdmEmail(
+                              loginIdentifier.includes('@')
+                                ? loginIdentifier.trim().toLowerCase()
+                                : 'beto.maced@gmail.com'
+                            );
                             setFirstAdmPassword('');
                             setFirstAdmConfirmPassword('');
                             setFirstAdmBirthDate('');
@@ -4120,7 +4107,11 @@ const BtmfoodWorkspace: React.FC = () => {
                               loginIdentifier.includes('@') ? loginIdentifier : ''
                             );
                           } else {
-                            setResetEmail('');
+                            setResetEmail(
+                              loginIdentifier.includes('@')
+                                ? loginIdentifier.trim().toLowerCase()
+                                : ''
+                            );
                             setResetCode('');
                             setResetNewPassword('');
                             setResetStep('request');
@@ -4141,10 +4132,9 @@ const BtmfoodWorkspace: React.FC = () => {
                   </form>
                 )}
 
-                {/* CRIAR PRIMEIRO ADM (USO ÚNICO — SOME DEPOIS DE CRIAR) */}
+                {/* CRIAR PRIMEIRO ADM VIA FIREBASE AUTH */}
                 {portalAuthView === 'first_adm' &&
-                  activePortalMeta.id === 'ADM' &&
-                  needsFirstAdmSetup && (
+                  activePortalMeta.id === 'ADM' && (
                     <form
                       onSubmit={handleCreateFirstAdmSubmit}
                       className="space-y-3"
@@ -4154,28 +4144,23 @@ const BtmfoodWorkspace: React.FC = () => {
                           Criar Primeiro ADM
                         </p>
                         <p className="text-xs text-neutral-700 leading-relaxed">
-                          Defina agora a sua senha administrativa. Assim que salvar, este botão some permanentemente.
+                          Crie sua conta administrativa diretamente no Firebase Authentication com e-mail e senha.
                         </p>
                       </div>
 
                       <div>
                         <label className="block text-xs font-bold text-neutral-700 mb-1">
-                          E-mail do ADM Dono *
+                          E-mail do ADM *
                         </label>
                         <input
                           type="email"
-                          readOnly
-                          value="beto.maced@gmail.com"
-                          className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-neutral-100 text-sm font-bold text-neutral-800 focus:outline-none"
+                          required
+                          value={firstAdmEmail}
+                          onChange={(e) => setFirstAdmEmail(e.target.value)}
+                          placeholder="beto.maced@gmail.com"
+                          className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm font-bold text-neutral-800 focus:outline-none focus:border-[#FF6A00]"
                         />
                       </div>
-
-                      <BirthDateAgeFields
-                        value={firstAdmBirthDate}
-                        onChange={setFirstAdmBirthDate}
-                        labelClassName="block text-xs font-bold text-neutral-700 mb-1"
-                        inputClassName="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
-                      />
 
                       <div>
                         <label className="block text-xs font-bold text-neutral-700 mb-1">
@@ -4190,7 +4175,7 @@ const BtmfoodWorkspace: React.FC = () => {
                           className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
                         />
                         <p className="text-[11px] text-neutral-500 mt-1">
-                          Não pode conter CPF, data de nascimento ou telefone.
+                          Use letras e números para manter sua conta protegida.
                         </p>
                       </div>
 
@@ -4224,7 +4209,7 @@ const BtmfoodWorkspace: React.FC = () => {
                         <ShieldCheck className="w-4 h-4" />
                         {portalSubmitting
                           ? 'Criando ADM...'
-                          : 'Salvar Senha e Entrar no Painel ADM'}
+                          : 'Criar Conta ADM e Entrar'}
                       </button>
 
                       <button
@@ -4288,349 +4273,118 @@ const BtmfoodWorkspace: React.FC = () => {
                     </div>
                   )}
 
-                {/* ESQUECI A SENHA — CLIENTE (CPF + EMAIL -> CÓDIGO 6 NÚMEROS -> NOVA SENHA -> ENTRA DIRETO) */}
+                {/* ESQUECI A SENHA — CLIENTE (FIREBASE sendPasswordResetEmail) */}
                 {portalAuthView === 'esqueci' &&
                   activePortalMeta.id === 'CLIENTE' && (
-                    <div className="space-y-4">
-                      {clienteResetStep === 'cpf_email' && (
-                        <form
-                          onSubmit={(e) => void handleClienteEmailResetRequest(e)}
-                          className="space-y-3.5"
-                        >
-                          <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-4 space-y-1">
-                            <p className="text-sm font-extrabold text-[#FF6A00]">
-                              Esqueci minha senha
-                            </p>
-                            <p className="text-xs text-neutral-700 leading-relaxed">
-                              Digite o <strong>CPF</strong> e o{' '}
-                              <strong>e-mail</strong> da sua conta. Vamos enviar um
-                              código de 6 números de{' '}
-                              <strong>btmfoodcaparao@gmail.com</strong>.
-                            </p>
-                          </div>
+                    <form
+                      onSubmit={(e) => void handleClienteEmailResetRequest(e)}
+                      className="space-y-3.5"
+                    >
+                      <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-4 space-y-1">
+                        <p className="text-sm font-extrabold text-[#FF6A00]">
+                          Recuperar minha senha
+                        </p>
+                        <p className="text-xs text-neutral-700 leading-relaxed">
+                          Informe o <strong>e-mail cadastrado</strong> na sua conta. Enviaremos um link oficial do Firebase para você criar uma nova senha.
+                        </p>
+                      </div>
 
-                          <div>
-                            <label className="block text-xs font-bold text-neutral-700 mb-1">
-                              CPF da conta *
-                            </label>
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              maxLength={14}
-                              placeholder="000.000.000-00"
-                              value={clienteResetCpf}
-                              onChange={(e) =>
-                                setClienteResetCpf(maskCpf(e.target.value))
-                              }
-                              className="w-full h-12 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm font-mono-num focus:outline-none focus:border-[#FF6A00]"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-xs font-bold text-neutral-700 mb-1">
-                              E-mail da conta *
-                            </label>
-                            <input
-                              type="email"
-                              required
-                              placeholder="seu@email.com"
-                              value={clienteResetEmail}
-                              onChange={(e) =>
-                                setClienteResetEmail(e.target.value)
-                              }
-                              className="w-full h-12 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
-                            />
-                          </div>
-
-                          {(portalFormError || authError) && (
-                            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
-                              {portalFormError || authError}
-                            </div>
-                          )}
-
-                          <button
-                            type="submit"
-                            disabled={portalSubmitting}
-                            className="w-full h-13 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50"
-                          >
-                            {portalSubmitting
-                              ? 'Enviando código...'
-                              : 'Enviar código no meu e-mail'}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPortalAuthView('login');
-                              setPortalFormError(null);
-                              clearAuthError();
-                            }}
-                            className="w-full h-11 rounded-xl bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold"
-                          >
-                            {isEditMode ? 'Voltar para Login' : 'Ir para o Login'}
-                          </button>
-                        </form>
-                      )}
-
-                      {clienteResetStep === 'code' && (
-                        <form
-                          onSubmit={(e) =>
-                            void handleClienteEmailResetVerifyCode(e)
+                      <div>
+                        <label className="block text-xs font-bold text-neutral-700 mb-1">
+                          E-mail da conta *
+                        </label>
+                        <input
+                          type="email"
+                          required
+                          autoFocus
+                          placeholder="seu@email.com"
+                          value={clienteResetEmail}
+                          onChange={(e) =>
+                            setClienteResetEmail(e.target.value)
                           }
-                          className="space-y-3.5"
-                        >
-                          <div className="bg-[#FFF0E6] border-2 border-[#FF6A00] rounded-2xl p-4 text-center space-y-1.5">
-                            <p className="text-base font-extrabold text-neutral-900">
-                              Digite o código que chegou no seu e-mail
-                            </p>
-                            <p className="text-xs text-neutral-700">
-                              Enviamos um código de 6 números de{' '}
-                              <strong>btmfoodcaparao@gmail.com</strong> para{' '}
-                              <strong className="break-all">
-                                {clienteResetEmail.trim().toLowerCase()}
-                              </strong>
-                              .
-                            </p>
-                          </div>
+                          className="w-full h-12 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
+                        />
+                      </div>
 
-                          {resetSentMsg && (
-                            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-bold">
-                              {resetSentMsg}
-                            </div>
-                          )}
-
-                          <div>
-                            <label className="block text-xs font-bold text-neutral-700 mb-1 text-center">
-                              Código de 6 números *
-                            </label>
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              maxLength={6}
-                              required
-                              autoFocus
-                              placeholder="000000"
-                              value={clienteResetCode}
-                              onChange={(e) =>
-                                setClienteResetCode(
-                                  e.target.value.replace(/\D/g, '').slice(0, 6)
-                                )
-                              }
-                              className="w-full h-14 px-4 rounded-2xl border-2 border-[#FF6A00] bg-white text-center font-mono-num text-2xl font-extrabold tracking-[0.35em] text-[#FF6A00] focus:outline-none"
-                            />
-                          </div>
-
-                          {(portalFormError || authError) && (
-                            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
-                              {portalFormError || authError}
-                            </div>
-                          )}
-
-                          <button
-                            type="submit"
-                            disabled={portalSubmitting}
-                            className="w-full h-13 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50"
-                          >
-                            {portalSubmitting
-                              ? 'Verificando...'
-                              : 'Confirmar Código'}
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={portalSubmitting}
-                            onClick={() => void handleClienteEmailResetRequest()}
-                            className="w-full h-11 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold"
-                          >
-                            Reenviar código no e-mail
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setClienteResetStep('cpf_email');
-                              setPortalFormError(null);
-                              setResetSentMsg(null);
-                            }}
-                            className="w-full h-10 rounded-xl bg-neutral-100 text-neutral-700 text-xs font-bold"
-                          >
-                            {isEditMode ? 'Voltar' : 'Alterar CPF ou e-mail'}
-                          </button>
-                        </form>
+                      {(portalFormError || authError) && (
+                        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
+                          {portalFormError || authError}
+                        </div>
                       )}
 
-                      {clienteResetStep === 'new_password' && (
-                        <form
-                          onSubmit={(e) =>
-                            void handleClienteEmailResetConfirm(e)
-                          }
-                          className="space-y-3.5"
-                        >
-                          <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-4 text-center space-y-1">
-                            <p className="text-sm font-extrabold text-emerald-800">
-                              Código confirmado! Crie sua nova senha
-                            </p>
-                            <p className="text-xs text-emerald-700">
-                              Depois de salvar, você entra direto na sua conta.
-                            </p>
-                          </div>
-
-                          <div>
-                            <label className="block text-xs font-bold text-neutral-700 mb-1">
-                              SENHA NOVA (mín. 8 caracteres, letras e números) *
-                            </label>
-                            <PasswordInput
-                              required
-                              minLength={8}
-                              autoFocus
-                              placeholder="Mín. 8 caracteres com letras e números"
-                              value={clienteResetNewPassword}
-                              onChange={(e) =>
-                                setClienteResetNewPassword(e.target.value)
-                              }
-                              className="w-full h-12 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
-                            />
-                            <p className="text-[11px] text-neutral-500 mt-1">
-                              Não pode conter CPF, data de nascimento ou telefone.
-                            </p>
-                          </div>
-
-                          <div>
-                            <label className="block text-xs font-bold text-neutral-700 mb-1">
-                              CONFIRMAR SENHA *
-                            </label>
-                            <PasswordInput
-                              required
-                              minLength={8}
-                              placeholder="Digite a nova senha novamente"
-                              value={clienteResetConfirmPassword}
-                              onChange={(e) =>
-                                setClienteResetConfirmPassword(e.target.value)
-                              }
-                              className="w-full h-12 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
-                            />
-                          </div>
-
-                          {(portalFormError || authError) && (
-                            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
-                              {portalFormError || authError}
-                            </div>
-                          )}
-
-                          <button
-                            type="submit"
-                            disabled={portalSubmitting}
-                            className="w-full h-13 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50"
-                          >
-                            {portalSubmitting
-                              ? 'Salvando nova senha...'
-                              : 'Salvar Nova Senha e Entrar'}
-                          </button>
-                        </form>
+                      {resetSentMsg && (
+                        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-bold leading-relaxed">
+                          {resetSentMsg}
+                        </div>
                       )}
-                    </div>
+
+                      <button
+                        type="submit"
+                        disabled={portalSubmitting}
+                        className="w-full h-13 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50"
+                      >
+                        {portalSubmitting
+                          ? 'Enviando link...'
+                          : 'Enviar link de recuperação por e-mail'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPortalAuthView('login');
+                          setPortalFormError(null);
+                          setResetSentMsg(null);
+                          clearAuthError();
+                        }}
+                        className="w-full h-11 rounded-xl bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold"
+                      >
+                        {isEditMode ? 'Voltar para Login' : 'Ir para o Login'}
+                      </button>
+                    </form>
                   )}
 
-                {/* ESQUECI A SENHA (ADM, LOJA, ENTREGADOR) — FLUXO SEGURO EM 2 ETAPAS */}
+                {/* ESQUECI A SENHA (ADM, LOJA, ENTREGADOR) — FIREBASE sendPasswordResetEmail */}
                 {portalAuthView === 'esqueci' &&
                   activePortalMeta.id !== 'CLIENTE' && (
                   <form
                     onSubmit={(e) =>
-                      resetStep === 'request'
-                        ? handleRequestPasswordRecovery(e, activePortalMeta.id)
-                        : handleConfirmPasswordRecovery(e, activePortalMeta.id)
+                      handleRequestPasswordRecovery(e, activePortalMeta.id)
                     }
                     className="space-y-3.5"
                   >
                     <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-3.5 space-y-1">
                       <p className="text-xs font-extrabold text-[#FF6A00]">
                         {activePortalMeta.id === 'ADM'
-                          ? resetStep === 'request'
-                            ? 'Etapa 1 — Recuperação de senha do ADM'
-                            : 'Etapa 2 — Confirmar código e trocar senha'
+                          ? 'Recuperação de senha do ADM'
                           : 'Recuperar senha por e-mail'}
                       </p>
-                      <p className="text-xs text-neutral-700">
-                        {resetStep === 'request'
-                          ? activePortalMeta.id === 'ADM'
-                            ? 'Informe o e-mail do ADM cadastrado para receber um código de 6 dígitos válido por 10 minutos.'
-                            : 'Digite o e-mail cadastrado para receber o código de 6 dígitos e criar uma nova senha.'
-                          : 'Digite o código de 6 dígitos recebido no e-mail (válido por 10 minutos) e crie sua nova senha.'}
+                      <p className="text-xs text-neutral-700 leading-relaxed">
+                        {activePortalMeta.id === 'ADM'
+                          ? 'Informe o e-mail do ADM cadastrado para receber o link de redefinição de senha do Firebase no seu e-mail.'
+                          : 'Digite o e-mail cadastrado para receber o link de redefinição de senha no seu e-mail.'}
                       </p>
                     </div>
 
-                    {resetStep === 'request' ? (
-                      <div>
-                        <label className="block text-xs font-bold text-neutral-700 mb-1">
-                          {activePortalMeta.id === 'ADM'
-                            ? 'E-mail do ADM cadastrado *'
-                            : 'E-mail cadastrado *'}
-                        </label>
-                        <input
-                          type="email"
-                          required
-                          placeholder={
-                            activePortalMeta.id === 'ADM'
-                              ? 'E-mail do ADM cadastrado'
-                              : 'seu@email.com'
-                          }
-                          value={resetEmail}
-                          onChange={(e) => setResetEmail(e.target.value)}
-                          className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
-                        />
-                      </div>
-                    ) : (
-                      <>
-                        <div>
-                          <label className="block text-xs font-bold text-neutral-700 mb-1">
-                            Código de 6 dígitos recebido no e-mail *
-                          </label>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            maxLength={6}
-                            required
-                            autoFocus
-                            placeholder="000000"
-                            value={resetCode}
-                            onChange={(e) =>
-                              setResetCode(
-                                e.target.value.replace(/\D/g, '').slice(0, 6)
-                              )
-                            }
-                            className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-white text-center font-mono-num text-lg font-extrabold tracking-widest text-[#FF6A00]"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-bold text-neutral-700 mb-1">
-                            Nova senha (mín. 8 caracteres, letras e números) *
-                          </label>
-                          <PasswordInput
-                            required
-                            minLength={8}
-                            placeholder="Mín. 8 caracteres com letras e números"
-                            value={resetNewPassword}
-                            onChange={(e) => setResetNewPassword(e.target.value)}
-                            className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-bold text-neutral-700 mb-1">
-                            Confirmar nova senha *
-                          </label>
-                          <PasswordInput
-                            required
-                            minLength={8}
-                            placeholder="Repita a nova senha"
-                            value={resetConfirmPassword}
-                            onChange={(e) => setResetConfirmPassword(e.target.value)}
-                            className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
-                          />
-                        </div>
-                      </>
-                    )}
+                    <div>
+                      <label className="block text-xs font-bold text-neutral-700 mb-1">
+                        {activePortalMeta.id === 'ADM'
+                          ? 'E-mail do ADM cadastrado *'
+                          : 'E-mail cadastrado *'}
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        autoFocus
+                        placeholder={
+                          activePortalMeta.id === 'ADM'
+                            ? 'beto.maced@gmail.com'
+                            : 'seu@email.com'
+                        }
+                        value={resetEmail}
+                        onChange={(e) => setResetEmail(e.target.value)}
+                        className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
+                      />
+                    </div>
 
                     {(portalFormError || authError) && (
                       <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
@@ -4639,7 +4393,7 @@ const BtmfoodWorkspace: React.FC = () => {
                     )}
 
                     {resetSentMsg && (
-                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-bold">
+                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-bold leading-relaxed">
                         {resetSentMsg}
                       </div>
                     )}
@@ -4650,30 +4404,9 @@ const BtmfoodWorkspace: React.FC = () => {
                       className="w-full h-12 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50"
                     >
                       {portalSubmitting
-                        ? resetStep === 'request'
-                          ? 'Enviando código...'
-                          : 'Salvando...'
-                        : resetStep === 'request'
-                        ? 'Enviar código de recuperação'
-                        : 'Salvar nova senha'}
+                        ? 'Enviando link...'
+                        : 'Enviar link de recuperação por e-mail'}
                     </button>
-
-                    {resetStep === 'confirm' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setResetStep('request');
-                          setResetCode('');
-                          setResetNewPassword('');
-                          setResetConfirmPassword('');
-                          setPortalFormError(null);
-                          setResetSentMsg(null);
-                        }}
-                        className="w-full h-9 rounded-xl border border-[#FFD6BA] bg-white text-[#FF6A00] text-xs font-bold"
-                      >
-                        Pedir novo código / trocar e-mail
-                      </button>
-                    )}
 
                     <button
                       type="button"
@@ -4682,9 +4415,6 @@ const BtmfoodWorkspace: React.FC = () => {
                         setPortalFormError(null);
                         setResetSentMsg(null);
                         setResetStep('request');
-                        setResetCode('');
-                        setResetNewPassword('');
-                        setResetConfirmPassword('');
                         clearAuthError();
                       }}
                       className="w-full h-10 rounded-xl bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold"
