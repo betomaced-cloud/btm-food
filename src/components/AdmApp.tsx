@@ -610,9 +610,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       try {
         await sendPasswordResetEmail(auth, emailNorm);
         setConfigForgotEmail(emailNorm);
-        setConfigForgotInfo(
-          `Enviamos um link de redefinição de senha para ${emailNorm}. Verifique sua caixa de entrada e a pasta de spam.`
-        );
+        setConfigForgotInfo('Verifique seu e-mail para redefinir a senha.');
       } catch (err: unknown) {
         const code =
           typeof err === 'object' && err !== null && 'code' in err

@@ -60,7 +60,6 @@ import {
   AdmSupportMessagesModal,
   BirthDateAgeFields,
   ChangePasswordModal,
-  CheckboxCaptcha,
   FeedbackModal,
   GfoodBellAndMenu,
   PasswordInput,
@@ -481,8 +480,6 @@ const BtmfoodWorkspace: React.FC = () => {
       setShowPortalLauncher(false);
       setPortalAuthView('login');
       setPortalFormError(null);
-      setLoginCaptchaOk(false);
-      setSignupCaptchaOk(false);
       setTermsAccepted(false);
       clearAuthError();
       if (target === 'CLIENTE') {
@@ -703,9 +700,30 @@ const BtmfoodWorkspace: React.FC = () => {
   const [firstAdmBirthDate, setFirstAdmBirthDate] = useState('');
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
-  const [loginCaptchaOk, setLoginCaptchaOk] = useState(false);
-  const [signupCaptchaOk, setSignupCaptchaOk] = useState(false);
+  const [failedLoginAttempts, setFailedLoginAttempts] = useState(0);
+  const [loginLockoutUntil, setLoginLockoutUntil] = useState<number>(0);
+  const [loginLockoutRemainingSec, setLoginLockoutRemainingSec] =
+    useState<number>(0);
   const [termsAccepted, setTermsAccepted] = useState(false);
+
+  useEffect(() => {
+    if (loginLockoutUntil <= Date.now()) {
+      setLoginLockoutRemainingSec(0);
+      return;
+    }
+    const updateRemaining = () => {
+      const rem = Math.ceil((loginLockoutUntil - Date.now()) / 1000);
+      if (rem <= 0) {
+        setLoginLockoutRemainingSec(0);
+        setLoginLockoutUntil(0);
+      } else {
+        setLoginLockoutRemainingSec(rem);
+      }
+    };
+    updateRemaining();
+    const timer = window.setInterval(updateRemaining, 500);
+    return () => window.clearInterval(timer);
+  }, [loginLockoutUntil]);
   const [editableTerms, setEditableTerms] = useState<{
     cliente: string;
     loja: string;
@@ -1289,8 +1307,6 @@ const BtmfoodWorkspace: React.FC = () => {
       setSelectedPortal('CLIENTE');
       setPortalAuthView(initialView);
       setPortalFormError(null);
-      setLoginCaptchaOk(false);
-      setSignupCaptchaOk(false);
       setTermsAccepted(false);
       clearAuthError();
       if (typeof window !== 'undefined') {
@@ -1999,15 +2015,20 @@ const BtmfoodWorkspace: React.FC = () => {
     portal: AppMode
   ) => {
     e.preventDefault();
-    clearAuthError();
-    setPortalFormError(null);
-    if (!loginCaptchaOk) {
-      setPortalFormError('Marque a caixinha "Não sou um robô" para continuar.');
+    if (loginLockoutRemainingSec > 0 || loginLockoutUntil > Date.now()) {
+      setPortalFormError(
+        `Você errou a senha 3 vezes. Recupere sua senha por e-mail ou aguarde ${Math.max(
+          1,
+          loginLockoutRemainingSec
+        )}s.`
+      );
       return;
     }
+    clearAuthError();
+    setPortalFormError(null);
     const normalizedIdentifier = loginIdentifier.trim().toLowerCase();
-    if (!normalizedIdentifier) {
-      setPortalFormError('Preencha o campo de identificação.');
+    if (!isValidEmail(normalizedIdentifier)) {
+      setPortalFormError('Informe um endereço de e-mail válido.');
       return;
     }
     if (!loginPassword) {
@@ -2027,10 +2048,34 @@ const BtmfoodWorkspace: React.FC = () => {
     if (!session) {
       pendingPortalRef.current = null;
       setLoginPassword('');
-      setLoginCaptchaOk(false);
       setPortalSubmitting(false);
+
+      const nextAttempts = failedLoginAttempts + 1;
+      if (nextAttempts >= 3) {
+        const until = Date.now() + 30_000;
+        setFailedLoginAttempts(0);
+        setLoginLockoutUntil(until);
+        setLoginLockoutRemainingSec(30);
+        clearAuthError();
+        setResetEmail(normalizedIdentifier);
+        setClienteResetEmail(normalizedIdentifier);
+        setResetCode('');
+        setResetNewPassword('');
+        setResetStep('request');
+        setResetSentMsg(null);
+        setPortalFormError(
+          'Você errou a senha 3 vezes. Recupere sua senha por e-mail.'
+        );
+        setPortalAuthView('esqueci');
+      } else {
+        setFailedLoginAttempts(nextAttempts);
+      }
       return;
     }
+
+    setFailedLoginAttempts(0);
+    setLoginLockoutUntil(0);
+    setLoginLockoutRemainingSec(0);
 
     if (portal === 'ENTREGADOR' && session.targetId) {
       setVerifiedEntregadorId(session.targetId);
@@ -2134,11 +2179,6 @@ const BtmfoodWorkspace: React.FC = () => {
       setPortalFormError(
         'Acesso negado. Não é permitido criar conta de ADM pelo login.'
       );
-      return;
-    }
-
-    if (!signupCaptchaOk) {
-      setPortalFormError('Marque a caixinha "Não sou um robô" para continuar.');
       return;
     }
 
@@ -2428,9 +2468,8 @@ const BtmfoodWorkspace: React.FC = () => {
       const ok = await sendPasswordReset(emailClean);
       if (ok) {
         setClienteResetEmail(emailClean);
-        setResetSentMsg(
-          `Enviamos um link de redefinição de senha para ${emailClean}. Abra seu e-mail (verifique também a caixa de spam) e clique no link para criar uma nova senha.`
-        );
+        setPortalFormError(null);
+        setResetSentMsg('Verifique seu e-mail para redefinir a senha.');
       }
     } finally {
       setPortalSubmitting(false);
@@ -2567,7 +2606,6 @@ const BtmfoodWorkspace: React.FC = () => {
           endereco: '',
         }));
         setTermsAccepted(false);
-        setSignupCaptchaOk(false);
         setPortalAuthView('cadastro');
         notify(
           'ok',
@@ -2604,9 +2642,8 @@ const BtmfoodWorkspace: React.FC = () => {
       const ok = await sendPasswordReset(cleanResetEmail);
       if (ok) {
         setResetEmail(cleanResetEmail);
-        setResetSentMsg(
-          `Enviamos um link de redefinição de senha para ${cleanResetEmail}. Abra seu e-mail (verifique também a caixa de spam) e clique no link para definir sua nova senha.`
-        );
+        setPortalFormError(null);
+        setResetSentMsg('Verifique seu e-mail para redefinir a senha.');
       }
     } finally {
       setPortalSubmitting(false);
@@ -2827,8 +2864,6 @@ const BtmfoodWorkspace: React.FC = () => {
     setPortalAuthView('login');
     setPortalFormError(null);
     setResetSentMsg(null);
-    setLoginCaptchaOk(false);
-    setSignupCaptchaOk(false);
     setTermsAccepted(false);
     clearAuthError();
     if (!isEditMode) {
@@ -2882,8 +2917,6 @@ const BtmfoodWorkspace: React.FC = () => {
     setGateOtpCode('');
     setGateError(null);
     setGateInfo(null);
-    setLoginCaptchaOk(false);
-    setSignupCaptchaOk(false);
     setTermsAccepted(false);
     resetPortalNavigationHistory(
       stayOnDedicatedApp ? getAppRoutePath(stayOnDedicatedApp) : '/'
@@ -3181,7 +3214,6 @@ const BtmfoodWorkspace: React.FC = () => {
     setEnteredPortal(null);
     setData(null);
     setLoginPassword('');
-    setLoginCaptchaOk(false);
     setChangePasswordOpen(false);
     setPortalSubmitting(false);
 
@@ -3857,45 +3889,25 @@ const BtmfoodWorkspace: React.FC = () => {
                             : 'block text-xs font-bold text-neutral-700 mb-1'
                         }
                       >
-                        {activePortalMeta.id === 'CLIENTE'
-                          ? 'E-mail ou CPF *'
-                          : activePortalMeta.id === 'LOJA'
-                          ? 'E-mail, CPF ou CNPJ *'
-                          : activePortalMeta.id === 'ADM' &&
-                            admSubMode === 'COLABORADOR'
-                          ? 'E-mail, Usuário ou CPF (Colaborador/Sócio) *'
+                        {activePortalMeta.id === 'ADM' &&
+                        admSubMode === 'COLABORADOR'
+                          ? 'E-mail (Colaborador/Sócio) *'
                           : activePortalMeta.id === 'ADM'
                           ? 'E-mail Administrativo *'
-                          : 'E-mail ou CPF *'}
+                          : 'E-mail *'}
                       </label>
                       <input
-                        type="text"
+                        type="email"
                         required
+                        autoComplete="email"
                         placeholder={
-                          activePortalMeta.id === 'CLIENTE'
-                            ? 'seu@email.com ou 000.000.000-00'
-                            : activePortalMeta.id === 'LOJA'
-                            ? 'seu@email.com, CPF ou CNPJ'
-                            : activePortalMeta.id === 'ADM' &&
-                              admSubMode === 'COLABORADOR'
-                            ? 'e-mail, usuário ou CPF'
-                            : activePortalMeta.id === 'ADM'
+                          activePortalMeta.id === 'ADM' &&
+                          admSubMode === 'ADMINISTRATIVO'
                             ? 'E-mail do administrador'
-                            : 'seu@email.com ou CPF'
+                            : 'seu@email.com'
                         }
                         value={loginIdentifier}
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          if (
-                            activePortalMeta.id === 'CLIENTE' &&
-                            /^\d/.test(raw.replace(/[.\-/\s]/g, '')) &&
-                            !raw.includes('@')
-                          ) {
-                            setLoginIdentifier(maskCpf(raw));
-                          } else {
-                            setLoginIdentifier(raw);
-                          }
-                        }}
+                        onChange={(e) => setLoginIdentifier(e.target.value)}
                         className={
                           isClientePortal
                             ? 'w-full h-12 px-4 rounded-2xl border border-neutral-200 bg-neutral-50 text-sm text-center placeholder:text-neutral-400 focus:outline-none focus:bg-white focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 transition-all'
@@ -3930,15 +3942,6 @@ const BtmfoodWorkspace: React.FC = () => {
                       />
                     </div>
 
-                    <div className={isClientePortal ? 'flex justify-center' : ''}>
-                      <div className="w-full">
-                        <CheckboxCaptcha
-                          checked={loginCaptchaOk}
-                          onChange={setLoginCaptchaOk}
-                        />
-                      </div>
-                    </div>
-
                     {(portalFormError || authError) && (
                       <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold text-center">
                         {portalFormError || authError}
@@ -3947,7 +3950,7 @@ const BtmfoodWorkspace: React.FC = () => {
 
                     <button
                       type="submit"
-                      disabled={portalSubmitting}
+                      disabled={portalSubmitting || loginLockoutRemainingSec > 0}
                       className={
                         isUnifiedLoginPortal
                           ? 'w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-all flex items-center justify-center gap-2 shadow-lg shadow-[#FF6A00]/25 disabled:opacity-50'
@@ -3957,6 +3960,8 @@ const BtmfoodWorkspace: React.FC = () => {
                       {activePortalMeta.icon}
                       {portalSubmitting
                         ? 'Entrando...'
+                        : loginLockoutRemainingSec > 0
+                        ? `Aguarde ${loginLockoutRemainingSec}s...`
                         : isUnifiedLoginPortal
                         ? 'Fazer login'
                         : activePortalMeta.loginButton}
@@ -4188,7 +4193,7 @@ const BtmfoodWorkspace: React.FC = () => {
                     >
                       <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-4 space-y-1">
                         <p className="text-sm font-extrabold text-[#FF6A00]">
-                          Recuperar minha senha
+                          Recuperar senha por e-mail
                         </p>
                         <p className="text-xs text-neutral-700 leading-relaxed">
                           Informe o <strong>e-mail cadastrado</strong> na sua conta. Enviaremos um link oficial do Firebase para você criar uma nova senha.
@@ -4260,13 +4265,11 @@ const BtmfoodWorkspace: React.FC = () => {
                   >
                     <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-3.5 space-y-1">
                       <p className="text-xs font-extrabold text-[#FF6A00]">
-                        {activePortalMeta.id === 'ADM'
-                          ? 'Recuperação de senha do ADM'
-                          : 'Recuperar senha por e-mail'}
+                        Recuperar senha por e-mail
                       </p>
                       <p className="text-xs text-neutral-700 leading-relaxed">
                         {activePortalMeta.id === 'ADM'
-                          ? 'Informe o e-mail do ADM cadastrado para receber o link de redefinição de senha do Firebase no seu e-mail.'
+                          ? 'Informe o e-mail cadastrado para receber o link de redefinição de senha do Firebase no seu e-mail.'
                           : 'Digite o e-mail cadastrado para receber o link de redefinição de senha no seu e-mail.'}
                       </p>
                     </div>
@@ -5160,11 +5163,6 @@ const BtmfoodWorkspace: React.FC = () => {
                         onAcceptChange={setTermsAccepted}
                       />
                     )}
-
-                    <CheckboxCaptcha
-                      checked={signupCaptchaOk}
-                      onChange={setSignupCaptchaOk}
-                    />
 
                     {(portalFormError || authError) && (
                       <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">

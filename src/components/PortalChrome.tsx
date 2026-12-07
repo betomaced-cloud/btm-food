@@ -1108,9 +1108,7 @@ export const ChangePasswordModal: React.FC<{
     setBusy(true);
     try {
       await sendPasswordResetEmail(auth, cleanEmail);
-      setInfoMsg(
-        `Link de redefinição de senha enviado para ${cleanEmail}. Abra seu e-mail (verifique também a caixa de spam) e clique no link para criar uma nova senha.`
-      );
+      setInfoMsg('Verifique seu e-mail para redefinir a senha.');
     } catch (err: unknown) {
       const code =
         typeof err === 'object' && err !== null && 'code' in err

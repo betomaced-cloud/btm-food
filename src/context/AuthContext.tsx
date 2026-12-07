@@ -1031,19 +1031,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     }): Promise<CustomPortalSessionInfo | null> => {
       setAuthError(null);
       const cleanIdentifier = String(payload.identifier ?? '').trim().toLowerCase();
-      const isEmailLogin = cleanIdentifier.includes('@');
+      if (!cleanIdentifier || !cleanIdentifier.includes('@')) {
+        setAuthError('Informe um endereço de e-mail válido.');
+        return null;
+      }
 
-      // 1. Login por E-mail e Senha usa Firebase Authentication de verdade (funciona no site publicado e na prévia)
-      if (isEmailLogin) {
-        let fbErr: unknown = null;
-        try {
-          const cred = await signInWithEmailAndPassword(
-            auth,
-            cleanIdentifier,
-            payload.password
-          );
-          wrongPasswordCountRef.current = 0;
+      // Login direto com E-mail e Senha no Firebase Authentication
+      try {
+        const cred = await signInWithEmailAndPassword(
+          auth,
+          cleanIdentifier,
+          payload.password
+        );
+        wrongPasswordCountRef.current = 0;
 
+        if (!isBackendApiUnavailable()) {
           const synced = await syncFirebaseUserWithBackend(
             cred.user,
             payload.portal,
@@ -1063,240 +1065,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             );
             return synced.session;
           }
-          // Ambiente estático publicado (sem backend Express): autentica diretamente com a sessão do Firebase Auth
-          const fbSession = buildFirebasePortalSession(cred.user, payload.portal);
-          applyFirebaseSession(cred.user, fbSession, false, null);
-          return fbSession;
-        } catch (err: unknown) {
-          fbErr = err;
-          const fbCode = getFirebaseErrorCode(err);
-          if (
-            fbCode === 'auth/too-many-requests' ||
-            fbCode === 'auth/user-disabled' ||
-            fbCode === 'auth/invalid-email' ||
-            fbCode === 'auth/network-request-failed'
-          ) {
-            setAuthError(translateFirebaseError(err));
-            return null;
-          }
         }
 
-        // Em hospedagem estática (sem backend Express), retorna direto o erro real do Firebase sem tentar /api/auth/portal-login
-        if (isBackendApiUnavailable()) {
-          const fbCode = getFirebaseErrorCode(fbErr);
-          const baseMsg = translateFirebaseError(fbErr);
-          if (
-            payload.portal === 'ADM' &&
-            (fbCode === 'auth/user-not-found' ||
-              fbCode === 'auth/invalid-credential')
-          ) {
-            setAuthError(
-              `${baseMsg} Se o primeiro ADM ainda não foi criado, clique em "Criar Primeiro ADM".`
-            );
-          } else {
-            setAuthError(baseMsg);
-          }
-          return null;
-        }
-
-        // Fallback de migração transparente: se a conta só existia no banco Express da prévia, autentica e sincroniza com o Firebase Auth
-        try {
-          const response = await fetch('/api/auth/portal-login', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-BTM-Portal': payload.portal,
-            },
-            credentials: 'include',
-            body: JSON.stringify({
-              ...payload,
-              identifier: cleanIdentifier,
-            }),
-          });
-          const rawText = await response.text().catch(() => '');
-          if (isStaticOrMissingApiResponse(response, rawText)) {
-            const fbCode = getFirebaseErrorCode(fbErr);
-            const baseMsg = translateFirebaseError(fbErr);
-            if (
-              payload.portal === 'ADM' &&
-              (fbCode === 'auth/user-not-found' ||
-                fbCode === 'auth/invalid-credential')
-            ) {
-              setAuthError(
-                `${baseMsg} Se o primeiro ADM ainda não foi criado, clique em "Criar Primeiro ADM".`
-              );
-            } else {
-              setAuthError(baseMsg);
-            }
-            return null;
-          }
-
-          let data: Record<string, unknown> = {};
-          try {
-            data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
-          } catch {
-            data = {};
-          }
-
-          if (response.ok && data.session) {
-            wrongPasswordCountRef.current = 0;
-            const session = data.session as CustomPortalSessionInfo;
-            // Migra automaticamente a conta legada para o Firebase Auth em segundo plano
-            void createUserWithEmailAndPassword(
-              auth,
-              cleanIdentifier,
-              payload.password
-            )
-              .then((newCred) => {
-                setUser(newCred.user);
-                if (session.nome) {
-                  void updateProfile(newCred.user, {
-                    displayName: session.nome,
-                  }).catch(() => {});
-                }
-              })
-              .catch(() => {});
-
-            clearStaleBrowserSessionData();
-            activePortalRef.current = session.portal;
-            if (typeof data.token === 'string' && data.token.trim()) {
-              persistSessionToken(data.token, session.portal);
-            }
-            setCustomSession(session);
-            setVerificationStatus({
-              uid: `portal:${session.portal}:${session.targetId ?? session.email}`,
-              email: session.email,
-              emailVerificado: session.emailVerificado,
-              portal: session.portal,
-              smtpConfigured: Boolean(data.smtpConfigured),
-              customSession: session,
-            });
-            writeCachedVerificationStatus(null);
-            return session;
-          }
-
-          if (
-            response.status === 429 ||
-            data?.code === 'ANTI_HACK_LOCKOUT'
-          ) {
-            wrongPasswordCountRef.current = 3;
-            triggerAntiHackLockout(
-              payload.portal,
-              typeof data?.error === 'string' && data.error.trim()
-                ? data.error.trim()
-                : undefined,
-              Number(data?.retryAfterSeconds || 0)
-            );
-            return null;
-          }
-
-          setAuthError(
-            typeof data?.error === 'string' && data.error.trim()
-              ? data.error.trim()
-              : translateFirebaseError(fbErr)
-          );
-          return null;
-        } catch {
-          setAuthError(translateFirebaseError(fbErr));
-          return null;
-        }
-      }
-
-      // 2. Login por CPF / CNPJ / Usuário (apenas quando o backend Express está disponível)
-      try {
-        const response = await fetch('/api/auth/portal-login', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-BTM-Portal': payload.portal,
-          },
-          credentials: 'include',
-          body: JSON.stringify({
-            ...payload,
-            identifier: cleanIdentifier,
-          }),
-        });
-        const rawText = await response.text().catch(() => '');
-        if (isStaticOrMissingApiResponse(response, rawText)) {
-          setAuthError(
-            'No site publicado, entre utilizando o seu E-mail e Senha cadastrados.'
-          );
-          return null;
-        }
-        let data: Record<string, unknown> = {};
-        try {
-          data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
-        } catch {
-          data = {};
-        }
-        if (!response.ok) {
-          if (
-            response.status === 429 ||
-            data?.code === 'ANTI_HACK_LOCKOUT'
-          ) {
-            wrongPasswordCountRef.current = 3;
-            triggerAntiHackLockout(
-              payload.portal,
-              typeof data?.error === 'string' && data.error.trim()
-                ? data.error.trim()
-                : undefined,
-              Number(data?.retryAfterSeconds || 0)
-            );
-            return null;
-          }
-          if (data?.code === 'WRONG_PASSWORD') {
-            const nextCount = Math.max(
-              wrongPasswordCountRef.current + 1,
-              Number(data?.failedAttempts || 0)
-            );
-            wrongPasswordCountRef.current = nextCount;
-            if (nextCount >= 3) {
-              triggerAntiHackLockout(
-                payload.portal,
-                'Você errou a senha 3 vezes seguidas. Por segurança (anti-hack), sua sessão foi encerrada e esta página foi bloqueada. Reinicie o aplicativo.'
-              );
-              return null;
-            }
-          }
-          setAuthError(
-            typeof data?.error === 'string' && data.error.trim()
-              ? data.error.trim()
-              : 'E-mail ou senha incorretos. Verifique seus dados e tente novamente.'
-          );
-          return null;
-        }
-        wrongPasswordCountRef.current = 0;
-        const session = data.session as CustomPortalSessionInfo;
-        clearStaleBrowserSessionData();
-        activePortalRef.current = session.portal;
-        if (typeof data.token === 'string' && data.token.trim()) {
-          persistSessionToken(data.token, session.portal);
-        }
-        setCustomSession(session);
-        const statusObj: AuthVerificationStatus = {
-          uid: `portal:${session.portal}:${session.targetId ?? session.email}`,
-          email: session.email,
-          emailVerificado: session.emailVerificado,
-          portal: session.portal,
-          smtpConfigured: Boolean(data.smtpConfigured),
-          customSession: session,
-        };
-        setVerificationStatus(statusObj);
-        writeCachedVerificationStatus(null);
-        return session;
+        const fbSession = buildFirebasePortalSession(cred.user, payload.portal);
+        applyFirebaseSession(cred.user, fbSession, false, null);
+        return fbSession;
       } catch (err: unknown) {
-        setAuthError(
-          err instanceof Error ? err.message : 'Erro ao efetuar login.'
-        );
+        setAuthError(translateFirebaseError(err));
         return null;
       }
     },
-    [
-      applyFirebaseSession,
-      persistSessionToken,
-      syncFirebaseUserWithBackend,
-      triggerAntiHackLockout,
-    ]
+    [applyFirebaseSession, syncFirebaseUserWithBackend]
   );
 
   const applyCustomPortalSession = useCallback(
