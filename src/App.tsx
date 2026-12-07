@@ -124,6 +124,7 @@ import {
   loadBootstrapFromFirestore,
   loadPublicCatalogFromFirestore,
 } from './lib/firestore-bootstrap.ts';
+import { checkHasAdmInFirestore } from './lib/firestore-adm.ts';
 import {
   ALEGRE_ES_CENTER,
   AppMode,
@@ -694,7 +695,7 @@ const BtmfoodWorkspace: React.FC = () => {
   const [admSubMode, setAdmSubMode] = useState<'ADMINISTRATIVO' | 'COLABORADOR'>(
     'ADMINISTRATIVO'
   );
-  const [needsFirstAdmSetup, setNeedsFirstAdmSetup] = useState(true);
+  const [needsFirstAdmSetup, setNeedsFirstAdmSetup] = useState(false);
   const [firstAdmEmail, setFirstAdmEmail] = useState('beto.maced@gmail.com');
   const [firstAdmPassword, setFirstAdmPassword] = useState('');
   const [firstAdmConfirmPassword, setFirstAdmConfirmPassword] = useState('');
@@ -1136,38 +1137,29 @@ const BtmfoodWorkspace: React.FC = () => {
     }
   }, [activeSessionIdentity]);
 
+  // Verifica no Firestore APENAS depois do login se já existe algum ADM cadastrado.
+  // Antes do login, ou se já existir ADM / usuário já tiver conta, mantém o botão oculto.
   useEffect(() => {
-    if (selectedPortal !== 'ADM' && enteredPortal !== 'ADM') return;
-    if (isBackendApiUnavailable()) {
-      setNeedsFirstAdmSetup(true);
+    if (loading || !firebaseUid) {
+      setNeedsFirstAdmSetup(false);
       return;
     }
     let active = true;
-    fetch('/api/auth/adm-first-setup-status', { credentials: 'include' })
-      .then((r) => {
-        const ct = (r.headers.get('content-type') || '').toLowerCase();
-        if (r.status === 404 || r.status === 405 || ct.includes('text/html')) {
-          markBackendApiUnavailable();
-          return null;
-        }
-        if (!r.ok) return null;
-        return r.json();
-      })
-      .then((json: { needsFirstAdmSetup?: boolean } | null) => {
+    void checkHasAdmInFirestore()
+      .then((hasAdm) => {
         if (!active) return;
-        if (!json) {
-          setNeedsFirstAdmSetup(true);
-          return;
-        }
-        setNeedsFirstAdmSetup(true);
+        const alreadyHasAdmAccount = Boolean(
+          customSession?.portal === 'ADM' || customSession?.isAdmin
+        );
+        setNeedsFirstAdmSetup(!hasAdm && !alreadyHasAdmAccount);
       })
       .catch(() => {
-        if (active) setNeedsFirstAdmSetup(true);
+        if (active) setNeedsFirstAdmSetup(false);
       });
     return () => {
       active = false;
     };
-  }, [selectedPortal, enteredPortal]);
+  }, [loading, firebaseUid, customSession?.portal, customSession?.isAdmin]);
 
   useEffect(() => {
     if (isAuthenticated && isEmailConfirmed) {
@@ -3992,6 +3984,8 @@ const BtmfoodWorkspace: React.FC = () => {
 
                     {activePortalMeta.id === 'ADM' &&
                       admSubMode === 'ADMINISTRATIVO' &&
+                      Boolean(firebaseUid) &&
+                      !isAuthenticated &&
                       needsFirstAdmSetup && (
                         <button
                           type="button"

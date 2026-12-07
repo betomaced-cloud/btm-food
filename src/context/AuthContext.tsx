@@ -17,6 +17,7 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { auth } from '../lib/firebase.ts';
+import { registerAdmInFirestore } from '../lib/firestore-adm.ts';
 import { clearStaleBrowserSessionData } from '../lib/offline-sync.ts';
 import {
   isBackendApiUnavailable,
@@ -1068,6 +1069,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         }
 
         const fbSession = buildFirebasePortalSession(cred.user, payload.portal);
+        if (payload.portal === 'ADM' && payload.admSubMode !== 'COLABORADOR') {
+          void registerAdmInFirestore({
+            uid: cred.user.uid,
+            email: cleanIdentifier,
+            nome: fbSession.nome,
+          });
+        }
         applyFirebaseSession(cred.user, fbSession, false, null);
         return fbSession;
       } catch (err: unknown) {
@@ -1177,6 +1185,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           // Ambiente estático publicado: segue normalmente com a conta criada no Firebase Auth
         }
       }
+
+      await registerAdmInFirestore({
+        uid: fbUser.uid,
+        email: cleanEmail,
+        nome: 'Administrador BTMFood',
+      });
 
       const fbSession = buildFirebasePortalSession(fbUser, 'ADM', {
         email: cleanEmail,
