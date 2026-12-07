@@ -83,31 +83,6 @@ export async function geocodeBrazilianAddressClient(params: {
   estado?: string;
   cep?: string;
 }): Promise<{ lat: number; lng: number } | null> {
-  const sp = new URLSearchParams();
-  if (params.endereco?.trim()) sp.set('endereco', params.endereco.trim());
-  if (params.bairro?.trim()) sp.set('bairro', params.bairro.trim());
-  if (params.cidade?.trim()) sp.set('cidade', params.cidade.trim());
-  if (params.estado?.trim()) sp.set('estado', params.estado.trim());
-  if (params.cep?.trim()) sp.set('cep', stripCepDigits(params.cep));
-
-  try {
-    const res = await fetch(`/api/geocode?${sp.toString()}`, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-    });
-    const ct = res.headers.get('content-type') || '';
-    if (res.ok && ct.includes('application/json')) {
-      const json = (await res.json()) as { lat?: number; lng?: number };
-      const lat = parseValidCoord(json?.lat);
-      const lng = parseValidCoord(json?.lng);
-      if (lat !== null && lng !== null) {
-        return { lat, lng };
-      }
-    }
-  } catch {
-    // fallback Nominatim abaixo
-  }
-
   const queryParts = [
     params.endereco?.trim(),
     params.bairro?.trim(),
@@ -151,49 +126,7 @@ export async function lookupCepAddress(rawCep: string): Promise<CepLookupResult>
   const cached = clientCepCache.get(digits);
   if (cached) return cached;
 
-  // 1. Proxy do servidor BTMFood (com cache + ViaCEP + BrasilAPI + geocodificação real)
-  try {
-    const res = await fetch(`/api/cep/${digits}`, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-    });
-    const contentType = res.headers.get('content-type') || '';
-    if (res.ok && contentType.includes('application/json')) {
-      const json = (await res.json()) as Partial<CepLookupResult>;
-      if (json && (json.cidade || json.logradouro)) {
-        const result: CepLookupResult = {
-          cep: formatCepMask(json.cep || digits),
-          logradouro: String(json.logradouro || '').trim(),
-          bairro: String(json.bairro || '').trim(),
-          cidade: String(json.cidade || '').trim(),
-          uf: String(json.uf || '').trim().toUpperCase(),
-          complemento: String(json.complemento || '').trim(),
-          enderecoFormatado:
-            String(json.enderecoFormatado || '').trim() ||
-            composeAddressFromParts({
-              logradouro: json.logradouro,
-              bairro: json.bairro,
-              cidade: json.cidade,
-              uf: json.uf,
-              cep: digits,
-            }),
-          lat: parseValidCoord(json.lat),
-          lng: parseValidCoord(json.lng),
-        };
-        clientCepCache.set(digits, result);
-        return result;
-      }
-    } else if (res.status === 404) {
-      throw new Error('CEP não encontrado. Verifique os números digitados.');
-    }
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('CEP não encontrado')) {
-      throw err;
-    }
-    // Fallback direto caso esteja rodando sem backend Express (ex: deploy estático)
-  }
-
-  // 2. Fallback direto ViaCEP
+  // 1. Consulta direta no navegador via ViaCEP
   try {
     const viaRes = await fetch(`https://viacep.com.br/ws/${digits}/json/`, {
       method: 'GET',

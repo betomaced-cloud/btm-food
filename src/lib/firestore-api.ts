@@ -1,0 +1,2763 @@
+import {
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  updatePassword,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  writeBatch,
+  type DocumentData,
+} from 'firebase/firestore';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  OperationType,
+} from './firebase.ts';
+import {
+  hashPasswordForHistory,
+  isPasswordReusedInHistory,
+  PASSWORD_REUSED_ERROR,
+  savePasswordHashToFirestore,
+  setUserPasswordResetRequiredFirestore,
+} from './firestore-password-history.ts';
+import { syncDriverGpsToFirestore } from './firestore-gps.ts';
+import {
+  ALEGRE_ES_CENTER,
+  BTMFOOD_TERMO_CLIENTE,
+  BTMFOOD_TERMO_ENTREGADOR,
+  BTMFOOD_TERMO_LOJA,
+  DRIVER_VEHICLE_REQUESTS_CONFIG_KEY,
+  GIFT_CARDS_CONFIG_KEY,
+  ORDER_MP_PAYMENTS_CONFIG_KEY,
+  TERMS_CONFIG_KEY_CLIENTE,
+  TERMS_CONFIG_KEY_ENTREGADOR,
+  TERMS_CONFIG_KEY_LOJA,
+  WALLET_TOPUPS_CONFIG_KEY,
+  calculateOrderPricing,
+  evaluateOrderWeightRules,
+  fromCents,
+  generatePixBrCode,
+  getAvailableDriversForStore,
+  getDriverVehicleDisplayLabel,
+  getPlatformPixConfig,
+  haversineKm,
+  isAguaEGasCategory,
+  isDeliveryCategory,
+  isMercadoPagoProdToken,
+  isMercadoPagoTestToken,
+  normalizeDriverVehicleType,
+  parseDeliveryPricingRules,
+  parseDriverVehicleChangeRequests,
+  parseGfoodPlatformRules,
+  parseGiftCardsBtm,
+  toCents,
+  validateStrongPassword,
+  type ChamadoSuporte,
+  type Cliente,
+  type ClientPricingQuote,
+  type Colaborador,
+  type Configuracao,
+  type Cupom,
+  type DriverVehicleChangeRequest,
+  type Entregador,
+  type FeedbackItem,
+  type GiftCardBtm,
+  type Loja,
+  type MercadoPagoConfigSummary,
+  type MercadoPagoMode,
+  type MercadoPagoPublicConfig,
+  type MercadoPagoTestPixResult,
+  type Notificacao,
+  type OrderItem,
+  type OrderMercadoPagoPayment,
+  type Pedido,
+  type PedidoMensagem,
+  type Registro,
+  type Socio,
+} from '../types/btm.ts';
+
+const SENTINEL_DOC_ID = '_init';
+const DEFAULT_READ_LIMIT = 500;
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function toFixedMoney(value: number | string | null | undefined): string {
+  return fromCents(Math.max(0, toCents(value))).toFixed(2);
+}
+
+function sanitizeConfigDocId(chave: string): string {
+  const clean = String(chave ?? '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_');
+  return clean || `cfg_${Date.now()}`;
+}
+
+function stableNumericIdFromString(input: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (Math.abs(hash) % 900_000_000) + 1;
+}
+
+function generateNumericId(): number {
+  const base = Math.floor(Date.now() % 1_000_000_000);
+  const jitter = Math.floor(Math.random() * 90) + 10;
+  return base * 100 + jitter;
+}
+
+function parseJsonBody(raw: BodyInit | null | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object'
+        ? (parsed as Record<string, unknown>)
+        : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) {
+      out[k] = v;
+    }
+  }
+  return out as T;
+}
+
+function isSentinelData(id: string, data: DocumentData | undefined): boolean {
+  return id === SENTINEL_DOC_ID || Boolean(data && data._initialized === true);
+}
+
+async function listCollection<T>(colName: string, maxDocs = DEFAULT_READ_LIMIT): Promise<T[]> {
+  try {
+    const snap = await getDocs(query(collection(db, colName), limit(maxDocs)));
+    const items: T[] = [];
+    for (const d of snap.docs) {
+      const raw = d.data();
+      if (isSentinelData(d.id, raw)) continue;
+      const numericDocId = Number(d.id);
+      const id =
+        typeof raw.id === 'number' && Number.isFinite(raw.id)
+          ? raw.id
+          : Number.isInteger(numericDocId) && numericDocId > 0
+          ? numericDocId
+          : d.id;
+      items.push({ ...raw, id } as T);
+    }
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, colName);
+  }
+}
+
+async function findDocById<T extends { id: number | string }>(
+  colName: string,
+  id: number | string
+): Promise<{ docId: string; data: T } | null> {
+  const strId = String(id);
+  try {
+    const directSnap = await getDoc(doc(db, colName, strId));
+    if (directSnap.exists() && !isSentinelData(directSnap.id, directSnap.data())) {
+      const raw = directSnap.data();
+      return {
+        docId: directSnap.id,
+        data: { ...raw, id: raw.id ?? (Number(strId) || strId) } as T,
+      };
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `${colName}/${strId}`);
+  }
+
+  // Fallback scan (bounded) for docs created with auto-generated IDs
+  const snap = await getDocs(query(collection(db, colName), limit(DEFAULT_READ_LIMIT)));
+  for (const d of snap.docs) {
+    const raw = d.data();
+    if (isSentinelData(d.id, raw)) continue;
+    if (String(raw.id) === strId || d.id === strId) {
+      return {
+        docId: d.id,
+        data: { ...raw, id: raw.id ?? (Number(d.id) || d.id) } as T,
+      };
+    }
+  }
+  return null;
+}
+
+async function putDoc<T extends Record<string, unknown>>(
+  colName: string,
+  docId: string,
+  payload: T,
+  merge = true
+): Promise<void> {
+  const path = `${colName}/${docId}`;
+  try {
+    await setDoc(doc(db, colName, docId), stripUndefined(payload), { merge });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+async function removeDoc(colName: string, docId: string): Promise<void> {
+  const path = `${colName}/${docId}`;
+  try {
+    await deleteDoc(doc(db, colName, docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+async function appendRegistro(
+  tipo: string,
+  descricao: string,
+  valor: string | null = null
+): Promise<Registro> {
+  const id = generateNumericId();
+  const registro: Registro = {
+    id,
+    tipo,
+    admNome:
+      auth.currentUser?.displayName ||
+      auth.currentUser?.email ||
+      'Administrador BTMFood',
+    descricao,
+    valor,
+    createdAt: nowIso(),
+  };
+  await putDoc('registros', String(id), registro as unknown as Record<string, unknown>);
+  return registro;
+}
+
+// ==========================================
+// CONFIGURAÇÕES (Firestore collection `configuracoes`)
+// ==========================================
+export async function getConfiguracoesFirestore(): Promise<Configuracao[]> {
+  return listCollection<Configuracao>('configuracoes', 200);
+}
+
+export async function upsertConfiguracoesFirestore(
+  items: Array<{ chave: string; valor: string }>
+): Promise<Configuracao[]> {
+  const valid = items
+    .map((it) => ({
+      chave: String(it.chave ?? '').trim(),
+      valor: String(it.valor ?? ''),
+    }))
+    .filter((it) => it.chave.length > 0);
+
+  if (valid.length === 0) return [];
+
+  const updatedAt = nowIso();
+  const saved: Configuracao[] = [];
+
+  try {
+    const batch = writeBatch(db);
+    for (const item of valid) {
+      const docId = sanitizeConfigDocId(item.chave);
+      const record: Configuracao = {
+        id: stableNumericIdFromString(item.chave),
+        chave: item.chave,
+        valor: item.valor,
+        updatedAt,
+      };
+      saved.push(record);
+      batch.set(
+        doc(db, 'configuracoes', docId),
+        { ...record, updatedAtServer: serverTimestamp() },
+        { merge: true }
+      );
+    }
+    await batch.commit();
+    return saved;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'configuracoes');
+  }
+}
+
+export async function getPublicTermsFirestore(): Promise<{
+  cliente: string;
+  loja: string;
+  entregador: string;
+}> {
+  if (!auth.currentUser) {
+    return {
+      cliente: BTMFOOD_TERMO_CLIENTE.join('\n'),
+      loja: BTMFOOD_TERMO_LOJA.join('\n'),
+      entregador: BTMFOOD_TERMO_ENTREGADOR.join('\n'),
+    };
+  }
+  try {
+    const cfgs = await getConfiguracoesFirestore();
+    const map = new Map(cfgs.map((c) => [c.chave, c.valor]));
+    return {
+      cliente: map.get(TERMS_CONFIG_KEY_CLIENTE) ?? '',
+      loja: map.get(TERMS_CONFIG_KEY_LOJA) ?? '',
+      entregador: map.get(TERMS_CONFIG_KEY_ENTREGADOR) ?? '',
+    };
+  } catch {
+    return { cliente: '', loja: '', entregador: '' };
+  }
+}
+
+// ==========================================
+// ADM MASTER PASSWORD (Firestore `settings/admSecurity`)
+// ==========================================
+const ADM_SECURITY_DOC_PATH = 'settings/admSecurity';
+
+async function getAdmSecurityDoc(): Promise<{
+  configured: boolean;
+  passwordHash: string;
+  admEmail: string;
+}> {
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'admSecurity'));
+    if (!snap.exists()) {
+      return {
+        configured: false,
+        passwordHash: '',
+        admEmail: auth.currentUser?.email || 'beto.maced@gmail.com',
+      };
+    }
+    const raw = snap.data() as Record<string, unknown>;
+    const passwordHash = String(raw.passwordHash ?? '').trim();
+    return {
+      configured: Boolean(raw.configured && passwordHash),
+      passwordHash,
+      admEmail: String(
+        raw.admEmail || auth.currentUser?.email || 'beto.maced@gmail.com'
+      ),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, ADM_SECURITY_DOC_PATH);
+  }
+}
+
+async function verifyAdmMasterPassword(rawPassword: string): Promise<boolean> {
+  const password = String(rawPassword ?? '');
+  if (!password) return false;
+  const email = (auth.currentUser?.email || 'beto.maced@gmail.com')
+    .trim()
+    .toLowerCase();
+  const sec = await getAdmSecurityDoc();
+
+  if (sec.configured && sec.passwordHash) {
+    const candidateHash = await hashPasswordForHistory(
+      sec.admEmail.trim().toLowerCase(),
+      password
+    );
+    const altHash = await hashPasswordForHistory(email, password);
+    if (candidateHash === sec.passwordHash || altHash === sec.passwordHash) {
+      return true;
+    }
+  }
+
+  // Também aceita a senha de login atual do Firebase Auth do ADM e sincroniza o hash no Firestore
+  if (auth.currentUser && auth.currentUser.email) {
+    try {
+      const cred = EmailAuthProvider.credential(auth.currentUser.email, password);
+      await reauthenticateWithCredential(auth.currentUser, cred);
+      if (!sec.configured) {
+        const syncedHash = await hashPasswordForHistory(
+          auth.currentUser.email.trim().toLowerCase(),
+          password
+        );
+        await putDoc('settings', 'admSecurity', {
+          configured: true,
+          passwordHash: syncedHash,
+          admEmail: auth.currentUser.email.trim().toLowerCase(),
+          updatedAt: nowIso(),
+        });
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
+async function saveAdmMasterPassword(newPassword: string): Promise<void> {
+  const pwdErr = validateStrongPassword(newPassword);
+  if (pwdErr) {
+    throw new Error(pwdErr);
+  }
+  const email = (auth.currentUser?.email || 'beto.maced@gmail.com')
+    .trim()
+    .toLowerCase();
+  const passwordHash = await hashPasswordForHistory(email, newPassword);
+  await putDoc('settings', 'admSecurity', {
+    configured: true,
+    passwordHash,
+    admEmail: email,
+    updatedAt: nowIso(),
+    updatedByUid: auth.currentUser?.uid ?? null,
+  });
+  await appendRegistro('SEGURANCA_ADM', 'Senha master do ADM configurada/atualizada no Firestore.');
+}
+
+// ==========================================
+// MERCADO PAGO CONFIG (Firestore `settings/mercadopago`)
+// ==========================================
+const MP_SETTINGS_PATH = 'settings/mercadopago';
+
+function maskCredential(value: string): string {
+  const clean = String(value ?? '').trim();
+  if (!clean) return '';
+  if (clean.length <= 12) return `${clean.slice(0, 4)}••••`;
+  return `${clean.slice(0, 10)}••••${clean.slice(-4)}`;
+}
+
+interface StoredMpConfig {
+  mode: MercadoPagoMode;
+  testTokenMasked: string;
+  hasTestToken: boolean;
+  testTokenValid: boolean;
+  testTokenHash: string;
+  prodTokenMasked: string;
+  hasProdToken: boolean;
+  prodTokenValid: boolean;
+  prodTokenHash: string;
+  testPublicKey: string;
+  prodPublicKey: string;
+  updatedAt: string;
+}
+
+function buildMpSummary(raw: Partial<StoredMpConfig> | null | undefined): MercadoPagoConfigSummary {
+  const mode: MercadoPagoMode = raw?.mode === 'REAL' ? 'REAL' : 'TESTE';
+  const hasTestToken = Boolean(raw?.hasTestToken && raw?.testTokenMasked);
+  const testTokenValid = Boolean(hasTestToken && raw?.testTokenValid !== false);
+  const hasProdToken = Boolean(raw?.hasProdToken && raw?.prodTokenMasked);
+  const prodTokenValid = Boolean(hasProdToken && raw?.prodTokenValid !== false);
+  const testPublicKey = String(raw?.testPublicKey ?? '').trim();
+  const prodPublicKey = String(raw?.prodPublicKey ?? '').trim();
+  const hasTestPublicKey = Boolean(testPublicKey);
+  const hasProdPublicKey = Boolean(prodPublicKey);
+  const testPublicKeyValid = hasTestPublicKey && testPublicKey.startsWith('TEST-');
+  const prodPublicKeyValid = hasProdPublicKey && prodPublicKey.startsWith('APP_USR-');
+  const tokensDuplicated = Boolean(
+    raw?.testTokenHash && raw?.prodTokenHash && raw.testTokenHash === raw.prodTokenHash
+  );
+  const publicKeysDuplicated = Boolean(
+    hasTestPublicKey && hasProdPublicKey && testPublicKey === prodPublicKey
+  );
+
+  const activeTokenReady = mode === 'REAL' ? prodTokenValid : testTokenValid;
+  const activeTokenMasked =
+    mode === 'REAL'
+      ? String(raw?.prodTokenMasked ?? '')
+      : String(raw?.testTokenMasked ?? '');
+  const activePublicKeyReady = mode === 'REAL' ? prodPublicKeyValid : testPublicKeyValid;
+  const activePublicKeyMasked =
+    mode === 'REAL'
+      ? maskCredential(prodPublicKey)
+      : maskCredential(testPublicKey);
+
+  return {
+    mode,
+    hasTestToken,
+    testTokenMasked: String(raw?.testTokenMasked ?? ''),
+    testTokenValid,
+    hasProdToken,
+    prodTokenMasked: String(raw?.prodTokenMasked ?? ''),
+    prodTokenValid,
+    tokensDuplicated,
+    hasTestPublicKey,
+    testPublicKeyMasked: maskCredential(testPublicKey),
+    testPublicKeyValid,
+    hasProdPublicKey,
+    prodPublicKeyMasked: maskCredential(prodPublicKey),
+    prodPublicKeyValid,
+    publicKeysDuplicated,
+    activeTokenReady,
+    activeTokenMasked,
+    activePublicKeyReady,
+    activePublicKeyMasked,
+    activeEnvironmentLabel: mode === 'REAL' ? 'PRODUÇÃO' : 'TESTE',
+    webhookUrl:
+      typeof window !== 'undefined' ? window.location.origin : '',
+  };
+}
+
+async function getStoredMpConfig(): Promise<Partial<StoredMpConfig>> {
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'mercadopago'));
+    return snap.exists() ? (snap.data() as Partial<StoredMpConfig>) : {};
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, MP_SETTINGS_PATH);
+  }
+}
+
+export async function getMercadoPagoPublicConfigFirestore(): Promise<MercadoPagoPublicConfig> {
+  if (!auth.currentUser) {
+    return { mode: 'TESTE', publicKey: '', pixReady: true, cardReady: false };
+  }
+  try {
+    const stored = await getStoredMpConfig();
+    const summary = buildMpSummary(stored);
+    const activePubKey =
+      summary.mode === 'REAL'
+        ? String(stored.prodPublicKey ?? '').trim()
+        : String(stored.testPublicKey ?? '').trim();
+    return {
+      mode: summary.mode,
+      publicKey: activePubKey,
+      pixReady: true,
+      cardReady: Boolean(activePubKey),
+    };
+  } catch {
+    return { mode: 'TESTE', publicKey: '', pixReady: true, cardReady: false };
+  }
+}
+
+async function saveMercadoPagoConfigFirestore(
+  body: Record<string, unknown>
+): Promise<MercadoPagoConfigSummary> {
+  const current = await getStoredMpConfig();
+  const next: Partial<StoredMpConfig> = { ...current };
+
+  if (body.mode === 'TESTE' || body.mode === 'REAL') {
+    next.mode = body.mode;
+  } else if (!next.mode) {
+    next.mode = 'TESTE';
+  }
+
+  if (body.clearTestToken) {
+    next.hasTestToken = false;
+    next.testTokenMasked = '';
+    next.testTokenValid = false;
+    next.testTokenHash = '';
+  } else if (typeof body.testToken === 'string' && body.testToken.trim()) {
+    const tok = body.testToken.trim();
+    if (!isMercadoPagoTestToken(tok)) {
+      throw new Error('Access Token de TESTE deve começar com TEST-.');
+    }
+    next.hasTestToken = true;
+    next.testTokenMasked = maskCredential(tok);
+    next.testTokenValid = true;
+    next.testTokenHash = await hashPasswordForHistory('mp-test-token', tok);
+  }
+
+  if (body.clearProdToken) {
+    next.hasProdToken = false;
+    next.prodTokenMasked = '';
+    next.prodTokenValid = false;
+    next.prodTokenHash = '';
+  } else if (typeof body.prodToken === 'string' && body.prodToken.trim()) {
+    const tok = body.prodToken.trim();
+    if (!isMercadoPagoProdToken(tok)) {
+      throw new Error('Access Token de PRODUÇÃO deve começar com APP_USR-.');
+    }
+    next.hasProdToken = true;
+    next.prodTokenMasked = maskCredential(tok);
+    next.prodTokenValid = true;
+    next.prodTokenHash = await hashPasswordForHistory('mp-prod-token', tok);
+  }
+
+  if (body.clearTestPublicKey) {
+    next.testPublicKey = '';
+  } else if (typeof body.testPublicKey === 'string' && body.testPublicKey.trim()) {
+    next.testPublicKey = body.testPublicKey.trim();
+  }
+
+  if (body.clearProdPublicKey) {
+    next.prodPublicKey = '';
+  } else if (typeof body.prodPublicKey === 'string' && body.prodPublicKey.trim()) {
+    next.prodPublicKey = body.prodPublicKey.trim();
+  }
+
+  next.updatedAt = nowIso();
+  await putDoc('settings', 'mercadopago', next as Record<string, unknown>);
+  await appendRegistro(
+    'CONFIG_MERCADOPAGO',
+    `Configuração do Mercado Pago salva (Modo: ${next.mode}).`
+  );
+  return buildMpSummary(next);
+}
+
+// ==========================================
+// ORDER PAYMENTS & WALLET RECHARGES HELPERS
+// ==========================================
+interface WalletRechargeRecord {
+  id: string;
+  clienteId: number;
+  valor: number;
+  metodo: 'PIX' | 'CARTAO';
+  status: 'PENDENTE' | 'APROVADO' | 'RECUSADO';
+  mpPaymentId?: string;
+  qrCode?: string;
+  qrCodeBase64?: string;
+  ticketUrl?: string;
+  criadoEm: string;
+  aprovadoEm?: string | null;
+}
+
+async function readJsonConfigArray<T>(chave: string): Promise<T[]> {
+  try {
+    const snap = await getDoc(doc(db, 'configuracoes', sanitizeConfigDocId(chave)));
+    if (!snap.exists()) return [];
+    const val = String((snap.data() as Record<string, unknown>).valor ?? '');
+    if (!val) return [];
+    const parsed = JSON.parse(val);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function saveJsonConfigArray(chave: string, arr: unknown[]): Promise<void> {
+  await upsertConfiguracoesFirestore([{ chave, valor: JSON.stringify(arr) }]);
+}
+
+function generateGiftCode9(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 9; i += 1) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+function csvEscape(v: unknown): string {
+  const s = String(v ?? '').replace(/\r?\n/g, ' ');
+  if (/[",;]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+// ==========================================
+// MAIN CLIENT-SIDE FIRESTORE ROUTER
+// Zero fetch('/api/*') — 100% browser Firestore + Firebase Auth
+// ==========================================
+export async function executeFirestoreApi<T = unknown>(
+  rawUrl: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const method = String(options.method || 'GET').toUpperCase();
+  const parsedUrl = new URL(
+    rawUrl,
+    typeof window !== 'undefined' ? window.location.origin : 'https://btmfood.local'
+  );
+  const pathname = parsedUrl.pathname.replace(/\/+$/, '');
+  const body = parseJsonBody(options.body);
+
+  // ------------------------------------------
+  // 1. AUTH & VERIFICATION HELPERS
+  // ------------------------------------------
+  if (pathname === '/api/auth/status' && method === 'GET') {
+    const fbUser = auth.currentUser;
+    if (!fbUser) {
+      return {
+        uid: '',
+        email: null,
+        emailVerificado: false,
+        portal: null,
+        smtpConfigured: false,
+        customSession: null,
+      } as T;
+    }
+    return {
+      uid: fbUser.uid,
+      email: fbUser.email,
+      emailVerificado: true,
+      portal: null,
+      smtpConfigured: false,
+      customSession: null,
+    } as T;
+  }
+
+  if (pathname === '/api/auth/send-verification' && method === 'POST') {
+    if (auth.currentUser) {
+      await sendEmailVerification(auth.currentUser).catch(() => {});
+    }
+    return { ok: true, sent: true } as T;
+  }
+
+  if (
+    (pathname === '/api/auth/verify-code' ||
+      pathname === '/api/auth/portal-verify-email' ||
+      pathname === '/api/auth/portal-resend-otp') &&
+    method === 'POST'
+  ) {
+    if (pathname === '/api/auth/portal-resend-otp' && auth.currentUser) {
+      await sendEmailVerification(auth.currentUser).catch(() => {});
+    }
+    return { ok: true, verified: true } as T;
+  }
+
+  if (pathname === '/api/auth/change-password' && method === 'POST') {
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.email) {
+      throw new Error('Faça login novamente para alterar a senha.');
+    }
+    const newPassword = String(body.newPassword ?? '');
+    const currentPassword = String(body.currentPassword ?? '');
+    const pwdErr = validateStrongPassword(newPassword);
+    if (pwdErr) throw new Error(pwdErr);
+
+    const emailNorm = fbUser.email.trim().toLowerCase();
+    const newHash = await hashPasswordForHistory(emailNorm, newPassword);
+    const reused = await isPasswordReusedInHistory({
+      uid: fbUser.uid,
+      email: emailNorm,
+      passwordHash: newHash,
+    });
+    if (reused) {
+      throw new Error(PASSWORD_REUSED_ERROR);
+    }
+
+    if (currentPassword) {
+      const cred = EmailAuthProvider.credential(emailNorm, currentPassword);
+      await reauthenticateWithCredential(fbUser, cred);
+    }
+    await updatePassword(fbUser, newPassword);
+    await savePasswordHashToFirestore(fbUser.uid, emailNorm, newHash);
+    await setUserPasswordResetRequiredFirestore(fbUser.uid, emailNorm, false);
+    return { ok: true } as T;
+  }
+
+  // ------------------------------------------
+  // 2. CONFIGURAÇÕES & TERMOS
+  // ------------------------------------------
+  if (pathname === '/api/public/termos' && method === 'GET') {
+    return (await getPublicTermsFirestore()) as T;
+  }
+
+  if (pathname === '/api/configuracoes' && method === 'GET') {
+    return (await getConfiguracoesFirestore()) as T;
+  }
+
+  if (pathname === '/api/configuracoes' && method === 'POST') {
+    const rawItems = Array.isArray(body.items)
+      ? (body.items as Array<{ chave: string; valor: string }>)
+      : typeof body.chave === 'string'
+      ? [{ chave: body.chave, valor: String(body.valor ?? '') }]
+      : [];
+    const saved = await upsertConfiguracoesFirestore(rawItems);
+    return { ok: true, items: saved } as T;
+  }
+
+  // ------------------------------------------
+  // 3. ADM SEGURANÇA, SENHA MASTER, MERCADO PAGO & FINANCEIRO
+  // ------------------------------------------
+  if (pathname === '/api/adm/password-status' && method === 'GET') {
+    const sec = await getAdmSecurityDoc();
+    return { configured: sec.configured } as T;
+  }
+
+  if (pathname === '/api/adm/password-config' && method === 'GET') {
+    const sec = await getAdmSecurityDoc();
+    return {
+      configured: sec.configured,
+      currentPassword: null,
+      admEmail: sec.admEmail,
+    } as T;
+  }
+
+  if (pathname === '/api/adm/verify-password' && method === 'POST') {
+    const ok = await verifyAdmMasterPassword(String(body.password ?? ''));
+    if (!ok) {
+      throw new Error('Senha ADM incorreta.');
+    }
+    return { ok: true } as T;
+  }
+
+  if (pathname === '/api/adm/set-master-password' && method === 'POST') {
+    const newPassword = String(body.newPassword ?? '');
+    await saveAdmMasterPassword(newPassword);
+    return { ok: true, configured: true } as T;
+  }
+
+  if (pathname === '/api/adm/reset-temp-password' && method === 'POST') {
+    const entityType = String(body.entityType ?? '').toUpperCase();
+    const id = Number(body.id);
+    const tempPassword = `Btm${Math.floor(100000 + Math.random() * 900000)}`;
+    const colMap: Record<string, string> = {
+      LOJA: 'lojas',
+      ENTREGADOR: 'entregadores',
+      COLABORADOR: 'colaboradores',
+    };
+    const colName = colMap[entityType];
+    if (colName && Number.isFinite(id)) {
+      const found = await findDocById<{ id: number; email?: string }>(colName, id);
+      if (found) {
+        await putDoc(colName, found.docId, {
+          tempPasswordGeneratedAt: nowIso(),
+        });
+        if (found.data.email) {
+          await sendPasswordResetEmail(auth, found.data.email).catch(() => {});
+        }
+      }
+    }
+    await appendRegistro(
+      'SENHA_PROVISORIA',
+      `Senha provisória gerada para ${entityType} #${id}.`
+    );
+    return { ok: true, tempPassword } as T;
+  }
+
+  if (pathname === '/api/adm/confirm-user-email' && method === 'POST') {
+    const portal = String(body.portal ?? '').toUpperCase();
+    const targetId = Number(body.targetId ?? body.id);
+    const colMap: Record<string, string> = {
+      LOJA: 'lojas',
+      ENTREGADOR: 'entregadores',
+      CLIENTE: 'clientes',
+      COLABORADOR: 'colaboradores',
+    };
+    const colName = colMap[portal];
+    if (colName && Number.isFinite(targetId)) {
+      const found = await findDocById<{ id: number }>(colName, targetId);
+      if (found) {
+        await putDoc(colName, found.docId, { emailVerificado: true });
+      }
+    }
+    return { ok: true } as T;
+  }
+
+  if (pathname === '/api/adm/mercadopago/config' && method === 'GET') {
+    const stored = await getStoredMpConfig();
+    return buildMpSummary(stored) as T;
+  }
+
+  if (pathname === '/api/adm/mercadopago/config' && method === 'POST') {
+    return (await saveMercadoPagoConfigFirestore(body)) as T;
+  }
+
+  if (pathname === '/api/mercadopago/public-config' && method === 'GET') {
+    return (await getMercadoPagoPublicConfigFirestore()) as T;
+  }
+
+  if (pathname === '/api/adm/mercadopago/test-pix' && method === 'POST') {
+    const valor = Number(body.valor ?? 1);
+    const amount = Number.isFinite(valor) && valor > 0 ? Math.round(valor * 100) / 100 : 1;
+    const [cfgs, mpStored] = await Promise.all([
+      getConfiguracoesFirestore(),
+      getStoredMpConfig(),
+    ]);
+    const pixCfg = getPlatformPixConfig(cfgs);
+    const summary = buildMpSummary(mpStored);
+    const mpPaymentId = `PIX${Date.now()}`;
+    const qrCode = generatePixBrCode({
+      chavePix: pixCfg.chavePix,
+      valor: amount,
+      nomeRecebedor: pixCfg.nomeRecebedor,
+      cidade: pixCfg.cidade,
+      txId: `TESTE${Date.now().toString().slice(-8)}`,
+    });
+    const result: MercadoPagoTestPixResult = {
+      mpPaymentId,
+      status: 'pending',
+      statusDetail: 'pending_waiting_transfer',
+      amount,
+      qrCode,
+      qrCodeBase64: '',
+      ticketUrl: '',
+      dateOfExpiration: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+      mode: summary.mode,
+      tokenMasked: summary.activeTokenMasked || pixCfg.chavePix,
+    };
+    return result as T;
+  }
+
+  if (pathname === '/api/adm/finance/settle' && method === 'POST') {
+    const admPassword = String(body.admPassword ?? '');
+    if (admPassword) {
+      const ok = await verifyAdmMasterPassword(admPassword);
+      if (!ok) throw new Error('Senha ADM incorreta.');
+    }
+    const tipo = String(body.tipo ?? '').toUpperCase();
+    const id = Number(body.id);
+    const action = String(body.action ?? '').toUpperCase();
+    const requestedAmount =
+      body.amount !== undefined && body.amount !== null && body.amount !== ''
+        ? Number(body.amount)
+        : undefined;
+
+    const colName = tipo === 'LOJA' ? 'lojas' : 'entregadores';
+    const found = await findDocById<{
+      id: number;
+      nome: string;
+      saldoReceber?: string;
+      saldoDevedor?: string;
+      totalPago?: string;
+    }>(colName, id);
+    if (!found) {
+      throw new Error(`${tipo === 'LOJA' ? 'Loja' : 'Entregador'} não encontrado.`);
+    }
+
+    const curReceberCents = Math.max(0, toCents(found.data.saldoReceber));
+    const curDevedorCents = Math.max(0, toCents(found.data.saldoDevedor));
+    const curTotalPagoCents = Math.max(0, toCents(found.data.totalPago));
+
+    if (action === 'PAGAR') {
+      const payCents =
+        requestedAmount !== undefined && Number.isFinite(requestedAmount) && requestedAmount > 0
+          ? Math.min(curReceberCents, toCents(requestedAmount))
+          : curReceberCents;
+      await putDoc(colName, found.docId, {
+        saldoReceber: fromCents(Math.max(0, curReceberCents - payCents)).toFixed(2),
+        totalPago: fromCents(curTotalPagoCents + payCents).toFixed(2),
+      });
+      await appendRegistro(
+        `REPASSE_${tipo}`,
+        `Pagamento de repasse para ${found.data.nome} (${tipo} #${id}).`,
+        fromCents(payCents).toFixed(2)
+      );
+    } else {
+      const recvCents =
+        requestedAmount !== undefined && Number.isFinite(requestedAmount) && requestedAmount > 0
+          ? Math.min(curDevedorCents, toCents(requestedAmount))
+          : curDevedorCents;
+      await putDoc(colName, found.docId, {
+        saldoDevedor: fromCents(Math.max(0, curDevedorCents - recvCents)).toFixed(2),
+      });
+      await appendRegistro(
+        `RECEBIMENTO_${tipo}`,
+        `Recebimento de débito de ${found.data.nome} (${tipo} #${id}).`,
+        fromCents(recvCents).toFixed(2)
+      );
+    }
+    return { ok: true } as T;
+  }
+
+  const saldoEntMatch = pathname.match(/^\/api\/adm\/entregadores\/(\d+)\/saldo$/);
+  if (saldoEntMatch && method === 'POST') {
+    const admPassword = String(body.admPassword ?? '');
+    const ok = await verifyAdmMasterPassword(admPassword);
+    if (!ok) throw new Error('Senha ADM incorreta.');
+    const entId = Number(saldoEntMatch[1]);
+    const found = await findDocById<Entregador>('entregadores', entId);
+    if (!found) throw new Error('Entregador não encontrado.');
+    const saldoReceber = toFixedMoney(Number(body.saldoReceber ?? 0));
+    const totalPago = toFixedMoney(Number(body.liberadoReceber ?? 0));
+    await putDoc('entregadores', found.docId, { saldoReceber, totalPago });
+    await appendRegistro(
+      'AJUSTE_SALDO_ENTREGADOR',
+      `Saldo ajustado de ${found.data.nome}: a receber R$ ${saldoReceber} / liberado R$ ${totalPago}.`,
+      saldoReceber
+    );
+    return { ok: true, saldoReceber, totalPago } as T;
+  }
+
+  if (pathname === '/api/adm/backup-lojas' && method === 'GET') {
+    const lojas = await listCollection<Loja>('lojas');
+    const headers = [
+      'ID',
+      'Nome',
+      'Categoria',
+      'Documento',
+      'Email',
+      'Endereco',
+      'Cidade',
+      'Estado',
+      'ComissaoPct',
+      'SaldoReceber',
+      'TotalPago',
+      'Ativa',
+      'CriadoEm',
+    ];
+    const rows = lojas.map((l) =>
+      [
+        l.id,
+        l.nome,
+        l.categoria,
+        l.documento,
+        l.email,
+        l.endereco,
+        l.cidade ?? '',
+        l.estado ?? '',
+        l.comissaoPct,
+        l.saldoReceber,
+        l.totalPago,
+        l.ativa ? 'SIM' : 'NAO',
+        l.createdAt,
+      ]
+        .map(csvEscape)
+        .join(';')
+    );
+    const csv = `\uFEFF${headers.join(';')}\n${rows.join('\n')}`;
+    const generatedAt = nowIso();
+    return {
+      filename: `btmfood-backup-lojas-${generatedAt.slice(0, 10)}.csv`,
+      csv,
+      totalLojas: lojas.length,
+      ambiente: 'PRODUÇÃO',
+      generatedAt,
+    } as T;
+  }
+
+  if (pathname === '/api/adm/sync-lojas-geo' && method === 'POST') {
+    const lojas = await listCollection<Loja>('lojas');
+    return { ok: true, updated: 0, total: lojas.length } as T;
+  }
+
+  // ------------------------------------------
+  // 4. CARTÕES PRESENTE BTM
+  // ------------------------------------------
+  if (pathname === '/api/cartoes-presente' && method === 'GET') {
+    const cfgs = await getConfiguracoesFirestore();
+    return parseGiftCardsBtm(cfgs) as T;
+  }
+
+  if (pathname === '/api/cartoes-presente/gerar' && method === 'POST') {
+    const valor = Math.max(1, Number(body.valor ?? 50));
+    const quantidade = Math.min(50, Math.max(1, Math.floor(Number(body.quantidade ?? 1))));
+    const cfgs = await getConfiguracoesFirestore();
+    const existing = parseGiftCardsBtm(cfgs);
+    const usedCodes = new Set(existing.map((c) => c.codigo));
+    const created: GiftCardBtm[] = [];
+    for (let i = 0; i < quantidade; i += 1) {
+      let codigo = generateGiftCode9();
+      while (usedCodes.has(codigo)) codigo = generateGiftCode9();
+      usedCodes.add(codigo);
+      created.push({
+        id: `gc_${Date.now()}_${i}_${Math.floor(Math.random() * 999)}`,
+        codigo,
+        valor,
+        ativo: true,
+        usado: false,
+        usadoPorClienteId: null,
+        usadoPorNome: null,
+        usadoEm: null,
+        criadoEm: nowIso(),
+        criadoPor: auth.currentUser?.email || 'ADM',
+      });
+    }
+    const all = [...created, ...existing];
+    await saveJsonConfigArray(GIFT_CARDS_CONFIG_KEY, all);
+    await appendRegistro(
+      'CARTAO_PRESENTE',
+      `Gerados ${created.length} Cartões Presente de R$ ${valor.toFixed(2)}.`,
+      (valor * created.length).toFixed(2)
+    );
+    return { created, all } as T;
+  }
+
+  const giftStatusMatch = pathname.match(/^\/api\/cartoes-presente\/([^/]+)\/status$/);
+  if (giftStatusMatch && method === 'PATCH') {
+    const cardId = decodeURIComponent(giftStatusMatch[1]);
+    const cfgs = await getConfiguracoesFirestore();
+    const existing = parseGiftCardsBtm(cfgs);
+    const updated = existing.map((c) =>
+      c.id === cardId ? { ...c, ativo: Boolean(body.ativo) } : c
+    );
+    await saveJsonConfigArray(GIFT_CARDS_CONFIG_KEY, updated);
+    return { ok: true, all: updated } as T;
+  }
+
+  if (pathname === '/api/cartoes-presente/resgatar' && method === 'POST') {
+    const codigo = String(body.codigo ?? '').trim().toUpperCase();
+    const clienteId = Number(body.clienteId);
+    const cfgs = await getConfiguracoesFirestore();
+    const existing = parseGiftCardsBtm(cfgs);
+    const card = existing.find((c) => c.codigo.toUpperCase() === codigo);
+    if (!card) throw new Error('Código de cartão presente inválido.');
+    if (!card.ativo) throw new Error('Este cartão presente está desativado.');
+    if (card.usado) throw new Error('Este cartão presente já foi resgatado.');
+
+    const clienteFound = Number.isFinite(clienteId)
+      ? await findDocById<Cliente>('clientes', clienteId)
+      : null;
+    const novoSaldoCents =
+      (clienteFound ? toCents(clienteFound.data.saldoCreditos) : 0) + toCents(card.valor);
+
+    if (clienteFound) {
+      await putDoc('clientes', clienteFound.docId, {
+        saldoCreditos: fromCents(novoSaldoCents).toFixed(2),
+      });
+    }
+
+    const updated = existing.map((c) =>
+      c.id === card.id
+        ? {
+            ...c,
+            usado: true,
+            usadoPorClienteId: clienteFound?.data.id ?? null,
+            usadoPorNome:
+              clienteFound?.data.nome || auth.currentUser?.displayName || 'Cliente',
+            usadoEm: nowIso(),
+          }
+        : c
+    );
+    await saveJsonConfigArray(GIFT_CARDS_CONFIG_KEY, updated);
+    return {
+      ok: true,
+      valor: card.valor,
+      novoSaldo: fromCents(novoSaldoCents).toFixed(2),
+    } as T;
+  }
+
+  // ------------------------------------------
+  // 5. CARTEIRA / RECARGAS PIX & CARTÃO
+  // ------------------------------------------
+  if (pathname === '/api/carteira/recargas' && method === 'POST') {
+    const clienteId = Number(body.clienteId);
+    const valor = Math.max(1, Number(body.valor ?? 0));
+    const metodo = String(body.metodo ?? 'PIX').toUpperCase() === 'CARTAO' ? 'CARTAO' : 'PIX';
+    const cfgs = await getConfiguracoesFirestore();
+    const pixCfg = getPlatformPixConfig(cfgs);
+    const id = `rec_${Date.now()}_${Math.floor(Math.random() * 999)}`;
+    const qrCode =
+      metodo === 'PIX'
+        ? generatePixBrCode({
+            chavePix: pixCfg.chavePix,
+            valor,
+            nomeRecebedor: pixCfg.nomeRecebedor,
+            cidade: pixCfg.cidade,
+            txId: `REC${Date.now().toString().slice(-8)}`,
+          })
+        : '';
+
+    const recarga: WalletRechargeRecord = {
+      id,
+      clienteId,
+      valor,
+      metodo,
+      status: metodo === 'CARTAO' ? 'APROVADO' : 'PENDENTE',
+      mpPaymentId: id,
+      qrCode,
+      qrCodeBase64: '',
+      ticketUrl: '',
+      criadoEm: nowIso(),
+      aprovadoEm: metodo === 'CARTAO' ? nowIso() : null,
+    };
+
+    const existing = await readJsonConfigArray<WalletRechargeRecord>(WALLET_TOPUPS_CONFIG_KEY);
+    await saveJsonConfigArray(WALLET_TOPUPS_CONFIG_KEY, [recarga, ...existing].slice(0, 100));
+
+    if (metodo === 'CARTAO' && Number.isFinite(clienteId)) {
+      const cli = await findDocById<Cliente>('clientes', clienteId);
+      if (cli) {
+        const nextSaldo = fromCents(toCents(cli.data.saldoCreditos) + toCents(valor)).toFixed(2);
+        await putDoc('clientes', cli.docId, { saldoCreditos: nextSaldo });
+      }
+    }
+    return { recarga, id: recarga.id, qrCode, status: recarga.status } as T;
+  }
+
+  const recStatusMatch = pathname.match(/^\/api\/carteira\/recargas\/([^/]+)\/status$/);
+  if (recStatusMatch && method === 'GET') {
+    const recId = decodeURIComponent(recStatusMatch[1]);
+    const existing = await readJsonConfigArray<WalletRechargeRecord>(WALLET_TOPUPS_CONFIG_KEY);
+    const found = existing.find((r) => r.id === recId);
+    return { recarga: found ?? null, status: found?.status ?? 'PENDENTE' } as T;
+  }
+
+  const recConfirmMatch = pathname.match(/^\/api\/carteira\/recargas\/([^/]+)\/confirmar-pix$/);
+  if (recConfirmMatch && method === 'POST') {
+    const recId = decodeURIComponent(recConfirmMatch[1]);
+    const existing = await readJsonConfigArray<WalletRechargeRecord>(WALLET_TOPUPS_CONFIG_KEY);
+    const target = existing.find((r) => r.id === recId);
+    if (!target) throw new Error('Recarga não encontrada.');
+    if (target.status !== 'APROVADO') {
+      const cli = await findDocById<Cliente>('clientes', target.clienteId);
+      if (cli) {
+        const nextSaldo = fromCents(
+          toCents(cli.data.saldoCreditos) + toCents(target.valor)
+        ).toFixed(2);
+        await putDoc('clientes', cli.docId, { saldoCreditos: nextSaldo });
+      }
+      const updated = existing.map((r) =>
+        r.id === recId ? { ...r, status: 'APROVADO' as const, aprovadoEm: nowIso() } : r
+      );
+      await saveJsonConfigArray(WALLET_TOPUPS_CONFIG_KEY, updated);
+    }
+    return { ok: true, status: 'APROVADO' } as T;
+  }
+
+  // ------------------------------------------
+  // 6. SÓCIOS
+  // ------------------------------------------
+  if (pathname === '/api/socios' && method === 'POST') {
+    const id = generateNumericId();
+    const socio: Socio = {
+      id,
+      nome: String(body.nome ?? '').trim(),
+      cpfCnpj: String(body.cpfCnpj ?? '').trim(),
+      email: String(body.email ?? '').trim().toLowerCase(),
+      telefone: String(body.telefone ?? '').trim(),
+      participacaoPct: String(body.participacaoPct ?? '0'),
+      cidadeTravada: String(body.cidadeTravada ?? '').trim(),
+      permissoes: Array.isArray(body.permissoes) ? (body.permissoes as string[]) : [],
+      cidadesRegras: Array.isArray(body.cidadesRegras)
+        ? (body.cidadesRegras as Socio['cidadesRegras'])
+        : [],
+      chavePix: String(body.chavePix ?? '').trim(),
+      saldoReceber: '0.00',
+      totalPago: '0.00',
+      ativo: body.ativo !== false,
+      createdAt: nowIso(),
+    };
+    await putDoc('socios', String(id), socio as unknown as Record<string, unknown>);
+    await appendRegistro('SOCIO_CRIADO', `Sócio ${socio.nome} cadastrado.`);
+    return socio as T;
+  }
+
+  const socioMatch = pathname.match(/^\/api\/socios\/(\d+)$/);
+  if (socioMatch && method === 'PATCH') {
+    const id = Number(socioMatch[1]);
+    const found = await findDocById<Socio>('socios', id);
+    if (!found) throw new Error('Sócio não encontrado.');
+    const patch = stripUndefined({ ...body });
+    delete patch.admPassword;
+    await putDoc('socios', found.docId, patch);
+    return { ...found.data, ...patch } as T;
+  }
+
+  if (socioMatch && method === 'DELETE') {
+    const id = Number(socioMatch[1]);
+    if (body.admPassword) {
+      const ok = await verifyAdmMasterPassword(String(body.admPassword));
+      if (!ok) throw new Error('Senha ADM incorreta.');
+    }
+    const found = await findDocById<Socio>('socios', id);
+    if (found) {
+      await removeDoc('socios', found.docId);
+      await appendRegistro('SOCIO_EXCLUIDO', `Sócio ${found.data.nome} excluído.`);
+    }
+    return { ok: true } as T;
+  }
+
+  const socioPayMatch = pathname.match(/^\/api\/socios\/(\d+)\/pagar$/);
+  if (socioPayMatch && method === 'POST') {
+    const id = Number(socioPayMatch[1]);
+    if (body.admPassword) {
+      const ok = await verifyAdmMasterPassword(String(body.admPassword));
+      if (!ok) throw new Error('Senha ADM incorreta.');
+    }
+    const found = await findDocById<Socio>('socios', id);
+    if (!found) throw new Error('Sócio não encontrado.');
+    const valorCents =
+      body.valor !== undefined && Number(body.valor) > 0
+        ? toCents(Number(body.valor))
+        : toCents(found.data.saldoReceber);
+    const nextReceber = Math.max(0, toCents(found.data.saldoReceber) - valorCents);
+    const nextPago = toCents(found.data.totalPago) + valorCents;
+    await putDoc('socios', found.docId, {
+      saldoReceber: fromCents(nextReceber).toFixed(2),
+      totalPago: fromCents(nextPago).toFixed(2),
+    });
+    await appendRegistro(
+      'REPASSE_SOCIO',
+      `Repasse pago ao sócio ${found.data.nome}.`,
+      fromCents(valorCents).toFixed(2)
+    );
+    return { ok: true } as T;
+  }
+
+  // ------------------------------------------
+  // 7. COLABORADORES
+  // ------------------------------------------
+  if (pathname === '/api/colaboradores' && method === 'POST') {
+    const id = generateNumericId();
+    const colab: Colaborador = {
+      id,
+      nome: String(body.nome ?? '').trim(),
+      cargo: String(body.cargo ?? 'Colaborador').trim(),
+      username: String(body.username ?? '').trim(),
+      cpf: String(body.cpf ?? '').trim(),
+      endereco: String(body.endereco ?? '').trim(),
+      email: String(body.email ?? '').trim().toLowerCase(),
+      emailVerificado: true,
+      isAdmin: Boolean(body.isAdmin),
+      permissoes: Array.isArray(body.permissoes) ? (body.permissoes as string[]) : [],
+      telefone: String(body.telefone ?? '').trim(),
+      ativo: body.ativo !== false,
+      createdAt: nowIso(),
+    };
+    await putDoc('colaboradores', String(id), colab as unknown as Record<string, unknown>);
+    await appendRegistro('COLABORADOR_CRIADO', `Colaborador ${colab.nome} cadastrado.`);
+    return colab as T;
+  }
+
+  const colabMatch = pathname.match(/^\/api\/colaboradores\/(\d+)$/);
+  if (colabMatch && method === 'PATCH') {
+    const id = Number(colabMatch[1]);
+    const found = await findDocById<Colaborador>('colaboradores', id);
+    if (!found) throw new Error('Colaborador não encontrado.');
+    const patch = stripUndefined({ ...body });
+    delete patch.senha;
+    await putDoc('colaboradores', found.docId, patch);
+    return { ...found.data, ...patch } as T;
+  }
+
+  if (colabMatch && method === 'DELETE') {
+    const id = Number(colabMatch[1]);
+    const found = await findDocById<Colaborador>('colaboradores', id);
+    if (found) await removeDoc('colaboradores', found.docId);
+    return { ok: true } as T;
+  }
+
+  // ------------------------------------------
+  // 8. LOJAS
+  // ------------------------------------------
+  if (pathname === '/api/lojas' && method === 'POST') {
+    const id = generateNumericId();
+    const loja: Loja = {
+      id,
+      nome: String(body.nome ?? '').trim(),
+      categoria: String(body.categoria ?? 'Delivery').trim(),
+      categoriaOutro: String(body.categoriaOutro ?? '').trim(),
+      aprovadoAdm: body.aprovadoAdm !== false,
+      imagemUrl: String(body.imagemUrl ?? '').trim(),
+      endereco: String(body.endereco ?? '').trim(),
+      cidade: String(body.cidade ?? '').trim(),
+      estado: String(body.estado ?? '').trim().toUpperCase(),
+      lat: Number.isFinite(Number(body.lat)) ? Number(body.lat) : ALEGRE_ES_CENTER.lat,
+      lng: Number.isFinite(Number(body.lng)) ? Number(body.lng) : ALEGRE_ES_CENTER.lng,
+      tempoEntrega: String(body.tempoEntrega ?? '30-45 min'),
+      taxaEntrega: toFixedMoney(Number(body.taxaEntrega ?? 5)),
+      comissaoPct: String(body.comissaoPct ?? '12'),
+      saldoReceber: '0.00',
+      saldoDevedor: '0.00',
+      totalPago: '0.00',
+      ativa: body.ativa !== false,
+      usaEntregadorProprio: Boolean(body.usaEntregadorProprio),
+      limitePesoKg: body.limitePesoKg ? Number(body.limitePesoKg) : null,
+      planoMensalista: Boolean(body.planoMensalista),
+      documento: String(body.documento ?? '').trim(),
+      email: String(body.email ?? '').trim().toLowerCase(),
+      emailVerificado: true,
+      chavePix: String(body.chavePix ?? '').trim(),
+      cardapio: Array.isArray(body.cardapio) ? (body.cardapio as Loja['cardapio']) : [],
+      createdAt: nowIso(),
+    };
+    await putDoc('lojas', String(id), loja as unknown as Record<string, unknown>);
+    await appendRegistro('LOJA_CRIADA', `Loja ${loja.nome} cadastrada.`);
+    return loja as T;
+  }
+
+  const lojaMatch = pathname.match(/^\/api\/lojas\/(\d+)$/);
+  if (lojaMatch && method === 'PATCH') {
+    const id = Number(lojaMatch[1]);
+    const found = await findDocById<Loja>('lojas', id);
+    if (!found) throw new Error('Loja não encontrada.');
+    const patch: Record<string, unknown> = stripUndefined({ ...body });
+    delete patch.senha;
+    if (patch.comissaoPct !== undefined) {
+      patch.comissaoPct = String(patch.comissaoPct);
+    }
+    if (patch.taxaEntrega !== undefined) {
+      patch.taxaEntrega = toFixedMoney(Number(patch.taxaEntrega));
+    }
+    if (patch.climaDeclarado !== undefined) {
+      patch.climaDeclaradoEm = nowIso();
+    }
+    await putDoc('lojas', found.docId, patch);
+    return { ...found.data, ...patch } as T;
+  }
+
+  if (lojaMatch && method === 'DELETE') {
+    const id = Number(lojaMatch[1]);
+    const found = await findDocById<Loja>('lojas', id);
+    if (found) {
+      await removeDoc('lojas', found.docId);
+      await appendRegistro('LOJA_EXCLUIDA', `Loja ${found.data.nome} excluída.`);
+    }
+    return { ok: true } as T;
+  }
+
+  const lojaApproveMatch = pathname.match(/^\/api\/lojas\/(\d+)\/aprovar-outro$/);
+  if (lojaApproveMatch && method === 'POST') {
+    const id = Number(lojaApproveMatch[1]);
+    const found = await findDocById<Loja>('lojas', id);
+    if (!found) throw new Error('Loja não encontrada.');
+    const aprovar = body.aprovar !== false;
+    await putDoc('lojas', found.docId, {
+      aprovadoAdm: aprovar,
+      ativa: aprovar,
+    });
+    return { ok: true } as T;
+  }
+
+  if (pathname === '/api/lojas/pagar-todas' && method === 'POST') {
+    const lojas = await listCollection<Loja>('lojas');
+    let totalCents = 0;
+    const batch = writeBatch(db);
+    for (const l of lojas) {
+      const rec = toCents(l.saldoReceber);
+      if (rec > 0) {
+        totalCents += rec;
+        batch.set(
+          doc(db, 'lojas', String(l.id)),
+          {
+            saldoReceber: '0.00',
+            totalPago: fromCents(toCents(l.totalPago) + rec).toFixed(2),
+          },
+          { merge: true }
+        );
+      }
+    }
+    if (totalCents > 0) {
+      await batch.commit();
+      await appendRegistro(
+        'REPASSE_LOJAS_LOTE',
+        'Repasse liquidado para todas as lojas.',
+        fromCents(totalCents).toFixed(2)
+      );
+    }
+    return { ok: true } as T;
+  }
+
+  const lojaPayMatch = pathname.match(/^\/api\/lojas\/(\d+)\/pagar$/);
+  if (lojaPayMatch && method === 'POST') {
+    const id = Number(lojaPayMatch[1]);
+    return executeFirestoreApi<T>('/api/adm/finance/settle', {
+      method: 'POST',
+      body: JSON.stringify({ tipo: 'LOJA', id, action: 'PAGAR' }),
+    });
+  }
+
+  // ------------------------------------------
+  // 9. ENTREGADORES & GPS & SEGURANÇA
+  // ------------------------------------------
+  if (
+    (pathname === '/api/entregadores' || pathname === '/api/entregadores/self-register') &&
+    method === 'POST'
+  ) {
+    const id = generateNumericId();
+    const tipoVeiculo = normalizeDriverVehicleType(
+      String(body.tipoVeiculo || body.veiculo || 'MOTO')
+    );
+    const deviceId = String(body.deviceId ?? '').trim();
+    const entregador: Entregador = {
+      id,
+      nome: String(body.nome ?? '').trim(),
+      telefone: String(body.telefone ?? '').trim(),
+      email: String(body.email || auth.currentUser?.email || '')
+        .trim()
+        .toLowerCase(),
+      emailVerificado: true,
+      cpf: String(body.cpf ?? '').trim(),
+      cnh: String(body.cnh ?? '').trim(),
+      crlv: String(body.crlv ?? '').trim(),
+      pix: String(body.pix ?? '').trim(),
+      endereco: String(body.endereco ?? '').trim(),
+      cidade: String(body.cidade ?? '').trim(),
+      estado: String(body.estado ?? '').trim().toUpperCase(),
+      veiculo: getDriverVehicleDisplayLabel(tipoVeiculo, String(body.veiculo ?? '')),
+      tipoVeiculo,
+      distanciaMaxKm: Number(body.distanciaMaxKm ?? 7),
+      fotoRosto: String(body.fotoRosto ?? ''),
+      dispensaReconhecimentoFacial: pathname === '/api/entregadores',
+      dispositivosConfiaveis: deviceId ? [deviceId] : [],
+      tentativasFalhasSenha: 0,
+      bloqueadoAte: null,
+      ultimoLoginEm: nowIso(),
+      ultimoDispositivo: deviceId,
+      ultimoLoginLat: null,
+      ultimoLoginLng: null,
+      nivel: 1,
+      recusasSeguidas: 0,
+      aceitesSeguidos: 0,
+      status: (body.status as Entregador['status']) || 'OFFLINE',
+      gpsAtivo: false,
+      lat: null,
+      lng: null,
+      gpsUpdatedAt: null,
+      saldoReceber: '0.00',
+      saldoDevedor: '0.00',
+      totalPago: '0.00',
+      createdAt: nowIso(),
+    };
+    await putDoc(
+      'entregadores',
+      String(id),
+      entregador as unknown as Record<string, unknown>
+    );
+    await appendRegistro('ENTREGADOR_CRIADO', `Entregador ${entregador.nome} cadastrado.`);
+    if (pathname === '/api/entregadores/self-register') {
+      return { verified: true, entregador } as T;
+    }
+    return entregador as T;
+  }
+
+  const entMatch = pathname.match(/^\/api\/entregadores\/(\d+)$/);
+  if (entMatch && method === 'PATCH') {
+    const id = Number(entMatch[1]);
+    const found = await findDocById<Entregador>('entregadores', id);
+    if (!found) throw new Error('Entregador não encontrado.');
+    const patch: Record<string, unknown> = stripUndefined({ ...body });
+    delete patch.senha;
+    if (patch.tipoVeiculo) {
+      patch.veiculo = getDriverVehicleDisplayLabel(String(patch.tipoVeiculo));
+    }
+    if (patch.climaDeclarado !== undefined) {
+      patch.climaDeclaradoEm = nowIso();
+    }
+    await putDoc('entregadores', found.docId, patch);
+    return { ...found.data, ...patch } as T;
+  }
+
+  if (entMatch && method === 'DELETE') {
+    const id = Number(entMatch[1]);
+    const found = await findDocById<Entregador>('entregadores', id);
+    if (found) {
+      await removeDoc('entregadores', found.docId);
+      await appendRegistro('ENTREGADOR_EXCLUIDO', `Entregador ${found.data.nome} excluído.`);
+    }
+    return { ok: true } as T;
+  }
+
+  const entStatusMatch = pathname.match(/^\/api\/entregadores\/(\d+)\/status$/);
+  if (entStatusMatch && method === 'PATCH') {
+    const id = Number(entStatusMatch[1]);
+    const found = await findDocById<Entregador>('entregadores', id);
+    if (!found) throw new Error('Entregador não encontrado.');
+    const nextStatus = String(body.status || 'OFFLINE');
+    await putDoc('entregadores', found.docId, {
+      status: nextStatus,
+      gpsAtivo: nextStatus === 'ONLINE' || nextStatus === 'EM_ROTA',
+      ultimaAtividadeEm: nowIso(),
+    });
+    return { ok: true, status: nextStatus } as T;
+  }
+
+  const entGpsMatch = pathname.match(/^\/api\/entregadores\/(\d+)\/gps$/);
+  if (entGpsMatch && method === 'POST') {
+    const id = Number(entGpsMatch[1]);
+    const found = await findDocById<Entregador>('entregadores', id);
+    const gpsAtivo = Boolean(body.gpsAtivo);
+    const lat = Number.isFinite(Number(body.lat)) ? Number(body.lat) : found?.data.lat ?? null;
+    const lng = Number.isFinite(Number(body.lng)) ? Number(body.lng) : found?.data.lng ?? null;
+    const nextStatus = gpsAtivo
+      ? found?.data.status === 'EM_ROTA'
+        ? 'EM_ROTA'
+        : 'ONLINE'
+      : found?.data.status === 'EM_ROTA'
+      ? 'EM_ROTA'
+      : 'OFFLINE';
+
+    if (found) {
+      await putDoc('entregadores', found.docId, {
+        gpsAtivo,
+        status: nextStatus,
+        lat,
+        lng,
+        gpsUpdatedAt: nowIso(),
+        ultimaAtividadeEm: nowIso(),
+        ...(body.climaDeclarado !== undefined
+          ? { climaDeclarado: body.climaDeclarado, climaDeclaradoEm: nowIso() }
+          : {}),
+      });
+    }
+    void syncDriverGpsToFirestore({
+      entregadorId: id,
+      online: gpsAtivo,
+      lat,
+      lng,
+      nome: found?.data.nome,
+    });
+    return { ok: true } as T;
+  }
+
+  const entVehReqMatch = pathname.match(
+    /^\/api\/entregadores\/(\d+)\/solicitar-troca-veiculo-cadastro$/
+  );
+  if (entVehReqMatch && method === 'POST') {
+    const id = Number(entVehReqMatch[1]);
+    const found = await findDocById<Entregador>('entregadores', id);
+    if (!found) throw new Error('Entregador não encontrado.');
+    const cfgs = await getConfiguracoesFirestore();
+    const list = parseDriverVehicleChangeRequests(cfgs);
+    const atualTipo = normalizeDriverVehicleType(
+      found.data.tipoVeiculo || found.data.veiculo
+    );
+    const solicTipo = normalizeDriverVehicleType(String(body.tipoVeiculo ?? 'MOTO'));
+    const req: DriverVehicleChangeRequest = {
+      id: `veh_${Date.now()}`,
+      entregadorId: id,
+      entregadorNome: found.data.nome,
+      cidade: found.data.cidade || '',
+      veiculoAtualTipo: atualTipo,
+      veiculoAtualLabel: getDriverVehicleDisplayLabel(atualTipo),
+      veiculoSolicitadoTipo: solicTipo,
+      veiculoSolicitadoLabel: getDriverVehicleDisplayLabel(solicTipo),
+      motivo: String(body.motivo ?? '').trim(),
+      status: 'PENDENTE',
+      solicitadoEm: nowIso(),
+    };
+    await saveJsonConfigArray(DRIVER_VEHICLE_REQUESTS_CONFIG_KEY, [req, ...list]);
+    return { ok: true, request: req } as T;
+  }
+
+  const entVehDecideMatch = pathname.match(
+    /^\/api\/entregadores\/troca-veiculo-pedidos\/([^/]+)\/decidir$/
+  );
+  if (entVehDecideMatch && method === 'POST') {
+    const requestId = decodeURIComponent(entVehDecideMatch[1]);
+    const decision = String(body.decisao ?? body.status ?? 'NEGADO').toUpperCase();
+    const approved = decision === 'APROVADO' || decision === 'APROVAR';
+    const cfgs = await getConfiguracoesFirestore();
+    const list = parseDriverVehicleChangeRequests(cfgs);
+    const target = list.find((r) => r.id === requestId);
+    if (target && approved) {
+      const ent = await findDocById<Entregador>('entregadores', target.entregadorId);
+      if (ent) {
+        await putDoc('entregadores', ent.docId, {
+          tipoVeiculo: target.veiculoSolicitadoTipo,
+          veiculo: target.veiculoSolicitadoLabel,
+        });
+      }
+    }
+    const updated = list.map((r) =>
+      r.id === requestId
+        ? {
+            ...r,
+            status: approved ? ('APROVADO' as const) : ('NEGADO' as const),
+            decididoEm: nowIso(),
+            decididoPor: auth.currentUser?.email || 'ADM',
+            observacaoAdmin: String(body.observacaoAdmin ?? ''),
+          }
+        : r
+    );
+    await saveJsonConfigArray(DRIVER_VEHICLE_REQUESTS_CONFIG_KEY, updated);
+    return { ok: true } as T;
+  }
+
+  if (pathname === '/api/entregadores/pagar-todos' && method === 'POST') {
+    const ents = await listCollection<Entregador>('entregadores');
+    let totalCents = 0;
+    const batch = writeBatch(db);
+    for (const e of ents) {
+      const rec = toCents(e.saldoReceber);
+      if (rec > 0) {
+        totalCents += rec;
+        batch.set(
+          doc(db, 'entregadores', String(e.id)),
+          {
+            saldoReceber: '0.00',
+            totalPago: fromCents(toCents(e.totalPago) + rec).toFixed(2),
+          },
+          { merge: true }
+        );
+      }
+    }
+    if (totalCents > 0) {
+      await batch.commit();
+      await appendRegistro(
+        'REPASSE_ENTREGADORES_LOTE',
+        'Repasse liquidado para todos os entregadores.',
+        fromCents(totalCents).toFixed(2)
+      );
+    }
+    return { ok: true } as T;
+  }
+
+  const entPayMatch = pathname.match(/^\/api\/entregadores\/(\d+)\/pagar$/);
+  if (entPayMatch && method === 'POST') {
+    return executeFirestoreApi<T>('/api/adm/finance/settle', {
+      method: 'POST',
+      body: JSON.stringify({
+        tipo: 'ENTREGADOR',
+        id: Number(entPayMatch[1]),
+        action: 'PAGAR',
+      }),
+    });
+  }
+
+  if (pathname === '/api/entregador/security/session-status' && method === 'GET') {
+    const deviceId = parsedUrl.searchParams.get('deviceId') || '';
+    const requestedEntId = Number(parsedUrl.searchParams.get('entregadorId') || 0);
+    const ents = await listCollection<Entregador>('entregadores');
+    const emailNorm = (auth.currentUser?.email || '').trim().toLowerCase();
+    const matched =
+      (requestedEntId ? ents.find((e) => e.id === requestedEntId) : undefined) ||
+      ents.find((e) => e.email.trim().toLowerCase() === emailNorm) ||
+      null;
+    const trusted = Boolean(
+      matched &&
+        deviceId &&
+        Array.isArray(matched.dispositivosConfiaveis) &&
+        matched.dispositivosConfiaveis.includes(deviceId)
+    );
+    return {
+      hasEntregador: Boolean(matched),
+      entregadorId: matched?.id ?? null,
+      entregadorNome: matched?.nome ?? '',
+      entregadorEmail: matched?.email ?? emailNorm,
+      hasFotoRosto: Boolean(matched?.fotoRosto),
+      dispensaReconhecimentoFacial: Boolean(matched?.dispensaReconhecimentoFacial),
+      deviceAlreadyConfirmed: trusted || Boolean(matched?.dispensaReconhecimentoFacial),
+      needsDeviceVerification: Boolean(matched && !trusted && !matched.dispensaReconhecimentoFacial),
+      entregadoresDisponiveis: ents.map((e) => ({ id: e.id, nome: e.nome })),
+    } as T;
+  }
+
+  if (
+    pathname === '/api/entregador/security/send-device-code' ||
+    pathname === '/api/entregador/security/verify-device-code'
+  ) {
+    const entId = Number(body.entregadorId);
+    const deviceId = String(body.deviceId ?? '').trim();
+    if (
+      pathname.endsWith('/verify-device-code') &&
+      Number.isFinite(entId) &&
+      deviceId
+    ) {
+      const found = await findDocById<Entregador>('entregadores', entId);
+      if (found) {
+        const list = Array.from(
+          new Set([...(found.data.dispositivosConfiaveis || []), deviceId])
+        );
+        await putDoc('entregadores', found.docId, { dispositivosConfiaveis: list });
+      }
+    }
+    return { ok: true, verified: true } as T;
+  }
+
+  if (pathname === '/api/entregador/security/verify-face' && method === 'POST') {
+    const entId = Number(body.entregadorId);
+    const found = await findDocById<Entregador>('entregadores', entId);
+    if (!found) throw new Error('Entregador não encontrado.');
+    const deviceId = String(body.deviceId ?? '').trim();
+    const devices = deviceId
+      ? Array.from(new Set([...(found.data.dispositivosConfiaveis || []), deviceId]))
+      : found.data.dispositivosConfiaveis || [];
+    const updatedEnt: Entregador = {
+      ...found.data,
+      dispositivosConfiaveis: devices,
+      ultimoLoginEm: nowIso(),
+      ultimoDispositivo: String(body.deviceInfo ?? deviceId),
+      ultimoLoginLat: Number.isFinite(Number(body.lat)) ? Number(body.lat) : null,
+      ultimoLoginLng: Number.isFinite(Number(body.lng)) ? Number(body.lng) : null,
+    };
+    await putDoc('entregadores', found.docId, {
+      dispositivosConfiaveis: devices,
+      ultimoLoginEm: updatedEnt.ultimoLoginEm,
+      ultimoDispositivo: updatedEnt.ultimoDispositivo,
+      ultimoLoginLat: updatedEnt.ultimoLoginLat,
+      ultimoLoginLng: updatedEnt.ultimoLoginLng,
+    });
+    const loginId = generateNumericId();
+    await putDoc('entregadorLogins', String(loginId), {
+      id: loginId,
+      entregadorId: found.data.id,
+      email: found.data.email,
+      nome: found.data.nome,
+      deviceId,
+      deviceInfo: updatedEnt.ultimoDispositivo,
+      ipAddress: '',
+      lat: updatedEnt.ultimoLoginLat,
+      lng: updatedEnt.ultimoLoginLng,
+      localizacaoTexto:
+        updatedEnt.ultimoLoginLat !== null
+          ? `${updatedEnt.ultimoLoginLat.toFixed(4)}, ${updatedEnt.ultimoLoginLng?.toFixed(4)}`
+          : 'GPS não informado',
+      novoDispositivo: false,
+      rostoReconhecido: true,
+      sucesso: true,
+      motivo: 'Verificado pelo app',
+      createdAt: nowIso(),
+    });
+    return { verified: true, entregador: updatedEnt } as T;
+  }
+
+  const entSecReqMatch = pathname.match(
+    /^\/api\/entregadores\/(\d+)\/security\/(request-change|confirm-change)$/
+  );
+  if (entSecReqMatch && method === 'POST') {
+    const entId = Number(entSecReqMatch[1]);
+    const kind = entSecReqMatch[2];
+    if (kind === 'confirm-change') {
+      const found = await findDocById<Entregador>('entregadores', entId);
+      if (found) {
+        const patch = stripUndefined({
+          pix: body.pix ? String(body.pix) : undefined,
+          telefone: body.telefone ? String(body.telefone) : undefined,
+          fotoRosto: body.fotoRosto ? String(body.fotoRosto) : undefined,
+        });
+        await putDoc('entregadores', found.docId, patch);
+      }
+    }
+    return { ok: true, sent: true } as T;
+  }
+
+  // ------------------------------------------
+  // 10. CLIENTES
+  // ------------------------------------------
+  if (pathname === '/api/clientes' && method === 'POST') {
+    const id = generateNumericId();
+    const cliente: Cliente = {
+      id,
+      nome: String(body.nome ?? '').trim(),
+      telefone: String(body.telefone ?? '').trim(),
+      cpf: String(body.cpf ?? '').trim(),
+      email: String(body.email || auth.currentUser?.email || '')
+        .trim()
+        .toLowerCase(),
+      emailVerificado: true,
+      enderecoPadrao: String(body.enderecoPadrao ?? body.endereco ?? '').trim(),
+      cidade: String(body.cidade ?? '').trim(),
+      estado: String(body.estado ?? '').trim().toUpperCase(),
+      bloqueado: false,
+      estradaDeChao: Boolean(body.estradaDeChao),
+      cidadeCapital: Boolean(body.cidadeCapital),
+      lat: Number.isFinite(Number(body.lat)) ? Number(body.lat) : ALEGRE_ES_CENTER.lat,
+      lng: Number.isFinite(Number(body.lng)) ? Number(body.lng) : ALEGRE_ES_CENTER.lng,
+      saldoCreditos: '0.00',
+      createdAt: nowIso(),
+    };
+    await putDoc('clientes', String(id), cliente as unknown as Record<string, unknown>);
+    return cliente as T;
+  }
+
+  const cliMatch = pathname.match(/^\/api\/clientes\/(\d+)$/);
+  if (cliMatch && method === 'PATCH') {
+    const id = Number(cliMatch[1]);
+    const found = await findDocById<Cliente>('clientes', id);
+    if (!found) throw new Error('Cliente não encontrado.');
+    const patch = stripUndefined({ ...body });
+    delete patch.senha;
+    await putDoc('clientes', found.docId, patch);
+    return { ...found.data, ...patch } as T;
+  }
+
+  if (cliMatch && method === 'DELETE') {
+    const id = Number(cliMatch[1]);
+    if (body.admPassword) {
+      const ok = await verifyAdmMasterPassword(String(body.admPassword));
+      if (!ok) throw new Error('Senha ADM incorreta.');
+    }
+    const found = await findDocById<Cliente>('clientes', id);
+    if (found) {
+      await removeDoc('clientes', found.docId);
+      await appendRegistro('CLIENTE_EXCLUIDO', `Cliente ${found.data.nome} excluído.`);
+    }
+    return { ok: true } as T;
+  }
+
+  const cliFlagsMatch = pathname.match(/^\/api\/clientes\/(\d+)\/flags$/);
+  if (cliFlagsMatch && method === 'PATCH') {
+    const id = Number(cliFlagsMatch[1]);
+    const found = await findDocById<Cliente>('clientes', id);
+    if (found) {
+      await putDoc('clientes', found.docId, stripUndefined({ ...body }));
+    }
+    return { ok: true } as T;
+  }
+
+  const cliBlockMatch = pathname.match(/^\/api\/clientes\/(\d+)\/bloquear$/);
+  if (cliBlockMatch && method === 'PATCH') {
+    const id = Number(cliBlockMatch[1]);
+    const found = await findDocById<Cliente>('clientes', id);
+    if (!found) throw new Error('Cliente não encontrado.');
+    await putDoc('clientes', found.docId, { bloqueado: Boolean(body.bloqueado) });
+    return { ok: true } as T;
+  }
+
+  const cliFixRoadMatch = pathname.match(
+    /^\/api\/clientes\/(\d+)\/corrigir-estrada-chao$/
+  );
+  if (cliFixRoadMatch && method === 'POST') {
+    const id = Number(cliFixRoadMatch[1]);
+    const found = await findDocById<Cliente>('clientes', id);
+    if (found) {
+      await putDoc('clientes', found.docId, {
+        estradaDeChao: Boolean(body.estradaDeChao),
+        estradaDeChaoTravada: false,
+        estradaDeChaoTravadaEm: null,
+        estradaDeChaoTravadaMotivo: '',
+      });
+    }
+    return { ok: true } as T;
+  }
+
+  const cliCreditsMatch = pathname.match(/^\/api\/clientes\/(\d+)\/creditos$/);
+  if (cliCreditsMatch && method === 'POST') {
+    const id = Number(cliCreditsMatch[1]);
+    const found = await findDocById<Cliente>('clientes', id);
+    if (!found) throw new Error('Cliente não encontrado.');
+    const deltaCents = toCents(Number(body.valor ?? 0));
+    const nextCents = Math.max(0, toCents(found.data.saldoCreditos) + deltaCents);
+    await putDoc('clientes', found.docId, {
+      saldoCreditos: fromCents(nextCents).toFixed(2),
+    });
+    return { ok: true, saldoCreditos: fromCents(nextCents).toFixed(2) } as T;
+  }
+
+  // ------------------------------------------
+  // 11. CUPONS, NOTIFICAÇÕES, SUPORTE, FEEDBACKS
+  // ------------------------------------------
+  if (pathname === '/api/cupons' && method === 'POST') {
+    const id = generateNumericId();
+    const cupom: Cupom = {
+      id,
+      codigo: String(body.codigo ?? '').trim().toUpperCase(),
+      tipo: (body.tipo as Cupom['tipo']) || 'FIXO',
+      valor: toFixedMoney(Number(body.valor ?? 0)),
+      minSubtotal: toFixedMoney(Number(body.minSubtotal ?? 0)),
+      lojaId: body.lojaId ? Number(body.lojaId) : null,
+      lojasIds: Array.isArray(body.lojasIds) ? body.lojasIds.map(Number) : [],
+      cidade: String(body.cidade ?? '').trim(),
+      clienteId: body.clienteId ? Number(body.clienteId) : null,
+      maxUsos: body.maxUsos ? Number(body.maxUsos) : null,
+      validadeAte: body.validadeAte ? String(body.validadeAte) : null,
+      ativo: body.ativo !== false,
+      usos: 0,
+      createdAt: nowIso(),
+    };
+    await putDoc('cupons', String(id), cupom as unknown as Record<string, unknown>);
+    return cupom as T;
+  }
+
+  const cupomMatch = pathname.match(/^\/api\/cupons\/(\d+)$/);
+  if (cupomMatch && method === 'PATCH') {
+    const id = Number(cupomMatch[1]);
+    const found = await findDocById<Cupom>('cupons', id);
+    if (!found) throw new Error('Cupom não encontrado.');
+    await putDoc('cupons', found.docId, stripUndefined({ ...body }));
+    return { ...found.data, ...body } as T;
+  }
+
+  if (cupomMatch && method === 'DELETE') {
+    const id = Number(cupomMatch[1]);
+    const found = await findDocById<Cupom>('cupons', id);
+    if (found) await removeDoc('cupons', found.docId);
+    return { ok: true } as T;
+  }
+
+  if (pathname === '/api/notificacoes' && method === 'POST') {
+    const id = generateNumericId();
+    const notif: Notificacao = {
+      id,
+      portal: (body.portal as Notificacao['portal']) || 'ALL',
+      targetId: body.targetId ? Number(body.targetId) : null,
+      cidade: String(body.cidade ?? '').trim(),
+      expiresAt: body.expiresAt ? String(body.expiresAt) : null,
+      titulo: String(body.titulo ?? 'Aviso BTMFood').trim(),
+      mensagem: String(body.mensagem ?? '').trim(),
+      lida: false,
+      createdAt: nowIso(),
+    };
+    await putDoc('notificacoes', String(id), notif as unknown as Record<string, unknown>);
+    return notif as T;
+  }
+
+  if (pathname === '/api/notificacoes/ler' && method === 'POST') {
+    const portalFilter = String(body.portal ?? '').toUpperCase();
+    const targetFilter = body.targetId ? Number(body.targetId) : null;
+    const all = await listCollection<Notificacao>('notificacoes', 200);
+    const batch = writeBatch(db);
+    let count = 0;
+    for (const n of all) {
+      if (n.lida) continue;
+      if (portalFilter && n.portal !== 'ALL' && n.portal !== portalFilter) continue;
+      if (targetFilter && n.targetId && n.targetId !== targetFilter) continue;
+      batch.set(doc(db, 'notificacoes', String(n.id)), { lida: true }, { merge: true });
+      count += 1;
+    }
+    if (count > 0) await batch.commit();
+    return { ok: true } as T;
+  }
+
+  const notifIdMatch = pathname.match(/^\/api\/notificacoes\/(\d+)$/);
+  if (notifIdMatch && method === 'DELETE') {
+    const id = Number(notifIdMatch[1]);
+    const found = await findDocById<Notificacao>('notificacoes', id);
+    if (found) await removeDoc('notificacoes', found.docId);
+    return { ok: true } as T;
+  }
+
+  if (pathname === '/api/notificacoes' && method === 'DELETE') {
+    const portalFilter = (parsedUrl.searchParams.get('portal') || '').toUpperCase();
+    const all = await listCollection<Notificacao>('notificacoes', 200);
+    const batch = writeBatch(db);
+    let count = 0;
+    for (const n of all) {
+      if (portalFilter && n.portal !== 'ALL' && n.portal !== portalFilter) continue;
+      batch.delete(doc(db, 'notificacoes', String(n.id)));
+      count += 1;
+    }
+    if (count > 0) await batch.commit();
+    return { ok: true } as T;
+  }
+
+  if (pathname === '/api/suporte' && method === 'POST') {
+    const id = generateNumericId();
+    const chamado: ChamadoSuporte = {
+      id,
+      origem: (body.origem as ChamadoSuporte['origem']) || 'CLIENTE',
+      remetenteNome: String(
+        body.remetenteNome || auth.currentUser?.displayName || 'Usuário'
+      ).trim(),
+      assunto: String(body.assunto ?? 'Suporte BTMFood').trim(),
+      mensagem: String(body.mensagem ?? '').trim(),
+      status: 'ABERTO',
+      respostaAdm: '',
+      createdAt: nowIso(),
+    };
+    await putDoc(
+      'chamadosSuporte',
+      String(id),
+      chamado as unknown as Record<string, unknown>
+    );
+    return chamado as T;
+  }
+
+  const supMatch = pathname.match(/^\/api\/suporte\/(\d+)$/);
+  if (supMatch && method === 'PATCH') {
+    const id = Number(supMatch[1]);
+    const found = await findDocById<ChamadoSuporte>('chamadosSuporte', id);
+    if (!found) throw new Error('Chamado não encontrado.');
+    await putDoc('chamadosSuporte', found.docId, stripUndefined({ ...body }));
+    return { ...found.data, ...body } as T;
+  }
+
+  if (pathname === '/api/feedbacks' && method === 'POST') {
+    const id = generateNumericId();
+    const fb: FeedbackItem = {
+      id,
+      portal: (body.portal as FeedbackItem['portal']) || 'CLIENTE',
+      autorNome: String(body.autorNome ?? 'Usuário BTMFood').trim(),
+      nota: Math.min(5, Math.max(1, Number(body.nota ?? 5))),
+      comentario: String(body.comentario ?? '').trim(),
+      createdAt: nowIso(),
+    };
+    await putDoc('feedbacks', String(id), fb as unknown as Record<string, unknown>);
+    return fb as T;
+  }
+
+  // ------------------------------------------
+  // 12. PEDIDOS (Cálculo, Criação, Pagamento, Status, Chat)
+  // ------------------------------------------
+  if (pathname === '/api/pedidos/calcular' && method === 'POST') {
+    const lojaId = Number(body.lojaId);
+    const clienteId = body.clienteId ? Number(body.clienteId) : null;
+    const itens = Array.isArray(body.itens) ? (body.itens as OrderItem[]) : [];
+    const tipoEntrega = body.tipoEntrega === 'RETIRADA' ? 'RETIRADA' : 'ENTREGA';
+    const cupomCodigo = String(body.cupomCodigo ?? '').trim().toUpperCase();
+    const usarCredito = Boolean(body.usarCredito);
+
+    const [lojaFound, cfgs, cupons, entregadores, clienteFound] = await Promise.all([
+      findDocById<Loja>('lojas', lojaId),
+      getConfiguracoesFirestore(),
+      listCollection<Cupom>('cupons', 200),
+      listCollection<Entregador>('entregadores', 200),
+      clienteId ? findDocById<Cliente>('clientes', clienteId) : Promise.resolve(null),
+    ]);
+
+    const loja = lojaFound?.data;
+    const subtotalCents = itens.reduce(
+      (sum, it) => sum + toCents(it.preco) * Math.max(0, Number(it.qtd) || 0),
+      0
+    );
+    const destLat = Number(body.destinoLat ?? clienteFound?.data.lat ?? loja?.lat ?? ALEGRE_ES_CENTER.lat);
+    const destLng = Number(body.destinoLng ?? clienteFound?.data.lng ?? loja?.lng ?? ALEGRE_ES_CENTER.lng);
+    const distanciaKm = loja
+      ? Math.round(haversineKm(loja.lat, loja.lng, destLat, destLng) * 100) / 100
+      : 1;
+
+    const rules = parseDeliveryPricingRules(cfgs);
+    const platformRules = parseGfoodPlatformRules(cfgs);
+    const weightEval = evaluateOrderWeightRules({
+      loja,
+      itens,
+      tipoEntrega,
+    });
+
+    const isAguaGas = isAguaEGasCategory(loja?.categoria);
+    const isOwnDriver = Boolean(loja?.usaEntregadorProprio);
+    const basePricing = calculateOrderPricing({
+      subtotal: fromCents(subtotalCents),
+      distanciaKm,
+      rules,
+      platformRules,
+      tipoEntrega,
+      entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
+      mensalista: Boolean(loja?.planoMensalista),
+      isAguaEGas: isAguaGas,
+      isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja?.categoria),
+      customDeliveryFeeMode: loja?.taxaEntregaModo ?? 'FIXO',
+      customDeliveryFeeValue: Number(loja?.taxaEntregaValor ?? loja?.taxaEntrega ?? 0),
+    });
+
+    let descontoCupom = 0;
+    let cupomValido = false;
+    let cupomMensagem = '';
+    if (cupomCodigo) {
+      const matched = cupons.find(
+        (c) => c.ativo && c.codigo.toUpperCase() === cupomCodigo
+      );
+      if (!matched) {
+        cupomMensagem = 'Cupom inválido ou pausado.';
+      } else if (toCents(matched.minSubtotal) > subtotalCents) {
+        cupomMensagem = `Pedido mínimo para este cupom: R$ ${matched.minSubtotal}.`;
+      } else if (matched.maxUsos && matched.usos >= matched.maxUsos) {
+        cupomMensagem = 'Este cupom atingiu o limite de usos.';
+      } else {
+        cupomValido = true;
+        if (matched.tipo === 'FRETE_GRATIS') {
+          descontoCupom = basePricing.taxaEntregaCliente;
+        } else if (matched.tipo === 'PERCENTUAL') {
+          descontoCupom = fromCents(
+            Math.round((subtotalCents * Number(matched.valor)) / 100)
+          );
+        } else {
+          descontoCupom = fromCents(toCents(matched.valor));
+        }
+        cupomMensagem = `Cupom ${matched.codigo} aplicado!`;
+      }
+    }
+
+    const finalPricing = calculateOrderPricing({
+      subtotal: fromCents(subtotalCents),
+      distanciaKm,
+      rules,
+      platformRules,
+      tipoEntrega,
+      entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
+      descontoCupom,
+      mensalista: Boolean(loja?.planoMensalista),
+      isAguaEGas: isAguaGas,
+      isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja?.categoria),
+      customDeliveryFeeMode: loja?.taxaEntregaModo ?? 'FIXO',
+      customDeliveryFeeValue: Number(loja?.taxaEntregaValor ?? loja?.taxaEntrega ?? 0),
+    });
+
+    const saldoDispCents = clienteFound
+      ? Math.max(0, toCents(clienteFound.data.saldoCreditos))
+      : 0;
+    const creditoAplicadoCents = usarCredito
+      ? Math.min(saldoDispCents, toCents(finalPricing.valorTotalCliente))
+      : 0;
+    const valorPagarFinal = fromCents(
+      Math.max(0, toCents(finalPricing.valorTotalCliente) - creditoAplicadoCents)
+    );
+
+    const availableDrivers = getAvailableDriversForStore(
+      loja,
+      entregadores,
+      [],
+      platformRules
+    );
+
+    const quote: ClientPricingQuote = {
+      subtotal: finalPricing.subtotal,
+      taxaEntrega: finalPricing.taxaEntregaCliente,
+      descontoCupom: finalPricing.descontoCupom,
+      cupomCodigo: cupomValido ? cupomCodigo : '',
+      cupomValido,
+      cupomMensagem,
+      valorTotal: finalPricing.valorTotalCliente,
+      creditoAplicado: fromCents(creditoAplicadoCents),
+      valorPagarFinal,
+      distanciaKm: finalPricing.distanciaKm,
+      kmExtras: finalPricing.kmExtras,
+      foraAreaEntrega: finalPricing.foraAreaEntrega,
+      entregadoresDisponiveis: availableDrivers.length,
+      tipoEntrega,
+      pesoTotalKg: weightEval.pesoTotalKg,
+      pesoLimiteKg: weightEval.limitePesoKg,
+      pesoExcedido: weightEval.pesoExcedido,
+      pesoModo: weightEval.modoPeso,
+      pesoMensagem: weightEval.mensagem,
+      usaEntregadorProprio: isOwnDriver,
+    };
+    return quote as T;
+  }
+
+  if (pathname === '/api/pedidos' && method === 'POST') {
+    const quote = await executeFirestoreApi<ClientPricingQuote>('/api/pedidos/calcular', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+    const lojaId = Number(body.lojaId);
+    const clienteId = body.clienteId ? Number(body.clienteId) : null;
+    const [lojaFound, cfgs] = await Promise.all([
+      findDocById<Loja>('lojas', lojaId),
+      getConfiguracoesFirestore(),
+    ]);
+    const loja = lojaFound?.data;
+    const pixCfg = getPlatformPixConfig(cfgs);
+    const rules = parseDeliveryPricingRules(cfgs);
+    const platformRules = parseGfoodPlatformRules(cfgs);
+    const isOwnDriver = Boolean(loja?.usaEntregadorProprio);
+    const pricing = calculateOrderPricing({
+      subtotal: quote.subtotal,
+      distanciaKm: quote.distanciaKm,
+      rules,
+      platformRules,
+      tipoEntrega: quote.tipoEntrega,
+      entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
+      descontoCupom: quote.descontoCupom,
+      mensalista: Boolean(loja?.planoMensalista),
+      isAguaEGas: isAguaEGasCategory(loja?.categoria),
+      isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja?.categoria),
+      customDeliveryFeeMode: loja?.taxaEntregaModo ?? 'FIXO',
+      customDeliveryFeeValue: Number(loja?.taxaEntregaValor ?? loja?.taxaEntrega ?? 0),
+    });
+
+    const formaPagamento = (
+      String(body.formaPagamento ?? 'PIX').toUpperCase() === 'CARTAO'
+        ? 'CARTAO'
+        : String(body.formaPagamento ?? 'PIX').toUpperCase() === 'DINHEIRO'
+        ? 'DINHEIRO'
+        : 'PIX'
+    ) as Pedido['formaPagamento'];
+
+    const id = generateNumericId();
+    const codigoEntrega = String(Math.floor(1000 + Math.random() * 9000));
+    const ts = nowIso();
+    const pedido: Pedido = {
+      id,
+      lojaId,
+      clienteId,
+      entregadorId: null,
+      clienteNome: String(body.clienteNome || auth.currentUser?.displayName || 'Cliente').trim(),
+      enderecoEntrega: String(body.enderecoEntrega ?? '').trim(),
+      destinoLat: Number(body.destinoLat ?? loja?.lat ?? ALEGRE_ES_CENTER.lat),
+      destinoLng: Number(body.destinoLng ?? loja?.lng ?? ALEGRE_ES_CENTER.lng),
+      distanciaKm: pricing.distanciaKm,
+      recusadoPorIds: [],
+      itens: Array.isArray(body.itens) ? (body.itens as OrderItem[]) : [],
+      subtotal: pricing.subtotal.toFixed(2),
+      taxaEntrega: pricing.taxaEntregaCliente.toFixed(2),
+      valorTotal: pricing.valorTotalCliente.toFixed(2),
+      valorLoja: pricing.valorLoja.toFixed(2),
+      valorEntregador: pricing.valorEntregador.toFixed(2),
+      taxaLoja: pricing.taxaPedidoLoja.toFixed(2),
+      valorApp: pricing.ganhoAppTotal.toFixed(2),
+      formaPagamento,
+      parcelasCartao: body.parcelasCartao ? Number(body.parcelasCartao) : 1,
+      tipoEntrega: quote.tipoEntrega,
+      cupomCodigo: quote.cupomValido ? quote.cupomCodigo : '',
+      descontoCupom: pricing.descontoCupom.toFixed(2),
+      entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
+      status:
+        formaPagamento === 'DINHEIRO' || quote.valorPagarFinal <= 0
+          ? 'NOVO'
+          : 'AGUARDANDO_CONFIRMACAO',
+      pixConfirmado: formaPagamento === 'DINHEIRO' || quote.valorPagarFinal <= 0,
+      pixChaveUsada: pixCfg.chavePix,
+      creditoUsado: quote.creditoAplicado.toFixed(2),
+      codigoEntrega,
+      pagoLoja: false,
+      pagoEntregador: false,
+      createdAt: ts,
+      updatedAt: ts,
+    };
+
+    await putDoc('pedidos', String(id), pedido as unknown as Record<string, unknown>);
+
+    if (clienteId && quote.creditoAplicado > 0) {
+      const cli = await findDocById<Cliente>('clientes', clienteId);
+      if (cli) {
+        const nextSaldo = Math.max(
+          0,
+          toCents(cli.data.saldoCreditos) - toCents(quote.creditoAplicado)
+        );
+        await putDoc('clientes', cli.docId, {
+          saldoCreditos: fromCents(nextSaldo).toFixed(2),
+        });
+      }
+    }
+
+    return pedido as T;
+  }
+
+  // Pedido-specific subroutes
+  const pedidoActionMatch = pathname.match(/^\/api\/pedidos\/(\d+)(?:\/(.+))?$/);
+  if (pedidoActionMatch) {
+    const pedidoId = Number(pedidoActionMatch[1]);
+    const action = pedidoActionMatch[2] || '';
+
+    if (!action && method === 'DELETE') {
+      const found = await findDocById<Pedido>('pedidos', pedidoId);
+      if (found) await removeDoc('pedidos', found.docId);
+      return { ok: true } as T;
+    }
+
+    const found = await findDocById<Pedido>('pedidos', pedidoId);
+    if (!found) throw new Error('Pedido não encontrado.');
+    const pedido = found.data;
+
+    if (action === 'pagamento/pix' && method === 'POST') {
+      const [cfgs, mpStored] = await Promise.all([
+        getConfiguracoesFirestore(),
+        getStoredMpConfig(),
+      ]);
+      const pixCfg = getPlatformPixConfig(cfgs);
+      const valor = Math.max(
+        0,
+        fromCents(toCents(pedido.valorTotal) - toCents(pedido.creditoUsado))
+      );
+      const qrCode = generatePixBrCode({
+        chavePix: pixCfg.chavePix,
+        valor,
+        nomeRecebedor: pixCfg.nomeRecebedor,
+        cidade: pixCfg.cidade,
+        txId: `PED${pedido.id}`.slice(0, 25),
+      });
+      const payment: OrderMercadoPagoPayment = {
+        pedidoId: pedido.id,
+        mpPaymentId: `PIX-${pedido.id}-${Date.now()}`,
+        metodo: 'PIX',
+        modo: mpStored.mode === 'REAL' ? 'REAL' : 'TESTE',
+        status: 'PENDENTE',
+        mpStatus: 'pending',
+        valor,
+        qrCode,
+        qrCodeBase64: '',
+        expiraEm: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+        criadoEm: nowIso(),
+        atualizadoEm: nowIso(),
+      };
+      const existing = await readJsonConfigArray<OrderMercadoPagoPayment>(
+        ORDER_MP_PAYMENTS_CONFIG_KEY
+      );
+      await saveJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY, [
+        payment,
+        ...existing.filter((p) => p.pedidoId !== pedido.id),
+      ].slice(0, 150));
+      return { pedido, payment } as T;
+    }
+
+    if (action === 'pagamento/cartao' && method === 'POST') {
+      const mpStored = await getStoredMpConfig();
+      const valor = Math.max(
+        0,
+        fromCents(toCents(pedido.valorTotal) - toCents(pedido.creditoUsado))
+      );
+      const payment: OrderMercadoPagoPayment = {
+        pedidoId: pedido.id,
+        mpPaymentId: `CARD-${pedido.id}-${Date.now()}`,
+        metodo: 'CARTAO',
+        modo: mpStored.mode === 'REAL' ? 'REAL' : 'TESTE',
+        status: 'APROVADO',
+        mpStatus: 'approved',
+        valor,
+        cardLast4: String(body.last4 ?? '0000'),
+        paymentMethodId: String(body.paymentMethodId ?? 'visa'),
+        installments: Number(body.installments ?? 1),
+        criadoEm: nowIso(),
+        atualizadoEm: nowIso(),
+        aprovadoEm: nowIso(),
+      };
+      const nextPedido: Pedido = {
+        ...pedido,
+        status: 'NOVO',
+        pixConfirmado: true,
+        updatedAt: nowIso(),
+      };
+      await putDoc('pedidos', found.docId, {
+        status: 'NOVO',
+        pixConfirmado: true,
+        updatedAt: nextPedido.updatedAt,
+      });
+      const existing = await readJsonConfigArray<OrderMercadoPagoPayment>(
+        ORDER_MP_PAYMENTS_CONFIG_KEY
+      );
+      await saveJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY, [
+        payment,
+        ...existing.filter((p) => p.pedidoId !== pedido.id),
+      ].slice(0, 150));
+      return { pedido: nextPedido, payment } as T;
+    }
+
+    if (action === 'pagamento/status' && method === 'GET') {
+      const existing = await readJsonConfigArray<OrderMercadoPagoPayment>(
+        ORDER_MP_PAYMENTS_CONFIG_KEY
+      );
+      const payment = existing.find((p) => p.pedidoId === pedido.id) ?? null;
+      return { pedido, payment } as T;
+    }
+
+    if (action === 'confirmar-pix' && method === 'POST') {
+      const nextStatus =
+        pedido.status === 'AGUARDANDO_CONFIRMACAO' ? 'NOVO' : pedido.status;
+      await putDoc('pedidos', found.docId, {
+        pixConfirmado: true,
+        status: nextStatus,
+        updatedAt: nowIso(),
+      });
+      return { ...pedido, pixConfirmado: true, status: nextStatus } as T;
+    }
+
+    if (action === 'status' && method === 'PATCH') {
+      const nextStatus = String(body.status ?? pedido.status) as Pedido['status'];
+      const patch: Record<string, unknown> = {
+        status: nextStatus,
+        updatedAt: nowIso(),
+      };
+      if (body.entregadorId !== undefined) {
+        patch.entregadorId = body.entregadorId ? Number(body.entregadorId) : null;
+      }
+      if (nextStatus === 'EM_ENTREGA' && body.entregadorId) {
+        patch.aceitoEntregadorEm = pedido.aceitoEntregadorEm || nowIso();
+        const ent = await findDocById<Entregador>('entregadores', Number(body.entregadorId));
+        if (ent) {
+          await putDoc('entregadores', ent.docId, { status: 'EM_ROTA' });
+        }
+      }
+      if (nextStatus === 'ENTREGUE') {
+        if (
+          body.codigoEntrega &&
+          pedido.codigoEntrega &&
+          String(body.codigoEntrega).trim() !== String(pedido.codigoEntrega).trim()
+        ) {
+          throw new Error('Código de entrega de 4 dígitos incorreto.');
+        }
+        // Credita repasses para loja e entregador se ainda não creditados
+        if (!pedido.pagoLoja) {
+          const loja = await findDocById<Loja>('lojas', pedido.lojaId);
+          if (loja) {
+            await putDoc('lojas', loja.docId, {
+              saldoReceber: fromCents(
+                toCents(loja.data.saldoReceber) + toCents(pedido.valorLoja)
+              ).toFixed(2),
+            });
+          }
+        }
+        if (pedido.entregadorId && !pedido.pagoEntregador) {
+          const ent = await findDocById<Entregador>('entregadores', pedido.entregadorId);
+          if (ent) {
+            await putDoc('entregadores', ent.docId, {
+              status: 'ONLINE',
+              saldoReceber: fromCents(
+                toCents(ent.data.saldoReceber) + toCents(pedido.valorEntregador)
+              ).toFixed(2),
+            });
+          }
+        }
+      }
+      await putDoc('pedidos', found.docId, patch);
+      return { ...pedido, ...patch } as T;
+    }
+
+    if (action === 'chamar-entregador' && method === 'POST') {
+      const entregadores = await listCollection<Entregador>('entregadores', 200);
+      const loja = await findDocById<Loja>('lojas', pedido.lojaId);
+      const avail = getAvailableDriversForStore(
+        loja?.data,
+        entregadores,
+        pedido.recusadoPorIds || []
+      );
+      const nextDriverId = body.entregadorId
+        ? Number(body.entregadorId)
+        : avail[0]?.entregador.id ?? null;
+      await putDoc('pedidos', found.docId, {
+        status: 'AGUARDANDO_ENTREGADOR',
+        chamadaEntregadorId: nextDriverId,
+        chamadaIniciadaEm: nowIso(),
+        updatedAt: nowIso(),
+      });
+      return { ok: true, chamadaEntregadorId: nextDriverId } as T;
+    }
+
+    if (
+      (action === 'expirar-chamada' ||
+        action === 'recusar' ||
+        action === 'timeout-aceite') &&
+      method === 'POST'
+    ) {
+      const driverId = Number(body.entregadorId ?? pedido.chamadaEntregadorId ?? 0);
+      const recusados = driverId
+        ? Array.from(new Set([...(pedido.recusadoPorIds || []), driverId]))
+        : pedido.recusadoPorIds || [];
+      await putDoc('pedidos', found.docId, {
+        recusadoPorIds: recusados,
+        chamadaEntregadorId: null,
+        chamadaIniciadaEm: null,
+        updatedAt: nowIso(),
+      });
+      return { ok: true } as T;
+    }
+
+    if (action === 'coletado' && method === 'POST') {
+      await putDoc('pedidos', found.docId, {
+        status: 'EM_ENTREGA',
+        coletadoLojaEm: nowIso(),
+        updatedAt: nowIso(),
+      });
+      return { ok: true } as T;
+    }
+
+    if (action === 'cheguei-loja' && method === 'POST') {
+      await putDoc('pedidos', found.docId, { updatedAt: nowIso() });
+      return { ok: true, arrived: true } as T;
+    }
+
+    if (action === 'chegou-cliente' && method === 'POST') {
+      await putDoc('pedidos', found.docId, {
+        chegouClienteEm: nowIso(),
+        updatedAt: nowIso(),
+      });
+      return { ok: true } as T;
+    }
+
+    if (action === 'iniciar-devolucao' && method === 'POST') {
+      await putDoc('pedidos', found.docId, {
+        devolucaoStatus: 'AGUARDANDO_DEVOLUCAO',
+        devolucaoIniciadaEm: nowIso(),
+        updatedAt: nowIso(),
+      });
+      return { ok: true } as T;
+    }
+
+    if (action === 'gerar-codigo-devolucao' && method === 'POST') {
+      const code = String(Math.floor(1000 + Math.random() * 9000));
+      await putDoc('pedidos', found.docId, {
+        codigoDevolucaoLoja: code,
+        updatedAt: nowIso(),
+      });
+      return { ok: true, codigoDevolucaoLoja: code } as T;
+    }
+
+    if (
+      (action === 'devolver-com-codigo' || action === 'resolver-devolucao') &&
+      method === 'POST'
+    ) {
+      if (
+        action === 'devolver-com-codigo' &&
+        pedido.codigoDevolucaoLoja &&
+        String(body.codigo ?? '').trim() !== String(pedido.codigoDevolucaoLoja).trim()
+      ) {
+        throw new Error('Código de devolução da loja incorreto.');
+      }
+      const nextStatus =
+        body.status === 'NAO_DEVOLVIDO' ? 'NAO_DEVOLVIDO' : 'DEVOLVIDO';
+      await putDoc('pedidos', found.docId, {
+        status: nextStatus,
+        devolucaoStatus: nextStatus,
+        devolucaoResolvidaEm: nowIso(),
+        updatedAt: nowIso(),
+      });
+      if (pedido.entregadorId) {
+        const ent = await findDocById<Entregador>('entregadores', pedido.entregadorId);
+        if (ent) await putDoc('entregadores', ent.docId, { status: 'ONLINE' });
+      }
+      return { ok: true } as T;
+    }
+
+    if (action === 'solicitar-troca-veiculo' && method === 'POST') {
+      await putDoc('pedidos', found.docId, {
+        trocaVeiculoStatus: 'PENDENTE',
+        trocaVeiculoMotivo: String(body.motivo ?? ''),
+        trocaVeiculoSolicitadaEm: nowIso(),
+        trocaVeiculoEntregadorId: pedido.entregadorId,
+        updatedAt: nowIso(),
+      });
+      return { ok: true } as T;
+    }
+
+    if (action === 'incidente-barro' && method === 'POST') {
+      await putDoc('pedidos', found.docId, { updatedAt: nowIso() });
+      return { ok: true, mensagem: 'Incidente registrado no Firestore.' } as T;
+    }
+
+    if (action === 'receber-avaliar-gorjeta' && method === 'POST') {
+      await putDoc('pedidos', found.docId, {
+        clienteConfirmouRecebimento: true,
+        avaliacaoEntregador: body.avaliacao ? Number(body.avaliacao) : null,
+        gorjetaEntregador: toFixedMoney(Number(body.gorjeta ?? 0)),
+        gorjetaForma: String(body.gorjetaForma ?? ''),
+        updatedAt: nowIso(),
+      });
+      return { ok: true } as T;
+    }
+
+    if (action === 'adm-finalizar' && method === 'POST') {
+      await putDoc('pedidos', found.docId, {
+        status: 'ENTREGUE',
+        updatedAt: nowIso(),
+      });
+      if (pedido.entregadorId) {
+        const ent = await findDocById<Entregador>('entregadores', pedido.entregadorId);
+        if (ent) await putDoc('entregadores', ent.docId, { status: 'ONLINE' });
+      }
+      await appendRegistro('PEDIDO_FINALIZADO_ADM', `Pedido #${pedido.id} finalizado pelo ADM.`);
+      return { ok: true } as T;
+    }
+
+    if (action === 'mensagens' && method === 'POST') {
+      const msgId = generateNumericId();
+      const msg: PedidoMensagem = {
+        id: msgId,
+        pedidoId,
+        remetenteTipo:
+          (body.remetenteTipo as PedidoMensagem['remetenteTipo']) || 'CLIENTE',
+        remetenteNome: String(
+          body.remetenteNome || auth.currentUser?.displayName || 'Usuário'
+        ).trim(),
+        mensagem: String(body.mensagem ?? '').trim(),
+        createdAt: nowIso(),
+      };
+      await putDoc(
+        'pedidoMensagens',
+        String(msgId),
+        msg as unknown as Record<string, unknown>
+      );
+      return msg as T;
+    }
+  }
+
+  // ------------------------------------------
+  // 13. SIGNATURE REVIEWS (Firestore `signatureReviews`)
+  // ------------------------------------------
+  if (pathname === '/api/signature-review/me' && method === 'GET') {
+    const emailNorm = (auth.currentUser?.email || '').trim().toLowerCase();
+    const list = await listCollection<Record<string, unknown>>('signatureReviews', 200);
+    const mine = list.find(
+      (r) => String(r.email ?? '').trim().toLowerCase() === emailNorm
+    );
+    return (mine ?? { status: 'APROVADO' }) as T;
+  }
+
+  if (pathname === '/api/signature-review/resubmit' && method === 'POST') {
+    const portal = String(body.portal ?? 'LOJA').toUpperCase();
+    const targetId = String(body.targetId ?? auth.currentUser?.uid ?? Date.now());
+    const docId = `${portal}_${targetId}`;
+    const record = {
+      portal,
+      targetId: Number(targetId) || targetId,
+      email: auth.currentUser?.email || '',
+      nome: String(body.nome || auth.currentUser?.displayName || ''),
+      status: 'EM_ANALISE',
+      termoAssinadoBase64: String(body.termoAssinadoBase64 ?? ''),
+      termoAssinadoNome: String(body.termoAssinadoNome ?? ''),
+      motivoPendencia: '',
+      updatedAt: nowIso(),
+    };
+    await putDoc('signatureReviews', docId, record);
+    return record as T;
+  }
+
+  if (pathname === '/api/adm/signature-reviews' && method === 'GET') {
+    return (await listCollection<Record<string, unknown>>('signatureReviews', 200)) as T;
+  }
+
+  const sigAdmMatch = pathname.match(
+    /^\/api\/adm\/signature-reviews\/([^/]+)\/([^/]+)$/
+  );
+  if (sigAdmMatch && method === 'PATCH') {
+    const docId = `${decodeURIComponent(sigAdmMatch[1])}_${decodeURIComponent(sigAdmMatch[2])}`;
+    await putDoc('signatureReviews', docId, {
+      status: String(body.status ?? 'APROVADO'),
+      motivoPendencia: String(body.motivoPendencia ?? ''),
+      updatedAt: nowIso(),
+    });
+    return { ok: true } as T;
+  }
+
+  // ------------------------------------------
+  // 14. PUSH PREFERENCES (Firestore `users/{uid}/pushDevices/{deviceId}`)
+  // ------------------------------------------
+  if (pathname === '/api/push/config' && method === 'GET') {
+    return { webPushPublicKey: '', fcmVapidKey: '' } as T;
+  }
+
+  if (
+    (pathname === '/api/push/subscribe' || pathname === '/api/push/preference') &&
+    method === 'POST'
+  ) {
+    const uid = auth.currentUser?.uid;
+    const deviceId = sanitizeConfigDocId(String(body.deviceId || 'default'));
+    if (uid) {
+      await setDoc(
+        doc(db, 'users', uid, 'pushDevices', deviceId),
+        {
+          enabled: body.enabled !== false,
+          fcmToken: body.fcmToken ?? null,
+          updatedAt: nowIso(),
+        },
+        { merge: true }
+      ).catch(() => {});
+    }
+    return { ok: true, enabled: body.enabled !== false } as T;
+  }
+
+  if (pathname === '/api/push/preference' && method === 'GET') {
+    const uid = auth.currentUser?.uid;
+    const deviceId = sanitizeConfigDocId(
+      parsedUrl.searchParams.get('deviceId') || 'default'
+    );
+    if (uid) {
+      try {
+        const snap = await getDoc(doc(db, 'users', uid, 'pushDevices', deviceId));
+        if (snap.exists()) {
+          const d = snap.data() as Record<string, unknown>;
+          return {
+            enabled: Boolean(d.enabled),
+            hasSubscription: Boolean(d.fcmToken),
+          } as T;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    return { enabled: false, hasSubscription: false } as T;
+  }
+
+  // ------------------------------------------
+  // 15. CLIMA (Direct browser Open-Meteo API — zero server API)
+  // ------------------------------------------
+  if (pathname === '/api/clima' && method === 'GET') {
+    const lat = Number(parsedUrl.searchParams.get('lat') || ALEGRE_ES_CENTER.lat);
+    const lng = Number(parsedUrl.searchParams.get('lng') || ALEGRE_ES_CENTER.lng);
+    try {
+      const resp = await fetch(
+        `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(
+          String(lat)
+        )}&longitude=${encodeURIComponent(
+          String(lng)
+        )}&current=temperature_2m,precipitation,rain,weather_code&timezone=America%2FSao_Paulo`
+      );
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          current?: {
+            temperature_2m?: number;
+            precipitation?: number;
+            rain?: number;
+            weather_code?: number;
+          };
+        };
+        const rainMm = Number(data.current?.rain ?? data.current?.precipitation ?? 0);
+        const wCode = Number(data.current?.weather_code ?? 0);
+        const chuvaForte = rainMm >= 4 || [65, 82, 95, 96, 99].includes(wCode);
+        return {
+          chuvaForte,
+          resumo: chuvaForte
+            ? `Chuva forte (${rainMm.toFixed(1)} mm/h)`
+            : rainMm > 0
+            ? `Chuva leve (${rainMm.toFixed(1)} mm/h)`
+            : 'Tempo estável',
+          fonte: 'open-meteo',
+          temperatura: data.current?.temperature_2m ?? null,
+        } as T;
+      }
+    } catch {
+      // non-blocking fallback
+    }
+    return {
+      chuvaForte: false,
+      resumo: 'Tempo estável',
+      fonte: 'fallback',
+    } as T;
+  }
+
+  // Any unrecognized endpoint returns clean empty object without ever calling server /api
+  console.warn(`Operação Firestore não mapeada ignorada: ${method} ${pathname}`);
+  return { ok: true } as T;
+}

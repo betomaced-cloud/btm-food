@@ -18,11 +18,21 @@ import {
 } from 'firebase/auth';
 import { auth } from '../lib/firebase.ts';
 import { registerAdmInFirestore } from '../lib/firestore-adm.ts';
-import { clearStaleBrowserSessionData } from '../lib/offline-sync.ts';
 import {
-  isBackendApiUnavailable,
-  markBackendApiUnavailable,
-} from '../lib/runtime-mode.ts';
+  clearFailedAttemptsForEmail,
+  clearForcedPasswordResetState,
+  getForcedPasswordResetState,
+  getUserPasswordResetRequiredFirestore,
+  hashPasswordForHistory,
+  isPasswordReusedInHistory,
+  markForcedResetEmailSent,
+  PASSWORD_CANCELLED_ERROR,
+  PASSWORD_REUSED_ERROR,
+  savePasswordHashToFirestore,
+  setUserPasswordResetRequiredFirestore,
+} from '../lib/firestore-password-history.ts';
+import { executeFirestoreApi } from '../lib/firestore-api.ts';
+import { clearStaleBrowserSessionData } from '../lib/offline-sync.ts';
 
 export interface CustomPortalSessionInfo {
   portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
@@ -303,25 +313,7 @@ function writeCachedVerificationStatus(
   }
 }
 
-function isStaticOrMissingApiResponse(
-  response: Response,
-  rawText?: string
-): boolean {
-  if (response.status === 404 || response.status === 405) {
-    markBackendApiUnavailable();
-    return true;
-  }
-  const ct = (response.headers.get('content-type') || '').toLowerCase();
-  if (ct.includes('text/html')) {
-    markBackendApiUnavailable();
-    return true;
-  }
-  if (rawText && rawText.trimStart().startsWith('<')) {
-    markBackendApiUnavailable();
-    return true;
-  }
-  return false;
-}
+
 
 function buildFirebasePortalSession(
   fbUser: User,
@@ -430,328 +422,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     [persistSessionToken]
   );
 
-  const syncFirebaseUserWithBackend = useCallback(
-    async (
-      fbUser: User,
-      portal: PortalType,
-      admSubMode?: 'ADMINISTRATIVO' | 'COLABORADOR'
-    ): Promise<
-      | {
-          status: 'ok';
-          session: CustomPortalSessionInfo;
-          token?: string | null;
-          smtpConfigured?: boolean;
-        }
-      | { status: 'forbidden'; error: string }
-      | { status: 'unavailable' }
-    > => {
-      if (isBackendApiUnavailable()) {
-        return { status: 'unavailable' };
-      }
-      try {
-        const idToken = await fbUser.getIdToken();
-        const response = await fetch('/api/auth/firebase-session', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-            'X-BTM-Portal': portal,
-          },
-          credentials: 'include',
-          body: JSON.stringify({ portal, admSubMode }),
-        });
-        const rawText = await response.text().catch(() => '');
-        if (isStaticOrMissingApiResponse(response, rawText)) {
-          return { status: 'unavailable' };
-        }
-        let parsed: Record<string, unknown> = {};
-        try {
-          parsed = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
-        } catch {
-          return { status: 'unavailable' };
-        }
-        if (response.status === 403) {
-          return {
-            status: 'forbidden',
-            error:
-              typeof parsed.error === 'string' && parsed.error.trim()
-                ? parsed.error.trim()
-                : 'Esta conta não tem permissão para acessar este portal.',
-          };
-        }
-        if (!response.ok || !parsed.session) {
-          return { status: 'unavailable' };
-        }
-        return {
-          status: 'ok',
-          session: parsed.session as CustomPortalSessionInfo,
-          token: typeof parsed.token === 'string' ? parsed.token : null,
-          smtpConfigured: Boolean(parsed.smtpConfigured),
-        };
-      } catch {
-        return { status: 'unavailable' };
-      }
-    },
-    []
-  );
-
-  const expireSessionAndForceLogin = useCallback(
-    (message = 'Sessão expirada, entre novamente') => {
-      const scoped = activePortalRef.current ?? portalScopeRef.current;
-      clearStaleBrowserSessionData();
-      activePortalRef.current = null;
-      persistSessionToken(null, scoped);
-      writeLastFirebasePortal(null);
-      writeCachedVerificationStatus(null);
-      setCustomSession(null);
-      setVerificationStatus(null);
-      setAuthError(message);
-    },
-    [persistSessionToken]
-  );
-
-  const triggerAntiHackLockout = useCallback(
-    (
-      portal: PortalType,
-      message?: string,
-      retryAfterSeconds?: number
-    ) => {
-      const targetPortal = portal || activePortalRef.current || portalScopeRef.current;
-      const activeToken =
-        sessionTokenRef.current || readStoredSessionToken(targetPortal);
-      clearStaleBrowserSessionData();
-      activePortalRef.current = null;
-      persistSessionToken(null, targetPortal);
-      writeLastFirebasePortal(null);
-      writeCachedVerificationStatus(null);
-      setCustomSession(null);
-      setVerificationStatus(null);
-      setAuthError(null);
-      setAntiHackLockout({
-        active: true,
-        code: 'ERR_ANTI_HACK_3X',
-        portal: targetPortal,
-        message:
-          message ||
-          'Você errou a senha 3 vezes seguidas. Por segurança (anti-hack), sua sessão foi encerrada e esta página foi bloqueada. Reinicie o aplicativo.',
-        retryAfterSeconds:
-          typeof retryAfterSeconds === 'number' && retryAfterSeconds > 0
-            ? retryAfterSeconds
-            : undefined,
-      });
-      try {
-        void firebaseSignOut(auth).catch(() => {});
-        const headers: Record<string, string> = {
-          'X-BTM-Portal': targetPortal,
-        };
-        if (activeToken) {
-          headers.Authorization = `Bearer ${activeToken}`;
-        }
-        void fetch(`/api/auth/logout?portal=${encodeURIComponent(targetPortal)}`, {
-          method: 'POST',
-          headers,
-          credentials: 'include',
-        }).catch(() => {});
-      } catch {
-        // ignore network error during forced kick-out
-      }
-    },
-    [persistSessionToken]
-  );
-
   const clearAuthError = useCallback(() => setAuthError(null), []);
   const setAuthErrorMessage = useCallback(
     (msg: string | null) => setAuthError(msg),
     []
   );
 
+  // Todas as operações rodam diretamente no Cloud Firestore e Firebase Auth no navegador (sem fetch /api)
   const apiFetch = useCallback(
     async <T,>(url: string, options: RequestInit = {}): Promise<T> => {
-      const headers = new Headers(options.headers);
-      if (options.body && !headers.has('Content-Type')) {
-        headers.set('Content-Type', 'application/json');
-      }
-      const currentPortal = activePortalRef.current ?? portalScopeRef.current;
-      if (!headers.has('X-BTM-Portal')) {
-        headers.set('X-BTM-Portal', currentPortal);
-      }
-      let activeToken =
-        sessionTokenRef.current || readStoredSessionToken(currentPortal);
-      if (!activeToken && auth.currentUser) {
-        try {
-          activeToken = await auth.currentUser.getIdToken();
-        } catch {
-          activeToken = null;
-        }
-      }
-      if (activeToken && !headers.has('Authorization')) {
-        headers.set('Authorization', `Bearer ${activeToken}`);
-      }
-
-      const response = await fetch(url, {
-        cache: 'no-store',
-        ...options,
-        headers,
-        credentials: 'include',
-      });
-
-      const contentType = response.headers.get('content-type') || '';
-      if (!response.ok) {
-        const rawErrText = await response.text().catch(() => '');
-        if (isStaticOrMissingApiResponse(response, rawErrText)) {
-          const err = new Error('API do servidor indisponível neste ambiente estático.') as Error & {
-            code?: string;
-            status?: number;
-          };
-          err.code = 'STATIC_API_UNAVAILABLE';
-          err.status = response.status;
-          throw err;
-        }
-        let errPayload: Record<string, unknown> = {};
-        try {
-          errPayload = rawErrText ? (JSON.parse(rawErrText) as Record<string, unknown>) : {};
-        } catch {
-          errPayload = {};
-        }
-        if (
-          response.status === 429 &&
-          errPayload?.code === 'ANTI_HACK_LOCKOUT'
-        ) {
-          const lockoutMsg =
-            typeof errPayload?.error === 'string' && errPayload.error.trim()
-              ? errPayload.error.trim()
-              : 'Você errou a senha 3 vezes seguidas. Por segurança (anti-hack), sua sessão foi encerrada. Reinicie o aplicativo.';
-          triggerAntiHackLockout(
-            currentPortal,
-            lockoutMsg,
-            Number(errPayload?.retryAfterSeconds || 0)
-          );
-          const err = new Error(lockoutMsg) as Error & {
-            code?: string;
-            status?: number;
-          };
-          err.code = 'ANTI_HACK_LOCKOUT';
-          err.status = 429;
-          throw err;
-        }
-        if (response.status === 401) {
-          const isReplacedOtherDevice =
-            errPayload?.code === 'SESSION_REPLACED_OTHER_DEVICE';
-          const expiredMsg = isReplacedOtherDevice
-            ? typeof errPayload?.error === 'string' && errPayload.error.trim()
-              ? errPayload.error.trim()
-              : 'Sua conta foi conectada em outro dispositivo. Faça login novamente.'
-            : 'Sessão expirada, entre novamente';
-          expireSessionAndForceLogin(expiredMsg);
-          const err = new Error(expiredMsg) as Error & {
-            code?: string;
-            status?: number;
-          };
-          err.code = isReplacedOtherDevice
-            ? 'SESSION_REPLACED_OTHER_DEVICE'
-            : 'SESSION_EXPIRED';
-          err.status = 401;
-          throw err;
-        }
-        const err = new Error(
-          typeof errPayload?.error === 'string'
-            ? errPayload.error
-            : `Erro HTTP ${response.status}`
-        ) as Error & { code?: string; status?: number };
-        if (errPayload?.code) err.code = String(errPayload.code);
-        err.status = response.status;
-        throw err;
-      }
-      if (response.status === 204) {
-        return {} as T;
-      }
-      const rawText = await response.text();
-      if (!rawText.trim()) {
-        return {} as T;
-      }
-      if (contentType.includes('text/html') || rawText.trimStart().startsWith('<')) {
-        const err = new Error('API do servidor indisponível neste ambiente estático.') as Error & {
-          code?: string;
-          status?: number;
-        };
-        err.code = 'STATIC_API_UNAVAILABLE';
-        err.status = 404;
-        throw err;
-      }
-      try {
-        const parsed = JSON.parse(rawText) as T & { token?: unknown };
-        if (
-          parsed &&
-          typeof parsed === 'object' &&
-          typeof (parsed as { token?: unknown }).token === 'string' &&
-          (parsed as { token: string }).token.trim()
-        ) {
-          persistSessionToken((parsed as { token: string }).token);
-        }
-        return parsed as T;
-      } catch {
-        throw new Error('Resposta inválida do servidor. Tente novamente.');
-      }
+      return executeFirestoreApi<T>(url, options);
     },
-    [expireSessionAndForceLogin, persistSessionToken, triggerAntiHackLockout]
+    []
   );
 
   const refreshVerificationStatus =
     useCallback(async (): Promise<AuthVerificationStatus | null> => {
       setCheckingVerification(true);
       try {
-        const status = await apiFetch<AuthVerificationStatus>('/api/auth/status');
-        const nextPortal = status.customSession?.portal ?? null;
-        activePortalRef.current = nextPortal;
-        if (typeof status.token === 'string' && status.token.trim()) {
-          persistSessionToken(status.token, nextPortal);
-        }
-        setVerificationStatus(status);
-        setCustomSession(status.customSession ?? null);
-        writeCachedVerificationStatus(
-          status.customSession && nextPortal !== 'ENTREGADOR' ? status : null
-        );
-        return status;
-      } catch (err: unknown) {
-        const code =
-          typeof err === 'object' && err !== null && 'code' in err
-            ? String((err as { code?: string }).code)
-            : '';
-        if (code === 'STATIC_API_UNAVAILABLE' && auth.currentUser) {
-          const portal = activePortalRef.current ?? portalScopeRef.current;
-          const fbSession = buildFirebasePortalSession(auth.currentUser, portal);
-          const fallbackStatus: AuthVerificationStatus = {
-            uid: auth.currentUser.uid,
-            email: fbSession.email,
-            emailVerificado: true,
-            portal,
-            smtpConfigured: false,
-            customSession: fbSession,
-          };
-          setVerificationStatus(fallbackStatus);
-          setCustomSession(fbSession);
-          return fallbackStatus;
-        }
-        const statusCode =
-          typeof err === 'object' && err !== null && 'status' in err
-            ? Number((err as { status?: number }).status)
-            : 0;
-        if (statusCode === 401) {
-          return null;
-        }
-        if (statusCode === 403) {
-          clearStaleBrowserSessionData();
-          persistSessionToken(null);
+        const fbUser = auth.currentUser;
+        if (!fbUser) {
           setCustomSession(null);
           setVerificationStatus(null);
-          writeCachedVerificationStatus(null);
           return null;
         }
-        return null;
+        const portal = activePortalRef.current ?? portalScopeRef.current;
+        const fbSession = buildFirebasePortalSession(fbUser, portal);
+        const status: AuthVerificationStatus = {
+          uid: fbUser.uid,
+          email: fbSession.email,
+          emailVerificado: true,
+          portal,
+          smtpConfigured: false,
+          customSession: fbSession,
+        };
+        setVerificationStatus(status);
+        setCustomSession(fbSession);
+        return status;
       } finally {
         setCheckingVerification(false);
       }
-    }, [apiFetch, persistSessionToken]);
+    }, []);
 
   useEffect(() => {
     let active = true;
@@ -759,99 +470,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     portalScopeRef.current = targetPortal;
     clearLegacySharedAuthToken();
 
-    const restoreExpressSession = async () => {
-      if (isBackendApiUnavailable()) {
-        activePortalRef.current = null;
-        setCustomSession(null);
-        setVerificationStatus(null);
-        return;
-      }
-      const storedToken = readStoredSessionToken(targetPortal);
-      sessionTokenRef.current = storedToken;
-      const hadCachedSession = Boolean(storedToken);
-      const bootController = new AbortController();
-      const bootTimeoutId = window.setTimeout(() => bootController.abort(), 4500);
-      try {
-        const headers: Record<string, string> = {
-          'X-BTM-Portal': targetPortal,
-        };
-        if (storedToken) {
-          headers.Authorization = `Bearer ${storedToken}`;
-        }
-        const response = await fetch(
-          `/api/auth/status?portal=${encodeURIComponent(targetPortal)}`,
-          {
-            headers,
-            credentials: 'include',
-            signal: bootController.signal,
-          }
-        );
-        if (!active) return;
-        const rawText = await response.text().catch(() => '');
-        if (isStaticOrMissingApiResponse(response, rawText)) {
-          activePortalRef.current = null;
-          setCustomSession(null);
-          setVerificationStatus(null);
-          return;
-        }
-        if (response.ok) {
-          let parsed: AuthVerificationStatus | null = null;
-          try {
-            parsed = rawText ? (JSON.parse(rawText) as AuthVerificationStatus) : null;
-          } catch {
-            parsed = null;
-          }
-          if (
-            parsed?.customSession &&
-            parsed.customSession.portal === targetPortal
-          ) {
-            activePortalRef.current = parsed.customSession.portal;
-            if (typeof parsed.token === 'string' && parsed.token.trim()) {
-              persistSessionToken(parsed.token, parsed.customSession.portal);
-            }
-            setCustomSession(parsed.customSession);
-            setVerificationStatus(parsed);
-            writeCachedVerificationStatus(null);
-          } else {
-            activePortalRef.current = null;
-            persistSessionToken(null, targetPortal);
-            setCustomSession(null);
-            setVerificationStatus(null);
-            writeCachedVerificationStatus(null);
-          }
-        } else if (response.status === 401 && hadCachedSession) {
-          let errJson: Record<string, unknown> = {};
-          try {
-            errJson = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
-          } catch {
-            errJson = {};
-          }
-          const isReplacedOtherDevice =
-            errJson?.code === 'SESSION_REPLACED_OTHER_DEVICE';
-          expireSessionAndForceLogin(
-            isReplacedOtherDevice
-              ? typeof errJson?.error === 'string' && errJson.error.trim()
-                ? errJson.error.trim()
-                : 'Sua conta foi conectada em outro dispositivo. Faça login novamente.'
-              : 'Sessão expirada, entre novamente'
-          );
-        } else {
-          activePortalRef.current = null;
-          persistSessionToken(null, targetPortal);
-          setCustomSession(null);
-          setVerificationStatus(null);
-          writeCachedVerificationStatus(null);
-        }
-      } catch {
-        if (!active) return;
-        setCustomSession(null);
-        setVerificationStatus(null);
-      } finally {
-        window.clearTimeout(bootTimeoutId);
-      }
-    };
-
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
       if (!active) return;
       setUser(fbUser);
 
@@ -880,94 +499,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           return;
         }
 
-        const synced = await syncFirebaseUserWithBackend(fbUser, targetPortal);
-        if (!active) return;
-        if (synced.status === 'ok') {
-          applyFirebaseSession(
-            fbUser,
-            synced.session,
-            Boolean(synced.smtpConfigured),
-            synced.token
-          );
-        } else if (synced.status === 'forbidden') {
-          activePortalRef.current = null;
-          setCustomSession(null);
-          setVerificationStatus(null);
-        } else {
-          const fbSession = buildFirebasePortalSession(fbUser, targetPortal);
-          applyFirebaseSession(fbUser, fbSession, false, null);
-        }
+        const fbSession = buildFirebasePortalSession(fbUser, targetPortal);
+        applyFirebaseSession(fbUser, fbSession, false, null);
         setLoading(false);
         return;
       }
 
-      // Sem usuário no Firebase Auth: tenta restaurar sessão Express (preview / login por CPF)
-      await restoreExpressSession();
-      if (active) setLoading(false);
+      activePortalRef.current = null;
+      setCustomSession(null);
+      setVerificationStatus(null);
+      setLoading(false);
     });
 
     return () => {
       active = false;
       unsubscribe();
     };
-  }, [
-    portalScope,
-    applyFirebaseSession,
-    expireSessionAndForceLogin,
-    persistSessionToken,
-    syncFirebaseUserWithBackend,
-  ]);
-
-  // Single-device enforcement check for CLIENTE when Express backend is present
-  useEffect(() => {
-    if (customSession?.portal !== 'CLIENTE') return;
-    let lastCheckMs = Date.now();
-    const verifyStillActiveDevice = async () => {
-      const now = Date.now();
-      if (now - lastCheckMs < 12000) return;
-      lastCheckMs = now;
-      const activeToken =
-        sessionTokenRef.current || readStoredSessionToken('CLIENTE');
-      if (!activeToken) return;
-      try {
-        const res = await fetch('/api/auth/status?portal=CLIENTE', {
-          headers: {
-            Authorization: `Bearer ${activeToken}`,
-            'X-BTM-Portal': 'CLIENTE',
-          },
-          credentials: 'include',
-        });
-        if (res.status === 401) {
-          const errJson = await res.json().catch(() => ({}));
-          const isReplaced = errJson?.code === 'SESSION_REPLACED_OTHER_DEVICE';
-          expireSessionAndForceLogin(
-            isReplaced
-              ? 'Sua conta foi conectada em outro dispositivo. Faça login novamente.'
-              : 'Sessão expirada, entre novamente'
-          );
-        }
-      } catch {
-        // ignore transient offline error
-      }
-    };
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void verifyStillActiveDevice();
-      }
-    };
-    window.addEventListener('focus', verifyStillActiveDevice);
-    document.addEventListener('visibilitychange', handleVisibility);
-    const intervalId = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void verifyStillActiveDevice();
-      }
-    }, 30000);
-    return () => {
-      window.removeEventListener('focus', verifyStillActiveDevice);
-      document.removeEventListener('visibilitychange', handleVisibility);
-      window.clearInterval(intervalId);
-    };
-  }, [customSession?.portal, expireSessionAndForceLogin]);
+  }, [portalScope, applyFirebaseSession]);
 
   const signIn = useCallback(async (): Promise<User | null> => {
     setAuthError(
@@ -1038,35 +586,84 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       // Login direto com E-mail e Senha no Firebase Authentication
+      const localForcedReset = getForcedPasswordResetState(cleanIdentifier);
+      const candidateHash = await hashPasswordForHistory(
+        cleanIdentifier,
+        payload.password
+      );
+
       try {
         const cred = await signInWithEmailAndPassword(
           auth,
           cleanIdentifier,
           payload.password
         );
-        wrongPasswordCountRef.current = 0;
 
-        if (!isBackendApiUnavailable()) {
-          const synced = await syncFirebaseUserWithBackend(
-            cred.user,
-            payload.portal,
-            payload.admSubMode
-          );
-          if (synced.status === 'forbidden') {
+        const remoteResetRequired = await getUserPasswordResetRequiredFirestore(
+          cred.user.uid
+        );
+        const isLockedForReset = Boolean(
+          localForcedReset?.locked || remoteResetRequired
+        );
+
+        if (isLockedForReset) {
+          // Se o usuário ainda nem solicitou o e-mail de redefinição, cancela a senha atual no Firestore e bloqueia o login mesmo com a senha antiga correta
+          if (localForcedReset?.locked && !localForcedReset.resetEmailSent) {
+            await savePasswordHashToFirestore(
+              cred.user.uid,
+              cleanIdentifier,
+              candidateHash
+            );
+            await setUserPasswordResetRequiredFirestore(
+              cred.user.uid,
+              cleanIdentifier,
+              true
+            );
             await firebaseSignOut(auth).catch(() => {});
-            setAuthError(synced.error);
+            setAuthError(PASSWORD_CANCELLED_ERROR);
             return null;
           }
-          if (synced.status === 'ok') {
-            applyFirebaseSession(
-              cred.user,
-              synced.session,
-              Boolean(synced.smtpConfigured),
-              synced.token
+
+          // Verifica se a senha usada é igual a alguma das 2 últimas salvas em users/{uid}/passwordHistory
+          const reused = await isPasswordReusedInHistory({
+            uid: cred.user.uid,
+            email: cleanIdentifier,
+            passwordHash: candidateHash,
+          });
+          if (reused) {
+            await setUserPasswordResetRequiredFirestore(
+              cred.user.uid,
+              cleanIdentifier,
+              true
             );
-            return synced.session;
+            await firebaseSignOut(auth).catch(() => {});
+            setAuthError(PASSWORD_REUSED_ERROR);
+            return null;
           }
+
+          // Senha nova e diferente das 2 últimas: salva no histórico e libera o login!
+          await savePasswordHashToFirestore(
+            cred.user.uid,
+            cleanIdentifier,
+            candidateHash
+          );
+          await setUserPasswordResetRequiredFirestore(
+            cred.user.uid,
+            cleanIdentifier,
+            false
+          );
+          clearForcedPasswordResetState(cleanIdentifier);
+        } else {
+          // Login normal: limpa contadores e mantém o histórico das 2 últimas senhas atualizado no Firestore
+          clearFailedAttemptsForEmail(cleanIdentifier);
+          void savePasswordHashToFirestore(
+            cred.user.uid,
+            cleanIdentifier,
+            candidateHash
+          );
         }
+
+        wrongPasswordCountRef.current = 0;
 
         const fbSession = buildFirebasePortalSession(cred.user, payload.portal);
         if (payload.portal === 'ADM' && payload.admSubMode !== 'COLABORADOR') {
@@ -1079,11 +676,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         applyFirebaseSession(cred.user, fbSession, false, null);
         return fbSession;
       } catch (err: unknown) {
-        setAuthError(translateFirebaseError(err));
+        if (localForcedReset?.locked && !localForcedReset.resetEmailSent) {
+          setAuthError(PASSWORD_CANCELLED_ERROR);
+        } else {
+          setAuthError(translateFirebaseError(err));
+        }
         return null;
       }
     },
-    [applyFirebaseSession, syncFirebaseUserWithBackend]
+    [applyFirebaseSession]
   );
 
   const applyCustomPortalSession = useCallback(
@@ -1151,46 +752,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         return { ok: false, error: msg };
       }
 
-      // Sincroniza também com o backend Express quando disponível (sem falhar em hospedagem estática)
-      if (!isBackendApiUnavailable()) {
-        try {
-          const response = await fetch('/api/auth/adm-first-setup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({
-            email: cleanEmail,
-            password: payload.password,
-            dataNascimento: payload.dataNascimento || '1990-01-01',
-          }),
-        });
-        const rawText = await response.text().catch(() => '');
-        if (!isStaticOrMissingApiResponse(response, rawText) && response.ok) {
-          const json = JSON.parse(rawText) as {
-            session?: CustomPortalSessionInfo;
-            token?: string;
-            smtpConfigured?: boolean;
-          };
-          if (json?.session) {
-            applyFirebaseSession(
-              fbUser,
-              json.session,
-              Boolean(json.smtpConfigured),
-              typeof json.token === 'string' ? json.token : null
-            );
-            return { ok: true, session: json.session };
-          }
-        }
-        } catch {
-          // Ambiente estático publicado: segue normalmente com a conta criada no Firebase Auth
-        }
-      }
-
       await registerAdmInFirestore({
         uid: fbUser.uid,
         email: cleanEmail,
         nome: 'Administrador BTMFood',
       });
+      const initialAdmHash = await hashPasswordForHistory(
+        cleanEmail,
+        payload.password
+      );
+      await savePasswordHashToFirestore(fbUser.uid, cleanEmail, initialAdmHash);
+      await setUserPasswordResetRequiredFirestore(fbUser.uid, cleanEmail, false);
+      clearForcedPasswordResetState(cleanEmail);
 
       const fbSession = buildFirebasePortalSession(fbUser, 'ADM', {
         email: cleanEmail,
@@ -1231,6 +804,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           if (nome) {
             await updateProfile(cred.user, { displayName: nome }).catch(() => {});
           }
+          const initialHash = await hashPasswordForHistory(email, password);
+          void savePasswordHashToFirestore(cred.user.uid, email, initialHash);
+          void setUserPasswordResetRequiredFirestore(cred.user.uid, email, false);
+          clearForcedPasswordResetState(email);
         } catch (err: unknown) {
           const fbCode = getFirebaseErrorCode(err);
           if (fbCode !== 'auth/email-already-in-use') {
@@ -1240,130 +817,55 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         }
       }
 
-      if (isBackendApiUnavailable()) {
-        if (!fbUser) {
-          setAuthError(
-            'Este e-mail já está cadastrado. Faça login ou clique em Esqueci a senha.'
-          );
-          return null;
-        }
-        const fbSession = buildFirebasePortalSession(fbUser, portal, {
-          email,
-          nome: nome || fbUser.displayName || email.split('@')[0],
-          emailVerificado: true,
-        });
-        applyFirebaseSession(fbUser, fbSession, false, null);
-        return {
-          session: fbSession,
-          email,
-          targetId: null,
-          smtpConfigured: false,
-          sent: false,
-          needsEmailVerification: false,
-        };
-      }
-
-      try {
-        const response = await fetch('/api/auth/portal-signup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify(payload),
-        });
-        const rawText = await response.text().catch(() => '');
-        if (isStaticOrMissingApiResponse(response, rawText)) {
-          if (!fbUser) {
-            setAuthError(
-              'Este e-mail já está cadastrado. Faça login ou clique em Esqueci a senha.'
-            );
-            return null;
-          }
-          const fbSession = buildFirebasePortalSession(fbUser, portal, {
-            email,
-            nome: nome || fbUser.displayName || email.split('@')[0],
-            emailVerificado: true,
-          });
-          applyFirebaseSession(fbUser, fbSession, false, null);
-          return {
-            session: fbSession,
-            email,
-            targetId: null,
-            smtpConfigured: false,
-            sent: false,
-            needsEmailVerification: false,
-          };
-        }
-        let data: Record<string, unknown> = {};
-        try {
-          data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
-        } catch {
-          data = {};
-        }
-        if (!response.ok) {
-          if (data?.code === 'CPF_ALREADY_EXISTS' && portal === 'CLIENTE') {
-            return {
-              errorCode: 'CPF_ALREADY_EXISTS',
-              error:
-                typeof data?.error === 'string'
-                  ? data.error
-                  : 'Este CPF já está cadastrado no app cliente.',
-            };
-          }
-          setAuthError(
-            typeof data?.error === 'string'
-              ? data.error
-              : 'Erro ao criar cadastro.'
-          );
-          return null;
-        }
-        if (data.session) {
-          if (fbUser) {
-            applyFirebaseSession(
-              fbUser,
-              data.session as CustomPortalSessionInfo,
-              Boolean(data.smtpConfigured),
-              typeof data.token === 'string' ? data.token : null
-            );
-          } else {
-            applyCustomPortalSession(
-              data.session as CustomPortalSessionInfo,
-              Boolean(data.smtpConfigured),
-              typeof data.token === 'string' ? data.token : null
-            );
-          }
-        }
-        return data as {
-          session?: CustomPortalSessionInfo | null;
-          email?: string;
-          targetId?: number | null;
-          smtpConfigured?: boolean;
-          sent?: boolean;
-          needsEmailVerification?: boolean;
-        };
-      } catch (err: unknown) {
-        if (fbUser) {
-          const fbSession = buildFirebasePortalSession(fbUser, portal, {
-            email,
-            nome: nome || fbUser.displayName || email.split('@')[0],
-            emailVerificado: true,
-          });
-          applyFirebaseSession(fbUser, fbSession, false, null);
-          return {
-            session: fbSession,
-            email,
-            targetId: null,
-            smtpConfigured: false,
-            sent: false,
-            needsEmailVerification: false,
-          };
-        }
+      if (!fbUser) {
         setAuthError(
-          err instanceof Error ? err.message : 'Erro ao criar conta.'
+          'Este e-mail já está cadastrado. Faça login ou clique em Esqueci a senha.'
         );
         return null;
       }
+
+      let createdTargetId: number | null = null;
+      try {
+        if (portal === 'CLIENTE') {
+          const created = await executeFirestoreApi<{ id?: number }>('/api/clientes', {
+            method: 'POST',
+            body: JSON.stringify({ ...payload, email, nome }),
+          });
+          createdTargetId = typeof created?.id === 'number' ? created.id : null;
+        } else if (portal === 'LOJA') {
+          const created = await executeFirestoreApi<{ id?: number }>('/api/lojas', {
+            method: 'POST',
+            body: JSON.stringify({ ...payload, email, nome }),
+          });
+          createdTargetId = typeof created?.id === 'number' ? created.id : null;
+        } else if (portal === 'ENTREGADOR') {
+          const created = await executeFirestoreApi<{ id?: number }>('/api/entregadores', {
+            method: 'POST',
+            body: JSON.stringify({ ...payload, email, nome }),
+          });
+          createdTargetId = typeof created?.id === 'number' ? created.id : null;
+        }
+      } catch {
+        // Perfil será criado/sincronizado depois se houver restrição temporária
+      }
+
+      const fbSession = buildFirebasePortalSession(fbUser, portal, {
+        targetId: createdTargetId,
+        email,
+        nome: nome || fbUser.displayName || email.split('@')[0],
+        emailVerificado: true,
+      });
+      applyFirebaseSession(fbUser, fbSession, false, null);
+      return {
+        session: fbSession,
+        email,
+        targetId: createdTargetId,
+        smtpConfigured: false,
+        sent: false,
+        needsEmailVerification: false,
+      };
     },
-    [applyCustomPortalSession, applyFirebaseSession]
+    [applyFirebaseSession]
   );
 
   const sendPasswordReset = useCallback(
@@ -1376,6 +878,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
       try {
         await sendPasswordResetEmail(auth, cleanEmail);
+        markForcedResetEmailSent(cleanEmail);
         return true;
       } catch (err: unknown) {
         setAuthError(translateFirebaseError(err));
@@ -1405,27 +908,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const signOut = useCallback(async () => {
     const currentPortal = activePortalRef.current ?? portalScopeRef.current;
-    const activeToken =
-      sessionTokenRef.current || readStoredSessionToken(currentPortal);
-    try {
-      const headers: Record<string, string> = {
-        'X-BTM-Portal': currentPortal,
-      };
-      if (activeToken) {
-        headers.Authorization = `Bearer ${activeToken}`;
-      }
-      await fetch(`/api/auth/logout?portal=${encodeURIComponent(currentPortal)}`, {
-        method: 'POST',
-        headers,
-        credentials: 'include',
-      });
-    } catch {
-      // ignore network errors on logout
-    }
     try {
       await firebaseSignOut(auth);
     } catch {
-      // ignore if only custom session
+      // ignore sign-out error
     }
     clearStaleBrowserSessionData();
     activePortalRef.current = null;

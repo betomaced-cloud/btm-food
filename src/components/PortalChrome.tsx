@@ -1128,49 +1128,7 @@ export const ChangePasswordModal: React.FC<{
     }
   };
 
-  const handleConfirmChange = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    const cleanCode = emailCode.replace(/\D/g, '');
-    if (cleanCode.length !== 6) {
-      setError('Digite o código de 6 dígitos recebido no seu e-mail.');
-      return;
-    }
-    const pwdErr = validateStrongPassword(newPassword);
-    if (pwdErr) {
-      setError(pwdErr);
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setError('A confirmação da nova senha não confere.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const res = await fetch('/api/auth/password-recovery/confirm', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          portal,
-          email: confirmEmailInput.trim().toLowerCase(),
-          code: cleanCode,
-          newPassword,
-          confirmPassword,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(json?.error || 'Código inválido ou erro ao trocar senha.');
-        return;
-      }
-      onClose();
-    } catch {
-      setError('Erro de conexão ao salvar nova senha.');
-    } finally {
-      setBusy(false);
-    }
-  };
+
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4">

@@ -2286,15 +2286,13 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const loadMpPublicConfig = useCallback(async (): Promise<MercadoPagoPublicConfig | null> => {
     try {
-      const res = await fetch('/api/mercadopago/public-config');
-      if (!res.ok) return null;
-      const cfg = (await res.json()) as MercadoPagoPublicConfig;
+      const cfg = await apiFetch<MercadoPagoPublicConfig>('/api/mercadopago/public-config');
       setMpPublicConfig(cfg);
       return cfg;
     } catch {
       return null;
     }
-  }, []);
+  }, [apiFetch]);
 
   useEffect(() => {
     void loadMpPublicConfig();

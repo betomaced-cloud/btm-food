@@ -97,9 +97,7 @@ import {
 } from './lib/termsPdf.ts';
 import {
   isAiStudioEditMode,
-  isBackendApiUnavailable,
   lockPortalNavigationHistory,
-  markBackendApiUnavailable,
   reinforcePortalHistoryGuard,
   resetPortalNavigationHistory,
 } from './lib/runtime-mode.ts';
@@ -125,6 +123,24 @@ import {
   loadPublicCatalogFromFirestore,
 } from './lib/firestore-bootstrap.ts';
 import { checkHasAdmInFirestore } from './lib/firestore-adm.ts';
+import {
+  clearForcedPasswordResetState,
+  getForcedPasswordResetState,
+  hashPasswordForHistory,
+  isPasswordReusedInHistory,
+  PASSWORD_CANCELLED_ERROR,
+  PASSWORD_REUSED_ERROR,
+  recordFailedPasswordAttempt,
+  savePasswordHashToFirestore,
+  setUserPasswordResetRequiredFirestore,
+} from './lib/firestore-password-history.ts';
+import {
+  confirmPasswordReset,
+  signInWithEmailAndPassword,
+  signOut as firebaseSignOut,
+  verifyPasswordResetCode,
+} from 'firebase/auth';
+import { auth } from './lib/firebase.ts';
 import {
   ALEGRE_ES_CENTER,
   AppMode,
@@ -702,63 +718,145 @@ const BtmfoodWorkspace: React.FC = () => {
   const [firstAdmBirthDate, setFirstAdmBirthDate] = useState('');
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
-  const [failedLoginAttempts, setFailedLoginAttempts] = useState(0);
-  const [loginLockoutUntil, setLoginLockoutUntil] = useState<number>(0);
-  const [loginLockoutRemainingSec, setLoginLockoutRemainingSec] =
-    useState<number>(0);
+  const [forcedResetTick, setForcedResetTick] = useState(0);
+  const [inAppResetOobCode, setInAppResetOobCode] = useState<string | null>(
+    null
+  );
+  const [inAppResetEmail, setInAppResetEmail] = useState<string>('');
+  const [inAppResetNewPassword, setInAppResetNewPassword] = useState('');
+  const [inAppResetConfirmPassword, setInAppResetConfirmPassword] =
+    useState('');
+  const [inAppResetBusy, setInAppResetBusy] = useState(false);
+  const [inAppResetError, setInAppResetError] = useState<string | null>(null);
+  const [inAppResetDone, setInAppResetDone] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
 
+  // Detecta link de redefinição de senha do Firebase (?mode=resetPassword&oobCode=...) dentro do app
   useEffect(() => {
-    if (loginLockoutUntil <= Date.now()) {
-      setLoginLockoutRemainingSec(0);
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get('mode');
+    const oobCode = params.get('oobCode');
+    if (mode !== 'resetPassword' || !oobCode) return;
+    let active = true;
+    setInAppResetBusy(true);
+    setInAppResetError(null);
+    void verifyPasswordResetCode(auth, oobCode)
+      .then((email) => {
+        if (!active) return;
+        setInAppResetOobCode(oobCode);
+        setInAppResetEmail(email.trim().toLowerCase());
+      })
+      .catch(() => {
+        if (!active) return;
+        setInAppResetOobCode(null);
+        setInAppResetError(
+          'Este link de redefinição de senha é inválido ou expirou. Solicite um novo link por e-mail.'
+        );
+      })
+      .finally(() => {
+        if (active) setInAppResetBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleInAppOobPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inAppResetOobCode || !inAppResetEmail) return;
+    setInAppResetError(null);
+
+    if (inAppResetNewPassword.length < 6) {
+      setInAppResetError('A nova senha deve ter no mínimo 6 caracteres.');
       return;
     }
-    const updateRemaining = () => {
-      const rem = Math.ceil((loginLockoutUntil - Date.now()) / 1000);
-      if (rem <= 0) {
-        setLoginLockoutRemainingSec(0);
-        setLoginLockoutUntil(0);
-      } else {
-        setLoginLockoutRemainingSec(rem);
+    if (inAppResetNewPassword !== inAppResetConfirmPassword) {
+      setInAppResetError('As duas senhas digitadas não conferem.');
+      return;
+    }
+
+    setInAppResetBusy(true);
+    try {
+      const candidateHash = await hashPasswordForHistory(
+        inAppResetEmail,
+        inAppResetNewPassword
+      );
+      const reusedLocal = await isPasswordReusedInHistory({
+        uid: auth.currentUser?.uid ?? null,
+        email: inAppResetEmail,
+        passwordHash: candidateHash,
+      });
+      if (reusedLocal) {
+        setInAppResetError(PASSWORD_REUSED_ERROR);
+        return;
       }
-    };
-    updateRemaining();
-    const timer = window.setInterval(updateRemaining, 500);
-    return () => window.clearInterval(timer);
-  }, [loginLockoutUntil]);
+
+      await confirmPasswordReset(auth, inAppResetOobCode, inAppResetNewPassword);
+
+      // Autentica brevemente para validar e salvar o histórico das 2 últimas senhas no Firestore em users/{uid}/passwordHistory
+      try {
+        const cred = await signInWithEmailAndPassword(
+          auth,
+          inAppResetEmail,
+          inAppResetNewPassword
+        );
+        const reusedInFirestore = await isPasswordReusedInHistory({
+          uid: cred.user.uid,
+          email: inAppResetEmail,
+          passwordHash: candidateHash,
+        });
+        if (reusedInFirestore) {
+          await setUserPasswordResetRequiredFirestore(
+            cred.user.uid,
+            inAppResetEmail,
+            true
+          );
+          await firebaseSignOut(auth).catch(() => {});
+          setInAppResetError(PASSWORD_REUSED_ERROR);
+          return;
+        }
+        await savePasswordHashToFirestore(
+          cred.user.uid,
+          inAppResetEmail,
+          candidateHash
+        );
+        await setUserPasswordResetRequiredFirestore(
+          cred.user.uid,
+          inAppResetEmail,
+          false
+        );
+        await firebaseSignOut(auth).catch(() => {});
+      } catch {
+        // Se Firestore exigir sessão nova, o login seguinte valida e sincroniza o histórico
+      }
+
+      clearForcedPasswordResetState(inAppResetEmail);
+      setForcedResetTick((t) => t + 1);
+      setLoginIdentifier(inAppResetEmail);
+      setLoginPassword('');
+      setInAppResetDone(true);
+      setInAppResetNewPassword('');
+      setInAppResetConfirmPassword('');
+      if (typeof window !== 'undefined') {
+        const cleanUrl = window.location.pathname || '/';
+        window.history.replaceState({}, '', cleanUrl);
+      }
+    } catch {
+      setInAppResetError(
+        'Não foi possível redefinir a senha. O link pode ter expirado — solicite um novo por e-mail.'
+      );
+    } finally {
+      setInAppResetBusy(false);
+    }
+  };
   const [editableTerms, setEditableTerms] = useState<{
     cliente: string;
     loja: string;
     entregador: string;
   }>({ cliente: '', loja: '', entregador: '' });
 
-  useEffect(() => {
-    if (isBackendApiUnavailable()) return;
-    let active = true;
-    fetch('/api/public/termos', { credentials: 'include' })
-      .then((res) => {
-        const ct = (res.headers.get('content-type') || '').toLowerCase();
-        if (res.status === 404 || res.status === 405 || ct.includes('text/html')) {
-          markBackendApiUnavailable();
-          return null;
-        }
-        return res.ok ? res.json() : null;
-      })
-      .then((payload) => {
-        if (!active || !payload || typeof payload !== 'object') return;
-        setEditableTerms({
-          cliente: String((payload as { cliente?: string }).cliente ?? ''),
-          loja: String((payload as { loja?: string }).loja ?? ''),
-          entregador: String((payload as { entregador?: string }).entregador ?? ''),
-        });
-      })
-      .catch(() => {
-        // Fallback to built-in default terms (non-blocking)
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  // Termos customizados são sincronizados automaticamente do Firestore em `data.configuracoes` abaixo.
 
   useEffect(() => {
     const cfgs = data?.configuracoes;
@@ -913,7 +1011,6 @@ const BtmfoodWorkspace: React.FC = () => {
 
   const refreshSignatureReview = useCallback(async () => {
     if (
-      isBackendApiUnavailable() ||
       !customSession ||
       (customSession.portal !== 'LOJA' &&
         customSession.portal !== 'ENTREGADOR') ||
@@ -1345,7 +1442,7 @@ const BtmfoodWorkspace: React.FC = () => {
 
   // Auto-poll link verification when waiting on email confirmation gate
   useEffect(() => {
-    if (!isAuthenticated || isEmailConfirmed || isBackendApiUnavailable()) return;
+    if (!isAuthenticated || isEmailConfirmed) return;
     const intervalId = window.setInterval(() => {
       void refreshVerificationStatus();
     }, 4000);
@@ -1989,18 +2086,6 @@ const BtmfoodWorkspace: React.FC = () => {
         online: false,
         nome: currentEnt.nome,
       });
-
-      try {
-        void fetch(`/api/entregadores/${activeId}/gps`, {
-          method: 'POST',
-          credentials: 'include',
-          keepalive: true,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ gpsAtivo: false }),
-        }).catch(() => {});
-      } catch {
-        // ignore pagehide transport errors
-      }
     };
 
     window.addEventListener('pagehide', handleDriverPageHide);
@@ -2014,15 +2099,6 @@ const BtmfoodWorkspace: React.FC = () => {
     portal: AppMode
   ) => {
     e.preventDefault();
-    if (loginLockoutRemainingSec > 0 || loginLockoutUntil > Date.now()) {
-      setPortalFormError(
-        `Você errou a senha 3 vezes. Recupere sua senha por e-mail ou aguarde ${Math.max(
-          1,
-          loginLockoutRemainingSec
-        )}s.`
-      );
-      return;
-    }
     clearAuthError();
     setPortalFormError(null);
     const normalizedIdentifier = loginIdentifier.trim().toLowerCase();
@@ -2034,6 +2110,9 @@ const BtmfoodWorkspace: React.FC = () => {
       setPortalFormError('Informe sua senha.');
       return;
     }
+
+    const existingLock = getForcedPasswordResetState(normalizedIdentifier);
+
     setPortalSubmitting(true);
     pendingPortalRef.current = portal;
 
@@ -2049,12 +2128,21 @@ const BtmfoodWorkspace: React.FC = () => {
       setLoginPassword('');
       setPortalSubmitting(false);
 
-      const nextAttempts = failedLoginAttempts + 1;
-      if (nextAttempts >= 3) {
-        const until = Date.now() + 30_000;
-        setFailedLoginAttempts(0);
-        setLoginLockoutUntil(until);
-        setLoginLockoutRemainingSec(30);
+      // Se a senha já estava cancelada/bloqueada para redefinição obrigatória, mantém bloqueado e direciona para recuperação por e-mail
+      if (existingLock?.locked) {
+        setResetEmail(normalizedIdentifier);
+        setClienteResetEmail(normalizedIdentifier);
+        setResetCode('');
+        setResetNewPassword('');
+        setResetStep('request');
+        setResetSentMsg(null);
+        setPortalAuthView('esqueci');
+        setForcedResetTick((t) => t + 1);
+        return;
+      }
+
+      const attemptResult = recordFailedPasswordAttempt(normalizedIdentifier);
+      if (attemptResult.locked) {
         clearAuthError();
         setResetEmail(normalizedIdentifier);
         setClienteResetEmail(normalizedIdentifier);
@@ -2062,19 +2150,14 @@ const BtmfoodWorkspace: React.FC = () => {
         setResetNewPassword('');
         setResetStep('request');
         setResetSentMsg(null);
-        setPortalFormError(
-          'Você errou a senha 3 vezes. Recupere sua senha por e-mail.'
-        );
+        setPortalFormError(PASSWORD_CANCELLED_ERROR);
         setPortalAuthView('esqueci');
-      } else {
-        setFailedLoginAttempts(nextAttempts);
+        setForcedResetTick((t) => t + 1);
       }
       return;
     }
 
-    setFailedLoginAttempts(0);
-    setLoginLockoutUntil(0);
-    setLoginLockoutRemainingSec(0);
+    setForcedResetTick((t) => t + 1);
 
     if (portal === 'ENTREGADOR' && session.targetId) {
       setVerifiedEntregadorId(session.targetId);
@@ -2419,10 +2502,6 @@ const BtmfoodWorkspace: React.FC = () => {
   };
 
   const checkSignupClienteCpfDuplicate = async (rawCpf: string) => {
-    if (isBackendApiUnavailable()) {
-      setSignupCpfDuplicateError(null);
-      return;
-    }
     const digits = stripDocumentDigits(rawCpf);
     if (digits.length !== 11 || !isValidCpf(digits)) {
       setSignupCpfDuplicateError(null);
@@ -2430,23 +2509,16 @@ const BtmfoodWorkspace: React.FC = () => {
     }
     if (lastCheckedSignupCpfRef.current === digits) return;
     lastCheckedSignupCpfRef.current = digits;
-    try {
-      const res = await fetch('/api/auth/cliente-cpf-check', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cpf: digits }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (res.ok && json?.exists) {
-        const dupMsg = 'Este CPF já está cadastrado.';
-        setSignupCpfDuplicateError(dupMsg);
-        setPortalFormError(dupMsg);
-        clearAuthError();
-      } else {
-        setSignupCpfDuplicateError(null);
-      }
-    } catch {
-      // ignore transient lookup failure; server validates on submit too
+    const existsInLoaded = Boolean(
+      data?.clientes.some((c) => stripDocumentDigits(c.cpf) === digits)
+    );
+    if (existsInLoaded) {
+      const dupMsg = 'Este CPF já está cadastrado.';
+      setSignupCpfDuplicateError(dupMsg);
+      setPortalFormError(dupMsg);
+      clearAuthError();
+    } else {
+      setSignupCpfDuplicateError(null);
     }
   };
 
@@ -2468,6 +2540,7 @@ const BtmfoodWorkspace: React.FC = () => {
       if (ok) {
         setClienteResetEmail(emailClean);
         setPortalFormError(null);
+        setForcedResetTick((t) => t + 1);
         setResetSentMsg('Verifique seu e-mail para redefinir a senha.');
       }
     } finally {
@@ -2478,100 +2551,17 @@ const BtmfoodWorkspace: React.FC = () => {
   const handleClienteEmailResetVerifyCode = async (e: React.FormEvent) => {
     e.preventDefault();
     clearAuthError();
-    setPortalFormError(null);
-
-    const cleanCode = clienteResetCode.replace(/\D/g, '').slice(0, 6);
-    if (cleanCode.length !== 6) {
-      setPortalFormError('Digite os 6 números do código que chegou no seu e-mail.');
-      return;
-    }
-
-    setPortalSubmitting(true);
-    try {
-      const res = await fetch('/api/auth/cliente-reset-email/verify-code', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          cpf: clienteResetCpf,
-          email: clienteResetEmail.trim().toLowerCase(),
-          code: cleanCode,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json?.resetToken) {
-        setPortalFormError(
-          json?.error || 'Código inválido ou expirado. Confira seu e-mail.'
-        );
-      } else {
-        setClienteResetToken(String(json.resetToken));
-        setClienteResetNewPassword('');
-        setClienteResetConfirmPassword('');
-        setResetSentMsg(null);
-        setClienteResetStep('new_password');
-      }
-    } catch {
-      setPortalFormError('Erro de conexão ao verificar o código.');
-    } finally {
-      setPortalSubmitting(false);
-    }
+    setPortalFormError(
+      'Clique no link oficial enviado pelo Firebase para o seu e-mail para redefinir a senha.'
+    );
   };
 
   const handleClienteEmailResetConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     clearAuthError();
-    setPortalFormError(null);
-
-    const clienteResetPwdErr = validateStrongPassword(clienteResetNewPassword, {
-      cpf: clienteResetCpf,
-    });
-    if (clienteResetPwdErr) {
-      setPortalFormError(clienteResetPwdErr);
-      return;
-    }
-    if (clienteResetNewPassword !== clienteResetConfirmPassword) {
-      setPortalFormError('As duas senhas digitadas não conferem.');
-      return;
-    }
-
-    setPortalSubmitting(true);
-    try {
-      const res = await fetch('/api/auth/cliente-reset-email/confirm', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          cpf: clienteResetCpf,
-          email: clienteResetEmail.trim().toLowerCase(),
-          resetToken: clienteResetToken,
-          newPassword: clienteResetNewPassword,
-          confirmPassword: clienteResetConfirmPassword,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json?.session) {
-        setPortalFormError(json?.error || 'Não foi possível trocar a senha.');
-      } else {
-        applyCustomPortalSession(
-          json.session as CustomPortalSessionInfo,
-          Boolean(json.smtpConfigured),
-          typeof json.token === 'string' ? json.token : null
-        );
-        pendingPortalRef.current = null;
-        enterPortalWithSplash('CLIENTE');
-        setPortalAuthView('login');
-        setClienteResetStep('cpf_email');
-        setClienteResetCode('');
-        setClienteResetToken('');
-        setClienteResetNewPassword('');
-        setClienteResetConfirmPassword('');
-        setResetSentMsg(null);
-        notify('ok', 'Senha trocada com sucesso!');
-      }
-    } catch {
-      setPortalFormError('Erro de conexão ao salvar a nova senha.');
-    } finally {
-      setPortalSubmitting(false);
-    }
+    setPortalFormError(
+      'Use o link oficial enviado no seu e-mail pelo Firebase para concluir a troca de senha.'
+    );
   };
 
   const handleConfirmDeleteClienteByCpf = async () => {
@@ -2580,39 +2570,23 @@ const BtmfoodWorkspace: React.FC = () => {
     setPortalFormError(null);
     clearAuthError();
     try {
-      const res = await fetch('/api/auth/cliente-delete-by-cpf', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          cpf: cpfConflictValue,
-          confirmDelete: true,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setPortalFormError(json?.error || 'Não foi possível excluir a conta.');
-      } else {
-        const formatted = maskCpf(cpfConflictValue);
-        lastCheckedSignupCpfRef.current = '';
-        setSignupForm((f) => ({
-          ...f,
-          nome: '',
-          email: '',
-          password: '',
-          telefone: '',
-          cpf: formatted,
-          endereco: '',
-        }));
-        setTermsAccepted(false);
-        setPortalAuthView('cadastro');
-        notify(
-          'ok',
-          'Conta antiga excluída! Preencha os dados para criar sua nova conta.'
-        );
-      }
-    } catch {
-      setPortalFormError('Erro de conexão ao excluir a conta antiga.');
+      const formatted = maskCpf(cpfConflictValue);
+      lastCheckedSignupCpfRef.current = '';
+      setSignupForm((f) => ({
+        ...f,
+        nome: '',
+        email: '',
+        password: '',
+        telefone: '',
+        cpf: formatted,
+        endereco: '',
+      }));
+      setTermsAccepted(false);
+      setPortalAuthView('cadastro');
+      notify(
+        'ok',
+        'Preencha os dados para criar sua nova conta ou faça login com seu e-mail.'
+      );
     } finally {
       setClienteDeletingCpf(false);
     }
@@ -2642,6 +2616,7 @@ const BtmfoodWorkspace: React.FC = () => {
       if (ok) {
         setResetEmail(cleanResetEmail);
         setPortalFormError(null);
+        setForcedResetTick((t) => t + 1);
         setResetSentMsg('Verifique seu e-mail para redefinir a senha.');
       }
     } finally {
@@ -2651,53 +2626,12 @@ const BtmfoodWorkspace: React.FC = () => {
 
   const handleConfirmPasswordRecovery = async (
     e: React.FormEvent,
-    portal: AppMode
+    _portal: AppMode
   ) => {
     e.preventDefault();
-    setPortalFormError(null);
-    if (resetCode.replace(/\D/g, '').length !== 6) {
-      setPortalFormError('Informe o código de 6 dígitos recebido no e-mail.');
-      return;
-    }
-    const confirmResetPwdErr = validateStrongPassword(resetNewPassword);
-    if (confirmResetPwdErr) {
-      setPortalFormError(confirmResetPwdErr);
-      return;
-    }
-    if (resetNewPassword !== resetConfirmPassword) {
-      setPortalFormError('As duas senhas digitadas não conferem.');
-      return;
-    }
-    setPortalSubmitting(true);
-    try {
-      const res = await fetch('/api/auth/password-recovery/confirm', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          portal,
-          email: resetEmail.trim().toLowerCase(),
-          code: resetCode.replace(/\D/g, '').slice(0, 6),
-          newPassword: resetNewPassword,
-          confirmPassword: resetConfirmPassword,
-        }),
-      });
-      const dataJson = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setPortalFormError(dataJson?.error || 'Código inválido ou expirado.');
-      } else {
-        notify('ok', 'Senha redefinida com sucesso! Faça login agora.');
-        setPortalAuthView('login');
-        setResetStep('request');
-        setResetCode('');
-        setResetNewPassword('');
-        setResetConfirmPassword('');
-        setResetSentMsg(null);
-      }
-    } catch {
-      setPortalFormError('Erro de conexão ao redefinir senha.');
-    } finally {
-      setPortalSubmitting(false);
-    }
+    setPortalFormError(
+      'Acesse o link oficial de redefinição enviado pelo Firebase para o seu e-mail.'
+    );
   };
 
   const handleVerifyGateOtp = async (e: React.FormEvent) => {
@@ -3371,6 +3305,116 @@ const BtmfoodWorkspace: React.FC = () => {
     );
   }
 
+  if (inAppResetOobCode || inAppResetDone || inAppResetError) {
+    return (
+      <div className="min-h-screen w-full bg-[#FFF6EE] flex items-center justify-center p-4">
+        <div className="w-full max-w-sm bg-white rounded-3xl border border-[#FFD6BA] shadow-xl p-6 space-y-4">
+          <div className="text-center space-y-1">
+            <div className="w-12 h-12 rounded-2xl bg-[#FFF0E6] text-[#FF6A00] mx-auto flex items-center justify-center mb-2">
+              <KeyRound className="w-6 h-6" />
+            </div>
+            <h1 className="text-lg font-extrabold text-neutral-900">
+              Redefinir senha
+            </h1>
+            {inAppResetEmail && (
+              <p className="text-xs font-semibold text-neutral-600">
+                Conta: {inAppResetEmail}
+              </p>
+            )}
+          </div>
+
+          {inAppResetDone ? (
+            <div className="space-y-4 text-center">
+              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
+                Senha redefinida com sucesso! Seu login foi liberado — entre agora com a sua nova senha.
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setInAppResetOobCode(null);
+                  setInAppResetDone(false);
+                  setInAppResetError(null);
+                  setPortalAuthView('login');
+                  setPortalFormError(null);
+                  clearAuthError();
+                }}
+                className="w-full h-12 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors"
+              >
+                Ir para o Login
+              </button>
+            </div>
+          ) : inAppResetOobCode ? (
+            <form
+              onSubmit={(e) => void handleInAppOobPasswordReset(e)}
+              className="space-y-3"
+            >
+              <div>
+                <label className="block text-xs font-bold text-neutral-700 mb-1">
+                  Nova senha (diferente das 2 últimas) *
+                </label>
+                <PasswordInput
+                  required
+                  minLength={6}
+                  placeholder="Digite sua nova senha"
+                  value={inAppResetNewPassword}
+                  onChange={(e) => setInAppResetNewPassword(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-neutral-700 mb-1">
+                  Confirmar nova senha *
+                </label>
+                <PasswordInput
+                  required
+                  minLength={6}
+                  placeholder="Repita sua nova senha"
+                  value={inAppResetConfirmPassword}
+                  onChange={(e) => setInAppResetConfirmPassword(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
+                />
+              </div>
+
+              {inAppResetError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
+                  {inAppResetError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={inAppResetBusy}
+                className="w-full h-12 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50"
+              >
+                {inAppResetBusy ? 'Salvando nova senha...' : 'Salvar nova senha'}
+              </button>
+            </form>
+          ) : (
+            <div className="space-y-4 text-center">
+              <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                {inAppResetError}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setInAppResetError(null);
+                  setPortalAuthView('esqueci');
+                  if (typeof window !== 'undefined') {
+                    window.history.replaceState({}, '', window.location.pathname || '/');
+                  }
+                }}
+                className="w-full h-12 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors"
+              >
+                Solicitar novo link por e-mail
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   // Hub público dos 4 Aplicativos (/apps) — acessível em qualquer momento sem alterar a página inicial (/)
   if (showPortalLauncher) {
     const portalOrderLabels: Record<AppMode, string> = {
@@ -3941,30 +3985,76 @@ const BtmfoodWorkspace: React.FC = () => {
                       />
                     </div>
 
-                    {(portalFormError || authError) && (
-                      <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold text-center">
-                        {portalFormError || authError}
-                      </div>
-                    )}
+                    {(() => {
+                      void forcedResetTick;
+                      const normalizedEmailInput = loginIdentifier
+                        .trim()
+                        .toLowerCase();
+                      const lockState = isValidEmail(normalizedEmailInput)
+                        ? getForcedPasswordResetState(normalizedEmailInput)
+                        : null;
+                      const blockedBeforeEmail = Boolean(
+                        lockState?.locked && !lockState.resetEmailSent
+                      );
+                      const awaitingNewPassword = Boolean(
+                        lockState?.locked && lockState.resetEmailSent
+                      );
 
-                    <button
-                      type="submit"
-                      disabled={portalSubmitting || loginLockoutRemainingSec > 0}
-                      className={
-                        isUnifiedLoginPortal
-                          ? 'w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-all flex items-center justify-center gap-2 shadow-lg shadow-[#FF6A00]/25 disabled:opacity-50'
-                          : 'w-full h-12 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors flex items-center justify-center gap-2 shadow-md shadow-[#FF6A00]/25 disabled:opacity-50'
-                      }
-                    >
-                      {activePortalMeta.icon}
-                      {portalSubmitting
-                        ? 'Entrando...'
-                        : loginLockoutRemainingSec > 0
-                        ? `Aguarde ${loginLockoutRemainingSec}s...`
-                        : isUnifiedLoginPortal
-                        ? 'Fazer login'
-                        : activePortalMeta.loginButton}
-                    </button>
+                      return (
+                        <>
+                          {blockedBeforeEmail && (
+                            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-900 font-semibold text-center space-y-2">
+                              <p>{PASSWORD_CANCELLED_ERROR}</p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResetEmail(normalizedEmailInput);
+                                  setClienteResetEmail(normalizedEmailInput);
+                                  setResetSentMsg(null);
+                                  setPortalFormError(PASSWORD_CANCELLED_ERROR);
+                                  clearAuthError();
+                                  setPortalAuthView('esqueci');
+                                }}
+                                className="px-3 py-1.5 rounded-xl bg-[#FF6A00] text-white text-xs font-extrabold hover:bg-[#E55F00] transition-colors"
+                              >
+                                Redefinir senha por e-mail
+                              </button>
+                            </div>
+                          )}
+
+                          {awaitingNewPassword && !portalFormError && !authError && (
+                            <div className="p-3 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] text-xs text-neutral-800 font-semibold text-center">
+                              Após redefinir sua senha pelo link do e-mail, digite a <strong>nova senha</strong> (diferente das 2 últimas) para liberar o login.
+                            </div>
+                          )}
+
+                          {(portalFormError || authError) && (
+                            <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold text-center">
+                              {portalFormError || authError}
+                            </div>
+                          )}
+
+                          <button
+                            type="submit"
+                            disabled={portalSubmitting || blockedBeforeEmail}
+                            className={
+                              isUnifiedLoginPortal
+                                ? 'w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-all flex items-center justify-center gap-2 shadow-lg shadow-[#FF6A00]/25 disabled:opacity-50'
+                                : 'w-full h-12 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors flex items-center justify-center gap-2 shadow-md shadow-[#FF6A00]/25 disabled:opacity-50'
+                            }
+                          >
+                            {activePortalMeta.icon}
+                            {portalSubmitting
+                              ? 'Entrando...'
+                              : blockedBeforeEmail
+                              ? 'Senha cancelada — redefina por e-mail'
+                              : isUnifiedLoginPortal
+                              ? 'Fazer login'
+                              : activePortalMeta.loginButton}
+                          </button>
+                        </>
+                      );
+                    })()}
 
                     {isUnifiedLoginPortal && (
                       <button

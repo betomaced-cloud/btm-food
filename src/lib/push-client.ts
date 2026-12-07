@@ -158,30 +158,11 @@ export async function enableClientPushNotifications(options?: {
   }
 
   const deviceId = getOrCreatePushDeviceId();
-  let webPushPublicKey = '';
-  let fcmVapidKey = String(
+  const webPushPublicKey = '';
+  const fcmVapidKey = String(
     (import.meta as unknown as { env?: Record<string, string> }).env
       ?.VITE_FIREBASE_VAPID_KEY ?? ''
   ).trim();
-
-  try {
-    const cfgRes = await fetch('/api/push/config', {
-      credentials: 'include',
-      cache: 'no-store',
-    });
-    if (cfgRes.ok) {
-      const cfg = (await cfgRes.json()) as {
-        webPushPublicKey?: string;
-        fcmVapidKey?: string;
-      };
-      webPushPublicKey = String(cfg.webPushPublicKey ?? '').trim();
-      if (!fcmVapidKey && cfg.fcmVapidKey) {
-        fcmVapidKey = String(cfg.fcmVapidKey).trim();
-      }
-    }
-  } catch {
-    // continue with best effort
-  }
 
   const registration = await getReadyServiceWorkerRegistration();
   let webPushSubscriptionJson: Record<string, unknown> | null = null;
@@ -234,19 +215,11 @@ export async function enableClientPushNotifications(options?: {
   });
 
   try {
-    if (options?.apiFetch) {
-      await options.apiFetch('/api/push/subscribe', {
-        method: 'POST',
-        body: subscribeBody,
-      });
-    } else {
-      await fetch('/api/push/subscribe', {
-        method: 'POST',
-        credentials: 'include',
-        headers: buildAuthHeaders(options?.bearerToken),
-        body: subscribeBody,
-      });
-    }
+    const { executeFirestoreApi } = await import('./firestore-api.ts');
+    await executeFirestoreApi('/api/push/subscribe', {
+      method: 'POST',
+      body: subscribeBody,
+    });
   } catch {
     // non-fatal; preference stays locally enabled
   }
@@ -279,19 +252,11 @@ export async function disableClientPushNotifications(options?: {
   });
 
   try {
-    if (options?.apiFetch) {
-      await options.apiFetch('/api/push/preference', {
-        method: 'POST',
-        body: prefBody,
-      });
-    } else {
-      await fetch('/api/push/preference', {
-        method: 'POST',
-        credentials: 'include',
-        headers: buildAuthHeaders(options?.bearerToken),
-        body: prefBody,
-      });
-    }
+    const { executeFirestoreApi } = await import('./firestore-api.ts');
+    await executeFirestoreApi('/api/push/preference', {
+      method: 'POST',
+      body: prefBody,
+    });
   } catch {
     // non-fatal
   }
@@ -311,26 +276,18 @@ export async function syncPushSubscriptionIfAllowed(options?: {
   }).catch(() => {});
 }
 
-export async function fetchServerPushPreference(options?: {
+export async function fetchServerPushPreference(_options?: {
   bearerToken?: string | null;
   apiFetch?: OptionalApiFetch;
 }): Promise<{ enabled: boolean; hasSubscription: boolean } | null> {
   try {
     const deviceId = getOrCreatePushDeviceId();
     const url = `/api/push/preference?deviceId=${encodeURIComponent(deviceId)}`;
-    if (options?.apiFetch) {
-      return await options.apiFetch<{
-        enabled: boolean;
-        hasSubscription: boolean;
-      }>(url, { method: 'GET' });
-    }
-    const res = await fetch(url, {
-      credentials: 'include',
-      headers: buildAuthHeaders(options?.bearerToken),
-      cache: 'no-store',
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as { enabled: boolean; hasSubscription: boolean };
+    const { executeFirestoreApi } = await import('./firestore-api.ts');
+    return await executeFirestoreApi<{
+      enabled: boolean;
+      hasSubscription: boolean;
+    }>(url, { method: 'GET' });
   } catch {
     return null;
   }

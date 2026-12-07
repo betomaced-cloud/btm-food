@@ -635,73 +635,11 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   const handleConfigForgotReset = useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      setConfigForgotError(null);
-      const cleanCode = configForgotCode.replace(/\D/g, '').slice(0, 6);
-      if (cleanCode.length !== 6) {
-        setConfigForgotError('Informe o código de 6 dígitos recebido no e-mail.');
-        return;
-      }
-      const nextPwd = configForgotNewPwd.trim();
-      const forgotPwdErr = validateStrongPassword(nextPwd);
-      if (forgotPwdErr) {
-        setConfigForgotError(forgotPwdErr);
-        return;
-      }
-      if (nextPwd !== configForgotConfirmPwd.trim()) {
-        setConfigForgotError('A confirmação da nova senha não confere.');
-        return;
-      }
-      setConfigForgotBusy(true);
-      try {
-        const res = await fetch('/api/auth/password-recovery/confirm', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            portal: 'ADM',
-            email: configForgotEmail.trim().toLowerCase(),
-            code: cleanCode,
-            newPassword: nextPwd,
-            confirmPassword: configForgotConfirmPwd.trim(),
-          }),
-        });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          setConfigForgotError(
-            json?.error || 'Código de recuperação inválido ou expirado.'
-          );
-          return;
-        }
-        setConfigForgotStep('request');
-        setConfigForgotEmail('');
-        setConfigForgotCode('');
-        setConfigForgotInfo(null);
-        setConfigForgotNewPwd('');
-        setConfigForgotConfirmPwd('');
-        setConfigForgotError(null);
-        setConfigForgotOpen(false);
-        setConfigUnlockPassword('');
-        setConfigUnlockError(null);
-        setConfigUnlockInfo(
-          'Nova senha do ADM salva! Digite sua nova senha abaixo para entrar.'
-        );
-        await refreshAdmPasswordStatus();
-        onNotify('ok', 'Nova senha do ADM salva com sucesso!');
-      } catch (err: unknown) {
-        setConfigForgotError(
-          err instanceof Error ? err.message : 'Erro ao salvar nova senha do ADM.'
-        );
-      } finally {
-        setConfigForgotBusy(false);
-      }
+      setConfigForgotError(
+        'Clique no link oficial enviado pelo Firebase para o seu e-mail para redefinir a senha.'
+      );
     },
-    [
-      configForgotCode,
-      configForgotConfirmPwd,
-      configForgotEmail,
-      configForgotNewPwd,
-      onNotify,
-      refreshAdmPasswordStatus,
-    ]
+    []
   );
 
   const runAdmCall = useCallback(
@@ -1772,11 +1710,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
   const handleChangeMasterPwd = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanCode = changeAdmCurrentPwd.replace(/\D/g, '').slice(0, 6);
-    if (cleanCode.length !== 6) {
-      onNotify('err', 'Informe o código de 6 dígitos enviado para o e-mail do ADM.');
-      return;
-    }
     const changePwdErr = validateStrongPassword(changeAdmNewPwd);
     if (changePwdErr) {
       onNotify('err', changePwdErr);
@@ -1787,7 +1720,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         apiFetch('/api/adm/set-master-password', {
           method: 'POST',
           body: JSON.stringify({
-            emailCode: cleanCode,
             newPassword: changeAdmNewPwd,
           }),
         }),
@@ -6661,18 +6593,10 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                 )}
               </div>
 
-              {/* Trocar Senha ADM (sempre exigindo código de 6 dígitos por e-mail) */}
+              {/* Trocar Senha ADM (salva direto no Firestore + opção de link Firebase) */}
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  const cleanCode = configChangeEmailCode.replace(/\D/g, '').slice(0, 6);
-                  if (cleanCode.length !== 6) {
-                    onNotify(
-                      'err',
-                      'Informe o código de 6 dígitos enviado para o e-mail do ADM.'
-                    );
-                    return;
-                  }
                   const cfgPwdErr = validateStrongPassword(configNewAdmPwd);
                   if (cfgPwdErr) {
                     onNotify('err', cfgPwdErr);
@@ -6687,7 +6611,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                       apiFetch('/api/adm/set-master-password', {
                         method: 'POST',
                         body: JSON.stringify({
-                          emailCode: cleanCode,
                           newPassword: configNewAdmPwd,
                         }),
                       }),
@@ -6713,7 +6636,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                       Trocar Senha do ADM
                     </h2>
                     <p className="text-[11px] text-slate-500">
-                      Envie o link oficial de redefinição de senha do Firebase para o e-mail do ADM.
+                      Salva a nova senha master do Financeiro e Configurações direto no Firestore, ou envie o link de redefinição do login pelo Firebase.
                     </p>
                   </div>
                 </div>
@@ -6753,26 +6676,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                       {configChangeCodeSentMsg}
                     </p>
                   )}
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Código de 6 dígitos recebido no e-mail *
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    required
-                    value={configChangeEmailCode}
-                    onChange={(e) =>
-                      setConfigChangeEmailCode(
-                        e.target.value.replace(/\D/g, '').slice(0, 6)
-                      )
-                    }
-                    placeholder="000000"
-                    className="w-full h-9 px-3 rounded-lg border border-orange-200 text-xs font-mono-num font-extrabold tracking-widest text-center text-[#FF6A00] focus:outline-none focus:border-[#FF6A00]"
-                  />
                 </div>
 
                 <div>
