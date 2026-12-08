@@ -872,6 +872,22 @@ export const PasswordInput: React.FC<
   );
 };
 
+function maskBirthDateInput(raw: string): string {
+  const digits = String(raw ?? '').replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
+function toBirthDateDisplay(raw: string): string {
+  const trimmed = String(raw ?? '').trim();
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (isoMatch) {
+    return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+  }
+  return maskBirthDateInput(trimmed);
+}
+
 export const BirthDateAgeFields: React.FC<{
   value: string;
   onChange: (value: string) => void;
@@ -885,9 +901,10 @@ export const BirthDateAgeFields: React.FC<{
   labelClassName = 'block text-xs font-bold text-[#FF6A00] mb-1',
   inputClassName = 'w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]',
 }) => {
-  const age = calculateAgeFromBirthDate(value);
+  const displayValue = toBirthDateDisplay(value);
+  const age = calculateAgeFromBirthDate(displayValue);
   const isUnderage = age !== null && age < 18;
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const isCompleteInvalid = displayValue.length === 10 && age === null;
 
   return (
     <div className={compact ? 'space-y-1.5' : 'space-y-2'}>
@@ -895,12 +912,15 @@ export const BirthDateAgeFields: React.FC<{
         <div>
           <label className={labelClassName}>Data de Nascimento *</label>
           <input
-            type="date"
+            type="text"
+            inputMode="numeric"
+            autoComplete="bday"
             required
-            max={todayIso}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            className={inputClassName}
+            maxLength={10}
+            placeholder="DD/MM/AAAA"
+            value={displayValue}
+            onChange={(e) => onChange(maskBirthDateInput(e.target.value))}
+            className={`${inputClassName} font-mono-num`}
           />
         </div>
         <div>
@@ -919,6 +939,11 @@ export const BirthDateAgeFields: React.FC<{
           />
         </div>
       </div>
+      {isCompleteInvalid && (
+        <div className="rounded-xl bg-red-50 border border-red-300 px-3 py-2 text-xs font-bold text-red-700">
+          Informe uma data válida no formato DD/MM/AAAA.
+        </div>
+      )}
       {isUnderage && (
         <div className="rounded-xl bg-red-50 border border-red-300 px-3 py-2 text-xs font-extrabold text-red-700">
           {ADULT_AGE_ERROR}
