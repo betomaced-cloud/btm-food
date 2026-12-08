@@ -72,6 +72,8 @@
                 }
               },
             });
+          } else if (typeof window.fetch === 'function') {
+            window.fetch = window.fetch.bind(window);
           }
         } catch (_) {}
         try {

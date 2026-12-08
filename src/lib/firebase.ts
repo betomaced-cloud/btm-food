@@ -1,8 +1,29 @@
 import { initializeApp, getApps } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  browserSessionPersistence,
+  getAuth,
+  initializeAuth,
+  inMemoryPersistence,
+  type Auth,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import type { Messaging } from 'firebase/messaging';
 import firebaseConfig from '../../firebase-applet-config.json';
+
+// Garante que self.fetch / window.fetch nunca falhe com "Can only call Window.fetch on instances of Window"
+// quando o Firebase Auth SDK (FetchProvider) invoca fetch desvinculado no iOS Safari / WebKit.
+if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
+  try {
+    const boundFetch = window.fetch.bind(window);
+    const desc = Object.getOwnPropertyDescriptor(window, 'fetch');
+    if (!desc || desc.writable) {
+      window.fetch = boundFetch;
+    }
+  } catch {
+    // ignora ambientes onde window.fetch é somente leitura
+  }
+}
 
 function resolveFirebaseApiKey(): string {
   const runtimeKey =
@@ -35,7 +56,25 @@ export const db = getFirestore(
   resolvedFirebaseConfig.firestoreDatabaseId || '(default)'
 );
 
-export const auth = getAuth(app);
+function createSafeFirebaseAuth(): Auth {
+  if (typeof window === 'undefined') {
+    return getAuth(app);
+  }
+  try {
+    // Evita travamentos do IndexedDB e bloqueio de iframe cross-origin no iOS Safari / PWA
+    return initializeAuth(app, {
+      persistence: [
+        browserLocalPersistence,
+        browserSessionPersistence,
+        inMemoryPersistence,
+      ],
+    });
+  } catch {
+    return getAuth(app);
+  }
+}
+
+export const auth = createSafeFirebaseAuth();
 
 export enum OperationType {
   CREATE = 'create',

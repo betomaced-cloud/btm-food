@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'btmfood-shell-v42';
+const SHELL_CACHE = 'btmfood-shell-v43';
 const MEDIA_CACHE = 'btmfood-media-v19';
 const ACTIVE_CACHES = [SHELL_CACHE, MEDIA_CACHE];
 

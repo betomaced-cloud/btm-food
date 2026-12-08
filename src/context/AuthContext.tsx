@@ -165,9 +165,32 @@ function getFirebaseErrorCode(err: unknown): string {
     : '';
 }
 
+async function withAuthNetworkRetry<T>(
+  operation: () => Promise<T>,
+  maxRetries = 2
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await operation();
+    } catch (err: unknown) {
+      lastError = err;
+      const code = getFirebaseErrorCode(err);
+      if (code !== 'auth/network-request-failed' || attempt >= maxRetries) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 450 * (attempt + 1)));
+    }
+  }
+  throw lastError;
+}
+
 function translateFirebaseError(err: unknown): string {
   const code = getFirebaseErrorCode(err);
   const rawMessage = err instanceof Error ? err.message : String(err ?? '');
+  if (code === 'auth/network-request-failed') {
+    console.warn('[BTMFood Auth] network-request-failed:', err);
+  }
   if (
     code.includes('api-key-not-valid') ||
     rawMessage.toLowerCase().includes('api-key-not-valid') ||
@@ -192,7 +215,7 @@ function translateFirebaseError(err: unknown): string {
     case 'auth/too-many-requests':
       return 'Muitas tentativas em sequência. Aguarde alguns instantes e tente novamente.';
     case 'auth/network-request-failed':
-      return 'Não foi possível conectar ao Firebase Authentication. Verifique sua internet ou se este domínio está autorizado no Firebase.';
+      return 'Falha temporária de conexão com o servidor de cadastro/login. Verifique sua internet (Wi-Fi/4G), desative VPN ou bloqueador se houver e toque novamente.';
     case 'auth/popup-closed-by-user':
       return 'Login cancelado antes da conclusão.';
     case 'auth/operation-not-allowed':
@@ -558,10 +581,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     async (email: string, password: string): Promise<User | null> => {
       setAuthError(null);
       try {
-        const cred = await signInWithEmailAndPassword(
-          auth,
-          email.trim().toLowerCase(),
-          password
+        const cred = await withAuthNetworkRetry(() =>
+          signInWithEmailAndPassword(
+            auth,
+            email.trim().toLowerCase(),
+            password
+          )
         );
         setUser(cred.user);
         return cred.user;
@@ -581,10 +606,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     ): Promise<User | null> => {
       setAuthError(null);
       try {
-        const cred = await createUserWithEmailAndPassword(
-          auth,
-          email.trim().toLowerCase(),
-          password
+        const cred = await withAuthNetworkRetry(() =>
+          createUserWithEmailAndPassword(
+            auth,
+            email.trim().toLowerCase(),
+            password
+          )
         );
         if (displayName.trim()) {
           await updateProfile(cred.user, {
@@ -619,10 +646,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       // A validação das 2 últimas senhas ocorre EXCLUSIVAMENTE ao redefinir/trocar senha,
       // nunca bloqueando uma senha válida já aceita pelo Firebase Authentication no login.
       try {
-        const cred = await signInWithEmailAndPassword(
-          auth,
-          cleanIdentifier,
-          payload.password
+        const cred = await withAuthNetworkRetry(() =>
+          signInWithEmailAndPassword(
+            auth,
+            cleanIdentifier,
+            payload.password
+          )
         );
 
         // Senha confirmada pelo Firebase Auth: limpa qualquer trava antiga local ou no Firestore
@@ -765,10 +794,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const cleanEmail = payload.email.trim().toLowerCase();
       let fbUser: User | null = null;
       try {
-        const cred = await createUserWithEmailAndPassword(
-          auth,
-          cleanEmail,
-          payload.password
+        const cred = await withAuthNetworkRetry(() =>
+          createUserWithEmailAndPassword(
+            auth,
+            cleanEmail,
+            payload.password
+          )
         );
         fbUser = cred.user;
         await updateProfile(cred.user, {
@@ -860,10 +891,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       let createdNewAuthUser = false;
       if (email && password) {
         try {
-          const cred = await createUserWithEmailAndPassword(
-            auth,
-            email,
-            password
+          const cred = await withAuthNetworkRetry(() =>
+            createUserWithEmailAndPassword(
+              auth,
+              email,
+              password
+            )
           );
           fbUser = cred.user;
           createdNewAuthUser = true;
@@ -884,14 +917,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           // Mesmo e-mail já existe no Firebase Auth (possivelmente de outro app, ex: Cliente <-> Entregador):
           // autentica com a senha informada para permitir vincular o novo app sem confronto!
           try {
-            const existingCred = await signInWithEmailAndPassword(
-              auth,
-              email,
-              password
+            const existingCred = await withAuthNetworkRetry(() =>
+              signInWithEmailAndPassword(
+                auth,
+                email,
+                password
+              )
             );
             fbUser = existingCred.user;
             createdNewAuthUser = false;
-          } catch {
+          } catch (signInErr: unknown) {
+            const signInCode = getFirebaseErrorCode(signInErr);
+            if (signInCode === 'auth/network-request-failed') {
+              setAuthError(translateFirebaseError(signInErr));
+              return null;
+            }
             const msg =
               'Este e-mail já é usado em outro app do BTM Food. Digite a mesma senha da sua outra conta para criar seu cadastro neste app (ou use Esqueci a senha).';
             setAuthError(msg);
@@ -1003,7 +1043,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           setAuthError(ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
           return false;
         }
-        await sendPasswordResetEmail(auth, cleanEmail);
+        await withAuthNetworkRetry(() =>
+          sendPasswordResetEmail(auth, cleanEmail)
+        );
         markForcedResetEmailSent(cleanEmail);
         return true;
       } catch (err: unknown) {

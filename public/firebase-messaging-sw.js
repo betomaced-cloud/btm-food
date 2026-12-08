@@ -3,7 +3,7 @@ importScripts('https://www.gstatic.com/firebasejs/11.10.0/firebase-app-compat.js
 importScripts('https://www.gstatic.com/firebasejs/11.10.0/firebase-messaging-compat.js');
 
 firebase.initializeApp({
-  apiKey: 'AIzaSyB16juzN8T-MWM29op4a4IXOsFQ3_ehzw',
+  apiKey: 'AIzaSyB16juZcN8t-WHM29op4m4IXOsFQ3_mhzw',
   authDomain: 'btm21-a163c.firebaseapp.com',
   projectId: 'btm21-a163c',
   storageBucket: 'btm21-a163c.firebasestorage.app',
