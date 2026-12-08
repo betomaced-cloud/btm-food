@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AdvancedMarker,
   Map as GoogleMap,
+  RenderingType,
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
@@ -507,6 +508,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           defaultCenter={initialCenter || ALEGRE_ES_CENTER}
           defaultZoom={interactive ? 14 : 13}
           mapId="DEMO_MAP_ID"
+          renderingType={RenderingType.RASTER}
           gestureHandling={interactive ? 'greedy' : 'none'}
           disableDefaultUI={!interactive}
           zoomControl={interactive}

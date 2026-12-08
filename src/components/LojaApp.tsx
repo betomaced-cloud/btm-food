@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ALEGRE_ES_CENTER,
   BTMFOOD_ICON_LOJA_URL,
   BootstrapData,
   Cliente,
@@ -65,6 +66,7 @@ import {
   toCents,
 } from '../types/btm.ts';
 import { summarizeRegionalWeather } from '../lib/weather.ts';
+import { isValidNonZeroCoords } from '../lib/geo-validation.ts';
 import {
   EmailVerificationModal,
   PendingEmailVerification,
@@ -75,6 +77,8 @@ import {
   WeatherResponsibilityWarningBox,
 } from './WeatherAccountabilityBanner.tsx';
 import { PasswordInput } from './PortalChrome.tsx';
+import { CepAddressInput } from './CepAddressFields.tsx';
+import { AddressPinMap, PinCoords } from './AddressPinMap.tsx';
 
 export interface LojaMenuSignal {
   type: 'PERFIL' | 'PEDIDOS' | 'ENDERECO';
@@ -113,6 +117,9 @@ interface LojaAppProps {
     id: number,
     payload: {
       imagemUrl?: string;
+      endereco?: string;
+      lat?: number;
+      lng?: number;
       categoria?: string;
       categoriaOutro?: string;
       usaEntregadorProprio?: boolean;
@@ -251,6 +258,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   );
 
   const lastProcessedMenuTickRef = useRef<number | null>(null);
+  const storeAddressSectionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!menuSignal) return;
@@ -260,6 +268,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       setActiveSection('pedidos');
     } else if (menuSignal.type === 'PERFIL' || menuSignal.type === 'ENDERECO') {
       setActiveSection('perfil');
+      if (menuSignal.type === 'ENDERECO') {
+        window.setTimeout(() => {
+          storeAddressSectionRef.current?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start',
+          });
+        }, 120);
+      }
     }
   }, [menuSignal?.type, menuSignal?.tick]);
 
@@ -343,11 +359,70 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     text: string;
   } | null>(null);
 
+  const [storeAddressDraft, setStoreAddressDraft] = useState('');
+  const [storePinCoords, setStorePinCoords] =
+    useState<PinCoords>(ALEGRE_ES_CENTER);
+  const [storePinConfirmed, setStorePinConfirmed] = useState(false);
+  const [storePinSource, setStorePinSource] = useState<
+    'gps' | 'cep' | 'address' | 'pin' | null
+  >(null);
+  const [storeAddressSaving, setStoreAddressSaving] = useState(false);
+  const [storeAddressFeedback, setStoreAddressFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+
   useEffect(() => {
     if (!loja) return;
     setLogoDraft(loja.imagemUrl || '');
     setLogoFeedback(null);
-  }, [loja?.id, loja?.imagemUrl]);
+    setStoreAddressDraft(loja.endereco || '');
+    const hasCoords = isValidNonZeroCoords(loja.lat, loja.lng);
+    setStorePinCoords(
+      hasCoords
+        ? { lat: Number(loja.lat), lng: Number(loja.lng) }
+        : ALEGRE_ES_CENTER
+    );
+    setStorePinConfirmed(hasCoords);
+    setStorePinSource(hasCoords ? 'address' : null);
+    setStoreAddressFeedback(null);
+  }, [loja?.id, loja?.imagemUrl, loja?.endereco, loja?.lat, loja?.lng]);
+
+  const handleSaveStoreAddress = async () => {
+    if (!loja || !onUpdateLojaConfig) return;
+    const cleaned = storeAddressDraft.trim();
+    if (!cleaned) {
+      setStoreAddressFeedback({
+        type: 'err',
+        text: 'Informe o endereço completo da loja antes de salvar.',
+      });
+      return;
+    }
+    setStoreAddressSaving(true);
+    setStoreAddressFeedback(null);
+    try {
+      await onUpdateLojaConfig(loja.id, {
+        endereco: cleaned,
+        lat: storePinCoords.lat,
+        lng: storePinCoords.lng,
+      });
+      setStorePinConfirmed(true);
+      setStoreAddressFeedback({
+        type: 'ok',
+        text: 'Endereço e posição exata da loja no mapa salvos com sucesso!',
+      });
+    } catch (err: unknown) {
+      setStoreAddressFeedback({
+        type: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Erro ao salvar endereço e localização da loja.',
+      });
+    } finally {
+      setStoreAddressSaving(false);
+    }
+  };
 
   const handleSelectStoreLogoFile = async (
     e: React.ChangeEvent<HTMLInputElement>
@@ -1702,6 +1777,97 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   {String(activeCommissionPct).replace('.', ',')}% POR PEDIDO
                 </span>
               </div>
+            </div>
+
+            {/* Endereço e Localização da Loja no Mapa */}
+            <div
+              ref={storeAddressSectionRef}
+              className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs"
+            >
+              <div className="flex items-center gap-2.5 border-b border-[#FFF0E6] pb-3">
+                <div className="w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
+                  <MapPin className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-neutral-900">
+                    Endereço e Localização da Loja no Mapa
+                  </h3>
+                  <p className="text-xs text-neutral-500">
+                    Atualize o endereço e espete o alfinete no ponto exato da sua loja se cair em local diferente.
+                  </p>
+                </div>
+              </div>
+
+              <CepAddressInput
+                label="Endereço completo da loja *"
+                required
+                value={storeAddressDraft}
+                onChange={(nextVal) => {
+                  setStoreAddressDraft(nextVal);
+                  if (storeAddressFeedback) setStoreAddressFeedback(null);
+                }}
+                onLocationResolved={({ lat, lng, source }) => {
+                  if (!isValidNonZeroCoords(lat, lng)) return;
+                  setStorePinCoords({ lat, lng });
+                  setStorePinConfirmed(true);
+                  setStorePinSource(source);
+                  setStoreAddressFeedback(null);
+                }}
+                placeholder="Rua, número, bairro e cidade"
+              />
+
+              <AddressPinMap
+                value={storePinCoords}
+                pinLabel="Sua loja aqui"
+                title="Localização exata da loja no mapa"
+                helperText="Se o endereço cair em local diferente, toque no mapa ou arraste o alfinete até a porta da sua loja."
+                realLocationObtained={storePinConfirmed}
+                locationSource={storePinSource}
+                onRealLocationObtained={(coords) => {
+                  setStorePinCoords(coords);
+                  setStorePinConfirmed(true);
+                  setStorePinSource('gps');
+                  setStoreAddressFeedback(null);
+                }}
+                onManualPinChange={(coords) => {
+                  setStorePinCoords(coords);
+                  setStorePinConfirmed(true);
+                  setStorePinSource('pin');
+                  setStoreAddressFeedback(null);
+                }}
+                onChange={(coords) => {
+                  setStorePinCoords(coords);
+                }}
+              />
+
+              {storeAddressFeedback && (
+                <p
+                  className={`text-xs font-bold px-3 py-2 rounded-xl border ${
+                    storeAddressFeedback.type === 'ok'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-red-50 border-red-200 text-red-700'
+                  }`}
+                >
+                  {storeAddressFeedback.text}
+                </p>
+              )}
+
+              <button
+                type="button"
+                disabled={
+                  busy ||
+                  storeAddressSaving ||
+                  !onUpdateLojaConfig ||
+                  !storeAddressDraft.trim()
+                }
+                onClick={() => void handleSaveStoreAddress()}
+                className="w-full sm:w-auto h-10 px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+              >
+                <Check className="w-4 h-4" />
+                {storeAddressSaving
+                  ? 'Salvando localização...'
+                  : 'Salvar Endereço e Localização da Loja'}
+              </button>
             </div>
 
             {/* Trocar Logo da Loja & Trocar Senha de Acesso */}

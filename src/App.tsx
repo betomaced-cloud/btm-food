@@ -74,6 +74,8 @@ import { WeatherResponsibilityWarningBox } from './components/WeatherAccountabil
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { CepAddressInput } from './components/CepAddressFields.tsx';
+import { AddressPinMap, PinCoords } from './components/AddressPinMap.tsx';
+import { isValidNonZeroCoords } from './lib/geo-validation.ts';
 import {
   enableClientPushNotifications,
   getPushPermissionState,
@@ -926,6 +928,12 @@ const BtmfoodWorkspace: React.FC = () => {
     crlvArquivoDataUrl: '',
     crlvArquivoNome: '',
   });
+  const [signupPinCoords, setSignupPinCoords] =
+    useState<PinCoords>(ALEGRE_ES_CENTER);
+  const [signupPinConfirmed, setSignupPinConfirmed] = useState(false);
+  const [signupPinSource, setSignupPinSource] = useState<
+    'gps' | 'cep' | 'address' | 'pin' | null
+  >(null);
   const [portalFormError, setPortalFormError] = useState<string | null>(null);
   const [portalSubmitting, setPortalSubmitting] = useState(false);
 
@@ -2390,6 +2398,14 @@ const BtmfoodWorkspace: React.FC = () => {
       categoriaOutro: '',
       endereco: signupForm.endereco.trim(),
       cidade: signupForm.cidade.trim(),
+      lat:
+        portal === 'CLIENTE' || portal === 'LOJA'
+          ? signupPinCoords.lat
+          : undefined,
+      lng:
+        portal === 'CLIENTE' || portal === 'LOJA'
+          ? signupPinCoords.lng
+          : undefined,
       estradaDeChao: signupForm.estradaDeChao,
       cidadeCapital: signupForm.cidadeCapital,
       chavePix: signupForm.chavePix.trim(),
@@ -4647,7 +4663,7 @@ const BtmfoodWorkspace: React.FC = () => {
 
                       {activePortalMeta.id === 'CLIENTE' && (
                         <>
-                          <div className="sm:col-span-2">
+                          <div className="sm:col-span-2 space-y-2.5">
                             <CepAddressInput
                               label="Endereço completo *"
                               required
@@ -4664,7 +4680,35 @@ const BtmfoodWorkspace: React.FC = () => {
                                   cidade: r.cidade || f.cidade,
                                 }))
                               }
+                              onLocationResolved={({ lat, lng, source }) => {
+                                if (!isValidNonZeroCoords(lat, lng)) return;
+                                setSignupPinCoords({ lat, lng });
+                                setSignupPinConfirmed(true);
+                                setSignupPinSource(source);
+                              }}
                               placeholder="Rua, número e bairro"
+                            />
+
+                            <AddressPinMap
+                              value={signupPinCoords}
+                              pinLabel="Sua casa aqui"
+                              title="Marque sua casa no mapa (ajuste o alfinete se necessário)"
+                              helperText="Se o endereço cair em local diferente, toque no ponto exato no mapa ou arraste o alfinete."
+                              realLocationObtained={signupPinConfirmed}
+                              locationSource={signupPinSource}
+                              onRealLocationObtained={(coords) => {
+                                setSignupPinCoords(coords);
+                                setSignupPinConfirmed(true);
+                                setSignupPinSource('gps');
+                              }}
+                              onManualPinChange={(coords) => {
+                                setSignupPinCoords(coords);
+                                setSignupPinConfirmed(true);
+                                setSignupPinSource('pin');
+                              }}
+                              onChange={(coords) => {
+                                setSignupPinCoords(coords);
+                              }}
                             />
                           </div>
 
@@ -4844,7 +4888,7 @@ const BtmfoodWorkspace: React.FC = () => {
                             )}
                           </div>
 
-                          <div className="sm:col-span-2">
+                          <div className="sm:col-span-2 space-y-2.5">
                             <CepAddressInput
                               label="Endereço completo da loja *"
                               required
@@ -4861,7 +4905,35 @@ const BtmfoodWorkspace: React.FC = () => {
                                   cidade: r.cidade || f.cidade,
                                 }))
                               }
+                              onLocationResolved={({ lat, lng, source }) => {
+                                if (!isValidNonZeroCoords(lat, lng)) return;
+                                setSignupPinCoords({ lat, lng });
+                                setSignupPinConfirmed(true);
+                                setSignupPinSource(source);
+                              }}
                               placeholder="Rua, número, bairro e cidade"
+                            />
+
+                            <AddressPinMap
+                              value={signupPinCoords}
+                              pinLabel="Sua loja aqui"
+                              title="Marque a localização exata da loja no mapa"
+                              helperText="Se o endereço cair em local diferente, toque no mapa ou arraste o alfinete até a porta da sua loja."
+                              realLocationObtained={signupPinConfirmed}
+                              locationSource={signupPinSource}
+                              onRealLocationObtained={(coords) => {
+                                setSignupPinCoords(coords);
+                                setSignupPinConfirmed(true);
+                                setSignupPinSource('gps');
+                              }}
+                              onManualPinChange={(coords) => {
+                                setSignupPinCoords(coords);
+                                setSignupPinConfirmed(true);
+                                setSignupPinSource('pin');
+                              }}
+                              onChange={(coords) => {
+                                setSignupPinCoords(coords);
+                              }}
                             />
                           </div>
 
@@ -6940,7 +7012,16 @@ export default function App() {
         {quotaExceeded && (
           <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
             <span>
-              Limite temporário do mapa atingido. Entre em contato com o suporte do BTM Food para regularizar a cota do Google Maps.
+              Google Maps Platform quota reached. If you are the app owner, visit{' '}
+              <a
+                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-semibold text-amber-950 hover:text-amber-800"
+              >
+                maps developer site
+              </a>{' '}
+              for instructions to update your account.
             </span>
           </div>
         )}

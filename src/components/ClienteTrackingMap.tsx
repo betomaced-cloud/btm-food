@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AdvancedMarker,
   Map as GoogleMap,
+  RenderingType,
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
@@ -391,6 +392,7 @@ export const ClienteTrackingMap: React.FC<ClienteTrackingMapProps> = ({
           defaultCenter={initialCenter}
           defaultZoom={15}
           mapId="DEMO_MAP_ID"
+          renderingType={RenderingType.RASTER}
           gestureHandling="greedy"
           internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
           style={{ width: '100%', height: '100%' }}

@@ -3,6 +3,7 @@ import {
   AdvancedMarker,
   InfoWindow,
   Map as GoogleMap,
+  RenderingType,
   useAdvancedMarkerRef,
   useMap,
   useMapsLibrary,
@@ -727,6 +728,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
             defaultCenter={initialCenter}
             defaultZoom={initialZoom}
             mapId="DEMO_MAP_ID"
+            renderingType={RenderingType.RASTER}
             gestureHandling="greedy"
             internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
             style={{ width: '100%', height: '100%' }}

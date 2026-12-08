@@ -871,6 +871,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     enderecoPadrao: '',
     estradaDeChao: false,
   });
+  const [profilePinCoords, setProfilePinCoords] =
+    useState<PinCoords>(ALEGRE_ES_CENTER);
+  const [profilePinConfirmed, setProfilePinConfirmed] = useState(false);
+  const [profilePinSource, setProfilePinSource] = useState<
+    'gps' | 'cep' | 'address' | 'pin' | null
+  >(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [checkoutCpfError, setCheckoutCpfError] = useState<string | null>(null);
   const [pendingVerify, setPendingVerify] =
@@ -915,7 +921,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const [quickAddrPinMoved, setQuickAddrPinMoved] = useState(false);
   const [quickAddrRealLocationOk, setQuickAddrRealLocationOk] = useState(false);
   const [quickAddrLocationSource, setQuickAddrLocationSource] = useState<
-    'gps' | 'cep' | 'address' | null
+    'gps' | 'cep' | 'address' | 'pin' | null
   >(null);
   const [gpsLocatingNow, setGpsLocatingNow] = useState(false);
   const [editingAddressId, setEditingAddressId] = useState<string | 'NEW'>('NEW');
@@ -927,7 +933,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const [editAddrPinMoved, setEditAddrPinMoved] = useState(false);
   const [editAddrRealLocationOk, setEditAddrRealLocationOk] = useState(false);
   const [editAddrLocationSource, setEditAddrLocationSource] = useState<
-    'gps' | 'cep' | 'address' | null
+    'gps' | 'cep' | 'address' | 'pin' | null
   >(null);
   const [addressSavedMsg, setAddressSavedMsg] = useState<string | null>(null);
   const [addressWeatherCheck, setAddressWeatherCheck] = useState<{
@@ -1126,6 +1132,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         enderecoPadrao: myCliente.enderecoPadrao,
         estradaDeChao: Boolean(myCliente.estradaDeChao),
       });
+      const hasValidSaved = isValidNonZeroCoords(myCliente.lat, myCliente.lng);
+      setProfilePinCoords(
+        hasValidSaved
+          ? { lat: Number(myCliente.lat), lng: Number(myCliente.lng) }
+          : clientGpsCoords
+      );
+      setProfilePinConfirmed(hasValidSaved);
+      setProfilePinSource(hasValidSaved ? 'address' : null);
     } else {
       setProfileForm({
         nome: userName || '',
@@ -1135,9 +1149,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         enderecoPadrao: customEndereco || '',
         estradaDeChao: estradaDeChaoDraft,
       });
+      setProfilePinCoords(clientGpsCoords);
+      setProfilePinConfirmed(false);
+      setProfilePinSource(null);
     }
     setActiveMenuScreen('perfil');
-  }, [isGuestMode, onRequireLogin, myCliente, userName, userEmail, customEndereco, estradaDeChaoDraft]);
+  }, [isGuestMode, onRequireLogin, myCliente, userName, userEmail, customEndereco, estradaDeChaoDraft, clientGpsCoords]);
 
   const openEnderecosScreen = useCallback(() => {
     if (isGuestMode) {
@@ -3050,8 +3067,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         cpf: formattedCpf,
         email: emailClean,
         enderecoPadrao: profileForm.enderecoPadrao.trim(),
-        lat: clientGpsCoords.lat,
-        lng: clientGpsCoords.lng,
+        lat: profilePinCoords.lat,
+        lng: profilePinCoords.lng,
         estradaDeChao: Boolean(myCliente.estradaDeChao),
         cidadeCapital: false,
       });
@@ -3075,8 +3092,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         cpf: formattedCpf,
         email: emailClean,
         enderecoPadrao: profileForm.enderecoPadrao.trim(),
-        lat: clientGpsCoords.lat,
-        lng: clientGpsCoords.lng,
+        lat: profilePinCoords.lat,
+        lng: profilePinCoords.lng,
         estradaDeChao: profileForm.estradaDeChao,
         cidadeCapital: false,
       });
@@ -7620,7 +7637,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 />
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-2.5">
                 <CepAddressInput
                   label="Endereço"
                   required
@@ -7632,6 +7649,33 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       enderecoPadrao: nextVal,
                     }))
                   }
+                  onLocationResolved={({ lat, lng, source }) => {
+                    if (!isValidNonZeroCoords(lat, lng)) return;
+                    setProfilePinCoords({ lat, lng });
+                    setProfilePinConfirmed(true);
+                    setProfilePinSource(source);
+                  }}
+                />
+                <AddressPinMap
+                  value={profilePinCoords}
+                  pinLabel="Sua casa aqui"
+                  title="Localização exata no mapa"
+                  helperText="Se o endereço cair em local diferente, toque no mapa ou arraste o alfinete até o ponto certo."
+                  realLocationObtained={profilePinConfirmed}
+                  locationSource={profilePinSource}
+                  onRealLocationObtained={(coords) => {
+                    setProfilePinCoords(coords);
+                    setProfilePinConfirmed(true);
+                    setProfilePinSource('gps');
+                  }}
+                  onManualPinChange={(coords) => {
+                    setProfilePinCoords(coords);
+                    setProfilePinConfirmed(true);
+                    setProfilePinSource('pin');
+                  }}
+                  onChange={(coords) => {
+                    setProfilePinCoords(coords);
+                  }}
                 />
               </div>
 
@@ -7905,6 +7949,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
                 <AddressPinMap
                   value={editAddrPinCoords}
+                  pinLabel="Sua casa aqui"
                   requireRealLocation
                   realLocationObtained={editAddrRealLocationOk}
                   locationSource={editAddrLocationSource}
@@ -7915,11 +7960,15 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     setEditAddrLocationSource('gps');
                     setAddressSavedMsg(null);
                   }}
+                  onManualPinChange={(coords) => {
+                    setEditAddrPinCoords(coords);
+                    setEditAddrPinMoved(true);
+                    setEditAddrRealLocationOk(true);
+                    setEditAddrLocationSource('pin');
+                    setAddressSavedMsg(null);
+                  }}
                   onChange={(coords) => {
                     setEditAddrPinCoords(coords);
-                    if (editAddrRealLocationOk) {
-                      setEditAddrPinMoved(true);
-                    }
                   }}
                 />
 
@@ -9009,6 +9058,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     />
                     <AddressPinMap
                       value={quickAddrPinCoords}
+                      pinLabel="Sua casa aqui"
                       requireRealLocation
                       realLocationObtained={quickAddrRealLocationOk}
                       locationSource={quickAddrLocationSource}
@@ -9018,11 +9068,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         setQuickAddrRealLocationOk(true);
                         setQuickAddrLocationSource('gps');
                       }}
+                      onManualPinChange={(coords) => {
+                        setQuickAddrPinCoords(coords);
+                        setQuickAddrPinMoved(true);
+                        setQuickAddrRealLocationOk(true);
+                        setQuickAddrLocationSource('pin');
+                      }}
                       onChange={(coords) => {
                         setQuickAddrPinCoords(coords);
-                        if (quickAddrRealLocationOk) {
-                          setQuickAddrPinMoved(true);
-                        }
                       }}
                     />
                     <label className="flex items-center gap-2 text-xs font-bold text-neutral-700 cursor-pointer select-none">
