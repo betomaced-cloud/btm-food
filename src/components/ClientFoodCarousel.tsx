@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, ChevronLeft, ChevronRight, UtensilsCrossed } from 'lucide-react';
+import { ChevronLeft, ChevronRight, UtensilsCrossed } from 'lucide-react';
+import sushiAdWomanImg from '../assets/images/btm_sushi_ad_menu_1796770273763.jpg';
 import moquecaImg from '../assets/images/dish_moqueca_capixaba_1796686872120.jpg';
 import tortaImg from '../assets/images/dish_torta_capixaba_1796686875542.jpg';
 import pizzaImg from '../assets/images/dish_pizza_artesanal_1796686874431.jpg';
@@ -13,9 +14,19 @@ export interface FoodCarouselSlide {
   image: string;
   alt: string;
   fallbackGradient: string;
+  objectPosition?: string;
 }
 
 export const CLIENT_FOOD_SLIDES: FoodCarouselSlide[] = [
+  {
+    id: 'sushi-btm-app',
+    name: 'BTMFood',
+    subtitle: 'Peça sushi, pizza, hambúrguer, churrasco e muito mais direto pelo BTMFood com entrega rápida.',
+    image: sushiAdWomanImg,
+    alt: 'Cliente comprando pelo aplicativo BTMFood com pizza, hambúrguer, churrasco e sushi na tela e barca de sushi na mesa',
+    fallbackGradient: 'from-[#2a1508] via-[#5c260a] to-[#120b07]',
+    objectPosition: 'object-[55%_22%]',
+  },
   {
     id: 'moqueca-capixaba',
     name: 'Moqueca Capixaba',
@@ -58,7 +69,7 @@ export const CLIENT_FOOD_SLIDES: FoodCarouselSlide[] = [
   },
 ];
 
-const AUTOPLAY_MS = 4000;
+const AUTOPLAY_MS = 3500;
 
 interface ClientFoodCarouselProps {
   variant: 'fullscreen-prelogin' | 'empty-region';
@@ -68,7 +79,6 @@ interface ClientFoodCarouselProps {
 
 export const ClientFoodCarousel: React.FC<ClientFoodCarouselProps> = ({
   variant,
-  onOrderNow,
   bottomSlot,
 }) => {
   const [activeIndex, setActiveIndex] = useState(0);
@@ -163,12 +173,18 @@ export const ClientFoodCarousel: React.FC<ClientFoodCarouselProps> = ({
                     src={slide.image}
                     alt={slide.alt}
                     referrerPolicy="no-referrer"
-                    loading="eager"
+                    loading={
+                      isActive || idx === (activeIndex + 1) % total
+                        ? 'eager'
+                        : 'lazy'
+                    }
                     decoding="async"
                     onError={() =>
                       setFailedImages((prev) => ({ ...prev, [slide.id]: true }))
                     }
-                    className={`w-full h-full object-cover object-center transition-transform duration-[4200ms] ease-out motion-reduce:transition-none ${
+                    className={`w-full h-full object-cover ${
+                      slide.objectPosition ?? 'object-center'
+                    } transition-transform duration-[3600ms] ease-out motion-reduce:transition-none ${
                       isActive ? 'scale-[1.06]' : 'scale-100'
                     }`}
                   />
@@ -190,6 +206,45 @@ export const ClientFoodCarousel: React.FC<ClientFoodCarouselProps> = ({
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-black/90 via-black/35 to-black/25"
         />
+
+        {/* Selo Disponível na Play Store no canto superior direito */}
+        {isFullscreen && (
+          <div
+            aria-label="Disponível na Play Store"
+            className="absolute top-4 right-4 sm:top-6 sm:right-6 z-[4] inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-black/75 backdrop-blur-md border border-white/25 shadow-lg shadow-black/40"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              className="w-6 h-6 shrink-0"
+            >
+              <path
+                d="M3.609 1.814L13.792 12 3.61 22.186a1.73 1.73 0 0 1-.61-1.325V3.14c0-.515.23-.99.609-1.326z"
+                fill="#00D2FF"
+              />
+              <path
+                d="M17.206 8.586L13.792 12l3.414 3.414 3.854-2.201c.78-.445.78-1.981 0-2.426l-3.854-2.201z"
+                fill="#FFC900"
+              />
+              <path
+                d="M3.609 22.186L13.792 12l3.414 3.414-12.14 6.935c-.553.316-1.08.165-1.457-.163z"
+                fill="#FF3A44"
+              />
+              <path
+                d="M3.609 1.814c.377-.328.904-.479 1.457-.163l12.14 6.935L13.792 12 3.609 1.814z"
+                fill="#00F076"
+              />
+            </svg>
+            <div className="flex flex-col text-left leading-none">
+              <span className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-white/80">
+                Disponível na
+              </span>
+              <span className="mt-0.5 font-display text-xs sm:text-sm font-extrabold tracking-tight text-white">
+                Play Store
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Botões discretos anterior / próximo */}
         <button
@@ -249,23 +304,11 @@ export const ClientFoodCarousel: React.FC<ClientFoodCarouselProps> = ({
               </p>
             </div>
 
-            {isFullscreen && onOrderNow && (
-              <div className="shrink-0">
-                <button
-                  type="button"
-                  onClick={onOrderNow}
-                  className="group min-h-[54px] px-7 sm:px-8 py-3.5 rounded-2xl bg-[#FF6A00] hover:bg-[#E55A00] active:scale-[0.98] text-white font-display text-base sm:text-lg font-extrabold tracking-tight inline-flex items-center justify-center gap-2.5 shadow-xl shadow-black/35 transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black"
-                >
-                  <span>Quero pedir agora</span>
-                  <ArrowRight className="w-5 h-5 shrink-0 transition-transform duration-200 group-hover:translate-x-1" />
-                </button>
-              </div>
-            )}
           </div>
 
-          {/* Indicadores de progresso clicáveis com nomes dos 5 pratos */}
+          {/* Indicadores de progresso clicáveis com nomes dos pratos */}
           <div
-            className="mt-7 sm:mt-8 grid grid-cols-5 gap-2 sm:gap-3"
+            className="mt-7 sm:mt-8 grid grid-cols-6 gap-2 sm:gap-3"
             role="tablist"
             aria-label="Selecionar prato do carrossel"
           >

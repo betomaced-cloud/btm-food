@@ -3756,16 +3756,26 @@ const BtmfoodWorkspace: React.FC = () => {
             }
           >
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              {isEditMode ? (
+              {isClientePortal ? (
                 <button
                   type="button"
                   onClick={() => {
-                    if (isClientePortal) {
-                      setShowPortalLauncher(false);
-                      setSelectedPortal(null);
-                    } else {
-                      navigateToSeparatedApp('APPS');
-                    }
+                    setShowPortalLauncher(false);
+                    setSelectedPortal(null);
+                    setPortalFormError(null);
+                    clearAuthError();
+                  }}
+                  aria-label="Voltar para a tela principal do app Cliente"
+                  title="Voltar para a tela principal"
+                  className="w-10 h-10 rounded-full bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shadow-xs transition-all active:scale-95 cursor-pointer"
+                >
+                  <ArrowLeft className="w-5 h-5 shrink-0" />
+                </button>
+              ) : isEditMode ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigateToSeparatedApp('APPS');
                   }}
                   className={
                     isUnifiedLoginPortal
@@ -3774,9 +3784,7 @@ const BtmfoodWorkspace: React.FC = () => {
                   }
                 >
                   <ArrowLeft className="w-4 h-4 shrink-0" />
-                  {isClientePortal
-                    ? 'Voltar para as lojas'
-                    : 'Trocar de aplicativo'}
+                  Trocar de aplicativo
                 </button>
               ) : (
                 <span />

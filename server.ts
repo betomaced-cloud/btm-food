@@ -5871,7 +5871,7 @@ async function startServer() {
   // Cabeçalhos padrão PWA para Play Store (TWA), Android e iOS + bloqueio da API de compartilhar do navegador
   app.use((req, res, next) => {
     res.setHeader('Permissions-Policy', 'web-share=()');
-    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     if (/^\/manifest(?:-[a-z]+)?\.(?:json|webmanifest)$/i.test(req.path)) {
       res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
       res.setHeader('Access-Control-Allow-Origin', '*');

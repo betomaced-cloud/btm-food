@@ -6,7 +6,15 @@ import {
   inMemoryPersistence,
   type Auth,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  enableNetwork,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  memoryLocalCache,
+  type Firestore,
+} from 'firebase/firestore';
 import type { Messaging } from 'firebase/messaging';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -50,10 +58,37 @@ export const app = getApps().length
   ? getApps()[0]
   : initializeApp(resolvedFirebaseConfig);
 
-export const db = getFirestore(
-  app,
-  resolvedFirebaseConfig.firestoreDatabaseId || '(default)'
-);
+function createResilientFirestore(): Firestore {
+  const databaseId = resolvedFirebaseConfig.firestoreDatabaseId || '(default)';
+  if (typeof window === 'undefined') {
+    return getFirestore(app, databaseId);
+  }
+  try {
+    // Long-polling evita travamentos de 10s no WebChannel em proxies, Safari/iOS,
+    // redes móveis e iframes, mantendo cache somente em memória (sem cache persistente).
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: {
+          timeoutSeconds: 15,
+        },
+        localCache: memoryLocalCache(),
+      },
+      databaseId
+    );
+  } catch {
+    return getFirestore(app, databaseId);
+  }
+}
+
+export const db = createResilientFirestore();
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    void enableNetwork(db).catch(() => {});
+  });
+}
 
 function createSafeFirebaseAuth(): Auth {
   if (typeof window === 'undefined') {
@@ -131,8 +166,68 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+async function probeFirestoreRestReachability(): Promise<
+  'reachable' | 'misconfigured' | 'network-unreachable'
+> {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+    return 'reachable';
+  }
+  const projectId = (resolvedFirebaseConfig.projectId || '').trim();
+  const databaseId = (
+    resolvedFirebaseConfig.firestoreDatabaseId || '(default)'
+  ).trim();
+  const apiKey = (resolvedFirebaseConfig.apiKey || '').trim();
+  if (!projectId || !apiKey) {
+    return 'misconfigured';
+  }
+
+  const controller =
+    typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = window.setTimeout(() => controller?.abort(), 5000);
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      projectId
+    )}/databases/${encodeURIComponent(
+      databaseId
+    )}/documents/test/connection?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller?.signal,
+    });
+    if (res.status === 400) {
+      return 'misconfigured';
+    }
+    if (res.status === 404) {
+      const bodyText = await res.text().catch(() => '');
+      if (
+        bodyText.includes('database') &&
+        bodyText.includes('does not exist')
+      ) {
+        return 'misconfigured';
+      }
+    }
+    return 'reachable';
+  } catch {
+    return 'network-unreachable';
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 async function testConnection(): Promise<void> {
   if (typeof window === 'undefined') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+  const probe = await probeFirestoreRestReachability();
+  if (probe === 'misconfigured') {
+    console.error('Please check your Firebase configuration.');
+    return;
+  }
+  if (probe === 'network-unreachable') {
+    return;
+  }
+
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -140,12 +235,26 @@ async function testConnection(): Promise<void> {
       error instanceof Error &&
       error.message.includes('the client is offline')
     ) {
-      console.error('Please check your Firebase configuration.');
+      console.warn(
+        'Firestore WebChannel demorou para responder na verificação inicial; reconectando automaticamente.'
+      );
+      void enableNetwork(db).catch(() => {});
     }
   }
 }
 
-void testConnection();
+if (typeof window !== 'undefined') {
+  const scheduleConnectionTest = () => {
+    window.setTimeout(() => {
+      void testConnection();
+    }, 1200);
+  };
+  if (document.readyState === 'complete') {
+    scheduleConnectionTest();
+  } else {
+    window.addEventListener('load', scheduleConnectionTest, { once: true });
+  }
+}
 
 let cachedMessagingPromise: Promise<Messaging | null> | null = null;
 

@@ -257,7 +257,7 @@
   width: 100%;
   transform-origin: left center;
   will-change: transform;
-  animation: btmCarouselProgress 4s linear forwards;
+  animation: btmCarouselProgress 3.5s linear forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
