@@ -266,5 +266,21 @@
   }
 }
 
+.leaflet-container {
+  touch-action: none;
+  font-family: var(--font-sans);
+}
+
+.leaflet-container img,
+.leaflet-container img.leaflet-tile {
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.btm-leaflet-pin-icon {
+  background: transparent;
+  border: 0;
+}
+
 
 
