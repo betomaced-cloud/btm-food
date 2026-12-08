@@ -250,7 +250,7 @@ export async function checkDuplicateInPortalCollection(params: {
 export async function findPortalTargetByEmail(
   portal: ScopedAccountPortal,
   email: string
-): Promise<{ id: number; nome: string } | null> {
+): Promise<{ id: number; nome: string; email: string; authEmail?: string } | null> {
   const emailNorm = String(email ?? '').trim().toLowerCase();
   if (!emailNorm) return null;
   const colName = getPortalCollectionName(portal);
@@ -259,7 +259,9 @@ export async function findPortalTargetByEmail(
     for (const d of snap.docs) {
       if (isSentinelData(d.id, d.data())) continue;
       const raw = d.data();
-      if (String(raw?.email ?? '').trim().toLowerCase() === emailNorm) {
+      const docEmail = String(raw?.email ?? '').trim().toLowerCase();
+      const docAuthEmail = String(raw?.authEmail ?? '').trim().toLowerCase();
+      if (docEmail === emailNorm || (docAuthEmail && docAuthEmail === emailNorm)) {
         const idNum =
           typeof raw?.id === 'number' && Number.isFinite(raw.id)
             ? raw.id
@@ -268,6 +270,8 @@ export async function findPortalTargetByEmail(
           return {
             id: idNum,
             nome: String(raw?.nome ?? '').trim(),
+            email: docEmail || emailNorm,
+            authEmail: docAuthEmail || undefined,
           };
         }
       }
@@ -1732,7 +1736,16 @@ export async function executeFirestoreApi<T = unknown>(
       cardapio: Array.isArray(body.cardapio) ? (body.cardapio as Loja['cardapio']) : [],
       createdAt: nowIso(),
     };
-    await putDoc('lojas', String(id), loja as unknown as Record<string, unknown>);
+    const authEmailNorm = String(
+      body.authEmail || auth.currentUser?.email || emailNorm
+    )
+      .trim()
+      .toLowerCase();
+    await putDoc('lojas', String(id), {
+      ...(loja as unknown as Record<string, unknown>),
+      authEmail: authEmailNorm,
+      authUid: auth.currentUser?.uid || '',
+    });
     await appendRegistro('LOJA_CRIADA', `Loja ${loja.nome} cadastrada.`);
     return loja as T;
   }
@@ -1881,11 +1894,16 @@ export async function executeFirestoreApi<T = unknown>(
       totalPago: '0.00',
       createdAt: nowIso(),
     };
-    await putDoc(
-      'entregadores',
-      String(id),
-      entregador as unknown as Record<string, unknown>
-    );
+    const authEmailNorm = String(
+      body.authEmail || auth.currentUser?.email || emailNorm
+    )
+      .trim()
+      .toLowerCase();
+    await putDoc('entregadores', String(id), {
+      ...(entregador as unknown as Record<string, unknown>),
+      authEmail: authEmailNorm,
+      authUid: auth.currentUser?.uid || '',
+    });
     await appendRegistro('ENTREGADOR_CRIADO', `Entregador ${entregador.nome} cadastrado.`);
     if (pathname === '/api/entregadores/self-register') {
       return { verified: true, entregador } as T;
@@ -2230,7 +2248,16 @@ export async function executeFirestoreApi<T = unknown>(
       saldoCreditos: '0.00',
       createdAt: nowIso(),
     };
-    await putDoc('clientes', String(id), cliente as unknown as Record<string, unknown>);
+    const authEmailNorm = String(
+      body.authEmail || auth.currentUser?.email || emailNorm
+    )
+      .trim()
+      .toLowerCase();
+    await putDoc('clientes', String(id), {
+      ...(cliente as unknown as Record<string, unknown>),
+      authEmail: authEmailNorm,
+      authUid: auth.currentUser?.uid || '',
+    });
     return cliente as T;
   }
 
