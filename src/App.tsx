@@ -75,6 +75,8 @@ import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { CepAddressInput } from './components/CepAddressFields.tsx';
 import { AddressPinMap, PinCoords } from './components/AddressPinMap.tsx';
+import { OtpCodeInput } from './components/OtpCodeInput.tsx';
+import { findPortalTargetByEmail } from './lib/firestore-api.ts';
 import { isValidNonZeroCoords } from './lib/geo-validation.ts';
 import {
   enableClientPushNotifications,
@@ -881,21 +883,54 @@ const BtmfoodWorkspace: React.FC = () => {
   const [resetConfirmPassword, setResetConfirmPassword] = useState('');
   const [resetSentMsg, setResetSentMsg] = useState<string | null>(null);
 
-  // CLIENTE CPF conflict & 3-step Email Password Recovery
+  // CLIENTE CPF conflict, 6-digit Signup Email OTP & 3-step Email Password Recovery
+  const [loginSuccessMsg, setLoginSuccessMsg] = useState<string | null>(null);
   const [cpfConflictValue, setCpfConflictValue] = useState('');
   const [clienteResetStep, setClienteResetStep] = useState<
-    'cpf_email' | 'code' | 'new_password'
-  >('cpf_email');
+    'email' | 'code' | 'new_password'
+  >('email');
   const [clienteResetCpf, setClienteResetCpf] = useState('');
   const [clienteResetEmail, setClienteResetEmail] = useState('');
+  const [clienteResetAuthEmail, setClienteResetAuthEmail] = useState('');
   const [clienteResetCode, setClienteResetCode] = useState('');
   const [clienteResetToken, setClienteResetToken] = useState('');
   const [clienteResetNewPassword, setClienteResetNewPassword] = useState('');
   const [clienteResetConfirmPassword, setClienteResetConfirmPassword] =
     useState('');
+  const [clienteResetCooldown, setClienteResetCooldown] = useState(0);
+  const [clienteResetLocked, setClienteResetLocked] = useState(false);
+  const [clienteResetBusy, setClienteResetBusy] = useState(false);
+  const [clienteResetAdminFallback, setClienteResetAdminFallback] =
+    useState(false);
   const [clienteDeletingCpf, setClienteDeletingCpf] = useState(false);
   const [signupCpfDuplicateError, setSignupCpfDuplicateError] = useState<string | null>(null);
   const lastCheckedSignupCpfRef = useRef<string>('');
+
+  // CLIENTE Cadastro: Verificação de e-mail com código de 6 números
+  const [clienteSignupOtpSent, setClienteSignupOtpSent] = useState(false);
+  const [clienteSignupOtpEmail, setClienteSignupOtpEmail] = useState('');
+  const [clienteSignupOtpCode, setClienteSignupOtpCode] = useState('');
+  const [clienteSignupOtpVerified, setClienteSignupOtpVerified] =
+    useState(false);
+  const [clienteSignupOtpToken, setClienteSignupOtpToken] = useState('');
+  const [clienteSignupOtpCooldown, setClienteSignupOtpCooldown] = useState(0);
+  const [clienteSignupOtpLocked, setClienteSignupOtpLocked] = useState(false);
+  const [clienteSignupOtpBusy, setClienteSignupOtpBusy] = useState(false);
+  const [clienteSignupOtpError, setClienteSignupOtpError] = useState<
+    string | null
+  >(null);
+  const [clienteSignupOtpInfo, setClienteSignupOtpInfo] = useState<
+    string | null
+  >(null);
+
+  useEffect(() => {
+    if (clienteSignupOtpCooldown <= 0 && clienteResetCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setClienteSignupOtpCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+      setClienteResetCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [clienteSignupOtpCooldown > 0, clienteResetCooldown > 0]);
 
   // Signup form
   const [signupForm, setSignupForm] = useState({
@@ -2238,6 +2273,161 @@ const BtmfoodWorkspace: React.FC = () => {
     }
   };
 
+  const resetClienteSignupOtpState = useCallback(() => {
+    setClienteSignupOtpSent(false);
+    setClienteSignupOtpEmail('');
+    setClienteSignupOtpCode('');
+    setClienteSignupOtpVerified(false);
+    setClienteSignupOtpToken('');
+    setClienteSignupOtpCooldown(0);
+    setClienteSignupOtpLocked(false);
+    setClienteSignupOtpBusy(false);
+    setClienteSignupOtpError(null);
+    setClienteSignupOtpInfo(null);
+  }, []);
+
+  // Se o cliente alterar o e-mail após enviar/confirmar o código, exige nova confirmação
+  useEffect(() => {
+    const currentEmail = signupForm.email.trim().toLowerCase();
+    if (clienteSignupOtpEmail && currentEmail !== clienteSignupOtpEmail) {
+      resetClienteSignupOtpState();
+    }
+  }, [signupForm.email, clienteSignupOtpEmail, resetClienteSignupOtpState]);
+
+  const handleSendClienteSignupOtp = async () => {
+    clearAuthError();
+    setPortalFormError(null);
+    setClienteSignupOtpError(null);
+    setClienteSignupOtpInfo(null);
+
+    const emailClean = signupForm.email.trim().toLowerCase();
+    if (!isValidEmail(emailClean)) {
+      setClienteSignupOtpError(
+        'Digite um e-mail válido antes de enviar o código.'
+      );
+      return;
+    }
+    if (
+      signupForm.confirmEmail.trim() &&
+      signupForm.confirmEmail.trim().toLowerCase() !== emailClean
+    ) {
+      setClienteSignupOtpError(
+        'Os dois campos de e-mail precisam ser iguais.'
+      );
+      return;
+    }
+
+    setClienteSignupOtpBusy(true);
+    try {
+      const resp = await fetch('/api/auth/cliente-email-otp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: emailClean, purpose: 'SIGNUP' }),
+      });
+      const body = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        retryAfterSeconds?: number;
+        resendCooldownSeconds?: number;
+      };
+
+      if (!resp.ok || !body.ok) {
+        if (resp.status === 429 && typeof body.retryAfterSeconds === 'number') {
+          setClienteSignupOtpCooldown(body.retryAfterSeconds);
+          setClienteSignupOtpSent(true);
+          setClienteSignupOtpEmail(emailClean);
+        }
+        setClienteSignupOtpError(
+          body.error || 'Não foi possível enviar o código para seu e-mail.'
+        );
+        return;
+      }
+
+      setClienteSignupOtpSent(true);
+      setClienteSignupOtpEmail(emailClean);
+      setClienteSignupOtpCode('');
+      setClienteSignupOtpVerified(false);
+      setClienteSignupOtpToken('');
+      setClienteSignupOtpLocked(false);
+      setClienteSignupOtpCooldown(body.resendCooldownSeconds ?? 60);
+      setClienteSignupOtpInfo(
+        'Código de 6 números enviado para seu e-mail. Válido por 10 minutos.'
+      );
+    } catch {
+      setClienteSignupOtpError(
+        'Erro de conexão ao enviar o código de verificação.'
+      );
+    } finally {
+      setClienteSignupOtpBusy(false);
+    }
+  };
+
+  const handleVerifyClienteSignupOtp = async (codeOverride?: string) => {
+    const emailClean = (
+      clienteSignupOtpEmail || signupForm.email
+    ).trim().toLowerCase();
+    const cleanCode = (codeOverride ?? clienteSignupOtpCode)
+      .replace(/\D/g, '')
+      .slice(0, 6);
+
+    if (!isValidEmail(emailClean)) {
+      setClienteSignupOtpError('Informe um e-mail válido.');
+      return;
+    }
+    if (cleanCode.length !== 6) {
+      setClienteSignupOtpError('Digite os 6 números do código recebido.');
+      return;
+    }
+
+    setClienteSignupOtpBusy(true);
+    setClienteSignupOtpError(null);
+    try {
+      const resp = await fetch('/api/auth/cliente-email-otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: emailClean,
+          purpose: 'SIGNUP',
+          code: cleanCode,
+        }),
+      });
+      const body = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        verificationToken?: string;
+        locked?: boolean;
+        expired?: boolean;
+        error?: string;
+      };
+
+      if (!resp.ok || !body.ok || !body.verificationToken) {
+        if (body.locked) {
+          setClienteSignupOtpLocked(true);
+          setClienteSignupOtpCooldown(0);
+        }
+        setClienteSignupOtpVerified(false);
+        setClienteSignupOtpToken('');
+        setClienteSignupOtpError(
+          body.error || 'Código incorreto. Tente novamente.'
+        );
+        return;
+      }
+
+      setClienteSignupOtpVerified(true);
+      setClienteSignupOtpToken(body.verificationToken);
+      setClienteSignupOtpLocked(false);
+      setClienteSignupOtpError(null);
+      setClienteSignupOtpInfo(
+        'E-mail confirmado com sucesso! Agora você pode concluir seu cadastro.'
+      );
+    } catch {
+      setClienteSignupOtpError(
+        'Erro de conexão ao verificar o código. Tente novamente.'
+      );
+    } finally {
+      setClienteSignupOtpBusy(false);
+    }
+  };
+
   const handlePortalSignupSubmit = async (
     e: React.FormEvent,
     portal: AppMode
@@ -2276,6 +2466,18 @@ const BtmfoodWorkspace: React.FC = () => {
     ) {
       setPortalFormError(
         'Os e-mails digitados não conferem. Confirme seu e-mail corretamente.'
+      );
+      return;
+    }
+    const normalizedSignupEmail = signupForm.email.trim().toLowerCase();
+    if (
+      portal === 'CLIENTE' &&
+      (!clienteSignupOtpVerified ||
+        !clienteSignupOtpToken ||
+        clienteSignupOtpEmail !== normalizedSignupEmail)
+    ) {
+      setPortalFormError(
+        'Confirme o código de 6 números enviado para seu e-mail antes de concluir o cadastro.'
       );
       return;
     }
@@ -2383,12 +2585,51 @@ const BtmfoodWorkspace: React.FC = () => {
     setPortalSubmitting(true);
     pendingPortalRef.current = portal;
 
+    // Para Cliente, consome o token de uso único gerado na confirmação do código de 6 dígitos
+    if (portal === 'CLIENTE') {
+      try {
+        const consumeResp = await fetch(
+          '/api/auth/cliente-email-otp/consume-signup',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: normalizedSignupEmail,
+              verificationToken: clienteSignupOtpToken,
+            }),
+          }
+        );
+        const consumeBody = (await consumeResp.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+        };
+        if (!consumeResp.ok || !consumeBody.ok) {
+          pendingPortalRef.current = null;
+          setPortalSubmitting(false);
+          setClienteSignupOtpVerified(false);
+          setClienteSignupOtpToken('');
+          setPortalFormError(
+            consumeBody.error ||
+              'Sua confirmação de e-mail expirou. Envie e confirme um novo código de 6 números.'
+          );
+          return;
+        }
+      } catch {
+        pendingPortalRef.current = null;
+        setPortalSubmitting(false);
+        setPortalFormError(
+          'Erro de conexão ao validar a confirmação de e-mail. Tente novamente.'
+        );
+        return;
+      }
+    }
+
     const result = await portalSignup({
       portal,
       nome: signupForm.nome.trim(),
       proprietarioNome:
         portal === 'LOJA' ? signupForm.proprietarioNome.trim() : undefined,
-      email: signupForm.email.trim().toLowerCase(),
+      email: normalizedSignupEmail,
       password: signupForm.password,
       telefone: signupForm.telefone.trim(),
       cpf: signupForm.cpf ? maskCpf(signupForm.cpf) : '',
@@ -2442,6 +2683,7 @@ const BtmfoodWorkspace: React.FC = () => {
           : undefined,
       deviceId: portal === 'ENTREGADOR' ? getDeviceId() : undefined,
       termosAceitos: portal === 'CLIENTE' ? termsAccepted : true,
+      emailVerificado: portal === 'CLIENTE' ? true : undefined,
     });
 
     if (!result) {
@@ -2467,6 +2709,10 @@ const BtmfoodWorkspace: React.FC = () => {
       setPortalFormError(dupMsg);
       clearAuthError();
       return;
+    }
+
+    if (portal === 'CLIENTE') {
+      resetClienteSignupOtpState();
     }
 
     if (portal === 'ENTREGADOR' && result.targetId) {
@@ -2495,12 +2741,20 @@ const BtmfoodWorkspace: React.FC = () => {
   ) => {
     const cleanCpf = stripDocumentDigits(prefillCpf);
     setClienteResetCpf(cleanCpf.length === 11 ? maskCpf(cleanCpf) : '');
-    setClienteResetEmail(prefillEmail.includes('@') ? prefillEmail.trim() : '');
+    setClienteResetEmail(
+      prefillEmail.includes('@') ? prefillEmail.trim().toLowerCase() : ''
+    );
+    setClienteResetAuthEmail('');
     setClienteResetCode('');
     setClienteResetToken('');
     setClienteResetNewPassword('');
     setClienteResetConfirmPassword('');
-    setClienteResetStep('cpf_email');
+    setClienteResetCooldown(0);
+    setClienteResetLocked(false);
+    setClienteResetBusy(false);
+    setClienteResetAdminFallback(false);
+    setClienteResetStep('email');
+    setLoginSuccessMsg(null);
     setResetSentMsg(null);
     setPortalFormError(null);
     clearAuthError();
@@ -2533,6 +2787,7 @@ const BtmfoodWorkspace: React.FC = () => {
     clearAuthError();
     setPortalFormError(null);
     setResetSentMsg(null);
+    setClienteResetAdminFallback(false);
 
     const emailClean = clienteResetEmail.trim().toLowerCase();
     if (!isValidEmail(emailClean)) {
@@ -2540,34 +2795,212 @@ const BtmfoodWorkspace: React.FC = () => {
       return;
     }
 
-    setPortalSubmitting(true);
+    setClienteResetBusy(true);
     try {
-      const ok = await sendPasswordReset(emailClean, 'CLIENTE');
-      if (ok) {
-        setClienteResetEmail(emailClean);
-        setPortalFormError(null);
-        setForcedResetTick((t) => t + 1);
-        setResetSentMsg(PASSWORD_RESET_LINK_SENT_MSG);
+      // Confirma se o e-mail existe na coleção de clientes
+      let foundAuthEmail = '';
+      let accountExists = false;
+
+      const localMatch = data?.clientes.find(
+        (c) => String(c.email ?? '').trim().toLowerCase() === emailClean
+      );
+      if (localMatch) {
+        accountExists = true;
       }
+
+      const firestoreMatch = await findPortalTargetByEmail(
+        'CLIENTE',
+        emailClean
+      );
+      if (firestoreMatch) {
+        accountExists = true;
+        foundAuthEmail = firestoreMatch.authEmail || emailClean;
+      }
+
+      if (!accountExists) {
+        setPortalFormError(ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
+        return;
+      }
+
+      const resp = await fetch('/api/auth/cliente-email-otp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: emailClean,
+          purpose: 'PASSWORD_RESET',
+        }),
+      });
+      const body = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        retryAfterSeconds?: number;
+        resendCooldownSeconds?: number;
+      };
+
+      if (!resp.ok || !body.ok) {
+        if (resp.status === 429 && typeof body.retryAfterSeconds === 'number') {
+          setClienteResetCooldown(body.retryAfterSeconds);
+          setClienteResetEmail(emailClean);
+          setClienteResetAuthEmail(foundAuthEmail || emailClean);
+          setClienteResetStep('code');
+        }
+        setPortalFormError(
+          body.error || 'Não foi possível enviar o código para seu e-mail.'
+        );
+        return;
+      }
+
+      setClienteResetEmail(emailClean);
+      setClienteResetAuthEmail(foundAuthEmail || emailClean);
+      setClienteResetCode('');
+      setClienteResetToken('');
+      setClienteResetLocked(false);
+      setClienteResetCooldown(body.resendCooldownSeconds ?? 60);
+      setClienteResetStep('code');
+      setResetSentMsg(
+        'Código de 6 números enviado para seu e-mail. Válido por 10 minutos.'
+      );
+    } catch {
+      setPortalFormError(
+        'Erro de conexão ao enviar o código de recuperação.'
+      );
     } finally {
-      setPortalSubmitting(false);
+      setClienteResetBusy(false);
     }
   };
 
-  const handleClienteEmailResetVerifyCode = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleClienteEmailResetVerifyCode = async (
+    e?: React.FormEvent,
+    codeOverride?: string
+  ) => {
+    if (e) e.preventDefault();
     clearAuthError();
-    setPortalFormError(
-      'Clique no link oficial enviado pelo Firebase para o seu e-mail para redefinir a senha.'
-    );
+    setPortalFormError(null);
+
+    const emailClean = clienteResetEmail.trim().toLowerCase();
+    const cleanCode = (codeOverride ?? clienteResetCode)
+      .replace(/\D/g, '')
+      .slice(0, 6);
+
+    if (cleanCode.length !== 6) {
+      setPortalFormError('Digite os 6 números do código enviado ao seu e-mail.');
+      return;
+    }
+
+    setClienteResetBusy(true);
+    try {
+      const resp = await fetch('/api/auth/cliente-email-otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: emailClean,
+          purpose: 'PASSWORD_RESET',
+          code: cleanCode,
+        }),
+      });
+      const body = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        verificationToken?: string;
+        locked?: boolean;
+        error?: string;
+      };
+
+      if (!resp.ok || !body.ok || !body.verificationToken) {
+        if (body.locked) {
+          setClienteResetLocked(true);
+          setClienteResetCooldown(0);
+        }
+        setPortalFormError(
+          body.error || 'Código incorreto. Tente novamente.'
+        );
+        return;
+      }
+
+      setClienteResetToken(body.verificationToken);
+      setClienteResetLocked(false);
+      setClienteResetNewPassword('');
+      setClienteResetConfirmPassword('');
+      setResetSentMsg(null);
+      setClienteResetStep('new_password');
+    } catch {
+      setPortalFormError('Erro de conexão ao verificar o código.');
+    } finally {
+      setClienteResetBusy(false);
+    }
   };
 
   const handleClienteEmailResetConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     clearAuthError();
-    setPortalFormError(
-      'Use o link oficial enviado no seu e-mail pelo Firebase para concluir a troca de senha.'
-    );
+    setPortalFormError(null);
+    setClienteResetAdminFallback(false);
+
+    const emailClean = clienteResetEmail.trim().toLowerCase();
+    if (!clienteResetToken) {
+      setPortalFormError(
+        'Confirme o código de 6 números antes de criar a nova senha.'
+      );
+      setClienteResetStep('email');
+      return;
+    }
+    if (clienteResetNewPassword !== clienteResetConfirmPassword) {
+      setPortalFormError('As duas senhas digitadas não conferem.');
+      return;
+    }
+    const pwdErr = validateStrongPassword(clienteResetNewPassword);
+    if (pwdErr) {
+      setPortalFormError(pwdErr);
+      return;
+    }
+
+    setClienteResetBusy(true);
+    try {
+      const resp = await fetch('/api/auth/cliente-email-otp/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: emailClean,
+          authEmail: clienteResetAuthEmail || emailClean,
+          resetToken: clienteResetToken,
+          newPassword: clienteResetNewPassword,
+          confirmPassword: clienteResetConfirmPassword,
+        }),
+      });
+      const body = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        message?: string;
+        adminSdkUnavailable?: boolean;
+        error?: string;
+      };
+
+      if (!resp.ok || !body.ok) {
+        if (body.adminSdkUnavailable) {
+          setClienteResetAdminFallback(true);
+        }
+        setPortalFormError(
+          body.error || 'Não foi possível salvar a nova senha.'
+        );
+        return;
+      }
+
+      clearForcedPasswordResetState(emailClean);
+      setForcedResetTick((t) => t + 1);
+      setLoginIdentifier(emailClean);
+      setLoginPassword('');
+      setClienteResetCode('');
+      setClienteResetToken('');
+      setClienteResetNewPassword('');
+      setClienteResetConfirmPassword('');
+      setClienteResetStep('email');
+      setResetSentMsg(null);
+      setPortalFormError(null);
+      setLoginSuccessMsg('Senha alterada com sucesso');
+      setPortalAuthView('login');
+    } catch {
+      setPortalFormError('Erro de conexão ao salvar a nova senha.');
+    } finally {
+      setClienteResetBusy(false);
+    }
   };
 
   const handleConfirmDeleteClienteByCpf = async () => {
@@ -4003,6 +4436,7 @@ const BtmfoodWorkspace: React.FC = () => {
                         onChange={(e) => {
                           setLoginPassword(e.target.value);
                           if (portalFormError) setPortalFormError(null);
+                          if (loginSuccessMsg) setLoginSuccessMsg(null);
                           if (authError) clearAuthError();
                         }}
                         className={
@@ -4011,7 +4445,35 @@ const BtmfoodWorkspace: React.FC = () => {
                             : 'w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]'
                         }
                       />
+                      {activePortalMeta.id === 'CLIENTE' && (
+                        <div className="mt-2 flex justify-center">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openClienteForgotPassword(
+                                loginIdentifier.includes('@')
+                                  ? ''
+                                  : loginIdentifier,
+                                loginIdentifier.includes('@')
+                                  ? loginIdentifier
+                                  : ''
+                              )
+                            }
+                            className="text-xs sm:text-sm font-extrabold text-[#FF6A00] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                            Esqueci minha senha
+                          </button>
+                        </div>
+                      )}
                     </div>
+
+                    {loginSuccessMsg && (
+                      <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-800 font-extrabold text-center flex items-center justify-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>{loginSuccessMsg}</span>
+                      </div>
+                    )}
 
                     {(() => {
                       void forcedResetTick;
@@ -4039,12 +4501,18 @@ const BtmfoodWorkspace: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setResetEmail(normalizedEmailInput);
-                                  setClienteResetEmail(normalizedEmailInput);
-                                  setResetSentMsg(null);
-                                  setPortalFormError(null);
-                                  clearAuthError();
-                                  setPortalAuthView('esqueci');
+                                  if (activePortalMeta.id === 'CLIENTE') {
+                                    openClienteForgotPassword(
+                                      '',
+                                      normalizedEmailInput
+                                    );
+                                  } else {
+                                    setResetEmail(normalizedEmailInput);
+                                    setResetSentMsg(null);
+                                    setPortalFormError(null);
+                                    clearAuthError();
+                                    setPortalAuthView('esqueci');
+                                  }
                                 }}
                                 className="px-3 py-1.5 rounded-xl bg-[#FF6A00] text-white text-xs font-extrabold hover:bg-[#E55F00] transition-colors"
                               >
@@ -4079,6 +4547,8 @@ const BtmfoodWorkspace: React.FC = () => {
                         onClick={() => {
                           lastCheckedSignupCpfRef.current = '';
                           setSignupCpfDuplicateError(null);
+                          setLoginSuccessMsg(null);
+                          resetClienteSignupOtpState();
                           setPortalAuthView('cadastro');
                           setPortalFormError(null);
                           clearAuthError();
@@ -4116,16 +4586,11 @@ const BtmfoodWorkspace: React.FC = () => {
                         </button>
                       )}
 
-                    <div className="flex items-center justify-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (activePortalMeta.id === 'CLIENTE') {
-                            openClienteForgotPassword(
-                              loginIdentifier.includes('@') ? '' : loginIdentifier,
-                              loginIdentifier.includes('@') ? loginIdentifier : ''
-                            );
-                          } else {
+                    {activePortalMeta.id !== 'CLIENTE' && (
+                      <div className="flex items-center justify-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
                             setResetEmail(
                               loginIdentifier.includes('@')
                                 ? loginIdentifier.trim().toLowerCase()
@@ -4138,16 +4603,16 @@ const BtmfoodWorkspace: React.FC = () => {
                             setPortalFormError(null);
                             clearAuthError();
                             setPortalAuthView('esqueci');
-                          }
-                        }}
-                        className="text-xs sm:text-sm font-extrabold text-[#FF6A00] hover:underline inline-flex items-center gap-1"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        {isUnifiedLoginPortal
-                          ? 'Esqueceu a senha'
-                          : 'ESQUECI A SENHA'}
-                      </button>
-                    </div>
+                          }}
+                          className="text-xs sm:text-sm font-extrabold text-[#FF6A00] hover:underline inline-flex items-center gap-1"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          {isUnifiedLoginPortal
+                            ? 'Esqueceu a senha'
+                            : 'ESQUECI A SENHA'}
+                        </button>
+                      </div>
+                    )}
                   </form>
                 )}
 
@@ -4292,93 +4757,318 @@ const BtmfoodWorkspace: React.FC = () => {
                     </div>
                   )}
 
-                {/* ESQUECI A SENHA — CLIENTE (FIREBASE sendPasswordResetEmail) */}
+                {/* ESQUECI MINHA SENHA — CLIENTE (CÓDIGO DE 6 NÚMEROS POR E-MAIL) */}
                 {portalAuthView === 'esqueci' &&
                   activePortalMeta.id === 'CLIENTE' && (
-                    <form
-                      onSubmit={(e) => void handleClienteEmailResetRequest(e)}
-                      className="space-y-3.5"
-                    >
-                      <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-4 space-y-1">
-                        <p className="text-sm font-extrabold text-[#FF6A00]">
-                          Recuperar senha por e-mail
-                        </p>
-                        <p className="text-xs text-neutral-700 leading-relaxed">
-                          Informe o <strong>e-mail cadastrado</strong> na sua conta. Enviaremos um link oficial do Firebase para você criar uma nova senha.
-                        </p>
-                      </div>
+                    <div className="space-y-4">
+                      {/* Etapa 1: Informar e-mail cadastrado */}
+                      {clienteResetStep === 'email' && (
+                        <form
+                          onSubmit={(e) => void handleClienteEmailResetRequest(e)}
+                          className="space-y-3.5"
+                        >
+                          <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-4 space-y-1">
+                            <p className="text-sm font-extrabold text-[#FF6A00] flex items-center gap-1.5">
+                              <Mail className="w-4 h-4" />
+                              Recuperar senha por e-mail
+                            </p>
+                            <p className="text-xs text-neutral-700 leading-relaxed">
+                              Informe o <strong>e-mail cadastrado</strong> na sua conta. Enviaremos um <strong>código de 6 números</strong> válido por 10 minutos.
+                            </p>
+                          </div>
 
-                      <div>
-                        <label className="block text-xs font-bold text-neutral-700 mb-1">
-                          E-mail da conta *
-                        </label>
-                        <input
-                          type="email"
-                          required
-                          autoFocus
-                          placeholder="seu@email.com"
-                          value={clienteResetEmail}
-                          onChange={(e) =>
-                            setClienteResetEmail(e.target.value)
+                          <div>
+                            <label className="block text-xs font-bold text-neutral-700 mb-1">
+                              E-mail cadastrado *
+                            </label>
+                            <input
+                              type="email"
+                              required
+                              autoFocus
+                              placeholder="seu@email.com"
+                              value={clienteResetEmail}
+                              onChange={(e) => {
+                                setClienteResetEmail(e.target.value);
+                                if (portalFormError) setPortalFormError(null);
+                              }}
+                              className="w-full h-12 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
+                            />
+                          </div>
+
+                          {(portalFormError || authError) && (
+                            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold space-y-2">
+                              <p>{portalFormError || authError}</p>
+                              {(portalFormError || authError) ===
+                                ACCOUNT_NOT_FOUND_FOR_RESET_MSG && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSignupForm((f) => ({
+                                      ...f,
+                                      email: clienteResetEmail
+                                        .trim()
+                                        .toLowerCase(),
+                                      confirmEmail: clienteResetEmail
+                                        .trim()
+                                        .toLowerCase(),
+                                    }));
+                                    resetClienteSignupOtpState();
+                                    setPortalFormError(null);
+                                    setResetSentMsg(null);
+                                    clearAuthError();
+                                    setPortalAuthView('cadastro');
+                                  }}
+                                  className="w-full h-9 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors cursor-pointer"
+                                >
+                                  Fazer meu cadastro
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          <button
+                            type="submit"
+                            disabled={clienteResetBusy}
+                            className="w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50 shadow-md shadow-[#FF6A00]/25"
+                          >
+                            {clienteResetBusy
+                              ? 'Enviando código...'
+                              : 'Enviar código'}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPortalAuthView('login');
+                              setPortalFormError(null);
+                              setResetSentMsg(null);
+                              clearAuthError();
+                            }}
+                            className="w-full h-11 rounded-full bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold"
+                          >
+                            Voltar para o login
+                          </button>
+                        </form>
+                      )}
+
+                      {/* Etapa 2: Digitar código de 6 números */}
+                      {clienteResetStep === 'code' && (
+                        <form
+                          onSubmit={(e) =>
+                            void handleClienteEmailResetVerifyCode(e)
                           }
-                          className="w-full h-12 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
-                        />
-                      </div>
+                          className="space-y-4"
+                        >
+                          <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-4 space-y-1 text-center">
+                            <p className="text-sm font-extrabold text-[#FF6A00]">
+                              Digite o código de 6 números
+                            </p>
+                            <p className="text-xs text-neutral-700 leading-relaxed">
+                              Enviamos o código para{' '}
+                              <strong className="text-neutral-900">
+                                {clienteResetEmail}
+                              </strong>
+                              . Ele vale por <strong>10 minutos</strong> (máximo 3 tentativas).
+                            </p>
+                          </div>
 
-                      {(portalFormError || authError) && (
-                        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold space-y-2">
-                          <p>{portalFormError || authError}</p>
-                          {(portalFormError || authError) ===
-                            ACCOUNT_NOT_FOUND_FOR_RESET_MSG && (
+                          <OtpCodeInput
+                            value={clienteResetCode}
+                            onChange={(nextVal) => {
+                              setClienteResetCode(nextVal);
+                              if (portalFormError) setPortalFormError(null);
+                            }}
+                            disabled={clienteResetBusy || clienteResetLocked}
+                            hasError={Boolean(portalFormError)}
+                            autoFocus
+                            onComplete={(fullCode) => {
+                              if (!clienteResetBusy && !clienteResetLocked) {
+                                void handleClienteEmailResetVerifyCode(
+                                  undefined,
+                                  fullCode
+                                );
+                              }
+                            }}
+                          />
+
+                          {resetSentMsg && !portalFormError && (
+                            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-bold text-center">
+                              {resetSentMsg}
+                            </div>
+                          )}
+
+                          {(portalFormError || authError) && (
+                            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold text-center">
+                              {portalFormError || authError}
+                            </div>
+                          )}
+
+                          <button
+                            type="submit"
+                            disabled={
+                              clienteResetBusy ||
+                              clienteResetLocked ||
+                              clienteResetCode.replace(/\D/g, '').length !== 6
+                            }
+                            className="w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50 shadow-md shadow-[#FF6A00]/25"
+                          >
+                            {clienteResetBusy
+                              ? 'Verificando...'
+                              : 'Confirmar código'}
+                          </button>
+
+                          <div className="flex flex-col gap-2">
+                            <button
+                              type="button"
+                              disabled={
+                                clienteResetBusy ||
+                                (!clienteResetLocked &&
+                                  clienteResetCooldown > 0)
+                              }
+                              onClick={() =>
+                                void handleClienteEmailResetRequest()
+                              }
+                              className="w-full h-11 rounded-full bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              {!clienteResetLocked && clienteResetCooldown > 0
+                                ? `Reenviar código (${clienteResetCooldown}s)`
+                                : 'Reenviar código'}
+                            </button>
+
                             <button
                               type="button"
                               onClick={() => {
-                                setSignupForm((f) => ({
-                                  ...f,
-                                  email: clienteResetEmail.trim().toLowerCase(),
-                                }));
+                                setClienteResetStep('email');
+                                setClienteResetCode('');
+                                setClienteResetLocked(false);
                                 setPortalFormError(null);
                                 setResetSentMsg(null);
-                                clearAuthError();
-                                setPortalAuthView('cadastro');
                               }}
-                              className="w-full h-9 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors cursor-pointer"
+                              className="w-full h-10 rounded-full text-xs font-bold text-neutral-600 hover:text-[#FF6A00]"
                             >
-                              Fazer meu cadastro
+                              Alterar e-mail
                             </button>
+                          </div>
+                        </form>
+                      )}
+
+                      {/* Etapa 3: Criar nova senha */}
+                      {clienteResetStep === 'new_password' && (
+                        <form
+                          onSubmit={(e) =>
+                            void handleClienteEmailResetConfirm(e)
+                          }
+                          className="space-y-3.5"
+                        >
+                          <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 space-y-1">
+                            <p className="text-sm font-extrabold text-emerald-800 flex items-center gap-1.5">
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                              Criar nova senha
+                            </p>
+                            <p className="text-xs text-emerald-900/80 leading-relaxed">
+                              Código confirmado para{' '}
+                              <strong>{clienteResetEmail}</strong>. Escolha sua nova senha abaixo.
+                            </p>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-bold text-neutral-700 mb-1">
+                              Nova senha *
+                            </label>
+                            <PasswordInput
+                              required
+                              minLength={8}
+                              placeholder="Mín. 8 caracteres, letras e números"
+                              value={clienteResetNewPassword}
+                              onChange={(e) => {
+                                setClienteResetNewPassword(e.target.value);
+                                if (portalFormError) setPortalFormError(null);
+                              }}
+                              className="w-full h-12 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-bold text-neutral-700 mb-1">
+                              Confirmar nova senha *
+                            </label>
+                            <PasswordInput
+                              required
+                              minLength={8}
+                              placeholder="Digite a nova senha novamente"
+                              value={clienteResetConfirmPassword}
+                              onChange={(e) => {
+                                setClienteResetConfirmPassword(e.target.value);
+                                if (portalFormError) setPortalFormError(null);
+                              }}
+                              className="w-full h-12 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
+                            />
+                          </div>
+
+                          {(portalFormError || authError) && (
+                            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold space-y-2">
+                              <p>{portalFormError || authError}</p>
+                              {clienteResetAdminFallback && (
+                                <button
+                                  type="button"
+                                  disabled={clienteResetBusy}
+                                  onClick={async () => {
+                                    setClienteResetBusy(true);
+                                    try {
+                                      const ok = await sendPasswordReset(
+                                        clienteResetEmail,
+                                        'CLIENTE'
+                                      );
+                                      if (ok) {
+                                        setResetSentMsg(
+                                          PASSWORD_RESET_LINK_SENT_MSG
+                                        );
+                                        setPortalFormError(null);
+                                      }
+                                    } finally {
+                                      setClienteResetBusy(false);
+                                    }
+                                  }}
+                                  className="w-full h-9 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors"
+                                >
+                                  Enviar link oficial de redefinição pelo Firebase
+                                </button>
+                              )}
+                            </div>
                           )}
-                        </div>
+
+                          {resetSentMsg && (
+                            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-bold">
+                              {resetSentMsg}
+                            </div>
+                          )}
+
+                          <button
+                            type="submit"
+                            disabled={clienteResetBusy}
+                            className="w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50 shadow-md shadow-[#FF6A00]/25"
+                          >
+                            {clienteResetBusy
+                              ? 'Salvando nova senha...'
+                              : 'Salvar nova senha'}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPortalAuthView('login');
+                              setPortalFormError(null);
+                              setResetSentMsg(null);
+                              clearAuthError();
+                            }}
+                            className="w-full h-11 rounded-full bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold"
+                          >
+                            Voltar para o login
+                          </button>
+                        </form>
                       )}
-
-                      {resetSentMsg && (
-                        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-bold leading-relaxed">
-                          {resetSentMsg}
-                        </div>
-                      )}
-
-                      <button
-                        type="submit"
-                        disabled={portalSubmitting}
-                        className="w-full h-13 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50"
-                      >
-                        {portalSubmitting
-                          ? 'Enviando link...'
-                          : 'Enviar link de recuperação por e-mail'}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPortalAuthView('login');
-                          setPortalFormError(null);
-                          setResetSentMsg(null);
-                          clearAuthError();
-                        }}
-                        className="w-full h-11 rounded-xl bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold"
-                      >
-                        {isEditMode ? 'Voltar para Login' : 'Ir para o Login'}
-                      </button>
-                    </form>
+                    </div>
                   )}
 
                 {/* ESQUECI A SENHA (ADM, LOJA, ENTREGADOR) — FIREBASE sendPasswordResetEmail */}
@@ -4559,6 +5249,127 @@ const BtmfoodWorkspace: React.FC = () => {
                         />
                       </div>
 
+                      {activePortalMeta.id === 'CLIENTE' && (
+                        <div className="sm:col-span-2 rounded-2xl border-2 border-[#FFD6BA] bg-[#FFF8F3] p-3.5 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-xs font-extrabold text-[#FF6A00] flex items-center gap-1.5">
+                                <Mail className="w-3.5 h-3.5 shrink-0" />
+                                Verificação do e-mail (obrigatória) *
+                              </p>
+                              <p className="text-[11px] text-neutral-600 mt-0.5">
+                                {clienteSignupOtpVerified
+                                  ? 'Seu e-mail foi confirmado com sucesso.'
+                                  : 'Envie o código de 6 números para o seu e-mail para liberar o cadastro.'}
+                              </p>
+                            </div>
+
+                            {clienteSignupOtpVerified ? (
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-extrabold">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                E-mail confirmado
+                              </span>
+                            ) : !clienteSignupOtpSent ? (
+                              <button
+                                type="button"
+                                disabled={
+                                  clienteSignupOtpBusy ||
+                                  !isValidEmail(signupForm.email)
+                                }
+                                onClick={() => void handleSendClienteSignupOtp()}
+                                className="h-9 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors disabled:opacity-50 shrink-0 cursor-pointer"
+                              >
+                                {clienteSignupOtpBusy
+                                  ? 'Enviando...'
+                                  : 'Enviar código'}
+                              </button>
+                            ) : null}
+                          </div>
+
+                          {clienteSignupOtpSent && !clienteSignupOtpVerified && (
+                            <div className="space-y-3 pt-1">
+                              <OtpCodeInput
+                                value={clienteSignupOtpCode}
+                                onChange={(nextVal) => {
+                                  setClienteSignupOtpCode(nextVal);
+                                  if (clienteSignupOtpError) {
+                                    setClienteSignupOtpError(null);
+                                  }
+                                }}
+                                disabled={
+                                  clienteSignupOtpBusy ||
+                                  clienteSignupOtpLocked
+                                }
+                                hasError={Boolean(clienteSignupOtpError)}
+                                onComplete={(fullCode) => {
+                                  if (
+                                    !clienteSignupOtpBusy &&
+                                    !clienteSignupOtpLocked
+                                  ) {
+                                    void handleVerifyClienteSignupOtp(fullCode);
+                                  }
+                                }}
+                              />
+
+                              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={
+                                    clienteSignupOtpBusy ||
+                                    clienteSignupOtpLocked ||
+                                    clienteSignupOtpCode.replace(/\D/g, '')
+                                      .length !== 6
+                                  }
+                                  onClick={() =>
+                                    void handleVerifyClienteSignupOtp()
+                                  }
+                                  className="flex-1 h-10 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors disabled:opacity-50 cursor-pointer"
+                                >
+                                  {clienteSignupOtpBusy
+                                    ? 'Validando...'
+                                    : 'Confirmar código'}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={
+                                    clienteSignupOtpBusy ||
+                                    (!clienteSignupOtpLocked &&
+                                      clienteSignupOtpCooldown > 0)
+                                  }
+                                  onClick={() =>
+                                    void handleSendClienteSignupOtp()
+                                  }
+                                  className="h-10 px-4 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                                >
+                                  <RefreshCw className="w-3.5 h-3.5" />
+                                  {!clienteSignupOtpLocked &&
+                                  clienteSignupOtpCooldown > 0
+                                    ? `Reenviar código (${clienteSignupOtpCooldown}s)`
+                                    : 'Reenviar código'}
+                                </button>
+                              </div>
+
+                              <p className="text-[11px] text-neutral-500 text-center">
+                                Código válido por 10 minutos • Máximo de 3 tentativas erradas.
+                              </p>
+                            </div>
+                          )}
+
+                          {clienteSignupOtpInfo && !clienteSignupOtpError && (
+                            <p className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+                              {clienteSignupOtpInfo}
+                            </p>
+                          )}
+
+                          {clienteSignupOtpError && (
+                            <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                              {clienteSignupOtpError}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
                       {!isOwnerEntregadorTyped && (
                         <>
                           <div>
@@ -4650,7 +5461,9 @@ const BtmfoodWorkspace: React.FC = () => {
 
                           <div>
                             <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                              Telefone / WhatsApp *
+                              {activePortalMeta.id === 'CLIENTE'
+                                ? 'Telefone *'
+                                : 'Telefone / WhatsApp *'}
                             </label>
                             <input
                               type="text"
@@ -5373,9 +6186,20 @@ const BtmfoodWorkspace: React.FC = () => {
                       </div>
                     )}
 
+                    {activePortalMeta.id === 'CLIENTE' &&
+                      !clienteSignupOtpVerified && (
+                        <p className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center">
+                          Confirme o código de 6 números enviado ao seu e-mail acima para liberar o cadastro.
+                        </p>
+                      )}
+
                     <button
                       type="submit"
-                      disabled={portalSubmitting}
+                      disabled={
+                        portalSubmitting ||
+                        (activePortalMeta.id === 'CLIENTE' &&
+                          !clienteSignupOtpVerified)
+                      }
                       className="w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50 shadow-lg shadow-[#FF6A00]/25"
                     >
                       {portalSubmitting
@@ -5383,7 +6207,7 @@ const BtmfoodWorkspace: React.FC = () => {
                         : activePortalMeta.id === 'LOJA' ||
                           activePortalMeta.id === 'ENTREGADOR'
                         ? 'Concluir e Confirmar E-mail'
-                        : 'Cadastrar e Confirmar E-mail'}
+                        : 'Finalizar Cadastro'}
                     </button>
 
                     {isUnifiedLoginPortal && (

@@ -25,6 +25,7 @@ import {
   isOwnerBypassEmail,
   normalizeDriverVehicleType,
   parseDriverVehicleChangeRequests,
+  validateStrongPassword,
 } from './src/types/btm.ts';
 import {
   type AuthRequest,
@@ -37,7 +38,12 @@ import {
 } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { AMBIENTE } from './src/lib/ambiente.ts';
-import { isSmtpConfigured } from './src/lib/mailer.ts';
+import { hashPasswordScrypt, isSmtpConfigured } from './src/lib/mailer.ts';
+import {
+  consumeClienteVerifiedToken,
+  requestClienteEmailOtp,
+  verifyClienteEmailOtp,
+} from './src/lib/cliente-email-otp.ts';
 import {
   checkHeavyRainOpenMeteo,
   HEAVY_RAIN_DIRT_ROAD_MSG,
@@ -1052,53 +1058,190 @@ app.post('/api/auth/cliente-cpf-check', async (req, res) => {
   }
 });
 
-app.post('/api/auth/cliente-verify-whatsapp', async (req, res) => {
+app.post('/api/auth/cliente-verify-whatsapp', async (_req, res) => {
+  res.status(410).json({
+    error:
+      'A verificação por WhatsApp foi desativada no app Cliente. Use a verificação por e-mail com código de 6 números.',
+  });
+});
+
+app.post('/api/auth/cliente-reset-password-whatsapp', async (_req, res) => {
+  res.status(410).json({
+    error:
+      'A recuperação por WhatsApp foi desativada no app Cliente. Use a recuperação de senha por e-mail.',
+  });
+});
+
+app.post('/api/auth/cliente-email-otp/send', async (req, res) => {
   if (!isSameOriginRequest(req)) {
     res.status(403).json({ error: 'Origem não autorizada.' });
     return;
   }
   try {
-    const { cpf, whatsapp } = req.body ?? {};
-    const result = await verifyClienteWhatsappForReset({
-      cpf: String(cpf ?? ''),
-      whatsapp: String(whatsapp ?? ''),
-    });
-    res.json(result);
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    const purposeRaw = String(req.body?.purpose ?? 'SIGNUP').toUpperCase();
+    const purpose =
+      purposeRaw === 'PASSWORD_RESET' ? 'PASSWORD_RESET' : 'SIGNUP';
+
+    const result = await requestClienteEmailOtp({ email, purpose });
+    res.status(result.status).json(result);
   } catch (error: unknown) {
-    const status = error instanceof ValidationError ? 400 : 500;
     const message =
       error instanceof Error
         ? error.message
-        : 'Erro ao validar CPF e WhatsApp.';
-    res.status(status).json({ error: message });
+        : 'Erro ao enviar código de verificação por e-mail.';
+    res.status(500).json({ ok: false, error: message });
   }
 });
 
-app.post('/api/auth/cliente-reset-password-whatsapp', async (req, res) => {
+app.post('/api/auth/cliente-email-otp/verify', async (req, res) => {
   if (!isSameOriginRequest(req)) {
     res.status(403).json({ error: 'Origem não autorizada.' });
     return;
   }
   try {
-    const { cpf, whatsapp, resetToken, newPassword } = req.body ?? {};
-    const session = await resetClientePasswordByWhatsapp({
-      cpf: String(cpf ?? ''),
-      whatsapp: String(whatsapp ?? ''),
-      resetToken: String(resetToken ?? ''),
-      newPassword: String(newPassword ?? ''),
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    const purposeRaw = String(req.body?.purpose ?? 'SIGNUP').toUpperCase();
+    const purpose =
+      purposeRaw === 'PASSWORD_RESET' ? 'PASSWORD_RESET' : 'SIGNUP';
+    const code = String(req.body?.code ?? '');
+
+    const result = await verifyClienteEmailOtp({ email, purpose, code });
+    res.status(result.status).json(result);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Erro ao validar o código de verificação.';
+    res.status(500).json({ ok: false, error: message });
+  }
+});
+
+app.post('/api/auth/cliente-email-otp/consume-signup', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
+  const email = String(req.body?.email ?? '').trim().toLowerCase();
+  const verificationToken = String(req.body?.verificationToken ?? '').trim();
+  const consumed = consumeClienteVerifiedToken({
+    email,
+    purpose: 'SIGNUP',
+    token: verificationToken,
+  });
+  if (!consumed.ok) {
+    res.status(400).json({ ok: false, error: consumed.error });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/cliente-email-otp/reset-password', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
+  try {
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    const authEmail = String(req.body?.authEmail ?? '').trim().toLowerCase();
+    const resetToken = String(req.body?.resetToken ?? '').trim();
+    const newPassword = String(req.body?.newPassword ?? '');
+    const confirmPassword = String(req.body?.confirmPassword ?? '');
+
+    if (!newPassword || newPassword !== confirmPassword) {
+      res.status(400).json({
+        ok: false,
+        error: 'A nova senha e a confirmação precisam ser iguais.',
+      });
+      return;
+    }
+
+    const strengthError = validateStrongPassword(newPassword);
+    if (strengthError) {
+      res.status(400).json({ ok: false, error: strengthError });
+      return;
+    }
+
+    const consumed = consumeClienteVerifiedToken({
+      email,
+      purpose: 'PASSWORD_RESET',
+      token: resetToken,
     });
-    const token = setPortalSessionCookie(req, res, session);
+    if (!consumed.ok) {
+      res.status(400).json({ ok: false, error: consumed.error });
+      return;
+    }
+
+    // Atualiza a senha no Firebase Authentication (se Admin SDK estiver disponível no servidor)
+    let firebaseUpdated = false;
+    let adminSdkUnavailable = false;
+    const candidates = Array.from(
+      new Set([authEmail, email].filter((v) => v && v.includes('@')))
+    );
+
+    for (const candidate of candidates) {
+      try {
+        const fbUser = await adminAuth.getUserByEmail(candidate);
+        await adminAuth.updateUser(fbUser.uid, {
+          password: newPassword,
+          emailVerified: true,
+        });
+        firebaseUpdated = true;
+        break;
+      } catch (err: unknown) {
+        const errCode =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code ?? '')
+            : '';
+        const errMsg = err instanceof Error ? err.message : String(err ?? '');
+        if (
+          errCode === 'auth/user-not-found' ||
+          errMsg.includes('no user record')
+        ) {
+          continue;
+        }
+        adminSdkUnavailable = true;
+      }
+    }
+
+    // Sincroniza também no PostgreSQL caso DATABASE_URL esteja ativo
+    let pgUpdated = false;
+    if (process.env.DATABASE_URL) {
+      try {
+        const newHash = hashPasswordScrypt(newPassword);
+        const updatedRows = await db
+          .update(clientes)
+          .set({
+            senhaHash: newHash,
+            emailVerificado: true,
+          })
+          .where(eq(clientes.email, email))
+          .returning({ id: clientes.id });
+        pgUpdated = updatedRows.length > 0;
+      } catch {
+        // Ignora caso PostgreSQL não esteja ativo no ambiente
+      }
+    }
+
+    if (!firebaseUpdated && !pgUpdated) {
+      res.status(adminSdkUnavailable ? 503 : 404).json({
+        ok: false,
+        adminSdkUnavailable,
+        error: adminSdkUnavailable
+          ? 'Não foi possível atualizar a senha diretamente pelo servidor neste ambiente.'
+          : 'Nenhuma conta de cliente foi encontrada com este e-mail.',
+      });
+      return;
+    }
+
     res.json({
       ok: true,
-      session,
-      token,
-      smtpConfigured: isSmtpConfigured(),
+      message: 'Senha alterada com sucesso',
     });
   } catch (error: unknown) {
-    const status = error instanceof ValidationError ? 400 : 500;
     const message =
-      error instanceof Error ? error.message : 'Erro ao trocar a senha.';
-    res.status(status).json({ error: message });
+      error instanceof Error ? error.message : 'Erro ao alterar a senha.';
+    res.status(500).json({ ok: false, error: message });
   }
 });
 

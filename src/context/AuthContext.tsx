@@ -815,10 +815,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             return null;
           }
 
+          if (
+            scopedPortal === 'CLIENTE' &&
+            resolvedTarget.emailVerificado === false
+          ) {
+            await firebaseSignOut(auth).catch(() => {});
+            activePortalRef.current = null;
+            setUser(null);
+            setCustomSession(null);
+            setVerificationStatus(null);
+            setAuthError(
+              'Confirme seu e-mail antes de entrar no aplicativo.'
+            );
+            return null;
+          }
+
           sessionOverrides = {
             targetId: resolvedTarget.id,
             email: resolvedTarget.email || cleanIdentifier,
             nome: resolvedTarget.nome || undefined,
+            emailVerificado: resolvedTarget.emailVerificado !== false,
           };
         } else if (
           payload.portal === 'ADM' &&
@@ -1043,6 +1059,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       // 1. Pré-checagem de duplicidade APENAS no mesmo app (nunca bloqueia conta de outro app)
       setSuppressAutoSessionRestore(true);
       try {
+        if (portal === 'CLIENTE' && payload?.emailVerificado !== true) {
+          const msg =
+            'Confirme o código de 6 números enviado para seu e-mail antes de finalizar o cadastro.';
+          setAuthError(msg);
+          return {
+            session: null,
+            email,
+            errorCode: 'EMAIL_NOT_VERIFIED',
+            error: msg,
+          };
+        }
+
         if (scopedPortal) {
           const preCheck = await checkDuplicateInPortalCollection({
             portal: scopedPortal,

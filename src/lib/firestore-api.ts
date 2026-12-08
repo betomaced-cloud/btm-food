@@ -250,7 +250,13 @@ export async function checkDuplicateInPortalCollection(params: {
 export async function findPortalTargetByEmail(
   portal: ScopedAccountPortal,
   email: string
-): Promise<{ id: number; nome: string; email: string; authEmail?: string } | null> {
+): Promise<{
+  id: number;
+  nome: string;
+  email: string;
+  authEmail?: string;
+  emailVerificado?: boolean;
+} | null> {
   const emailNorm = String(email ?? '').trim().toLowerCase();
   if (!emailNorm) return null;
   const colName = getPortalCollectionName(portal);
@@ -272,6 +278,7 @@ export async function findPortalTargetByEmail(
             nome: String(raw?.nome ?? '').trim(),
             email: docEmail || emailNorm,
             authEmail: docAuthEmail || undefined,
+            emailVerificado: raw?.emailVerificado !== false,
           };
         }
       }
@@ -2236,7 +2243,7 @@ export async function executeFirestoreApi<T = unknown>(
       telefone: String(body.telefone ?? '').trim(),
       cpf: cpfRaw,
       email: emailNorm,
-      emailVerificado: true,
+      emailVerificado: body.emailVerificado === true,
       enderecoPadrao: String(body.enderecoPadrao ?? body.endereco ?? '').trim(),
       cidade: String(body.cidade ?? '').trim(),
       estado: String(body.estado ?? '').trim().toUpperCase(),

@@ -223,6 +223,65 @@ export async function sendVerificationCodeEmail(params: {
   }
 }
 
+export async function sendClienteEmailOtpCode(params: {
+  to: string;
+  code: string;
+  purpose: 'SIGNUP' | 'PASSWORD_RESET';
+}): Promise<{ sent: boolean; smtpConfigured: boolean }> {
+  const configured = isSmtpConfigured();
+  if (!configured) {
+    return { sent: false, smtpConfigured: false };
+  }
+
+  const { host, port, user, pass, from } = getSmtpConfig();
+  const transporter = nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    auth: { user, pass },
+  });
+
+  const cleanCode = String(params.code ?? '').replace(/\D/g, '').slice(0, 6);
+  const safeCode = escapeHtml(cleanCode);
+  const subject = 'Seu código do BTM Food';
+  const text = `Seu código de verificação do BTM Food é: ${cleanCode}. Não compartilhe com ninguém. Vale por 10 minutos.`;
+  const subtitle =
+    params.purpose === 'PASSWORD_RESET'
+      ? 'Use o código abaixo para recuperar a senha da sua conta no BTM Food:'
+      : 'Use o código abaixo para confirmar seu e-mail e finalizar seu cadastro no BTM Food:';
+
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #FFD6BA;border-radius:16px;background:#FFFFFF;">
+      <h2 style="color:#FF6A00;margin:0 0 10px;">Seu código do BTM Food</h2>
+      <p style="color:#333333;font-size:14px;line-height:1.5;margin:0 0 16px;">${escapeHtml(
+        subtitle
+      )}</p>
+      <div style="background:#FFF0E6;border:2px solid #FF6A00;border-radius:14px;padding:18px;text-align:center;margin:16px 0;">
+        <span style="font-size:32px;font-weight:800;letter-spacing:8px;color:#FF6A00;font-family:monospace;">${safeCode}</span>
+      </div>
+      <p style="color:#333333;font-size:13px;line-height:1.5;margin:14px 0 0;">
+        Seu código de verificação do BTM Food é: <strong>${safeCode}</strong>. Não compartilhe com ninguém. Vale por 10 minutos.
+      </p>
+      <p style="color:#6B7280;font-size:11px;margin-top:16px;">Enviado por BTM Food (${DEFAULT_SENDER_EMAIL}). Se você não solicitou este código, ignore este e-mail.</p>
+    </div>
+  `;
+
+  try {
+    await transporter.sendMail({
+      from,
+      replyTo: DEFAULT_SENDER_EMAIL,
+      to: params.to,
+      subject,
+      text,
+      html,
+    });
+    return { sent: true, smtpConfigured: true };
+  } catch (err) {
+    console.error('Failed to send Cliente OTP email via SMTP:', err);
+    return { sent: false, smtpConfigured: true };
+  }
+}
+
 export async function sendSecurityAlertEmail(params: {
   to: string;
   nome?: string;
