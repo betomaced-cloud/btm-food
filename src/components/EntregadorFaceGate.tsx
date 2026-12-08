@@ -1,43 +1,32 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Camera,
   CheckCircle2,
-  Lock,
   LogOut,
-  Mail,
   RefreshCw,
-  ShieldAlert,
   ShieldCheck,
-  Smartphone,
   UserPlus,
 } from 'lucide-react';
 import {
-  Entregador,
-  isValidCpf,
-  maskCpf,
-  stripDocumentDigits,
-} from '../types/btm.ts';
+  type DriverVehicleType,
+  type Entregador,
+  getDriverVehicleDisplayLabel,
+} from '../types/btm';
 import {
-  getCurrentGpsOptional,
-  getDeviceId,
-  getDeviceInfoLabel,
-} from '../lib/device-security.ts';
-import { FaceCameraCapture } from './FaceCameraCapture.tsx';
+  compareDriverSelfiesBrowser,
+  FACE_MISMATCH_MESSAGE,
+  preloadFaceModels,
+  validateDriverSelfieBrowser,
+} from '../lib/browser-face-match';
+import { FaceCameraCapture } from './FaceCameraCapture';
 
-interface SecuritySessionStatus {
-  locked: boolean;
-  lockedUntil: string | null;
-  remainingMinutes: number;
-  tentativasFalhas: number;
-  hasEntregador: boolean;
-  entregadorId: number | null;
-  entregadorNome: string | null;
-  entregadorEmail: string;
-  hasOfficialFace: boolean;
-  isNewDevice: boolean;
-  deviceAlreadyConfirmed: boolean;
-}
+const VEHICLE_OPTIONS: Array<{ id: DriverVehicleType; label: string }> = [
+  { id: 'MOTO', label: 'Moto' },
+  { id: 'BIKE_ELETRICA', label: 'Bike elétrica' },
+  { id: 'BICICLETA', label: 'Bicicleta' },
+];
 
 interface EntregadorFaceGateProps {
   userEmail: string;
@@ -45,7 +34,66 @@ interface EntregadorFaceGateProps {
   apiFetch: <T>(url: string, options?: RequestInit) => Promise<T>;
   onVerified: (entregadorId: number) => void;
   onBackHome?: () => void;
-  onSignOut: () => Promise<void>;
+  onSignOut: () => void;
+}
+
+interface SecuritySessionStatus {
+  hasEntregador: boolean;
+  entregadorId: number | null;
+  entregadorNome?: string;
+  entregadorEmail?: string;
+  hasOfficialFace?: boolean;
+  hasFotoRosto?: boolean;
+  fotoRosto?: string;
+  entregadoresDisponiveis?: Array<{ id: number; nome: string }>;
+}
+
+const DEVICE_STORAGE_KEY = 'btm_entregador_device_id';
+
+function getOrCreateDeviceId(): string {
+  try {
+    const existing = localStorage.getItem(DEVICE_STORAGE_KEY);
+    if (existing && existing.length >= 8) return existing;
+    const generated = `dev_${Date.now().toString(36)}_${Math.random()
+      .toString(36)
+      .slice(2, 10)}`;
+    localStorage.setItem(DEVICE_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return `dev_session_${Date.now().toString(36)}`;
+  }
+}
+
+function getDeviceInfoLabel(): string {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : 'Desconhecido';
+  const platform =
+    typeof navigator !== 'undefined'
+      ? (navigator as Navigator & { userAgentData?: { platform?: string } })
+          .userAgentData?.platform ||
+        navigator.platform ||
+        'Web'
+      : 'Web';
+  return `${platform} | ${ua.slice(0, 80)}`;
+}
+
+async function getCurrentCoords(): Promise<{ lat: number | null; lng: number | null }> {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    return { lat: null, lng: null };
+  }
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => resolve({ lat: null, lng: null }), 2500);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        window.clearTimeout(timer);
+        resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      },
+      () => {
+        window.clearTimeout(timer);
+        resolve({ lat: null, lng: null });
+      },
+      { enableHighAccuracy: false, timeout: 2200, maximumAge: 60000 }
+    );
+  });
 }
 
 export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
@@ -56,603 +104,579 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
   onBackHome,
   onSignOut,
 }) => {
-  const [deviceId] = useState(() => getDeviceId());
-  const [deviceInfo] = useState(() => getDeviceInfoLabel());
-  const [selectedEntregadorId, setSelectedEntregadorId] = useState<number | null>(
-    null
-  );
+  const deviceId = useMemo(() => getOrCreateDeviceId(), []);
+  const [statusLoading, setStatusLoading] = useState(true);
   const [status, setStatus] = useState<SecuritySessionStatus | null>(null);
-  const [loadingStatus, setLoadingStatus] = useState(true);
+  const [selectedEntregadorId, setSelectedEntregadorId] = useState<number | null>(null);
 
-  const [gateTab, setGateTab] = useState<'cadastro' | 'entrar'>('cadastro');
-
-  // Cadastro rápido do entregador (Nome, Telefone, CPF + Selfie)
-  const [selfNome, setSelfNome] = useState('');
-  const [selfTelefone, setSelfTelefone] = useState('');
-  const [selfCpf, setSelfCpf] = useState('');
-  const [selfFoto, setSelfFoto] = useState('');
-
-  // Login com selfie para entregador já cadastrado
-  const [deviceCodeSent, setDeviceCodeSent] = useState(false);
-  const [deviceCodeInput, setDeviceCodeInput] = useState('');
-  const [deviceCodeConfirmed, setDeviceCodeConfirmed] = useState(false);
   const [liveFoto, setLiveFoto] = useState('');
+  const [captureSessionKey, setCaptureSessionKey] = useState(0);
+  const [verifying, setVerifying] = useState(false);
+  const [mismatchError, setMismatchError] = useState<string | null>(null);
+  const [generalError, setGeneralError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const [busy, setBusy] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  // Cadastro rápido caso o usuário autenticado ainda não tenha documento em `entregadores`
+  const [regNome, setRegNome] = useState('');
+  const [regTelefone, setRegTelefone] = useState('');
+  const [regCpf, setRegCpf] = useState('');
+  const [regCidade, setRegCidade] = useState('');
+  const [regTipoVeiculo, setRegTipoVeiculo] = useState<DriverVehicleType>('MOTO');
+  const [regPix, setRegPix] = useState('');
+  const [regFoto, setRegFoto] = useState('');
+  const [regSubmitting, setRegSubmitting] = useState(false);
 
-  const fetchStatus = useCallback(
-    async (overrideEntId?: number | null) => {
-      setLoadingStatus(true);
-      setErrorMsg(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    // Pré-carrega os pesos neurais em segundo plano para acelerar a comparação facial
+    void preloadFaceModels().catch(() => {});
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const matchedLocalEntregador = useMemo(() => {
+    const emailNorm = userEmail.trim().toLowerCase();
+    if (selectedEntregadorId) {
+      const byId = entregadores.find((e) => e.id === selectedEntregadorId);
+      if (byId) return byId;
+    }
+    return entregadores.find((e) => e.email.trim().toLowerCase() === emailNorm) ?? null;
+  }, [entregadores, selectedEntregadorId, userEmail]);
+
+  const activeEntregadorId =
+    selectedEntregadorId ?? status?.entregadorId ?? matchedLocalEntregador?.id ?? null;
+
+  const registeredFoto = useMemo(() => {
+    const fromStatus = String(status?.fotoRosto ?? '').trim();
+    if (fromStatus) return fromStatus;
+    return String(matchedLocalEntregador?.fotoRosto ?? '').trim();
+  }, [status?.fotoRosto, matchedLocalEntregador?.fotoRosto]);
+
+  const activeEntregadorNome =
+    status?.entregadorNome || matchedLocalEntregador?.nome || userEmail;
+
+  const loadStatus = useCallback(
+    async (explicitEntregadorId?: number | null) => {
+      setStatusLoading(true);
+      setGeneralError(null);
       try {
         const params = new URLSearchParams({ deviceId });
-        const targetId = overrideEntId ?? selectedEntregadorId;
-        if (targetId) {
-          params.set('entregadorId', String(targetId));
+        if (explicitEntregadorId) {
+          params.set('entregadorId', String(explicitEntregadorId));
         }
         const res = await apiFetch<SecuritySessionStatus>(
           `/api/entregador/security/session-status?${params.toString()}`
         );
+        if (!mountedRef.current) return;
         setStatus(res);
-        if (res.entregadorId && !selectedEntregadorId) {
+        if (res.entregadorId) {
           setSelectedEntregadorId(res.entregadorId);
         }
-        if (res.hasEntregador && overrideEntId === undefined) {
-          setGateTab('entrar');
-        }
-        if (res.deviceAlreadyConfirmed) {
-          setDeviceCodeConfirmed(true);
-        }
-      } catch (err: unknown) {
-        setErrorMsg(
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setGeneralError(
           err instanceof Error
             ? err.message
-            : 'Erro ao carregar acesso do entregador.'
+            : 'Erro ao carregar os dados de verificação facial.'
         );
       } finally {
-        setLoadingStatus(false);
+        if (mountedRef.current) {
+          setStatusLoading(false);
+        }
       }
     },
-    [apiFetch, deviceId, selectedEntregadorId]
+    [apiFetch, deviceId]
   );
 
   useEffect(() => {
-    void fetchStatus();
-  }, [fetchStatus]);
+    void loadStatus();
+  }, [loadStatus]);
 
-  const handleSelectFallbackDriver = (id: number) => {
-    setSelectedEntregadorId(id);
-    setDeviceCodeConfirmed(false);
-    setDeviceCodeSent(false);
-    setLiveFoto('');
-    setErrorMsg(null);
-    void fetchStatus(id);
+  const runFaceComparison = useCallback(
+    async (capturedPhoto: string) => {
+      if (!activeEntregadorId || !capturedPhoto) return;
+      setVerifying(true);
+      setMismatchError(null);
+      setGeneralError(null);
+      setSuccessMsg(null);
+
+      try {
+        // Caso seja um cadastro antigo sem foto oficial no Firebase, valida que há um rosto e salva como foto oficial
+        if (!registeredFoto) {
+          const faceCheck = await validateDriverSelfieBrowser(capturedPhoto);
+          if (!mountedRef.current) return;
+          if (!faceCheck.faceDetected) {
+            setMismatchError(FACE_MISMATCH_MESSAGE);
+            return;
+          }
+          await apiFetch<{ ok: boolean; entregador: Entregador }>(
+            '/api/entregador/security/save-official-face',
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                entregadorId: activeEntregadorId,
+                fotoRosto: capturedPhoto,
+                deviceId,
+                deviceInfo: getDeviceInfoLabel(),
+              }),
+            }
+          );
+          if (!mountedRef.current) return;
+          setSuccessMsg('Identidade confirmada! Entrando no app...');
+          window.setTimeout(() => {
+            if (mountedRef.current) onVerified(activeEntregadorId);
+          }, 450);
+          return;
+        }
+
+        // Comparação facial real no navegador entre a selfie atual e a selfie salva no Firebase
+        const comparison = await compareDriverSelfiesBrowser(
+          registeredFoto,
+          capturedPhoto
+        );
+        if (!mountedRef.current) return;
+
+        const coords = await getCurrentCoords();
+        if (!mountedRef.current) return;
+
+        if (!comparison.matched) {
+          // Registra tentativa negada no Firestore sem bloquear permanentemente o botão "Tentar de novo"
+          void apiFetch('/api/entregador/security/verify-face', {
+            method: 'POST',
+            body: JSON.stringify({
+              entregadorId: activeEntregadorId,
+              matched: false,
+              distance: comparison.distance,
+              reason: FACE_MISMATCH_MESSAGE,
+              deviceId,
+              deviceInfo: getDeviceInfoLabel(),
+              lat: coords.lat,
+              lng: coords.lng,
+            }),
+          }).catch(() => {});
+
+          setMismatchError(FACE_MISMATCH_MESSAGE);
+          return;
+        }
+
+        const res = await apiFetch<{ verified: boolean; entregador?: Entregador }>(
+          '/api/entregador/security/verify-face',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              entregadorId: activeEntregadorId,
+              matched: true,
+              distance: comparison.distance,
+              deviceId,
+              deviceInfo: getDeviceInfoLabel(),
+              lat: coords.lat,
+              lng: coords.lng,
+            }),
+          }
+        );
+
+        if (!mountedRef.current) return;
+        if (res.verified) {
+          setSuccessMsg('Identidade confirmada! Entrando no app...');
+          window.setTimeout(() => {
+            if (mountedRef.current) {
+              onVerified(res.entregador?.id ?? activeEntregadorId);
+            }
+          }, 450);
+        } else {
+          setMismatchError(FACE_MISMATCH_MESSAGE);
+        }
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setGeneralError(
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível concluir a comparação facial. Tente de novo.'
+        );
+      } finally {
+        if (mountedRef.current) {
+          setVerifying(false);
+        }
+      }
+    },
+    [activeEntregadorId, apiFetch, deviceId, onVerified, registeredFoto]
+  );
+
+  const handlePhotoCaptured = (dataUrl: string) => {
+    setLiveFoto(dataUrl);
+    setMismatchError(null);
+    setGeneralError(null);
+    setSuccessMsg(null);
+    if (dataUrl && activeEntregadorId) {
+      void runFaceComparison(dataUrl);
+    }
   };
 
-  const handleSelfRegister = async (e: React.FormEvent) => {
+  const handleRetry = () => {
+    setLiveFoto('');
+    setMismatchError(null);
+    setGeneralError(null);
+    setSuccessMsg(null);
+    setCaptureSessionKey((k) => k + 1);
+  };
+
+  const handleCompleteMissingProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMsg(null);
-    setInfoMsg(null);
+    setGeneralError(null);
+    setMismatchError(null);
 
-    if (!selfNome.trim() || !selfTelefone.trim()) {
-      setErrorMsg('Informe seu nome completo e telefone.');
+    if (!regNome.trim() || !regTelefone.trim()) {
+      setGeneralError('Preencha seu nome completo e telefone.');
+      return;
+    }
+    if (!regFoto) {
+      setGeneralError('Tire uma selfie ou envie uma foto da galeria para continuar.');
       return;
     }
 
-    const cpfDigits = stripDocumentDigits(selfCpf);
-    if (!cpfDigits || !isValidCpf(cpfDigits)) {
-      setErrorMsg('Informe um CPF válido (000.000.000-00).');
-      return;
-    }
-
-    if (!selfFoto) {
-      setErrorMsg(
-        'Tire uma SELFIE pela câmera frontal para confirmar que é você mesmo.'
-      );
-      return;
-    }
-
-    setBusy(true);
+    setRegSubmitting(true);
     try {
+      const faceCheck = await validateDriverSelfieBrowser(regFoto);
+      if (!faceCheck.faceDetected) {
+        setGeneralError(
+          faceCheck.reason ||
+            'Nenhum rosto foi detectado na foto. Centralize seu rosto e tente de novo.'
+        );
+        return;
+      }
+
       const res = await apiFetch<{ verified: boolean; entregador: Entregador }>(
         '/api/entregadores/self-register',
         {
           method: 'POST',
           body: JSON.stringify({
-            nome: selfNome.trim(),
-            telefone: selfTelefone.trim(),
-            cpf: maskCpf(cpfDigits),
-            fotoRosto: selfFoto,
+            nome: regNome.trim(),
+            telefone: regTelefone.trim(),
+            cpf: regCpf.trim(),
+            cidade: regCidade.trim(),
+            tipoVeiculo: regTipoVeiculo,
+            veiculo: getDriverVehicleDisplayLabel(regTipoVeiculo),
+            pix: regPix.trim(),
+            fotoRosto: regFoto,
             deviceId,
+            deviceInfo: getDeviceInfoLabel(),
           }),
         }
       );
-      if (res.entregador?.id) {
-        onVerified(res.entregador.id);
+
+      if (!mountedRef.current) return;
+      if (res.verified && res.entregador?.id) {
+        setSuccessMsg('Cadastro e selfie salvos com sucesso! Entrando no app...');
+        window.setTimeout(() => {
+          if (mountedRef.current) onVerified(res.entregador.id);
+        }, 450);
       }
-    } catch (err: unknown) {
-      setErrorMsg(
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setGeneralError(
         err instanceof Error
           ? err.message
-          : 'Não foi possível concluir seu cadastro. Tente novamente.'
+          : 'Erro ao salvar seu cadastro de entregador.'
       );
     } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSendDeviceCode = async () => {
-    setBusy(true);
-    setErrorMsg(null);
-    setInfoMsg(null);
-    try {
-      await apiFetch('/api/entregador/security/send-device-code', {
-        method: 'POST',
-        body: JSON.stringify({
-          entregadorId: status?.entregadorId ?? selectedEntregadorId,
-        }),
-      });
-      setDeviceCodeSent(true);
-      setInfoMsg(
-        `Código de 6 dígitos enviado para ${status?.entregadorEmail || userEmail}.`
-      );
-    } catch (err: unknown) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Erro ao enviar código por e-mail.'
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleVerifyDeviceCode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = deviceCodeInput.replace(/\D/g, '').slice(0, 6);
-    if (clean.length !== 6) {
-      setErrorMsg('Digite o código de 6 dígitos enviado para o seu e-mail.');
-      return;
-    }
-    setBusy(true);
-    setErrorMsg(null);
-    setInfoMsg(null);
-    try {
-      await apiFetch('/api/entregador/security/verify-device-code', {
-        method: 'POST',
-        body: JSON.stringify({
-          entregadorId: status?.entregadorId ?? selectedEntregadorId,
-          deviceId,
-          code: clean,
-        }),
-      });
-      setDeviceCodeConfirmed(true);
-      setDeviceCodeInput('');
-      setInfoMsg('Celular confirmado! Agora tire uma selfie abaixo para entrar.');
-    } catch (err: unknown) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Código inválido ou expirado.'
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleVerifyFace = async () => {
-    if (!liveFoto) {
-      setErrorMsg('Tire uma SELFIE pela câmera frontal para entrar.');
-      return;
-    }
-    setBusy(true);
-    setErrorMsg(null);
-    setInfoMsg(null);
-    try {
-      const coords = await getCurrentGpsOptional();
-      const res = await apiFetch<{ verified: boolean; entregador: Entregador }>(
-        '/api/entregador/security/verify-face',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            entregadorId: status?.entregadorId ?? selectedEntregadorId,
-            deviceId,
-            deviceInfo,
-            lat: coords.lat,
-            lng: coords.lng,
-            liveFotoBase64: liveFoto,
-          }),
-        }
-      );
-      if (res.verified && res.entregador) {
-        onVerified(res.entregador.id);
+      if (mountedRef.current) {
+        setRegSubmitting(false);
       }
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Rosto não reconhecido';
-      setErrorMsg(msg);
-      if (msg === 'Rosto não reconhecido') {
-        setLiveFoto('');
-      }
-    } finally {
-      setBusy(false);
     }
   };
 
-  const needsNewDeviceOtp =
-    Boolean(status?.isNewDevice) &&
-    !deviceCodeConfirmed &&
-    !status?.deviceAlreadyConfirmed;
+  const hasDriverRecord = Boolean(activeEntregadorId);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#FF6A00] to-[#FF8533] text-white flex items-center justify-center p-4">
-      <div className="max-w-lg w-full bg-white text-neutral-800 rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl border border-[#FFF0E6]">
-        <div className="flex items-center justify-between gap-2">
-          {onBackHome ? (
-            <button
-              type="button"
-              onClick={onBackHome}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#FF6A00] hover:underline"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Voltar ao Início
-            </button>
-          ) : (
-            <span />
-          )}
-
-          <button
-            type="button"
-            onClick={() => void onSignOut()}
-            className="inline-flex items-center gap-1 text-xs font-bold text-neutral-500 hover:text-red-600 ml-auto"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Sair
-          </button>
-        </div>
-
-        <div className="flex items-center gap-3.5">
-          <div className="w-14 h-14 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-7 h-7" />
-          </div>
-          <div>
-            <span className="inline-block text-[11px] font-extrabold text-[#FF6A00] bg-[#FFF0E6] border border-[#FFD6BA] px-2.5 py-0.5 rounded-lg">
-              BTMFOOD PARA ENTREGADOR
+    <div className="min-h-[82vh] flex items-center justify-center px-4 py-6">
+      <div className="w-full max-w-md bg-white border border-neutral-200 rounded-3xl shadow-xl overflow-hidden">
+        {/* Cabeçalho */}
+        <div className="bg-gradient-to-br from-[#FF6A00] to-[#E55F00] text-white px-6 py-5">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider bg-white/15 px-2.5 py-1 rounded-lg">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              Reconhecimento Facial
             </span>
-            <h1 className="text-lg font-extrabold text-neutral-900 mt-1 leading-tight">
-              Cadastro e Entrada com Selfie
-            </h1>
-            <p className="text-xs text-neutral-600 mt-0.5">
-              Entre sozinho fazendo seu cadastro e tirando uma selfie. Não precisa de código nem de aprovação do ADM.
-            </p>
+            {onBackHome && (
+              <button
+                type="button"
+                onClick={onBackHome}
+                className="text-xs font-bold text-white/90 hover:text-white inline-flex items-center gap-1"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Voltar
+              </button>
+            )}
           </div>
+          <h1 className="text-2xl font-black tracking-tight">
+            Confirme sua identidade
+          </h1>
+          <p className="text-xs text-white/90 mt-1">
+            {hasDriverRecord
+              ? registeredFoto
+                ? 'Tire uma selfie com a câmera frontal para comparar com a foto do seu cadastro.'
+                : 'Tire ou envie sua selfie oficial para proteger sua conta de entregador.'
+              : 'Complete seus dados e tire sua selfie oficial para acessar o App Entregador.'}
+          </p>
         </div>
 
-        {loadingStatus && (
-          <div className="py-8 text-center text-xs font-bold text-[#FF6A00] flex items-center justify-center gap-2">
-            <RefreshCw className="w-4 h-4 animate-spin" />
-            Carregando acesso do entregador...
-          </div>
-        )}
-
-        {!loadingStatus && status?.locked && (
-          <div className="bg-red-50 border-2 border-red-400 rounded-2xl p-5 space-y-3 text-center">
-            <Lock className="w-10 h-10 text-red-600 mx-auto" />
-            <h2 className="text-base font-extrabold text-red-700">
-              Conta bloqueada temporariamente (30 minutos)
-            </h2>
-            <p className="text-xs text-red-800 leading-relaxed">
-              Detectamos 3 tentativas seguidas de senha incorreta. Aguarde{' '}
-              <strong>{status.remainingMinutes} minuto(s)</strong> para tentar novamente.
-            </p>
-          </div>
-        )}
-
-        {!loadingStatus && !status?.locked && (
-          <>
-            <div className="grid grid-cols-2 gap-2 bg-[#FFF0E6] p-1 rounded-2xl border border-[#FFD6BA]">
-              <button
-                type="button"
-                onClick={() => {
-                  setGateTab('cadastro');
-                  setErrorMsg(null);
-                  setInfoMsg(null);
-                }}
-                className={`h-10 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                  gateTab === 'cadastro'
-                    ? 'bg-[#FF6A00] text-white shadow-xs'
-                    : 'text-[#FF6A00] hover:bg-white/60'
-                }`}
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                Fazer Cadastro
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setGateTab('entrar');
-                  setErrorMsg(null);
-                  setInfoMsg(null);
-                }}
-                className={`h-10 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                  gateTab === 'entrar'
-                    ? 'bg-[#FF6A00] text-white shadow-xs'
-                    : 'text-[#FF6A00] hover:bg-white/60'
-                }`}
-              >
-                <Camera className="w-3.5 h-3.5" />
-                Já Tenho Cadastro
-              </button>
+        {/* Corpo */}
+        <div className="p-5 space-y-4">
+          {statusLoading ? (
+            <div className="py-12 text-center space-y-3">
+              <RefreshCw className="w-8 h-8 text-[#FF6A00] animate-spin mx-auto" />
+              <p className="text-sm font-extrabold text-neutral-800">
+                Preparando reconhecimento facial...
+              </p>
             </div>
+          ) : hasDriverRecord ? (
+            <div className="space-y-4">
+              {/* Identificação do entregador autenticado */}
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-neutral-50 border border-neutral-200">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">
+                    Entregador autenticado
+                  </p>
+                  <p className="text-sm font-extrabold text-neutral-900 truncate">
+                    {activeEntregadorNome}
+                  </p>
+                  <p className="text-[11px] text-neutral-500 truncate">{userEmail}</p>
+                </div>
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#FF6A00] bg-[#FFF0E6] border border-[#FFD6BA] px-2.5 py-1 rounded-lg shrink-0">
+                  <Camera className="w-3.5 h-3.5" />
+                  Selfie
+                </span>
+              </div>
 
-            {gateTab === 'cadastro' && (
-              <form onSubmit={handleSelfRegister} className="space-y-3.5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                      Nome Completo *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={selfNome}
-                      onChange={(e) => {
-                        setSelfNome(e.target.value);
-                        if (errorMsg) setErrorMsg(null);
-                      }}
-                      placeholder="Seu nome completo"
-                      className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
-                    />
-                  </div>
+              {!registeredFoto && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900">
+                  Seu cadastro ainda não tinha uma selfie salva no Firebase. Tire ou envie uma foto nítida do seu rosto agora para registrar sua selfie oficial.
+                </div>
+              )}
 
+              {/* Câmera frontal + botão "Enviar foto da galeria" se navegador não suportar */}
+              <FaceCameraCapture
+                key={captureSessionKey}
+                value={liveFoto}
+                onChange={handlePhotoCaptured}
+                title="Câmera Frontal"
+                subtitle="Centralize seu rosto em um local bem iluminado, sem óculos escuros ou boné."
+                captureLabel="Tirar Selfie e Confirmar"
+                autoStart={true}
+                disabled={verifying || Boolean(successMsg)}
+                hideRetakeButton={true}
+                allowGalleryFallback={true}
+              />
+
+              {/* Estado de comparação em andamento */}
+              {verifying && (
+                <div className="p-4 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] flex items-center gap-3">
+                  <RefreshCw className="w-5 h-5 text-[#FF6A00] animate-spin shrink-0" />
                   <div>
-                    <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                      Telefone / WhatsApp *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={selfTelefone}
-                      onChange={(e) => {
-                        setSelfTelefone(e.target.value);
-                        if (errorMsg) setErrorMsg(null);
-                      }}
-                      placeholder="(00) 99999-9999"
-                      className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                      CPF *
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={14}
-                      required
-                      value={selfCpf}
-                      onChange={(e) => {
-                        setSelfCpf(maskCpf(e.target.value));
-                        if (errorMsg) setErrorMsg(null);
-                      }}
-                      placeholder="000.000.000-00"
-                      className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm font-mono-num focus:outline-none focus:border-[#FF6A00]"
-                    />
+                    <p className="text-xs font-extrabold text-[#FF6A00]">
+                      Comparando seu rosto com o cadastro...
+                    </p>
+                    <p className="text-[11px] text-neutral-600">
+                      Aguarde alguns segundos enquanto validamos sua identidade.
+                    </p>
                   </div>
                 </div>
+              )}
 
-                <FaceCameraCapture
-                  value={selfFoto}
-                  onChange={(img) => {
-                    setSelfFoto(img);
-                    if (errorMsg) setErrorMsg(null);
-                  }}
-                  title="Tire uma SELFIE para confirmar que é você mesmo *"
-                  subtitle="Depois da selfie, você já entra direto no app sem esperar o ADM liberar."
-                  captureLabel="Tirar Selfie"
-                  autoStart={false}
-                  disabled={busy}
-                />
+              {/* Sucesso */}
+              {successMsg && (
+                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                  <p className="text-xs font-extrabold text-emerald-800">{successMsg}</p>
+                </div>
+              )}
 
-                <button
-                  type="submit"
-                  disabled={busy || !selfFoto}
-                  className="w-full h-12 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-md shadow-[#FF6A00]/25 disabled:opacity-45"
-                >
-                  {busy ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      Validando selfie e liberando acesso...
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 className="w-4 h-4" />
-                      Confirmar Selfie e Entrar
-                    </>
-                  )}
-                </button>
-              </form>
-            )}
-
-            {gateTab === 'entrar' && (
-              <div className="space-y-4">
-                {!status?.hasEntregador && entregadores.length > 0 && (
-                  <div className="space-y-2">
-                    <label className="block text-xs font-bold text-neutral-700">
-                      Selecione seu cadastro *
-                    </label>
-                    <select
-                      value={selectedEntregadorId ?? ''}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        if (val > 0) handleSelectFallbackDriver(val);
-                      }}
-                      className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                    >
-                      <option value="">Escolha seu nome...</option>
-                      {entregadores.map((ent) => (
-                        <option key={ent.id} value={ent.id}>
-                          {ent.nome} ({ent.cpf})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                {!status?.hasEntregador && entregadores.length === 0 && (
-                  <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-4 text-xs text-neutral-700">
-                    Nenhum entregador cadastrado ainda. Clique na aba{' '}
-                    <strong className="text-[#FF6A00]">Fazer Cadastro</strong>{' '}
-                    acima para preencher seu nome, telefone, CPF e tirar uma selfie.
-                  </div>
-                )}
-
-                {status?.hasEntregador && (
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between text-xs bg-neutral-50 border border-neutral-200 rounded-xl px-3.5 py-2.5">
-                      <span>
-                        Entregador:{' '}
-                        <strong className="text-neutral-900">
-                          {status.entregadorNome}
-                        </strong>
-                      </span>
-                      <span
-                        className={`font-bold ${
-                          status.hasOfficialFace
-                            ? 'text-emerald-700'
-                            : 'text-amber-700'
-                        }`}
-                      >
-                        {status.hasOfficialFace
-                          ? 'Selfie cadastrada'
-                          : '1º acesso: tirar selfie'}
-                      </span>
+              {/* Erro exato quando rosto não confere + botão "Tentar de novo" */}
+              {mismatchError && !verifying && (
+                <div className="p-4 rounded-2xl bg-red-50 border-2 border-red-300 space-y-3">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-sm font-black text-red-700">
+                        {mismatchError}
+                      </p>
+                      <p className="text-xs text-red-600 mt-0.5">
+                        Acesso bloqueado. Tire uma nova selfie em um ambiente bem iluminado com o mesmo rosto do cadastro.
+                      </p>
                     </div>
-
-                    {needsNewDeviceOtp && (
-                      <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 space-y-3">
-                        <div className="flex items-start gap-2.5">
-                          <Smartphone className="w-5 h-5 text-[#FF6A00] shrink-0 mt-0.5" />
-                          <div className="text-xs text-amber-950 space-y-1">
-                            <p className="font-extrabold text-[#FF6A00]">
-                              Celular diferente detectado!
-                            </p>
-                            <p>
-                              Confirme o código enviado para{' '}
-                              <strong>{status.entregadorEmail}</strong> e depois
-                              tire uma selfie.
-                            </p>
-                          </div>
-                        </div>
-
-                        {!deviceCodeSent ? (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleSendDeviceCode()}
-                            className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 disabled:opacity-50"
-                          >
-                            <Mail className="w-4 h-4" />
-                            {busy
-                              ? 'Enviando código...'
-                              : 'Enviar Código para Meu E-mail'}
-                          </button>
-                        ) : (
-                          <form
-                            onSubmit={handleVerifyDeviceCode}
-                            className="space-y-2.5"
-                          >
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              maxLength={6}
-                              required
-                              placeholder="000000"
-                              value={deviceCodeInput}
-                              onChange={(e) => {
-                                setDeviceCodeInput(
-                                  e.target.value.replace(/\D/g, '').slice(0, 6)
-                                );
-                                if (errorMsg) setErrorMsg(null);
-                              }}
-                              className="w-full h-11 px-3 rounded-xl border-2 border-[#FFD6BA] bg-white text-center text-xl font-mono-num font-extrabold tracking-[0.35em] text-[#FF6A00] focus:outline-none focus:border-[#FF6A00]"
-                            />
-                            <div className="flex gap-2">
-                              <button
-                                type="submit"
-                                disabled={busy || deviceCodeInput.length !== 6}
-                                className="flex-1 h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold disabled:opacity-50"
-                              >
-                                Confirmar Código do E-mail
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void handleSendDeviceCode()}
-                                className="h-10 px-3 rounded-xl bg-white border border-[#FFD6BA] text-[#FF6A00] text-xs font-bold"
-                              >
-                                Reenviar
-                              </button>
-                            </div>
-                          </form>
-                        )}
-                      </div>
-                    )}
-
-                    {!needsNewDeviceOtp && (
-                      <div className="space-y-3">
-                        <FaceCameraCapture
-                          value={liveFoto}
-                          onChange={(img) => {
-                            setLiveFoto(img);
-                            if (errorMsg) setErrorMsg(null);
-                          }}
-                          title="Tire uma SELFIE para confirmar que é você mesmo"
-                          subtitle="Depois da selfie, você já entra direto na tela de entregas."
-                          captureLabel="Tirar Selfie"
-                          autoStart={true}
-                          disabled={busy}
-                        />
-
-                        <button
-                          type="button"
-                          disabled={busy || !liveFoto}
-                          onClick={() => void handleVerifyFace()}
-                          className="w-full h-12 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-md shadow-[#FF6A00]/25 disabled:opacity-45"
-                        >
-                          {busy ? (
-                            <>
-                              <RefreshCw className="w-4 h-4 animate-spin" />
-                              Confirmando selfie...
-                            </>
-                          ) : (
-                            <>
-                              <Camera className="w-4 h-4" />
-                              Confirmar Selfie e Entrar
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    )}
                   </div>
-                )}
+                  <button
+                    type="button"
+                    onClick={handleRetry}
+                    className="w-full h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    Tentar de novo
+                  </button>
+                </div>
+              )}
+
+              {/* Erro genérico (ex: erro de rede / leitura de imagem) + botão "Tentar de novo" */}
+              {generalError && !mismatchError && !verifying && (
+                <div className="p-4 rounded-2xl bg-red-50 border border-red-200 space-y-3">
+                  <p className="text-xs font-bold text-red-700">{generalError}</p>
+                  <button
+                    type="button"
+                    onClick={handleRetry}
+                    className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    Tentar de novo
+                  </button>
+                </div>
+              )}
+
+              {/* Botão secundário "Tentar de novo" caso tenha foto capturada sem erro/sucesso ativo */}
+              {liveFoto && !verifying && !mismatchError && !generalError && !successMsg && (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => void runFaceComparison(liveFoto)}
+                    className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    Confirmar identidade
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRetry}
+                    className="w-full h-10 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-2"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Tentar de novo
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            /* Caso o e-mail logado ainda não possua perfil na coleção entregadores */
+            <form onSubmit={handleCompleteMissingProfile} className="space-y-3">
+              <div className="p-3 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-xs font-semibold text-neutral-800 flex items-start gap-2">
+                <UserPlus className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
+                <span>
+                  Complete seu perfil de entregador para <strong>{userEmail}</strong> e tire sua selfie oficial.
+                </span>
               </div>
-            )}
-          </>
-        )}
 
-        {errorMsg && (
-          <div className="p-3.5 rounded-2xl bg-red-50 border-2 border-red-300 text-xs font-extrabold text-red-700 flex items-center gap-2">
-            <ShieldAlert className="w-5 h-5 shrink-0 text-red-600" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  required
+                  value={regNome}
+                  onChange={(e) => setRegNome(e.target.value)}
+                  placeholder="Nome completo *"
+                  className="h-10 px-3 rounded-xl border border-neutral-300 text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                />
+                <input
+                  type="tel"
+                  required
+                  value={regTelefone}
+                  onChange={(e) => setRegTelefone(e.target.value)}
+                  placeholder="WhatsApp / Telefone *"
+                  className="h-10 px-3 rounded-xl border border-neutral-300 text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                />
+                <input
+                  type="text"
+                  value={regCpf}
+                  onChange={(e) => setRegCpf(e.target.value)}
+                  placeholder="CPF"
+                  className="h-10 px-3 rounded-xl border border-neutral-300 text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                />
+                <input
+                  type="text"
+                  value={regCidade}
+                  onChange={(e) => setRegCidade(e.target.value)}
+                  placeholder="Cidade"
+                  className="h-10 px-3 rounded-xl border border-neutral-300 text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                />
+                <select
+                  value={regTipoVeiculo}
+                  onChange={(e) =>
+                    setRegTipoVeiculo(e.target.value as DriverVehicleType)
+                  }
+                  className="h-10 px-3 rounded-xl border border-neutral-300 text-sm text-neutral-900 bg-white focus:outline-none focus:border-[#FF6A00]"
+                >
+                  {VEHICLE_OPTIONS.map((vt) => (
+                    <option key={vt.id} value={vt.id}>
+                      {vt.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={regPix}
+                  onChange={(e) => setRegPix(e.target.value)}
+                  placeholder="Chave Pix"
+                  className="h-10 px-3 rounded-xl border border-neutral-300 text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                />
+              </div>
 
-        {infoMsg && (
-          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-            <span>{infoMsg}</span>
+              <FaceCameraCapture
+                value={regFoto}
+                onChange={setRegFoto}
+                title="Selfie Oficial do Cadastro *"
+                subtitle="Esta foto será salva no Firebase para confirmar sua identidade nos próximos logins."
+                captureLabel="Tirar Selfie"
+                autoStart={true}
+                disabled={regSubmitting}
+                allowGalleryFallback={true}
+              />
+
+              {generalError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                  {generalError}
+                </div>
+              )}
+
+              {successMsg && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700">
+                  {successMsg}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={regSubmitting || !regFoto}
+                className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
+              >
+                {regSubmitting ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    Salvando cadastro...
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-4 h-4" />
+                    Salvar Selfie e Entrar
+                  </>
+                )}
+              </button>
+            </form>
+          )}
+
+          {/* Rodapé: sair */}
+          <div className="pt-3 border-t border-neutral-100 flex items-center justify-between">
+            <span className="text-[11px] text-neutral-400">
+              Verificação biométrica BTM Food
+            </span>
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="text-xs font-bold text-neutral-500 hover:text-red-600 inline-flex items-center gap-1"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sair
+            </button>
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

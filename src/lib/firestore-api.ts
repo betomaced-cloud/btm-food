@@ -1460,7 +1460,7 @@ export async function executeFirestoreApi<T = unknown>(
       tipoVeiculo,
       distanciaMaxKm: Number(body.distanciaMaxKm ?? 7),
       fotoRosto: String(body.fotoRosto ?? ''),
-      dispensaReconhecimentoFacial: pathname === '/api/entregadores',
+      dispensaReconhecimentoFacial: false,
       dispositivosConfiaveis: deviceId ? [deviceId] : [],
       tentativasFalhasSenha: 0,
       bloqueadoAte: null,

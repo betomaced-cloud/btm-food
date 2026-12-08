@@ -1283,13 +1283,8 @@ const BtmfoodWorkspace: React.FC = () => {
         customSession?.portal ??
         null;
       if (targetPortal === 'ENTREGADOR') {
-        if (isOwnerBypassEmail(activeUserEmail)) {
-          setEntregadorFaceSessionOk(true);
-        } else if (customSession?.portal === 'ENTREGADOR' && customSession.targetId) {
+        if (customSession?.portal === 'ENTREGADOR' && customSession.targetId) {
           setVerifiedEntregadorId(customSession.targetId);
-          if (customSession.dispensaReconhecimentoFacial === true) {
-            setEntregadorFaceSessionOk(true);
-          }
         }
       }
       if (enteredPortal && customSession?.portal !== enteredPortal) {
@@ -2170,9 +2165,11 @@ const BtmfoodWorkspace: React.FC = () => {
 
     setForcedResetTick((t) => t + 1);
 
-    if (portal === 'ENTREGADOR' && session.targetId) {
-      setVerifiedEntregadorId(session.targetId);
-      // Sempre exigir reconhecimento facial (selfie) quando o entregador loga novamente
+    if (portal === 'ENTREGADOR') {
+      if (session.targetId) {
+        setVerifiedEntregadorId(session.targetId);
+      }
+      // Sempre exigir reconhecimento facial ("Confirme sua identidade") após digitar e-mail e senha
       setEntregadorFaceSessionOk(false);
     }
     if (session.emailVerificado) {

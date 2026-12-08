@@ -106,7 +106,10 @@ export default defineConfig(({mode}) => {
               const destPath = path.resolve(rootDir, entry.name);
               if (entry.isFile()) {
                 fs.copyFileSync(srcPath, destPath);
-              } else if (entry.isDirectory() && entry.name === '.well-known') {
+              } else if (
+                entry.isDirectory() &&
+                (entry.name === '.well-known' || entry.name === 'face-models')
+              ) {
                 fs.cpSync(srcPath, destPath, {recursive: true, force: true});
               }
             }
@@ -155,6 +158,9 @@ export default defineConfig(({mode}) => {
               }
               if (id.includes('motion') || id.includes('framer-motion')) {
                 return 'vendor-motion';
+              }
+              if (id.includes('@vladmandic/face-api') || id.includes('@tensorflow')) {
+                return 'vendor-face';
               }
             }
             return undefined;

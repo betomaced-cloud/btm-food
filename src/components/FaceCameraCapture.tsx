@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, CheckCircle2, RefreshCw, ShieldAlert } from 'lucide-react';
+import { Camera, CheckCircle2, ImagePlus, RefreshCw, ShieldAlert } from 'lucide-react';
 
 interface FaceCameraCaptureProps {
   value: string;
@@ -7,8 +7,44 @@ interface FaceCameraCaptureProps {
   title?: string;
   subtitle?: string;
   captureLabel?: string;
+  retakeLabel?: string;
   autoStart?: boolean;
   disabled?: boolean;
+  hideRetakeButton?: boolean;
+  allowGalleryFallback?: boolean;
+}
+
+function fileToCompressedJpeg(file: File, maxWidth = 560): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Não foi possível ler a imagem selecionada.'));
+    reader.onload = () => {
+      const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!rawDataUrl) {
+        reject(new Error('Arquivo de imagem inválido.'));
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => reject(new Error('Formato de imagem não suportado.'));
+      img.onload = () => {
+        const natW = img.naturalWidth || img.width || 480;
+        const natH = img.naturalHeight || img.height || 480;
+        const scale = Math.min(1, maxWidth / Math.max(natW, natH));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(64, Math.round(natW * scale));
+        canvas.height = Math.max(64, Math.round(natH * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawDataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.85));
+      };
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
@@ -17,14 +53,20 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
   title = 'Reconhecimento Facial (Câmera Frontal)',
   subtitle = 'Olhe diretamente para a câmera frontal em um local iluminado.',
   captureLabel = 'Capturar Rosto',
+  retakeLabel = 'Tirar outra foto do rosto',
   autoStart = true,
   disabled = false,
+  hideRetakeButton = false,
+  allowGalleryFallback = true,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
   const [starting, setStarting] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraUnsupported, setCameraUnsupported] = useState(false);
+  const [processingFile, setProcessingFile] = useState(false);
 
   const stopStream = useCallback(() => {
     if (streamRef.current) {
@@ -43,20 +85,26 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
     setCameraError(null);
     setStarting(true);
     try {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (
+        typeof navigator === 'undefined' ||
+        !navigator.mediaDevices ||
+        typeof navigator.mediaDevices.getUserMedia !== 'function'
+      ) {
+        setCameraUnsupported(true);
         setCameraError(
-          'Seu navegador não suporta acesso à câmera frontal neste ambiente.'
+          'Seu navegador não suporta a câmera frontal. Use o botão "Enviar foto da galeria" abaixo.'
         );
         return;
       }
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          facingMode: 'user',
+          facingMode: { ideal: 'user' },
           width: { ideal: 640 },
           height: { ideal: 480 },
         },
         audio: false,
       });
+      setCameraUnsupported(false);
       streamRef.current = stream;
       setCameraActive(true);
       if (videoRef.current) {
@@ -64,8 +112,9 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
         await videoRef.current.play().catch(() => {});
       }
     } catch {
+      setCameraUnsupported(true);
       setCameraError(
-        'Não foi possível abrir a câmera frontal. Permita o acesso à câmera nas configurações do navegador.'
+        'Não foi possível abrir a câmera frontal. Permita o acesso ou clique em "Enviar foto da galeria".'
       );
       stopStream();
     } finally {
@@ -116,13 +165,55 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
     onChange(jpegDataUrl);
   };
 
+  const handleGalleryFileChange = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setCameraError('Selecione um arquivo de imagem válido (JPG ou PNG).');
+      return;
+    }
+    setCameraError(null);
+    setProcessingFile(true);
+    try {
+      const jpegDataUrl = await fileToCompressedJpeg(file, 560);
+      stopStream();
+      onChange(jpegDataUrl);
+    } catch (err) {
+      setCameraError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível carregar a foto da galeria.'
+      );
+    } finally {
+      setProcessingFile(false);
+    }
+  };
+
   const handleRetake = () => {
     onChange('');
-    void startCamera();
+    if (!cameraUnsupported) {
+      void startCamera();
+    }
+  };
+
+  const openGalleryPicker = () => {
+    if (disabled || processingFile) return;
+    galleryInputRef.current?.click();
   };
 
   return (
     <div className="bg-[#FFF0E6]/65 border border-[#FFD6BA] rounded-2xl p-4 space-y-3">
+      <input
+        ref={galleryInputRef}
+        type="file"
+        accept="image/*"
+        onChange={(e) => void handleGalleryFileChange(e)}
+        className="hidden"
+      />
+
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-xs font-extrabold text-[#FF6A00] flex items-center gap-1.5">
@@ -148,15 +239,17 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
               className="w-full h-full object-cover"
             />
           </div>
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={handleRetake}
-            className="w-full h-10 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1.5"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Tirar outra foto do rosto
-          </button>
+          {!hideRetakeButton && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={handleRetake}
+              className="w-full h-10 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              {retakeLabel}
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-2.5">
@@ -175,11 +268,13 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
                 </div>
               </>
             ) : (
-              <div className="p-4 text-center text-white/80 text-xs space-y-2">
+              <div className="p-4 text-center text-white/85 text-xs space-y-2">
                 <Camera className="w-7 h-7 mx-auto text-[#FF6A00]" />
                 <p>
                   {starting
                     ? 'Abrindo câmera frontal...'
+                    : cameraUnsupported
+                    ? 'Câmera frontal indisponível neste navegador'
                     : 'Clique abaixo para abrir a câmera frontal'}
                 </p>
               </div>
@@ -187,32 +282,79 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
           </div>
 
           {cameraError && (
-            <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 flex items-start gap-2">
-              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800 flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
               <span>{cameraError}</span>
             </div>
           )}
 
           {cameraActive ? (
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={handleCapture}
-              className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
-            >
-              <Camera className="w-4 h-4" />
-              {captureLabel}
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={handleCapture}
+                className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
+              >
+                <Camera className="w-4 h-4" />
+                {captureLabel}
+              </button>
+              {allowGalleryFallback && (
+                <button
+                  type="button"
+                  disabled={disabled || processingFile}
+                  onClick={openGalleryPicker}
+                  className="w-full h-10 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-neutral-700 text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  <ImagePlus className="w-4 h-4 text-[#FF6A00]" />
+                  {processingFile ? 'Carregando foto...' : 'Enviar foto da galeria'}
+                </button>
+              )}
+            </div>
+          ) : cameraUnsupported && allowGalleryFallback ? (
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={disabled || processingFile}
+                onClick={openGalleryPicker}
+                className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
+              >
+                <ImagePlus className="w-4 h-4" />
+                {processingFile ? 'Carregando foto...' : 'Enviar foto da galeria'}
+              </button>
+              <button
+                type="button"
+                disabled={disabled || starting}
+                onClick={() => void startCamera()}
+                className="w-full h-10 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                <Camera className="w-4 h-4" />
+                {starting ? 'Iniciando câmera...' : 'Tentar abrir câmera frontal'}
+              </button>
+            </div>
           ) : (
-            <button
-              type="button"
-              disabled={disabled || starting}
-              onClick={() => void startCamera()}
-              className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
-            >
-              <Camera className="w-4 h-4" />
-              {starting ? 'Iniciando câmera...' : 'Abrir Câmera Frontal'}
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={disabled || starting}
+                onClick={() => void startCamera()}
+                className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
+              >
+                <Camera className="w-4 h-4" />
+                {starting ? 'Iniciando câmera...' : 'Abrir Câmera Frontal'}
+              </button>
+              {allowGalleryFallback && (
+                <button
+                  type="button"
+                  disabled={disabled || processingFile}
+                  onClick={openGalleryPicker}
+                  className="w-full h-10 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-neutral-700 text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  <ImagePlus className="w-4 h-4 text-[#FF6A00]" />
+                  {processingFile ? 'Carregando foto...' : 'Enviar foto da galeria'}
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
