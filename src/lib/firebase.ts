@@ -1,6 +1,5 @@
 import { initializeApp, getApps } from 'firebase/app';
 import {
-  browserLocalPersistence,
   browserSessionPersistence,
   getAuth,
   initializeAuth,
@@ -61,13 +60,9 @@ function createSafeFirebaseAuth(): Auth {
     return getAuth(app);
   }
   try {
-    // Evita travamentos do IndexedDB e bloqueio de iframe cross-origin no iOS Safari / PWA
+    // Sessão somente em memória/aba atual: fecha ao sair do navegador/app sem deixar cache persistente
     return initializeAuth(app, {
-      persistence: [
-        browserLocalPersistence,
-        browserSessionPersistence,
-        inMemoryPersistence,
-      ],
+      persistence: [browserSessionPersistence, inMemoryPersistence],
     });
   } catch {
     return getAuth(app);

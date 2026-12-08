@@ -112,136 +112,47 @@ export function normalizeBootstrapData(raw: unknown): BootstrapData | null {
   };
 }
 
-let pendingBootstrapWriteHandle: number | null = null;
-
-/**
- * Remove TODOS os dados sigilosos antes de salvar cache local leve no aparelho.
- * Dados sensíveis (clientes, CPF, PIX, senhas, pedidos, chats, logs, sócios, colaboradores, selfies)
- * permanecem EXCLUSIVAMENTE na nuvem e em memória enquanto logado.
- */
-function sanitizeBootstrapForLocalCache(payload: BootstrapData): BootstrapData {
-  return {
-    lojas: payload.lojas.map((l) => ({
-      ...l,
-      documento: '',
-      email: '',
-      chavePix: '',
-      saldoReceber: '0.00',
-      saldoDevedor: '0.00',
-      totalPago: '0.00',
-    })),
-    entregadores: [],
-    entregadorLogins: [],
-    clientes: [],
-    colaboradores: [],
-    pedidos: [],
-    pedidoMensagens: [],
-    cupons: payload.cupons,
-    notificacoes: [],
-    feedbacks: [],
-    socios: [],
-    registros: [],
-    configuracoes: payload.configuracoes.filter((cfg) => {
-      const k = String(cfg.chave || '').toLowerCase();
-      return (
-        !k.includes('token') &&
-        !k.includes('secret') &&
-        !k.includes('senha') &&
-        !k.includes('pix') &&
-        !k.includes('hash') &&
-        !k.includes('key') &&
-        !k.includes('mercado_pago')
-      );
-    }),
-    chamadosSuporte: [],
-  };
-}
+let inMemoryOfflineQueue: OfflineQueueItem[] = [];
 
 export function readPersistentBootstrapCache(): BootstrapData | null {
   if (typeof window === 'undefined') return null;
   try {
-    // Limpa eventual cache antigo duplicado do sessionStorage
     window.sessionStorage.removeItem(STORAGE_BOOTSTRAP_CACHE_KEY);
-  } catch {
-    // ignore
-  }
-  try {
-    const raw = window.localStorage.getItem(STORAGE_BOOTSTRAP_CACHE_KEY);
-    if (!raw) return null;
-    const normalized = normalizeBootstrapData(JSON.parse(raw));
-    if (normalized) {
-      return normalized;
-    }
     window.localStorage.removeItem(STORAGE_BOOTSTRAP_CACHE_KEY);
   } catch {
-    // ignore storage errors
+    // ignore
   }
   return null;
 }
 
-export function writePersistentBootstrapCache(payload: BootstrapData | null) {
+export function writePersistentBootstrapCache(_payload: BootstrapData | null) {
   if (typeof window === 'undefined') return;
-  if (pendingBootstrapWriteHandle !== null) {
-    window.clearTimeout(pendingBootstrapWriteHandle);
-    pendingBootstrapWriteHandle = null;
-  }
-
   try {
     window.sessionStorage.removeItem(STORAGE_BOOTSTRAP_CACHE_KEY);
+    window.localStorage.removeItem(STORAGE_BOOTSTRAP_CACHE_KEY);
   } catch {
     // ignore
   }
-
-  if (!payload) {
-    try {
-      window.localStorage.removeItem(STORAGE_BOOTSTRAP_CACHE_KEY);
-    } catch {
-      // ignore
-    }
-    return;
-  }
-
-  // Escrita assíncrona fora da thread de clique/teclado para nunca travar a tela
-  pendingBootstrapWriteHandle = window.setTimeout(() => {
-    pendingBootstrapWriteHandle = null;
-    try {
-      const safePublicOnly = sanitizeBootstrapForLocalCache(payload);
-      const serialized = JSON.stringify(safePublicOnly);
-      // Limite de segurança (máx ~900KB) para manter o armazenamento leve
-      if (serialized.length <= 900_000) {
-        window.localStorage.setItem(STORAGE_BOOTSTRAP_CACHE_KEY, serialized);
-      }
-    } catch {
-      // ignore quota errors
-    }
-  }, 150);
 }
 
 export function readOfflineQueue(): OfflineQueueItem[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(STORAGE_OFFLINE_QUEUE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as OfflineQueueItem[]) : [];
-  } catch {
-    return [];
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(STORAGE_OFFLINE_QUEUE_KEY);
+    } catch {
+      // ignore
+    }
   }
+  return [...inMemoryOfflineQueue];
 }
 
 export function writeOfflineQueue(queue: OfflineQueueItem[]): void {
+  inMemoryOfflineQueue = Array.isArray(queue) ? [...queue] : [];
   if (typeof window === 'undefined') return;
   try {
-    if (queue.length === 0) {
-      window.localStorage.removeItem(STORAGE_OFFLINE_QUEUE_KEY);
-    } else {
-      window.localStorage.setItem(
-        STORAGE_OFFLINE_QUEUE_KEY,
-        JSON.stringify(queue)
-      );
-    }
+    window.localStorage.removeItem(STORAGE_OFFLINE_QUEUE_KEY);
   } catch {
-    // ignore quota errors
+    // ignore
   }
 }
 
@@ -337,47 +248,36 @@ export function enqueueOfflineAction(
   return nextQueue;
 }
 
+let inMemoryDriverSession: {
+  verifiedEntregadorId: number | null;
+  faceVerified: boolean;
+} = { verifiedEntregadorId: null, faceVerified: false };
+
 export function readCachedDriverSession(): {
   verifiedEntregadorId: number | null;
   faceVerified: boolean;
 } {
-  if (typeof window === 'undefined') {
-    return { verifiedEntregadorId: null, faceVerified: false };
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(STORAGE_DRIVER_SESSION_KEY);
+    } catch {
+      // ignore
+    }
   }
-  try {
-    const raw = window.localStorage.getItem(STORAGE_DRIVER_SESSION_KEY);
-    if (!raw) return { verifiedEntregadorId: null, faceVerified: false };
-    const parsed = JSON.parse(raw) as {
-      verifiedEntregadorId?: number | null;
-      faceVerified?: boolean;
-    };
-    return {
-      verifiedEntregadorId:
-        typeof parsed.verifiedEntregadorId === 'number' &&
-        parsed.verifiedEntregadorId > 0
-          ? parsed.verifiedEntregadorId
-          : null,
-      faceVerified: Boolean(parsed.faceVerified),
-    };
-  } catch {
-    return { verifiedEntregadorId: null, faceVerified: false };
-  }
+  return { ...inMemoryDriverSession };
 }
 
 export function writeCachedDriverSession(
   verifiedEntregadorId: number | null,
   faceVerified: boolean
 ) {
+  inMemoryDriverSession =
+    !faceVerified && !verifiedEntregadorId
+      ? { verifiedEntregadorId: null, faceVerified: false }
+      : { verifiedEntregadorId, faceVerified };
   if (typeof window === 'undefined') return;
   try {
-    if (!faceVerified && !verifiedEntregadorId) {
-      window.localStorage.removeItem(STORAGE_DRIVER_SESSION_KEY);
-    } else {
-      window.localStorage.setItem(
-        STORAGE_DRIVER_SESSION_KEY,
-        JSON.stringify({ verifiedEntregadorId, faceVerified })
-      );
-    }
+    window.localStorage.removeItem(STORAGE_DRIVER_SESSION_KEY);
   } catch {
     // ignore storage errors
   }

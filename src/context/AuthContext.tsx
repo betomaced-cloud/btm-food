@@ -47,6 +47,7 @@ import {
   type ScopedAccountPortal,
 } from '../lib/firestore-api.ts';
 import { clearStaleBrowserSessionData } from '../lib/offline-sync.ts';
+import { purgeAllBrowserCachesAndStorage } from '../lib/local-media-cache.ts';
 
 export interface CustomPortalSessionInfo {
   portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
@@ -269,6 +270,7 @@ function clearLegacySharedAuthToken(): void {
   try {
     window.localStorage.removeItem(LEGACY_AUTH_TOKEN_STORAGE_KEY);
     window.localStorage.removeItem(AUTH_VERIFICATION_CACHE_KEY);
+    window.localStorage.removeItem(FIREBASE_PORTAL_STORAGE_KEY);
   } catch {
     // ignore storage errors
   }
@@ -279,7 +281,8 @@ function readStoredSessionToken(portal: PortalType): string | null {
   const key = getScopedTokenStorageKey(portal);
   if (!key) return null;
   try {
-    const raw = window.localStorage.getItem(key);
+    window.localStorage.removeItem(key);
+    const raw = window.sessionStorage.getItem(key);
     return raw && raw.trim() ? raw.trim() : null;
   } catch {
     return null;
@@ -294,10 +297,11 @@ function writeStoredSessionToken(
   const key = getScopedTokenStorageKey(portal);
   if (!key) return;
   try {
+    window.localStorage.removeItem(key);
     if (!token || !token.trim()) {
-      window.localStorage.removeItem(key);
+      window.sessionStorage.removeItem(key);
     } else {
-      window.localStorage.setItem(key, token.trim());
+      window.sessionStorage.setItem(key, token.trim());
     }
   } catch {
     // ignore storage errors
@@ -307,7 +311,8 @@ function writeStoredSessionToken(
 function readLastFirebasePortal(): PortalType | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(FIREBASE_PORTAL_STORAGE_KEY);
+    window.localStorage.removeItem(FIREBASE_PORTAL_STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(FIREBASE_PORTAL_STORAGE_KEY);
     if (
       raw === 'CLIENTE' ||
       raw === 'LOJA' ||
@@ -325,10 +330,11 @@ function readLastFirebasePortal(): PortalType | null {
 function writeLastFirebasePortal(portal: PortalType | null): void {
   if (typeof window === 'undefined') return;
   try {
+    window.localStorage.removeItem(FIREBASE_PORTAL_STORAGE_KEY);
     if (!portal || portal === 'ENTREGADOR') {
-      window.localStorage.removeItem(FIREBASE_PORTAL_STORAGE_KEY);
+      window.sessionStorage.removeItem(FIREBASE_PORTAL_STORAGE_KEY);
     } else {
-      window.localStorage.setItem(FIREBASE_PORTAL_STORAGE_KEY, portal);
+      window.sessionStorage.setItem(FIREBASE_PORTAL_STORAGE_KEY, portal);
     }
   } catch {
     // ignore storage errors
@@ -336,18 +342,12 @@ function writeLastFirebasePortal(portal: PortalType | null): void {
 }
 
 function writeCachedVerificationStatus(
-  status: AuthVerificationStatus | null
+  _status: AuthVerificationStatus | null
 ): void {
   if (typeof window === 'undefined') return;
   try {
-    if (!status) {
-      window.localStorage.removeItem(AUTH_VERIFICATION_CACHE_KEY);
-    } else {
-      window.localStorage.setItem(
-        AUTH_VERIFICATION_CACHE_KEY,
-        JSON.stringify(status)
-      );
-    }
+    window.localStorage.removeItem(AUTH_VERIFICATION_CACHE_KEY);
+    window.sessionStorage.removeItem(AUTH_VERIFICATION_CACHE_KEY);
   } catch {
     // ignore storage errors
   }
@@ -1178,6 +1178,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     persistSessionToken(null, currentPortal);
     writeLastFirebasePortal(null);
     writeCachedVerificationStatus(null);
+    await purgeAllBrowserCachesAndStorage();
     setUser(null);
     setCustomSession(null);
     setVerificationStatus(null);

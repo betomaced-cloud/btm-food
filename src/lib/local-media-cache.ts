@@ -1,71 +1,143 @@
-// Armazenamento local no dispositivo APENAS para mídias públicas não sensíveis
-// (imagens de interface, ícones, banners e áudio de toque).
-// Dados sigilosos (CPF, PIX, senhas, pedidos, chats, tokens) ficam SEMPRE exclusivamente na nuvem.
+// Política de ZERO CACHE no navegador e no app:
+// Nenhuma mídia, dado ou token é mantido em Cache Storage ou localStorage.
+// Ao abrir, fechar ou deslogar, todos os caches locais são apagados automaticamente.
 
-export const LOCAL_MEDIA_CACHE_NAME = 'btmfood-media-v18';
+export const LOCAL_MEDIA_CACHE_NAME = 'btmfood-no-cache';
 
-const NON_SENSITIVE_PUBLIC_MEDIA_URLS: readonly string[] = [
-  '/assets/aistudio/btm_c_d0abfd2d.png?v=20261206d',
-  '/assets/aistudio/btm_L_c3ae68a6.png?v=20261206c',
-  '/assets/aistudio/Btm_entregas_d62a1e12.png?v=20261206b',
-  '/assets/aistudio/ADM_a5ef7976.png?v=20261206b',
-  '/assets/aistudio/Battletoad_c67d5289.mp3',
-  '/icon-192.png?v=20261206d',
-  '/icon-512.png?v=20261206d',
-  '/pwa-entregador-192x192.png?v=20261206b',
-  '/apple-touch-icon.png?v=20261206d',
-  '/src/assets/images/btmfood_promo_combo_1795731802683.jpg',
-  '/src/assets/images/btmfood_promo_pizza_1795731803698.jpg',
-  '/src/assets/images/store_burger_hero_1795286544284.jpg',
-  '/src/assets/images/store_pizza_hero_1795286544724.jpg',
-  '/src/assets/images/store_acai_hero_1795286544887.jpg',
-  '/src/assets/images/store_sushi_hero_1795286543973.jpg',
+const KNOWN_IDB_NAMES = [
+  'firebaseLocalStorageDb',
+  'firebase-heartbeat-database',
+  'firebase-installations-database',
+  'firebase-messaging-database',
 ];
 
-let warmScheduled = false;
+function clearAllCookies(): void {
+  if (typeof document === 'undefined' || !document.cookie) return;
+  try {
+    const cookies = document.cookie.split(';');
+    const hostParts =
+      typeof window !== 'undefined' && window.location?.hostname
+        ? window.location.hostname.split('.')
+        : [];
+    for (const rawCookie of cookies) {
+      const eqPos = rawCookie.indexOf('=');
+      const name = (eqPos > -1 ? rawCookie.slice(0, eqPos) : rawCookie).trim();
+      if (!name) continue;
+      document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/`;
+      if (hostParts.length >= 2) {
+        const rootDomain = `.${hostParts.slice(-2).join('.')}`;
+        document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=${rootDomain}`;
+      }
+    }
+  } catch {
+    // ignore cookie errors
+  }
+}
+
+function deleteIndexedDbByName(name: string): Promise<void> {
+  return new Promise((resolve) => {
+    try {
+      if (typeof indexedDB === 'undefined' || !name) {
+        resolve();
+        return;
+      }
+      const req = indexedDB.deleteDatabase(name);
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+      req.onblocked = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
 
 /**
- * Pré-armazena mídias estáticas não sensíveis (imagens e áudio) no Cache Storage do aparelho
- * em segundo plano (idle), sem travar o carregamento inicial nem bloquear teclas/toques.
+ * Limpeza síncrona rápida para eventos de fechamento (pagehide / beforeunload):
+ * apaga localStorage, sessionStorage, cookies e dispara limpeza de Cache Storage e SW.
  */
-export function warmNonSensitiveLocalMediaCache(): void {
-  if (warmScheduled) return;
-  if (typeof window === 'undefined' || !('caches' in window)) return;
-  warmScheduled = true;
+export function purgeBrowserStorageSync(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.clear();
+  } catch {
+    // ignore
+  }
+  try {
+    window.sessionStorage.clear();
+  } catch {
+    // ignore
+  }
+  clearAllCookies();
+  try {
+    if ('caches' in window) {
+      void window.caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((k) => window.caches.delete(k))))
+        .catch(() => {});
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage({
+        type: 'CLEAR_ALL_CACHES',
+      });
+    }
+  } catch {
+    // ignore
+  }
+}
 
-  const runWarm = async () => {
-    try {
-      const cache = await window.caches.open(LOCAL_MEDIA_CACHE_NAME);
-      for (const url of NON_SENSITIVE_PUBLIC_MEDIA_URLS) {
+/**
+ * Limpeza completa assíncrona (logout e encerramento):
+ * apaga localStorage, sessionStorage, Cache Storage, cookies e bancos IndexedDB.
+ */
+export async function purgeAllBrowserCachesAndStorage(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  purgeBrowserStorageSync();
+
+  try {
+    if ('caches' in window) {
+      const keys = await window.caches.keys();
+      await Promise.allSettled(keys.map((k) => window.caches.delete(k)));
+    }
+  } catch {
+    // ignore
+  }
+
+  try {
+    if (typeof indexedDB !== 'undefined') {
+      const names = new Set<string>(KNOWN_IDB_NAMES);
+      const idbWithList = indexedDB as IDBFactory & {
+        databases?: () => Promise<Array<{ name?: string }>>;
+      };
+      if (typeof idbWithList.databases === 'function') {
         try {
-          const existing = await cache.match(url);
-          if (existing) continue;
-          const res = await fetch(url, { cache: 'force-cache' });
-          if (res && res.ok) {
-            await cache.put(url, res);
+          const dbs = await idbWithList.databases();
+          for (const dbInfo of dbs) {
+            if (dbInfo?.name) names.add(dbInfo.name);
           }
         } catch {
-          // Ignora falha individual de rede sem afetar o app
+          // Safari/private mode fallback uses KNOWN_IDB_NAMES
         }
       }
-    } catch {
-      // Cache Storage indisponível (modo privado restrito)
+      await Promise.allSettled(
+        Array.from(names).map((dbName) => deleteIndexedDbByName(dbName))
+      );
     }
-  };
-
-  const ric = (
-    window as unknown as {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
-    }
-  ).requestIdleCallback;
-
-  if (typeof ric === 'function') {
-    ric(() => {
-      void runWarm();
-    }, { timeout: 4000 });
-  } else {
-    window.setTimeout(() => {
-      void runWarm();
-    }, 2200);
+  } catch {
+    // ignore
   }
+}
+
+/**
+ * Não grava nenhum cache local; apenas remove qualquer Cache Storage antigo do dispositivo.
+ */
+export function warmNonSensitiveLocalMediaCache(): void {
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  void window.caches
+    .keys()
+    .then((keys) => Promise.all(keys.map((k) => window.caches.delete(k))))
+    .catch(() => {});
 }

@@ -1,79 +1,33 @@
-const SHELL_CACHE = 'btmfood-shell-v44';
-const MEDIA_CACHE = 'btmfood-media-v19';
-const ACTIVE_CACHES = [SHELL_CACHE, MEDIA_CACHE];
+// Service Worker sem cache — BTMFood nunca armazena dados ou arquivos em Cache Storage.
+// Mantém apenas suporte a notificações push e limpa qualquer cache antigo automaticamente.
 
-const APP_SHELL_ASSETS = [
-  '/',
-  '/offline.html',
-  '/manifest.json',
-  '/manifest-cliente.json',
-  '/manifest-entregador.json',
-  '/manifest-adm.json',
-  '/manifest-negocios.json',
-  '/favicon.ico?v=20261206d',
-  '/icon-192.png?v=20261206d',
-  '/icon-512.png?v=20261206d',
-  '/icon-maskable-192.png?v=20261206d',
-  '/icon-maskable-512.png?v=20261206d',
-  '/pwa-negocios-192x192.png?v=20261206c',
-  '/pwa-negocios-512x512.png?v=20261206c',
-  '/pwa-negocios-maskable-192x192.png?v=20261206c',
-  '/pwa-negocios-maskable-512x512.png?v=20261206c',
-  '/apple-touch-icon.png?v=20261206d',
-];
-
-// Mídias públicas não sensíveis armazenadas no dispositivo do usuário (imagens e áudio)
-const STATIC_MEDIA_PRECACHE = [
-  '/assets/aistudio/btm_c_d0abfd2d.png?v=20261206d',
-  '/assets/aistudio/btm_L_c3ae68a6.png?v=20261206c',
-  '/assets/aistudio/Btm_entregas_d62a1e12.png?v=20261206b',
-  '/assets/aistudio/ADM_a5ef7976.png?v=20261206b',
-  '/assets/aistudio/Battletoad_c67d5289.mp3',
-];
+async function clearAllCaches() {
+  try {
+    const keys = await caches.keys();
+    await Promise.all(keys.map((key) => caches.delete(key)));
+  } catch {
+    // ignore cache cleanup errors
+  }
+}
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    Promise.all([
-      caches.open(SHELL_CACHE).then((cache) =>
-        Promise.all(
-          APP_SHELL_ASSETS.map((url) =>
-            cache.add(new Request(url, { cache: 'reload' })).catch(() => {})
-          )
-        )
-      ),
-      caches.open(MEDIA_CACHE).then((cache) =>
-        Promise.all(
-          STATIC_MEDIA_PRECACHE.map((url) =>
-            cache.add(new Request(url, { cache: 'reload' })).catch(() => {})
-          )
-        )
-      ),
-    ]).then(() => self.skipWaiting())
-  );
+  event.waitUntil(clearAllCaches().then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((key) => !ACTIVE_CACHES.includes(key))
-            .map((key) => caches.delete(key))
-        )
-      )
-      .then(() => self.clients.claim())
-  );
+  event.waitUntil(clearAllCaches().then(() => self.clients.claim()));
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
+  if (!event.data) return;
+  if (event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
+  } else if (event.data.type === 'CLEAR_ALL_CACHES') {
+    event.waitUntil(clearAllCaches());
   }
 });
 
-// Background Push Notifications (Android PWA — works with app closed and screen off)
+// Background Push Notifications (sem armazenamento em cache)
 self.addEventListener('push', (event) => {
   let raw = {};
   try {
@@ -145,7 +99,6 @@ self.addEventListener('push', (event) => {
   );
 });
 
-// Clicking a notification opens directly inside the order (/cliente?pedido=<id>) or /entregador
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
@@ -197,121 +150,4 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-function fetchWithTimeout(request, timeoutMs) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('SW_TIMEOUT')), timeoutMs);
-    fetch(request)
-      .then((res) => {
-        clearTimeout(timer);
-        resolve(res);
-      })
-      .catch((err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
-  });
-}
-
-self.addEventListener('fetch', (event) => {
-  const { request } = event;
-  if (request.method !== 'GET') return;
-
-  const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
-
-  // SEGURANÇA: Dados sigilosos (/api/*) e /.well-known/* (Play Store Digital Asset Links) NUNCA ficam em cache no SW
-  if (
-    url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/.well-known/') ||
-    url.pathname.startsWith('/@vite') ||
-    url.pathname.startsWith('/@react-refresh') ||
-    url.pathname.startsWith('/@id/') ||
-    url.pathname.startsWith('/@fs/') ||
-    url.pathname.startsWith('/node_modules')
-  ) {
-    return;
-  }
-
-  // Ignora módulos TypeScript/TSX em dev mode, mas PERMITE cachear imagens em /src/assets/images/
-  if (url.pathname.startsWith('/src/') && !url.pathname.startsWith('/src/assets/')) {
-    return;
-  }
-
-  // Navegação: rede com timeout curto (3.5s) para nunca travar no "Carregando...", com fallback imediato ao shell local
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      fetchWithTimeout(request, 3500)
-        .then((response) => {
-          if (response && response.ok && url.pathname === '/') {
-            const copy = response.clone();
-            caches
-              .open(SHELL_CACHE)
-              .then((cache) => cache.put('/', copy))
-              .catch(() => {});
-          }
-          return response;
-        })
-        .catch(async () => {
-          const cachedRoot = await caches.match('/');
-          if (cachedRoot) return cachedRoot;
-          const offlinePage = await caches.match('/offline.html');
-          return offlinePage || Response.error();
-        })
-    );
-    return;
-  }
-
-  // CACHE-FIRST no dispositivo para mídias não sensíveis (imagens, áudios, fontes)
-  // Carrega instantaneamente da memória local sem depender de internet lenta
-  if (/\.(jpg|jpeg|png|webp|gif|svg|ico|mp3|ogg|wav|woff2?)$/i.test(url.pathname)) {
-    event.respondWith(
-      caches.open(MEDIA_CACHE).then(async (cache) => {
-        const cached = await cache.match(request);
-        if (cached) return cached;
-        const response = await fetch(request);
-        if (response && response.ok) {
-          cache.put(request, response.clone()).catch(() => {});
-        }
-        return response;
-      })
-    );
-    return;
-  }
-
-  // CACHE-FIRST para bundles versionados do Vite (/assets/*.js e /assets/*.css)
-  if (
-    url.pathname.startsWith('/assets/') &&
-    /\.(js|css)$/i.test(url.pathname)
-  ) {
-    event.respondWith(
-      caches.open(SHELL_CACHE).then(async (cache) => {
-        const cached = await cache.match(request);
-        if (cached) return cached;
-        const response = await fetch(request);
-        if (response && response.ok) {
-          cache.put(request, response.clone()).catch(() => {});
-        }
-        return response;
-      })
-    );
-    return;
-  }
-
-  // Stale-while-revalidate leve para manifests e outros JSON estáticos públicos
-  if (/\.(json|webmanifest)$/i.test(url.pathname)) {
-    event.respondWith(
-      caches.open(SHELL_CACHE).then(async (cache) => {
-        const cached = await cache.match(request);
-        const networkPromise = fetch(request)
-          .then((response) => {
-            if (response && response.ok) {
-              cache.put(request, response.clone()).catch(() => {});
-            }
-            return response;
-          })
-          .catch(() => cached || Response.error());
-        return cached || networkPromise;
-      })
-    );
-  }
-});
+// Sem interceptação de fetch para cache: todas as requisições vão direto para a rede.

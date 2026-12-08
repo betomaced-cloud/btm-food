@@ -114,6 +114,10 @@ import {
   writeOfflineQueue,
   writePersistentBootstrapCache,
 } from './lib/offline-sync.ts';
+import {
+  purgeAllBrowserCachesAndStorage,
+  purgeBrowserStorageSync,
+} from './lib/local-media-cache.ts';
 import { syncDriverGpsToFirestore } from './lib/firestore-gps.ts';
 import {
   setMaintenanceModeFirestore,
@@ -2083,6 +2087,20 @@ const BtmfoodWorkspace: React.FC = () => {
     };
   }, [enteredPortal, verifiedEntregadorId]);
 
+  // Política de zero cache: ao fechar o navegador/app, apaga localStorage, sessionStorage, cookies e Cache Storage
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleAppCloseCleanup = () => {
+      purgeBrowserStorageSync();
+    };
+    window.addEventListener('pagehide', handleAppCloseCleanup);
+    window.addEventListener('beforeunload', handleAppCloseCleanup);
+    return () => {
+      window.removeEventListener('pagehide', handleAppCloseCleanup);
+      window.removeEventListener('beforeunload', handleAppCloseCleanup);
+    };
+  }, []);
+
   const handlePortalLoginSubmit = async (
     e: React.FormEvent,
     portal: AppMode
@@ -2823,10 +2841,15 @@ const BtmfoodWorkspace: React.FC = () => {
     setGateError(null);
     setGateInfo(null);
     setTermsAccepted(false);
+    setLoginIdentifier('');
+    setLoginPassword('');
+    setData(null);
+    latestDataRef.current = null;
     resetPortalNavigationHistory(
       stayOnDedicatedApp ? getAppRoutePath(stayOnDedicatedApp) : '/'
     );
     await signOut();
+    await purgeAllBrowserCachesAndStorage();
   };
 
   const handleMenuAction = (
