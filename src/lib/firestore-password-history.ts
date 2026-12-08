@@ -347,12 +347,18 @@ export async function getUserPasswordResetRequiredFirestore(
 export async function setUserPasswordResetRequiredFirestore(
   uid: string,
   email: string,
-  required: boolean
+  required: boolean,
+  onlyIfExists = false
 ): Promise<void> {
   if (!uid || !auth.currentUser) return;
   try {
+    const userRef = doc(db, 'users', uid);
+    if (onlyIfExists) {
+      const existing = await getDoc(userRef);
+      if (!existing.exists()) return;
+    }
     await setDoc(
-      doc(db, 'users', uid),
+      userRef,
       {
         email: normalizeEmail(email),
         passwordResetRequired: required,

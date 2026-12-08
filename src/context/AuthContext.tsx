@@ -31,6 +31,13 @@ import {
   savePasswordHashToFirestore,
   setUserPasswordResetRequiredFirestore,
 } from '../lib/firestore-password-history.ts';
+import {
+  ACCOUNT_NOT_FOUND_FOR_RESET_MSG,
+  checkRegisteredAccountForPasswordReset,
+  isAutoSessionRestoreSuppressed,
+  recordRegisteredAccountEmail,
+  type AccountPortalKind,
+} from '../lib/firestore-account-lookup.ts';
 import { executeFirestoreApi } from '../lib/firestore-api.ts';
 import { clearStaleBrowserSessionData } from '../lib/offline-sync.ts';
 
@@ -118,7 +125,10 @@ interface AuthContextValue {
     smtpConfigured?: boolean,
     token?: string | null
   ) => void;
-  sendPasswordReset: (email: string) => Promise<boolean>;
+  sendPasswordReset: (
+    email: string,
+    portal?: AccountPortalKind
+  ) => Promise<boolean>;
   resendFirebaseVerification: () => Promise<boolean>;
   reloadFirebaseUser: () => Promise<boolean>;
   refreshVerificationStatus: () => Promise<AuthVerificationStatus | null>;
@@ -168,7 +178,7 @@ function translateFirebaseError(err: unknown): string {
     case 'auth/user-disabled':
       return 'Esta conta foi desativada.';
     case 'auth/user-not-found':
-      return 'Conta não encontrada para este e-mail. Verifique o endereço ou crie sua conta.';
+      return ACCOUNT_NOT_FOUND_FOR_RESET_MSG;
     case 'auth/wrong-password':
     case 'auth/invalid-credential':
       return 'E-mail ou senha incorretos. Verifique seus dados ou clique em Esqueci a senha.';
@@ -472,6 +482,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
     const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
       if (!active) return;
+      if (isAutoSessionRestoreSuppressed()) return;
       setUser(fbUser);
 
       // App Entregador nunca restaura sessão automaticamente — exige login + verificação facial
@@ -666,6 +677,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         wrongPasswordCountRef.current = 0;
 
         const fbSession = buildFirebasePortalSession(cred.user, payload.portal);
+        void recordRegisteredAccountEmail(cleanIdentifier, payload.portal);
         if (payload.portal === 'ADM' && payload.admSubMode !== 'COLABORADOR') {
           void registerAdmInFirestore({
             uid: cred.user.uid,
@@ -757,6 +769,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         email: cleanEmail,
         nome: 'Administrador BTMFood',
       });
+      void recordRegisteredAccountEmail(cleanEmail, 'ADM');
       const initialAdmHash = await hashPasswordForHistory(
         cleanEmail,
         payload.password
@@ -805,6 +818,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             await updateProfile(cred.user, { displayName: nome }).catch(() => {});
           }
           const initialHash = await hashPasswordForHistory(email, password);
+          void recordRegisteredAccountEmail(email, portal);
           void savePasswordHashToFirestore(cred.user.uid, email, initialHash);
           void setUserPasswordResetRequiredFirestore(cred.user.uid, email, false);
           clearForcedPasswordResetState(email);
@@ -869,7 +883,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const sendPasswordReset = useCallback(
-    async (email: string): Promise<boolean> => {
+    async (email: string, portal?: AccountPortalKind): Promise<boolean> => {
       setAuthError(null);
       const cleanEmail = String(email ?? '').trim().toLowerCase();
       if (!cleanEmail || !cleanEmail.includes('@')) {
@@ -877,11 +891,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         return false;
       }
       try {
+        // Verificação 100% SOMENTE LEITURA — NUNCA cria usuário no Auth, NUNCA cria doc no Firestore, NUNCA envia verificação de e-mail
+        const { exists } = await checkRegisteredAccountForPasswordReset(
+          cleanEmail,
+          portal
+        );
+        if (!exists) {
+          setAuthError(ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
+          return false;
+        }
         await sendPasswordResetEmail(auth, cleanEmail);
         markForcedResetEmailSent(cleanEmail);
         return true;
       } catch (err: unknown) {
-        setAuthError(translateFirebaseError(err));
+        const fbCode = getFirebaseErrorCode(err);
+        if (fbCode === 'auth/user-not-found') {
+          setAuthError(ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
+        } else {
+          setAuthError(translateFirebaseError(err));
+        }
         return false;
       }
     },

@@ -136,6 +136,11 @@ import {
   setUserPasswordResetRequiredFirestore,
 } from './lib/firestore-password-history.ts';
 import {
+  ACCOUNT_NOT_FOUND_FOR_RESET_MSG,
+  PASSWORD_RESET_LINK_SENT_MSG,
+  setSuppressAutoSessionRestore,
+} from './lib/firestore-account-lookup.ts';
+import {
   confirmPasswordReset,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
@@ -795,7 +800,8 @@ const BtmfoodWorkspace: React.FC = () => {
 
       await confirmPasswordReset(auth, inAppResetOobCode, inAppResetNewPassword);
 
-      // Autentica brevemente para validar e salvar o histórico das 2 últimas senhas no Firestore em users/{uid}/passwordHistory
+      // Autentica brevemente com restauração de sessão bloqueada apenas para validar histórico das 2 últimas senhas (sem criar conta nem documento novo no Firestore)
+      setSuppressAutoSessionRestore(true);
       try {
         const cred = await signInWithEmailAndPassword(
           auth,
@@ -811,6 +817,7 @@ const BtmfoodWorkspace: React.FC = () => {
           await setUserPasswordResetRequiredFirestore(
             cred.user.uid,
             inAppResetEmail,
+            true,
             true
           );
           await firebaseSignOut(auth).catch(() => {});
@@ -825,11 +832,14 @@ const BtmfoodWorkspace: React.FC = () => {
         await setUserPasswordResetRequiredFirestore(
           cred.user.uid,
           inAppResetEmail,
-          false
+          false,
+          true
         );
         await firebaseSignOut(auth).catch(() => {});
       } catch {
         // Se Firestore exigir sessão nova, o login seguinte valida e sincroniza o histórico
+      } finally {
+        setSuppressAutoSessionRestore(false);
       }
 
       clearForcedPasswordResetState(inAppResetEmail);
@@ -2537,12 +2547,12 @@ const BtmfoodWorkspace: React.FC = () => {
 
     setPortalSubmitting(true);
     try {
-      const ok = await sendPasswordReset(emailClean);
+      const ok = await sendPasswordReset(emailClean, 'CLIENTE');
       if (ok) {
         setClienteResetEmail(emailClean);
         setPortalFormError(null);
         setForcedResetTick((t) => t + 1);
-        setResetSentMsg('Verifique seu e-mail para redefinir a senha.');
+        setResetSentMsg(PASSWORD_RESET_LINK_SENT_MSG);
       }
     } finally {
       setPortalSubmitting(false);
@@ -2613,12 +2623,12 @@ const BtmfoodWorkspace: React.FC = () => {
     }
     setPortalSubmitting(true);
     try {
-      const ok = await sendPasswordReset(cleanResetEmail);
+      const ok = await sendPasswordReset(cleanResetEmail, portal);
       if (ok) {
         setResetEmail(cleanResetEmail);
         setPortalFormError(null);
         setForcedResetTick((t) => t + 1);
-        setResetSentMsg('Verifique seu e-mail para redefinir a senha.');
+        setResetSentMsg(PASSWORD_RESET_LINK_SENT_MSG);
       }
     } finally {
       setPortalSubmitting(false);
@@ -3548,10 +3558,11 @@ const BtmfoodWorkspace: React.FC = () => {
     );
   }
 
-  // Mandatory email verification gate (scoped to the active portal app)
+  // Mandatory email verification gate (SOMENTE no cadastro — NUNCA no "Esqueci minha senha")
   const emailGateMatchesActiveApp = Boolean(
     isAuthenticated &&
       !isEmailConfirmed &&
+      portalAuthView !== 'esqueci' &&
       !showPortalLauncher &&
       (!selectedPortal || customSession?.portal === selectedPortal) &&
       (!dedicatedApp || customSession?.portal === dedicatedApp)
@@ -4310,8 +4321,27 @@ const BtmfoodWorkspace: React.FC = () => {
                       </div>
 
                       {(portalFormError || authError) && (
-                        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
-                          {portalFormError || authError}
+                        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold space-y-2">
+                          <p>{portalFormError || authError}</p>
+                          {(portalFormError || authError) ===
+                            ACCOUNT_NOT_FOUND_FOR_RESET_MSG && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSignupForm((f) => ({
+                                  ...f,
+                                  email: clienteResetEmail.trim().toLowerCase(),
+                                }));
+                                setPortalFormError(null);
+                                setResetSentMsg(null);
+                                clearAuthError();
+                                setPortalAuthView('cadastro');
+                              }}
+                              className="w-full h-9 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors cursor-pointer"
+                            >
+                              Fazer meu cadastro
+                            </button>
+                          )}
                         </div>
                       )}
 
@@ -4388,8 +4418,28 @@ const BtmfoodWorkspace: React.FC = () => {
                     </div>
 
                     {(portalFormError || authError) && (
-                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
-                        {portalFormError || authError}
+                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold space-y-2">
+                        <p>{portalFormError || authError}</p>
+                        {(portalFormError || authError) ===
+                          ACCOUNT_NOT_FOUND_FOR_RESET_MSG &&
+                          activePortalMeta.id !== 'ADM' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSignupForm((f) => ({
+                                  ...f,
+                                  email: resetEmail.trim().toLowerCase(),
+                                }));
+                                setPortalFormError(null);
+                                setResetSentMsg(null);
+                                clearAuthError();
+                                setPortalAuthView('cadastro');
+                              }}
+                              className="w-full h-9 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors cursor-pointer"
+                            >
+                              Fazer meu cadastro
+                            </button>
+                          )}
                       </div>
                     )}
 

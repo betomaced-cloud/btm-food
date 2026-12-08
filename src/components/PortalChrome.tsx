@@ -27,6 +27,11 @@ import {
 } from 'lucide-react';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../lib/firebase.ts';
+import {
+  ACCOUNT_NOT_FOUND_FOR_RESET_MSG,
+  checkRegisteredAccountForPasswordReset,
+  PASSWORD_RESET_LINK_SENT_MSG,
+} from '../lib/firestore-account-lookup.ts';
 import { isAiStudioEditMode } from '../lib/runtime-mode.ts';
 import {
   ADULT_AGE_ERROR,
@@ -1107,15 +1112,20 @@ export const ChangePasswordModal: React.FC<{
     }
     setBusy(true);
     try {
+      const { exists } = await checkRegisteredAccountForPasswordReset(cleanEmail);
+      if (!exists) {
+        setError(ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
+        return;
+      }
       await sendPasswordResetEmail(auth, cleanEmail);
-      setInfoMsg('Verifique seu e-mail para redefinir a senha.');
+      setInfoMsg(PASSWORD_RESET_LINK_SENT_MSG);
     } catch (err: unknown) {
       const code =
         typeof err === 'object' && err !== null && 'code' in err
           ? String((err as { code?: string }).code ?? '')
           : '';
       if (code === 'auth/user-not-found') {
-        setError('Nenhuma conta encontrada com este e-mail no Firebase.');
+        setError(ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
       } else if (code === 'auth/invalid-email') {
         setError('O endereço de e-mail informado é inválido.');
       } else if (code === 'auth/too-many-requests') {
@@ -1145,7 +1155,7 @@ export const ChangePasswordModal: React.FC<{
             </button>
           )}
           <h3 className="text-sm sm:text-base font-extrabold truncate">
-            Trocar senha (com confirmação de e-mail)
+            Redefinir senha por e-mail
           </h3>
           <button
             type="button"

@@ -44,6 +44,11 @@ import { AdmSignatureReviewsPanel } from './SignatureReviewGate.tsx';
 import { CepAddressInput } from './CepAddressFields.tsx';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../lib/firebase.ts';
+import {
+  ACCOUNT_NOT_FOUND_FOR_RESET_MSG,
+  checkRegisteredAccountForPasswordReset,
+  PASSWORD_RESET_LINK_SENT_MSG,
+} from '../lib/firestore-account-lookup.ts';
 import { isAiStudioEditMode } from '../lib/runtime-mode.ts';
 import {
   formatGpsElapsed,
@@ -608,16 +613,24 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       }
       setConfigForgotBusy(true);
       try {
+        const { exists } = await checkRegisteredAccountForPasswordReset(
+          emailNorm,
+          'ADM'
+        );
+        if (!exists) {
+          setConfigForgotError(ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
+          return;
+        }
         await sendPasswordResetEmail(auth, emailNorm);
         setConfigForgotEmail(emailNorm);
-        setConfigForgotInfo('Verifique seu e-mail para redefinir a senha.');
+        setConfigForgotInfo(PASSWORD_RESET_LINK_SENT_MSG);
       } catch (err: unknown) {
         const code =
           typeof err === 'object' && err !== null && 'code' in err
             ? String((err as { code?: string }).code ?? '')
             : '';
         if (code === 'auth/user-not-found') {
-          setConfigForgotError('Nenhuma conta encontrada com este e-mail no Firebase.');
+          setConfigForgotError(ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
         } else if (code === 'auth/invalid-email') {
           setConfigForgotError('O endereço de e-mail informado é inválido.');
         } else if (code === 'auth/too-many-requests') {
@@ -6652,9 +6665,17 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                       setConfigChangeSendingCode(true);
                       setConfigChangeCodeSentMsg(null);
                       try {
+                        const { exists } = await checkRegisteredAccountForPasswordReset(
+                          targetEmail,
+                          'ADM'
+                        );
+                        if (!exists) {
+                          onNotify('err', ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
+                          return;
+                        }
                         await sendPasswordResetEmail(auth, targetEmail);
                         setConfigChangeCodeSentMsg(
-                          `Link de redefinição de senha enviado para ${targetEmail}. Verifique seu e-mail e a caixa de spam.`
+                          `Link para redefinir senha enviado para ${targetEmail}. Abra o link recebido no seu e-mail (ou spam) para criar uma nova senha.`
                         );
                       } catch {
                         onNotify(
