@@ -61,7 +61,7 @@ function fallbackHashHex(input: string): string {
   );
 }
 
-async function hashAccountEmailKey(email: string): Promise<string> {
+export async function hashAccountEmailKey(email: string): Promise<string> {
   const clean = normalizeEmail(email);
   const input = `btmfood-account-email-v1::${clean}`;
   try {
@@ -108,6 +108,19 @@ function writeLocalRegisteredMap(
   } catch {
     // ignore storage quota errors
   }
+}
+
+export async function clearLocalRegisteredAccountsKeepingAdmin(
+  adminEmails: string[]
+): Promise<void> {
+  const nextMap: Record<string, Record<string, boolean>> = {};
+  for (const rawEmail of adminEmails) {
+    const clean = normalizeEmail(rawEmail);
+    if (!clean || !clean.includes('@')) continue;
+    const hash = await hashAccountEmailKey(clean);
+    nextMap[hash] = { ADM: true };
+  }
+  writeLocalRegisteredMap(nextMap);
 }
 
 /**

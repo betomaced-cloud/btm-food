@@ -313,6 +313,16 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   const [confirmAdmMasterPassword, setConfirmAdmMasterPassword] = useState('');
   const [changeAdmCurrentPwd, setChangeAdmCurrentPwd] = useState('');
   const [changeAdmNewPwd, setChangeAdmNewPwd] = useState('');
+
+  // Limpeza geral de usuários e CPFs (mantendo apenas o ADM)
+  const [purgeUsersModalOpen, setPurgeUsersModalOpen] = useState(false);
+  const [purgeUsersConfirmText, setPurgeUsersConfirmText] = useState('');
+  const [purgeUsersBusy, setPurgeUsersBusy] = useState(false);
+  const [purgeUsersError, setPurgeUsersError] = useState<string | null>(null);
+  const [purgeUsersResult, setPurgeUsersResult] = useState<{
+    totalRemoved: number;
+    breakdown: Record<string, number>;
+  } | null>(null);
   const [admPasswordValue, setAdmPasswordValue] = useState<string | null>(null);
   const [admPasswordEmail, setAdmPasswordEmail] = useState('beto.maced@gmail.com');
   const [admPasswordLoading, setAdmPasswordLoading] = useState(false);
@@ -2891,11 +2901,28 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         {/* ======================== TAB 4: CLIENTE ======================== */}
         {activeTab === 'Cliente' && (
           <div className="space-y-4">
-            <div>
-              <h1 className="text-lg font-extrabold text-slate-900">Clientes</h1>
-              <p className="text-xs text-slate-500">
-                Busque por CPF ou nome, envie cupons individuais ou gerencie bloqueios.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h1 className="text-lg font-extrabold text-slate-900">Clientes</h1>
+                <p className="text-xs text-slate-500">
+                  Busque por CPF ou nome, envie cupons individuais ou gerencie bloqueios.
+                </p>
+              </div>
+              {isMainAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPurgeUsersConfirmText('');
+                    setPurgeUsersError(null);
+                    setPurgeUsersResult(null);
+                    setPurgeUsersModalOpen(true);
+                  }}
+                  className="h-9 px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Limpar todos usuários e CPFs
+                </button>
+              )}
             </div>
 
             <div className="bg-white border border-slate-200 rounded-xl p-3.5">
@@ -6743,6 +6770,34 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               onRefresh={onRefresh}
               onNotify={onNotify}
             />
+
+            {/* Limpeza geral de usuários e CPFs (manter apenas ADM) */}
+            <div className="bg-white border-2 border-red-200 rounded-2xl p-5 space-y-3 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <h2 className="text-sm font-extrabold text-red-700 flex items-center gap-1.5">
+                    <Trash2 className="w-4 h-4" />
+                    Limpar todos os usuários e CPFs (manter apenas o ADM)
+                  </h2>
+                  <p className="text-xs text-slate-600">
+                    Apaga definitivamente do Firestore todos os Clientes, Entregadores, Lojas, Colaboradores, Sócios, pedidos antigos e CPFs cadastrados, mantendo apenas a conta do ADM e as configurações do sistema.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPurgeUsersConfirmText('');
+                    setPurgeUsersError(null);
+                    setPurgeUsersResult(null);
+                    setPurgeUsersModalOpen(true);
+                  }}
+                  className="h-10 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs shrink-0 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Limpar usuários e CPFs agora
+                </button>
+              </div>
+            </div>
               </>
             )}
           </div>
@@ -9311,6 +9366,176 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Limpar todos os usuários e CPFs (deixar apenas ADM) */}
+      {purgeUsersModalOpen && isMainAdmin && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-3 sm:p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border-2 border-red-300 shadow-2xl apk-modal-card">
+            <div className="bg-red-600 text-white px-5 py-3.5 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Trash2 className="w-4 h-4 shrink-0" />
+                <span className="text-sm font-extrabold truncate">
+                  Limpar todos os usuários e CPFs
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={purgeUsersBusy}
+                onClick={() => setPurgeUsersModalOpen(false)}
+                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 apk-modal-scroll">
+              {purgeUsersResult ? (
+                <div className="space-y-3">
+                  <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5">
+                    <p className="text-sm font-extrabold text-emerald-900">
+                      Limpeza concluída! Apenas o ADM foi mantido no Firestore.
+                    </p>
+                    <p className="text-xs text-emerald-800">
+                      Total de registros removidos: <strong>{purgeUsersResult.totalRemoved}</strong>
+                    </p>
+                    <p className="text-[11px] text-emerald-700">
+                      Clientes: {purgeUsersResult.breakdown.clientes ?? 0} · Entregadores:{' '}
+                      {purgeUsersResult.breakdown.entregadores ?? 0} · Lojas:{' '}
+                      {purgeUsersResult.breakdown.lojas ?? 0} · Colaboradores:{' '}
+                      {purgeUsersResult.breakdown.colaboradores ?? 0} · Sócios:{' '}
+                      {purgeUsersResult.breakdown.socios ?? 0}
+                    </p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 space-y-1">
+                    <p className="font-extrabold">
+                      E os logins de e-mail/senha no Firebase Authentication?
+                    </p>
+                    <p>
+                      Por segurança do Firebase, o navegador não pode apagar logins de terceiros no Authentication. Para remover também os e-mails antigos do Authentication (deixando só o ADM), abra o{' '}
+                      <a
+                        href="https://console.firebase.google.com/project/btm21-a163c/authentication/users"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline font-extrabold text-[#FF6A00]"
+                      >
+                        Firebase Console → Authentication → Users
+                      </a>
+                      .
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setPurgeUsersModalOpen(false)}
+                    className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold"
+                  >
+                    Fechar
+                  </button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (purgeUsersConfirmText.trim().toUpperCase() !== 'LIMPAR') {
+                      setPurgeUsersError('Digite LIMPAR para confirmar.');
+                      return;
+                    }
+                    setPurgeUsersBusy(true);
+                    setPurgeUsersError(null);
+                    try {
+                      const res = await apiFetch<{
+                        ok: boolean;
+                        totalRemoved: number;
+                        breakdown: Record<string, number>;
+                      }>('/api/adm/limpar-usuarios-e-cpfs', {
+                        method: 'POST',
+                      });
+                      writePersistentBootstrapCache(null);
+                      await onRefresh();
+                      setPurgeUsersResult({
+                        totalRemoved: res.totalRemoved ?? 0,
+                        breakdown: res.breakdown ?? {},
+                      });
+                      onNotify(
+                        'ok',
+                        `Limpeza concluída! ${res.totalRemoved ?? 0} registros removidos — apenas o ADM foi mantido.`
+                      );
+                    } catch (err: unknown) {
+                      setPurgeUsersError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Erro ao limpar usuários e CPFs no Firestore.'
+                      );
+                    } finally {
+                      setPurgeUsersBusy(false);
+                    }
+                  }}
+                  className="space-y-4"
+                >
+                  <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 space-y-1.5 text-xs text-red-900">
+                    <p className="font-extrabold text-sm">
+                      Atenção: esta ação apaga TODOS os usuários e CPFs do banco!
+                    </p>
+                    <p>
+                      Serão apagados do Firestore: <strong>Clientes, Entregadores, Lojas, Colaboradores, Sócios, todos os CPFs, históricos de senha e pedidos antigos</strong>.
+                    </p>
+                    <p className="font-extrabold text-emerald-800">
+                      Apenas a conta do ADM e as configurações do sistema serão mantidas intactas.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+                      Digite <span className="text-red-600">LIMPAR</span> para confirmar *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      autoFocus
+                      value={purgeUsersConfirmText}
+                      onChange={(e) => {
+                        setPurgeUsersConfirmText(e.target.value);
+                        if (purgeUsersError) setPurgeUsersError(null);
+                      }}
+                      placeholder="LIMPAR"
+                      className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm font-bold uppercase focus:outline-none focus:border-red-500"
+                    />
+                  </div>
+
+                  {purgeUsersError && (
+                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                      {purgeUsersError}
+                    </div>
+                  )}
+
+                  <div className="flex gap-2.5">
+                    <button
+                      type="button"
+                      disabled={purgeUsersBusy}
+                      onClick={() => setPurgeUsersModalOpen(false)}
+                      className="flex-1 h-11 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={
+                        purgeUsersBusy ||
+                        purgeUsersConfirmText.trim().toUpperCase() !== 'LIMPAR'
+                      }
+                      className="flex-1 h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-40"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      {purgeUsersBusy ? 'Limpando...' : 'Confirmar Limpeza'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           </div>
         </div>
       )}

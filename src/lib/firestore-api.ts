@@ -34,6 +34,11 @@ import {
 } from './firestore-password-history.ts';
 import { syncDriverGpsToFirestore } from './firestore-gps.ts';
 import {
+  clearLocalRegisteredAccountsKeepingAdmin,
+  hashAccountEmailKey,
+  recordRegisteredAccountEmail,
+} from './firestore-account-lookup.ts';
+import {
   ALEGRE_ES_CENTER,
   BTMFOOD_TERMO_CLIENTE,
   BTMFOOD_TERMO_ENTREGADOR,
@@ -148,6 +153,129 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
 
 function isSentinelData(id: string, data: DocumentData | undefined): boolean {
   return id === SENTINEL_DOC_ID || Boolean(data && data._initialized === true);
+}
+
+function onlyDocDigits(raw: unknown): string {
+  return String(raw ?? '').replace(/\D/g, '');
+}
+
+export type ScopedAccountPortal = 'CLIENTE' | 'ENTREGADOR' | 'LOJA';
+
+export class PortalDuplicateAccountError extends Error {
+  code: 'CPF_ALREADY_EXISTS' | 'EMAIL_ALREADY_EXISTS_IN_APP';
+
+  constructor(
+    code: 'CPF_ALREADY_EXISTS' | 'EMAIL_ALREADY_EXISTS_IN_APP',
+    message: string
+  ) {
+    super(message);
+    this.name = 'PortalDuplicateAccountError';
+    this.code = code;
+  }
+}
+
+function getPortalLabel(portal: ScopedAccountPortal): string {
+  if (portal === 'CLIENTE') return 'App Cliente';
+  if (portal === 'ENTREGADOR') return 'App Entregador';
+  return 'App Loja';
+}
+
+function getPortalCollectionName(portal: ScopedAccountPortal): string {
+  if (portal === 'CLIENTE') return 'clientes';
+  if (portal === 'ENTREGADOR') return 'entregadores';
+  return 'lojas';
+}
+
+/**
+ * Verifica duplicidade de e-mail ou CPF/CNPJ APENAS dentro do mesmo app.
+ * Permite que o mesmo usuário (mesmo e-mail e mesmo CPF) tenha conta em apps diferentes
+ * (ex: Cliente + Entregador + Loja), bloqueando apenas 2 contas no mesmo app.
+ */
+export async function checkDuplicateInPortalCollection(params: {
+  portal: ScopedAccountPortal;
+  email?: string;
+  cpfOrDoc?: string;
+}): Promise<{
+  duplicate: boolean;
+  code?: 'CPF_ALREADY_EXISTS' | 'EMAIL_ALREADY_EXISTS_IN_APP';
+  message?: string;
+}> {
+  const colName = getPortalCollectionName(params.portal);
+  const appLabel = getPortalLabel(params.portal);
+  const emailNorm = String(params.email ?? '').trim().toLowerCase();
+  const docDigits = onlyDocDigits(params.cpfOrDoc);
+
+  if (!emailNorm && docDigits.length < 11) {
+    return { duplicate: false };
+  }
+
+  try {
+    const snap = await getDocs(query(collection(db, colName), limit(DEFAULT_READ_LIMIT)));
+    for (const d of snap.docs) {
+      if (isSentinelData(d.id, d.data())) continue;
+      const raw = d.data();
+
+      if (emailNorm) {
+        const existingEmail = String(raw?.email ?? '').trim().toLowerCase();
+        if (existingEmail && existingEmail === emailNorm) {
+          return {
+            duplicate: true,
+            code: 'EMAIL_ALREADY_EXISTS_IN_APP',
+            message: `Este e-mail já possui uma conta cadastrada no ${appLabel}. Faça login ou clique em Esqueci a senha.`,
+          };
+        }
+      }
+
+      if (docDigits.length >= 11) {
+        const existingDoc = onlyDocDigits(
+          params.portal === 'LOJA' ? raw?.documento : raw?.cpf
+        );
+        if (existingDoc && existingDoc === docDigits) {
+          const docLabel = params.portal === 'LOJA' ? 'CPF/CNPJ' : 'CPF';
+          return {
+            duplicate: true,
+            code: 'CPF_ALREADY_EXISTS',
+            message: `Este ${docLabel} já está cadastrado no ${appLabel}. Não é permitido ter 2 contas no mesmo app.`,
+          };
+        }
+      }
+    }
+  } catch {
+    // Se não houver permissão de leitura antes da autenticação, a checagem será refeita logo após autenticar
+  }
+
+  return { duplicate: false };
+}
+
+export async function findPortalTargetByEmail(
+  portal: ScopedAccountPortal,
+  email: string
+): Promise<{ id: number; nome: string } | null> {
+  const emailNorm = String(email ?? '').trim().toLowerCase();
+  if (!emailNorm) return null;
+  const colName = getPortalCollectionName(portal);
+  try {
+    const snap = await getDocs(query(collection(db, colName), limit(DEFAULT_READ_LIMIT)));
+    for (const d of snap.docs) {
+      if (isSentinelData(d.id, d.data())) continue;
+      const raw = d.data();
+      if (String(raw?.email ?? '').trim().toLowerCase() === emailNorm) {
+        const idNum =
+          typeof raw?.id === 'number' && Number.isFinite(raw.id)
+            ? raw.id
+            : Number(d.id);
+        if (Number.isFinite(idNum) && idNum > 0) {
+          return {
+            id: idNum,
+            nome: String(raw?.nome ?? '').trim(),
+          };
+        }
+      }
+    }
+  } catch {
+    // ignora
+  }
+  return null;
 }
 
 async function listCollection<T>(colName: string, maxDocs = DEFAULT_READ_LIMIT): Promise<T[]> {
@@ -1012,6 +1140,180 @@ export async function executeFirestoreApi<T = unknown>(
     return { ok: true, updated: 0, total: lojas.length } as T;
   }
 
+  if (pathname === '/api/adm/limpar-usuarios-e-cpfs' && method === 'POST') {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      throw new Error('Faça login como ADM para executar a limpeza.');
+    }
+
+    const protectedAdminUids = new Set<string>([currentUser.uid]);
+    const protectedAdminEmails = new Set<string>();
+    const currentEmailNorm = (currentUser.email || '').trim().toLowerCase();
+    if (currentEmailNorm) {
+      protectedAdminEmails.add(currentEmailNorm);
+    }
+
+    // Coleta todos os UIDs e e-mails de ADM cadastrados para garantir preservação total do ADM
+    try {
+      const cfgSnap = await getDoc(doc(db, 'settings', 'config'));
+      if (cfgSnap.exists()) {
+        const cfg = cfgSnap.data();
+        const cfgEmail = String(cfg?.adminEmail ?? '').trim().toLowerCase();
+        const cfgUid = String(cfg?.adminUid ?? '').trim();
+        if (cfgEmail) protectedAdminEmails.add(cfgEmail);
+        if (cfgUid) protectedAdminUids.add(cfgUid);
+      }
+    } catch {
+      // ignora erro de leitura opcional
+    }
+
+    try {
+      const adminsSnap = await getDocs(query(collection(db, 'admins'), limit(50)));
+      for (const d of adminsSnap.docs) {
+        if (d.id === '_init' || d.data()?._initialized === true) continue;
+        protectedAdminUids.add(d.id);
+        const admEmail = String(d.data()?.email ?? '').trim().toLowerCase();
+        if (admEmail) protectedAdminEmails.add(admEmail);
+      }
+    } catch {
+      // ignora erro de leitura opcional
+    }
+
+    const protectedAdminEmailHashes = new Set<string>();
+    for (const admEmail of protectedAdminEmails) {
+      protectedAdminEmailHashes.add(await hashAccountEmailKey(admEmail));
+    }
+
+    const purgeCollectionDocs = async (
+      colName: string,
+      shouldKeep?: (docId: string, data: DocumentData) => boolean
+    ): Promise<number> => {
+      let deletedCount = 0;
+      for (let round = 0; round < 15; round += 1) {
+        let snap;
+        try {
+          snap = await getDocs(query(collection(db, colName), limit(350)));
+        } catch {
+          break;
+        }
+        const toDelete = snap.docs.filter((d) => {
+          if (d.id === '_init') return false;
+          const raw = d.data();
+          if (raw?._initialized === true) return false;
+          if (shouldKeep && shouldKeep(d.id, raw)) return false;
+          return true;
+        });
+        if (toDelete.length === 0) break;
+
+        const batch = writeBatch(db);
+        for (const d of toDelete) {
+          batch.delete(d.ref);
+        }
+        await batch.commit();
+        deletedCount += toDelete.length;
+
+        if (snap.docs.length < 350) break;
+      }
+      return deletedCount;
+    };
+
+    const clientesRemoved = await purgeCollectionDocs('clientes');
+    const entregadoresRemoved = await purgeCollectionDocs('entregadores');
+    const entregadorLoginsRemoved = await purgeCollectionDocs('entregadorLogins');
+    const lojasRemoved = await purgeCollectionDocs('lojas');
+    const colaboradoresRemoved = await purgeCollectionDocs('colaboradores');
+    const sociosRemoved = await purgeCollectionDocs('socios');
+    const pedidosRemoved = await purgeCollectionDocs('pedidos');
+    const mensagensRemoved = await purgeCollectionDocs('pedidoMensagens');
+    const chamadosRemoved = await purgeCollectionDocs('chamadosSuporte');
+    const feedbacksRemoved = await purgeCollectionDocs('feedbacks');
+    const notificacoesRemoved = await purgeCollectionDocs('notificacoes');
+
+    // Limpa coleção users (e subcoleções passwordHistory / pushDevices) mantendo apenas o ADM
+    let usersRemoved = 0;
+    try {
+      const usersSnap = await getDocs(query(collection(db, 'users'), limit(350)));
+      const nonAdminUsers = usersSnap.docs.filter((d) => {
+        if (d.id === '_init' || d.data()?._initialized === true) return false;
+        if (protectedAdminUids.has(d.id)) return false;
+        const emailNorm = String(d.data()?.email ?? '').trim().toLowerCase();
+        if (emailNorm && protectedAdminEmails.has(emailNorm)) return false;
+        return true;
+      });
+      for (const userDoc of nonAdminUsers) {
+        for (const subCol of ['passwordHistory', 'pushDevices']) {
+          try {
+            const subSnap = await getDocs(
+              query(collection(db, 'users', userDoc.id, subCol), limit(100))
+            );
+            if (!subSnap.empty) {
+              const subBatch = writeBatch(db);
+              for (const sd of subSnap.docs) {
+                subBatch.delete(sd.ref);
+              }
+              await subBatch.commit();
+            }
+          } catch {
+            // ignora subcoleção vazia ou inacessível
+          }
+        }
+        await deleteDoc(userDoc.ref);
+        usersRemoved += 1;
+      }
+    } catch {
+      // ignora se coleção users estiver vazia ou restrita
+    }
+
+    // Limpa índice accountEmails mantendo apenas os hashes dos e-mails do ADM
+    const accountEmailsRemoved = await purgeCollectionDocs(
+      'accountEmails',
+      (docId) => protectedAdminEmailHashes.has(docId)
+    );
+
+    // Atualiza o cache local e garante índice do ADM preservado
+    const admEmailList = Array.from(protectedAdminEmails);
+    await clearLocalRegisteredAccountsKeepingAdmin(admEmailList);
+    for (const admEmail of admEmailList) {
+      await recordRegisteredAccountEmail(admEmail, 'ADM');
+    }
+
+    const totalRemoved =
+      clientesRemoved +
+      entregadoresRemoved +
+      entregadorLoginsRemoved +
+      lojasRemoved +
+      colaboradoresRemoved +
+      sociosRemoved +
+      pedidosRemoved +
+      mensagensRemoved +
+      chamadosRemoved +
+      feedbacksRemoved +
+      notificacoesRemoved +
+      usersRemoved +
+      accountEmailsRemoved;
+
+    await appendRegistro(
+      'LIMPEZA_USUARIOS_CPF',
+      `Limpeza geral executada pelo ADM (${currentEmailNorm || 'ADM'}): ${totalRemoved} registros removidos (apenas ADM mantido).`
+    );
+
+    return {
+      ok: true,
+      totalRemoved,
+      admEmailsPreserved: admEmailList,
+      breakdown: {
+        clientes: clientesRemoved,
+        entregadores: entregadoresRemoved,
+        lojas: lojasRemoved,
+        colaboradores: colaboradoresRemoved,
+        socios: sociosRemoved,
+        users: usersRemoved,
+        accountEmails: accountEmailsRemoved,
+        pedidos: pedidosRemoved,
+      },
+    } as T;
+  }
+
   // ------------------------------------------
   // 4. CARTÕES PRESENTE BTM
   // ------------------------------------------
@@ -1313,6 +1615,17 @@ export async function executeFirestoreApi<T = unknown>(
   // 8. LOJAS
   // ------------------------------------------
   if (pathname === '/api/lojas' && method === 'POST') {
+    const emailNorm = String(body.email ?? '').trim().toLowerCase();
+    const docRaw = String(body.documento ?? '').trim();
+    const dupCheck = await checkDuplicateInPortalCollection({
+      portal: 'LOJA',
+      email: emailNorm,
+      cpfOrDoc: docRaw,
+    });
+    if (dupCheck.duplicate && dupCheck.code && dupCheck.message) {
+      throw new PortalDuplicateAccountError(dupCheck.code, dupCheck.message);
+    }
+
     const id = generateNumericId();
     const loja: Loja = {
       id,
@@ -1436,6 +1749,19 @@ export async function executeFirestoreApi<T = unknown>(
     (pathname === '/api/entregadores' || pathname === '/api/entregadores/self-register') &&
     method === 'POST'
   ) {
+    const emailNorm = String(body.email || auth.currentUser?.email || '')
+      .trim()
+      .toLowerCase();
+    const cpfRaw = String(body.cpf ?? '').trim();
+    const dupCheck = await checkDuplicateInPortalCollection({
+      portal: 'ENTREGADOR',
+      email: emailNorm,
+      cpfOrDoc: cpfRaw,
+    });
+    if (dupCheck.duplicate && dupCheck.code && dupCheck.message) {
+      throw new PortalDuplicateAccountError(dupCheck.code, dupCheck.message);
+    }
+
     const id = generateNumericId();
     const tipoVeiculo = normalizeDriverVehicleType(
       String(body.tipoVeiculo || body.veiculo || 'MOTO')
@@ -1445,11 +1771,9 @@ export async function executeFirestoreApi<T = unknown>(
       id,
       nome: String(body.nome ?? '').trim(),
       telefone: String(body.telefone ?? '').trim(),
-      email: String(body.email || auth.currentUser?.email || '')
-        .trim()
-        .toLowerCase(),
+      email: emailNorm,
       emailVerificado: true,
-      cpf: String(body.cpf ?? '').trim(),
+      cpf: cpfRaw,
       cnh: String(body.cnh ?? '').trim(),
       crlv: String(body.crlv ?? '').trim(),
       pix: String(body.pix ?? '').trim(),
@@ -1798,15 +2122,26 @@ export async function executeFirestoreApi<T = unknown>(
   // 10. CLIENTES
   // ------------------------------------------
   if (pathname === '/api/clientes' && method === 'POST') {
+    const emailNorm = String(body.email || auth.currentUser?.email || '')
+      .trim()
+      .toLowerCase();
+    const cpfRaw = String(body.cpf ?? '').trim();
+    const dupCheck = await checkDuplicateInPortalCollection({
+      portal: 'CLIENTE',
+      email: emailNorm,
+      cpfOrDoc: cpfRaw,
+    });
+    if (dupCheck.duplicate && dupCheck.code && dupCheck.message) {
+      throw new PortalDuplicateAccountError(dupCheck.code, dupCheck.message);
+    }
+
     const id = generateNumericId();
     const cliente: Cliente = {
       id,
       nome: String(body.nome ?? '').trim(),
       telefone: String(body.telefone ?? '').trim(),
-      cpf: String(body.cpf ?? '').trim(),
-      email: String(body.email || auth.currentUser?.email || '')
-        .trim()
-        .toLowerCase(),
+      cpf: cpfRaw,
+      email: emailNorm,
       emailVerificado: true,
       enderecoPadrao: String(body.enderecoPadrao ?? body.endereco ?? '').trim(),
       cidade: String(body.cidade ?? '').trim(),

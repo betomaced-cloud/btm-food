@@ -2461,11 +2461,20 @@ const BtmfoodWorkspace: React.FC = () => {
       return;
     }
 
-    if (portal === 'CLIENTE' && result.errorCode === 'CPF_ALREADY_EXISTS') {
+    if (
+      result.errorCode === 'CPF_ALREADY_EXISTS' ||
+      result.errorCode === 'EMAIL_ALREADY_EXISTS_IN_APP'
+    ) {
       pendingPortalRef.current = null;
       setPortalSubmitting(false);
-      const dupMsg = 'Este CPF já está cadastrado.';
-      setSignupCpfDuplicateError(dupMsg);
+      const dupMsg =
+        result.error ||
+        (result.errorCode === 'CPF_ALREADY_EXISTS'
+          ? 'Este CPF já está cadastrado neste app.'
+          : 'Este e-mail já está cadastrado neste app.');
+      if (result.errorCode === 'CPF_ALREADY_EXISTS') {
+        setSignupCpfDuplicateError(dupMsg);
+      }
       setPortalFormError(dupMsg);
       clearAuthError();
       return;
