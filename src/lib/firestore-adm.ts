@@ -106,3 +106,61 @@ export async function registerAdmInFirestore(params: {
     ),
   ]);
 }
+
+const OWNER_MASTER_ADM_EMAIL = 'beto.maced@gmail.com';
+
+/**
+ * Verifica se o usuário autenticado é um ADM cadastrado no Firestore (ou o ADM master).
+ * Nunca cria documento novo; serve para impedir que contas de Cliente/Loja/Entregador entrem no ADM.
+ */
+export async function isRegisteredAdmInFirestore(
+  uid: string,
+  email: string
+): Promise<boolean> {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return false;
+  if (cleanEmail === OWNER_MASTER_ADM_EMAIL) return true;
+  if (!auth.currentUser || !uid) return false;
+
+  try {
+    const directSnap = await getDoc(doc(db, 'admins', uid));
+    if (directSnap.exists()) {
+      const data = directSnap.data();
+      if (data?._initialized !== true) return true;
+    }
+  } catch {
+    // continua para checagem secundária
+  }
+
+  try {
+    const configSnap = await getDoc(doc(db, 'settings', 'config'));
+    if (configSnap.exists()) {
+      const cfg = configSnap.data();
+      const cfgEmail = String(cfg?.adminEmail || '').trim().toLowerCase();
+      if (
+        (cfgEmail && cfgEmail === cleanEmail) ||
+        (typeof cfg?.firstAdmUid === 'string' && cfg.firstAdmUid === uid)
+      ) {
+        return true;
+      }
+    }
+  } catch {
+    // continua
+  }
+
+  try {
+    const adminsSnap = await getDocs(query(collection(db, 'admins'), limit(50)));
+    for (const d of adminsSnap.docs) {
+      if (d.id === '_init') continue;
+      const data = d.data();
+      if (data?._initialized === true) continue;
+      if (String(data?.email || '').trim().toLowerCase() === cleanEmail) {
+        return true;
+      }
+    }
+  } catch {
+    // ignora
+  }
+
+  return false;
+}

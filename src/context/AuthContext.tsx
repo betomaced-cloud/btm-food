@@ -17,7 +17,10 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { auth } from '../lib/firebase.ts';
-import { registerAdmInFirestore } from '../lib/firestore-adm.ts';
+import {
+  isRegisteredAdmInFirestore,
+  registerAdmInFirestore,
+} from '../lib/firestore-adm.ts';
 import {
   clearFailedAttemptsForEmail,
   clearForcedPasswordResetState,
@@ -32,6 +35,7 @@ import {
   checkRegisteredAccountForPasswordReset,
   isAutoSessionRestoreSuppressed,
   recordRegisteredAccountEmail,
+  setSuppressAutoSessionRestore,
   type AccountPortalKind,
 } from '../lib/firestore-account-lookup.ts';
 import {
@@ -525,36 +529,83 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         const lastPortal = readLastFirebasePortal();
         const emailNorm = (fbUser.email || '').trim().toLowerCase();
         const isPortalAllowedForAutoRestore =
-          !lastPortal ||
           lastPortal === targetPortal ||
           (targetPortal === 'ADM' && emailNorm === 'beto.maced@gmail.com');
 
-        if (!isPortalAllowedForAutoRestore) {
+        if (!isPortalAllowedForAutoRestore || !emailNorm) {
           setCustomSession(null);
           setVerificationStatus(null);
           setLoading(false);
           return;
         }
 
-        const fbSession = buildFirebasePortalSession(fbUser, targetPortal);
-        applyFirebaseSession(fbUser, fbSession, false, null);
-        setLoading(false);
-
-        if (
-          (targetPortal === 'CLIENTE' || targetPortal === 'LOJA') &&
-          emailNorm
-        ) {
-          void findPortalTargetByEmail(targetPortal, emailNorm)
-            .then((resolved) => {
-              if (!active || !resolved) return;
-              const enriched = buildFirebasePortalSession(fbUser, targetPortal, {
+        void (async () => {
+          try {
+            if (targetPortal === 'CLIENTE' || targetPortal === 'LOJA') {
+              const resolved = await findPortalTargetByEmail(
+                targetPortal,
+                emailNorm
+              );
+              if (!active) return;
+              // NUNCA restaura nem cria perfil em branco se esse e-mail não tiver cadastro real neste app
+              if (!resolved) {
+                activePortalRef.current = null;
+                setCustomSession(null);
+                setVerificationStatus(null);
+                setLoading(false);
+                return;
+              }
+              const fbSession = buildFirebasePortalSession(fbUser, targetPortal, {
                 targetId: resolved.id,
                 nome: resolved.nome || undefined,
               });
-              applyFirebaseSession(fbUser, enriched, false, null);
-            })
-            .catch(() => {});
-        }
+              applyFirebaseSession(fbUser, fbSession, false, null);
+              setLoading(false);
+              return;
+            }
+
+            if (targetPortal === 'ADM') {
+              const isAdm = await isRegisteredAdmInFirestore(
+                fbUser.uid,
+                emailNorm
+              );
+              if (!active) return;
+              if (isAdm) {
+                const fbSession = buildFirebasePortalSession(fbUser, 'ADM');
+                applyFirebaseSession(fbUser, fbSession, false, null);
+                setLoading(false);
+                return;
+              }
+              const staff = await findAdmStaffByEmail(emailNorm);
+              if (!active) return;
+              if (staff) {
+                const fbSession = buildFirebasePortalSession(fbUser, 'ADM', {
+                  targetId: staff.id > 0 ? staff.id : null,
+                  nome: staff.nome,
+                  isAdmin: staff.isAdmin,
+                  isSocio: staff.isSocio,
+                  canManageMaintenance: staff.isAdmin,
+                  cidadeTravada: staff.cidadeTravada,
+                  permissoes: staff.permissoes,
+                });
+                applyFirebaseSession(fbUser, fbSession, false, null);
+                setLoading(false);
+                return;
+              }
+              activePortalRef.current = null;
+              setCustomSession(null);
+              setVerificationStatus(null);
+              setLoading(false);
+              return;
+            }
+          } catch {
+            if (!active) return;
+            activePortalRef.current = null;
+            setCustomSession(null);
+            setVerificationStatus(null);
+            setLoading(false);
+          }
+        })();
         return;
       }
 
@@ -643,8 +694,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       // Login direto com E-mail e Senha no Firebase Authentication
-      // A validação das 2 últimas senhas ocorre EXCLUSIVAMENTE ao redefinir/trocar senha,
-      // nunca bloqueando uma senha válida já aceita pelo Firebase Authentication no login.
+      // Bloqueia auto-restauração durante a verificação para garantir que um e-mail
+      // de outro app (ex: ADM) NUNCA entre nem crie perfil em branco em um app onde não foi cadastrado.
+      setSuppressAutoSessionRestore(true);
       try {
         const cred = await withAuthNetworkRetry(() =>
           signInWithEmailAndPassword(
@@ -654,7 +706,79 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           )
         );
 
-        // Senha confirmada pelo Firebase Auth: limpa qualquer trava antiga local ou no Firestore
+        let sessionOverrides: Partial<CustomPortalSessionInfo> = {};
+        if (
+          payload.portal === 'CLIENTE' ||
+          payload.portal === 'ENTREGADOR' ||
+          payload.portal === 'LOJA'
+        ) {
+          const resolvedTarget = await findPortalTargetByEmail(
+            payload.portal,
+            cleanIdentifier
+          );
+          if (!resolvedTarget) {
+            await firebaseSignOut(auth).catch(() => {});
+            activePortalRef.current = null;
+            setUser(null);
+            setCustomSession(null);
+            setVerificationStatus(null);
+            const appNotRegisteredMsg =
+              payload.portal === 'CLIENTE'
+                ? 'Este e-mail não tem conta cadastrada no App Cliente. Clique em "Crie uma conta" para fazer seu cadastro.'
+                : payload.portal === 'LOJA'
+                ? 'Este e-mail não tem loja cadastrada no BTM Negócios. Clique em "Crie uma conta" para cadastrar sua loja.'
+                : 'Este e-mail não tem conta cadastrada no App Entregador. Clique em "Crie uma conta" para fazer seu cadastro.';
+            setAuthError(appNotRegisteredMsg);
+            return null;
+          }
+          sessionOverrides = {
+            targetId: resolvedTarget.id,
+            nome: resolvedTarget.nome || undefined,
+          };
+        } else if (
+          payload.portal === 'ADM' &&
+          payload.admSubMode === 'COLABORADOR'
+        ) {
+          const staff = await findAdmStaffByEmail(cleanIdentifier);
+          if (!staff) {
+            await firebaseSignOut(auth).catch(() => {});
+            activePortalRef.current = null;
+            setUser(null);
+            setCustomSession(null);
+            setVerificationStatus(null);
+            setAuthError(
+              'Esta conta não está cadastrada como Colaborador ou Sócio ativo. Se você é administrador, selecione "Sou Administrativo".'
+            );
+            return null;
+          }
+          sessionOverrides = {
+            targetId: staff.id > 0 ? staff.id : null,
+            nome: staff.nome,
+            isAdmin: staff.isAdmin,
+            isSocio: staff.isSocio,
+            canManageMaintenance: staff.isAdmin,
+            cidadeTravada: staff.cidadeTravada,
+            permissoes: staff.permissoes,
+          };
+        } else if (payload.portal === 'ADM') {
+          const isAdm = await isRegisteredAdmInFirestore(
+            cred.user.uid,
+            cleanIdentifier
+          );
+          if (!isAdm) {
+            await firebaseSignOut(auth).catch(() => {});
+            activePortalRef.current = null;
+            setUser(null);
+            setCustomSession(null);
+            setVerificationStatus(null);
+            setAuthError(
+              'Este e-mail não possui permissão de Administrador no BTMFood.'
+            );
+            return null;
+          }
+        }
+
+        // Senha e cadastro neste app confirmados: limpa qualquer trava antiga local ou no Firestore
         clearForcedPasswordResetState(cleanIdentifier);
         clearFailedAttemptsForEmail(cleanIdentifier);
         wrongPasswordCountRef.current = 0;
@@ -680,45 +804,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             // Sincronização em segundo plano nunca bloqueia o login
           }
         })();
-
-        let sessionOverrides: Partial<CustomPortalSessionInfo> = {};
-        if (
-          payload.portal === 'CLIENTE' ||
-          payload.portal === 'ENTREGADOR' ||
-          payload.portal === 'LOJA'
-        ) {
-          const resolvedTarget = await findPortalTargetByEmail(
-            payload.portal,
-            cleanIdentifier
-          );
-          if (resolvedTarget) {
-            sessionOverrides = {
-              targetId: resolvedTarget.id,
-              nome: resolvedTarget.nome || undefined,
-            };
-          }
-        } else if (
-          payload.portal === 'ADM' &&
-          payload.admSubMode === 'COLABORADOR'
-        ) {
-          const staff = await findAdmStaffByEmail(cleanIdentifier);
-          if (!staff) {
-            await firebaseSignOut(auth).catch(() => {});
-            setAuthError(
-              'Esta conta não está cadastrada como Colaborador ou Sócio ativo. Se você é administrador, selecione "Sou Administrativo".'
-            );
-            return null;
-          }
-          sessionOverrides = {
-            targetId: staff.id > 0 ? staff.id : null,
-            nome: staff.nome,
-            isAdmin: staff.isAdmin,
-            isSocio: staff.isSocio,
-            canManageMaintenance: staff.isAdmin,
-            cidadeTravada: staff.cidadeTravada,
-            permissoes: staff.permissoes,
-          };
-        }
 
         const fbSession = buildFirebasePortalSession(
           cred.user,
@@ -746,6 +831,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         }
         setAuthError(translateFirebaseError(err));
         return null;
+      } finally {
+        setSuppressAutoSessionRestore(false);
       }
     },
     [applyFirebaseSession]
