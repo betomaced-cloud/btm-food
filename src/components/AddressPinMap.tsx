@@ -129,6 +129,7 @@ const GoogleMapPinPicker: React.FC<{
   onUserPinChange: (coords: PinCoords) => void;
   onPanDone: () => void;
   onRecenterClick: () => void;
+  onFallbackToOsm: () => void;
 }> = ({
   value,
   panTarget,
@@ -137,9 +138,64 @@ const GoogleMapPinPicker: React.FC<{
   onUserPinChange,
   onPanDone,
   onRecenterClick,
+  onFallbackToOsm,
 }) => {
+  const apiStatus = useApiLoadingStatus();
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const tilesLoadedRef = useRef(false);
+  const onFallbackRef = useRef(onFallbackToOsm);
+  onFallbackRef.current = onFallbackToOsm;
+
   const safeLat = Number.isFinite(value.lat) ? value.lat : ALEGRE_ES_CENTER.lat;
   const safeLng = Number.isFinite(value.lng) ? value.lng : ALEGRE_ES_CENTER.lng;
+
+  // Falha imediata se a API do Google Maps falhar ou recusar autenticação
+  useEffect(() => {
+    if (
+      apiStatus === APILoadingStatus.FAILED ||
+      apiStatus === APILoadingStatus.AUTH_FAILURE
+    ) {
+      onFallbackRef.current();
+    }
+  }, [apiStatus]);
+
+  // Watchdog real de blocos (tiles): se o Google Maps ficar em branco ou exibir tela de erro
+  // (ex.: domínio não autorizado, chave inválida, bloqueador ou falha de rede), alterna automaticamente para OpenStreetMap.
+  useEffect(() => {
+    const checkGoogleErrorOverlay = () => {
+      const el = wrapperRef.current;
+      if (!el) return false;
+      return Boolean(el.querySelector('.gm-err-container, .gm-err-content'));
+    };
+
+    const observer =
+      typeof MutationObserver !== 'undefined' && wrapperRef.current
+        ? new MutationObserver(() => {
+            if (checkGoogleErrorOverlay()) {
+              onFallbackRef.current();
+            }
+          })
+        : null;
+
+    if (observer && wrapperRef.current) {
+      observer.observe(wrapperRef.current, { childList: true, subtree: true });
+    }
+
+    const tileWatchdog = window.setTimeout(() => {
+      if (!tilesLoadedRef.current || checkGoogleErrorOverlay()) {
+        onFallbackRef.current();
+      }
+    }, 4500);
+
+    return () => {
+      observer?.disconnect();
+      window.clearTimeout(tileWatchdog);
+    };
+  }, []);
+
+  const handleTilesLoaded = useCallback(() => {
+    tilesLoadedRef.current = true;
+  }, []);
 
   const handleMapClick = useCallback(
     (ev: MapMouseEvent) => {
@@ -164,7 +220,11 @@ const GoogleMapPinPicker: React.FC<{
   );
 
   return (
-    <div className="relative isolate z-0 w-full h-[270px] sm:h-[290px] rounded-xl overflow-hidden border border-[#FFD6BA] bg-[#E8ECEF]">
+    <div
+      ref={wrapperRef}
+      style={{ height: '280px', width: '100%' }}
+      className="relative isolate z-0 w-full h-[280px] sm:h-[296px] rounded-xl overflow-hidden border border-[#FFD6BA] bg-[#E8ECEF]"
+    >
       <GoogleMap
         defaultCenter={{ lat: safeLat, lng: safeLng }}
         defaultZoom={16}
@@ -178,6 +238,7 @@ const GoogleMapPinPicker: React.FC<{
         fullscreenControl={false}
         internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
         style={{ width: '100%', height: '100%' }}
+        onTilesLoaded={handleTilesLoaded}
         onClick={handleMapClick}
       >
         <GoogleMapPanController panTarget={panTarget} onPanDone={onPanDone} />
@@ -249,7 +310,7 @@ const LeafletOpenStreetMapPicker: React.FC<{
   const safeLat = Number.isFinite(value.lat) ? value.lat : ALEGRE_ES_CENTER.lat;
   const safeLng = Number.isFinite(value.lng) ? value.lng : ALEGRE_ES_CENTER.lng;
 
-  // Inicializa o mapa Leaflet com OpenStreetMap uma única vez (fallback automático universal)
+  // Inicializa o mapa Leaflet com OpenStreetMap (e fallback automático CARTO)
   useEffect(() => {
     const container = mapElRef.current;
     if (!container || mapRef.current) return;
@@ -270,20 +331,37 @@ const LeafletOpenStreetMapPicker: React.FC<{
     }).addTo(map);
 
     let tileErrors = 0;
+    let tilesLoadedCount = 0;
     let switchedToFallbackTiles = false;
+
+    const switchToCartoFallback = () => {
+      if (switchedToFallbackTiles || !mapRef.current) return;
+      switchedToFallbackTiles = true;
+      map.removeLayer(tileLayer);
+      tileLayer = L.tileLayer(FALLBACK_OSM_TILE_URL, {
+        attribution: '&copy; OpenStreetMap &copy; CARTO',
+        maxZoom: 19,
+        minZoom: 3,
+        subdomains: ['a', 'b', 'c', 'd'],
+      }).addTo(map);
+    };
+
+    tileLayer.on('tileload', () => {
+      tilesLoadedCount += 1;
+    });
+
     tileLayer.on('tileerror', () => {
       tileErrors += 1;
-      if (tileErrors >= 3 && !switchedToFallbackTiles && mapRef.current) {
-        switchedToFallbackTiles = true;
-        map.removeLayer(tileLayer);
-        tileLayer = L.tileLayer(FALLBACK_OSM_TILE_URL, {
-          attribution: '&copy; OpenStreetMap &copy; CARTO',
-          maxZoom: 19,
-          minZoom: 3,
-          subdomains: ['a', 'b', 'c', 'd'],
-        }).addTo(map);
+      if (tileErrors >= 3) {
+        switchToCartoFallback();
       }
     });
+
+    const osmWatchdog = window.setTimeout(() => {
+      if (tilesLoadedCount === 0) {
+        switchToCartoFallback();
+      }
+    }, 3500);
 
     const marker = L.marker([safeLat, safeLng], {
       draggable: true,
@@ -324,23 +402,47 @@ const LeafletOpenStreetMapPicker: React.FC<{
     mapRef.current = map;
     markerRef.current = marker;
 
+    const invalidate = () => {
+      try {
+        map.invalidateSize(true);
+      } catch {
+        // ignore if already unmounted
+      }
+    };
+
     const timers = [
-      window.setTimeout(() => map.invalidateSize(), 50),
-      window.setTimeout(() => map.invalidateSize(), 250),
-      window.setTimeout(() => map.invalidateSize(), 650),
+      window.setTimeout(invalidate, 60),
+      window.setTimeout(invalidate, 280),
+      window.setTimeout(invalidate, 750),
+      window.setTimeout(invalidate, 1500),
     ];
 
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(() => {
-        map.invalidateSize();
-      });
+      resizeObserver = new ResizeObserver(invalidate);
       resizeObserver.observe(container);
     }
 
+    let intersectionObserver: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      intersectionObserver = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          invalidate();
+        }
+      });
+      intersectionObserver.observe(container);
+    }
+
+    window.addEventListener('resize', invalidate);
+    window.addEventListener('orientationchange', invalidate);
+
     return () => {
+      window.clearTimeout(osmWatchdog);
       timers.forEach((t) => window.clearTimeout(t));
       resizeObserver?.disconnect();
+      intersectionObserver?.disconnect();
+      window.removeEventListener('resize', invalidate);
+      window.removeEventListener('orientationchange', invalidate);
       map.remove();
       mapRef.current = null;
       markerRef.current = null;
@@ -372,17 +474,21 @@ const LeafletOpenStreetMapPicker: React.FC<{
 
     const targetZoom = typeof panTarget.zoom === 'number' ? panTarget.zoom : 17;
     marker.setLatLng([panTarget.lat, panTarget.lng]);
-    map.invalidateSize();
+    map.invalidateSize(true);
     map.setView([panTarget.lat, panTarget.lng], targetZoom, { animate: true });
     onPanDone();
   }, [panTarget, onPanDone]);
 
   return (
-    <div className="relative isolate z-0 w-full h-[270px] sm:h-[290px] rounded-xl overflow-hidden border border-[#FFD6BA] bg-[#E8ECEF]">
+    <div
+      style={{ height: '280px', width: '100%' }}
+      className="relative isolate z-0 w-full h-[280px] sm:h-[296px] rounded-xl overflow-hidden border border-[#FFD6BA] bg-[#E8ECEF]"
+    >
       <div
         ref={mapElRef}
         role="application"
         aria-label="Mapa interativo para posicionar o alfinete no endereço exato"
+        style={{ width: '100%', height: '100%' }}
         className="w-full h-full"
       />
       <button
@@ -421,7 +527,6 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
   const hasGoogleMapsKey = Boolean(
     (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim()
   );
-  const apiStatus = useApiLoadingStatus();
   const [googleFallbackActive, setGoogleFallbackActive] = useState(
     !hasGoogleMapsKey
   );
@@ -436,19 +541,11 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
   const lastInternalEmitRef = useRef<PinCoords | null>(null);
   const prevExternalRef = useRef<PinCoords>(safeValue);
 
-  // Monitora falhas do Google Maps em qualquer navegador e ativa fallback automático sem deixar mapa em branco
   useEffect(() => {
     if (!hasGoogleMapsKey) {
       setGoogleFallbackActive(true);
-      return;
     }
-    if (
-      apiStatus === APILoadingStatus.FAILED ||
-      apiStatus === APILoadingStatus.AUTH_FAILURE
-    ) {
-      setGoogleFallbackActive(true);
-    }
-  }, [hasGoogleMapsKey, apiStatus]);
+  }, [hasGoogleMapsKey]);
 
   useEffect(() => {
     const onFallback = () => setGoogleFallbackActive(true);
@@ -460,14 +557,9 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
     };
   }, []);
 
-  useEffect(() => {
-    if (!hasGoogleMapsKey || googleFallbackActive) return;
-    if (apiStatus === APILoadingStatus.LOADED) return;
-    const watchdog = window.setTimeout(() => {
-      setGoogleFallbackActive(true);
-    }, 6000);
-    return () => window.clearTimeout(watchdog);
-  }, [hasGoogleMapsKey, googleFallbackActive, apiStatus]);
+  const activateOsmFallback = useCallback(() => {
+    setGoogleFallbackActive(true);
+  }, []);
 
   const triggerPan = useCallback((lat: number, lng: number, zoom = 17) => {
     panSeqRef.current += 1;
@@ -647,6 +739,7 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
           onUserPinChange={emitUserPinChange}
           onPanDone={clearPanTarget}
           onRecenterClick={handleRecenter}
+          onFallbackToOsm={activateOsmFallback}
         />
       ) : (
         <LeafletOpenStreetMapPicker

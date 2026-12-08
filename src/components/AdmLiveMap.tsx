@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
 import {
   AdvancedMarker,
   InfoWindow,
@@ -38,6 +39,142 @@ import {
 // Centro neutro do Brasil usado SOMENTE quando ainda não há nenhuma loja nem entregador real no mapa
 const BRAZIL_NEUTRAL_CENTER = { lat: -14.235, lng: -51.9253 } as const;
 const BRAZIL_NEUTRAL_ZOOM = 4;
+const ADM_OSM_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+const ADM_CARTO_URL =
+  'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
+
+function escapeAdmHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+const LeafletAdmLiveFallback: React.FC<{
+  initialCenter: { lat: number; lng: number };
+  initialZoom: number;
+  lojas: Loja[];
+  drivers: RankedDriverEntry[];
+  activeLoja: Loja | null;
+  focusTarget: { lat: number; lng: number; zoom?: number } | null;
+}> = ({ initialCenter, initialZoom, lojas, drivers, activeLoja, focusTarget }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const groupRef = useRef<L.LayerGroup | null>(null);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || mapRef.current) return;
+
+    const map = L.map(el, {
+      center: [initialCenter.lat, initialCenter.lng],
+      zoom: initialZoom,
+      zoomControl: true,
+      attributionControl: false,
+    });
+
+    let loadedTiles = 0;
+    const osm = L.tileLayer(ADM_OSM_URL, { maxZoom: 19 });
+    osm.on('tileload', () => {
+      loadedTiles += 1;
+    });
+    osm.addTo(map);
+
+    const tileTimer = window.setTimeout(() => {
+      if (loadedTiles === 0 && mapRef.current) {
+        map.removeLayer(osm);
+        L.tileLayer(ADM_CARTO_URL, { maxZoom: 19 }).addTo(map);
+      }
+    }, 3500);
+
+    const group = L.layerGroup().addTo(map);
+    mapRef.current = map;
+    groupRef.current = group;
+
+    const invalidate = () => map.invalidateSize(true);
+    const t1 = window.setTimeout(invalidate, 100);
+    const t2 = window.setTimeout(invalidate, 400);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(invalidate) : null;
+    ro?.observe(el);
+
+    return () => {
+      window.clearTimeout(tileTimer);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      ro?.disconnect();
+      map.remove();
+      mapRef.current = null;
+      groupRef.current = null;
+    };
+  }, [initialCenter.lat, initialCenter.lng, initialZoom]);
+
+  useEffect(() => {
+    if (focusTarget && mapRef.current) {
+      mapRef.current.setView(
+        [focusTarget.lat, focusTarget.lng],
+        focusTarget.zoom ?? 14
+      );
+    }
+  }, [focusTarget]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const group = groupRef.current;
+    if (!map || !group) return;
+    group.clearLayers();
+
+    const pts: [number, number][] = [];
+
+    if (activeLoja) {
+      L.circle([activeLoja.lat, activeLoja.lng], {
+        radius: MAX_DISPATCH_RADIUS_KM * 1000,
+        color: '#FF6A00',
+        weight: 1.5,
+        fillColor: '#FF6A00',
+        fillOpacity: 0.08,
+      }).addTo(group);
+    }
+
+    lojas.forEach((loja) => {
+      pts.push([loja.lat, loja.lng]);
+      L.marker([loja.lat, loja.lng], {
+        icon: L.divIcon({
+          className: '',
+          html: `<div style="transform:translate(-50%,-80%);display:flex;flex-direction:column;align-items:center;"><span style="background:#fff;border:1px solid #FF6A00;color:#FF6A00;font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;white-space:nowrap;">${escapeAdmHtml(loja.nome)}</span><div style="width:12px;height:12px;border-radius:4px;background:#fff;border:3px solid #FF6A00;margin-top:2px;"></div></div>`,
+          iconSize: [0, 0],
+        }),
+      }).addTo(group);
+    });
+
+    drivers.forEach((entry) => {
+      const { entregador } = entry;
+      pts.push([entregador.lat, entregador.lng]);
+      L.marker([entregador.lat, entregador.lng], {
+        icon: L.divIcon({
+          className: '',
+          html: `<div style="transform:translate(-50%,-80%);display:flex;flex-direction:column;align-items:center;"><span style="background:#FF6A00;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;white-space:nowrap;">${escapeAdmHtml(entregador.nome)}</span><div style="width:14px;height:14px;border-radius:9999px;background:#FF6A00;border:2px solid #fff;margin-top:2px;"></div></div>`,
+          iconSize: [0, 0],
+        }),
+      }).addTo(group);
+    });
+
+    if (pts.length > 1 && !focusTarget) {
+      map.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 15 });
+    } else if (pts.length === 1 && !focusTarget) {
+      map.setView(pts[0], 14);
+    }
+  }, [lojas, drivers, activeLoja, focusTarget]);
+
+  return (
+    <div
+      ref={containerRef}
+      style={{ width: '100%', height: '100%' }}
+      className="w-full h-full bg-[#FFF0E6]"
+    />
+  );
+};
 
 interface AdmLiveMapProps {
   lojas: Loja[];
@@ -724,6 +861,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12">
         {/* Map Viewport */}
         <div className="lg:col-span-8 h-[460px] relative bg-[#FFF0E6]">
+          {Boolean((import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim()) ? (
           <GoogleMap
             defaultCenter={initialCenter}
             defaultZoom={initialZoom}
@@ -864,6 +1002,16 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
               </InfoWindow>
             )}
           </GoogleMap>
+          ) : (
+            <LeafletAdmLiveFallback
+              initialCenter={initialCenter}
+              initialZoom={initialZoom}
+              lojas={realLojas}
+              drivers={visibleDrivers}
+              activeLoja={activeLoja}
+              focusTarget={focusTarget}
+            />
+          )}
 
           {/* Aviso discreto quando não há nenhum entregador realmente ONLINE no mapa */}
           {visibleDrivers.length === 0 && (

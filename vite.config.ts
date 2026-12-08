@@ -13,11 +13,19 @@ export default defineConfig(({mode}) => {
     process.env.VITE_FIREBASE_API_KEY ||
     ''
   ).trim();
+  const googleMapsApiKey = (
+    env.VITE_GOOGLE_MAPS_API_KEY ||
+    env.GOOGLE_MAPS_API_KEY ||
+    process.env.VITE_GOOGLE_MAPS_API_KEY ||
+    process.env.GOOGLE_MAPS_API_KEY ||
+    ''
+  ).trim();
 
   return {
     base: '/',
     define: {
       'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify(firebaseApiKey),
+      'import.meta.env.VITE_GOOGLE_MAPS_API_KEY': JSON.stringify(googleMapsApiKey),
     },
     plugins: [
       react(),

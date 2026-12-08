@@ -23,6 +23,172 @@ import {
   Pedido,
   haversineKm,
 } from '../types/btm.ts';
+import L from 'leaflet';
+
+const ENTREGADOR_OSM_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+const ENTREGADOR_CARTO_URL =
+  'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
+
+function escapeRunHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+const LeafletEntregadorRunMap: React.FC<{
+  initialCenter: { lat: number; lng: number };
+  interactive: boolean;
+  loja?: Loja;
+  storePos: { lat: number; lng: number } | null;
+  customerPos: { lat: number; lng: number };
+  driverPos: { lat: number; lng: number };
+  clienteNome: string;
+  distAteDestinoKm: number;
+}> = ({
+  initialCenter,
+  interactive,
+  loja,
+  storePos,
+  customerPos,
+  driverPos,
+  clienteNome,
+  distAteDestinoKm,
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const groupRef = useRef<L.LayerGroup | null>(null);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || mapRef.current) return;
+
+    const map = L.map(el, {
+      center: [initialCenter.lat, initialCenter.lng],
+      zoom: interactive ? 14 : 13,
+      zoomControl: interactive,
+      dragging: interactive,
+      scrollWheelZoom: interactive,
+      doubleClickZoom: interactive,
+      touchZoom: interactive,
+      attributionControl: false,
+    });
+
+    let loadedTiles = 0;
+    const osm = L.tileLayer(ENTREGADOR_OSM_URL, { maxZoom: 19 });
+    osm.on('tileload', () => {
+      loadedTiles += 1;
+    });
+    osm.addTo(map);
+
+    const tileTimer = window.setTimeout(() => {
+      if (loadedTiles === 0 && mapRef.current) {
+        map.removeLayer(osm);
+        L.tileLayer(ENTREGADOR_CARTO_URL, { maxZoom: 19 }).addTo(map);
+      }
+    }, 3500);
+
+    const group = L.layerGroup().addTo(map);
+    mapRef.current = map;
+    groupRef.current = group;
+
+    const invalidate = () => map.invalidateSize(true);
+    const t1 = window.setTimeout(invalidate, 100);
+    const t2 = window.setTimeout(invalidate, 400);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(invalidate) : null;
+    ro?.observe(el);
+
+    return () => {
+      window.clearTimeout(tileTimer);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      ro?.disconnect();
+      map.remove();
+      mapRef.current = null;
+      groupRef.current = null;
+    };
+  }, [initialCenter.lat, initialCenter.lng, interactive]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const group = groupRef.current;
+    if (!map || !group) return;
+    group.clearLayers();
+
+    const pts: [number, number][] = [
+      [driverPos.lat, driverPos.lng],
+      [customerPos.lat, customerPos.lng],
+    ];
+
+    if (loja && storePos) {
+      pts.push([storePos.lat, storePos.lng]);
+      L.marker([storePos.lat, storePos.lng], {
+        icon: L.divIcon({
+          className: '',
+          html: `<div style="transform:translate(-50%,-80%);display:flex;flex-direction:column;align-items:center;"><span style="background:#fff;border:1px solid #FF6A00;color:#FF6A00;font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;white-space:nowrap;">${escapeRunHtml(loja.nome)}</span><div style="width:12px;height:12px;border-radius:9999px;background:#fff;border:3px solid #FF6A00;margin-top:2px;"></div></div>`,
+          iconSize: [0, 0],
+        }),
+      }).addTo(group);
+    }
+
+    L.marker([customerPos.lat, customerPos.lng], {
+      icon: L.divIcon({
+        className: '',
+        html: `<div style="transform:translate(-50%,-80%);display:flex;flex-direction:column;align-items:center;"><span style="background:#059669;color:#fff;font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;white-space:nowrap;">${escapeRunHtml(clienteNome)}</span><div style="width:12px;height:12px;border-radius:9999px;background:#059669;border:2px solid #fff;margin-top:2px;"></div></div>`,
+        iconSize: [0, 0],
+      }),
+    }).addTo(group);
+
+    L.marker([driverPos.lat, driverPos.lng], {
+      icon: L.divIcon({
+        className: '',
+        html: `<div style="transform:translate(-50%,-80%);display:flex;flex-direction:column;align-items:center;"><span style="background:#FF6A00;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;white-space:nowrap;">Você · ${distAteDestinoKm.toFixed(1)} km</span><div style="width:14px;height:14px;border-radius:9999px;background:#FF6A00;border:2px solid #fff;margin-top:2px;"></div></div>`,
+        iconSize: [0, 0],
+      }),
+    }).addTo(group);
+
+    const routePts: [number, number][] = storePos
+      ? [
+          [driverPos.lat, driverPos.lng],
+          [storePos.lat, storePos.lng],
+          [customerPos.lat, customerPos.lng],
+        ]
+      : [
+          [driverPos.lat, driverPos.lng],
+          [customerPos.lat, customerPos.lng],
+        ];
+    L.polyline(routePts, {
+      color: '#FF6A00',
+      weight: 4,
+      opacity: 0.85,
+      dashArray: '6 6',
+    }).addTo(group);
+
+    map.fitBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 16 });
+  }, [loja, storePos, customerPos, driverPos, clienteNome, distAteDestinoKm]);
+
+  return (
+    <div className="relative w-full h-full">
+      <div
+        ref={containerRef}
+        style={{ width: '100%', height: '100%' }}
+        className="w-full h-full bg-[#FFF0E6]"
+      />
+      {interactive && (
+        <button
+          type="button"
+          onClick={() => mapRef.current?.setView([driverPos.lat, driverPos.lng], 15)}
+          className="absolute top-3 right-3 z-[500] h-9 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md"
+        >
+          <Crosshair className="w-3.5 h-3.5 text-white" />
+          Centralizar
+        </button>
+      )}
+    </div>
+  );
+};
 
 interface MapPolylineHandle {
   setMap: (map: unknown) => void;
@@ -494,6 +660,31 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
               </span>
             </div>
           )}
+        </div>
+      );
+    }
+
+    const hasGoogleMapsKey = Boolean(
+      (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim()
+    );
+
+    if (!hasGoogleMapsKey) {
+      return (
+        <div
+          className={`w-full h-full ${
+            interactive ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
+        >
+          <LeafletEntregadorRunMap
+            initialCenter={initialCenter || ALEGRE_ES_CENTER}
+            interactive={interactive}
+            loja={loja}
+            storePos={storePos}
+            customerPos={customerPos}
+            driverPos={driverPos}
+            clienteNome={pedido.clienteNome}
+            distAteDestinoKm={distAteDestinoKm}
+          />
         </div>
       );
     }

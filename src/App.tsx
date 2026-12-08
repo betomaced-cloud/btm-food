@@ -7001,46 +7001,60 @@ export default function App() {
     };
   }, []);
 
+  const googleMapsApiKey = (
+    import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? ''
+  ).trim();
+
+  const appTree = (
+    <>
+      {quotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+      <AuthProvider>
+        <Suspense
+          fallback={
+            <div className="min-h-screen bg-[#FFF6EE] flex flex-col items-center justify-center p-6 text-center select-none">
+              <div className="w-10 h-10 rounded-full border-4 border-[#FFD6BA] border-t-[#FF6A00] animate-spin" />
+              <p className="mt-3 text-xs font-bold text-[#FF6A00]">
+                Abrindo BTM Food...
+              </p>
+            </div>
+          }
+        >
+          <BtmfoodWorkspace />
+        </Suspense>
+        <OfflineIndicator />
+      </AuthProvider>
+    </>
+  );
+
   return (
     <AppErrorBoundary>
-      <APIProvider
-        apiKey={import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? ''}
-        language="pt-BR"
-        region="BR"
-        libraries={['marker', 'routes']}
-      >
-        {quotaExceeded && (
-          <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
-            <span>
-              Google Maps Platform quota reached. If you are the app owner, visit{' '}
-              <a
-                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline font-semibold text-amber-950 hover:text-amber-800"
-              >
-                maps developer site
-              </a>{' '}
-              for instructions to update your account.
-            </span>
-          </div>
-        )}
-        <AuthProvider>
-          <Suspense
-            fallback={
-              <div className="min-h-screen bg-[#FFF6EE] flex flex-col items-center justify-center p-6 text-center select-none">
-                <div className="w-10 h-10 rounded-full border-4 border-[#FFD6BA] border-t-[#FF6A00] animate-spin" />
-                <p className="mt-3 text-xs font-bold text-[#FF6A00]">
-                  Abrindo BTM Food...
-                </p>
-              </div>
-            }
-          >
-            <BtmfoodWorkspace />
-          </Suspense>
-          <OfflineIndicator />
-        </AuthProvider>
-      </APIProvider>
+      {googleMapsApiKey ? (
+        <APIProvider
+          apiKey={googleMapsApiKey}
+          language="pt-BR"
+          region="BR"
+          libraries={['marker', 'routes']}
+        >
+          {appTree}
+        </APIProvider>
+      ) : (
+        appTree
+      )}
     </AppErrorBoundary>
   );
 }
