@@ -278,6 +278,82 @@ export async function findPortalTargetByEmail(
   return null;
 }
 
+export async function findAdmStaffByEmail(email: string): Promise<{
+  kind: 'COLABORADOR' | 'SOCIO';
+  id: number;
+  nome: string;
+  isAdmin: boolean;
+  isSocio: boolean;
+  cidadeTravada?: string;
+  permissoes?: string[];
+} | null> {
+  const emailNorm = String(email ?? '').trim().toLowerCase();
+  if (!emailNorm) return null;
+
+  try {
+    const colabSnap = await getDocs(
+      query(collection(db, 'colaboradores'), limit(DEFAULT_READ_LIMIT))
+    );
+    for (const d of colabSnap.docs) {
+      if (isSentinelData(d.id, d.data())) continue;
+      const raw = d.data();
+      if (String(raw?.email ?? '').trim().toLowerCase() === emailNorm) {
+        if (raw?.ativo === false) return null;
+        const idNum =
+          typeof raw?.id === 'number' && Number.isFinite(raw.id)
+            ? raw.id
+            : Number(d.id);
+        const permissoes = Array.isArray(raw?.permissoes)
+          ? (raw.permissoes as unknown[]).map((p) => String(p)).filter(Boolean)
+          : undefined;
+        return {
+          kind: 'COLABORADOR',
+          id: Number.isFinite(idNum) && idNum > 0 ? idNum : 0,
+          nome: String(raw?.nome ?? '').trim() || emailNorm.split('@')[0],
+          isAdmin: Boolean(raw?.isAdmin),
+          isSocio: false,
+          permissoes,
+        };
+      }
+    }
+  } catch {
+    // ignora
+  }
+
+  try {
+    const socioSnap = await getDocs(
+      query(collection(db, 'socios'), limit(DEFAULT_READ_LIMIT))
+    );
+    for (const d of socioSnap.docs) {
+      if (isSentinelData(d.id, d.data())) continue;
+      const raw = d.data();
+      if (String(raw?.email ?? '').trim().toLowerCase() === emailNorm) {
+        if (raw?.ativo === false) return null;
+        const idNum =
+          typeof raw?.id === 'number' && Number.isFinite(raw.id)
+            ? raw.id
+            : Number(d.id);
+        const permissoes = Array.isArray(raw?.permissoes)
+          ? (raw.permissoes as unknown[]).map((p) => String(p)).filter(Boolean)
+          : undefined;
+        return {
+          kind: 'SOCIO',
+          id: Number.isFinite(idNum) && idNum > 0 ? idNum : 0,
+          nome: String(raw?.nome ?? '').trim() || emailNorm.split('@')[0],
+          isAdmin: false,
+          isSocio: true,
+          cidadeTravada: String(raw?.cidade ?? '').trim() || undefined,
+          permissoes,
+        };
+      }
+    }
+  } catch {
+    // ignora
+  }
+
+  return null;
+}
+
 async function listCollection<T>(colName: string, maxDocs = DEFAULT_READ_LIMIT): Promise<T[]> {
   try {
     const snap = await getDocs(query(collection(db, colName), limit(maxDocs)));

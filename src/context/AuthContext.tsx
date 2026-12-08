@@ -21,13 +21,9 @@ import { registerAdmInFirestore } from '../lib/firestore-adm.ts';
 import {
   clearFailedAttemptsForEmail,
   clearForcedPasswordResetState,
-  getForcedPasswordResetState,
-  getUserPasswordResetRequiredFirestore,
   hashPasswordForHistory,
-  isPasswordReusedInHistory,
   markForcedResetEmailSent,
-  PASSWORD_CANCELLED_ERROR,
-  PASSWORD_REUSED_ERROR,
+  recordFailedPasswordAttempt,
   savePasswordHashToFirestore,
   setUserPasswordResetRequiredFirestore,
 } from '../lib/firestore-password-history.ts';
@@ -41,6 +37,7 @@ import {
 import {
   checkDuplicateInPortalCollection,
   executeFirestoreApi,
+  findAdmStaffByEmail,
   findPortalTargetByEmail,
   PortalDuplicateAccountError,
   type ScopedAccountPortal,
@@ -519,6 +516,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         const fbSession = buildFirebasePortalSession(fbUser, targetPortal);
         applyFirebaseSession(fbUser, fbSession, false, null);
         setLoading(false);
+
+        if (
+          (targetPortal === 'CLIENTE' || targetPortal === 'LOJA') &&
+          emailNorm
+        ) {
+          void findPortalTargetByEmail(targetPortal, emailNorm)
+            .then((resolved) => {
+              if (!active || !resolved) return;
+              const enriched = buildFirebasePortalSession(fbUser, targetPortal, {
+                targetId: resolved.id,
+                nome: resolved.nome || undefined,
+              });
+              applyFirebaseSession(fbUser, enriched, false, null);
+            })
+            .catch(() => {});
+        }
         return;
       }
 
@@ -603,12 +616,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       // Login direto com E-mail e Senha no Firebase Authentication
-      const localForcedReset = getForcedPasswordResetState(cleanIdentifier);
-      const candidateHash = await hashPasswordForHistory(
-        cleanIdentifier,
-        payload.password
-      );
-
+      // A validação das 2 últimas senhas ocorre EXCLUSIVAMENTE ao redefinir/trocar senha,
+      // nunca bloqueando uma senha válida já aceita pelo Firebase Authentication no login.
       try {
         const cred = await signInWithEmailAndPassword(
           auth,
@@ -616,16 +625,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           payload.password
         );
 
-        const remoteResetRequired = await getUserPasswordResetRequiredFirestore(
-          cred.user.uid
-        );
-        const isLockedForReset = Boolean(
-          localForcedReset?.locked || remoteResetRequired
-        );
+        // Senha confirmada pelo Firebase Auth: limpa qualquer trava antiga local ou no Firestore
+        clearForcedPasswordResetState(cleanIdentifier);
+        clearFailedAttemptsForEmail(cleanIdentifier);
+        wrongPasswordCountRef.current = 0;
 
-        if (isLockedForReset) {
-          // Se o usuário ainda nem solicitou o e-mail de redefinição, cancela a senha atual no Firestore e bloqueia o login mesmo com a senha antiga correta
-          if (localForcedReset?.locked && !localForcedReset.resetEmailSent) {
+        void (async () => {
+          try {
+            const candidateHash = await hashPasswordForHistory(
+              cleanIdentifier,
+              payload.password
+            );
             await savePasswordHashToFirestore(
               cred.user.uid,
               cleanIdentifier,
@@ -634,70 +644,58 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             await setUserPasswordResetRequiredFirestore(
               cred.user.uid,
               cleanIdentifier,
+              false,
               true
             );
-            await firebaseSignOut(auth).catch(() => {});
-            setAuthError(PASSWORD_CANCELLED_ERROR);
-            return null;
+          } catch {
+            // Sincronização em segundo plano nunca bloqueia o login
           }
+        })();
 
-          // Verifica se a senha usada é igual a alguma das 2 últimas salvas em users/{uid}/passwordHistory
-          const reused = await isPasswordReusedInHistory({
-            uid: cred.user.uid,
-            email: cleanIdentifier,
-            passwordHash: candidateHash,
-          });
-          if (reused) {
-            await setUserPasswordResetRequiredFirestore(
-              cred.user.uid,
-              cleanIdentifier,
-              true
-            );
-            await firebaseSignOut(auth).catch(() => {});
-            setAuthError(PASSWORD_REUSED_ERROR);
-            return null;
-          }
-
-          // Senha nova e diferente das 2 últimas: salva no histórico e libera o login!
-          await savePasswordHashToFirestore(
-            cred.user.uid,
-            cleanIdentifier,
-            candidateHash
-          );
-          await setUserPasswordResetRequiredFirestore(
-            cred.user.uid,
-            cleanIdentifier,
-            false
-          );
-          clearForcedPasswordResetState(cleanIdentifier);
-        } else {
-          // Login normal: limpa contadores e mantém o histórico das 2 últimas senhas atualizado no Firestore
-          clearFailedAttemptsForEmail(cleanIdentifier);
-          void savePasswordHashToFirestore(
-            cred.user.uid,
-            cleanIdentifier,
-            candidateHash
-          );
-        }
-
-        wrongPasswordCountRef.current = 0;
-
-        let resolvedTarget: { id: number; nome: string } | null = null;
+        let sessionOverrides: Partial<CustomPortalSessionInfo> = {};
         if (
           payload.portal === 'CLIENTE' ||
           payload.portal === 'ENTREGADOR' ||
           payload.portal === 'LOJA'
         ) {
-          resolvedTarget = await findPortalTargetByEmail(
+          const resolvedTarget = await findPortalTargetByEmail(
             payload.portal,
             cleanIdentifier
           );
+          if (resolvedTarget) {
+            sessionOverrides = {
+              targetId: resolvedTarget.id,
+              nome: resolvedTarget.nome || undefined,
+            };
+          }
+        } else if (
+          payload.portal === 'ADM' &&
+          payload.admSubMode === 'COLABORADOR'
+        ) {
+          const staff = await findAdmStaffByEmail(cleanIdentifier);
+          if (!staff) {
+            await firebaseSignOut(auth).catch(() => {});
+            setAuthError(
+              'Esta conta não está cadastrada como Colaborador ou Sócio ativo. Se você é administrador, selecione "Sou Administrativo".'
+            );
+            return null;
+          }
+          sessionOverrides = {
+            targetId: staff.id > 0 ? staff.id : null,
+            nome: staff.nome,
+            isAdmin: staff.isAdmin,
+            isSocio: staff.isSocio,
+            canManageMaintenance: staff.isAdmin,
+            cidadeTravada: staff.cidadeTravada,
+            permissoes: staff.permissoes,
+          };
         }
 
-        const fbSession = buildFirebasePortalSession(cred.user, payload.portal, {
-          targetId: resolvedTarget?.id ?? null,
-          nome: resolvedTarget?.nome || undefined,
-        });
+        const fbSession = buildFirebasePortalSession(
+          cred.user,
+          payload.portal,
+          sessionOverrides
+        );
         void recordRegisteredAccountEmail(cleanIdentifier, payload.portal);
         if (payload.portal === 'ADM' && payload.admSubMode !== 'COLABORADOR') {
           void registerAdmInFirestore({
@@ -709,11 +707,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         applyFirebaseSession(cred.user, fbSession, false, null);
         return fbSession;
       } catch (err: unknown) {
-        if (localForcedReset?.locked && !localForcedReset.resetEmailSent) {
-          setAuthError(PASSWORD_CANCELLED_ERROR);
-        } else {
-          setAuthError(translateFirebaseError(err));
+        const fbCode = getFirebaseErrorCode(err);
+        if (
+          fbCode === 'auth/wrong-password' ||
+          fbCode === 'auth/invalid-credential'
+        ) {
+          wrongPasswordCountRef.current += 1;
+          recordFailedPasswordAttempt(cleanIdentifier);
         }
+        setAuthError(translateFirebaseError(err));
         return null;
       }
     },

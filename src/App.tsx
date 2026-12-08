@@ -131,7 +131,6 @@ import {
   isPasswordReusedInHistory,
   PASSWORD_CANCELLED_ERROR,
   PASSWORD_REUSED_ERROR,
-  recordFailedPasswordAttempt,
   savePasswordHashToFirestore,
   setUserPasswordResetRequiredFirestore,
 } from './lib/firestore-password-history.ts';
@@ -800,7 +799,7 @@ const BtmfoodWorkspace: React.FC = () => {
 
       await confirmPasswordReset(auth, inAppResetOobCode, inAppResetNewPassword);
 
-      // Autentica brevemente com restauração de sessão bloqueada apenas para validar histórico das 2 últimas senhas (sem criar conta nem documento novo no Firestore)
+      // Autentica brevemente com restauração de sessão bloqueada apenas para sincronizar histórico e limpar qualquer flag antiga de reset
       setSuppressAutoSessionRestore(true);
       try {
         const cred = await signInWithEmailAndPassword(
@@ -808,22 +807,6 @@ const BtmfoodWorkspace: React.FC = () => {
           inAppResetEmail,
           inAppResetNewPassword
         );
-        const reusedInFirestore = await isPasswordReusedInHistory({
-          uid: cred.user.uid,
-          email: inAppResetEmail,
-          passwordHash: candidateHash,
-        });
-        if (reusedInFirestore) {
-          await setUserPasswordResetRequiredFirestore(
-            cred.user.uid,
-            inAppResetEmail,
-            true,
-            true
-          );
-          await firebaseSignOut(auth).catch(() => {});
-          setInAppResetError(PASSWORD_REUSED_ERROR);
-          return;
-        }
         await savePasswordHashToFirestore(
           cred.user.uid,
           inAppResetEmail,
@@ -837,7 +820,7 @@ const BtmfoodWorkspace: React.FC = () => {
         );
         await firebaseSignOut(auth).catch(() => {});
       } catch {
-        // Se Firestore exigir sessão nova, o login seguinte valida e sincroniza o histórico
+        // O login seguinte sincroniza o histórico normalmente
       } finally {
         setSuppressAutoSessionRestore(false);
       }
@@ -2117,8 +2100,6 @@ const BtmfoodWorkspace: React.FC = () => {
       return;
     }
 
-    const existingLock = getForcedPasswordResetState(normalizedIdentifier);
-
     setPortalSubmitting(true);
     pendingPortalRef.current = portal;
 
@@ -2131,38 +2112,12 @@ const BtmfoodWorkspace: React.FC = () => {
 
     if (!session) {
       pendingPortalRef.current = null;
-      setLoginPassword('');
       setPortalSubmitting(false);
-
-      // Se a senha já estava cancelada/bloqueada para redefinição obrigatória, mantém bloqueado e direciona para recuperação por e-mail
-      if (existingLock?.locked) {
-        setResetEmail(normalizedIdentifier);
-        setClienteResetEmail(normalizedIdentifier);
-        setResetCode('');
-        setResetNewPassword('');
-        setResetStep('request');
-        setResetSentMsg(null);
-        setPortalAuthView('esqueci');
-        setForcedResetTick((t) => t + 1);
-        return;
-      }
-
-      const attemptResult = recordFailedPasswordAttempt(normalizedIdentifier);
-      if (attemptResult.locked) {
-        clearAuthError();
-        setResetEmail(normalizedIdentifier);
-        setClienteResetEmail(normalizedIdentifier);
-        setResetCode('');
-        setResetNewPassword('');
-        setResetStep('request');
-        setResetSentMsg(null);
-        setPortalFormError(PASSWORD_CANCELLED_ERROR);
-        setPortalAuthView('esqueci');
-        setForcedResetTick((t) => t + 1);
-      }
+      setForcedResetTick((t) => t + 1);
       return;
     }
 
+    setLoginPassword('');
     setForcedResetTick((t) => t + 1);
 
     if (portal === 'ENTREGADOR') {
@@ -3968,7 +3923,11 @@ const BtmfoodWorkspace: React.FC = () => {
                             : 'seu@email.com'
                         }
                         value={loginIdentifier}
-                        onChange={(e) => setLoginIdentifier(e.target.value)}
+                        onChange={(e) => {
+                          setLoginIdentifier(e.target.value);
+                          if (portalFormError) setPortalFormError(null);
+                          if (authError) clearAuthError();
+                        }}
                         className={
                           isClientePortal
                             ? 'w-full h-12 px-4 rounded-2xl border border-neutral-200 bg-neutral-50 text-sm text-center placeholder:text-neutral-400 focus:outline-none focus:bg-white focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 transition-all'
@@ -3994,7 +3953,11 @@ const BtmfoodWorkspace: React.FC = () => {
                         required
                         placeholder="Sua senha"
                         value={loginPassword}
-                        onChange={(e) => setLoginPassword(e.target.value)}
+                        onChange={(e) => {
+                          setLoginPassword(e.target.value);
+                          if (portalFormError) setPortalFormError(null);
+                          if (authError) clearAuthError();
+                        }}
                         className={
                           isClientePortal
                             ? 'w-full h-12 pl-11 rounded-2xl border border-neutral-200 bg-neutral-50 text-sm text-center placeholder:text-neutral-400 focus:outline-none focus:bg-white focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 transition-all'
@@ -4011,16 +3974,19 @@ const BtmfoodWorkspace: React.FC = () => {
                       const lockState = isValidEmail(normalizedEmailInput)
                         ? getForcedPasswordResetState(normalizedEmailInput)
                         : null;
-                      const blockedBeforeEmail = Boolean(
+                      const showForgotSuggestion = Boolean(
                         lockState?.locked && !lockState.resetEmailSent
-                      );
-                      const awaitingNewPassword = Boolean(
-                        lockState?.locked && lockState.resetEmailSent
                       );
 
                       return (
                         <>
-                          {blockedBeforeEmail && (
+                          {(portalFormError || authError) && (
+                            <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold text-center">
+                              {portalFormError || authError}
+                            </div>
+                          )}
+
+                          {showForgotSuggestion && (
                             <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-900 font-semibold text-center space-y-2">
                               <p>{PASSWORD_CANCELLED_ERROR}</p>
                               <button
@@ -4029,7 +3995,7 @@ const BtmfoodWorkspace: React.FC = () => {
                                   setResetEmail(normalizedEmailInput);
                                   setClienteResetEmail(normalizedEmailInput);
                                   setResetSentMsg(null);
-                                  setPortalFormError(PASSWORD_CANCELLED_ERROR);
+                                  setPortalFormError(null);
                                   clearAuthError();
                                   setPortalAuthView('esqueci');
                                 }}
@@ -4040,21 +4006,9 @@ const BtmfoodWorkspace: React.FC = () => {
                             </div>
                           )}
 
-                          {awaitingNewPassword && !portalFormError && !authError && (
-                            <div className="p-3 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] text-xs text-neutral-800 font-semibold text-center">
-                              Após redefinir sua senha pelo link do e-mail, digite a <strong>nova senha</strong> (diferente das 2 últimas) para liberar o login.
-                            </div>
-                          )}
-
-                          {(portalFormError || authError) && (
-                            <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold text-center">
-                              {portalFormError || authError}
-                            </div>
-                          )}
-
                           <button
                             type="submit"
-                            disabled={portalSubmitting || blockedBeforeEmail}
+                            disabled={portalSubmitting}
                             className={
                               isUnifiedLoginPortal
                                 ? 'w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-all flex items-center justify-center gap-2 shadow-lg shadow-[#FF6A00]/25 disabled:opacity-50'
@@ -4064,8 +4018,6 @@ const BtmfoodWorkspace: React.FC = () => {
                             {activePortalMeta.icon}
                             {portalSubmitting
                               ? 'Entrando...'
-                              : blockedBeforeEmail
-                              ? 'Senha cancelada — redefina por e-mail'
                               : isUnifiedLoginPortal
                               ? 'Fazer login'
                               : activePortalMeta.loginButton}

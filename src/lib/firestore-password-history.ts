@@ -22,11 +22,23 @@ export const PASSWORD_REUSED_ERROR =
   'Essa senha já foi usada, escolha uma senha diferente das 2 últimas.';
 
 export const PASSWORD_CANCELLED_ERROR =
-  'Você errou a senha 3 vezes. Sua senha atual foi cancelada. Redefina sua senha por e-mail.';
+  'Você errou a senha 3 vezes seguidas. Se não lembrar sua senha, clique em Esqueci a senha para redefinir por e-mail.';
 
-const FAILED_ATTEMPTS_KEY = 'btmfood_failed_pwd_attempts_v2';
-const FORCED_RESET_KEY = 'btmfood_forced_pwd_reset_v2';
+const LEGACY_FAILED_ATTEMPTS_KEY_V2 = 'btmfood_failed_pwd_attempts_v2';
+const LEGACY_FORCED_RESET_KEY_V2 = 'btmfood_forced_pwd_reset_v2';
+const FAILED_ATTEMPTS_KEY = 'btmfood_failed_pwd_attempts_v3';
+const FORCED_RESET_KEY = 'btmfood_forced_pwd_reset_v3';
 const LOCAL_HASH_MIRROR_KEY = 'btmfood_pwd_hash_mirror_v2';
+
+function purgeLegacyV2Locks(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(LEGACY_FAILED_ATTEMPTS_KEY_V2);
+    window.localStorage.removeItem(LEGACY_FORCED_RESET_KEY_V2);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export interface ForcedPasswordResetState {
   locked: boolean;
@@ -147,6 +159,7 @@ export async function writeLocalRecentPasswordHashes(
 export function getForcedPasswordResetState(
   email: string
 ): ForcedPasswordResetState | null {
+  purgeLegacyV2Locks();
   const cleanEmail = normalizeEmail(email);
   if (!cleanEmail) return null;
   const map = readJsonMap<ForcedPasswordResetState>(FORCED_RESET_KEY);
@@ -155,6 +168,7 @@ export function getForcedPasswordResetState(
 }
 
 export function markForcedPasswordReset(email: string): ForcedPasswordResetState {
+  purgeLegacyV2Locks();
   const cleanEmail = normalizeEmail(email);
   const state: ForcedPasswordResetState = {
     locked: true,
@@ -170,6 +184,7 @@ export function markForcedPasswordReset(email: string): ForcedPasswordResetState
 }
 
 export function markForcedResetEmailSent(email: string): void {
+  purgeLegacyV2Locks();
   const cleanEmail = normalizeEmail(email);
   if (!cleanEmail) return;
   const map = readJsonMap<ForcedPasswordResetState>(FORCED_RESET_KEY);
@@ -184,6 +199,7 @@ export function markForcedResetEmailSent(email: string): void {
 }
 
 export function clearForcedPasswordResetState(email: string): void {
+  purgeLegacyV2Locks();
   const cleanEmail = normalizeEmail(email);
   if (!cleanEmail) return;
   const map = readJsonMap<ForcedPasswordResetState>(FORCED_RESET_KEY);
