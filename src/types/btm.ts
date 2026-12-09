@@ -1,7 +1,7 @@
 export type AppMode = 'ADM' | 'LOJA' | 'CLIENTE' | 'ENTREGADOR';
 
-export const BTMFOOD_LOGO_URL = '/assets/aistudio/btm_c_d0abfd2d.png?v=20261206d';
-export const BTMFOOD_ICON_CLIENTE_URL = '/assets/aistudio/btm_c_d0abfd2d.png?v=20261206d';
+export const BTMFOOD_LOGO_URL = '/assets/aistudio/btm_c_transparent.png?v=20261209';
+export const BTMFOOD_ICON_CLIENTE_URL = '/assets/aistudio/btm_c_transparent.png?v=20261209';
 export const BTMFOOD_ICON_LOJA_URL = '/assets/aistudio/btm_L_c3ae68a6.png?v=20261206c';
 export const BTMFOOD_ICON_ENTREGADOR_URL = '/assets/aistudio/Btm_entregas_d62a1e12.png?v=20261206b';
 export const BTMFOOD_ICON_ADM_URL = '/assets/aistudio/ADM_a5ef7976.png?v=20261206b';
