@@ -30,8 +30,9 @@ jobs:
 
       - name: Setup Capacitor
         run: |
-          npx cap init "BTM Food" com.btmfood.app --web-dir=dist || true
+          npx cap init "BTM Food" com.btmfood.cliente --web-dir=dist || true
           npx cap add android || true
+          if [ -f "google-services.json" ]; then cp google-services.json android/app/google-services.json; fi
           npx cap sync android || true
 
       - name: Build AAB

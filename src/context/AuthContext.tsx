@@ -7,12 +7,14 @@ import React, {
   useState,
 } from 'react';
 import {
+  GoogleAuthProvider,
   User,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut as firebaseSignOut,
   updateProfile,
 } from 'firebase/auth';
@@ -106,6 +108,10 @@ interface AuthContextValue {
     portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
     identifier: string;
     password: string;
+    admSubMode?: 'ADMINISTRATIVO' | 'COLABORADOR';
+  }) => Promise<CustomPortalSessionInfo | null>;
+  portalGoogleLogin: (payload: {
+    portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
     admSubMode?: 'ADMINISTRATIVO' | 'COLABORADOR';
   }) => Promise<CustomPortalSessionInfo | null>;
   portalSignup: (payload: Record<string, unknown>) => Promise<{
@@ -238,11 +244,17 @@ function translateFirebaseError(err: unknown): string {
     case 'auth/network-request-failed':
       return 'Falha temporária de conexão com o servidor de cadastro/login. Verifique sua internet (Wi-Fi/4G), desative VPN ou bloqueador se houver e toque novamente.';
     case 'auth/popup-closed-by-user':
-      return 'Login cancelado antes da conclusão.';
+      return 'Login com Google cancelado antes da conclusão.';
+    case 'auth/cancelled-popup-request':
+      return 'Uma janela de login com Google já está aberta. Conclua ou feche a janela e tente novamente.';
+    case 'auth/popup-blocked':
+      return 'O navegador bloqueou a janela do Google. Permita pop-ups para este site e toque novamente em Continuar com Google.';
+    case 'auth/account-exists-with-different-credential':
+      return 'Este e-mail já está cadastrado com outro método de entrada. Entre com seu e-mail e senha.';
     case 'auth/operation-not-allowed':
-      return 'Login por e-mail/senha ainda não está ativado no Firebase Authentication.';
+      return 'Este método de login ainda não está ativado no Firebase Authentication.';
     case 'auth/unauthorized-domain':
-      return 'Este domínio ainda não foi autorizado no Firebase Authentication.';
+      return 'Este domínio ainda não foi autorizado no Firebase Authentication (adicione o domínio em Authentication → Settings → Authorized domains).';
     default:
       return err instanceof Error ? err.message : 'Falha na autenticação.';
   }
@@ -651,10 +663,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [portalScope, applyFirebaseSession]);
 
   const signIn = useCallback(async (): Promise<User | null> => {
-    setAuthError(
-      'Entre utilizando seu E-mail e Senha cadastrados no BTMFood.'
-    );
-    return null;
+    setAuthError(null);
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const cred = await signInWithPopup(auth, provider);
+      setUser(cred.user);
+      return cred.user;
+    } catch (err: unknown) {
+      setAuthError(translateFirebaseError(err));
+      return null;
+    }
   }, []);
 
   const signInWithEmail = useCallback(
@@ -930,6 +949,190 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           wrongPasswordCountRef.current += 1;
           recordFailedPasswordAttempt(cleanIdentifier);
         }
+        setAuthError(translateFirebaseError(err));
+        return null;
+      } finally {
+        setSuppressAutoSessionRestore(false);
+      }
+    },
+    [applyFirebaseSession]
+  );
+
+  const portalGoogleLogin = useCallback(
+    async (payload: {
+      portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
+      admSubMode?: 'ADMINISTRATIVO' | 'COLABORADOR';
+    }): Promise<CustomPortalSessionInfo | null> => {
+      setAuthError(null);
+      setSuppressAutoSessionRestore(true);
+      try {
+        const provider = new GoogleAuthProvider();
+        provider.addScope('email');
+        provider.addScope('profile');
+        provider.setCustomParameters({ prompt: 'select_account' });
+
+        const cred = await signInWithPopup(auth, provider);
+        const fbUser = cred.user;
+        const googleEmail = String(fbUser.email ?? '').trim().toLowerCase();
+        if (!googleEmail || !googleEmail.includes('@')) {
+          await firebaseSignOut(auth).catch(() => {});
+          setAuthError(
+            'Não foi possível obter o e-mail da sua conta Google. Tente novamente.'
+          );
+          return null;
+        }
+
+        const displayName =
+          String(fbUser.displayName ?? '').trim() || googleEmail.split('@')[0];
+        const scopedPortal: ScopedAccountPortal | null =
+          payload.portal === 'CLIENTE' ||
+          payload.portal === 'ENTREGADOR' ||
+          payload.portal === 'LOJA'
+            ? payload.portal
+            : null;
+
+        let sessionOverrides: Partial<CustomPortalSessionInfo> = {};
+
+        if (scopedPortal === 'CLIENTE') {
+          let resolvedTarget = await findPortalTargetByEmail(
+            'CLIENTE',
+            googleEmail
+          );
+          if (!resolvedTarget) {
+            try {
+              const created = await executeFirestoreApi<{ id?: number }>(
+                '/api/clientes',
+                {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    nome: displayName,
+                    email: googleEmail,
+                    authEmail: googleEmail,
+                    telefone: '',
+                    cpf: '',
+                    endereco: '',
+                    cidade: '',
+                    termosAceitos: true,
+                    emailVerificado: true,
+                  }),
+                }
+              );
+              const createdId =
+                typeof created?.id === 'number' && created.id > 0
+                  ? created.id
+                  : null;
+              resolvedTarget = {
+                id: createdId ?? 0,
+                nome: displayName,
+                email: googleEmail,
+                authEmail: googleEmail,
+                emailVerificado: true,
+              };
+            } catch (createErr: unknown) {
+              if (createErr instanceof PortalDuplicateAccountError) {
+                resolvedTarget = await findPortalTargetByEmail(
+                  'CLIENTE',
+                  googleEmail
+                );
+              } else {
+                throw createErr;
+              }
+            }
+          }
+
+          sessionOverrides = {
+            targetId:
+              resolvedTarget && resolvedTarget.id > 0
+                ? resolvedTarget.id
+                : null,
+            email: resolvedTarget?.email || googleEmail,
+            nome: resolvedTarget?.nome || displayName,
+            emailVerificado: true,
+          };
+        } else if (scopedPortal === 'LOJA' || scopedPortal === 'ENTREGADOR') {
+          const resolvedTarget = await findPortalTargetByEmail(
+            scopedPortal,
+            googleEmail
+          );
+          if (!resolvedTarget) {
+            await firebaseSignOut(auth).catch(() => {});
+            activePortalRef.current = null;
+            setUser(null);
+            setCustomSession(null);
+            setVerificationStatus(null);
+            setAuthError(
+              scopedPortal === 'LOJA'
+                ? 'Esta conta Google ainda não tem loja cadastrada no BTM Negócios. Clique em "Crie uma conta" para cadastrar sua loja.'
+                : 'Esta conta Google ainda não tem cadastro no App Entregador. Clique em "Crie uma conta" para fazer seu cadastro.'
+            );
+            return null;
+          }
+          sessionOverrides = {
+            targetId: resolvedTarget.id,
+            email: resolvedTarget.email || googleEmail,
+            nome: resolvedTarget.nome || displayName,
+            emailVerificado: true,
+          };
+        } else if (
+          payload.portal === 'ADM' &&
+          payload.admSubMode === 'COLABORADOR'
+        ) {
+          const staff = await findAdmStaffByEmail(googleEmail);
+          if (!staff) {
+            await firebaseSignOut(auth).catch(() => {});
+            activePortalRef.current = null;
+            setUser(null);
+            setCustomSession(null);
+            setVerificationStatus(null);
+            setAuthError(
+              'Esta conta Google não está cadastrada como Colaborador ou Sócio ativo.'
+            );
+            return null;
+          }
+          sessionOverrides = {
+            targetId: staff.id > 0 ? staff.id : null,
+            nome: staff.nome,
+            isAdmin: staff.isAdmin,
+            isSocio: staff.isSocio,
+            canManageMaintenance: staff.isAdmin,
+            cidadeTravada: staff.cidadeTravada,
+            permissoes: staff.permissoes,
+            emailVerificado: true,
+          };
+        } else if (payload.portal === 'ADM') {
+          const isAdm = await isRegisteredAdmInFirestore(
+            fbUser.uid,
+            googleEmail
+          );
+          if (!isAdm) {
+            await firebaseSignOut(auth).catch(() => {});
+            activePortalRef.current = null;
+            setUser(null);
+            setCustomSession(null);
+            setVerificationStatus(null);
+            setAuthError(
+              'Esta conta Google não possui permissão de Administrador no BTMFood.'
+            );
+            return null;
+          }
+          sessionOverrides = {
+            emailVerificado: true,
+          };
+        }
+
+        clearForcedPasswordResetState(googleEmail);
+        clearFailedAttemptsForEmail(googleEmail);
+        wrongPasswordCountRef.current = 0;
+
+        const fbSession = buildFirebasePortalSession(
+          fbUser,
+          payload.portal,
+          sessionOverrides
+        );
+        void recordRegisteredAccountEmail(googleEmail, payload.portal);
+        applyFirebaseSession(fbUser, fbSession, false, null);
+        return fbSession;
+      } catch (err: unknown) {
         setAuthError(translateFirebaseError(err));
         return null;
       } finally {
@@ -1414,6 +1617,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         signInWithEmail,
         signUpWithEmail,
         portalLogin,
+        portalGoogleLogin,
         portalSignup,
         createFirstAdmAccount,
         applyCustomPortalSession,

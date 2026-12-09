@@ -243,16 +243,16 @@ export async function sendClienteEmailOtpCode(params: {
 
   const cleanCode = String(params.code ?? '').replace(/\D/g, '').slice(0, 6);
   const safeCode = escapeHtml(cleanCode);
-  const subject = 'Seu código do BTM Food';
-  const text = `Seu código de verificação do BTM Food é: ${cleanCode}. Não compartilhe com ninguém. Vale por 10 minutos.`;
+  const subject = `Seu código BTM Food é ${cleanCode}`;
+  const text = `Seu código do BTM Food é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`;
   const subtitle =
     params.purpose === 'PASSWORD_RESET'
-      ? 'Use o código abaixo para recuperar a senha da sua conta no BTM Food:'
-      : 'Use o código abaixo para confirmar seu e-mail e finalizar seu cadastro no BTM Food:';
+      ? 'Use o código de 6 dígitos abaixo para recuperar a senha da sua conta no BTM Food:'
+      : 'Use o código de 6 dígitos abaixo para confirmar seu e-mail e finalizar seu cadastro no BTM Food:';
 
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #FFD6BA;border-radius:16px;background:#FFFFFF;">
-      <h2 style="color:#FF6A00;margin:0 0 10px;">Seu código do BTM Food</h2>
+      <h2 style="color:#FF6A00;margin:0 0 10px;">Seu código BTM Food é ${safeCode}</h2>
       <p style="color:#333333;font-size:14px;line-height:1.5;margin:0 0 16px;">${escapeHtml(
         subtitle
       )}</p>
@@ -260,7 +260,7 @@ export async function sendClienteEmailOtpCode(params: {
         <span style="font-size:32px;font-weight:800;letter-spacing:8px;color:#FF6A00;font-family:monospace;">${safeCode}</span>
       </div>
       <p style="color:#333333;font-size:13px;line-height:1.5;margin:14px 0 0;">
-        Seu código de verificação do BTM Food é: <strong>${safeCode}</strong>. Não compartilhe com ninguém. Vale por 10 minutos.
+        Seu código do BTM Food é: <strong>${safeCode}</strong>. Vale por 10 minutos. Não compartilhe com ninguém.
       </p>
       <p style="color:#6B7280;font-size:11px;margin-top:16px;">Enviado por BTM Food (${DEFAULT_SENDER_EMAIL}). Se você não solicitou este código, ignore este e-mail.</p>
     </div>

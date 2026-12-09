@@ -384,6 +384,7 @@ const BtmfoodWorkspace: React.FC = () => {
     isEmailConfirmed,
     clearAuthError,
     portalLogin,
+    portalGoogleLogin,
     portalSignup,
     createFirstAdmAccount,
     applyCustomPortalSession,
@@ -900,8 +901,6 @@ const BtmfoodWorkspace: React.FC = () => {
   const [clienteResetCooldown, setClienteResetCooldown] = useState(0);
   const [clienteResetLocked, setClienteResetLocked] = useState(false);
   const [clienteResetBusy, setClienteResetBusy] = useState(false);
-  const [clienteResetAdminFallback, setClienteResetAdminFallback] =
-    useState(false);
   const [clienteDeletingCpf, setClienteDeletingCpf] = useState(false);
   const [signupCpfDuplicateError, setSignupCpfDuplicateError] = useState<string | null>(null);
   const lastCheckedSignupCpfRef = useRef<string>('');
@@ -971,6 +970,7 @@ const BtmfoodWorkspace: React.FC = () => {
   >(null);
   const [portalFormError, setPortalFormError] = useState<string | null>(null);
   const [portalSubmitting, setPortalSubmitting] = useState(false);
+  const [googleLoginBusy, setGoogleLoginBusy] = useState(false);
 
   // Signature review status for LOJA & ENTREGADOR
   const [signatureReview, setSignatureReview] =
@@ -2201,6 +2201,40 @@ const BtmfoodWorkspace: React.FC = () => {
     setPortalSubmitting(false);
   };
 
+  const handlePortalGoogleLogin = async (portal: AppMode) => {
+    clearAuthError();
+    setPortalFormError(null);
+    setLoginSuccessMsg(null);
+    setGoogleLoginBusy(true);
+    pendingPortalRef.current = portal;
+
+    try {
+      const session = await portalGoogleLogin({
+        portal,
+        ...(portal === 'ADM' ? { admSubMode } : {}),
+      });
+
+      if (!session) {
+        pendingPortalRef.current = null;
+        return;
+      }
+
+      if (portal === 'ENTREGADOR') {
+        if (session.targetId) {
+          setVerifiedEntregadorId(session.targetId);
+        }
+        setEntregadorFaceSessionOk(false);
+      }
+
+      pendingPortalRef.current = null;
+      setBootstrapError(null);
+      setUsingFallbackData(false);
+      enterPortalWithSplash(portal);
+    } finally {
+      setGoogleLoginBusy(false);
+    }
+  };
+
   const handleCreateFirstAdmSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     clearAuthError();
@@ -2752,7 +2786,6 @@ const BtmfoodWorkspace: React.FC = () => {
     setClienteResetCooldown(0);
     setClienteResetLocked(false);
     setClienteResetBusy(false);
-    setClienteResetAdminFallback(false);
     setClienteResetStep('email');
     setLoginSuccessMsg(null);
     setResetSentMsg(null);
@@ -2787,7 +2820,6 @@ const BtmfoodWorkspace: React.FC = () => {
     clearAuthError();
     setPortalFormError(null);
     setResetSentMsg(null);
-    setClienteResetAdminFallback(false);
 
     const emailClean = clienteResetEmail.trim().toLowerCase();
     if (!isValidEmail(emailClean)) {
@@ -2933,7 +2965,6 @@ const BtmfoodWorkspace: React.FC = () => {
     e.preventDefault();
     clearAuthError();
     setPortalFormError(null);
-    setClienteResetAdminFallback(false);
 
     const emailClean = clienteResetEmail.trim().toLowerCase();
     if (!clienteResetToken) {
@@ -2969,14 +3000,10 @@ const BtmfoodWorkspace: React.FC = () => {
       const body = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
         message?: string;
-        adminSdkUnavailable?: boolean;
         error?: string;
       };
 
       if (!resp.ok || !body.ok) {
-        if (body.adminSdkUnavailable) {
-          setClienteResetAdminFallback(true);
-        }
         setPortalFormError(
           body.error || 'Não foi possível salvar a nova senha.'
         );
@@ -4240,7 +4267,9 @@ const BtmfoodWorkspace: React.FC = () => {
                     {portalAuthView === 'cadastro'
                       ? 'Crie uma conta'
                       : portalAuthView === 'esqueci'
-                      ? 'Esqueceu a senha'
+                      ? activePortalMeta.id === 'CLIENTE'
+                        ? 'Esqueci minha senha'
+                        : 'Esqueceu a senha'
                       : 'Fazer login'}
                   </h1>
                   <p className="text-xs text-neutral-500 font-medium">
@@ -4542,21 +4571,69 @@ const BtmfoodWorkspace: React.FC = () => {
                     })()}
 
                     {isUnifiedLoginPortal && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          lastCheckedSignupCpfRef.current = '';
-                          setSignupCpfDuplicateError(null);
-                          setLoginSuccessMsg(null);
-                          resetClienteSignupOtpState();
-                          setPortalAuthView('cadastro');
-                          setPortalFormError(null);
-                          clearAuthError();
-                        }}
-                        className="w-full h-12 rounded-full bg-[#FFF0E6] hover:bg-[#FFE3D1] border-2 border-[#FFD6BA] text-[#FF6A00] text-sm font-extrabold transition-all flex items-center justify-center gap-2"
-                      >
-                        Crie uma conta
-                      </button>
+                      <>
+                        <div className="relative flex items-center py-0.5">
+                          <div className="flex-grow border-t border-neutral-200" />
+                          <span className="mx-3 text-[11px] font-bold uppercase tracking-wider text-neutral-400">
+                            ou
+                          </span>
+                          <div className="flex-grow border-t border-neutral-200" />
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={portalSubmitting || googleLoginBusy}
+                          onClick={() =>
+                            void handlePortalGoogleLogin(activePortalMeta.id)
+                          }
+                          className="w-full h-12 rounded-full bg-white hover:bg-neutral-50 active:scale-[0.99] border border-neutral-300 text-neutral-800 text-sm font-extrabold transition-all flex items-center justify-center gap-2.5 shadow-xs disabled:opacity-50 cursor-pointer"
+                        >
+                          <svg
+                            className="w-5 h-5 shrink-0"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                          >
+                            <path
+                              fill="#4285F4"
+                              d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64z"
+                            />
+                            <path
+                              fill="#34A853"
+                              d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.29v3.09A12 12 0 0 0 12 24z"
+                            />
+                            <path
+                              fill="#FBBC05"
+                              d="M5.29 14.29A7.2 7.2 0 0 1 4.91 12c0-.79.14-1.56.38-2.29V6.62H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l4-3.09z"
+                            />
+                            <path
+                              fill="#EA4335"
+                              d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l4 3.09c.94-2.84 3.59-4.95 6.71-4.95z"
+                            />
+                          </svg>
+                          <span>
+                            {googleLoginBusy
+                              ? 'Conectando com Google...'
+                              : 'Continuar com Google'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={portalSubmitting || googleLoginBusy}
+                          onClick={() => {
+                            lastCheckedSignupCpfRef.current = '';
+                            setSignupCpfDuplicateError(null);
+                            setLoginSuccessMsg(null);
+                            resetClienteSignupOtpState();
+                            setPortalAuthView('cadastro');
+                            setPortalFormError(null);
+                            clearAuthError();
+                          }}
+                          className="w-full h-12 rounded-full bg-[#FFF0E6] hover:bg-[#FFE3D1] border-2 border-[#FFD6BA] text-[#FF6A00] text-sm font-extrabold transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                        >
+                          Crie uma conta
+                        </button>
+                      </>
                     )}
 
                     {activePortalMeta.id === 'ADM' &&
@@ -4833,7 +4910,7 @@ const BtmfoodWorkspace: React.FC = () => {
                           >
                             {clienteResetBusy
                               ? 'Enviando código...'
-                              : 'Enviar código'}
+                              : 'Enviar código de 6 dígitos'}
                           </button>
 
                           <button
@@ -5007,34 +5084,8 @@ const BtmfoodWorkspace: React.FC = () => {
                           </div>
 
                           {(portalFormError || authError) && (
-                            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold space-y-2">
-                              <p>{portalFormError || authError}</p>
-                              {clienteResetAdminFallback && (
-                                <button
-                                  type="button"
-                                  disabled={clienteResetBusy}
-                                  onClick={async () => {
-                                    setClienteResetBusy(true);
-                                    try {
-                                      const ok = await sendPasswordReset(
-                                        clienteResetEmail,
-                                        'CLIENTE'
-                                      );
-                                      if (ok) {
-                                        setResetSentMsg(
-                                          PASSWORD_RESET_LINK_SENT_MSG
-                                        );
-                                        setPortalFormError(null);
-                                      }
-                                    } finally {
-                                      setClienteResetBusy(false);
-                                    }
-                                  }}
-                                  className="w-full h-9 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors"
-                                >
-                                  Enviar link oficial de redefinição pelo Firebase
-                                </button>
-                              )}
+                            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
+                              {portalFormError || authError}
                             </div>
                           )}
 
