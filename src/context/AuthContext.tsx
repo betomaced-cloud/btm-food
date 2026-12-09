@@ -13,6 +13,7 @@ import {
   User,
   UserCredential,
   createUserWithEmailAndPassword,
+  getAdditionalUserInfo,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -198,7 +199,13 @@ interface AuthContextValue {
   portalGoogleLogin: (payload: {
     portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
     admSubMode?: 'ADMINISTRATIVO' | 'COLABORADOR';
-  }) => Promise<CustomPortalSessionInfo | null>;
+  }) => Promise<{
+    session: CustomPortalSessionInfo | null;
+    requiresSignup?: boolean;
+    email?: string;
+    nome?: string;
+    message?: string;
+  }>;
   portalSignup: (payload: Record<string, unknown>) => Promise<{
     session?: CustomPortalSessionInfo | null;
     email?: string;
@@ -939,19 +946,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     async (payload: {
       portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
       admSubMode?: 'ADMINISTRATIVO' | 'COLABORADOR';
-    }): Promise<CustomPortalSessionInfo | null> => {
+    }): Promise<{
+      session: CustomPortalSessionInfo | null;
+      requiresSignup?: boolean;
+      email?: string;
+      nome?: string;
+      message?: string;
+    }> => {
       setAuthError(null);
       setSuppressAutoSessionRestore(true);
       try {
         const cred = await authenticateWithGoogleInApp();
         const fbUser = cred.user;
+        const isNewAuthUser = Boolean(getAdditionalUserInfo(cred)?.isNewUser);
         const googleEmail = String(fbUser.email ?? '').trim().toLowerCase();
         if (!googleEmail || !googleEmail.includes('@')) {
+          if (isNewAuthUser) {
+            await fbUser.delete().catch(() => {});
+          }
           await firebaseSignOut(auth).catch(() => {});
-          setAuthError(
-            'Não foi possível obter o e-mail da sua conta Google. Tente novamente.'
-          );
-          return null;
+          if (Capacitor.isNativePlatform()) {
+            await SocialLogin.logout({ provider: 'google' }).catch(() => {});
+          }
+          const msg =
+            'Não foi possível obter o e-mail da sua conta Google. Tente novamente.';
+          setAuthError(msg);
+          return { session: null, message: msg };
         }
 
         const displayName =
@@ -965,81 +985,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
         let sessionOverrides: Partial<CustomPortalSessionInfo> = {};
 
-        if (scopedPortal === 'CLIENTE') {
-          let resolvedTarget = await findPortalTargetByEmail(
-            'CLIENTE',
-            googleEmail
-          );
-          if (!resolvedTarget) {
-            try {
-              const created = await executeFirestoreApi<{ id?: number }>(
-                '/api/clientes',
-                {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    uid: fbUser.uid,
-                    nome: displayName,
-                    email: googleEmail,
-                    authEmail: googleEmail,
-                    telefone: '',
-                    cpf: '',
-                    endereco: '',
-                    cidade: '',
-                    termosAceitos: true,
-                    emailVerificado: true,
-                  }),
-                }
-              );
-              const createdId =
-                typeof created?.id === 'number' && created.id > 0
-                  ? created.id
-                  : null;
-              resolvedTarget = {
-                id: createdId ?? 0,
-                nome: displayName,
-                email: googleEmail,
-                authEmail: googleEmail,
-                emailVerificado: true,
-              };
-            } catch (createErr: unknown) {
-              if (createErr instanceof PortalDuplicateAccountError) {
-                resolvedTarget = await findPortalTargetByEmail(
-                  'CLIENTE',
-                  googleEmail
-                );
-              } else {
-                throw createErr;
-              }
-            }
-          }
-
-          sessionOverrides = {
-            targetId:
-              resolvedTarget && resolvedTarget.id > 0
-                ? resolvedTarget.id
-                : null,
-            email: resolvedTarget?.email || googleEmail,
-            nome: resolvedTarget?.nome || displayName,
-            emailVerificado: true,
-          };
-        } else if (scopedPortal === 'LOJA' || scopedPortal === 'ENTREGADOR') {
+        if (scopedPortal) {
+          // Regra: verifica se o e-mail já existe cadastrado no banco de dados.
+          // NUNCA cria conta automática vazia pelo Google.
           const resolvedTarget = await findPortalTargetByEmail(
             scopedPortal,
             googleEmail
           );
           if (!resolvedTarget) {
+            if (isNewAuthUser) {
+              // Remove usuário recém-criado automaticamente pelo provedor Google no Firebase Auth
+              // para não deixar conta vazia nem travar o cadastro com e-mail e senha logo em seguida.
+              await fbUser.delete().catch(() => {});
+            }
             await firebaseSignOut(auth).catch(() => {});
+            if (Capacitor.isNativePlatform()) {
+              await SocialLogin.logout({ provider: 'google' }).catch(() => {});
+            }
             activePortalRef.current = null;
             setUser(null);
             setCustomSession(null);
             setVerificationStatus(null);
-            setAuthError(
-              scopedPortal === 'LOJA'
-                ? 'Esta conta Google ainda não tem loja cadastrada no BTM Negócios. Clique em "Crie uma conta" para cadastrar sua loja.'
-                : 'Esta conta Google ainda não tem cadastro no App Entregador. Clique em "Crie uma conta" para fazer seu cadastro.'
-            );
-            return null;
+            const msg =
+              'Você ainda não tem cadastro. Crie sua conta primeiro.';
+            setAuthError(msg);
+            return {
+              session: null,
+              requiresSignup: true,
+              email: googleEmail,
+              nome: displayName,
+              message: msg,
+            };
           }
+
           sessionOverrides = {
             targetId: resolvedTarget.id,
             email: resolvedTarget.email || googleEmail,
@@ -1052,15 +1030,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         ) {
           const staff = await findAdmStaffByEmail(googleEmail);
           if (!staff) {
+            if (isNewAuthUser) {
+              await fbUser.delete().catch(() => {});
+            }
             await firebaseSignOut(auth).catch(() => {});
+            if (Capacitor.isNativePlatform()) {
+              await SocialLogin.logout({ provider: 'google' }).catch(() => {});
+            }
             activePortalRef.current = null;
             setUser(null);
             setCustomSession(null);
             setVerificationStatus(null);
-            setAuthError(
-              'Esta conta Google não está cadastrada como Colaborador ou Sócio ativo.'
-            );
-            return null;
+            const msg =
+              'Esta conta Google não está cadastrada como Colaborador ou Sócio ativo.';
+            setAuthError(msg);
+            return { session: null, message: msg };
           }
           sessionOverrides = {
             targetId: staff.id > 0 ? staff.id : null,
@@ -1078,15 +1062,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             googleEmail
           );
           if (!isAdm) {
+            if (isNewAuthUser) {
+              await fbUser.delete().catch(() => {});
+            }
             await firebaseSignOut(auth).catch(() => {});
+            if (Capacitor.isNativePlatform()) {
+              await SocialLogin.logout({ provider: 'google' }).catch(() => {});
+            }
             activePortalRef.current = null;
             setUser(null);
             setCustomSession(null);
             setVerificationStatus(null);
-            setAuthError(
-              'Esta conta Google não possui permissão de Administrador no BTMFood.'
-            );
-            return null;
+            const msg =
+              'Esta conta Google não possui permissão de Administrador no BTMFood.';
+            setAuthError(msg);
+            return { session: null, message: msg };
           }
           sessionOverrides = {
             emailVerificado: true,
@@ -1104,10 +1094,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         );
         void recordRegisteredAccountEmail(googleEmail, payload.portal);
         applyFirebaseSession(fbUser, fbSession, false, null);
-        return fbSession;
+        return { session: fbSession };
       } catch (err: unknown) {
-        setAuthError(translateFirebaseError(err));
-        return null;
+        const msg = translateFirebaseError(err);
+        setAuthError(msg);
+        return { session: null, message: msg };
       } finally {
         setSuppressAutoSessionRestore(false);
       }

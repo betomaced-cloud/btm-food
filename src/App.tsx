@@ -2222,16 +2222,33 @@ const BtmfoodWorkspace: React.FC = () => {
     pendingPortalRef.current = portal;
 
     try {
-      const session = await portalGoogleLogin({
+      const result = await portalGoogleLogin({
         portal,
         ...(portal === 'ADM' ? { admSubMode } : {}),
       });
 
-      if (!session) {
+      if (!result?.session) {
         pendingPortalRef.current = null;
+        if (result?.requiresSignup && portal !== 'ADM') {
+          const msg =
+            result.message ||
+            'Você ainda não tem cadastro. Crie sua conta primeiro.';
+          lastCheckedSignupCpfRef.current = '';
+          setSignupCpfDuplicateError(null);
+          resetClienteSignupOtpState();
+          setSignupForm((f) => ({
+            ...f,
+            email: result.email || f.email,
+            confirmEmail: result.email || f.confirmEmail,
+            nome: f.nome || result.nome || '',
+          }));
+          setPortalFormError(msg);
+          setPortalAuthView('cadastro');
+        }
         return;
       }
 
+      const session = result.session;
       if (portal === 'ENTREGADOR') {
         if (session.targetId) {
           setVerifiedEntregadorId(session.targetId);
@@ -4928,6 +4945,12 @@ const BtmfoodWorkspace: React.FC = () => {
                     }
                     className="space-y-3"
                   >
+                    {(portalFormError || authError) && (
+                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-900 font-bold leading-relaxed">
+                        {portalFormError || authError}
+                      </div>
+                    )}
+
                     <p className="text-xs text-neutral-600">
                       Preencha seus dados reais e aceite os termos para criar sua conta no BTMFood.
                     </p>
