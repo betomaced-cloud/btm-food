@@ -231,12 +231,12 @@ function translateFirebaseError(err: unknown): string {
     case 'auth/user-disabled':
       return 'Esta conta foi desativada.';
     case 'auth/user-not-found':
-      return ACCOUNT_NOT_FOUND_FOR_RESET_MSG;
+      return 'Esse e-mail não tem conta.';
     case 'auth/wrong-password':
     case 'auth/invalid-credential':
-      return 'E-mail ou senha incorretos. Verifique seus dados ou clique em Esqueci a senha.';
+      return 'E-mail ou senha incorretos';
     case 'auth/email-already-in-use':
-      return 'Este e-mail já está cadastrado. Faça login ou clique em Esqueci a senha.';
+      return 'Este e-mail já está cadastrado. Faça login ou clique em Esqueci minha senha.';
     case 'auth/weak-password':
       return 'A senha deve ter no mínimo 6 caracteres (recomendado 8 caracteres com letras e números).';
     case 'auth/too-many-requests':
@@ -585,20 +585,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               const resolved = await findPortalTargetByEmail(
                 targetPortal,
                 emailNorm
-              );
+              ).catch(() => null);
               if (!active) return;
-              // NUNCA restaura nem cria perfil em branco se esse e-mail não tiver cadastro real neste app
-              if (!resolved) {
-                activePortalRef.current = null;
-                setCustomSession(null);
-                setVerificationStatus(null);
-                setLoading(false);
-                return;
-              }
               const fbSession = buildFirebasePortalSession(fbUser, targetPortal, {
-                targetId: resolved.id,
-                email: resolved.email || emailNorm,
-                nome: resolved.nome || undefined,
+                targetId: resolved?.id ?? null,
+                email: emailNorm,
+                nome:
+                  resolved?.nome ||
+                  fbUser.displayName ||
+                  emailNorm.split('@')[0],
+                emailVerificado: true,
               });
               applyFirebaseSession(fbUser, fbSession, false, null);
               setLoading(false);
@@ -735,131 +731,52 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       admSubMode?: 'ADMINISTRATIVO' | 'COLABORADOR';
     }): Promise<CustomPortalSessionInfo | null> => {
       setAuthError(null);
-      const cleanIdentifier = String(payload.identifier ?? '').trim().toLowerCase();
-      if (!cleanIdentifier || !cleanIdentifier.includes('@')) {
+      const cleanEmail = String(payload.identifier ?? '').trim().toLowerCase();
+      if (!cleanEmail || !cleanEmail.includes('@')) {
         setAuthError('Informe um endereço de e-mail válido.');
         return null;
       }
 
-      // Login direto com E-mail e Senha no Firebase Authentication
-      // Bloqueia auto-restauração durante a verificação para garantir que cada app
-      // entre EXCLUSIVAMENTE na sua própria conta individual.
+      // Login 100% sincronizado com Firebase Auth — NUNCA verifica Firestore antes de autenticar
       setSuppressAutoSessionRestore(true);
       try {
-        const scopedPortal: ScopedAccountPortal | null =
+        const cred = await withAuthNetworkRetry(() =>
+          signInWithEmailAndPassword(auth, cleanEmail, payload.password)
+        );
+        const fbUser = cred.user;
+
+        let sessionOverrides: Partial<CustomPortalSessionInfo> = {
+          email: cleanEmail,
+          nome: fbUser.displayName || cleanEmail.split('@')[0],
+          emailVerificado: true,
+        };
+
+        if (
           payload.portal === 'CLIENTE' ||
-          payload.portal === 'ENTREGADOR' ||
-          payload.portal === 'LOJA'
-            ? payload.portal
-            : null;
-
-        const preResolved = scopedPortal
-          ? await findPortalTargetByEmail(scopedPortal, cleanIdentifier)
-          : null;
-
-        const candidateAuthEmails: string[] = [];
-        if (scopedPortal) {
-          if (preResolved?.authEmail) {
-            candidateAuthEmails.push(preResolved.authEmail);
-          } else {
-            const scopedEmail = await buildScopedAuthEmail(
-              scopedPortal,
-              cleanIdentifier
-            );
-            candidateAuthEmails.push(scopedEmail);
-            if (scopedEmail !== cleanIdentifier) {
-              candidateAuthEmails.push(cleanIdentifier);
-            }
+          payload.portal === 'LOJA' ||
+          payload.portal === 'ENTREGADOR'
+        ) {
+          // Carrega apenas metadados opcionais (targetId/nome) após o login sem jamais bloquear o acesso
+          const profile = await findPortalTargetByEmail(
+            payload.portal,
+            cleanEmail
+          ).catch(() => null);
+          if (profile) {
+            sessionOverrides = {
+              targetId: profile.id,
+              email: cleanEmail,
+              nome:
+                profile.nome ||
+                fbUser.displayName ||
+                cleanEmail.split('@')[0],
+              emailVerificado: true,
+            };
           }
-        } else {
-          candidateAuthEmails.push(cleanIdentifier);
-        }
-
-        let cred: Awaited<ReturnType<typeof signInWithEmailAndPassword>> | null =
-          null;
-        let lastSignInError: unknown = null;
-        for (const candidateEmail of candidateAuthEmails) {
-          try {
-            cred = await withAuthNetworkRetry(() =>
-              signInWithEmailAndPassword(auth, candidateEmail, payload.password)
-            );
-            break;
-          } catch (attemptErr: unknown) {
-            lastSignInError = attemptErr;
-            const attemptCode = getFirebaseErrorCode(attemptErr);
-            if (attemptCode === 'auth/network-request-failed') {
-              throw attemptErr;
-            }
-          }
-        }
-
-        if (!cred) {
-          throw lastSignInError ?? new Error('E-mail ou senha incorretos.');
-        }
-
-        let sessionOverrides: Partial<CustomPortalSessionInfo> = {};
-        if (scopedPortal) {
-          const resolvedTarget =
-            preResolved ??
-            (await findPortalTargetByEmail(scopedPortal, cleanIdentifier));
-          if (!resolvedTarget) {
-            await firebaseSignOut(auth).catch(() => {});
-            activePortalRef.current = null;
-            setUser(null);
-            setCustomSession(null);
-            setVerificationStatus(null);
-            const appNotRegisteredMsg =
-              scopedPortal === 'CLIENTE'
-                ? 'Este e-mail não tem conta cadastrada no App Cliente. Clique em "Crie uma conta" para fazer seu cadastro.'
-                : scopedPortal === 'LOJA'
-                ? 'Este e-mail não tem loja cadastrada no BTM Negócios. Clique em "Crie uma conta" para cadastrar sua loja.'
-                : 'Este e-mail não tem conta cadastrada no App Entregador. Clique em "Crie uma conta" para fazer seu cadastro.';
-            setAuthError(appNotRegisteredMsg);
-            return null;
-          }
-
-          const signedInAuthEmail = (cred.user.email || '').trim().toLowerCase();
-          if (
-            resolvedTarget.authEmail &&
-            resolvedTarget.authEmail !== signedInAuthEmail
-          ) {
-            await firebaseSignOut(auth).catch(() => {});
-            activePortalRef.current = null;
-            setUser(null);
-            setCustomSession(null);
-            setVerificationStatus(null);
-            setAuthError(
-              'E-mail ou senha incorretos. Verifique seus dados ou clique em Esqueci a senha.'
-            );
-            return null;
-          }
-
-          if (
-            scopedPortal === 'CLIENTE' &&
-            resolvedTarget.emailVerificado === false
-          ) {
-            await firebaseSignOut(auth).catch(() => {});
-            activePortalRef.current = null;
-            setUser(null);
-            setCustomSession(null);
-            setVerificationStatus(null);
-            setAuthError(
-              'Confirme seu e-mail antes de entrar no aplicativo.'
-            );
-            return null;
-          }
-
-          sessionOverrides = {
-            targetId: resolvedTarget.id,
-            email: resolvedTarget.email || cleanIdentifier,
-            nome: resolvedTarget.nome || undefined,
-            emailVerificado: resolvedTarget.emailVerificado !== false,
-          };
         } else if (
           payload.portal === 'ADM' &&
           payload.admSubMode === 'COLABORADOR'
         ) {
-          const staff = await findAdmStaffByEmail(cleanIdentifier);
+          const staff = await findAdmStaffByEmail(cleanEmail);
           if (!staff) {
             await firebaseSignOut(auth).catch(() => {});
             activePortalRef.current = null;
@@ -879,11 +796,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             canManageMaintenance: staff.isAdmin,
             cidadeTravada: staff.cidadeTravada,
             permissoes: staff.permissoes,
+            emailVerificado: true,
           };
         } else if (payload.portal === 'ADM') {
           const isAdm = await isRegisteredAdmInFirestore(
-            cred.user.uid,
-            cleanIdentifier
+            fbUser.uid,
+            cleanEmail
           );
           if (!isAdm) {
             await firebaseSignOut(auth).catch(() => {});
@@ -898,56 +816,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           }
         }
 
-        // Senha e cadastro neste app confirmados: limpa qualquer trava antiga local ou no Firestore
-        clearForcedPasswordResetState(cleanIdentifier);
-        clearFailedAttemptsForEmail(cleanIdentifier);
+        clearForcedPasswordResetState(cleanEmail);
+        clearFailedAttemptsForEmail(cleanEmail);
         wrongPasswordCountRef.current = 0;
 
-        void (async () => {
-          try {
-            const candidateHash = await hashPasswordForHistory(
-              cleanIdentifier,
-              payload.password
-            );
-            await savePasswordHashToFirestore(
-              cred.user.uid,
-              cleanIdentifier,
-              candidateHash
-            );
-            await setUserPasswordResetRequiredFirestore(
-              cred.user.uid,
-              cleanIdentifier,
-              false,
-              true
-            );
-          } catch {
-            // Sincronização em segundo plano nunca bloqueia o login
-          }
-        })();
-
         const fbSession = buildFirebasePortalSession(
-          cred.user,
+          fbUser,
           payload.portal,
           sessionOverrides
         );
-        void recordRegisteredAccountEmail(cleanIdentifier, payload.portal);
         if (payload.portal === 'ADM' && payload.admSubMode !== 'COLABORADOR') {
           void registerAdmInFirestore({
-            uid: cred.user.uid,
-            email: cleanIdentifier,
+            uid: fbUser.uid,
+            email: cleanEmail,
             nome: fbSession.nome,
           });
         }
-        applyFirebaseSession(cred.user, fbSession, false, null);
+        applyFirebaseSession(fbUser, fbSession, false, null);
         return fbSession;
       } catch (err: unknown) {
         const fbCode = getFirebaseErrorCode(err);
         if (
-          fbCode === 'auth/wrong-password' ||
-          fbCode === 'auth/invalid-credential'
+          fbCode === 'auth/invalid-credential' ||
+          fbCode === 'auth/wrong-password'
         ) {
-          wrongPasswordCountRef.current += 1;
-          recordFailedPasswordAttempt(cleanIdentifier);
+          setAuthError('E-mail ou senha incorretos');
+          return null;
         }
         setAuthError(translateFirebaseError(err));
         return null;
@@ -1249,171 +1143,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const email = String(payload?.email ?? '').trim().toLowerCase();
       const password = String(payload?.password ?? '');
       const nome = String(payload?.nome ?? '').trim();
-      const cpfOrDoc =
-        portal === 'LOJA'
-          ? String(payload?.documento ?? '').trim()
-          : String(payload?.cpf ?? '').trim();
 
-      const scopedPortal: ScopedAccountPortal | null =
-        portal === 'CLIENTE' || portal === 'ENTREGADOR' || portal === 'LOJA'
-          ? portal
-          : null;
+      if (!email || !email.includes('@')) {
+        setAuthError('Informe um endereço de e-mail válido.');
+        return null;
+      }
+      if (!password) {
+        setAuthError('Informe uma senha válida.');
+        return null;
+      }
 
-      // 1. Pré-checagem de duplicidade APENAS no mesmo app (nunca bloqueia conta de outro app)
       setSuppressAutoSessionRestore(true);
       try {
-        if (portal === 'CLIENTE' && payload?.emailVerificado !== true) {
-          const msg =
-            'Confirme o código de 6 números enviado para seu e-mail antes de finalizar o cadastro.';
-          setAuthError(msg);
-          return {
-            session: null,
-            email,
-            errorCode: 'EMAIL_NOT_VERIFIED',
-            error: msg,
-          };
-        }
-
-        if (scopedPortal) {
-          const preCheck = await checkDuplicateInPortalCollection({
-            portal: scopedPortal,
-            email,
-            cpfOrDoc,
-          });
-          if (preCheck.duplicate && preCheck.message) {
-            setAuthError(preCheck.message);
-            return {
-              session: null,
-              email,
-              errorCode: preCheck.code,
-              error: preCheck.message,
-            };
-          }
-        }
-
-        // 2. Cria uma conta 100% INDIVIDUAL no Firebase Auth exclusivamente para este app
-        // NUNCA reaproveita nem pede a senha da conta de outro app do BTMFood.
+        // 1. Cria a conta diretamente no Firebase Auth com o e-mail em minúsculo
         let fbUser: User | null = null;
-        let usedAuthEmail = email;
-        let createdNewAuthUser = false;
-
-        if (email && password) {
-          try {
-            const cred = await withAuthNetworkRetry(() =>
-              createUserWithEmailAndPassword(auth, email, password)
-            );
-            fbUser = cred.user;
-            usedAuthEmail = email;
-            createdNewAuthUser = true;
-          } catch (err: unknown) {
-            const fbCode = getFirebaseErrorCode(err);
-            if (fbCode !== 'auth/email-already-in-use' || !scopedPortal) {
-              setAuthError(translateFirebaseError(err));
-              return null;
-            }
-
-            // O e-mail já existe em outro app (ex: ADM, Entregador, Loja ou Cliente):
-            // cria uma credencial individual isolada apenas para este app, com a senha escolhida agora.
-            const scopedEmail = await buildScopedAuthEmail(scopedPortal, email);
-            try {
-              const scopedCred = await withAuthNetworkRetry(() =>
-                createUserWithEmailAndPassword(auth, scopedEmail, password)
-              );
-              fbUser = scopedCred.user;
-              usedAuthEmail = scopedEmail;
-              createdNewAuthUser = true;
-            } catch (scopedErr: unknown) {
-              const scopedCode = getFirebaseErrorCode(scopedErr);
-              if (scopedCode !== 'auth/email-already-in-use') {
-                setAuthError(translateFirebaseError(scopedErr));
-                return null;
-              }
-              // Caso exista uma credencial órfã antiga (ex: após limpeza de usuários no ADM),
-              // gera um identificador isolado único para este novo cadastro.
-              const uniqueScopedEmail = await buildScopedAuthEmail(
-                scopedPortal,
-                email,
-                Date.now().toString(36)
-              );
-              try {
-                const uniqueCred = await withAuthNetworkRetry(() =>
-                  createUserWithEmailAndPassword(
-                    auth,
-                    uniqueScopedEmail,
-                    password
-                  )
-                );
-                fbUser = uniqueCred.user;
-                usedAuthEmail = uniqueScopedEmail;
-                createdNewAuthUser = true;
-              } catch (uniqueErr: unknown) {
-                setAuthError(translateFirebaseError(uniqueErr));
-                return null;
-              }
-            }
-          }
-
-          if (fbUser) {
-            if (nome) {
-              await updateProfile(fbUser, { displayName: nome }).catch(() => {});
-            }
-            const initialHash = await hashPasswordForHistory(
-              usedAuthEmail,
-              password
-            );
-            void savePasswordHashToFirestore(
-              fbUser.uid,
-              usedAuthEmail,
-              initialHash
-            );
-            void setUserPasswordResetRequiredFirestore(
-              fbUser.uid,
-              usedAuthEmail,
-              false
-            );
-            clearForcedPasswordResetState(email);
-          }
-        }
-
-        if (!fbUser) {
-          setAuthError(
-            'Não foi possível criar esta conta individual. Verifique os dados e tente novamente.'
+        try {
+          const cred = await withAuthNetworkRetry(() =>
+            createUserWithEmailAndPassword(auth, email, password)
           );
+          fbUser = cred.user;
+        } catch (err: unknown) {
+          setAuthError(translateFirebaseError(err));
           return null;
         }
 
-        const rollbackDuplicateSignup = async (
-          code: string | undefined,
-          message: string
-        ) => {
-          if (createdNewAuthUser && fbUser) {
-            await fbUser.delete().catch(() => {});
-          }
-          await firebaseSignOut(auth).catch(() => {});
-          setAuthError(message);
-          return {
-            session: null,
-            email,
-            errorCode: code,
-            error: message,
-          };
-        };
-
-        // 3. Checagem autoritativa (já autenticado no Firebase) APENAS dentro do mesmo app
-        if (scopedPortal) {
-          const authDupCheck = await checkDuplicateInPortalCollection({
-            portal: scopedPortal,
-            email,
-            cpfOrDoc,
-          });
-          if (authDupCheck.duplicate && authDupCheck.message) {
-            return rollbackDuplicateSignup(
-              authDupCheck.code,
-              authDupCheck.message
-            );
-          }
+        if (nome) {
+          await updateProfile(fbUser, { displayName: nome }).catch(() => {});
         }
+        clearForcedPasswordResetState(email);
 
+        // 2. Depois de criar no Firebase Auth, salva no Firestore com o MESMO UID e MESMO e-mail em minúsculo
         let createdTargetId: number | null = null;
         try {
           if (portal === 'CLIENTE') {
@@ -1423,9 +1182,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                 method: 'POST',
                 body: JSON.stringify({
                   ...payload,
+                  uid: fbUser.uid,
                   email,
-                  authEmail: usedAuthEmail,
+                  authEmail: email,
                   nome,
+                  emailVerificado: true,
                 }),
               }
             );
@@ -1438,9 +1199,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                 method: 'POST',
                 body: JSON.stringify({
                   ...payload,
+                  uid: fbUser.uid,
                   email,
-                  authEmail: usedAuthEmail,
+                  authEmail: email,
                   nome,
+                  emailVerificado: true,
                 }),
               }
             );
@@ -1453,9 +1216,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                 method: 'POST',
                 body: JSON.stringify({
                   ...payload,
+                  uid: fbUser.uid,
                   email,
-                  authEmail: usedAuthEmail,
+                  authEmail: email,
                   nome,
+                  emailVerificado: true,
                 }),
               }
             );
@@ -1463,14 +1228,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               typeof created?.id === 'number' ? created.id : null;
           }
         } catch (err: unknown) {
-          if (err instanceof PortalDuplicateAccountError) {
-            return rollbackDuplicateSignup(err.code, err.message);
-          }
+          await fbUser.delete().catch(() => {});
+          await firebaseSignOut(auth).catch(() => {});
           const msg =
             err instanceof Error && err.message
               ? err.message
               : 'Não foi possível salvar seu cadastro. Tente novamente.';
-          return rollbackDuplicateSignup('SIGNUP_SAVE_FAILED', msg);
+          setAuthError(msg);
+          return {
+            session: null,
+            email,
+            errorCode: 'SIGNUP_SAVE_FAILED',
+            error: msg,
+          };
         }
 
         void recordRegisteredAccountEmail(email, portal);
@@ -1498,7 +1268,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const sendPasswordReset = useCallback(
-    async (email: string, portal?: AccountPortalKind): Promise<boolean> => {
+    async (email: string, _portal?: AccountPortalKind): Promise<boolean> => {
       setAuthError(null);
       const cleanEmail = String(email ?? '').trim().toLowerCase();
       if (!cleanEmail || !cleanEmail.includes('@')) {
@@ -1506,38 +1276,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         return false;
       }
       try {
-        // Para Cliente, Loja e Entregador, verifica se a conta existe especificamente neste app
-        if (portal === 'CLIENTE' || portal === 'LOJA' || portal === 'ENTREGADOR') {
-          const target = await findPortalTargetByEmail(portal, cleanEmail);
-          if (!target) {
-            setAuthError(ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
-            return false;
-          }
-          if (
-            target.authEmail &&
-            target.authEmail.endsWith('@accounts.btmfood.com.br')
-          ) {
-            setAuthError(
-              'Esta conta individual usa uma senha separada de outros apps do BTMFood. Entre em contato com o suporte/ADM do BTMFood para redefinir a senha deste app.'
-            );
-            return false;
-          }
-          await withAuthNetworkRetry(() =>
-            sendPasswordResetEmail(auth, target.authEmail || cleanEmail)
-          );
-          markForcedResetEmailSent(cleanEmail);
-          return true;
-        }
-
-        // Verificação 100% SOMENTE LEITURA — NUNCA cria usuário no Auth, NUNCA cria doc no Firestore, NUNCA envia verificação de e-mail
-        const { exists } = await checkRegisteredAccountForPasswordReset(
-          cleanEmail,
-          portal
-        );
-        if (!exists) {
-          setAuthError(ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
-          return false;
-        }
+        // Recuperação 100% pelo Firebase Auth — NÃO verifica Firestore
         await withAuthNetworkRetry(() =>
           sendPasswordResetEmail(auth, cleanEmail)
         );
@@ -1546,7 +1285,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       } catch (err: unknown) {
         const fbCode = getFirebaseErrorCode(err);
         if (fbCode === 'auth/user-not-found') {
-          setAuthError(ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
+          setAuthError('Esse e-mail não tem conta.');
         } else {
           setAuthError(translateFirebaseError(err));
         }

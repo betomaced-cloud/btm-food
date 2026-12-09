@@ -1702,16 +1702,10 @@ export async function executeFirestoreApi<T = unknown>(
   // 8. LOJAS
   // ------------------------------------------
   if (pathname === '/api/lojas' && method === 'POST') {
-    const emailNorm = String(body.email ?? '').trim().toLowerCase();
-    const docRaw = String(body.documento ?? '').trim();
-    const dupCheck = await checkDuplicateInPortalCollection({
-      portal: 'LOJA',
-      email: emailNorm,
-      cpfOrDoc: docRaw,
-    });
-    if (dupCheck.duplicate && dupCheck.code && dupCheck.message) {
-      throw new PortalDuplicateAccountError(dupCheck.code, dupCheck.message);
-    }
+    const emailNorm = String(body.email || auth.currentUser?.email || '')
+      .trim()
+      .toLowerCase();
+    const uid = String(body.uid || auth.currentUser?.uid || '').trim();
 
     const id = generateNumericId();
     const loja: Loja = {
@@ -1737,22 +1731,28 @@ export async function executeFirestoreApi<T = unknown>(
       limitePesoKg: body.limitePesoKg ? Number(body.limitePesoKg) : null,
       planoMensalista: Boolean(body.planoMensalista),
       documento: String(body.documento ?? '').trim(),
-      email: String(body.email ?? '').trim().toLowerCase(),
+      email: emailNorm,
       emailVerificado: true,
       chavePix: String(body.chavePix ?? '').trim(),
       cardapio: Array.isArray(body.cardapio) ? (body.cardapio as Loja['cardapio']) : [],
       createdAt: nowIso(),
     };
-    const authEmailNorm = String(
-      body.authEmail || auth.currentUser?.email || emailNorm
-    )
-      .trim()
-      .toLowerCase();
     await putDoc('lojas', String(id), {
       ...(loja as unknown as Record<string, unknown>),
-      authEmail: authEmailNorm,
-      authUid: auth.currentUser?.uid || '',
+      uid,
+      authEmail: emailNorm,
+      authUid: uid,
     });
+    if (uid) {
+      await putDoc('users', uid, {
+        uid,
+        email: emailNorm,
+        nome: loja.nome,
+        portal: 'LOJA',
+        targetId: id,
+        updatedAt: nowIso(),
+      }).catch(() => {});
+    }
     await appendRegistro('LOJA_CRIADA', `Loja ${loja.nome} cadastrada.`);
     return loja as T;
   }
@@ -1849,14 +1849,7 @@ export async function executeFirestoreApi<T = unknown>(
       .trim()
       .toLowerCase();
     const cpfRaw = String(body.cpf ?? '').trim();
-    const dupCheck = await checkDuplicateInPortalCollection({
-      portal: 'ENTREGADOR',
-      email: emailNorm,
-      cpfOrDoc: cpfRaw,
-    });
-    if (dupCheck.duplicate && dupCheck.code && dupCheck.message) {
-      throw new PortalDuplicateAccountError(dupCheck.code, dupCheck.message);
-    }
+    const uid = String(body.uid || auth.currentUser?.uid || '').trim();
 
     const id = generateNumericId();
     const tipoVeiculo = normalizeDriverVehicleType(
@@ -1901,16 +1894,22 @@ export async function executeFirestoreApi<T = unknown>(
       totalPago: '0.00',
       createdAt: nowIso(),
     };
-    const authEmailNorm = String(
-      body.authEmail || auth.currentUser?.email || emailNorm
-    )
-      .trim()
-      .toLowerCase();
     await putDoc('entregadores', String(id), {
       ...(entregador as unknown as Record<string, unknown>),
-      authEmail: authEmailNorm,
-      authUid: auth.currentUser?.uid || '',
+      uid,
+      authEmail: emailNorm,
+      authUid: uid,
     });
+    if (uid) {
+      await putDoc('users', uid, {
+        uid,
+        email: emailNorm,
+        nome: entregador.nome,
+        portal: 'ENTREGADOR',
+        targetId: id,
+        updatedAt: nowIso(),
+      }).catch(() => {});
+    }
     await appendRegistro('ENTREGADOR_CRIADO', `Entregador ${entregador.nome} cadastrado.`);
     if (pathname === '/api/entregadores/self-register') {
       return { verified: true, entregador } as T;
@@ -2227,14 +2226,7 @@ export async function executeFirestoreApi<T = unknown>(
       .trim()
       .toLowerCase();
     const cpfRaw = String(body.cpf ?? '').trim();
-    const dupCheck = await checkDuplicateInPortalCollection({
-      portal: 'CLIENTE',
-      email: emailNorm,
-      cpfOrDoc: cpfRaw,
-    });
-    if (dupCheck.duplicate && dupCheck.code && dupCheck.message) {
-      throw new PortalDuplicateAccountError(dupCheck.code, dupCheck.message);
-    }
+    const uid = String(body.uid || auth.currentUser?.uid || '').trim();
 
     const id = generateNumericId();
     const cliente: Cliente = {
@@ -2243,7 +2235,7 @@ export async function executeFirestoreApi<T = unknown>(
       telefone: String(body.telefone ?? '').trim(),
       cpf: cpfRaw,
       email: emailNorm,
-      emailVerificado: body.emailVerificado === true,
+      emailVerificado: true,
       enderecoPadrao: String(body.enderecoPadrao ?? body.endereco ?? '').trim(),
       cidade: String(body.cidade ?? '').trim(),
       estado: String(body.estado ?? '').trim().toUpperCase(),
@@ -2255,16 +2247,22 @@ export async function executeFirestoreApi<T = unknown>(
       saldoCreditos: '0.00',
       createdAt: nowIso(),
     };
-    const authEmailNorm = String(
-      body.authEmail || auth.currentUser?.email || emailNorm
-    )
-      .trim()
-      .toLowerCase();
     await putDoc('clientes', String(id), {
       ...(cliente as unknown as Record<string, unknown>),
-      authEmail: authEmailNorm,
-      authUid: auth.currentUser?.uid || '',
+      uid,
+      authEmail: emailNorm,
+      authUid: uid,
     });
+    if (uid) {
+      await putDoc('users', uid, {
+        uid,
+        email: emailNorm,
+        nome: cliente.nome,
+        portal: 'CLIENTE',
+        targetId: id,
+        updatedAt: nowIso(),
+      }).catch(() => {});
+    }
     return cliente as T;
   }
 
