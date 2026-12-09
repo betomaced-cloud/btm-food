@@ -6,18 +6,23 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { SocialLogin } from '@capgo/capacitor-social-login';
 import {
   GoogleAuthProvider,
   User,
+  UserCredential,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut as firebaseSignOut,
   updateProfile,
 } from 'firebase/auth';
+import firebaseAppletConfig from '../../firebase-applet-config.json';
 import { auth } from '../lib/firebase.ts';
 import {
   isRegisteredAdmInFirestore,
@@ -50,6 +55,86 @@ import {
 } from '../lib/firestore-api.ts';
 import { clearStaleBrowserSessionData } from '../lib/offline-sync.ts';
 import { purgeAllBrowserCachesAndStorage } from '../lib/local-media-cache.ts';
+
+const GOOGLE_WEB_CLIENT_ID = String(
+  (firebaseAppletConfig as { oAuthClientId?: string }).oAuthClientId ||
+    '1082445603077-o7ltl8b29iac1gdodsfccfufcupprdqc.apps.googleusercontent.com'
+).trim();
+
+let nativeGoogleInitialized = false;
+
+async function ensureNativeGoogleInitialized(): Promise<void> {
+  if (nativeGoogleInitialized || !Capacitor.isNativePlatform()) return;
+  await SocialLogin.initialize({
+    google: {
+      webClientId: GOOGLE_WEB_CLIENT_ID,
+      mode: 'online',
+      skipAuthOnlyAuthorizationAfterSignIn: true,
+    },
+  });
+  nativeGoogleInitialized = true;
+}
+
+async function authenticateWithGoogleInApp(): Promise<UserCredential> {
+  if (Capacitor.isNativePlatform()) {
+    await ensureNativeGoogleInitialized();
+    let loginRes;
+    try {
+      // Abre a janelinha nativa (bottom sheet) de seleção de conta Google dentro do app
+      loginRes = await SocialLogin.login({
+        provider: 'google',
+        options: {
+          scopes: ['email', 'profile'],
+          style: 'bottom',
+          filterByAuthorizedAccounts: false,
+          autoSelectEnabled: false,
+        },
+      });
+    } catch (bottomErr: unknown) {
+      const msg = String(
+        bottomErr instanceof Error ? bottomErr.message : bottomErr ?? ''
+      ).toLowerCase();
+      if (
+        msg.includes('cancel') ||
+        msg.includes('dismiss') ||
+        msg.includes('user_canceled')
+      ) {
+        throw { code: 'auth/popup-closed-by-user' };
+      }
+      // Fallback para o diálogo padrão nativo do Google dentro do app
+      loginRes = await SocialLogin.login({
+        provider: 'google',
+        options: {
+          scopes: ['email', 'profile'],
+          style: 'standard',
+        },
+      });
+    }
+
+    const result = loginRes?.result;
+    const idToken =
+      result && result.responseType === 'online' ? result.idToken : null;
+    const accessToken =
+      result && result.responseType === 'online'
+        ? result.accessToken?.token ?? undefined
+        : undefined;
+
+    if (!idToken) {
+      throw new Error(
+        'Não foi possível validar sua conta Google. Tente novamente.'
+      );
+    }
+
+    const credential = GoogleAuthProvider.credential(idToken, accessToken);
+    return signInWithCredential(auth, credential);
+  }
+
+  const provider = new GoogleAuthProvider();
+  provider.addScope('email');
+  provider.addScope('profile');
+  provider.setCustomParameters({ prompt: 'select_account' });
+  return signInWithPopup(auth, provider);
+}
 
 export interface CustomPortalSessionInfo {
   portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
@@ -661,9 +746,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const signIn = useCallback(async (): Promise<User | null> => {
     setAuthError(null);
     try {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
-      const cred = await signInWithPopup(auth, provider);
+      const cred = await authenticateWithGoogleInApp();
       setUser(cred.user);
       return cred.user;
     } catch (err: unknown) {
@@ -860,12 +943,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setAuthError(null);
       setSuppressAutoSessionRestore(true);
       try {
-        const provider = new GoogleAuthProvider();
-        provider.addScope('email');
-        provider.addScope('profile');
-        provider.setCustomParameters({ prompt: 'select_account' });
-
-        const cred = await signInWithPopup(auth, provider);
+        const cred = await authenticateWithGoogleInApp();
         const fbUser = cred.user;
         const googleEmail = String(fbUser.email ?? '').trim().toLowerCase();
         if (!googleEmail || !googleEmail.includes('@')) {
@@ -899,6 +977,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                 {
                   method: 'POST',
                   body: JSON.stringify({
+                    uid: fbUser.uid,
                     nome: displayName,
                     email: googleEmail,
                     authEmail: googleEmail,
@@ -1319,6 +1398,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       await firebaseSignOut(auth);
     } catch {
       // ignore sign-out error
+    }
+    if (Capacitor.isNativePlatform()) {
+      await SocialLogin.logout({ provider: 'google' }).catch(() => {});
     }
     clearStaleBrowserSessionData();
     activePortalRef.current = null;

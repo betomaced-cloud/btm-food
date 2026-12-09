@@ -162,21 +162,14 @@
   animation: btmBagBlink 0.75s ease-in-out infinite;
 }
 
-@keyframes btmSplashLogoHop {
+@keyframes btmSplashPulse {
   0%, 100% {
-    transform: translateY(0) scale(1) rotate(0deg);
+    transform: scale(1);
+    opacity: 1;
   }
-  20% {
-    transform: translateY(-16px) scale(1.06) rotate(-7deg);
-  }
-  40% {
-    transform: translateY(0) scale(0.95) rotate(0deg);
-  }
-  65% {
-    transform: translateY(-12px) scale(1.05) rotate(7deg);
-  }
-  85% {
-    transform: translateY(0) scale(0.97) rotate(0deg);
+  50% {
+    transform: scale(1.09);
+    opacity: 0.92;
   }
 }
 
@@ -205,15 +198,16 @@
 }
 
 .btm-splash-logo {
-  animation: btmSplashLogoHop 1.15s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
+  animation: btmSplashPulse 1.45s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
 .btm-splash-ring {
-  animation: btmSplashPulseRing 1.35s ease-out infinite;
+  animation: btmSplashPulseRing 1.45s ease-out infinite;
 }
 
 .btm-splash-bar {
-  animation: btmSplashProgress 2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: btmSplashProgress 3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes btmTrafficMarquee {

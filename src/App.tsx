@@ -1,4 +1,7 @@
 import React, { Component, ErrorInfo, ReactNode, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { SplashScreen } from '@capacitor/splash-screen';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import {
   ArrowLeft,
@@ -227,13 +230,13 @@ const PORTAL_ENTRIES: (PortalEntryMeta & {
 })[] = [
   {
     id: 'CLIENTE',
-    homeTitle: 'BTM Food',
+    homeTitle: 'BTMFood',
     homeSubtitle: 'Pedir comida e entregas na sua região',
-    loginTitle: 'BTM Food',
-    loginBadge: 'BTM FOOD',
+    loginTitle: 'BTMFood',
+    loginBadge: 'BTMFOOD',
     loginDescription:
       'Escolha restaurantes e supermercados próximos, pague com PIX, cartão ou saldo e acompanhe ao vivo.',
-    loginButton: 'Entrar no BTM Food',
+    loginButton: 'Entrar no BTMFood',
     headerLabel: '',
     appIconUrl: BTMFOOD_ICON_CLIENTE_URL,
     routePath: '/',
@@ -416,9 +419,19 @@ const BtmfoodWorkspace: React.FC = () => {
   const [enteringSplashPortal, setEnteringSplashPortal] =
     useState<AppMode | null>(null);
   const enteringSplashTimerRef = useRef<number | null>(null);
+  const [showStartupSplash, setShowStartupSplash] = useState<boolean>(true);
 
   useEffect(() => {
+    if (Capacitor.isNativePlatform()) {
+      void StatusBar.setBackgroundColor({ color: '#FF6A00' }).catch(() => {});
+      void StatusBar.setStyle({ style: Style.Light }).catch(() => {});
+      void SplashScreen.hide().catch(() => {});
+    }
+    const timer = window.setTimeout(() => {
+      setShowStartupSplash(false);
+    }, 3000);
     return () => {
+      window.clearTimeout(timer);
       if (enteringSplashTimerRef.current !== null) {
         window.clearTimeout(enteringSplashTimerRef.current);
       }
@@ -604,21 +617,21 @@ const BtmfoodWorkspace: React.FC = () => {
       ? PORTAL_ENTRIES.find((p) => p.id === activeAppMode) ?? null
       : null;
 
-    document.title = meta ? meta.homeTitle : 'BTM Food';
+    document.title = meta ? meta.homeTitle : 'BTMFood';
 
     const iconHref =
-      meta && meta.id !== 'CLIENTE' ? meta.appIconUrl : '/icon-512.png?v=20261206d';
+      meta && meta.id !== 'CLIENTE' ? meta.appIconUrl : '/icon-512.png?v=20261209';
     document
       .querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="shortcut icon"]')
       .forEach((el) => {
         if (meta && meta.id !== 'CLIENTE') {
           el.href = iconHref;
         } else if (el.rel === 'shortcut icon') {
-          el.href = '/favicon.ico?v=20261206d';
+          el.href = '/favicon.ico?v=20261209';
         } else if (el.getAttribute('sizes') === '192x192') {
-          el.href = '/icon-192.png?v=20261206d';
+          el.href = '/icon-192.png?v=20261209';
         } else {
-          el.href = '/icon-512.png?v=20261206d';
+          el.href = '/icon-512.png?v=20261209';
         }
       });
     const appleIcon = document.querySelector<HTMLLinkElement>(
@@ -626,7 +639,7 @@ const BtmfoodWorkspace: React.FC = () => {
     );
     if (appleIcon) {
       appleIcon.href =
-        meta && meta.id !== 'CLIENTE' ? iconHref : '/apple-touch-icon.png?v=20261206d';
+        meta && meta.id !== 'CLIENTE' ? iconHref : '/apple-touch-icon.png?v=20261209';
     }
 
     if (meta) {
@@ -3589,29 +3602,26 @@ const BtmfoodWorkspace: React.FC = () => {
     );
   }
 
-  // Loading Gate (no white flash)
-  if (loading) {
-    const loadingPortalMeta =
-      PORTAL_ENTRIES.find((p) => p.id === (enteredPortal || selectedPortal)) ??
+  // Tela de abertura (3 segundos): logo BTMFood centralizada, fundo #FF6A00, pulso, sem quadrado
+  if (showStartupSplash || loading) {
+    const startupPortalMeta =
+      PORTAL_ENTRIES.find((p) => p.id === (enteredPortal || selectedPortal || dedicatedApp)) ??
       null;
-    const loadingIconUrl = loadingPortalMeta?.appIconUrl ?? BTMFOOD_LOGO_URL;
-    const loadingTitle = loadingPortalMeta?.homeTitle ?? 'BTMFood';
+    const startupIconUrl =
+      startupPortalMeta && startupPortalMeta.id !== 'CLIENTE'
+        ? startupPortalMeta.appIconUrl
+        : BTMFOOD_LOGO_URL;
+    const startupTitle = startupPortalMeta?.homeTitle ?? 'BTMFood';
     return (
-      <div className="min-h-screen bg-[#FF4D00] text-white flex flex-col items-center justify-center p-6 select-none">
+      <div className="fixed inset-0 z-[200] bg-[#FF6A00] text-white flex flex-col items-center justify-center p-6 select-none">
         <div className="relative flex items-center justify-center">
-          <div className="relative z-10 w-36 h-36 sm:w-40 sm:h-40 flex items-center justify-center btm-splash-logo">
+          <div className="relative z-10 w-44 h-44 sm:w-52 sm:h-52 flex items-center justify-center btm-splash-logo">
             <img
-              src={loadingIconUrl}
-              alt={loadingTitle}
+              src={startupIconUrl}
+              alt={startupTitle}
               className="w-full h-full object-contain"
             />
           </div>
-        </div>
-        <div className="mt-7 flex flex-col items-center gap-2.5 w-full max-w-[220px] text-center">
-          <p className="text-lg font-extrabold tracking-tight text-white">
-            {loadingTitle}
-          </p>
-          <p className="text-xs font-bold text-white/90">Carregando...</p>
         </div>
       </div>
     );
@@ -3629,26 +3639,14 @@ const BtmfoodWorkspace: React.FC = () => {
       PORTAL_ENTRIES.find((p) => p.id === enteringSplashPortal) ??
       PORTAL_ENTRIES[0];
     return (
-      <div className="fixed inset-0 z-[100] bg-[#FF4D00] text-white flex flex-col items-center justify-center px-6 select-none">
+      <div className="fixed inset-0 z-[100] bg-[#FF6A00] text-white flex flex-col items-center justify-center px-6 select-none">
         <div className="relative flex items-center justify-center">
-          <div className="relative z-10 w-36 h-36 sm:w-40 sm:h-40 flex items-center justify-center btm-splash-logo">
+          <div className="relative z-10 w-44 h-44 sm:w-52 sm:h-52 flex items-center justify-center btm-splash-logo">
             <img
               src={splashPortalMeta.appIconUrl}
               alt={splashPortalMeta.homeTitle}
               className="w-full h-full object-contain"
             />
-          </div>
-        </div>
-
-        <div className="mt-8 flex flex-col items-center gap-2.5 w-full max-w-[260px] text-center">
-          <p className="text-lg sm:text-xl font-extrabold tracking-tight text-white leading-tight">
-            {splashPortalMeta.homeTitle}
-          </p>
-          <p className="text-sm font-bold text-white/90">
-            Carregando...
-          </p>
-          <div className="w-full max-w-[220px] h-1.5 rounded-full bg-white/25 overflow-hidden mt-1">
-            <div className="h-full rounded-full bg-white btm-splash-bar" />
           </div>
         </div>
       </div>

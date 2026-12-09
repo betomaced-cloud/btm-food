@@ -10,8 +10,8 @@
   "orientation": "portrait-primary",
   "dir": "ltr",
   "lang": "pt-BR",
-  "theme_color": "#FF4D00",
-  "background_color": "#FF4D00",
+  "theme_color": "#FF6A00",
+  "background_color": "#FF6A00",
   "prefer_related_applications": false,
   "categories": ["business", "food"],
   "launch_handler": {
