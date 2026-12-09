@@ -31,6 +31,10 @@ import {
   X,
 } from 'lucide-react';
 import {
+  captureNativePhoto,
+  isNativeCameraAvailable,
+} from '../lib/native-camera.ts';
+import {
   ALEGRE_ES_CENTER,
   BTMFOOD_ICON_LOJA_URL,
   BootstrapData,
@@ -1901,16 +1905,47 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     )}
                   </div>
                   <div className="flex-1 w-full space-y-2.5">
-                    <label className="w-full h-10 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors">
-                      <ImageIcon className="w-4 h-4 shrink-0" />
-                      <span>Escolher nova logo (PNG, JPG ou WEBP)</span>
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={(e) => void handleSelectStoreLogoFile(e)}
-                        className="hidden"
-                      />
-                    </label>
+                    {isNativeCameraAvailable() ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const dataUrl = await captureNativePhoto({
+                              source: 'prompt',
+                              direction: 'rear',
+                              maxWidth: 720,
+                            });
+                            if (dataUrl) {
+                              setLogoDraft(dataUrl);
+                              setLogoFeedback(null);
+                            }
+                          } catch (err) {
+                            setLogoFeedback({
+                              type: 'err',
+                              text:
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Não foi possível abrir a câmera ou galeria.',
+                            });
+                          }
+                        }}
+                        className="w-full h-10 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <Camera className="w-4 h-4 shrink-0" />
+                        <span>Tirar foto ou escolher logo</span>
+                      </button>
+                    ) : (
+                      <label className="w-full h-10 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors">
+                        <ImageIcon className="w-4 h-4 shrink-0" />
+                        <span>Escolher nova logo (PNG, JPG ou WEBP)</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={(e) => void handleSelectStoreLogoFile(e)}
+                          className="hidden"
+                        />
+                      </label>
+                    )}
                     <button
                       type="button"
                       disabled={
@@ -2593,35 +2628,68 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           }}
                           className="h-9 px-3 rounded-lg border border-[#FFD6BA] bg-white text-xs"
                         />
-                        <label className="h-9 px-3 rounded-lg border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
-                          <ImageIcon className="w-3.5 h-3.5" />
-                          Enviar Foto
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={async (e) => {
-                              const file = e.target.files?.[0];
-                              e.target.value = '';
-                              if (!file) return;
+                        {isNativeCameraAvailable() ? (
+                          <button
+                            type="button"
+                            onClick={async () => {
                               try {
-                                const dataUrl = await compressImageFileToDataUrl(file);
-                                setCardapioDraft((prev) =>
-                                  prev.map((it, i) =>
-                                    i === idx ? { ...it, imagemUrl: dataUrl } : it
-                                  )
-                                );
+                                const dataUrl = await captureNativePhoto({
+                                  source: 'prompt',
+                                  direction: 'rear',
+                                  maxWidth: 960,
+                                });
+                                if (dataUrl) {
+                                  setCardapioDraft((prev) =>
+                                    prev.map((it, i) =>
+                                      i === idx ? { ...it, imagemUrl: dataUrl } : it
+                                    )
+                                  );
+                                }
                               } catch (err) {
                                 onNotify?.(
                                   'err',
                                   err instanceof Error
                                     ? err.message
-                                    : 'Erro ao carregar foto.'
+                                    : 'Erro ao abrir câmera ou galeria.'
                                 );
                               }
                             }}
-                          />
-                        </label>
+                            className="h-9 px-3 rounded-lg border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Camera className="w-3.5 h-3.5" />
+                            Câmera / Foto
+                          </button>
+                        ) : (
+                          <label className="h-9 px-3 rounded-lg border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                            <ImageIcon className="w-3.5 h-3.5" />
+                            Enviar Foto
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!file) return;
+                                try {
+                                  const dataUrl = await compressImageFileToDataUrl(file);
+                                  setCardapioDraft((prev) =>
+                                    prev.map((it, i) =>
+                                      i === idx ? { ...it, imagemUrl: dataUrl } : it
+                                    )
+                                  );
+                                } catch (err) {
+                                  onNotify?.(
+                                    'err',
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Erro ao carregar foto.'
+                                  );
+                                }
+                              }}
+                            />
+                          </label>
+                        )}
                         <div className="flex items-center gap-2">
                           <label className="text-[11px] font-bold text-neutral-600 shrink-0">
                             Preço R$:
@@ -2894,37 +2962,70 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       }
                       className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs"
                     />
-                    <label
-                      title="Enviar foto do dispositivo"
-                      className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
-                    >
-                      <ImageIcon className="w-4 h-4" />
-                      Foto
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = '';
-                          if (!file) return;
+                    {isNativeCameraAvailable() ? (
+                      <button
+                        type="button"
+                        title="Tirar foto com a câmera ou escolher da galeria"
+                        onClick={async () => {
                           try {
-                            const dataUrl = await compressImageFileToDataUrl(file);
-                            setNewItemForm((f) => ({
-                              ...f,
-                              imagemUrl: dataUrl,
-                            }));
+                            const dataUrl = await captureNativePhoto({
+                              source: 'prompt',
+                              direction: 'rear',
+                              maxWidth: 960,
+                            });
+                            if (dataUrl) {
+                              setNewItemForm((f) => ({
+                                ...f,
+                                imagemUrl: dataUrl,
+                              }));
+                            }
                           } catch (err) {
                             onNotify?.(
                               'err',
                               err instanceof Error
                                 ? err.message
-                                : 'Erro ao carregar foto.'
+                                : 'Erro ao abrir câmera ou galeria.'
                             );
                           }
                         }}
-                      />
-                    </label>
+                        className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <Camera className="w-4 h-4" />
+                        Foto
+                      </button>
+                    ) : (
+                      <label
+                        title="Enviar foto do dispositivo"
+                        className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <ImageIcon className="w-4 h-4" />
+                        Foto
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            try {
+                              const dataUrl = await compressImageFileToDataUrl(file);
+                              setNewItemForm((f) => ({
+                                ...f,
+                                imagemUrl: dataUrl,
+                              }));
+                            } catch (err) {
+                              onNotify?.(
+                                'err',
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Erro ao carregar foto.'
+                              );
+                            }
+                          }}
+                        />
+                      </label>
+                    )}
                   </div>
                 </div>
 

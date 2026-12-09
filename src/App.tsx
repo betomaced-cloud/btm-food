@@ -79,6 +79,8 @@ import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { CepAddressInput } from './components/CepAddressFields.tsx';
 import { AddressPinMap, PinCoords } from './components/AddressPinMap.tsx';
 import { OtpCodeInput } from './components/OtpCodeInput.tsx';
+import { NativeGoogleAuthBridge } from './components/NativeGoogleAuthBridge.tsx';
+import { isNativeGoogleAuthBridgePage } from './lib/native-google-custom-tab.ts';
 import { findPortalTargetByEmail } from './lib/firestore-api.ts';
 import { isValidNonZeroCoords } from './lib/geo-validation.ts';
 import {
@@ -7404,6 +7406,17 @@ class AppErrorBoundary extends Component<
 }
 
 export default function App() {
+  if (isNativeGoogleAuthBridgePage()) {
+    return (
+      <AppErrorBoundary>
+        <NativeGoogleAuthBridge />
+      </AppErrorBoundary>
+    );
+  }
+  return <MainAppShell />;
+}
+
+function MainAppShell() {
   const [quotaExceeded, setQuotaExceeded] = useState(false);
 
   useEffect(() => {

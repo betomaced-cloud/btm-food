@@ -364,7 +364,65 @@ if (fs.existsSync(LOGO_SRC)) {
   console.log('Generated Android adaptive & launcher icons from existing BTMFood logo on #FF6A00');
 }
 
-// 7. Ensure optional release signing config works cleanly if Play Store keystore env vars exist
+// 7. Patch AndroidManifest.xml with native permissions (INTERNET, CAMERA, READ_MEDIA_IMAGES),
+//    Android 11+ Custom Tabs / Camera <queries>, and deep-link intent-filter for Google Auth Custom Tab return.
+const manifestPath = path.join(ANDROID_APP, 'src', 'main', 'AndroidManifest.xml');
+if (fs.existsSync(manifestPath)) {
+  let manifest = fs.readFileSync(manifestPath, 'utf8');
+
+  const requiredPermissions = [
+    '<uses-permission android:name="android.permission.INTERNET" />',
+    '<uses-permission android:name="android.permission.CAMERA" />',
+    '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />',
+    '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+    '<uses-feature android:name="android.hardware.camera" android:required="false" />',
+  ];
+
+  const missingPermissions = requiredPermissions.filter((tag) => {
+    const nameMatch = tag.match(/android:name="([^"]+)"/);
+    return nameMatch ? !manifest.includes(nameMatch[1]) : false;
+  });
+
+  if (missingPermissions.length > 0) {
+    manifest = manifest.replace(
+      '</manifest>',
+      `\n    <!-- BTMFood Native Permissions -->\n    ${missingPermissions.join('\n    ')}\n</manifest>`
+    );
+  }
+
+  // Ensure <queries> declares Chrome Custom Tabs service & native Camera intent (required on Android 11+)
+  if (!manifest.includes('android.support.customtabs.action.CustomTabsService')) {
+    const queriesBlock = `
+    <queries>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>`;
+    manifest = manifest.replace('<application', `${queriesBlock}\n\n    <application`);
+  }
+
+  // Add Custom Tab OAuth callback deep link: com.btmfood.cliente://auth-callback
+  if (!manifest.includes('android:host="auth-callback"')) {
+    const deepLinkFilter = `
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.btmfood.cliente" android:host="auth-callback" />
+            </intent-filter>`;
+    manifest = manifest.replace('</activity>', `${deepLinkFilter}\n        </activity>`);
+  }
+
+  fs.writeFileSync(manifestPath, manifest, 'utf8');
+  console.log(
+    'Patched AndroidManifest.xml with INTERNET, CAMERA, READ_MEDIA_IMAGES, Custom Tabs queries & auth-callback deep link'
+  );
+}
+
+// 8. Ensure optional release signing config works cleanly if Play Store keystore env vars exist
 const appGradlePath = path.join(ANDROID_APP, 'build.gradle');
 if (fs.existsSync(appGradlePath) && process.env.ANDROID_KEYSTORE_PATH) {
   let gradle = fs.readFileSync(appGradlePath, 'utf8');

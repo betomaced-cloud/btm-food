@@ -7,7 +7,6 @@ import React, {
   useState,
 } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { SocialLogin } from '@capgo/capacitor-social-login';
 import {
   GoogleAuthProvider,
   User,
@@ -23,8 +22,8 @@ import {
   signOut as firebaseSignOut,
   updateProfile,
 } from 'firebase/auth';
-import firebaseAppletConfig from '../../firebase-applet-config.json';
 import { auth } from '../lib/firebase.ts';
+import { authenticateGoogleViaCustomTab } from '../lib/native-google-custom-tab.ts';
 import {
   isRegisteredAdmInFirestore,
   registerAdmInFirestore,
@@ -57,75 +56,12 @@ import {
 import { clearStaleBrowserSessionData } from '../lib/offline-sync.ts';
 import { purgeAllBrowserCachesAndStorage } from '../lib/local-media-cache.ts';
 
-const GOOGLE_WEB_CLIENT_ID = String(
-  (firebaseAppletConfig as { oAuthClientId?: string }).oAuthClientId ||
-    '1082445603077-o7ltl8b29iac1gdodsfccfufcupprdqc.apps.googleusercontent.com'
-).trim();
-
-let nativeGoogleInitialized = false;
-
-async function ensureNativeGoogleInitialized(): Promise<void> {
-  if (nativeGoogleInitialized || !Capacitor.isNativePlatform()) return;
-  await SocialLogin.initialize({
-    google: {
-      webClientId: GOOGLE_WEB_CLIENT_ID,
-      mode: 'online',
-      skipAuthOnlyAuthorizationAfterSignIn: true,
-    },
-  });
-  nativeGoogleInitialized = true;
-}
-
-async function authenticateWithGoogleInApp(): Promise<UserCredential> {
+async function authenticateWithGoogleInApp(
+  portal: string = 'CLIENTE'
+): Promise<UserCredential> {
   if (Capacitor.isNativePlatform()) {
-    await ensureNativeGoogleInitialized();
-    let loginRes;
-    try {
-      // Abre a janelinha nativa (bottom sheet) de seleção de conta Google dentro do app
-      loginRes = await SocialLogin.login({
-        provider: 'google',
-        options: {
-          scopes: ['email', 'profile'],
-          style: 'bottom',
-          filterByAuthorizedAccounts: false,
-          autoSelectEnabled: false,
-        },
-      });
-    } catch (bottomErr: unknown) {
-      const msg = String(
-        bottomErr instanceof Error ? bottomErr.message : bottomErr ?? ''
-      ).toLowerCase();
-      if (
-        msg.includes('cancel') ||
-        msg.includes('dismiss') ||
-        msg.includes('user_canceled')
-      ) {
-        throw { code: 'auth/popup-closed-by-user' };
-      }
-      // Fallback para o diálogo padrão nativo do Google dentro do app
-      loginRes = await SocialLogin.login({
-        provider: 'google',
-        options: {
-          scopes: ['email', 'profile'],
-          style: 'standard',
-        },
-      });
-    }
-
-    const result = loginRes?.result;
-    const idToken =
-      result && result.responseType === 'online' ? result.idToken : null;
-    const accessToken =
-      result && result.responseType === 'online'
-        ? result.accessToken?.token ?? undefined
-        : undefined;
-
-    if (!idToken) {
-      throw new Error(
-        'Não foi possível validar sua conta Google. Tente novamente.'
-      );
-    }
-
+    // No APK nativo Android: abre Chrome Custom Tab (Firebase Auth Web) e volta via deep link
+    const { idToken, accessToken } = await authenticateGoogleViaCustomTab(portal);
     const credential = GoogleAuthProvider.credential(idToken, accessToken);
     return signInWithCredential(auth, credential);
   }
@@ -956,7 +892,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setAuthError(null);
       setSuppressAutoSessionRestore(true);
       try {
-        const cred = await authenticateWithGoogleInApp();
+        const cred = await authenticateWithGoogleInApp(payload.portal);
         const fbUser = cred.user;
         const isNewAuthUser = Boolean(getAdditionalUserInfo(cred)?.isNewUser);
         const googleEmail = String(fbUser.email ?? '').trim().toLowerCase();
@@ -965,9 +901,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             await fbUser.delete().catch(() => {});
           }
           await firebaseSignOut(auth).catch(() => {});
-          if (Capacitor.isNativePlatform()) {
-            await SocialLogin.logout({ provider: 'google' }).catch(() => {});
-          }
           const msg =
             'Não foi possível obter o e-mail da sua conta Google. Tente novamente.';
           setAuthError(msg);
@@ -999,9 +932,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               await fbUser.delete().catch(() => {});
             }
             await firebaseSignOut(auth).catch(() => {});
-            if (Capacitor.isNativePlatform()) {
-              await SocialLogin.logout({ provider: 'google' }).catch(() => {});
-            }
             activePortalRef.current = null;
             setUser(null);
             setCustomSession(null);
@@ -1034,9 +964,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               await fbUser.delete().catch(() => {});
             }
             await firebaseSignOut(auth).catch(() => {});
-            if (Capacitor.isNativePlatform()) {
-              await SocialLogin.logout({ provider: 'google' }).catch(() => {});
-            }
             activePortalRef.current = null;
             setUser(null);
             setCustomSession(null);
@@ -1066,9 +993,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               await fbUser.delete().catch(() => {});
             }
             await firebaseSignOut(auth).catch(() => {});
-            if (Capacitor.isNativePlatform()) {
-              await SocialLogin.logout({ provider: 'google' }).catch(() => {});
-            }
             activePortalRef.current = null;
             setUser(null);
             setCustomSession(null);
@@ -1389,9 +1313,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       await firebaseSignOut(auth);
     } catch {
       // ignore sign-out error
-    }
-    if (Capacitor.isNativePlatform()) {
-      await SocialLogin.logout({ provider: 'google' }).catch(() => {});
     }
     clearStaleBrowserSessionData();
     activePortalRef.current = null;

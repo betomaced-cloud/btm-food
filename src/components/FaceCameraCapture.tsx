@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, CheckCircle2, ImagePlus, RefreshCw, ShieldAlert } from 'lucide-react';
+import {
+  captureNativePhoto,
+  isNativeCameraAvailable,
+} from '../lib/native-camera.ts';
 
 interface FaceCameraCaptureProps {
   value: string;
@@ -59,6 +63,7 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
   hideRetakeButton = false,
   allowGalleryFallback = true,
 }) => {
+  const isNative = isNativeCameraAvailable();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -79,8 +84,37 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
     setCameraActive(false);
   }, []);
 
+  const openNativeCamera = useCallback(async () => {
+    if (disabled || starting) return;
+    setCameraError(null);
+    setStarting(true);
+    try {
+      const dataUrl = await captureNativePhoto({
+        source: 'camera',
+        direction: 'front',
+        maxWidth: 560,
+        quality: 85,
+      });
+      if (dataUrl) {
+        onChange(dataUrl);
+      }
+    } catch (err) {
+      setCameraError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível abrir a câmera nativa do celular.'
+      );
+    } finally {
+      setStarting(false);
+    }
+  }, [disabled, starting, onChange]);
+
   const startCamera = useCallback(async () => {
     if (disabled) return;
+    if (isNative) {
+      await openNativeCamera();
+      return;
+    }
     stopStream();
     setCameraError(null);
     setStarting(true);
@@ -120,16 +154,17 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
     } finally {
       setStarting(false);
     }
-  }, [disabled, stopStream]);
+  }, [disabled, isNative, openNativeCamera, stopStream]);
 
   useEffect(() => {
-    if (autoStart && !value && !disabled) {
+    // No APK nativo, só pede permissão e abre a câmera nativa quando o usuário tocar no botão.
+    if (!isNative && autoStart && !value && !disabled) {
       void startCamera();
     }
     return () => {
       stopStream();
     };
-  }, [autoStart, value, disabled, startCamera, stopStream]);
+  }, [isNative, autoStart, value, disabled, startCamera, stopStream]);
 
   useEffect(() => {
     if (cameraActive && streamRef.current && videoRef.current) {
@@ -194,13 +229,40 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
 
   const handleRetake = () => {
     onChange('');
+    if (isNative) {
+      void openNativeCamera();
+      return;
+    }
     if (!cameraUnsupported) {
       void startCamera();
     }
   };
 
-  const openGalleryPicker = () => {
+  const openGalleryPicker = async () => {
     if (disabled || processingFile) return;
+    if (isNative) {
+      setCameraError(null);
+      setProcessingFile(true);
+      try {
+        const dataUrl = await captureNativePhoto({
+          source: 'photos',
+          maxWidth: 560,
+          quality: 85,
+        });
+        if (dataUrl) {
+          onChange(dataUrl);
+        }
+      } catch (err) {
+        setCameraError(
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível abrir a galeria do celular.'
+        );
+      } finally {
+        setProcessingFile(false);
+      }
+      return;
+    }
     galleryInputRef.current?.click();
   };
 
@@ -242,19 +304,19 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
           {!hideRetakeButton && (
             <button
               type="button"
-              disabled={disabled}
+              disabled={disabled || starting}
               onClick={handleRetake}
               className="w-full h-10 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              {retakeLabel}
+              {starting ? 'Abrindo câmera...' : retakeLabel}
             </button>
           )}
         </div>
       ) : (
         <div className="space-y-2.5">
           <div className="relative w-full max-w-[300px] mx-auto aspect-[4/3] rounded-2xl overflow-hidden bg-neutral-900 border-2 border-[#FF6A00]/40 flex items-center justify-center">
-            {cameraActive ? (
+            {cameraActive && !isNative ? (
               <>
                 <video
                   ref={videoRef}
@@ -272,7 +334,9 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
                 <Camera className="w-7 h-7 mx-auto text-[#FF6A00]" />
                 <p>
                   {starting
-                    ? 'Abrindo câmera frontal...'
+                    ? 'Abrindo câmera do celular...'
+                    : isNative
+                    ? 'Toque abaixo para liberar a permissão e abrir a câmera nativa do celular'
                     : cameraUnsupported
                     ? 'Câmera frontal indisponível neste navegador'
                     : 'Clique abaixo para abrir a câmera frontal'}
@@ -288,7 +352,7 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
             </div>
           )}
 
-          {cameraActive ? (
+          {cameraActive && !isNative ? (
             <div className="space-y-2">
               <button
                 type="button"
@@ -303,7 +367,7 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
                 <button
                   type="button"
                   disabled={disabled || processingFile}
-                  onClick={openGalleryPicker}
+                  onClick={() => void openGalleryPicker()}
                   className="w-full h-10 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-neutral-700 text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                   <ImagePlus className="w-4 h-4 text-[#FF6A00]" />
@@ -311,12 +375,12 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
                 </button>
               )}
             </div>
-          ) : cameraUnsupported && allowGalleryFallback ? (
+          ) : !isNative && cameraUnsupported && allowGalleryFallback ? (
             <div className="space-y-2">
               <button
                 type="button"
                 disabled={disabled || processingFile}
-                onClick={openGalleryPicker}
+                onClick={() => void openGalleryPicker()}
                 className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
               >
                 <ImagePlus className="w-4 h-4" />
@@ -341,13 +405,17 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
                 className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
               >
                 <Camera className="w-4 h-4" />
-                {starting ? 'Iniciando câmera...' : 'Abrir Câmera Frontal'}
+                {starting
+                  ? 'Abrindo câmera...'
+                  : isNative
+                  ? 'Abrir Câmera do Celular'
+                  : 'Abrir Câmera Frontal'}
               </button>
               {allowGalleryFallback && (
                 <button
                   type="button"
                   disabled={disabled || processingFile}
-                  onClick={openGalleryPicker}
+                  onClick={() => void openGalleryPicker()}
                   className="w-full h-10 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-neutral-700 text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                   <ImagePlus className="w-4 h-4 text-[#FF6A00]" />

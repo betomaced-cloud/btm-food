@@ -117,27 +117,46 @@
               })
               .catch(function () {});
           }
-          try {
-            window.localStorage.clear();
-          } catch (_) {}
-          window.addEventListener('pagehide', function () {
+          var isNativeGoogleBridge =
+            (window.location.search || '').indexOf('native_google_auth=1') !== -1 ||
+            (function () {
+              try {
+                return window.sessionStorage.getItem('btm_native_google_auth') === '1';
+              } catch (_) {
+                return false;
+              }
+            })();
+          if (isNativeGoogleBridge) {
+            try {
+              window.sessionStorage.setItem('btm_native_google_auth', '1');
+            } catch (_) {}
+          }
+          if (!isNativeGoogleBridge) {
             try {
               window.localStorage.clear();
-              window.sessionStorage.clear();
             } catch (_) {}
-            if ('caches' in window) {
-              window.caches
-                .keys()
-                .then(function (keys) {
-                  return Promise.all(
-                    keys.map(function (k) {
-                      return window.caches.delete(k);
-                    })
-                  );
-                })
-                .catch(function () {});
-            }
-          });
+            window.addEventListener('pagehide', function () {
+              try {
+                if (window.sessionStorage.getItem('btm_native_google_auth') === '1') {
+                  return;
+                }
+                window.localStorage.clear();
+                window.sessionStorage.clear();
+              } catch (_) {}
+              if ('caches' in window) {
+                window.caches
+                  .keys()
+                  .then(function (keys) {
+                    return Promise.all(
+                      keys.map(function (k) {
+                        return window.caches.delete(k);
+                      })
+                    );
+                  })
+                  .catch(function () {});
+              }
+            });
+          }
           if ('serviceWorker' in navigator) {
             var regSw = function () {
               navigator.serviceWorker
