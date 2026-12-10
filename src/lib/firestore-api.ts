@@ -13,6 +13,7 @@ import {
   getDocs,
   limit,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -2344,21 +2345,45 @@ export async function executeFirestoreApi<T = unknown>(
   // 11. CUPONS, NOTIFICAÇÕES, SUPORTE, FEEDBACKS
   // ------------------------------------------
   if (pathname === '/api/cupons' && method === 'POST') {
+    const cleanCode = String(body.codigo ?? '')
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, '');
+    if (!cleanCode || cleanCode.length < 3) {
+      throw new Error('Informe um código de cupom com pelo menos 3 caracteres.');
+    }
+
+    const existingList = await listCollection<Cupom>('cupons', 300);
+    if (existingList.some((c) => c.codigo.trim().toUpperCase() === cleanCode)) {
+      throw new Error(`O cupom ${cleanCode} já existe. Escolha outro código.`);
+    }
+
+    const isEspecial = Boolean(body.especial);
     const id = generateNumericId();
     const cupom: Cupom = {
       id,
-      codigo: String(body.codigo ?? '').trim().toUpperCase(),
+      codigo: cleanCode,
       tipo: (body.tipo as Cupom['tipo']) || 'FIXO',
-      valor: toFixedMoney(Number(body.valor ?? 0)),
-      minSubtotal: toFixedMoney(Number(body.minSubtotal ?? 0)),
+      valor:
+        (body.tipo as Cupom['tipo']) === 'FRETE_GRATIS'
+          ? '0.00'
+          : toFixedMoney(Math.max(0, Number(body.valor ?? 0))),
+      minSubtotal: toFixedMoney(Math.max(0, Number(body.minSubtotal ?? 0))),
       lojaId: body.lojaId ? Number(body.lojaId) : null,
       lojasIds: Array.isArray(body.lojasIds) ? body.lojasIds.map(Number) : [],
       cidade: String(body.cidade ?? '').trim(),
       clienteId: body.clienteId ? Number(body.clienteId) : null,
-      maxUsos: body.maxUsos ? Number(body.maxUsos) : null,
+      maxUsos: isEspecial ? 1 : body.maxUsos ? Number(body.maxUsos) : null,
       validadeAte: body.validadeAte ? String(body.validadeAte) : null,
       ativo: body.ativo !== false,
       usos: 0,
+      especial: isEspecial,
+      descricao: String(body.descricao ?? '').trim().slice(0, 140),
+      usadoPorClienteId: null,
+      usadoPorNome: null,
+      usadoPorEmail: null,
+      usadoEm: null,
+      usadoPedidoId: null,
       createdAt: nowIso(),
     };
     await putDoc('cupons', String(id), cupom as unknown as Record<string, unknown>);
@@ -2370,6 +2395,15 @@ export async function executeFirestoreApi<T = unknown>(
     const id = Number(cupomMatch[1]);
     const found = await findDocById<Cupom>('cupons', id);
     if (!found) throw new Error('Cupom não encontrado.');
+    if (
+      found.data.especial &&
+      body.ativo === true &&
+      (found.data.usos >= 1 || Boolean(found.data.usadoPorNome))
+    ) {
+      throw new Error(
+        'Este cupom especial de uso único já foi utilizado e não pode ser reativado.'
+      );
+    }
     await putDoc('cupons', found.docId, stripUndefined({ ...body }));
     return { ...found.data, ...body } as T;
   }
@@ -2541,14 +2575,59 @@ export async function executeFirestoreApi<T = unknown>(
     let cupomMensagem = '';
     if (cupomCodigo) {
       const matched = cupons.find(
-        (c) => c.ativo && c.codigo.toUpperCase() === cupomCodigo
+        (c) => c.codigo.trim().toUpperCase() === cupomCodigo
       );
+      const isSpecialAlreadyUsed = Boolean(
+        matched?.especial && ((matched.usos || 0) >= 1 || matched.usadoPorNome)
+      );
+      const isExpired = Boolean(
+        matched?.validadeAte &&
+          (() => {
+            const raw = String(matched.validadeAte).trim();
+            const exp = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+              ? new Date(`${raw}T23:59:59.999`)
+              : new Date(raw);
+            return !Number.isNaN(exp.getTime()) && Date.now() > exp.getTime();
+          })()
+      );
+      const multiIds = Array.isArray(matched?.lojasIds) ? matched.lojasIds : [];
+      const storeMismatch = Boolean(
+        matched &&
+          ((multiIds.length > 0 && !multiIds.includes(lojaId)) ||
+            (multiIds.length === 0 &&
+              matched.lojaId != null &&
+              matched.lojaId !== lojaId))
+      );
+      const cityMismatch = Boolean(
+        matched?.cidade &&
+          matched.cidade.trim() &&
+          !String(loja?.cidade ?? '')
+            .trim()
+            .toLowerCase()
+            .includes(matched.cidade.trim().toLowerCase())
+      );
+
       if (!matched) {
-        cupomMensagem = 'Cupom inválido ou pausado.';
+        cupomMensagem = 'Cupom inválido ou não encontrado.';
+      } else if (isSpecialAlreadyUsed) {
+        cupomMensagem = 'Este cupom especial de uso único já foi utilizado.';
+      } else if (!matched.ativo) {
+        cupomMensagem = 'Este cupom está pausado ou indisponível.';
+      } else if (
+        matched.clienteId != null &&
+        matched.clienteId !== (clienteId ?? null)
+      ) {
+        cupomMensagem = `Cupom ${matched.codigo} é exclusivo para outro cliente.`;
+      } else if (storeMismatch) {
+        cupomMensagem = `Cupom ${matched.codigo} não é válido para esta loja.`;
+      } else if (cityMismatch) {
+        cupomMensagem = `Cupom ${matched.codigo} válido apenas para ${matched.cidade}.`;
+      } else if (isExpired) {
+        cupomMensagem = `Cupom ${matched.codigo} expirou.`;
+      } else if (matched.maxUsos && (matched.usos || 0) >= matched.maxUsos) {
+        cupomMensagem = 'Este cupom atingiu o limite de usos.';
       } else if (toCents(matched.minSubtotal) > subtotalCents) {
         cupomMensagem = `Pedido mínimo para este cupom: R$ ${matched.minSubtotal}.`;
-      } else if (matched.maxUsos && matched.usos >= matched.maxUsos) {
-        cupomMensagem = 'Este cupom atingiu o limite de usos.';
       } else {
         cupomValido = true;
         if (matched.tipo === 'FRETE_GRATIS') {
@@ -2560,7 +2639,9 @@ export async function executeFirestoreApi<T = unknown>(
         } else {
           descontoCupom = fromCents(toCents(matched.valor));
         }
-        cupomMensagem = `Cupom ${matched.codigo} aplicado!`;
+        cupomMensagem = matched.especial
+          ? `Cupom Especial ${matched.codigo} aplicado (uso único)!`
+          : `Cupom ${matched.codigo} aplicado!`;
       }
     }
 
@@ -2702,19 +2783,79 @@ export async function executeFirestoreApi<T = unknown>(
       updatedAt: ts,
     };
 
-    await putDoc('pedidos', String(id), pedido as unknown as Record<string, unknown>);
+    const clienteRec = clienteId
+      ? await findDocById<Cliente>('clientes', clienteId)
+      : null;
+    const resolvedBuyerName = String(
+      clienteRec?.data.nome ||
+        body.clienteNome ||
+        auth.currentUser?.displayName ||
+        'Cliente'
+    ).trim();
+    const resolvedBuyerEmail = String(
+      clienteRec?.data.email || auth.currentUser?.email || ''
+    )
+      .trim()
+      .toLowerCase();
 
-    if (clienteId && quote.creditoAplicado > 0) {
-      const cli = await findDocById<Cliente>('clientes', clienteId);
-      if (cli) {
-        const nextSaldo = Math.max(
-          0,
-          toCents(cli.data.saldoCreditos) - toCents(quote.creditoAplicado)
-        );
-        await putDoc('clientes', cli.docId, {
-          saldoCreditos: fromCents(nextSaldo).toFixed(2),
+    // Resgate atômico do cupom (garante uso único real para Cupom Especial e registra o nome de quem usou)
+    if (quote.cupomValido && quote.cupomCodigo) {
+      const allCupons = await listCollection<Cupom>('cupons', 300);
+      const targetCupom = allCupons.find(
+        (c) => c.codigo.trim().toUpperCase() === quote.cupomCodigo.toUpperCase()
+      );
+      if (targetCupom) {
+        const cupomRef = doc(db, 'cupons', String(targetCupom.id));
+        await runTransaction(db, async (tx) => {
+          const snap = await tx.get(cupomRef);
+          if (!snap.exists()) {
+            throw new Error('Cupom não encontrado.');
+          }
+          const fresh = snap.data() as Cupom;
+          const currentUsos = Number(fresh.usos || 0);
+          if (fresh.especial && (currentUsos >= 1 || Boolean(fresh.usadoPorNome))) {
+            throw new Error(
+              'Este cupom especial de uso único já foi utilizado.'
+            );
+          }
+          if (!fresh.ativo) {
+            throw new Error('Este cupom foi pausado ou encerrado.');
+          }
+          if (fresh.maxUsos && currentUsos >= fresh.maxUsos) {
+            throw new Error('Este cupom atingiu o limite de usos.');
+          }
+
+          const nextUsos = currentUsos + 1;
+          const reachedLimit = Boolean(
+            fresh.especial || (fresh.maxUsos && nextUsos >= fresh.maxUsos)
+          );
+          tx.set(
+            cupomRef,
+            {
+              usos: nextUsos,
+              ativo: reachedLimit ? false : fresh.ativo,
+              usadoPorClienteId: clienteId ?? null,
+              usadoPorNome: resolvedBuyerName,
+              usadoPorEmail: resolvedBuyerEmail || null,
+              usadoEm: ts,
+              usadoPedidoId: id,
+            },
+            { merge: true }
+          );
         });
       }
+    }
+
+    await putDoc('pedidos', String(id), pedido as unknown as Record<string, unknown>);
+
+    if (clienteId && quote.creditoAplicado > 0 && clienteRec) {
+      const nextSaldo = Math.max(
+        0,
+        toCents(clienteRec.data.saldoCreditos) - toCents(quote.creditoAplicado)
+      );
+      await putDoc('clientes', clienteRec.docId, {
+        saldoCreditos: fromCents(nextSaldo).toFixed(2),
+      });
     }
 
     return pedido as T;

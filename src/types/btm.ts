@@ -19,6 +19,7 @@ export const ADM_SIDEBAR_TABS = [
   'Cliente',
   'Pedidos',
   'Cupom e Avisos',
+  'Cupom Especial',
   'Cartões Presente BTM',
   'Sócios',
   'Colaboradores',
@@ -34,6 +35,7 @@ export const SOCIO_PERMISSION_TABS = [
   'Cliente',
   'Pedidos',
   'Cupom e Avisos',
+  'Cupom Especial',
   'Financeiro',
 ] as const;
 
@@ -539,6 +541,13 @@ export interface Cupom {
   validadeAte?: string | null;
   ativo: boolean;
   usos: number;
+  especial?: boolean;
+  descricao?: string;
+  usadoPorClienteId?: number | null;
+  usadoPorNome?: string | null;
+  usadoPorEmail?: string | null;
+  usadoEm?: string | null;
+  usadoPedidoId?: number | null;
   createdAt: string;
 }
 

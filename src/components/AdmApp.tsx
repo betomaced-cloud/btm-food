@@ -30,6 +30,7 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Store,
   Tag,
   Trash2,
@@ -96,6 +97,7 @@ import {
 } from '../types/btm.ts';
 import { CustomPortalSessionInfo } from '../context/AuthContext.tsx';
 import { AdmPeakChart, AdmPeakPoint } from './adm/AdmPeakChart.tsx';
+import { AdmSpecialCouponsTab } from './adm/AdmSpecialCouponsTab.tsx';
 import { BirthDateAgeFields, PasswordInput } from './PortalChrome.tsx';
 import { AdmEditableTermsSection } from './AdmEditableTermsSection.tsx';
 import { AdmLiveMap } from './AdmLiveMap.tsx';
@@ -124,6 +126,7 @@ const TAB_ICON_MAP: Record<AdmSidebarTab, React.ReactNode> = {
   Cliente: <Users className="w-4 h-4 shrink-0" />,
   Pedidos: <ClipboardList className="w-4 h-4 shrink-0" />,
   'Cupom e Avisos': <Tag className="w-4 h-4 shrink-0" />,
+  'Cupom Especial': <Sparkles className="w-4 h-4 shrink-0" />,
   'Cartões Presente BTM': <Gift className="w-4 h-4 shrink-0" />,
   Sócios: <Briefcase className="w-4 h-4 shrink-0" />,
   Colaboradores: <UserCheck className="w-4 h-4 shrink-0" />,
@@ -3700,11 +3703,11 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             <div className="bg-white border border-[#FFD6BA] rounded-xl overflow-hidden shadow-xs">
               <div className="px-4 py-3 bg-[#FF6A00] text-white flex items-center justify-between">
                 <h3 className="text-xs font-extrabold uppercase text-white">
-                  Cupons Cadastrados ({data.cupons.length})
+                  Cupons Cadastrados ({data.cupons.filter((c) => !c.especial).length})
                 </h3>
               </div>
               <div className="divide-y divide-slate-100">
-                {data.cupons.map((cp) => {
+                {data.cupons.filter((c) => !c.especial).map((cp) => {
                   const targetLoja = cp.lojaId
                     ? data.lojas.find((l) => l.id === cp.lojaId)?.nome
                     : null;
@@ -3962,6 +3965,19 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               </div>
             )}
           </div>
+        )}
+
+        {/* ==================== TAB 6A: CUPOM ESPECIAL (USO ÚNICO) ==================== */}
+        {activeTab === 'Cupom Especial' && (
+          <AdmSpecialCouponsTab
+            data={data}
+            isWorking={isWorking}
+            isSocio={isSocio}
+            lockedCity={lockedCity}
+            apiFetch={apiFetch}
+            runAdmCall={runAdmCall}
+            onNotify={onNotify}
+          />
         )}
 
         {/* ======================== TAB 6B: CARTÕES PRESENTE BTM ======================== */}
