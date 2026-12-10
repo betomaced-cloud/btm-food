@@ -8,6 +8,7 @@ import {
   Bell,
   BellOff,
   Bike,
+  Briefcase,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -20,6 +21,7 @@ import {
   Flame,
   Gift,
   HeartHandshake,
+  Home,
   Loader2,
   LocateFixed,
   Lock,
@@ -27,6 +29,7 @@ import {
   MessageCircle,
   Mic,
   Minus,
+  Pencil,
   Plus,
   QrCode,
   Scale,
@@ -105,14 +108,42 @@ import {
   isValidNonZeroCoords,
 } from '../lib/geo-validation.ts';
 import { ClientFoodCarousel } from './ClientFoodCarousel.tsx';
+import type { SavedClientAddress } from '../types/btm.ts';
 
-interface SavedClientAddress {
-  id: string;
-  apelido: string;
-  endereco: string;
-  estradaDeChao: boolean;
-  lat: number;
-  lng: number;
+type ClientAddressKind = 'CASA' | 'TRABALHO' | 'OUTRO';
+
+function detectAddressKind(addr: {
+  id?: string;
+  tipo?: ClientAddressKind;
+  apelido?: string;
+}): ClientAddressKind {
+  if (addr.tipo === 'CASA' || addr.tipo === 'TRABALHO' || addr.tipo === 'OUTRO') {
+    return addr.tipo;
+  }
+  const idLower = String(addr.id ?? '').toLowerCase();
+  const labelNorm = String(addr.apelido ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+  if (
+    idLower === 'casa' ||
+    idLower === 'principal' ||
+    labelNorm === 'casa' ||
+    labelNorm === 'endereco principal' ||
+    labelNorm.startsWith('minha casa')
+  ) {
+    return 'CASA';
+  }
+  if (
+    idLower === 'trabalho' ||
+    labelNorm === 'trabalho' ||
+    labelNorm === 'servico' ||
+    labelNorm.startsWith('meu trabalho')
+  ) {
+    return 'TRABALHO';
+  }
+  return 'OUTRO';
 }
 
 function getClientAddressesStorageKey(clienteId?: number | null): string {
@@ -1166,8 +1197,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       savedAddresses[0] ??
       null;
     if (activeAddr) {
+      const kind = detectAddressKind(activeAddr);
       setEditingAddressId(activeAddr.id);
-      setAddressApelidoDraft(activeAddr.apelido);
+      setAddressApelidoDraft(
+        kind === 'CASA' ? 'Casa' : kind === 'TRABALHO' ? 'Trabalho' : activeAddr.apelido
+      );
       setAddressDraft(activeAddr.endereco);
       setEstradaDeChaoDraft(Boolean(activeAddr.estradaDeChao));
       setEditAddrPinCoords({ lat: activeAddr.lat, lng: activeAddr.lng });
@@ -1182,8 +1216,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       setEditAddrRealLocationOk(hasValidSavedRealLoc);
       setEditAddrLocationSource(null);
     } else {
-      setEditingAddressId('NEW');
-      setAddressApelidoDraft('Endereço principal');
+      setEditingAddressId('casa');
+      setAddressApelidoDraft('Casa');
       setAddressDraft(customEndereco || myCliente?.enderecoPadrao || '');
       setEstradaDeChaoDraft(Boolean(myCliente?.estradaDeChao));
       setEditAddrPinCoords(destinoCoords);
@@ -1338,17 +1372,37 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const persistSavedAddresses = useCallback(
     (list: SavedClientAddress[], clienteId?: number | null) => {
-      setSavedAddresses(list);
+      const normalized = list.map((item) => {
+        const kind = detectAddressKind(item);
+        return {
+          ...item,
+          tipo: kind,
+          apelido:
+            kind === 'CASA'
+              ? 'Casa'
+              : kind === 'TRABALHO'
+              ? 'Trabalho'
+              : item.apelido.trim() || 'Outro local',
+        };
+      });
+      setSavedAddresses(normalized);
+      const targetId = clienteId ?? activeCliente?.id ?? myCliente?.id;
       try {
         localStorage.setItem(
-          getClientAddressesStorageKey(clienteId ?? activeCliente?.id ?? myCliente?.id),
-          JSON.stringify(list)
+          getClientAddressesStorageKey(targetId),
+          JSON.stringify(normalized)
         );
       } catch {
         // ignore storage quota errors
       }
+      if (targetId && apiFetch) {
+        void apiFetch(`/api/clientes/${targetId}/flags`, {
+          method: 'PATCH',
+          body: JSON.stringify({ enderecosSalvos: normalized }),
+        }).catch(() => {});
+      }
     },
-    [activeCliente?.id, myCliente?.id]
+    [activeCliente?.id, myCliente?.id, apiFetch]
   );
 
   useEffect(() => {
@@ -1356,35 +1410,89 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     if (!cli) return;
     const key = getClientAddressesStorageKey(cli.id);
     let parsed: SavedClientAddress[] = [];
-    try {
-      const raw = localStorage.getItem(key);
-      if (raw) {
-        const arr = JSON.parse(raw);
-        if (Array.isArray(arr)) {
-          parsed = arr
-            .filter((item) => item && typeof item.endereco === 'string' && item.endereco.trim())
-            .map((item, idx) => ({
-              id: typeof item.id === 'string' && item.id ? item.id : `addr-${idx + 1}`,
-              apelido:
-                typeof item.apelido === 'string' && item.apelido.trim()
-                  ? item.apelido.trim()
-                  : `Endereço ${idx + 1}`,
-              endereco: item.endereco.trim(),
-              estradaDeChao: Boolean(item.estradaDeChao),
-              lat: typeof item.lat === 'number' && Number.isFinite(item.lat) ? item.lat : cli.lat ?? ALEGRE_ES_CENTER.lat,
-              lng: typeof item.lng === 'number' && Number.isFinite(item.lng) ? item.lng : cli.lng ?? ALEGRE_ES_CENTER.lng,
-            }));
+    const cloudList = Array.isArray(cli.enderecosSalvos) ? cli.enderecosSalvos : [];
+    const sourceRawList: unknown[] = (() => {
+      if (cloudList.length > 0) return cloudList;
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr)) return arr;
         }
+      } catch {
+        // ignore parse error
       }
-    } catch {
-      parsed = [];
-    }
+      return [];
+    })();
 
-    if (parsed.length === 0) {
+    parsed = sourceRawList
+      .filter(
+        (item): item is Record<string, unknown> =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as Record<string, unknown>).endereco === 'string' &&
+          String((item as Record<string, unknown>).endereco).trim().length > 0
+      )
+      .map((item, idx) => {
+        const rawId =
+          typeof item.id === 'string' && item.id ? item.id : `addr-${idx + 1}`;
+        const rawApelido =
+          typeof item.apelido === 'string' && item.apelido.trim()
+            ? item.apelido.trim()
+            : `Endereço ${idx + 1}`;
+        const rawTipo =
+          item.tipo === 'CASA' || item.tipo === 'TRABALHO' || item.tipo === 'OUTRO'
+            ? (item.tipo as ClientAddressKind)
+            : undefined;
+        const kind = detectAddressKind({
+          id: rawId,
+          tipo: rawTipo,
+          apelido: rawApelido,
+        });
+        return {
+          id: kind === 'CASA' ? 'casa' : kind === 'TRABALHO' ? 'trabalho' : rawId,
+          tipo: kind,
+          apelido:
+            kind === 'CASA'
+              ? 'Casa'
+              : kind === 'TRABALHO'
+              ? 'Trabalho'
+              : rawApelido,
+          endereco: String(item.endereco).trim(),
+          estradaDeChao: Boolean(item.estradaDeChao),
+          lat:
+            typeof item.lat === 'number' && Number.isFinite(item.lat)
+              ? item.lat
+              : cli.lat ?? ALEGRE_ES_CENTER.lat,
+          lng:
+            typeof item.lng === 'number' && Number.isFinite(item.lng)
+              ? item.lng
+              : cli.lng ?? ALEGRE_ES_CENTER.lng,
+        };
+      });
+
+    // Deduplica Casa / Trabalho preservando o mais recente caso exista legado duplicado
+    const deduped: SavedClientAddress[] = [];
+    for (const item of parsed) {
+      if (item.tipo === 'CASA' || item.tipo === 'TRABALHO') {
+        const idx = deduped.findIndex((x) => x.tipo === item.tipo);
+        if (idx >= 0) {
+          deduped[idx] = item;
+        } else {
+          deduped.push(item);
+        }
+      } else {
+        deduped.push(item);
+      }
+    }
+    parsed = deduped;
+
+    if (parsed.length === 0 && cli.enderecoPadrao?.trim()) {
       const initial: SavedClientAddress = {
-        id: 'principal',
-        apelido: 'Endereço principal',
-        endereco: cli.enderecoPadrao || '',
+        id: 'casa',
+        tipo: 'CASA',
+        apelido: 'Casa',
+        endereco: cli.enderecoPadrao.trim(),
         estradaDeChao: Boolean(cli.estradaDeChao),
         lat: cli.lat ?? ALEGRE_ES_CENTER.lat,
         lng: cli.lng ?? ALEGRE_ES_CENTER.lng,
@@ -1657,11 +1765,24 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     }
     setQuickAddrBusy(true);
     try {
+      const rawLabel = quickAddrApelido.trim();
+      const detectedKind = detectAddressKind({ apelido: rawLabel || 'Casa' });
       const apelidoClean =
-        quickAddrApelido.trim() || `Endereço ${savedAddresses.length + 1}`;
+        detectedKind === 'CASA'
+          ? 'Casa'
+          : detectedKind === 'TRABALHO'
+          ? 'Trabalho'
+          : rawLabel || `Endereço ${savedAddresses.length + 1}`;
       const effectiveEstrada = isEstradaDeChaoTravada ? true : quickAddrEstrada;
+      const newId =
+        detectedKind === 'CASA'
+          ? 'casa'
+          : detectedKind === 'TRABALHO'
+          ? 'trabalho'
+          : `addr-${Date.now()}`;
       const newAddr: SavedClientAddress = {
-        id: `addr-${Date.now()}`,
+        id: newId,
+        tipo: detectedKind,
         apelido: apelidoClean,
         endereco: cleaned,
         estradaDeChao: effectiveEstrada,
@@ -1669,7 +1790,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         lng: quickAddrPinCoords.lng,
       };
       const targetCli = activeCliente ?? myCliente;
-      const nextList = [...savedAddresses, newAddr];
+      const nextList =
+        detectedKind === 'CASA' || detectedKind === 'TRABALHO'
+          ? savedAddresses.some((a) => detectAddressKind(a) === detectedKind)
+            ? savedAddresses.map((a) =>
+                detectAddressKind(a) === detectedKind ? newAddr : a
+              )
+            : [...savedAddresses, newAddr]
+          : [...savedAddresses, newAddr];
       persistSavedAddresses(nextList, targetCli?.id);
       setQuickAddrApelido('');
       setQuickAddrText('');
@@ -5593,25 +5721,37 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     <div className="space-y-1.5">
                       {savedAddresses.map((addr) => {
                         const isSel = addr.id === (activeSavedAddress?.id ?? '');
+                        const kind = detectAddressKind(addr);
                         return (
                           <button
                             key={addr.id}
                             type="button"
                             disabled={busy}
                             onClick={() => void handleSelectSavedAddress(addr)}
-                            className={`w-full text-left px-2.5 py-2 rounded-lg border flex items-center justify-between gap-2 transition-colors ${
+                            className={`w-full text-left px-2.5 py-2 rounded-lg border flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                               isSel
                                 ? 'bg-[#FFF0E6] border-[#FF6A00]'
                                 : 'bg-white border-[#FFD6BA] hover:border-[#FF6A00]'
                             }`}
                           >
-                            <div className="min-w-0">
-                              <p className="font-extrabold text-neutral-900 text-xs truncate">
-                                {addr.apelido}
-                              </p>
-                              <p className="text-[11px] text-neutral-600 truncate">
-                                {addr.endereco}
-                              </p>
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-7 h-7 rounded-lg bg-[#FFF0E6] text-[#FF6A00] flex items-center justify-center shrink-0">
+                                {kind === 'CASA' ? (
+                                  <Home className="w-3.5 h-3.5" />
+                                ) : kind === 'TRABALHO' ? (
+                                  <Briefcase className="w-3.5 h-3.5" />
+                                ) : (
+                                  <MapPin className="w-3.5 h-3.5" />
+                                )}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="font-extrabold text-neutral-900 text-xs truncate">
+                                  {addr.apelido}
+                                </p>
+                                <p className="text-[11px] text-neutral-600 truncate">
+                                  {addr.endereco}
+                                </p>
+                              </div>
                             </div>
                             <span
                               className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold shrink-0 ${
@@ -5620,7 +5760,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                                   : 'bg-emerald-100 text-emerald-800'
                               }`}
                             >
-                              {addr.estradaDeChao ? 'Estrada de chão' : 'Estrada pavimentada'}
+                              {addr.estradaDeChao ? 'Estrada de chão' : 'Pavimentada'}
                             </span>
                           </button>
                         );
@@ -7799,100 +7939,184 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             </div>
 
             <div className="p-4 sm:p-5 space-y-4 apk-modal-scroll">
-              {/* Lista de Endereços Salvos (cada endereço tem seu próprio tipo) */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-extrabold text-[#FF6A00]">
-                    Endereços salvos ({savedAddresses.length})
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingAddressId('NEW');
-                      setAddressApelidoDraft('');
-                      setAddressDraft('');
-                      setEstradaDeChaoDraft(isEstradaDeChaoTravada ? true : false);
-                      setEditAddrPinCoords(destinoCoords);
-                      setEditAddrPinMoved(false);
-                      setEditAddrRealLocationOk(false);
-                      setEditAddrLocationSource(null);
-                      setAddressSavedMsg(null);
-                    }}
-                    className="h-8 px-2.5 rounded-lg bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] hover:bg-[#FFE3D1] text-[11px] font-extrabold inline-flex items-center gap-1"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Adicionar outro endereço
-                  </button>
-                </div>
+              {(() => {
+                const casaAddr = savedAddresses.find(
+                  (a) => detectAddressKind(a) === 'CASA'
+                );
+                const trabalhoAddr = savedAddresses.find(
+                  (a) => detectAddressKind(a) === 'TRABALHO'
+                );
+                const extraAddresses = savedAddresses.filter((a) => {
+                  const k = detectAddressKind(a);
+                  return k !== 'CASA' && k !== 'TRABALHO';
+                });
 
-                <div className="space-y-2">
-                  {savedAddresses.map((addr) => {
-                    const isSelected = addr.id === (activeSavedAddress?.id ?? '');
-                    return (
-                      <div
-                        key={addr.id}
-                        className={`p-3 rounded-2xl border transition-colors ${
-                          isSelected
-                            ? 'bg-[#FFF8F3] border-[#FF6A00] shadow-xs'
-                            : 'bg-white border-[#FFD6BA] hover:border-[#FF6A00]/60'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditAddrPinCoords({ lat: addr.lat, lng: addr.lng });
-                              setEditAddrPinMoved(false);
-                              const hasValidSavedRealLoc =
-                                isValidNonZeroCoords(addr.lat, addr.lng) &&
-                                !isLegacyStorePlaceholderCoords({
-                                  lat: addr.lat,
-                                  lng: addr.lng,
-                                  endereco: addr.endereco,
-                                });
-                              setEditAddrRealLocationOk(hasValidSavedRealLoc);
-                              setEditAddrLocationSource(null);
+                const startEditingSlot = (
+                  slotKind: ClientAddressKind,
+                  existing?: SavedClientAddress
+                ) => {
+                  if (existing) {
+                    setEditingAddressId(existing.id);
+                    setAddressApelidoDraft(
+                      slotKind === 'CASA'
+                        ? 'Casa'
+                        : slotKind === 'TRABALHO'
+                        ? 'Trabalho'
+                        : existing.apelido
+                    );
+                    setAddressDraft(existing.endereco);
+                    setEstradaDeChaoDraft(
+                      isEstradaDeChaoTravada ? true : Boolean(existing.estradaDeChao)
+                    );
+                    setEditAddrPinCoords({ lat: existing.lat, lng: existing.lng });
+                    setEditAddrPinMoved(false);
+                    const hasValidLoc =
+                      isValidNonZeroCoords(existing.lat, existing.lng) &&
+                      !isLegacyStorePlaceholderCoords({
+                        lat: existing.lat,
+                        lng: existing.lng,
+                        endereco: existing.endereco,
+                      });
+                    setEditAddrRealLocationOk(hasValidLoc);
+                    setEditAddrLocationSource(null);
+                  } else {
+                    setEditingAddressId(
+                      slotKind === 'CASA'
+                        ? 'casa'
+                        : slotKind === 'TRABALHO'
+                        ? 'trabalho'
+                        : 'NEW'
+                    );
+                    setAddressApelidoDraft(
+                      slotKind === 'CASA'
+                        ? 'Casa'
+                        : slotKind === 'TRABALHO'
+                        ? 'Trabalho'
+                        : ''
+                    );
+                    setAddressDraft('');
+                    setEstradaDeChaoDraft(isEstradaDeChaoTravada ? true : false);
+                    setEditAddrPinCoords(destinoCoords);
+                    setEditAddrPinMoved(false);
+                    setEditAddrRealLocationOk(false);
+                    setEditAddrLocationSource(null);
+                  }
+                  setAddressSavedMsg(null);
+                };
+
+                const activeEditingKind: ClientAddressKind =
+                  editingAddressId === 'casa'
+                    ? 'CASA'
+                    : editingAddressId === 'trabalho'
+                    ? 'TRABALHO'
+                    : editingAddressId === 'NEW'
+                    ? detectAddressKind({ apelido: addressApelidoDraft || 'OUTRO' })
+                    : detectAddressKind({
+                        id: editingAddressId,
+                        apelido: addressApelidoDraft,
+                      });
+
+                const renderPrimarySlot = (
+                  slotKind: 'CASA' | 'TRABALHO',
+                  slotTitle: string,
+                  addr: SavedClientAddress | undefined
+                ) => {
+                  const isSelected = Boolean(
+                    addr && addr.id === (activeSavedAddress?.id ?? '')
+                  );
+                  const isEditingThis = activeEditingKind === slotKind;
+                  return (
+                    <div
+                      className={`p-3 rounded-2xl border-2 transition-colors ${
+                        isSelected
+                          ? 'bg-[#FFF8F3] border-[#FF6A00] shadow-xs'
+                          : isEditingThis
+                          ? 'bg-[#FFF8F3]/60 border-[#FF6A00]/70'
+                          : 'bg-white border-[#FFD6BA] hover:border-[#FF6A00]/60'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (addr) {
+                              startEditingSlot(slotKind, addr);
                               void handleSelectSavedAddress(addr);
-                            }}
-                            className="flex-1 text-left space-y-1 min-w-0"
+                            } else {
+                              startEditingSlot(slotKind);
+                            }
+                          }}
+                          className="flex-1 text-left flex items-start gap-2.5 min-w-0 cursor-pointer"
+                        >
+                          <div
+                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                              isSelected
+                                ? 'bg-[#FF6A00] text-white'
+                                : 'bg-[#FFF0E6] text-[#FF6A00]'
+                            }`}
                           >
+                            {slotKind === 'CASA' ? (
+                              <Home className="w-4 h-4" />
+                            ) : (
+                              <Briefcase className="w-4 h-4" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span
-                                className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                                  isSelected
-                                    ? 'border-[#FF6A00] bg-[#FF6A00] text-white'
-                                    : 'border-neutral-300 bg-white'
-                                }`}
-                              >
-                                {isSelected && <Check className="w-2.5 h-2.5" />}
-                              </span>
-                              <span className="text-xs font-extrabold text-neutral-900 truncate">
-                                {addr.apelido}
+                              <span className="text-xs font-extrabold text-neutral-900">
+                                {slotTitle}
                               </span>
                               {isSelected && (
                                 <span className="px-1.5 py-0.5 rounded bg-[#FF6A00] text-white text-[9px] font-extrabold uppercase">
-                                  Selecionado
+                                  Em uso
                                 </span>
                               )}
-                              <span
-                                className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
-                                  addr.estradaDeChao
-                                    ? 'bg-amber-100 text-amber-900'
-                                    : 'bg-emerald-100 text-emerald-800'
-                                }`}
-                              >
-                                {addr.estradaDeChao ? 'Estrada de chão' : 'Estrada pavimentada'}
-                              </span>
+                              {addr && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
+                                    addr.estradaDeChao
+                                      ? 'bg-amber-100 text-amber-900'
+                                      : 'bg-emerald-100 text-emerald-800'
+                                  }`}
+                                >
+                                  {addr.estradaDeChao ? 'Estrada de chão' : 'Pavimentada'}
+                                </span>
+                              )}
                             </div>
-                            <p className="text-xs text-neutral-700 pl-5 break-words">
-                              {addr.endereco || 'Endereço sem texto — clique para editar'}
-                            </p>
-                          </button>
+                            {addr ? (
+                              <p className="text-xs text-neutral-700 break-words leading-snug">
+                                {addr.endereco}
+                              </p>
+                            ) : (
+                              <p className="text-[11px] font-semibold text-neutral-500">
+                                Toque para salvar seu endereço de {slotTitle.toLowerCase()}
+                              </p>
+                            )}
+                          </div>
+                        </button>
 
-                          {savedAddresses.length > 1 && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => startEditingSlot(slotKind, addr)}
+                            className="h-8 px-2.5 rounded-lg bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            {addr ? (
+                              <>
+                                <Pencil className="w-3 h-3" />
+                                Editar
+                              </>
+                            ) : (
+                              <>
+                                <Plus className="w-3 h-3" />
+                                Salvar
+                              </>
+                            )}
+                          </button>
+                          {addr && savedAddresses.length > 1 && (
                             <button
                               type="button"
-                              aria-label={`Remover ${addr.apelido}`}
+                              aria-label={`Remover ${slotTitle}`}
                               onClick={() => {
                                 const nextList = savedAddresses.filter(
                                   (a) => a.id !== addr.id
@@ -7902,262 +8126,431 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                                   void handleSelectSavedAddress(nextList[0]);
                                 }
                               }}
-                              className="w-7 h-7 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center shrink-0"
+                              className="w-8 h-8 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center shrink-0 cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Formulário do endereço selecionado ou novo endereço */}
-              <div className="space-y-2.5 pt-2 border-t border-[#FFE5D4]">
-                <p className="text-xs font-extrabold text-[#FF6A00]">
-                  {editingAddressId === 'NEW'
-                    ? 'Novo endereço de entrega'
-                    : `Editando: ${addressApelidoDraft || 'Endereço selecionado'}`}
-                </p>
-
-                <input
-                  type="text"
-                  placeholder="Nome do local (ex: Casa, Trabalho, Sítio...)"
-                  value={addressApelidoDraft}
-                  onChange={(e) => setAddressApelidoDraft(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
-                />
-
-                <CepAddressInput
-                  placeholder="Rua, número, bairro e ponto de referência"
-                  value={addressDraft}
-                  onChange={(nextVal) => {
-                    setAddressDraft(nextVal);
-                    if (addressSavedMsg) setAddressSavedMsg(null);
-                  }}
-                  onLocationResolved={({ lat, lng, source }) => {
-                    if (!isValidNonZeroCoords(lat, lng)) return;
-                    setEditAddrPinCoords({ lat, lng });
-                    setEditAddrPinMoved(true);
-                    setEditAddrRealLocationOk(true);
-                    setEditAddrLocationSource(source);
-                    setAddressSavedMsg(null);
-                  }}
-                />
-
-                <AddressPinMap
-                  value={editAddrPinCoords}
-                  pinLabel="Sua casa aqui"
-                  requireRealLocation
-                  realLocationObtained={editAddrRealLocationOk}
-                  locationSource={editAddrLocationSource}
-                  onRealLocationObtained={(coords) => {
-                    setEditAddrPinCoords(coords);
-                    setEditAddrPinMoved(true);
-                    setEditAddrRealLocationOk(true);
-                    setEditAddrLocationSource('gps');
-                    setAddressSavedMsg(null);
-                  }}
-                  onManualPinChange={(coords) => {
-                    setEditAddrPinCoords(coords);
-                    setEditAddrPinMoved(true);
-                    setEditAddrRealLocationOk(true);
-                    setEditAddrLocationSource('pin');
-                    setAddressSavedMsg(null);
-                  }}
-                  onChange={(coords) => {
-                    setEditAddrPinCoords(coords);
-                  }}
-                />
-
-                <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-3 space-y-2.5 text-xs">
-                  <WeatherResponsibilityWarningBox />
-                  <p className="font-extrabold text-[#FF6A00]">
-                    Meu endereço atual está localizado em:
-                  </p>
-                  {isEstradaDeChaoTravada && (
-                    <div className="rounded-xl bg-red-100 border border-red-400 px-3 py-2 text-[11px] font-extrabold text-red-900 flex items-start gap-2">
-                      <Lock className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
-                      <span>
-                        Seu endereço foi travado automaticamente como Estrada de chão após ocorrência de barro. Você não pode voltar para Estrada pavimentada sozinho — apenas a loja pode corrigir com prova.
-                      </span>
                     </div>
-                  )}
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-2.5 rounded-lg bg-white border border-[#FFD6BA] cursor-pointer hover:border-[#FF6A00] text-center min-w-0">
-                      <input
-                        type="radio"
-                        name="endereco-localizacao-endereco"
-                        checked={estradaDeChaoDraft === true || isEstradaDeChaoTravada}
-                        onChange={() => {
-                          setEstradaDeChaoDraft(true);
-                          setCidadeCapitalDraft(false);
-                        }}
-                        className="w-4 h-4 accent-[#FF6A00] shrink-0"
-                      />
-                      <span className="font-bold text-neutral-800 text-[11px] sm:text-xs leading-tight">
-                        Estrada de chão
-                      </span>
-                    </label>
-                    <label
-                      className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-2.5 rounded-lg border text-center min-w-0 ${
-                        isEstradaDeChaoTravada
-                          ? 'bg-neutral-100 border-neutral-200 opacity-60 cursor-not-allowed'
-                          : 'bg-white border-[#FFD6BA] cursor-pointer hover:border-[#FF6A00]'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="endereco-localizacao-endereco"
-                        disabled={isEstradaDeChaoTravada}
-                        checked={estradaDeChaoDraft === false && !isEstradaDeChaoTravada}
-                        onChange={() => {
-                          if (isEstradaDeChaoTravada) return;
-                          setEstradaDeChaoDraft(false);
-                          setCidadeCapitalDraft(false);
-                        }}
-                        className="w-4 h-4 accent-[#FF6A00] shrink-0"
-                      />
-                      <span className="font-bold text-neutral-800 text-[11px] sm:text-xs leading-tight">
-                        Estrada pavimentada {isEstradaDeChaoTravada ? '(Bloqueado)' : ''}
-                      </span>
-                    </label>
-                  </div>
+                  );
+                };
 
-                  {estradaDeChaoDraft && addressWeatherCheck && (
-                    <div
-                      className={`rounded-xl px-3 py-2 text-[11px] font-bold border flex items-start gap-2 ${
-                        addressWeatherCheck.heavyRain
-                          ? 'bg-red-50 border-red-300 text-red-800'
-                          : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                      }`}
-                    >
-                      <CloudRain className="w-4 h-4 shrink-0 mt-0.5" />
-                      <span>
-                        {addressWeatherCheck.heavyRain
-                          ? HEAVY_RAIN_DIRT_ROAD_MSG
-                          : addressWeatherCheck.summary}
-                      </span>
+                return (
+                  <>
+                    {/* Locais Favoritos: Casa e Trabalho */}
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-extrabold text-[#FF6A00]">
+                          Seus locais salvos
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => startEditingSlot('OUTRO')}
+                          className="h-8 px-2.5 rounded-lg bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] hover:bg-[#FFE3D1] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Outro local
+                        </button>
+                      </div>
+
+                      <div className="space-y-2">
+                        {renderPrimarySlot('CASA', 'Casa', casaAddr)}
+                        {renderPrimarySlot('TRABALHO', 'Trabalho', trabalhoAddr)}
+
+                        {extraAddresses.map((addr) => {
+                          const isSelected = addr.id === (activeSavedAddress?.id ?? '');
+                          return (
+                            <div
+                              key={addr.id}
+                              className={`p-3 rounded-2xl border transition-colors ${
+                                isSelected
+                                  ? 'bg-[#FFF8F3] border-[#FF6A00] shadow-xs'
+                                  : 'bg-white border-[#FFD6BA] hover:border-[#FF6A00]/60'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    startEditingSlot('OUTRO', addr);
+                                    void handleSelectSavedAddress(addr);
+                                  }}
+                                  className="flex-1 text-left flex items-start gap-2.5 min-w-0 cursor-pointer"
+                                >
+                                  <div
+                                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                                      isSelected
+                                        ? 'bg-[#FF6A00] text-white'
+                                        : 'bg-[#FFF0E6] text-[#FF6A00]'
+                                    }`}
+                                  >
+                                    <MapPin className="w-4 h-4" />
+                                  </div>
+                                  <div className="min-w-0 flex-1 space-y-0.5">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="text-xs font-extrabold text-neutral-900 truncate">
+                                        {addr.apelido}
+                                      </span>
+                                      {isSelected && (
+                                        <span className="px-1.5 py-0.5 rounded bg-[#FF6A00] text-white text-[9px] font-extrabold uppercase">
+                                          Em uso
+                                        </span>
+                                      )}
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
+                                          addr.estradaDeChao
+                                            ? 'bg-amber-100 text-amber-900'
+                                            : 'bg-emerald-100 text-emerald-800'
+                                        }`}
+                                      >
+                                        {addr.estradaDeChao ? 'Estrada de chão' : 'Pavimentada'}
+                                      </span>
+                                    </div>
+                                    <p className="text-xs text-neutral-700 break-words">
+                                      {addr.endereco}
+                                    </p>
+                                  </div>
+                                </button>
+
+                                {savedAddresses.length > 1 && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Remover ${addr.apelido}`}
+                                    onClick={() => {
+                                      const nextList = savedAddresses.filter(
+                                        (a) => a.id !== addr.id
+                                      );
+                                      persistSavedAddresses(nextList);
+                                      if (isSelected && nextList[0]) {
+                                        void handleSelectSavedAddress(nextList[0]);
+                                      }
+                                    }}
+                                    className="w-8 h-8 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center shrink-0 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                  )}
-                </div>
 
-                {addressSavedMsg && (
-                  <p className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
-                    {addressSavedMsg}
-                  </p>
-                )}
+                    {/* Formulário do local selecionado (Casa, Trabalho ou Outro) */}
+                    <div className="space-y-2.5 pt-3 border-t border-[#FFE5D4]">
+                      <p className="text-xs font-extrabold text-[#FF6A00]">
+                        Salvar como:
+                      </p>
 
-                <div className="pt-2 space-y-2">
-                  {!editAddrRealLocationOk && (
-                    <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center">
-                      Digite o CEP acima ou puxe sua localização real (GPS) para liberar o botão Salvar Endereço.
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    disabled={busy || !addressDraft.trim() || !editAddrRealLocationOk}
-                    onClick={async () => {
-                      const cleaned = addressDraft.trim();
-                      if (!cleaned) return;
-                      if (
-                        !editAddrRealLocationOk ||
-                        !isValidNonZeroCoords(
-                          editAddrPinCoords.lat,
-                          editAddrPinCoords.lng
-                        )
-                      ) {
-                        onNotify?.(
-                          'err',
-                          'Puxe sua localização real (GPS) antes de finalizar o cadastro do endereço.'
-                        );
-                        return;
-                      }
-                      const effectiveEstrada = isEstradaDeChaoTravada
-                        ? true
-                        : estradaDeChaoDraft;
-                      const apelidoClean =
-                        addressApelidoDraft.trim() ||
-                        (editingAddressId === 'NEW'
-                          ? `Endereço ${savedAddresses.length + 1}`
-                          : 'Endereço principal');
+                      <div className="grid grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => startEditingSlot('CASA', casaAddr)}
+                          className={`h-10 rounded-xl border-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                            activeEditingKind === 'CASA'
+                              ? 'bg-[#FF6A00] border-[#FF6A00] text-white shadow-xs'
+                              : 'bg-white border-[#FFD6BA] text-neutral-700 hover:border-[#FF6A00]'
+                          }`}
+                        >
+                          <Home className="w-3.5 h-3.5" />
+                          Casa
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => startEditingSlot('TRABALHO', trabalhoAddr)}
+                          className={`h-10 rounded-xl border-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                            activeEditingKind === 'TRABALHO'
+                              ? 'bg-[#FF6A00] border-[#FF6A00] text-white shadow-xs'
+                              : 'bg-white border-[#FFD6BA] text-neutral-700 hover:border-[#FF6A00]'
+                          }`}
+                        >
+                          <Briefcase className="w-3.5 h-3.5" />
+                          Trabalho
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (activeEditingKind !== 'OUTRO') {
+                              startEditingSlot('OUTRO');
+                            }
+                          }}
+                          className={`h-10 rounded-xl border-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                            activeEditingKind === 'OUTRO'
+                              ? 'bg-[#FF6A00] border-[#FF6A00] text-white shadow-xs'
+                              : 'bg-white border-[#FFD6BA] text-neutral-700 hover:border-[#FF6A00]'
+                          }`}
+                        >
+                          <MapPin className="w-3.5 h-3.5" />
+                          Outro
+                        </button>
+                      </div>
 
-                      const resolvedCoords = {
-                        lat: editAddrPinCoords.lat,
-                        lng: editAddrPinCoords.lng,
-                      };
+                      {activeEditingKind === 'OUTRO' && (
+                        <input
+                          type="text"
+                          placeholder="Nome do local (ex: Sítio, Casa da mãe...)"
+                          value={addressApelidoDraft}
+                          onChange={(e) => setAddressApelidoDraft(e.target.value)}
+                          className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                        />
+                      )}
 
-                      let savedItem: SavedClientAddress;
-                      let nextList: SavedClientAddress[];
-                      if (editingAddressId === 'NEW') {
-                        savedItem = {
-                          id: `addr-${Date.now()}`,
-                          apelido: apelidoClean,
-                          endereco: cleaned,
-                          estradaDeChao: effectiveEstrada,
-                          lat: resolvedCoords.lat,
-                          lng: resolvedCoords.lng,
-                        };
-                        nextList = [...savedAddresses, savedItem];
-                      } else {
-                        savedItem = {
-                          id: editingAddressId,
-                          apelido: apelidoClean,
-                          endereco: cleaned,
-                          estradaDeChao: effectiveEstrada,
-                          lat: resolvedCoords.lat,
-                          lng: resolvedCoords.lng,
-                        };
-                        nextList = savedAddresses.some((a) => a.id === editingAddressId)
-                          ? savedAddresses.map((a) =>
-                              a.id === editingAddressId ? savedItem : a
-                            )
-                          : [...savedAddresses, savedItem];
-                      }
+                      <CepAddressInput
+                        placeholder="Rua, número, bairro e ponto de referência"
+                        value={addressDraft}
+                        onChange={(nextVal) => {
+                          setAddressDraft(nextVal);
+                          if (addressSavedMsg) setAddressSavedMsg(null);
+                        }}
+                        onLocationResolved={({ lat, lng, source }) => {
+                          if (!isValidNonZeroCoords(lat, lng)) return;
+                          setEditAddrPinCoords({ lat, lng });
+                          setEditAddrPinMoved(true);
+                          setEditAddrRealLocationOk(true);
+                          setEditAddrLocationSource(source);
+                          setAddressSavedMsg(null);
+                        }}
+                      />
 
-                      const targetCli = activeCliente ?? myCliente;
-                      persistSavedAddresses(nextList, targetCli?.id);
-                      setAddressMode('SAVED');
-                      setSelectedAddressId(savedItem.id);
-                      setCustomEndereco(cleaned);
-                      setDestinoCoords({ lat: savedItem.lat, lng: savedItem.lng });
-                      setEstradaDeChaoDraft(effectiveEstrada);
-                      setProfileForm((f) => ({
-                        ...f,
-                        enderecoPadrao: cleaned,
-                      }));
-                      writeActiveAddressChoice(targetCli?.id, {
-                        mode: 'SAVED',
-                        addressId: savedItem.id,
-                        endereco: cleaned,
-                        lat: savedItem.lat,
-                        lng: savedItem.lng,
-                      });
+                      <AddressPinMap
+                        value={editAddrPinCoords}
+                        pinLabel={
+                          activeEditingKind === 'TRABALHO'
+                            ? 'Seu trabalho aqui'
+                            : activeEditingKind === 'CASA'
+                            ? 'Sua casa aqui'
+                            : 'Local de entrega aqui'
+                        }
+                        requireRealLocation
+                        realLocationObtained={editAddrRealLocationOk}
+                        locationSource={editAddrLocationSource}
+                        onRealLocationObtained={(coords) => {
+                          setEditAddrPinCoords(coords);
+                          setEditAddrPinMoved(true);
+                          setEditAddrRealLocationOk(true);
+                          setEditAddrLocationSource('gps');
+                          setAddressSavedMsg(null);
+                        }}
+                        onManualPinChange={(coords) => {
+                          setEditAddrPinCoords(coords);
+                          setEditAddrPinMoved(true);
+                          setEditAddrRealLocationOk(true);
+                          setEditAddrLocationSource('pin');
+                          setAddressSavedMsg(null);
+                        }}
+                        onChange={(coords) => {
+                          setEditAddrPinCoords(coords);
+                        }}
+                      />
 
-                      if (targetCli) {
-                        await apiFetch(`/api/clientes/${targetCli.id}/flags`, {
-                          method: 'PATCH',
-                          body: JSON.stringify({
-                            estradaDeChao: effectiveEstrada,
-                            cidadeCapital: false,
-                            enderecoPadrao: cleaned,
-                            lat: savedItem.lat,
-                            lng: savedItem.lng,
-                          }),
-                        });
-                        await onRefresh();
-                        setQuoteCheckTick((t) => t + 1);
-                      }
-                      setActiveMenuScreen('none');
-                    }}
-                    className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    Salvar Endereço
-                  </button>
-                </div>
-              </div>
+                      <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-3 space-y-2.5 text-xs">
+                        <WeatherResponsibilityWarningBox />
+                        <p className="font-extrabold text-[#FF6A00]">
+                          Este endereço está localizado em:
+                        </p>
+                        {isEstradaDeChaoTravada && (
+                          <div className="rounded-xl bg-red-100 border border-red-400 px-3 py-2 text-[11px] font-extrabold text-red-900 flex items-start gap-2">
+                            <Lock className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
+                            <span>
+                              Seu endereço foi travado automaticamente como Estrada de chão após ocorrência de barro. Você não pode voltar para Estrada pavimentada sozinho — apenas a loja pode corrigir com prova.
+                            </span>
+                          </div>
+                        )}
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-2.5 rounded-lg bg-white border border-[#FFD6BA] cursor-pointer hover:border-[#FF6A00] text-center min-w-0">
+                            <input
+                              type="radio"
+                              name="endereco-localizacao-endereco"
+                              checked={estradaDeChaoDraft === true || isEstradaDeChaoTravada}
+                              onChange={() => {
+                                setEstradaDeChaoDraft(true);
+                                setCidadeCapitalDraft(false);
+                              }}
+                              className="w-4 h-4 accent-[#FF6A00] shrink-0"
+                            />
+                            <span className="font-bold text-neutral-800 text-[11px] sm:text-xs leading-tight">
+                              Estrada de chão
+                            </span>
+                          </label>
+                          <label
+                            className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-2.5 rounded-lg border text-center min-w-0 ${
+                              isEstradaDeChaoTravada
+                                ? 'bg-neutral-100 border-neutral-200 opacity-60 cursor-not-allowed'
+                                : 'bg-white border-[#FFD6BA] cursor-pointer hover:border-[#FF6A00]'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="endereco-localizacao-endereco"
+                              disabled={isEstradaDeChaoTravada}
+                              checked={estradaDeChaoDraft === false && !isEstradaDeChaoTravada}
+                              onChange={() => {
+                                if (isEstradaDeChaoTravada) return;
+                                setEstradaDeChaoDraft(false);
+                                setCidadeCapitalDraft(false);
+                              }}
+                              className="w-4 h-4 accent-[#FF6A00] shrink-0"
+                            />
+                            <span className="font-bold text-neutral-800 text-[11px] sm:text-xs leading-tight">
+                              Estrada pavimentada {isEstradaDeChaoTravada ? '(Bloqueado)' : ''}
+                            </span>
+                          </label>
+                        </div>
+
+                        {estradaDeChaoDraft && addressWeatherCheck && (
+                          <div
+                            className={`rounded-xl px-3 py-2 text-[11px] font-bold border flex items-start gap-2 ${
+                              addressWeatherCheck.heavyRain
+                                ? 'bg-red-50 border-red-300 text-red-800'
+                                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            }`}
+                          >
+                            <CloudRain className="w-4 h-4 shrink-0 mt-0.5" />
+                            <span>
+                              {addressWeatherCheck.heavyRain
+                                ? HEAVY_RAIN_DIRT_ROAD_MSG
+                                : addressWeatherCheck.summary}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {addressSavedMsg && (
+                        <p className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+                          {addressSavedMsg}
+                        </p>
+                      )}
+
+                      <div className="pt-2 space-y-2">
+                        {!editAddrRealLocationOk && (
+                          <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center">
+                            Digite o CEP acima ou puxe sua localização real (GPS) para liberar o botão Salvar Endereço.
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy || !addressDraft.trim() || !editAddrRealLocationOk}
+                          onClick={async () => {
+                            const cleaned = addressDraft.trim();
+                            if (!cleaned) return;
+                            if (
+                              !editAddrRealLocationOk ||
+                              !isValidNonZeroCoords(
+                                editAddrPinCoords.lat,
+                                editAddrPinCoords.lng
+                              )
+                            ) {
+                              onNotify?.(
+                                'err',
+                                'Puxe sua localização real (GPS) antes de finalizar o cadastro do endereço.'
+                              );
+                              return;
+                            }
+                            const effectiveEstrada = isEstradaDeChaoTravada
+                              ? true
+                              : estradaDeChaoDraft;
+                            const apelidoClean =
+                              activeEditingKind === 'CASA'
+                                ? 'Casa'
+                                : activeEditingKind === 'TRABALHO'
+                                ? 'Trabalho'
+                                : addressApelidoDraft.trim() ||
+                                  `Outro local ${extraAddresses.length + 1}`;
+
+                            const resolvedCoords = {
+                              lat: editAddrPinCoords.lat,
+                              lng: editAddrPinCoords.lng,
+                            };
+
+                            const targetId =
+                              activeEditingKind === 'CASA'
+                                ? 'casa'
+                                : activeEditingKind === 'TRABALHO'
+                                ? 'trabalho'
+                                : editingAddressId === 'NEW'
+                                ? `addr-${Date.now()}`
+                                : editingAddressId;
+
+                            const savedItem: SavedClientAddress = {
+                              id: targetId,
+                              tipo: activeEditingKind,
+                              apelido: apelidoClean,
+                              endereco: cleaned,
+                              estradaDeChao: effectiveEstrada,
+                              lat: resolvedCoords.lat,
+                              lng: resolvedCoords.lng,
+                            };
+
+                            const existsInList = savedAddresses.some((a) =>
+                              activeEditingKind === 'CASA' ||
+                              activeEditingKind === 'TRABALHO'
+                                ? detectAddressKind(a) === activeEditingKind
+                                : a.id === targetId
+                            );
+                            const nextList = existsInList
+                              ? savedAddresses.map((a) =>
+                                  (activeEditingKind === 'CASA' ||
+                                  activeEditingKind === 'TRABALHO'
+                                    ? detectAddressKind(a) === activeEditingKind
+                                    : a.id === targetId)
+                                    ? savedItem
+                                    : a
+                                )
+                              : [...savedAddresses, savedItem];
+
+                            const targetCli = activeCliente ?? myCliente;
+                            persistSavedAddresses(nextList, targetCli?.id);
+                            setAddressMode('SAVED');
+                            setSelectedAddressId(savedItem.id);
+                            setCustomEndereco(cleaned);
+                            setDestinoCoords({ lat: savedItem.lat, lng: savedItem.lng });
+                            setEstradaDeChaoDraft(effectiveEstrada);
+                            setProfileForm((f) => ({
+                              ...f,
+                              enderecoPadrao: cleaned,
+                            }));
+                            writeActiveAddressChoice(targetCli?.id, {
+                              mode: 'SAVED',
+                              addressId: savedItem.id,
+                              endereco: cleaned,
+                              lat: savedItem.lat,
+                              lng: savedItem.lng,
+                            });
+
+                            if (targetCli) {
+                              await apiFetch(`/api/clientes/${targetCli.id}/flags`, {
+                                method: 'PATCH',
+                                body: JSON.stringify({
+                                  estradaDeChao: effectiveEstrada,
+                                  cidadeCapital: false,
+                                  enderecoPadrao: cleaned,
+                                  enderecosSalvos: nextList,
+                                  lat: savedItem.lat,
+                                  lng: savedItem.lng,
+                                }),
+                              });
+                              await onRefresh();
+                              setQuoteCheckTick((t) => t + 1);
+                            }
+                            onNotify?.('ok', `Endereço de ${apelidoClean} salvo!`);
+                            setActiveMenuScreen('none');
+                          }}
+                          className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          {activeEditingKind === 'CASA'
+                            ? 'Salvar endereço de Casa'
+                            : activeEditingKind === 'TRABALHO'
+                            ? 'Salvar endereço do Trabalho'
+                            : 'Salvar Endereço'}
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -8943,33 +9336,87 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             </div>
 
             <div className="p-4 sm:p-5 space-y-3.5 apk-modal-scroll">
-              {/* Lista de endereços salvos */}
-              <div className="space-y-2">
-                {savedAddresses.length === 0 ? (
-                  <p className="text-xs text-neutral-500 text-center py-3 bg-[#FFF8F3] rounded-2xl border border-[#FFE5D4]">
-                    Nenhum endereço salvo ainda. Cadastre o primeiro abaixo!
-                  </p>
-                ) : (
-                  savedAddresses.map((addr) => {
-                    const isActive =
+              {(() => {
+                const casaAddr = savedAddresses.find(
+                  (a) => detectAddressKind(a) === 'CASA'
+                );
+                const trabalhoAddr = savedAddresses.find(
+                  (a) => detectAddressKind(a) === 'TRABALHO'
+                );
+                const extraAddresses = savedAddresses.filter((a) => {
+                  const k = detectAddressKind(a);
+                  return k !== 'CASA' && k !== 'TRABALHO';
+                });
+
+                const openQuickFormFor = (
+                  presetLabel: string,
+                  existing?: SavedClientAddress
+                ) => {
+                  setQuickAddrApelido(presetLabel);
+                  setQuickAddrText(existing?.endereco || '');
+                  setQuickAddrEstrada(
+                    isEstradaDeChaoTravada
+                      ? true
+                      : Boolean(existing?.estradaDeChao)
+                  );
+                  setQuickAddrPinCoords(
+                    existing
+                      ? { lat: existing.lat, lng: existing.lng }
+                      : destinoCoords
+                  );
+                  setQuickAddrPinMoved(false);
+                  const validLoc = Boolean(
+                    existing &&
+                      isValidNonZeroCoords(existing.lat, existing.lng) &&
+                      !isLegacyStorePlaceholderCoords({
+                        lat: existing.lat,
+                        lng: existing.lng,
+                        endereco: existing.endereco,
+                      })
+                  );
+                  setQuickAddrRealLocationOk(validLoc);
+                  setQuickAddrLocationSource(null);
+                  setAddressQuickAddOpen(true);
+                };
+
+                const renderQuickSlot = (
+                  kind: 'CASA' | 'TRABALHO',
+                  label: string,
+                  addr: SavedClientAddress | undefined
+                ) => {
+                  const isActive = Boolean(
+                    addr &&
                       addressMode === 'SAVED' &&
                       (selectedAddressId === addr.id ||
                         customEndereco.trim().toLowerCase() ===
-                          addr.endereco.trim().toLowerCase());
-                    return (
-                      <div
-                        key={addr.id}
-                        className={`rounded-2xl border-2 p-3 flex items-center justify-between gap-2.5 transition-colors ${
-                          isActive
-                            ? 'bg-[#FFF0E6] border-[#FF6A00]'
-                            : 'bg-white border-[#FFE5D4] hover:border-[#FFD6BA]'
-                        }`}
-                      >
+                          addr.endereco.trim().toLowerCase())
+                  );
+                  return (
+                    <div
+                      className={`rounded-2xl border-2 p-3 flex items-center justify-between gap-2.5 transition-colors ${
+                        isActive
+                          ? 'bg-[#FFF0E6] border-[#FF6A00]'
+                          : 'bg-white border-[#FFE5D4] hover:border-[#FFD6BA]'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <div
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                            isActive
+                              ? 'bg-[#FF6A00] text-white'
+                              : 'bg-[#FFF0E6] text-[#FF6A00]'
+                          }`}
+                        >
+                          {kind === 'CASA' ? (
+                            <Home className="w-4 h-4" />
+                          ) : (
+                            <Briefcase className="w-4 h-4" />
+                          )}
+                        </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <MapPin className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
                             <span className="text-xs font-extrabold text-[#FF6A00] truncate">
-                              {addr.apelido}
+                              {label}
                             </span>
                             {isActive && (
                               <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9px] font-extrabold shrink-0">
@@ -8977,137 +9424,289 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                               </span>
                             )}
                           </div>
-                          <p className="text-xs font-bold text-neutral-800 mt-0.5 break-words leading-snug">
-                            {addr.endereco}
-                          </p>
+                          {addr ? (
+                            <p className="text-xs font-bold text-neutral-800 mt-0.5 break-words leading-snug">
+                              {addr.endereco}
+                            </p>
+                          ) : (
+                            <p className="text-[11px] font-semibold text-neutral-500 mt-0.5">
+                              Nenhum endereço de {label.toLowerCase()} salvo
+                            </p>
+                          )}
                         </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {addr ? (
+                          <>
+                            <button
+                              type="button"
+                              aria-label={`Editar ${label}`}
+                              onClick={() => openQuickFormFor(label, addr)}
+                              className="w-9 h-9 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleSelectSavedAddress(addr)}
+                              className={`h-9 px-3 rounded-xl text-xs font-extrabold shrink-0 cursor-pointer transition-colors ${
+                                isActive
+                                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                  : 'bg-[#FF6A00] hover:bg-[#E55F00] text-white'
+                              }`}
+                            >
+                              {isActive ? 'Usando' : 'Usar'}
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openQuickFormFor(label)}
+                            className="h-9 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            Salvar
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                };
+
+                const quickKind = detectAddressKind({
+                  apelido: quickAddrApelido || 'OUTRO',
+                });
+
+                return (
+                  <>
+                    {/* Locais dedicados: Casa, Trabalho e outros */}
+                    <div className="space-y-2">
+                      {renderQuickSlot('CASA', 'Casa', casaAddr)}
+                      {renderQuickSlot('TRABALHO', 'Trabalho', trabalhoAddr)}
+
+                      {extraAddresses.map((addr) => {
+                        const isActive =
+                          addressMode === 'SAVED' &&
+                          (selectedAddressId === addr.id ||
+                            customEndereco.trim().toLowerCase() ===
+                              addr.endereco.trim().toLowerCase());
+                        return (
+                          <div
+                            key={addr.id}
+                            className={`rounded-2xl border-2 p-3 flex items-center justify-between gap-2.5 transition-colors ${
+                              isActive
+                                ? 'bg-[#FFF0E6] border-[#FF6A00]'
+                                : 'bg-white border-[#FFE5D4] hover:border-[#FFD6BA]'
+                            }`}
+                          >
+                            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                              <div
+                                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                                  isActive
+                                    ? 'bg-[#FF6A00] text-white'
+                                    : 'bg-[#FFF0E6] text-[#FF6A00]'
+                                }`}
+                              >
+                                <MapPin className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-extrabold text-[#FF6A00] truncate">
+                                    {addr.apelido}
+                                  </span>
+                                  {isActive && (
+                                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9px] font-extrabold shrink-0">
+                                      ATUAL
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-xs font-bold text-neutral-800 mt-0.5 break-words leading-snug">
+                                  {addr.endereco}
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void handleSelectSavedAddress(addr)}
+                              className={`h-9 px-3 rounded-xl text-xs font-extrabold shrink-0 cursor-pointer transition-colors ${
+                                isActive
+                                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                  : 'bg-[#FF6A00] hover:bg-[#E55F00] text-white'
+                              }`}
+                            >
+                              {isActive ? 'Usando' : 'Usar'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Botão / Formulário "+ Cadastrar outro endereço" */}
+                    {!addressQuickAddOpen ? (
+                      <button
+                        type="button"
+                        onClick={() => openQuickFormFor('')}
+                        className="w-full h-11 px-4 rounded-2xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border-2 border-dashed border-[#FF6A00] text-[#FF6A00] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Plus className="w-4 h-4 stroke-[2.5]" />
+                        Cadastrar outro endereço
+                      </button>
+                    ) : (
+                      <div className="bg-[#FFF8F3] border-2 border-[#FFD6BA] rounded-2xl p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-extrabold text-[#FF6A00]">
+                            {quickKind === 'CASA'
+                              ? 'Salvar endereço de Casa'
+                              : quickKind === 'TRABALHO'
+                              ? 'Salvar endereço do Trabalho'
+                              : 'Salvar outro endereço'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuickAddrRealLocationOk(false);
+                              setQuickAddrLocationSource(null);
+                              setAddressQuickAddOpen(false);
+                            }}
+                            className="text-[11px] font-bold text-neutral-500 hover:text-neutral-800 cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setQuickAddrApelido('Casa')}
+                            className={`h-9 rounded-xl border-2 text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                              quickKind === 'CASA'
+                                ? 'bg-[#FF6A00] border-[#FF6A00] text-white'
+                                : 'bg-white border-[#FFD6BA] text-neutral-700'
+                            }`}
+                          >
+                            <Home className="w-3.5 h-3.5" />
+                            Casa
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setQuickAddrApelido('Trabalho')}
+                            className={`h-9 rounded-xl border-2 text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                              quickKind === 'TRABALHO'
+                                ? 'bg-[#FF6A00] border-[#FF6A00] text-white'
+                                : 'bg-white border-[#FFD6BA] text-neutral-700'
+                            }`}
+                          >
+                            <Briefcase className="w-3.5 h-3.5" />
+                            Trabalho
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (quickKind === 'CASA' || quickKind === 'TRABALHO') {
+                                setQuickAddrApelido('');
+                              }
+                            }}
+                            className={`h-9 rounded-xl border-2 text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                              quickKind === 'OUTRO'
+                                ? 'bg-[#FF6A00] border-[#FF6A00] text-white'
+                                : 'bg-white border-[#FFD6BA] text-neutral-700'
+                            }`}
+                          >
+                            <MapPin className="w-3.5 h-3.5" />
+                            Outro
+                          </button>
+                        </div>
+
+                        <div className="space-y-2">
+                          {quickKind === 'OUTRO' && (
+                            <input
+                              type="text"
+                              value={quickAddrApelido}
+                              onChange={(e) => setQuickAddrApelido(e.target.value)}
+                              placeholder="Nome do local (ex: Sítio, Casa da mãe...)"
+                              className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                            />
+                          )}
+                          <CepAddressInput
+                            compact
+                            value={quickAddrText}
+                            onChange={setQuickAddrText}
+                            onLocationResolved={({ lat, lng, source }) => {
+                              if (!isValidNonZeroCoords(lat, lng)) return;
+                              setQuickAddrPinCoords({ lat, lng });
+                              setQuickAddrPinMoved(true);
+                              setQuickAddrRealLocationOk(true);
+                              setQuickAddrLocationSource(source);
+                            }}
+                            placeholder="Rua, número, bairro e cidade (ex: Rua José, 45 - Ibitirama)"
+                          />
+                          <AddressPinMap
+                            value={quickAddrPinCoords}
+                            pinLabel={
+                              quickKind === 'TRABALHO'
+                                ? 'Seu trabalho aqui'
+                                : quickKind === 'CASA'
+                                ? 'Sua casa aqui'
+                                : 'Local de entrega aqui'
+                            }
+                            requireRealLocation
+                            realLocationObtained={quickAddrRealLocationOk}
+                            locationSource={quickAddrLocationSource}
+                            onRealLocationObtained={(coords) => {
+                              setQuickAddrPinCoords(coords);
+                              setQuickAddrPinMoved(true);
+                              setQuickAddrRealLocationOk(true);
+                              setQuickAddrLocationSource('gps');
+                            }}
+                            onManualPinChange={(coords) => {
+                              setQuickAddrPinCoords(coords);
+                              setQuickAddrPinMoved(true);
+                              setQuickAddrRealLocationOk(true);
+                              setQuickAddrLocationSource('pin');
+                            }}
+                            onChange={(coords) => {
+                              setQuickAddrPinCoords(coords);
+                            }}
+                          />
+                          <label className="flex items-center gap-2 text-xs font-bold text-neutral-700 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              disabled={isEstradaDeChaoTravada}
+                              checked={isEstradaDeChaoTravada ? true : quickAddrEstrada}
+                              onChange={(e) => setQuickAddrEstrada(e.target.checked)}
+                              className="w-4 h-4 accent-[#FF6A00]"
+                            />
+                            Estrada de chão
+                          </label>
+                        </div>
+                        {!quickAddrRealLocationOk && (
+                          <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center">
+                            Digite o CEP acima ou puxe sua localização real (GPS) para liberar o cadastro do endereço.
+                          </p>
+                        )}
                         <button
                           type="button"
-                          onClick={() => void handleSelectSavedAddress(addr)}
-                          className={`h-9 px-3 rounded-xl text-xs font-extrabold shrink-0 cursor-pointer transition-colors ${
-                            isActive
-                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                              : 'bg-[#FF6A00] hover:bg-[#E55F00] text-white'
-                          }`}
+                          disabled={
+                            quickAddrBusy ||
+                            !quickAddrText.trim() ||
+                            !quickAddrRealLocationOk
+                          }
+                          onClick={() => void handleSaveQuickAddress()}
+                          className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                          Usar esse
+                          {quickAddrBusy
+                            ? 'Salvando endereço...'
+                            : quickKind === 'CASA'
+                            ? 'Salvar e usar Casa'
+                            : quickKind === 'TRABALHO'
+                            ? 'Salvar e usar Trabalho'
+                            : 'Salvar e usar esse endereço'}
                         </button>
                       </div>
-                    );
-                  })
-                )}
-              </div>
-
-              {/* Botão / Formulário "+ Cadastrar novo endereço" */}
-              {!addressQuickAddOpen ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuickAddrApelido('');
-                    setQuickAddrText('');
-                    setQuickAddrEstrada(Boolean(isEstradaDeChaoTravada));
-                    setQuickAddrPinCoords(destinoCoords);
-                    setQuickAddrPinMoved(false);
-                    setQuickAddrRealLocationOk(false);
-                    setQuickAddrLocationSource(null);
-                    setAddressQuickAddOpen(true);
-                  }}
-                  className="w-full h-11 px-4 rounded-2xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border-2 border-dashed border-[#FF6A00] text-[#FF6A00] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Plus className="w-4 h-4 stroke-[2.5]" />
-                  Cadastrar novo endereço
-                </button>
-              ) : (
-                <div className="bg-[#FFF8F3] border-2 border-[#FFD6BA] rounded-2xl p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-extrabold text-[#FF6A00]">
-                      Novo endereço
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuickAddrRealLocationOk(false);
-                        setQuickAddrLocationSource(null);
-                        setAddressQuickAddOpen(false);
-                      }}
-                      className="text-[11px] font-bold text-neutral-500 hover:text-neutral-800 cursor-pointer"
-                    >
-                      Cancelar
-                    </button>
-                  </div>
-                  <div className="space-y-2">
-                    <input
-                      type="text"
-                      value={quickAddrApelido}
-                      onChange={(e) => setQuickAddrApelido(e.target.value)}
-                      placeholder="Apelido (ex: Casa, Trabalho)"
-                      className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                    />
-                    <CepAddressInput
-                      compact
-                      value={quickAddrText}
-                      onChange={setQuickAddrText}
-                      onLocationResolved={({ lat, lng, source }) => {
-                        if (!isValidNonZeroCoords(lat, lng)) return;
-                        setQuickAddrPinCoords({ lat, lng });
-                        setQuickAddrPinMoved(true);
-                        setQuickAddrRealLocationOk(true);
-                        setQuickAddrLocationSource(source);
-                      }}
-                      placeholder="Rua, número, bairro e cidade (ex: Rua José, 45 - Ibitirama)"
-                    />
-                    <AddressPinMap
-                      value={quickAddrPinCoords}
-                      pinLabel="Sua casa aqui"
-                      requireRealLocation
-                      realLocationObtained={quickAddrRealLocationOk}
-                      locationSource={quickAddrLocationSource}
-                      onRealLocationObtained={(coords) => {
-                        setQuickAddrPinCoords(coords);
-                        setQuickAddrPinMoved(true);
-                        setQuickAddrRealLocationOk(true);
-                        setQuickAddrLocationSource('gps');
-                      }}
-                      onManualPinChange={(coords) => {
-                        setQuickAddrPinCoords(coords);
-                        setQuickAddrPinMoved(true);
-                        setQuickAddrRealLocationOk(true);
-                        setQuickAddrLocationSource('pin');
-                      }}
-                      onChange={(coords) => {
-                        setQuickAddrPinCoords(coords);
-                      }}
-                    />
-                    <label className="flex items-center gap-2 text-xs font-bold text-neutral-700 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        disabled={isEstradaDeChaoTravada}
-                        checked={isEstradaDeChaoTravada ? true : quickAddrEstrada}
-                        onChange={(e) => setQuickAddrEstrada(e.target.checked)}
-                        className="w-4 h-4 accent-[#FF6A00]"
-                      />
-                      Estrada de chão
-                    </label>
-                  </div>
-                  {!quickAddrRealLocationOk && (
-                    <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center">
-                      Digite o CEP acima ou puxe sua localização real (GPS) para liberar o cadastro do endereço.
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    disabled={
-                      quickAddrBusy ||
-                      !quickAddrText.trim() ||
-                      !quickAddrRealLocationOk
-                    }
-                    onClick={() => void handleSaveQuickAddress()}
-                    className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {quickAddrBusy ? 'Salvando endereço...' : 'Salvar e usar esse endereço'}
-                  </button>
-                </div>
-              )}
+                    )}
+                  </>
+                );
+              })()}
 
               {/* Botão Usar minha localização atual (GPS) — oculto enquanto o formulário de novo endereço está aberto */}
               {!addressQuickAddOpen && (

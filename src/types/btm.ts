@@ -479,6 +479,16 @@ export interface EntregadorLoginRecord {
   createdAt: string;
 }
 
+export interface SavedClientAddress {
+  id: string;
+  tipo?: 'CASA' | 'TRABALHO' | 'OUTRO';
+  apelido: string;
+  endereco: string;
+  estradaDeChao: boolean;
+  lat: number;
+  lng: number;
+}
+
 export interface Cliente {
   id: number;
   nome: string;
@@ -487,6 +497,7 @@ export interface Cliente {
   email: string;
   emailVerificado: boolean;
   enderecoPadrao: string;
+  enderecosSalvos?: SavedClientAddress[];
   cidade?: string;
   estado?: string;
   bloqueado?: boolean;
