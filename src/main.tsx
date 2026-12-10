@@ -10,7 +10,6 @@ initPWAInstallListener();
 
 (window as unknown as { gm_authFailure?: () => void }).gm_authFailure = () => {
   window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-  window.dispatchEvent(new CustomEvent('gmp-map-fallback'));
 };
 
 const origConsoleError = console.error;
@@ -19,15 +18,6 @@ console.error = (...args: unknown[]) => {
   const msg = args.map((a) => String(a)).join(' ');
   if (msg.includes('OverQuotaMapError') || msg.includes('QuotaExceededError')) {
     window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-    window.dispatchEvent(new CustomEvent('gmp-map-fallback'));
-  } else if (
-    msg.includes('RefererNotAllowedMapError') ||
-    msg.includes('InvalidKeyMapError') ||
-    msg.includes('ApiNotActivatedMapError') ||
-    msg.includes('BillingNotEnabledMapError') ||
-    msg.includes('ApiProjectMapError')
-  ) {
-    window.dispatchEvent(new CustomEvent('gmp-map-fallback'));
   }
 };
 

@@ -7,6 +7,7 @@ import {
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
 import {
+  AlertCircle,
   Bike,
   Crosshair,
   Home,
@@ -23,172 +24,6 @@ import {
   Pedido,
   haversineKm,
 } from '../types/btm.ts';
-import L from 'leaflet';
-
-const ENTREGADOR_OSM_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-const ENTREGADOR_CARTO_URL =
-  'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
-
-function escapeRunHtml(raw: string): string {
-  return raw
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-const LeafletEntregadorRunMap: React.FC<{
-  initialCenter: { lat: number; lng: number };
-  interactive: boolean;
-  loja?: Loja;
-  storePos: { lat: number; lng: number } | null;
-  customerPos: { lat: number; lng: number };
-  driverPos: { lat: number; lng: number };
-  clienteNome: string;
-  distAteDestinoKm: number;
-}> = ({
-  initialCenter,
-  interactive,
-  loja,
-  storePos,
-  customerPos,
-  driverPos,
-  clienteNome,
-  distAteDestinoKm,
-}) => {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const groupRef = useRef<L.LayerGroup | null>(null);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el || mapRef.current) return;
-
-    const map = L.map(el, {
-      center: [initialCenter.lat, initialCenter.lng],
-      zoom: interactive ? 14 : 13,
-      zoomControl: interactive,
-      dragging: interactive,
-      scrollWheelZoom: interactive,
-      doubleClickZoom: interactive,
-      touchZoom: interactive,
-      attributionControl: false,
-    });
-
-    let loadedTiles = 0;
-    const osm = L.tileLayer(ENTREGADOR_OSM_URL, { maxZoom: 19 });
-    osm.on('tileload', () => {
-      loadedTiles += 1;
-    });
-    osm.addTo(map);
-
-    const tileTimer = window.setTimeout(() => {
-      if (loadedTiles === 0 && mapRef.current) {
-        map.removeLayer(osm);
-        L.tileLayer(ENTREGADOR_CARTO_URL, { maxZoom: 19 }).addTo(map);
-      }
-    }, 3500);
-
-    const group = L.layerGroup().addTo(map);
-    mapRef.current = map;
-    groupRef.current = group;
-
-    const invalidate = () => map.invalidateSize(true);
-    const t1 = window.setTimeout(invalidate, 100);
-    const t2 = window.setTimeout(invalidate, 400);
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(invalidate) : null;
-    ro?.observe(el);
-
-    return () => {
-      window.clearTimeout(tileTimer);
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      ro?.disconnect();
-      map.remove();
-      mapRef.current = null;
-      groupRef.current = null;
-    };
-  }, [initialCenter.lat, initialCenter.lng, interactive]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    const group = groupRef.current;
-    if (!map || !group) return;
-    group.clearLayers();
-
-    const pts: [number, number][] = [
-      [driverPos.lat, driverPos.lng],
-      [customerPos.lat, customerPos.lng],
-    ];
-
-    if (loja && storePos) {
-      pts.push([storePos.lat, storePos.lng]);
-      L.marker([storePos.lat, storePos.lng], {
-        icon: L.divIcon({
-          className: '',
-          html: `<div style="transform:translate(-50%,-80%);display:flex;flex-direction:column;align-items:center;"><span style="background:#fff;border:1px solid #FF6A00;color:#FF6A00;font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;white-space:nowrap;">${escapeRunHtml(loja.nome)}</span><div style="width:12px;height:12px;border-radius:9999px;background:#fff;border:3px solid #FF6A00;margin-top:2px;"></div></div>`,
-          iconSize: [0, 0],
-        }),
-      }).addTo(group);
-    }
-
-    L.marker([customerPos.lat, customerPos.lng], {
-      icon: L.divIcon({
-        className: '',
-        html: `<div style="transform:translate(-50%,-80%);display:flex;flex-direction:column;align-items:center;"><span style="background:#059669;color:#fff;font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;white-space:nowrap;">${escapeRunHtml(clienteNome)}</span><div style="width:12px;height:12px;border-radius:9999px;background:#059669;border:2px solid #fff;margin-top:2px;"></div></div>`,
-        iconSize: [0, 0],
-      }),
-    }).addTo(group);
-
-    L.marker([driverPos.lat, driverPos.lng], {
-      icon: L.divIcon({
-        className: '',
-        html: `<div style="transform:translate(-50%,-80%);display:flex;flex-direction:column;align-items:center;"><span style="background:#FF6A00;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;white-space:nowrap;">Você · ${distAteDestinoKm.toFixed(1)} km</span><div style="width:14px;height:14px;border-radius:9999px;background:#FF6A00;border:2px solid #fff;margin-top:2px;"></div></div>`,
-        iconSize: [0, 0],
-      }),
-    }).addTo(group);
-
-    const routePts: [number, number][] = storePos
-      ? [
-          [driverPos.lat, driverPos.lng],
-          [storePos.lat, storePos.lng],
-          [customerPos.lat, customerPos.lng],
-        ]
-      : [
-          [driverPos.lat, driverPos.lng],
-          [customerPos.lat, customerPos.lng],
-        ];
-    L.polyline(routePts, {
-      color: '#FF6A00',
-      weight: 4,
-      opacity: 0.85,
-      dashArray: '6 6',
-    }).addTo(group);
-
-    map.fitBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 16 });
-  }, [loja, storePos, customerPos, driverPos, clienteNome, distAteDestinoKm]);
-
-  return (
-    <div className="relative w-full h-full">
-      <div
-        ref={containerRef}
-        style={{ width: '100%', height: '100%' }}
-        className="w-full h-full bg-[#FFF0E6]"
-      />
-      {interactive && (
-        <button
-          type="button"
-          onClick={() => mapRef.current?.setView([driverPos.lat, driverPos.lng], 15)}
-          className="absolute top-3 right-3 z-[500] h-9 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md"
-        >
-          <Crosshair className="w-3.5 h-3.5 text-white" />
-          Centralizar
-        </button>
-      )}
-    </div>
-  );
-};
 
 interface MapPolylineHandle {
   setMap: (map: unknown) => void;
@@ -203,6 +38,23 @@ interface EntregadorRunMapProps {
   expandSignal?: number;
 }
 
+function quantizeRunCoordKey(coord: { lat: number; lng: number } | null): string {
+  if (!coord || !Number.isFinite(coord.lat) || !Number.isFinite(coord.lng)) {
+    return '';
+  }
+  return `${Math.round(coord.lat * 2000) / 2000},${Math.round(coord.lng * 2000) / 2000}`;
+}
+
+function isRunQuotaError(err: unknown): boolean {
+  const msg = String(err ?? '');
+  return (
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('OVER_QUERY_LIMIT') ||
+    msg.includes('429') ||
+    msg.includes('QuotaExceeded')
+  );
+}
+
 const RecenterRunButton: React.FC<{
   target: { lat: number; lng: number } | null;
 }> = ({ target }) => {
@@ -213,7 +65,7 @@ const RecenterRunButton: React.FC<{
     <button
       type="button"
       onClick={() => map?.panTo(target)}
-      className="h-9 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors shadow-md"
+      className="h-9 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors shadow-md cursor-pointer"
     >
       <Crosshair className="w-3.5 h-3.5 text-white" />
       Centralizar
@@ -244,31 +96,37 @@ const DualRunRoutesOverlay: React.FC<DualRunRoutesOverlayProps> = ({
   const mapsLib = useMapsLibrary('maps');
   const coreLib = useMapsLibrary('core');
   const polylinesRef = useRef<MapPolylineHandle[]>([]);
-  const lastDriverRef = useRef<{ lat: number; lng: number } | null>(null);
-  const lastStageRef = useRef<boolean | null>(null);
+  const lastFetchedKeyRef = useRef<string | null>(null);
   const hasFittedBoundsRef = useRef(false);
 
-  useEffect(() => {
-    if (!map) return;
+  const driverRef = useRef(driverPos);
+  const storeRef = useRef(storePos);
+  const customerRef = useRef(customerPos);
+  const onLegMetricsRef = useRef(onLegMetrics);
 
-    // Recalcula rota se o estágio mudou ou se o entregador andou >= 50m
-    if (
-      lastDriverRef.current &&
-      lastStageRef.current === goingToStore &&
-      polylinesRef.current.length > 0 &&
-      haversineKm(
-        lastDriverRef.current.lat,
-        lastDriverRef.current.lng,
-        driverPos.lat,
-        driverPos.lng
-      ) < 0.05
-    ) {
+  useEffect(() => {
+    driverRef.current = driverPos;
+    storeRef.current = storePos;
+    customerRef.current = customerPos;
+    onLegMetricsRef.current = onLegMetrics;
+  });
+
+  const driverKey = quantizeRunCoordKey(driverPos);
+  const storeKey = quantizeRunCoordKey(storePos);
+  const customerKey = quantizeRunCoordKey(customerPos);
+
+  useEffect(() => {
+    if (!map || !driverKey || !customerKey) return;
+
+    const requestKey = `${driverKey}|${storeKey}|${customerKey}|${goingToStore ? 'S' : 'C'}`;
+    if (lastFetchedKeyRef.current === requestKey && polylinesRef.current.length > 0) {
       return;
     }
 
     let cancelled = false;
-    lastDriverRef.current = driverPos;
-    lastStageRef.current = goingToStore;
+    const curDriver = driverRef.current;
+    const curStore = storeRef.current;
+    const curCustomer = customerRef.current;
 
     const clearAll = () => {
       polylinesRef.current.forEach((p) => p.setMap(null));
@@ -322,8 +180,10 @@ const DualRunRoutesOverlay: React.FC<DualRunRoutesOverlayProps> = ({
                 : null;
             return { polylines: lines, distanceKm };
           }
-        } catch {
-          // fallback abaixo
+        } catch (err: unknown) {
+          if (isRunQuotaError(err)) {
+            window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+          }
         }
       }
 
@@ -347,22 +207,19 @@ const DualRunRoutesOverlay: React.FC<DualRunRoutesOverlayProps> = ({
       let toStoreKm: number | null = null;
       let toCustomerKm: number | null = null;
 
-      if (goingToStore && storePos) {
-        // Trecho 1: Entregador -> Loja (Laranja destaque)
-        // Trecho 2: Loja -> Cliente (Verde esmeralda)
+      if (goingToStore && curStore) {
         const [legStore, legCustomer] = await Promise.all([
-          buildLeg(driverPos, storePos, '#FF6A00', 5, 0.95, 3),
-          buildLeg(storePos, customerPos, '#10B981', 4, 0.85, 2),
+          buildLeg(curDriver, curStore, '#FF6A00', 5, 0.95, 3),
+          buildLeg(curStore, curCustomer, '#10B981', 4, 0.85, 2),
         ]);
         if (cancelled) return;
         nextPolylines.push(...legCustomer.polylines, ...legStore.polylines);
         toStoreKm = legStore.distanceKm;
         toCustomerKm = legCustomer.distanceKm;
       } else {
-        // Já coletou na loja: Entregador -> Cliente (Laranja destaque)
         const legCustomer = await buildLeg(
-          driverPos,
-          customerPos,
+          curDriver,
+          curCustomer,
           '#FF6A00',
           5,
           0.95,
@@ -373,17 +230,18 @@ const DualRunRoutesOverlay: React.FC<DualRunRoutesOverlayProps> = ({
         toCustomerKm = legCustomer.distanceKm;
       }
 
+      lastFetchedKeyRef.current = requestKey;
       clearAll();
       nextPolylines.forEach((poly) => poly.setMap(map));
       polylinesRef.current = nextPolylines;
-      onLegMetrics?.({ toStoreKm, toCustomerKm });
+      onLegMetricsRef.current?.({ toStoreKm, toCustomerKm });
 
       if (!hasFittedBoundsRef.current && coreLib) {
         hasFittedBoundsRef.current = true;
         const bounds = new coreLib.LatLngBounds();
-        bounds.extend(driverPos);
-        bounds.extend(customerPos);
-        if (storePos) bounds.extend(storePos);
+        bounds.extend(curDriver);
+        bounds.extend(curCustomer);
+        if (curStore) bounds.extend(curStore);
         map.fitBounds(bounds, 44);
       }
     }
@@ -393,17 +251,7 @@ const DualRunRoutesOverlay: React.FC<DualRunRoutesOverlayProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [
-    map,
-    routesLib,
-    mapsLib,
-    coreLib,
-    driverPos,
-    storePos,
-    customerPos,
-    goingToStore,
-    onLegMetrics,
-  ]);
+  }, [map, routesLib, mapsLib, coreLib, driverKey, storeKey, customerKey, goingToStore]);
 
   useEffect(() => {
     return () => {
@@ -430,6 +278,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       setIsExpanded(true);
     }
   }, [expandSignal]);
+
   const [legMetrics, setLegMetrics] = useState<{
     toStoreKm: number | null;
     toCustomerKm: number | null;
@@ -670,21 +519,11 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
 
     if (!hasGoogleMapsKey) {
       return (
-        <div
-          className={`w-full h-full ${
-            interactive ? 'pointer-events-auto' : 'pointer-events-none'
-          }`}
-        >
-          <LeafletEntregadorRunMap
-            initialCenter={initialCenter || ALEGRE_ES_CENTER}
-            interactive={interactive}
-            loja={loja}
-            storePos={storePos}
-            customerPos={customerPos}
-            driverPos={driverPos}
-            clienteNome={pedido.clienteNome}
-            distAteDestinoKm={distAteDestinoKm}
-          />
+        <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-[#FFF8F3] gap-1.5">
+          <AlertCircle className="w-5 h-5 text-[#FF6A00]" />
+          <p className="text-xs font-extrabold text-neutral-900">
+            Google Maps indisponível neste ambiente.
+          </p>
         </div>
       );
     }
@@ -784,7 +623,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
             <button
               type="button"
               onClick={() => setIsExpanded(true)}
-              className="h-7 px-2.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors shadow-xs"
+              className="h-7 px-2.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors shadow-xs cursor-pointer"
             >
               <Maximize2 className="w-3 h-3 shrink-0" />
               Ver Mapa Maior
@@ -824,7 +663,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                   <button
                     type="button"
                     onClick={() => setPreferOfflineMap((v) => !v)}
-                    className="h-8 px-2.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold transition-colors"
+                    className="h-8 px-2.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold transition-colors cursor-pointer"
                   >
                     {preferOfflineMap ? 'Mapa Google' : 'Modo Leve'}
                   </button>
@@ -833,7 +672,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                   type="button"
                   onClick={() => setIsExpanded(false)}
                   aria-label="Fechar mapa maior"
-                  className="h-8 w-8 rounded-lg bg-white/20 hover:bg-white/30 text-white flex items-center justify-center transition-colors"
+                  className="h-8 w-8 rounded-lg bg-white/20 hover:bg-white/30 text-white flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -860,7 +699,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
               <button
                 type="button"
                 onClick={() => setIsExpanded(false)}
-                className="h-9 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold shrink-0 transition-colors"
+                className="h-9 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold shrink-0 transition-colors cursor-pointer"
               >
                 Fechar Mapa
               </button>
