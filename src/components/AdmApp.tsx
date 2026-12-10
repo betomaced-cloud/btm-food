@@ -250,8 +250,39 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   const [activeTab, setActiveTab] = useState<AdmSidebarTab>(
     () => allowedTabs[0] ?? 'Meu Painel'
   );
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : false)
+  );
+  const sidebarRef = useRef<HTMLElement | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
+
+  // Fecha o Menu ADM automaticamente ao clicar/tocar fora dele ou pressionar Esc
+  useEffect(() => {
+    if (!sidebarOpen) return;
+
+    const handleOutsideClick = (ev: MouseEvent | TouchEvent) => {
+      if (
+        sidebarRef.current &&
+        !sidebarRef.current.contains(ev.target as Node)
+      ) {
+        setSidebarOpen(false);
+      }
+    };
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setSidebarOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('touchstart', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('touchstart', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [sidebarOpen]);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
 
@@ -2000,20 +2031,22 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     <div className="min-h-[calc(100vh-3rem)] bg-[#FFF8F3] text-slate-800 flex items-stretch">
       {/* Unified Left Orange Sidebar with Menu ADM toggle + Tabs */}
       <aside
-        className={`shrink-0 bg-[#FF6A00] text-white border-r border-[#E55F00] flex flex-col sticky top-12 h-[calc(100vh-3rem)] transition-all duration-200 ${
-          sidebarOpen ? 'w-52 sm:w-56' : 'w-16 sm:w-36'
+        ref={sidebarRef}
+        className={`shrink-0 bg-[#FF6A00] text-white border-r border-[#E55F00] flex flex-col sticky top-12 h-[calc(100vh-3rem)] transition-all duration-200 z-30 ${
+          sidebarOpen ? 'w-52 sm:w-56 shadow-lg' : 'w-14'
         }`}
       >
-        <div className="p-2.5 border-b border-white/20">
+        <div className="p-2 border-b border-white/20">
           <button
             type="button"
             onClick={() => setSidebarOpen((prev) => !prev)}
             aria-expanded={sidebarOpen}
             aria-label={sidebarOpen ? 'Fechar Menu ADM' : 'Abrir Menu ADM'}
-            className="w-full h-10 px-2.5 rounded-lg bg-[#D95300] hover:bg-[#C24A00] text-white border border-white/30 text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+            title={sidebarOpen ? 'Fechar Menu ADM' : 'Abrir Menu ADM'}
+            className="w-full h-10 px-2 rounded-lg bg-[#D95300] hover:bg-[#C24A00] text-white border border-white/30 text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
           >
             <Menu className="w-4 h-4 shrink-0" />
-            <span className={sidebarOpen ? 'inline' : 'hidden sm:inline'}>Menu ADM</span>
+            {sidebarOpen && <span>Menu ADM</span>}
           </button>
         </div>
 
@@ -2040,8 +2073,11 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   <button
                     key={tab}
                     type="button"
-                    onClick={() => setActiveTab(tab)}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-bold text-left transition-colors whitespace-nowrap ${
+                    onClick={() => {
+                      setActiveTab(tab);
+                      setSidebarOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-bold text-left transition-colors whitespace-nowrap cursor-pointer ${
                       isActive
                         ? 'bg-[#C24A00] text-white ring-1 ring-white/80 shadow-xs'
                         : 'text-white/95 hover:bg-white/15 hover:text-white'
