@@ -843,6 +843,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   >('requesting');
   const [selectedCityFilter, setSelectedCityFilter] = useState<string>('');
   const [gpsDetectedCity, setGpsDetectedCity] = useState<string | null>(null);
+  const [gpsCurrentLocationLabel, setGpsCurrentLocationLabel] = useState<string | null>(null);
   const selectedCityFilterRef = useRef<string>('');
   useEffect(() => {
     selectedCityFilterRef.current = selectedCityFilter;
@@ -1750,6 +1751,103 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     onNotify,
   ]);
 
+  const handleCheckCurrentLocationOnly = useCallback(() => {
+    if (!navigator.geolocation) {
+      onNotify?.('err', 'GPS não disponível neste dispositivo.');
+      return;
+    }
+    setGpsLocatingNow(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const coords = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        };
+        setClientGpsCoords(coords);
+        setGpsStatus('granted');
+
+        let detectedCity: string | null = null;
+        let locationLabel = '';
+        try {
+          const controller = new AbortController();
+          const timer = window.setTimeout(() => controller.abort(), 2500);
+          const resp = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(
+              String(coords.lat)
+            )}&lon=${encodeURIComponent(String(coords.lng))}&zoom=16&addressdetails=1`,
+            { signal: controller.signal }
+          );
+          window.clearTimeout(timer);
+          if (resp.ok) {
+            const json = (await resp.json()) as {
+              address?: {
+                road?: string;
+                house_number?: string;
+                suburb?: string;
+                neighbourhood?: string;
+                city?: string;
+                town?: string;
+                village?: string;
+                municipality?: string;
+                state?: string;
+              };
+            };
+            const a = json?.address;
+            if (a) {
+              const street = [a.road, a.house_number].filter(Boolean).join(', ');
+              const bairro = a.suburb || a.neighbourhood || '';
+              const cidade = a.city || a.town || a.village || a.municipality || '';
+              if (cidade) detectedCity = cidade;
+              const parts = [street, bairro, cidade].filter(Boolean);
+              if (parts.length > 0) {
+                locationLabel = parts.join(' - ');
+              }
+            }
+          }
+        } catch {
+          // fallback para cidade mais próxima se Nominatim não responder
+        }
+
+        if (!detectedCity) {
+          const fallbackCity = await detectCityFromCoords(coords);
+          if (fallbackCity) detectedCity = fallbackCity;
+        }
+        if (!detectedCity) {
+          const nearest = [...visibleLojas]
+            .map((l) => ({
+              l,
+              d: haversineKm(coords.lat, coords.lng, l.lat, l.lng),
+            }))
+            .sort((a, b) => a.d - b.d)[0];
+          if (nearest && nearest.d <= 25 && nearest.l.cidade) {
+            detectedCity = nearest.l.cidade;
+          }
+        }
+
+        if (detectedCity) {
+          setGpsDetectedCity(detectedCity);
+        }
+
+        const finalLabel =
+          locationLabel ||
+          detectedCity ||
+          gpsDetectedCity ||
+          'Localização atual detectada';
+        setGpsCurrentLocationLabel(finalLabel);
+        setGpsLocatingNow(false);
+        onNotify?.('ok', `Você está em: ${finalLabel}`);
+      },
+      () => {
+        setGpsLocatingNow(false);
+        onNotify?.(
+          'err',
+          'Não foi possível obter sua localização GPS. Verifique a permissão do aparelho.'
+        );
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 10000 }
+    );
+  }, [detectCityFromCoords, visibleLojas, gpsDetectedCity, onNotify]);
+
   const handleSaveQuickAddress = useCallback(async () => {
     const cleaned = quickAddrText.trim();
     if (!cleaned || quickAddrBusy) return;
@@ -1906,12 +2004,17 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       const trimmed = cityLabel.trim();
       setSelectedCityFilter(trimmed);
       if (!trimmed) {
-        if (gpsStatus === 'granted') {
+        if (activeSavedAddress && isValidNonZeroCoords(activeSavedAddress.lat, activeSavedAddress.lng)) {
+          setDestinoCoords({ lat: activeSavedAddress.lat, lng: activeSavedAddress.lng });
+        } else if (activeCliente && isValidNonZeroCoords(activeCliente.lat, activeCliente.lng)) {
+          setDestinoCoords({ lat: activeCliente.lat, lng: activeCliente.lng });
+        } else if (gpsStatus === 'granted') {
           setDestinoCoords(clientGpsCoords);
-          setAddressMode('GPS');
-        } else {
-          handleUseCurrentGpsAddress();
         }
+        if (gpsStatus !== 'granted') {
+          handleCheckCurrentLocationOnly();
+        }
+        setQuoteCheckTick((t) => t + 1);
         return;
       }
       const resolved = resolveCoordsForAddressText(
@@ -1925,9 +2028,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       setQuoteCheckTick((t) => t + 1);
     },
     [
+      activeSavedAddress,
+      activeCliente,
       gpsStatus,
       clientGpsCoords,
-      handleUseCurrentGpsAddress,
+      handleCheckCurrentLocationOnly,
       visibleLojas,
       destinoCoords,
     ]
@@ -4251,41 +4356,65 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           </button>
 
           {!isGuestMode && (
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1 sm:w-56">
-                <select
-                  aria-label="Selecionar cidade"
-                  value={selectedCityFilter}
-                  onChange={(e) => handleSelectCityFilter(e.target.value)}
-                  className="w-full min-h-[44px] pl-3.5 pr-9 rounded-2xl bg-white hover:bg-[#FFF8F3] border border-[#FFD6BA] focus:border-[#FF6A00] focus:outline-none text-xs sm:text-sm font-bold text-neutral-800 appearance-none cursor-pointer transition-colors"
-                >
-                  <option value="">
-                    {gpsDetectedCity
-                      ? `Minha região · ${gpsDetectedCity}`
-                      : 'Minha localização (GPS)'}
-                  </option>
-                  {availableCities.map((city) => (
-                    <option key={city} value={city}>
-                      {city}
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1 sm:w-56">
+                  <select
+                    aria-label="Selecionar cidade"
+                    value={selectedCityFilter}
+                    onChange={(e) => handleSelectCityFilter(e.target.value)}
+                    className="w-full min-h-[44px] pl-3.5 pr-9 rounded-2xl bg-white hover:bg-[#FFF8F3] border border-[#FFD6BA] focus:border-[#FF6A00] focus:outline-none text-xs sm:text-sm font-bold text-neutral-800 appearance-none cursor-pointer transition-colors"
+                  >
+                    <option value="">
+                      {gpsDetectedCity
+                        ? `Minha região · ${gpsDetectedCity}`
+                        : 'Minha localização (GPS)'}
                     </option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none w-4 h-4 text-[#FF6A00] absolute right-3 top-1/2 -translate-y-1/2" />
+                    {availableCities.map((city) => (
+                      <option key={city} value={city}>
+                        {city}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none w-4 h-4 text-[#FF6A00] absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleCheckCurrentLocationOnly}
+                  disabled={gpsLocatingNow}
+                  title="Ver onde estou agora (sem alterar o endereço em uso)"
+                  aria-label="Ver onde estou agora (sem alterar o endereço em uso)"
+                  className="min-h-[44px] px-3.5 rounded-2xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors disabled:opacity-50"
+                >
+                  <LocateFixed className={`w-4 h-4 shrink-0 ${gpsLocatingNow ? 'animate-spin' : ''}`} />
+                  <span className="hidden md:inline whitespace-nowrap">
+                    {gpsLocatingNow ? 'Localizando...' : 'Onde estou'}
+                  </span>
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={handleUseCurrentGpsAddress}
-                disabled={gpsLocatingNow}
-                title="Usar minha localização atual (GPS)"
-                aria-label="Usar minha localização atual (GPS)"
-                className="min-h-[44px] px-3.5 rounded-2xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors disabled:opacity-50"
-              >
-                <LocateFixed className={`w-4 h-4 shrink-0 ${gpsLocatingNow ? 'animate-spin' : ''}`} />
-                <span className="hidden md:inline whitespace-nowrap">
-                  {gpsLocatingNow ? 'Localizando...' : 'GPS'}
-                </span>
-              </button>
+              {gpsCurrentLocationLabel && (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#FFF8F3] border border-[#FFD6BA] text-xs text-neutral-700">
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <LocateFixed className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
+                    <span className="truncate">
+                      <span className="font-extrabold text-[#FF6A00]">Você está em:</span>{' '}
+                      <span className="font-semibold text-neutral-800">
+                        {gpsCurrentLocationLabel}
+                      </span>
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setGpsCurrentLocationLabel(null)}
+                    aria-label="Fechar localização atual"
+                    className="p-0.5 rounded-lg text-neutral-400 hover:text-neutral-700 shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
