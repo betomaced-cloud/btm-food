@@ -7186,25 +7186,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   {/* FORMA 1 — PAGAR COM PIX OU CARTÃO */}
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-extrabold uppercase tracking-wide text-[#FF6A00]">
-                          Pagar com PIX ou Cartão
-                        </p>
-                        {mpPublicConfig && (
-                          <p className="text-[10px] font-bold text-neutral-500">
-                            Mercado Pago ·{' '}
-                            <span
-                              className={
-                                mpPublicConfig.mode === 'REAL'
-                                  ? 'text-emerald-700'
-                                  : 'text-amber-700'
-                              }
-                            >
-                              {mpPublicConfig.mode === 'REAL' ? 'MODO REAL' : 'MODO TESTE'}
-                            </span>
-                          </p>
-                        )}
-                      </div>
+                      <p className="text-xs font-extrabold uppercase tracking-wide text-[#FF6A00]">
+                        Pagar com PIX ou Cartão
+                      </p>
                       <span className="text-[11px] font-bold text-neutral-500">
                         Saldo atual:{' '}
                         <strong className="text-emerald-700 font-mono-num">
@@ -7424,16 +7408,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       <span />
                     )}
                     <div className="flex items-center gap-2">
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
-                          pendingTopUpPix.modo === 'TESTE'
-                            ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                            : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                        }`}
-                      >
-                        {pendingTopUpPix.modo === 'TESTE'
-                          ? 'Mercado Pago • Modo Teste'
-                          : 'Mercado Pago • PIX'}
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-emerald-100 text-emerald-800 border border-emerald-300">
+                        PIX
                       </span>
                       <span className="text-sm font-extrabold text-[#FF6A00] font-mono-num">
                         {formatBRL(pendingTopUpPix.valor)}
@@ -7443,14 +7419,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
                   <div className="rounded-2xl border border-[#FFD6BA] bg-[#FFF8F2] p-4 flex flex-col items-center gap-3">
                     <p className="text-xs font-extrabold text-neutral-800 text-center">
-                      QR Code PIX oficial do Mercado Pago
+                      QR Code PIX
                     </p>
                     <div className="bg-white p-3 rounded-2xl border border-[#FFD6BA] shadow-xs flex items-center justify-center">
                       {pendingTopUpPix.qrCodeBase64 &&
                       /^[A-Za-z0-9+/=\s]+$/.test(pendingTopUpPix.qrCodeBase64) ? (
                         <img
                           src={`data:image/png;base64,${pendingTopUpPix.qrCodeBase64.replace(/\s+/g, '')}`}
-                          alt="QR Code PIX Mercado Pago"
+                          alt="QR Code PIX"
                           className="w-44 h-44 object-contain"
                         />
                       ) : pendingTopUpPix.qrCode ? (
@@ -7462,17 +7438,17 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       )}
                     </div>
                     <p className="text-[11px] font-bold text-neutral-600 text-center">
-                      Pagamento #{pendingTopUpPix.mpPaymentId} • Mercado Pago
+                      Pagamento #{pendingTopUpPix.mpPaymentId}
                     </p>
                     <div className="w-full rounded-xl bg-white border border-[#FFD6BA] px-3 py-2 text-[11px] font-bold text-neutral-700 text-center">
-                      Aguardando pagamento... Assim que o Mercado Pago aprovar, o saldo entra sozinho na sua conta.
+                      Aguardando pagamento... Assim que o pagamento for aprovado, o saldo entra sozinho na sua conta.
                     </div>
                   </div>
 
                   {pendingTopUpPix.qrCode && (
                     <div className="rounded-xl border border-[#FFD6BA] bg-white p-3 space-y-2">
                       <p className="text-[10px] font-extrabold uppercase text-neutral-500">
-                        PIX Copia e Cola (Mercado Pago)
+                        PIX Copia e Cola
                       </p>
                       <code className="block text-[10px] font-mono-num text-neutral-600 break-all bg-neutral-50 p-2 rounded-lg max-h-16 overflow-y-auto">
                         {pendingTopUpPix.qrCode}
@@ -7505,12 +7481,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold uppercase tracking-wide disabled:opacity-50"
                   >
                     {addBalanceBusy
-                      ? 'Verificando no Mercado Pago...'
+                      ? 'Verificando pagamento...'
                       : 'VERIFICAR PAGAMENTO AGORA'}
                   </button>
 
                   <p className="text-[11px] text-neutral-500 text-center">
-                    Assim que o Mercado Pago confirmar o PIX, o saldo entra automaticamente. Se você não pagar, nenhum saldo é adicionado.
+                    Assim que o PIX for confirmado, o saldo entra automaticamente. Se você não pagar, nenhum saldo é adicionado.
                   </p>
                 </div>
               )}
