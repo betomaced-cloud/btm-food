@@ -226,7 +226,8 @@ export async function sendVerificationCodeEmail(params: {
 export async function sendClienteEmailOtpCode(params: {
   to: string;
   code: string;
-  purpose: 'SIGNUP' | 'PASSWORD_RESET';
+  purpose: 'SIGNUP' | 'PASSWORD_RESET' | 'ENTREGADOR_LOGIN';
+  portalLabel?: string;
 }): Promise<{ sent: boolean; smtpConfigured: boolean }> {
   const configured = isSmtpConfigured();
   if (!configured) {
@@ -243,12 +244,22 @@ export async function sendClienteEmailOtpCode(params: {
 
   const cleanCode = String(params.code ?? '').replace(/\D/g, '').slice(0, 6);
   const safeCode = escapeHtml(cleanCode);
-  const subject = `Seu código BTM Food é ${cleanCode}`;
-  const text = `Seu código do BTM Food é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`;
+  const cleanPortalLabel = String(params.portalLabel ?? '').trim();
+  const portalSuffix = cleanPortalLabel ? ` (${cleanPortalLabel})` : '';
+  const subject =
+    params.purpose === 'ENTREGADOR_LOGIN'
+      ? `Seu código de acesso BTM Food Entregador é ${cleanCode}`
+      : `Seu código BTM Food é ${cleanCode}`;
+  const text =
+    params.purpose === 'ENTREGADOR_LOGIN'
+      ? `Seu código de verificação para entrar no App Entregador BTM Food é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`
+      : `Seu código do BTM Food${portalSuffix} é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`;
   const subtitle =
     params.purpose === 'PASSWORD_RESET'
       ? 'Use o código de 6 dígitos abaixo para recuperar a senha da sua conta no BTM Food:'
-      : 'Use o código de 6 dígitos abaixo para confirmar seu e-mail e finalizar seu cadastro no BTM Food:';
+      : params.purpose === 'ENTREGADOR_LOGIN'
+      ? 'Use o código de 6 dígitos abaixo para confirmar seu login no App Entregador BTM Food:'
+      : `Use o código de 6 dígitos abaixo para confirmar seu e-mail e finalizar seu cadastro no BTM Food${portalSuffix}:`;
 
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #FFD6BA;border-radius:16px;background:#FFFFFF;">

@@ -7,12 +7,24 @@ import {
   verifyOtpCode,
 } from './mailer.ts';
 
-export type ClienteOtpPurpose = 'SIGNUP' | 'PASSWORD_RESET';
+export type ClienteOtpPurpose =
+  | 'SIGNUP'
+  | 'PASSWORD_RESET'
+  | 'ENTREGADOR_LOGIN';
 
 export const CLIENTE_OTP_TTL_MS = 10 * 60 * 1000; // 10 minutos
 export const CLIENTE_OTP_RESEND_COOLDOWN_MS = 60 * 1000; // 60 segundos
 export const CLIENTE_OTP_MAX_ATTEMPTS = 3; // Máximo 3 tentativas erradas
 const CLIENTE_VERIFIED_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutos após confirmar o código
+const IP_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutos
+const IP_RATE_LIMIT_MAX_SENDS = 15; // Máximo de envios por IP na janela de 15 minutos
+
+export function normalizeOtpPurpose(raw: unknown): ClienteOtpPurpose {
+  const upper = String(raw ?? 'SIGNUP').trim().toUpperCase();
+  if (upper === 'PASSWORD_RESET') return 'PASSWORD_RESET';
+  if (upper === 'ENTREGADOR_LOGIN') return 'ENTREGADOR_LOGIN';
+  return 'SIGNUP';
+}
 
 interface StoredOtpRecord {
   key: string;
@@ -36,6 +48,7 @@ interface StoredVerificationToken {
 
 const otpMemoryStore = new Map<string, StoredOtpRecord>();
 const verifiedTokenStore = new Map<string, StoredVerificationToken>();
+const ipSendWindowStore = new Map<string, number[]>();
 
 let firestoreAdminDbPromise: Promise<FirebaseFirestore.Firestore | null> | null =
   null;
@@ -90,6 +103,14 @@ function pruneExpiredStores(now: number): void {
   for (const [k, tok] of verifiedTokenStore.entries()) {
     if (now > tok.expiresAt || tok.used) {
       verifiedTokenStore.delete(k);
+    }
+  }
+  for (const [ipKey, timestamps] of ipSendWindowStore.entries()) {
+    const fresh = timestamps.filter((t) => now - t < IP_RATE_LIMIT_WINDOW_MS);
+    if (fresh.length === 0) {
+      ipSendWindowStore.delete(ipKey);
+    } else if (fresh.length !== timestamps.length) {
+      ipSendWindowStore.set(ipKey, fresh);
     }
   }
 }
@@ -171,10 +192,11 @@ export interface SendClienteOtpResult {
 export async function requestClienteEmailOtp(params: {
   email: string;
   purpose: ClienteOtpPurpose;
+  portalLabel?: string;
+  clientIp?: string;
 }): Promise<SendClienteOtpResult> {
   const email = normalizeEmail(params.email);
-  const purpose: ClienteOtpPurpose =
-    params.purpose === 'PASSWORD_RESET' ? 'PASSWORD_RESET' : 'SIGNUP';
+  const purpose: ClienteOtpPurpose = normalizeOtpPurpose(params.purpose);
 
   if (!isValidClienteOtpEmail(email)) {
     return {
@@ -188,6 +210,29 @@ export async function requestClienteEmailOtp(params: {
 
   const now = Date.now();
   pruneExpiredStores(now);
+
+  const cleanIp = String(params.clientIp ?? '').trim();
+  if (cleanIp) {
+    const recentForIp = (ipSendWindowStore.get(cleanIp) ?? []).filter(
+      (t) => now - t < IP_RATE_LIMIT_WINDOW_MS
+    );
+    if (recentForIp.length >= IP_RATE_LIMIT_MAX_SENDS) {
+      const oldest = recentForIp[0] ?? now;
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((IP_RATE_LIMIT_WINDOW_MS - (now - oldest)) / 1000)
+      );
+      return {
+        ok: false,
+        status: 429,
+        sent: false,
+        smtpConfigured: isSmtpConfigured(),
+        retryAfterSeconds,
+        error:
+          'Muitas solicitações de código em sequência. Aguarde alguns minutos para tentar novamente.',
+      };
+    }
+  }
 
   const existing = await loadOtpRecord(email, purpose);
   if (existing && !existing.used && existing.attempts < CLIENTE_OTP_MAX_ATTEMPTS) {
@@ -230,6 +275,7 @@ export async function requestClienteEmailOtp(params: {
     to: email,
     code,
     purpose,
+    portalLabel: params.portalLabel,
   });
 
   if (!mailRes.smtpConfigured) {
@@ -254,6 +300,14 @@ export async function requestClienteEmailOtp(params: {
       error:
         'Não foi possível enviar o e-mail com o código agora. Verifique o endereço digitado e tente novamente em instantes.',
     };
+  }
+
+  if (cleanIp) {
+    const recentForIp = (ipSendWindowStore.get(cleanIp) ?? []).filter(
+      (t) => now - t < IP_RATE_LIMIT_WINDOW_MS
+    );
+    recentForIp.push(now);
+    ipSendWindowStore.set(cleanIp, recentForIp);
   }
 
   return {
@@ -284,8 +338,7 @@ export async function verifyClienteEmailOtp(params: {
   code: string;
 }): Promise<VerifyClienteOtpResult> {
   const email = normalizeEmail(params.email);
-  const purpose: ClienteOtpPurpose =
-    params.purpose === 'PASSWORD_RESET' ? 'PASSWORD_RESET' : 'SIGNUP';
+  const purpose: ClienteOtpPurpose = normalizeOtpPurpose(params.purpose);
   const cleanCode = String(params.code ?? '').replace(/\D/g, '');
 
   if (!isValidClienteOtpEmail(email)) {

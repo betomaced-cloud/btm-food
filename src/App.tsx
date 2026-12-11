@@ -51,6 +51,11 @@ const EntregadorApp = lazy(() =>
 const EntregadorFaceGate = lazy(() =>
   import('./components/EntregadorFaceGate.tsx').then((m) => ({ default: m.EntregadorFaceGate }))
 );
+const EntregadorEmailOtpGate = lazy(() =>
+  import('./components/EntregadorEmailOtpGate.tsx').then((m) => ({
+    default: m.EntregadorEmailOtpGate,
+  }))
+);
 const FaceCameraCapture = lazy(() =>
   import('./components/FaceCameraCapture.tsx').then((m) => ({ default: m.FaceCameraCapture }))
 );
@@ -1050,7 +1055,9 @@ const BtmfoodWorkspace: React.FC = () => {
   const [gateInfo, setGateInfo] = useState<string | null>(null);
   const [gateBusy, setGateBusy] = useState(false);
 
-  // Driver face session — NUNCA persistida entre recarregamentos (exige reconhecimento facial a cada login)
+  // Driver security gates — NUNCA persistidas entre recarregamentos (exige código por e-mail + reconhecimento facial a cada login)
+  const [entregadorEmailOtpSessionOk, setEntregadorEmailOtpSessionOk] =
+    useState<boolean>(false);
   const [entregadorFaceSessionOk, setEntregadorFaceSessionOk] =
     useState<boolean>(false);
   const [verifiedEntregadorId, setVerifiedEntregadorId] = useState<number | null>(
@@ -1337,6 +1344,7 @@ const BtmfoodWorkspace: React.FC = () => {
       setData(null);
       setBootstrapError(null);
       setUsingFallbackData(false);
+      setEntregadorEmailOtpSessionOk(false);
       setEntregadorFaceSessionOk(false);
       setVerifiedEntregadorId(null);
     }
@@ -1371,6 +1379,7 @@ const BtmfoodWorkspace: React.FC = () => {
       wasAuthenticatedRef.current = true;
       if (selfRegisteredEntregadorRef.current) {
         setVerifiedEntregadorId(selfRegisteredEntregadorRef.current);
+        setEntregadorEmailOtpSessionOk(true);
         setEntregadorFaceSessionOk(true);
         selfRegisteredEntregadorRef.current = null;
       }
@@ -1443,6 +1452,7 @@ const BtmfoodWorkspace: React.FC = () => {
         wasAuthenticatedRef.current = false;
         setPortalAuthView('login');
       }
+      setEntregadorEmailOtpSessionOk(false);
       setEntregadorFaceSessionOk(false);
       setVerifiedEntregadorId(null);
       writeCachedDriverSession(null, false);
@@ -2266,7 +2276,8 @@ const BtmfoodWorkspace: React.FC = () => {
       if (session.targetId) {
         setVerifiedEntregadorId(session.targetId);
       }
-      // Sempre exigir reconhecimento facial ("Confirme sua identidade") após digitar e-mail e senha
+      // Sempre exigir código por e-mail + reconhecimento facial ("Confirme sua identidade") a cada login
+      setEntregadorEmailOtpSessionOk(false);
       setEntregadorFaceSessionOk(false);
     }
     if (session.emailVerificado) {
@@ -2325,6 +2336,7 @@ const BtmfoodWorkspace: React.FC = () => {
         if (session.targetId) {
           setVerifiedEntregadorId(session.targetId);
         }
+        setEntregadorEmailOtpSessionOk(false);
         setEntregadorFaceSessionOk(false);
       }
 
@@ -2436,7 +2448,7 @@ const BtmfoodWorkspace: React.FC = () => {
     }
   }, [signupForm.email, clienteSignupOtpEmail, resetClienteSignupOtpState]);
 
-  const handleSendClienteSignupOtp = async () => {
+  const handleSendClienteSignupOtp = async (portal?: AppMode) => {
     clearAuthError();
     setPortalFormError(null);
     setClienteSignupOtpError(null);
@@ -2459,12 +2471,23 @@ const BtmfoodWorkspace: React.FC = () => {
       return;
     }
 
+    const portalLabel =
+      portal === 'ENTREGADOR'
+        ? 'Entregador'
+        : portal === 'LOJA'
+        ? 'Loja'
+        : 'Cliente';
+
     setClienteSignupOtpBusy(true);
     try {
-      const resp = await fetch('/api/auth/cliente-email-otp/send', {
+      const resp = await fetch('/api/auth/email-otp/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: emailClean, purpose: 'SIGNUP' }),
+        body: JSON.stringify({
+          email: emailClean,
+          purpose: 'SIGNUP',
+          portalLabel,
+        }),
       });
       const body = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -2493,7 +2516,7 @@ const BtmfoodWorkspace: React.FC = () => {
       setClienteSignupOtpLocked(false);
       setClienteSignupOtpCooldown(body.resendCooldownSeconds ?? 60);
       setClienteSignupOtpInfo(
-        'Código de 6 números enviado para seu e-mail. Válido por 10 minutos.'
+        `Código de 6 números enviado para ${emailClean}. Válido por 10 minutos.`
       );
     } catch {
       setClienteSignupOtpError(
@@ -2524,7 +2547,7 @@ const BtmfoodWorkspace: React.FC = () => {
     setClienteSignupOtpBusy(true);
     setClienteSignupOtpError(null);
     try {
-      const resp = await fetch('/api/auth/cliente-email-otp/verify', {
+      const resp = await fetch('/api/auth/email-otp/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2559,7 +2582,7 @@ const BtmfoodWorkspace: React.FC = () => {
       setClienteSignupOtpLocked(false);
       setClienteSignupOtpError(null);
       setClienteSignupOtpInfo(
-        'E-mail confirmado com sucesso! Agora você pode concluir seu cadastro.'
+        'E-mail confirmado com sucesso! Agora você pode finalizar seu cadastro.'
       );
     } catch {
       setClienteSignupOtpError(
@@ -2618,6 +2641,16 @@ const BtmfoodWorkspace: React.FC = () => {
       return;
     }
     const normalizedSignupEmail = signupForm.email.trim().toLowerCase();
+    if (
+      !clienteSignupOtpVerified ||
+      !clienteSignupOtpToken ||
+      clienteSignupOtpEmail !== normalizedSignupEmail
+    ) {
+      setPortalFormError(
+        'Envie e confirme o código de verificação de 6 números no seu e-mail antes de continuar o cadastro.'
+      );
+      return;
+    }
     const signupBirthCheck = validateAdultBirthDate(signupForm.dataNascimento);
     if (!signupBirthCheck.ok) {
       setPortalFormError(signupBirthCheck.error);
@@ -2722,6 +2755,40 @@ const BtmfoodWorkspace: React.FC = () => {
     setPortalSubmitting(true);
     pendingPortalRef.current = portal;
 
+    // Consome o token único gerado na verificação do código enviado por e-mail
+    try {
+      const consumeResp = await fetch('/api/auth/email-otp/consume', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: normalizedSignupEmail,
+          purpose: 'SIGNUP',
+          verificationToken: clienteSignupOtpToken,
+        }),
+      });
+      const consumeBody = (await consumeResp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!consumeResp.ok || !consumeBody.ok) {
+        resetClienteSignupOtpState();
+        pendingPortalRef.current = null;
+        setPortalSubmitting(false);
+        setPortalFormError(
+          consumeBody.error ||
+            'A confirmação do e-mail expirou. Envie e confirme um novo código para continuar.'
+        );
+        return;
+      }
+    } catch {
+      pendingPortalRef.current = null;
+      setPortalSubmitting(false);
+      setPortalFormError(
+        'Erro de conexão ao validar a confirmação do seu e-mail. Tente novamente.'
+      );
+      return;
+    }
+
     const result = await portalSignup({
       portal,
       nome: signupForm.nome.trim(),
@@ -2809,14 +2876,13 @@ const BtmfoodWorkspace: React.FC = () => {
       return;
     }
 
-    if (portal === 'CLIENTE') {
-      resetClienteSignupOtpState();
-    }
+    resetClienteSignupOtpState();
 
     if (portal === 'ENTREGADOR' && result.targetId) {
       selfRegisteredEntregadorRef.current = result.targetId;
       setVerifiedEntregadorId(result.targetId);
-      // Já tirou a selfie oficial neste cadastro; no próximo login exigirá reconhecimento facial
+      // Já confirmou o código por e-mail e tirou a selfie oficial neste cadastro; no próximo login exigirá ambos novamente
+      setEntregadorEmailOtpSessionOk(true);
       setEntregadorFaceSessionOk(true);
     }
 
@@ -3131,6 +3197,7 @@ const BtmfoodWorkspace: React.FC = () => {
       setGateOtpCode('');
       if (selfRegisteredEntregadorRef.current) {
         setVerifiedEntregadorId(selfRegisteredEntregadorRef.current);
+        setEntregadorEmailOtpSessionOk(true);
         setEntregadorFaceSessionOk(true);
         selfRegisteredEntregadorRef.current = null;
       }
@@ -3259,6 +3326,7 @@ const BtmfoodWorkspace: React.FC = () => {
     const activeApp = selectedPortal ?? enteredPortal ?? dedicatedApp;
     pendingPortalRef.current = null;
     selfRegisteredEntregadorRef.current = null;
+    setEntregadorEmailOtpSessionOk(false);
     setEntregadorFaceSessionOk(false);
     setVerifiedEntregadorId(null);
     writeCachedDriverSession(null, false);
@@ -3306,6 +3374,7 @@ const BtmfoodWorkspace: React.FC = () => {
       dedicatedApp && dedicatedApp !== 'CLIENTE' ? dedicatedApp : null;
     pendingPortalRef.current = null;
     selfRegisteredEntregadorRef.current = null;
+    setEntregadorEmailOtpSessionOk(false);
     setEntregadorFaceSessionOk(false);
     setVerifiedEntregadorId(null);
     writeCachedDriverSession(null, false);
@@ -5174,6 +5243,108 @@ const BtmfoodWorkspace: React.FC = () => {
                         />
                       </div>
 
+                      {/* Verificação obrigatória de e-mail por código de 6 números em todos os cadastros */}
+                      <div className="sm:col-span-2 rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] p-3.5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-xs font-extrabold text-neutral-900">
+                            <Mail className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                            <span>Verificação de e-mail obrigatória *</span>
+                          </div>
+                          {clienteSignupOtpVerified &&
+                          clienteSignupOtpEmail ===
+                            signupForm.email.trim().toLowerCase() ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-800 text-[11px] font-extrabold">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              E-mail verificado
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={
+                                clienteSignupOtpBusy ||
+                                clienteSignupOtpCooldown > 0 ||
+                                !isValidEmail(signupForm.email)
+                              }
+                              onClick={() =>
+                                void handleSendClienteSignupOtp(
+                                  activePortalMeta.id
+                                )
+                              }
+                              className="h-9 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
+                            >
+                              <Mail className="w-3.5 h-3.5" />
+                              {clienteSignupOtpBusy && !clienteSignupOtpSent
+                                ? 'Enviando...'
+                                : clienteSignupOtpCooldown > 0
+                                ? `Reenviar em ${clienteSignupOtpCooldown}s`
+                                : clienteSignupOtpSent
+                                ? 'Reenviar código'
+                                : 'Enviar código no e-mail'}
+                            </button>
+                          )}
+                        </div>
+
+                        {!clienteSignupOtpVerified && !clienteSignupOtpSent && (
+                          <p className="text-[11px] text-neutral-600 leading-relaxed">
+                            Clique em <strong>Enviar código no e-mail</strong> e digite o código de 6 números recebido para liberar o cadastro.
+                          </p>
+                        )}
+
+                        {clienteSignupOtpInfo && (
+                          <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
+                            {clienteSignupOtpInfo}
+                          </div>
+                        )}
+
+                        {clienteSignupOtpError && (
+                          <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                            {clienteSignupOtpError}
+                          </div>
+                        )}
+
+                        {clienteSignupOtpSent && !clienteSignupOtpVerified && (
+                          <div className="space-y-2.5 pt-1">
+                            <OtpCodeInput
+                              value={clienteSignupOtpCode}
+                              onChange={(val) => {
+                                setClienteSignupOtpCode(val);
+                                if (clienteSignupOtpError) {
+                                  setClienteSignupOtpError(null);
+                                }
+                              }}
+                              disabled={
+                                clienteSignupOtpBusy || clienteSignupOtpLocked
+                              }
+                              hasError={Boolean(clienteSignupOtpError)}
+                              onComplete={(fullCode) => {
+                                if (
+                                  !clienteSignupOtpLocked &&
+                                  !clienteSignupOtpBusy
+                                ) {
+                                  void handleVerifyClienteSignupOtp(fullCode);
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              disabled={
+                                clienteSignupOtpBusy ||
+                                clienteSignupOtpLocked ||
+                                clienteSignupOtpCode.replace(/\D/g, '').length !==
+                                  6
+                              }
+                              onClick={() => void handleVerifyClienteSignupOtp()}
+                              className="w-full h-10 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                            >
+                              <ShieldCheck className="w-4 h-4" />
+                              {clienteSignupOtpBusy
+                                ? 'Confirmando código...'
+                                : 'Confirmar código de verificação'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
                       {!isOwnerEntregadorTyped && (
                         <>
                           <div>
@@ -6249,7 +6420,8 @@ const BtmfoodWorkspace: React.FC = () => {
   setMoneyValuesHidden(activePortalMoneyHidden);
 
   const isEntregadorFaceGateActive =
-    enteredPortal === 'ENTREGADOR' && !entregadorFaceSessionOk;
+    enteredPortal === 'ENTREGADOR' &&
+    (!entregadorEmailOtpSessionOk || !entregadorFaceSessionOk);
 
   return (
     <div
@@ -6261,7 +6433,7 @@ const BtmfoodWorkspace: React.FC = () => {
           : 'bg-[#FFF6EE]'
       }`}
     >
-      {/* Continuous Orange Header ([LOGO] BTMFOOD for ADM) — oculto durante o reconhecimento facial do entregador */}
+      {/* Continuous Orange Header ([LOGO] BTMFOOD for ADM) — oculto durante verificação por e-mail e reconhecimento facial do entregador */}
       {!isEntregadorFaceGateActive && (
       <header className="sticky top-0 z-40 w-full bg-[#FF6A00] text-white">
         {isAdmPortal ? (
@@ -6601,7 +6773,25 @@ const BtmfoodWorkspace: React.FC = () => {
             : 'bg-[#FFF6EE] pb-12 apk-keyboard-safe'
         }`}
       >
-        {!data ? (
+        {enteredPortal === 'ENTREGADOR' &&
+        customSession?.portal === 'ENTREGADOR' &&
+        !entregadorEmailOtpSessionOk ? (
+          <EntregadorEmailOtpGate
+            userEmail={activeUserEmail}
+            userName={activeUserName}
+            onVerified={() => {
+              setEntregadorEmailOtpSessionOk(true);
+            }}
+            onBackHome={
+              isEditMode
+                ? () => {
+                    void handleSignOutAll();
+                  }
+                : undefined
+            }
+            onSignOut={handleSignOutAll}
+          />
+        ) : !data ? (
           isAdmPortal ? (
             <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-8 space-y-4">
               <div className="bg-white border-2 border-[#FFD6BA] rounded-2xl p-6 text-center space-y-4 shadow-sm">
@@ -7022,7 +7212,23 @@ const BtmfoodWorkspace: React.FC = () => {
 
             {enteredPortal === 'ENTREGADOR' &&
               customSession?.portal === 'ENTREGADOR' &&
-              (!entregadorFaceSessionOk ? (
+              (!entregadorEmailOtpSessionOk ? (
+                <EntregadorEmailOtpGate
+                  userEmail={activeUserEmail}
+                  userName={activeUserName}
+                  onVerified={() => {
+                    setEntregadorEmailOtpSessionOk(true);
+                  }}
+                  onBackHome={
+                    isEditMode
+                      ? () => {
+                          void handleSignOutAll();
+                        }
+                      : undefined
+                  }
+                  onSignOut={handleSignOutAll}
+                />
+              ) : !entregadorFaceSessionOk ? (
                 <EntregadorFaceGate
                   userEmail={activeUserEmail}
                   entregadores={data.entregadores}

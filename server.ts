@@ -41,6 +41,7 @@ import { AMBIENTE } from './src/lib/ambiente.ts';
 import { hashPasswordScrypt, isSmtpConfigured } from './src/lib/mailer.ts';
 import {
   consumeClienteVerifiedToken,
+  normalizeOtpPurpose,
   requestClienteEmailOtp,
   verifyClienteEmailOtp,
 } from './src/lib/cliente-email-otp.ts';
@@ -1072,18 +1073,37 @@ app.post('/api/auth/cliente-reset-password-whatsapp', async (_req, res) => {
   });
 });
 
-app.post('/api/auth/cliente-email-otp/send', async (req, res) => {
+const handleSendEmailOtpRoute = async (
+  req: express.Request,
+  res: express.Response
+) => {
   if (!isSameOriginRequest(req)) {
     res.status(403).json({ error: 'Origem não autorizada.' });
     return;
   }
   try {
     const email = String(req.body?.email ?? '').trim().toLowerCase();
-    const purposeRaw = String(req.body?.purpose ?? 'SIGNUP').toUpperCase();
-    const purpose =
-      purposeRaw === 'PASSWORD_RESET' ? 'PASSWORD_RESET' : 'SIGNUP';
+    const purpose = normalizeOtpPurpose(req.body?.purpose);
+    const portalLabel = String(req.body?.portalLabel ?? '')
+      .trim()
+      .slice(0, 40);
+    const forwardedFor = req.headers['x-forwarded-for'];
+    const clientIp =
+      (Array.isArray(forwardedFor)
+        ? forwardedFor[0]
+        : String(forwardedFor ?? '')
+      )
+        .split(',')[0]
+        ?.trim() ||
+      req.ip ||
+      '';
 
-    const result = await requestClienteEmailOtp({ email, purpose });
+    const result = await requestClienteEmailOtp({
+      email,
+      purpose,
+      portalLabel: portalLabel || undefined,
+      clientIp,
+    });
     res.status(result.status).json(result);
   } catch (error: unknown) {
     const message =
@@ -1092,18 +1112,19 @@ app.post('/api/auth/cliente-email-otp/send', async (req, res) => {
         : 'Erro ao enviar código de verificação por e-mail.';
     res.status(500).json({ ok: false, error: message });
   }
-});
+};
 
-app.post('/api/auth/cliente-email-otp/verify', async (req, res) => {
+const handleVerifyEmailOtpRoute = async (
+  req: express.Request,
+  res: express.Response
+) => {
   if (!isSameOriginRequest(req)) {
     res.status(403).json({ error: 'Origem não autorizada.' });
     return;
   }
   try {
     const email = String(req.body?.email ?? '').trim().toLowerCase();
-    const purposeRaw = String(req.body?.purpose ?? 'SIGNUP').toUpperCase();
-    const purpose =
-      purposeRaw === 'PASSWORD_RESET' ? 'PASSWORD_RESET' : 'SIGNUP';
+    const purpose = normalizeOtpPurpose(req.body?.purpose);
     const code = String(req.body?.code ?? '');
 
     const result = await verifyClienteEmailOtp({ email, purpose, code });
@@ -1115,18 +1136,22 @@ app.post('/api/auth/cliente-email-otp/verify', async (req, res) => {
         : 'Erro ao validar o código de verificação.';
     res.status(500).json({ ok: false, error: message });
   }
-});
+};
 
-app.post('/api/auth/cliente-email-otp/consume-signup', async (req, res) => {
+const handleConsumeEmailOtpRoute = (
+  req: express.Request,
+  res: express.Response
+) => {
   if (!isSameOriginRequest(req)) {
     res.status(403).json({ error: 'Origem não autorizada.' });
     return;
   }
   const email = String(req.body?.email ?? '').trim().toLowerCase();
+  const purpose = normalizeOtpPurpose(req.body?.purpose);
   const verificationToken = String(req.body?.verificationToken ?? '').trim();
   const consumed = consumeClienteVerifiedToken({
     email,
-    purpose: 'SIGNUP',
+    purpose,
     token: verificationToken,
   });
   if (!consumed.ok) {
@@ -1134,7 +1159,18 @@ app.post('/api/auth/cliente-email-otp/consume-signup', async (req, res) => {
     return;
   }
   res.json({ ok: true });
+};
+
+app.post('/api/auth/cliente-email-otp/send', handleSendEmailOtpRoute);
+app.post('/api/auth/cliente-email-otp/verify', handleVerifyEmailOtpRoute);
+app.post('/api/auth/cliente-email-otp/consume-signup', (req, res) => {
+  req.body = { ...(req.body ?? {}), purpose: 'SIGNUP' };
+  handleConsumeEmailOtpRoute(req, res);
 });
+
+app.post('/api/auth/email-otp/send', handleSendEmailOtpRoute);
+app.post('/api/auth/email-otp/verify', handleVerifyEmailOtpRoute);
+app.post('/api/auth/email-otp/consume', handleConsumeEmailOtpRoute);
 
 app.post('/api/auth/cliente-email-otp/reset-password', async (req, res) => {
   if (!isSameOriginRequest(req)) {
