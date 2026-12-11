@@ -6248,13 +6248,23 @@ const BtmfoodWorkspace: React.FC = () => {
       : false;
   setMoneyValuesHidden(activePortalMoneyHidden);
 
+  const isEntregadorFaceGateActive =
+    enteredPortal === 'ENTREGADOR' &&
+    customSession?.portal === 'ENTREGADOR' &&
+    !entregadorFaceSessionOk;
+
   return (
     <div
       className={`min-h-screen w-full max-w-full overflow-x-clip text-neutral-800 flex flex-col ${
-        isAdmPortal ? 'bg-[#FFF8F3]' : 'bg-[#FFF6EE]'
+        isEntregadorFaceGateActive
+          ? 'bg-white'
+          : isAdmPortal
+          ? 'bg-[#FFF8F3]'
+          : 'bg-[#FFF6EE]'
       }`}
     >
-      {/* Continuous Orange Header ([LOGO] BTMFOOD for ADM) */}
+      {/* Continuous Orange Header ([LOGO] BTMFOOD for ADM) — oculto durante o reconhecimento facial do entregador */}
+      {!isEntregadorFaceGateActive && (
       <header className="sticky top-0 z-40 w-full bg-[#FF6A00] text-white">
         {isAdmPortal ? (
           <div className="max-w-[1440px] mx-auto px-3 sm:px-5 h-12 flex items-center justify-between gap-2 sm:gap-3">
@@ -6523,6 +6533,7 @@ const BtmfoodWorkspace: React.FC = () => {
           </div>
         )}
       </header>
+      )}
 
       {showPushPrompt && enteredPortal === 'CLIENTE' && (
         <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4">
@@ -6585,7 +6596,11 @@ const BtmfoodWorkspace: React.FC = () => {
       {/* Main Content */}
       <main
         className={`flex-1 w-full max-w-full overflow-x-clip ${
-          isAdmPortal ? 'bg-[#F8FAFC]' : 'bg-[#FFF6EE] pb-12 apk-keyboard-safe'
+          isEntregadorFaceGateActive
+            ? 'bg-white flex flex-col'
+            : isAdmPortal
+            ? 'bg-[#F8FAFC]'
+            : 'bg-[#FFF6EE] pb-12 apk-keyboard-safe'
         }`}
       >
         {!data ? (

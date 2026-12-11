@@ -391,10 +391,10 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
   const hasDriverRecord = Boolean(activeEntregadorId);
 
   return (
-    <div className="min-h-[82vh] flex items-center justify-center px-4 py-6">
-      <div className="w-full max-w-md bg-white border border-neutral-200 rounded-3xl shadow-xl overflow-hidden">
-        {/* Cabeçalho */}
-        <div className="bg-gradient-to-br from-[#FF6A00] to-[#E55F00] text-white px-6 py-5">
+    <div className="min-h-[100dvh] w-full bg-white flex flex-col">
+      {/* Cabeçalho em tela cheia */}
+      <div className="w-full bg-gradient-to-br from-[#FF6A00] to-[#E55F00] text-white px-5 pt-6 pb-5 shadow-sm">
+        <div className="w-full max-w-lg mx-auto">
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider bg-white/15 px-2.5 py-1 rounded-lg">
               <ShieldCheck className="w-3.5 h-3.5" />
@@ -422,9 +422,11 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
               : 'Complete seus dados e tire sua selfie oficial na hora para acessar o App Entregador.'}
           </p>
         </div>
+      </div>
 
-        {/* Corpo */}
-        <div className="p-5 space-y-4">
+      {/* Corpo em tela cheia */}
+      <div className="flex-1 w-full flex flex-col">
+        <div className="flex-1 w-full max-w-lg mx-auto px-5 py-5 flex flex-col gap-4">
           {statusLoading ? (
             <div className="py-12 text-center space-y-3">
               <RefreshCw className="w-8 h-8 text-[#FF6A00] animate-spin mx-auto" />
@@ -663,14 +665,14 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
           )}
 
           {/* Rodapé: sair */}
-          <div className="pt-3 border-t border-neutral-100 flex items-center justify-between">
+          <div className="mt-auto pt-4 border-t border-neutral-100 flex items-center justify-between">
             <span className="text-[11px] text-neutral-400">
               Verificação biométrica BTM Food
             </span>
             <button
               type="button"
               onClick={onSignOut}
-              className="text-xs font-bold text-neutral-500 hover:text-red-600 inline-flex items-center gap-1"
+              className="text-xs font-bold text-neutral-500 hover:text-red-600 inline-flex items-center gap-1 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               Sair
