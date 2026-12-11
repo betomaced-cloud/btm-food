@@ -6249,9 +6249,7 @@ const BtmfoodWorkspace: React.FC = () => {
   setMoneyValuesHidden(activePortalMoneyHidden);
 
   const isEntregadorFaceGateActive =
-    enteredPortal === 'ENTREGADOR' &&
-    customSession?.portal === 'ENTREGADOR' &&
-    !entregadorFaceSessionOk;
+    enteredPortal === 'ENTREGADOR' && !entregadorFaceSessionOk;
 
   return (
     <div

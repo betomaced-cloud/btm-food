@@ -391,9 +391,9 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
   const hasDriverRecord = Boolean(activeEntregadorId);
 
   return (
-    <div className="min-h-[100dvh] w-full bg-white flex flex-col">
+    <div className="fixed inset-0 z-[95] min-h-[100dvh] w-full overflow-y-auto bg-white flex flex-col">
       {/* Cabeçalho em tela cheia */}
-      <div className="w-full bg-gradient-to-br from-[#FF6A00] to-[#E55F00] text-white px-5 pt-6 pb-5 shadow-sm">
+      <div className="w-full bg-gradient-to-br from-[#FF6A00] to-[#E55F00] text-white px-5 pt-6 pb-5 shadow-sm shrink-0">
         <div className="w-full max-w-lg mx-auto">
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider bg-white/15 px-2.5 py-1 rounded-lg">
