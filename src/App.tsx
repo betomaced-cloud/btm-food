@@ -385,9 +385,11 @@ const BtmfoodWorkspace: React.FC = () => {
     isAuthenticated,
     loading,
     authError,
+    sessionKickedMessage,
     antiHackLockout,
     isEmailConfirmed,
     clearAuthError,
+    clearSessionKickedMessage,
     portalLogin,
     portalGoogleLogin,
     portalSignup,
@@ -3680,6 +3682,37 @@ const BtmfoodWorkspace: React.FC = () => {
         onBackHome={isEditMode ? handleBackToHomeGate : undefined}
         onSignOut={isAuthenticated ? handleSignOutAll : undefined}
       />
+    );
+  }
+
+  if (!isAuthenticated && sessionKickedMessage) {
+    return (
+      <div className="min-h-screen w-full bg-[#FFF6EE] flex items-center justify-center p-4">
+        <div className="w-full max-w-sm bg-white rounded-3xl border-2 border-[#FFD6BA] shadow-xl p-6 text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] mx-auto flex items-center justify-center">
+            <ShieldAlert className="w-7 h-7" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-lg font-extrabold text-neutral-900 leading-tight">
+              Sessão encerrada neste dispositivo
+            </h1>
+            <p className="text-sm text-neutral-600 leading-relaxed">
+              {sessionKickedMessage}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              clearSessionKickedMessage();
+              clearAuthError();
+              setPortalAuthView('login');
+            }}
+            className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold shadow-md shadow-[#FF6A00]/20 transition-colors cursor-pointer"
+          >
+            Entendi, fazer login novamente
+          </button>
+        </div>
+      </div>
     );
   }
 

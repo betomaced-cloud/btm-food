@@ -46,15 +46,26 @@ import {
   type AccountPortalKind,
 } from '../lib/firestore-account-lookup.ts';
 import {
+  buildPortalScopedAuthEmail,
   checkDuplicateInPortalCollection,
   executeFirestoreApi,
   findAdmStaffByEmail,
   findPortalTargetByEmail,
+  getPortalLabel,
+  isPortalScopedAuthEmail,
   PortalDuplicateAccountError,
   type ScopedAccountPortal,
 } from '../lib/firestore-api.ts';
 import { clearStaleBrowserSessionData } from '../lib/offline-sync.ts';
 import { purgeAllBrowserCachesAndStorage } from '../lib/local-media-cache.ts';
+import {
+  SINGLE_DEVICE_KICKED_MESSAGE,
+  claimSingleDeviceSession,
+  clearAllLocalSingleSessionTokens,
+  subscribeSingleDeviceSession,
+  verifyRestoredSingleDeviceSession,
+  writeLocalSingleSessionToken,
+} from '../lib/single-device-session.ts';
 
 async function authenticateWithGoogleInApp(
   portal: string = 'CLIENTE'
@@ -113,11 +124,13 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   loading: boolean;
   authError: string | null;
+  sessionKickedMessage: string | null;
   antiHackLockout: AntiHackLockoutState | null;
   verificationStatus: AuthVerificationStatus | null;
   checkingVerification: boolean;
   isEmailConfirmed: boolean;
   clearAuthError: () => void;
+  clearSessionKickedMessage: () => void;
   setAuthErrorMessage: (msg: string | null) => void;
   signIn: () => Promise<User | null>;
   signInWithEmail: (email: string, password: string) => Promise<User | null>;
@@ -448,6 +461,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     useState<CustomPortalSessionInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [sessionKickedMessage, setSessionKickedMessage] = useState<
+    string | null
+  >(null);
+  const [activeSingleSessionToken, setActiveSingleSessionToken] = useState<
+    string | null
+  >(null);
   const [antiHackLockout, setAntiHackLockout] =
     useState<AntiHackLockoutState | null>(null);
   const [verificationStatus, setVerificationStatus] =
@@ -498,6 +517,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     ) => {
       setUser(fbUser);
       setAuthError(null);
+      setSessionKickedMessage(null);
       clearStaleBrowserSessionData();
       activePortalRef.current = session.portal;
       writeLastFirebasePortal(session.portal);
@@ -519,10 +539,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
+  const clearSessionKickedMessage = useCallback(
+    () => setSessionKickedMessage(null),
+    []
+  );
   const setAuthErrorMessage = useCallback(
     (msg: string | null) => setAuthError(msg),
     []
   );
+
+  const forceDisconnectDueToAnotherDevice = useCallback(async () => {
+    const currentPortal = activePortalRef.current ?? portalScopeRef.current;
+    setSuppressAutoSessionRestore(true);
+    try {
+      await firebaseSignOut(auth).catch(() => {});
+    } finally {
+      clearStaleBrowserSessionData();
+      activePortalRef.current = null;
+      persistSessionToken(null, currentPortal);
+      writeLocalSingleSessionToken(currentPortal, null);
+      writeLastFirebasePortal(null);
+      writeCachedVerificationStatus(null);
+      setActiveSingleSessionToken(null);
+      setUser(null);
+      setCustomSession(null);
+      setVerificationStatus(null);
+      setSessionKickedMessage(SINGLE_DEVICE_KICKED_MESSAGE);
+      setAuthError(SINGLE_DEVICE_KICKED_MESSAGE);
+      setSuppressAutoSessionRestore(false);
+    }
+  }, [persistSessionToken]);
 
   // Todas as operações rodam diretamente no Cloud Firestore e Firebase Auth no navegador (sem fetch /api)
   const apiFetch = useCallback(
@@ -615,21 +661,52 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                 emailNorm
               ).catch(() => null);
               if (!active) return;
+              // Se o usuário autenticado for um alias de OUTRO portal, não restaura neste app
+              if (
+                isPortalScopedAuthEmail(emailNorm) &&
+                !resolved
+              ) {
+                activePortalRef.current = null;
+                setCustomSession(null);
+                setVerificationStatus(null);
+                setLoading(false);
+                return;
+              }
+              const displayEmail = resolved?.email || emailNorm;
               const fbSession = buildFirebasePortalSession(fbUser, targetPortal, {
                 targetId: resolved?.id ?? null,
-                email: emailNorm,
+                email: displayEmail,
                 nome:
                   resolved?.nome ||
                   fbUser.displayName ||
-                  emailNorm.split('@')[0],
+                  displayEmail.split('@')[0],
                 emailVerificado: true,
               });
+              const check = await verifyRestoredSingleDeviceSession({
+                portal: targetPortal,
+                uid: fbUser.uid,
+                targetId: fbSession.targetId,
+              });
+              if (!active) return;
+              if (!check.valid) {
+                await forceDisconnectDueToAnotherDevice();
+                setLoading(false);
+                return;
+              }
+              setActiveSingleSessionToken(check.token);
               applyFirebaseSession(fbUser, fbSession, false, null);
               setLoading(false);
               return;
             }
 
             if (targetPortal === 'ADM') {
+              if (isPortalScopedAuthEmail(emailNorm)) {
+                activePortalRef.current = null;
+                setCustomSession(null);
+                setVerificationStatus(null);
+                setLoading(false);
+                return;
+              }
               const isAdm = await isRegisteredAdmInFirestore(
                 fbUser.uid,
                 emailNorm
@@ -637,6 +714,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               if (!active) return;
               if (isAdm) {
                 const fbSession = buildFirebasePortalSession(fbUser, 'ADM');
+                const check = await verifyRestoredSingleDeviceSession({
+                  portal: 'ADM',
+                  uid: fbUser.uid,
+                  targetId: fbSession.targetId,
+                  isSocio: fbSession.isSocio,
+                });
+                if (!active) return;
+                if (!check.valid) {
+                  await forceDisconnectDueToAnotherDevice();
+                  setLoading(false);
+                  return;
+                }
+                setActiveSingleSessionToken(check.token);
                 applyFirebaseSession(fbUser, fbSession, false, null);
                 setLoading(false);
                 return;
@@ -653,6 +743,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                   cidadeTravada: staff.cidadeTravada,
                   permissoes: staff.permissoes,
                 });
+                const check = await verifyRestoredSingleDeviceSession({
+                  portal: 'ADM',
+                  uid: fbUser.uid,
+                  targetId: fbSession.targetId,
+                  isSocio: fbSession.isSocio,
+                });
+                if (!active) return;
+                if (!check.valid) {
+                  await forceDisconnectDueToAnotherDevice();
+                  setLoading(false);
+                  return;
+                }
+                setActiveSingleSessionToken(check.token);
                 applyFirebaseSession(fbUser, fbSession, false, null);
                 setLoading(false);
                 return;
@@ -684,7 +787,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       active = false;
       unsubscribe();
     };
-  }, [portalScope, applyFirebaseSession]);
+  }, [portalScope, applyFirebaseSession, forceDisconnectDueToAnotherDevice]);
+
+  // Monitoramento em tempo real: se a mesma conta logar em outro dispositivo, desloga este imediatamente
+  useEffect(() => {
+    const uid = user?.uid ?? '';
+    const portal = customSession?.portal ?? null;
+    const targetId = customSession?.targetId ?? null;
+    const isSocio = Boolean(customSession?.isSocio);
+    if (!uid || !portal || !activeSingleSessionToken) {
+      return;
+    }
+
+    const unsubscribe = subscribeSingleDeviceSession(
+      { portal, uid, targetId, isSocio },
+      activeSingleSessionToken,
+      () => {
+        void forceDisconnectDueToAnotherDevice();
+      }
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [
+    user?.uid,
+    customSession?.portal,
+    customSession?.targetId,
+    customSession?.isSocio,
+    activeSingleSessionToken,
+    forceDisconnectDueToAnotherDevice,
+  ]);
 
   const signIn = useCallback(async (): Promise<User | null> => {
     setAuthError(null);
@@ -763,12 +896,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         return null;
       }
 
-      // Login 100% sincronizado com Firebase Auth — NUNCA verifica Firestore antes de autenticar
+      // Login 100% sincronizado com Firebase Auth — suporta e-mail real e alias exclusivo do portal
       setSuppressAutoSessionRestore(true);
       try {
-        const cred = await withAuthNetworkRetry(() =>
-          signInWithEmailAndPassword(auth, cleanEmail, payload.password)
-        );
+        const scopedPortalForLogin: ScopedAccountPortal | null =
+          payload.portal === 'CLIENTE' ||
+          payload.portal === 'LOJA' ||
+          payload.portal === 'ENTREGADOR'
+            ? payload.portal
+            : null;
+
+        let cred: UserCredential;
+        try {
+          cred = await withAuthNetworkRetry(() =>
+            signInWithEmailAndPassword(auth, cleanEmail, payload.password)
+          );
+        } catch (primaryErr: unknown) {
+          const primaryCode = getFirebaseErrorCode(primaryErr);
+          const shouldTryScopedAlias =
+            scopedPortalForLogin !== null &&
+            (primaryCode === 'auth/invalid-credential' ||
+              primaryCode === 'auth/wrong-password' ||
+              primaryCode === 'auth/user-not-found');
+          if (!shouldTryScopedAlias) {
+            throw primaryErr;
+          }
+          const scopedAlias = buildPortalScopedAuthEmail(
+            cleanEmail,
+            scopedPortalForLogin
+          );
+          cred = await withAuthNetworkRetry(() =>
+            signInWithEmailAndPassword(auth, scopedAlias, payload.password)
+          );
+        }
         const fbUser = cred.user;
 
         let sessionOverrides: Partial<CustomPortalSessionInfo> = {
@@ -777,20 +937,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           emailVerificado: true,
         };
 
-        if (
-          payload.portal === 'CLIENTE' ||
-          payload.portal === 'LOJA' ||
-          payload.portal === 'ENTREGADOR'
-        ) {
-          // Carrega apenas metadados opcionais (targetId/nome) após o login sem jamais bloquear o acesso
+        if (scopedPortalForLogin) {
+          // Carrega metadados do perfil neste portal (usando sempre o e-mail real na sessão)
           const profile = await findPortalTargetByEmail(
-            payload.portal,
+            scopedPortalForLogin,
             cleanEmail
           ).catch(() => null);
           if (profile) {
             sessionOverrides = {
               targetId: profile.id,
-              email: cleanEmail,
+              email: profile.email || cleanEmail,
               nome:
                 profile.nome ||
                 fbUser.displayName ||
@@ -858,6 +1014,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             nome: fbSession.nome,
           });
         }
+        const claimedToken = await claimSingleDeviceSession({
+          portal: payload.portal,
+          uid: fbUser.uid,
+          targetId: fbSession.targetId,
+          isSocio: fbSession.isSocio,
+        });
+        setActiveSingleSessionToken(claimedToken);
         applyFirebaseSession(fbUser, fbSession, false, null);
         return fbSession;
       } catch (err: unknown) {
@@ -1017,6 +1180,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           sessionOverrides
         );
         void recordRegisteredAccountEmail(googleEmail, payload.portal);
+        const claimedToken = await claimSingleDeviceSession({
+          portal: payload.portal,
+          uid: fbUser.uid,
+          targetId: fbSession.targetId,
+          isSocio: fbSession.isSocio,
+        });
+        setActiveSingleSessionToken(claimedToken);
         applyFirebaseSession(fbUser, fbSession, false, null);
         return { session: fbSession };
       } catch (err: unknown) {
@@ -1118,6 +1288,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         canManageMaintenance: true,
         emailVerificado: true,
       });
+      const claimedToken = await claimSingleDeviceSession({
+        portal: 'ADM',
+        uid: fbUser.uid,
+        targetId: fbSession.targetId,
+        isSocio: fbSession.isSocio,
+      });
+      setActiveSingleSessionToken(claimedToken);
       applyFirebaseSession(fbUser, fbSession, false, null);
       return { ok: true, session: fbSession };
     },
@@ -1147,26 +1324,140 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         return null;
       }
 
+      const scopedPortal: ScopedAccountPortal | null =
+        portal === 'CLIENTE' || portal === 'LOJA' || portal === 'ENTREGADOR'
+          ? portal
+          : null;
+      const cpfOrDoc =
+        portal === 'LOJA'
+          ? String(payload?.documento ?? '')
+          : String(payload?.cpf ?? '');
+
       setSuppressAutoSessionRestore(true);
       try {
-        // 1. Cria a conta diretamente no Firebase Auth com o e-mail em minúsculo
+        // 0. Verifica duplicidade APENAS dentro do app atual (nunca bloqueia por existir em outro app)
+        if (scopedPortal) {
+          const preDup = await checkDuplicateInPortalCollection({
+            portal: scopedPortal,
+            email,
+            cpfOrDoc,
+          });
+          if (preDup.duplicate) {
+            const dupMsg =
+              preDup.message ||
+              `Este e-mail já está cadastrado no ${getPortalLabel(scopedPortal)}.`;
+            setAuthError(dupMsg);
+            return {
+              session: null,
+              email,
+              errorCode: preDup.code,
+              error: dupMsg,
+            };
+          }
+        }
+
+        // 1. Cria/obtém credencial no Firebase Auth permitindo o MESMO e-mail em Cliente, Entregador e Loja.
+        // Se o e-mail já existir no Firebase Auth por causa de outro app, tenta autenticar ou cria alias exclusivo do app atual.
         let fbUser: User | null = null;
+        let authEmailUsed = email;
+        let createdNewAuthUser = false;
+
         try {
           const cred = await withAuthNetworkRetry(() =>
             createUserWithEmailAndPassword(auth, email, password)
           );
           fbUser = cred.user;
+          authEmailUsed = email;
+          createdNewAuthUser = true;
         } catch (err: unknown) {
-          setAuthError(translateFirebaseError(err));
-          return null;
+          const fbCode = getFirebaseErrorCode(err);
+          if (fbCode !== 'auth/email-already-in-use' || !scopedPortal) {
+            setAuthError(translateFirebaseError(err));
+            return null;
+          }
+
+          // O e-mail já existe no Firebase Auth (por ex: conta já criada em Cliente, Loja ou Google).
+          // Primeiro tenta entrar com a mesma senha no e-mail principal.
+          try {
+            const signInCred = await withAuthNetworkRetry(() =>
+              signInWithEmailAndPassword(auth, email, password)
+            );
+            fbUser = signInCred.user;
+            authEmailUsed = email;
+            createdNewAuthUser = false;
+          } catch {
+            // Senha diferente ou conta principal criada via Google em outro app:
+            // cria uma credencial separada exclusiva para o portal atual sem conflitar com os outros apps.
+            const scopedAlias = buildPortalScopedAuthEmail(email, scopedPortal);
+            try {
+              const aliasCred = await withAuthNetworkRetry(() =>
+                createUserWithEmailAndPassword(auth, scopedAlias, password)
+              );
+              fbUser = aliasCred.user;
+              authEmailUsed = scopedAlias;
+              createdNewAuthUser = true;
+            } catch (aliasErr: unknown) {
+              const aliasCode = getFirebaseErrorCode(aliasErr);
+              if (aliasCode === 'auth/email-already-in-use') {
+                // Tenta autenticar no alias caso um cadastro anterior deste mesmo portal tenha sido interrompido antes de salvar no Firestore
+                try {
+                  const aliasSignIn = await withAuthNetworkRetry(() =>
+                    signInWithEmailAndPassword(auth, scopedAlias, password)
+                  );
+                  fbUser = aliasSignIn.user;
+                  authEmailUsed = scopedAlias;
+                  createdNewAuthUser = false;
+                } catch {
+                  const appLabel = getPortalLabel(scopedPortal);
+                  const dupMsg = `Este e-mail já possui uma conta cadastrada no ${appLabel}. Faça login ou clique em Esqueci a senha.`;
+                  setAuthError(dupMsg);
+                  return {
+                    session: null,
+                    email,
+                    errorCode: 'EMAIL_ALREADY_EXISTS_IN_APP',
+                    error: dupMsg,
+                  };
+                }
+              } else {
+                setAuthError(translateFirebaseError(aliasErr));
+                return null;
+              }
+            }
+          }
         }
 
-        if (nome) {
+        // 2. Já autenticado no Firebase Auth, valida duplicidade SOMENTE na coleção do app atual
+        // (garante que 1 pessoa possa ter 1 Cliente + 1 Entregador + 1 Loja com o mesmo e-mail, mas não 2 contas no mesmo app).
+        if (scopedPortal) {
+          const postDup = await checkDuplicateInPortalCollection({
+            portal: scopedPortal,
+            email,
+            cpfOrDoc,
+          });
+          if (postDup.duplicate) {
+            if (createdNewAuthUser) {
+              await fbUser.delete().catch(() => {});
+            }
+            await firebaseSignOut(auth).catch(() => {});
+            const dupMsg =
+              postDup.message ||
+              `Este e-mail já está cadastrado no ${getPortalLabel(scopedPortal)}.`;
+            setAuthError(dupMsg);
+            return {
+              session: null,
+              email,
+              errorCode: postDup.code,
+              error: dupMsg,
+            };
+          }
+        }
+
+        if (nome && createdNewAuthUser) {
           await updateProfile(fbUser, { displayName: nome }).catch(() => {});
         }
         clearForcedPasswordResetState(email);
 
-        // 2. Depois de criar no Firebase Auth, salva no Firestore com o MESMO UID e MESMO e-mail em minúsculo
+        // 3. Salva o novo perfil no Firestore na coleção exclusiva do app atual, sempre guardando o e-mail real + authEmail usado
         let createdTargetId: number | null = null;
         try {
           if (portal === 'CLIENTE') {
@@ -1178,7 +1469,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                   ...payload,
                   uid: fbUser.uid,
                   email,
-                  authEmail: email,
+                  authEmail: authEmailUsed,
                   nome,
                   emailVerificado: true,
                 }),
@@ -1195,7 +1486,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                   ...payload,
                   uid: fbUser.uid,
                   email,
-                  authEmail: email,
+                  authEmail: authEmailUsed,
                   nome,
                   emailVerificado: true,
                 }),
@@ -1212,7 +1503,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                   ...payload,
                   uid: fbUser.uid,
                   email,
-                  authEmail: email,
+                  authEmail: authEmailUsed,
                   nome,
                   emailVerificado: true,
                 }),
@@ -1222,7 +1513,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               typeof created?.id === 'number' ? created.id : null;
           }
         } catch (err: unknown) {
-          await fbUser.delete().catch(() => {});
+          if (createdNewAuthUser) {
+            await fbUser.delete().catch(() => {});
+          }
           await firebaseSignOut(auth).catch(() => {});
           const msg =
             err instanceof Error && err.message
@@ -1245,6 +1538,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           nome: nome || fbUser.displayName || email.split('@')[0],
           emailVerificado: true,
         });
+        const claimedToken = await claimSingleDeviceSession({
+          portal,
+          uid: fbUser.uid,
+          targetId: fbSession.targetId,
+          isSocio: fbSession.isSocio,
+        });
+        setActiveSingleSessionToken(claimedToken);
         applyFirebaseSession(fbUser, fbSession, false, null);
         return {
           session: fbSession,
@@ -1317,13 +1617,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     clearStaleBrowserSessionData();
     activePortalRef.current = null;
     persistSessionToken(null, currentPortal);
+    clearAllLocalSingleSessionTokens();
     writeLastFirebasePortal(null);
     writeCachedVerificationStatus(null);
     await purgeAllBrowserCachesAndStorage();
+    setActiveSingleSessionToken(null);
     setUser(null);
     setCustomSession(null);
     setVerificationStatus(null);
     setAuthError(null);
+    setSessionKickedMessage(null);
   }, [persistSessionToken]);
 
   const isAuthenticated = Boolean(customSession);
@@ -1340,11 +1643,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         isAuthenticated,
         loading,
         authError,
+        sessionKickedMessage,
         antiHackLockout,
         verificationStatus,
         checkingVerification,
         isEmailConfirmed,
         clearAuthError,
+        clearSessionKickedMessage,
         setAuthErrorMessage,
         signIn,
         signInWithEmail,

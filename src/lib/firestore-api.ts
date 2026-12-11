@@ -162,6 +162,38 @@ function onlyDocDigits(raw: unknown): string {
 
 export type ScopedAccountPortal = 'CLIENTE' | 'ENTREGADOR' | 'LOJA';
 
+const PORTAL_SCOPED_AUTH_DOMAIN = '@portal.btmfood.app';
+
+/**
+ * Gera um identificador técnico determinístico por portal para o Firebase Auth
+ * quando o mesmo e-mail real já existe em outro app (ex: Cliente + Entregador + Loja).
+ * O e-mail exibido e salvo no perfil (`email`) continua sendo sempre o e-mail real do usuário.
+ */
+export function buildPortalScopedAuthEmail(
+  email: string,
+  portal: ScopedAccountPortal
+): string {
+  const clean = String(email ?? '').trim().toLowerCase();
+  const atIdx = clean.lastIndexOf('@');
+  if (atIdx <= 0) return clean;
+  const local = clean.slice(0, atIdx).replace(/[^a-z0-9._+-]/g, '_');
+  const domain = clean.slice(atIdx + 1).replace(/[^a-z0-9.-]/g, '_');
+  const tag =
+    portal === 'ENTREGADOR'
+      ? 'entregador'
+      : portal === 'LOJA'
+      ? 'loja'
+      : 'cliente';
+  return `${local}__${domain}.${tag}${PORTAL_SCOPED_AUTH_DOMAIN}`;
+}
+
+export function isPortalScopedAuthEmail(email: string | null | undefined): boolean {
+  return String(email ?? '')
+    .trim()
+    .toLowerCase()
+    .endsWith(PORTAL_SCOPED_AUTH_DOMAIN);
+}
+
 export class PortalDuplicateAccountError extends Error {
   code: 'CPF_ALREADY_EXISTS' | 'EMAIL_ALREADY_EXISTS_IN_APP';
 
@@ -175,7 +207,7 @@ export class PortalDuplicateAccountError extends Error {
   }
 }
 
-function getPortalLabel(portal: ScopedAccountPortal): string {
+export function getPortalLabel(portal: ScopedAccountPortal): string {
   if (portal === 'CLIENTE') return 'App Cliente';
   if (portal === 'ENTREGADOR') return 'App Entregador';
   return 'App Loja';
@@ -1742,19 +1774,26 @@ export async function executeFirestoreApi<T = unknown>(
       cardapio: Array.isArray(body.cardapio) ? (body.cardapio as Loja['cardapio']) : [],
       createdAt: nowIso(),
     };
+    const authEmailNorm = String(
+      body.authEmail || auth.currentUser?.email || emailNorm
+    )
+      .trim()
+      .toLowerCase();
     await putDoc('lojas', String(id), {
       ...(loja as unknown as Record<string, unknown>),
       uid,
-      authEmail: emailNorm,
+      authEmail: authEmailNorm,
       authUid: uid,
     });
     if (uid) {
       await putDoc('users', uid, {
         uid,
         email: emailNorm,
+        authEmail: authEmailNorm,
         nome: loja.nome,
         portal: 'LOJA',
         targetId: id,
+        portals: { LOJA: id },
         updatedAt: nowIso(),
       }).catch(() => {});
     }
@@ -1899,19 +1938,26 @@ export async function executeFirestoreApi<T = unknown>(
       totalPago: '0.00',
       createdAt: nowIso(),
     };
+    const authEmailNorm = String(
+      body.authEmail || auth.currentUser?.email || emailNorm
+    )
+      .trim()
+      .toLowerCase();
     await putDoc('entregadores', String(id), {
       ...(entregador as unknown as Record<string, unknown>),
       uid,
-      authEmail: emailNorm,
+      authEmail: authEmailNorm,
       authUid: uid,
     });
     if (uid) {
       await putDoc('users', uid, {
         uid,
         email: emailNorm,
+        authEmail: authEmailNorm,
         nome: entregador.nome,
         portal: 'ENTREGADOR',
         targetId: id,
+        portals: { ENTREGADOR: id },
         updatedAt: nowIso(),
       }).catch(() => {});
     }
@@ -2252,19 +2298,26 @@ export async function executeFirestoreApi<T = unknown>(
       saldoCreditos: '0.00',
       createdAt: nowIso(),
     };
+    const authEmailNorm = String(
+      body.authEmail || auth.currentUser?.email || emailNorm
+    )
+      .trim()
+      .toLowerCase();
     await putDoc('clientes', String(id), {
       ...(cliente as unknown as Record<string, unknown>),
       uid,
-      authEmail: emailNorm,
+      authEmail: authEmailNorm,
       authUid: uid,
     });
     if (uid) {
       await putDoc('users', uid, {
         uid,
         email: emailNorm,
+        authEmail: authEmailNorm,
         nome: cliente.nome,
         portal: 'CLIENTE',
         targetId: id,
+        portals: { CLIENTE: id },
         updatedAt: nowIso(),
       }).catch(() => {});
     }
