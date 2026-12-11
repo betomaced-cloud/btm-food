@@ -5993,6 +5993,7 @@ const BtmfoodWorkspace: React.FC = () => {
             <main className="flex-1 w-full">
               <ClientFoodCarousel
                 variant="fullscreen-prelogin"
+                configuracoes={data?.configuracoes}
                 onOrderNow={() => openClienteLoginModal('login')}
               />
             </main>

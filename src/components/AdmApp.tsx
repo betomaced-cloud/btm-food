@@ -14,6 +14,7 @@ import {
   EyeOff,
   FileText,
   Gift,
+  Images,
   KeyRound,
   Landmark,
   LayoutDashboard,
@@ -98,6 +99,7 @@ import {
 import { CustomPortalSessionInfo } from '../context/AuthContext.tsx';
 import { AdmPeakChart, AdmPeakPoint } from './adm/AdmPeakChart.tsx';
 import { AdmSpecialCouponsTab } from './adm/AdmSpecialCouponsTab.tsx';
+import { AdmCarouselAdsTab } from './adm/AdmCarouselAdsTab.tsx';
 import { BirthDateAgeFields, PasswordInput } from './PortalChrome.tsx';
 import { AdmEditableTermsSection } from './AdmEditableTermsSection.tsx';
 import { AdmLiveMap } from './AdmLiveMap.tsx';
@@ -127,6 +129,7 @@ const TAB_ICON_MAP: Record<AdmSidebarTab, React.ReactNode> = {
   Pedidos: <ClipboardList className="w-4 h-4 shrink-0" />,
   'Cupom e Avisos': <Tag className="w-4 h-4 shrink-0" />,
   'Cupom Especial': <Sparkles className="w-4 h-4 shrink-0" />,
+  'Carrossel Publicidade': <Images className="w-4 h-4 shrink-0" />,
   'Cartões Presente BTM': <Gift className="w-4 h-4 shrink-0" />,
   Sócios: <Briefcase className="w-4 h-4 shrink-0" />,
   Colaboradores: <UserCheck className="w-4 h-4 shrink-0" />,
@@ -3974,6 +3977,17 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             isWorking={isWorking}
             isSocio={isSocio}
             lockedCity={lockedCity}
+            apiFetch={apiFetch}
+            runAdmCall={runAdmCall}
+            onNotify={onNotify}
+          />
+        )}
+
+        {/* ================= TAB 6A-2: CARROSSEL DE PUBLICIDADE (APP CLIENTE) ================= */}
+        {activeTab === 'Carrossel Publicidade' && (
+          <AdmCarouselAdsTab
+            data={data}
+            isWorking={isWorking}
             apiFetch={apiFetch}
             runAdmCall={runAdmCall}
             onNotify={onNotify}

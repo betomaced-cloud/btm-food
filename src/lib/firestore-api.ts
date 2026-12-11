@@ -491,6 +491,10 @@ export async function upsertConfiguracoesFirestore(
     const batch = writeBatch(db);
     for (const item of valid) {
       const docId = sanitizeConfigDocId(item.chave);
+      if (item.chave.startsWith('carrossel_img_') && item.valor.trim() === '') {
+        batch.delete(doc(db, 'configuracoes', docId));
+        continue;
+      }
       const record: Configuracao = {
         id: stableNumericIdFromString(item.chave),
         chave: item.chave,

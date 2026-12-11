@@ -5028,7 +5028,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               </section>
 
               {/* Carrossel automático grande com pratos em alta qualidade SEMPRE visível quando não há loja na região */}
-              <ClientFoodCarousel variant="empty-region" />
+              <ClientFoodCarousel
+                variant="empty-region"
+                configuracoes={data.configuracoes}
+              />
             </div>
           ) : (
             <>
@@ -5190,7 +5193,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-6 text-center text-sm text-neutral-600">
                       Nenhuma loja encontrada nessa categoria dentro de {clientMaxRadiusKm} km.
                     </div>
-                    <ClientFoodCarousel variant="empty-region" />
+                    <ClientFoodCarousel
+                      variant="empty-region"
+                      configuracoes={data.configuracoes}
+                    />
                   </div>
                 ) : (
                   <div className="flex flex-col gap-3">

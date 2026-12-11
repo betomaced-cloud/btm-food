@@ -1,73 +1,19 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, UtensilsCrossed } from 'lucide-react';
-import sushiAdWomanImg from '../assets/images/btm_sushi_ad_menu_1796770273763.jpg';
-import moquecaImg from '../assets/images/dish_moqueca_capixaba_1796686872120.jpg';
-import tortaImg from '../assets/images/dish_torta_capixaba_1796686875542.jpg';
-import pizzaImg from '../assets/images/dish_pizza_artesanal_1796686874431.jpg';
-import acaiImg from '../assets/images/dish_acai_bowl_1796686875791.jpg';
-import japonesaImg from '../assets/images/dish_comida_japonesa_1796686877205.jpg';
+import type { Configuracao } from '../types/btm.ts';
+import {
+  CAROUSEL_ADS_CONFIG_KEY,
+  CAROUSEL_ADS_UPDATED_EVENT,
+  type FoodCarouselSlide,
+  getDefaultCarouselSlides,
+  loadCarouselAdsFromFirestoreOnce,
+  readCarouselAdsCache,
+  resolveActiveCarouselSlides,
+  saveCarouselAdsCache,
+} from '../lib/carousel-ads.ts';
 
-export interface FoodCarouselSlide {
-  id: string;
-  name: string;
-  subtitle: string;
-  image: string;
-  alt: string;
-  fallbackGradient: string;
-  objectPosition?: string;
-}
-
-export const CLIENT_FOOD_SLIDES: FoodCarouselSlide[] = [
-  {
-    id: 'sushi-btm-app',
-    name: 'BTMFood',
-    subtitle: 'Peça sushi, pizza, hambúrguer, churrasco e muito mais direto pelo BTMFood com entrega rápida.',
-    image: sushiAdWomanImg,
-    alt: 'Cliente comprando pelo aplicativo BTMFood com pizza, hambúrguer, churrasco e sushi na tela e barca de sushi na mesa',
-    fallbackGradient: 'from-[#2a1508] via-[#5c260a] to-[#120b07]',
-    objectPosition: 'object-[55%_22%]',
-  },
-  {
-    id: 'moqueca-capixaba',
-    name: 'Moqueca Capixaba',
-    subtitle: 'Panela de barro fumegante com peixe fresco, camarão, arroz soltinho e pirão.',
-    image: moquecaImg,
-    alt: 'Moqueca Capixaba servida em panela de barro com arroz, pirão e limão',
-    fallbackGradient: 'from-[#3a1608] via-[#6e2a0d] to-[#1a0b05]',
-  },
-  {
-    id: 'torta-capixaba',
-    name: 'Torta Capixaba',
-    subtitle: 'Assada na panela de barro, douradinha por cima e recheada com bacalhau, camarão e palmito.',
-    image: tortaImg,
-    alt: 'Torta Capixaba dourada na panela de barro com ovos, azeitonas e cebola',
-    fallbackGradient: 'from-[#3b2109] via-[#704010] to-[#1b1006]',
-  },
-  {
-    id: 'pizza',
-    name: 'Pizza',
-    subtitle: 'Massa artesanal assada no forno a lenha, borda crocante e queijo derretendo.',
-    image: pizzaImg,
-    alt: 'Pizza artesanal assada em forno a lenha com muçarela derretida e manjericão fresco',
-    fallbackGradient: 'from-[#38100a] via-[#6b1f14] to-[#190907]',
-  },
-  {
-    id: 'acai',
-    name: 'Açaí',
-    subtitle: 'Cremoso e bem gelado com morango fresco, banana, granola crocante e leite condensado.',
-    image: acaiImg,
-    alt: 'Tigela gelada de açaí cremoso com morangos, banana, granola e leite condensado',
-    fallbackGradient: 'from-[#280b36] via-[#4c1566] to-[#14071c]',
-  },
-  {
-    id: 'comida-japonesa',
-    name: 'Comida Japonesa',
-    subtitle: 'Sashimis frescos de salmão, niguiris maçaricados e combinados preparados na hora.',
-    image: japonesaImg,
-    alt: 'Combinado de comida japonesa com sashimi de salmão, niguiri e uramaki em pedra escura',
-    fallbackGradient: 'from-[#161920] via-[#2c221d] to-[#0c0d10]',
-  },
-];
+export type { FoodCarouselSlide };
+export const CLIENT_FOOD_SLIDES: FoodCarouselSlide[] = getDefaultCarouselSlides();
 
 const AUTOPLAY_MS = 3500;
 
@@ -75,23 +21,97 @@ interface ClientFoodCarouselProps {
   variant: 'fullscreen-prelogin' | 'empty-region';
   onOrderNow?: () => void;
   bottomSlot?: React.ReactNode;
+  configuracoes?: Configuracao[] | null;
+  slides?: FoodCarouselSlide[];
 }
 
 export const ClientFoodCarousel: React.FC<ClientFoodCarouselProps> = ({
   variant,
   bottomSlot,
+  configuracoes,
+  slides: explicitSlides,
 }) => {
+  const [remoteSlides, setRemoteSlides] = useState<FoodCarouselSlide[] | null>(
+    () => readCarouselAdsCache()
+  );
   const [activeIndex, setActiveIndex] = useState(0);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const touchStartXRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
 
-  const total = CLIENT_FOOD_SLIDES.length;
+  const hasSavedConfigInProps = useMemo(() => {
+    if (!Array.isArray(configuracoes)) return false;
+    return configuracoes.some((c) => c.chave === CAROUSEL_ADS_CONFIG_KEY);
+  }, [configuracoes]);
+
+  const slidesFromConfigs = useMemo(() => {
+    if (!hasSavedConfigInProps) return null;
+    return resolveActiveCarouselSlides(configuracoes);
+  }, [configuracoes, hasSavedConfigInProps]);
+
+  // Sincroniza cache local quando o bootstrap trouxer a configuração salva do ADM
+  useEffect(() => {
+    if (slidesFromConfigs !== null) {
+      saveCarouselAdsCache(slidesFromConfigs);
+      setRemoteSlides(slidesFromConfigs);
+    }
+  }, [slidesFromConfigs]);
+
+  // Se o componente for montado sem `configuracoes` com a lista, tenta carregar 1x do Firestore
+  useEffect(() => {
+    if (explicitSlides || hasSavedConfigInProps) return;
+    let active = true;
+    void loadCarouselAdsFromFirestoreOnce().then((loaded) => {
+      if (active && loaded !== null) {
+        setRemoteSlides(loaded);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [explicitSlides, hasSavedConfigInProps]);
+
+  // Ouve atualizações em tempo real disparadas quando o ADM salva alterações
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleUpdated = (ev: Event) => {
+      const custom = ev as CustomEvent<FoodCarouselSlide[]>;
+      if (Array.isArray(custom.detail)) {
+        setRemoteSlides(custom.detail);
+      } else {
+        const cached = readCarouselAdsCache();
+        if (cached) setRemoteSlides(cached);
+      }
+    };
+    window.addEventListener(CAROUSEL_ADS_UPDATED_EVENT, handleUpdated);
+    return () => {
+      window.removeEventListener(CAROUSEL_ADS_UPDATED_EVENT, handleUpdated);
+    };
+  }, []);
+
+  const slides = useMemo<FoodCarouselSlide[]>(() => {
+    if (explicitSlides) return explicitSlides;
+    if (slidesFromConfigs !== null) return slidesFromConfigs;
+    if (remoteSlides !== null) return remoteSlides;
+    return CLIENT_FOOD_SLIDES;
+  }, [explicitSlides, slidesFromConfigs, remoteSlides]);
+
+  const total = slides.length;
+
+  useEffect(() => {
+    if (total === 0) {
+      setActiveIndex(0);
+    } else if (activeIndex >= total) {
+      setActiveIndex(0);
+    }
+  }, [total, activeIndex]);
 
   const scheduleNext = useCallback(() => {
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
+      timerRef.current = null;
     }
+    if (total <= 1) return;
     timerRef.current = window.setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % total);
     }, AUTOPLAY_MS);
@@ -108,6 +128,7 @@ export const ClientFoodCarousel: React.FC<ClientFoodCarouselProps> = ({
 
   const goTo = useCallback(
     (index: number) => {
+      if (total <= 0) return;
       setActiveIndex(((index % total) + total) % total);
       scheduleNext();
     },
@@ -137,14 +158,19 @@ export const ClientFoodCarousel: React.FC<ClientFoodCarouselProps> = ({
     }
   };
 
-  const activeSlide = CLIENT_FOOD_SLIDES[activeIndex];
+  if (total === 0) {
+    return bottomSlot ? <div className="w-full">{bottomSlot}</div> : null;
+  }
+
+  const safeIndex = activeIndex < total ? activeIndex : 0;
+  const activeSlide = slides[safeIndex];
   const isFullscreen = variant === 'fullscreen-prelogin';
 
   return (
     <div className={isFullscreen ? 'w-full' : 'w-full space-y-0'}>
       <section
         aria-roledescription="carousel"
-        aria-label="Pratos em destaque no BTM Food"
+        aria-label="Publicidades e pratos em destaque no BTM Food"
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         className={
@@ -154,9 +180,9 @@ export const ClientFoodCarousel: React.FC<ClientFoodCarouselProps> = ({
         }
       >
         {/* Slides empilhados com crossfade e zoom cinematográfico suave */}
-        {CLIENT_FOOD_SLIDES.map((slide, idx) => {
-          const isActive = idx === activeIndex;
-          const imgFailed = Boolean(failedImages[slide.id]);
+        {slides.map((slide, idx) => {
+          const isActive = idx === safeIndex;
+          const imgFailed = !slide.image || Boolean(failedImages[slide.id]);
           return (
             <div
               key={slide.id}
@@ -174,7 +200,7 @@ export const ClientFoodCarousel: React.FC<ClientFoodCarouselProps> = ({
                     alt={slide.alt}
                     referrerPolicy="no-referrer"
                     loading={
-                      isActive || idx === (activeIndex + 1) % total
+                      isActive || idx === (safeIndex + 1) % total
                         ? 'eager'
                         : 'lazy'
                     }
@@ -247,24 +273,28 @@ export const ClientFoodCarousel: React.FC<ClientFoodCarouselProps> = ({
         )}
 
         {/* Botões discretos anterior / próximo */}
-        <button
-          type="button"
-          onClick={handlePrev}
-          aria-label="Ver prato anterior"
-          className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-[4] w-11 h-11 rounded-full bg-black/40 hover:bg-black/65 text-white backdrop-blur-xs flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-        >
-          <ChevronLeft className="w-5 h-5" />
-        </button>
-        <button
-          type="button"
-          onClick={handleNext}
-          aria-label="Ver próximo prato"
-          className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-[4] w-11 h-11 rounded-full bg-black/40 hover:bg-black/65 text-white backdrop-blur-xs flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-        >
-          <ChevronRight className="w-5 h-5" />
-        </button>
+        {total > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={handlePrev}
+              aria-label="Ver publicidade anterior"
+              className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-[4] w-11 h-11 rounded-full bg-black/40 hover:bg-black/65 text-white backdrop-blur-xs flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleNext}
+              aria-label="Ver próxima publicidade"
+              className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-[4] w-11 h-11 rounded-full bg-black/40 hover:bg-black/65 text-white backdrop-blur-xs flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          </>
+        )}
 
-        {/* Conteúdo inferior: nome do prato + ação principal + barra de progresso */}
+        {/* Conteúdo inferior: nome do prato + subtítulo + barra de progresso */}
         <div
           className={`relative z-[3] w-full ${
             isFullscreen
@@ -299,56 +329,59 @@ export const ClientFoodCarousel: React.FC<ClientFoodCarouselProps> = ({
                 {activeSlide.name}
               </h1>
 
-              <p className="text-sm sm:text-base text-white/90 leading-relaxed max-w-xl font-normal">
-                {activeSlide.subtitle}
-              </p>
+              {activeSlide.subtitle && (
+                <p className="text-sm sm:text-base text-white/90 leading-relaxed max-w-xl font-normal">
+                  {activeSlide.subtitle}
+                </p>
+              )}
             </div>
-
           </div>
 
-          {/* Indicadores de progresso clicáveis com nomes dos pratos */}
-          <div
-            className="mt-7 sm:mt-8 grid grid-cols-6 gap-2 sm:gap-3"
-            role="tablist"
-            aria-label="Selecionar prato do carrossel"
-          >
-            {CLIENT_FOOD_SLIDES.map((slide, idx) => {
-              const isActive = idx === activeIndex;
-              return (
-                <button
-                  key={slide.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  aria-label={`Mostrar ${slide.name}`}
-                  onClick={() => goTo(idx)}
-                  className="group text-left py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-md cursor-pointer"
-                >
-                  <div className="h-1 w-full rounded-full bg-white/25 overflow-hidden">
-                    <div
-                      key={isActive ? `${slide.id}-active-${activeIndex}` : slide.id}
-                      className={`h-full rounded-full transition-all ${
-                        isActive
-                          ? 'bg-[#FF6A00] btm-carousel-progress'
-                          : idx < activeIndex
-                          ? 'bg-white/75 w-full'
-                          : 'bg-transparent w-0'
-                      }`}
-                    />
-                  </div>
-                  <span
-                    className={`mt-2 hidden sm:block text-xs font-semibold truncate transition-colors ${
-                      isActive
-                        ? 'text-white'
-                        : 'text-white/60 group-hover:text-white/85'
-                    }`}
+          {/* Indicadores de progresso clicáveis e adaptáveis a qualquer quantidade de slides */}
+          {total > 1 && (
+            <div
+              className="mt-7 sm:mt-8 flex items-stretch gap-1.5 sm:gap-2.5"
+              role="tablist"
+              aria-label="Selecionar publicidade do carrossel"
+            >
+              {slides.map((slide, idx) => {
+                const isActive = idx === safeIndex;
+                return (
+                  <button
+                    key={slide.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    aria-label={`Mostrar ${slide.name}`}
+                    onClick={() => goTo(idx)}
+                    className="group flex-1 min-w-0 text-left py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-md cursor-pointer"
                   >
-                    {slide.name}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                    <div className="h-1 w-full rounded-full bg-white/25 overflow-hidden">
+                      <div
+                        key={isActive ? `${slide.id}-active-${safeIndex}` : slide.id}
+                        className={`h-full rounded-full transition-all ${
+                          isActive
+                            ? 'bg-[#FF6A00] btm-carousel-progress'
+                            : idx < safeIndex
+                            ? 'bg-white/75 w-full'
+                            : 'bg-transparent w-0'
+                        }`}
+                      />
+                    </div>
+                    <span
+                      className={`mt-2 hidden md:block text-[11px] font-semibold truncate transition-colors ${
+                        isActive
+                          ? 'text-white'
+                          : 'text-white/60 group-hover:text-white/85'
+                      }`}
+                    >
+                      {slide.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </section>
 

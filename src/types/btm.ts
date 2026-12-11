@@ -20,6 +20,7 @@ export const ADM_SIDEBAR_TABS = [
   'Pedidos',
   'Cupom e Avisos',
   'Cupom Especial',
+  'Carrossel Publicidade',
   'Cartões Presente BTM',
   'Sócios',
   'Colaboradores',
