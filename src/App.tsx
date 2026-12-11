@@ -9,6 +9,7 @@ import {
   Bike,
   CheckCircle2,
   ChevronRight,
+  Clock,
   Download,
   Eye,
   EyeOff,
@@ -64,6 +65,7 @@ import {
   AdmSupportMessagesModal,
   BirthDateAgeFields,
   ChangePasswordModal,
+  CheckboxCaptcha,
   FeedbackModal,
   GfoodBellAndMenu,
   PasswordInput,
@@ -138,11 +140,12 @@ import {
 } from './lib/firestore-bootstrap.ts';
 import { checkHasAdmInFirestore } from './lib/firestore-adm.ts';
 import {
+  clearAccountLockoutAllPortals,
   clearForcedPasswordResetState,
-  getForcedPasswordResetState,
+  formatLockoutCountdown,
+  getAccountLockoutStatus,
   hashPasswordForHistory,
   isPasswordReusedInHistory,
-  PASSWORD_CANCELLED_ERROR,
   PASSWORD_REUSED_ERROR,
   savePasswordHashToFirestore,
   setUserPasswordResetRequiredFirestore,
@@ -749,6 +752,9 @@ const BtmfoodWorkspace: React.FC = () => {
   const [firstAdmBirthDate, setFirstAdmBirthDate] = useState('');
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [loginNotRobot, setLoginNotRobot] = useState(false);
+  const [signupNotRobot, setSignupNotRobot] = useState(false);
+  const [firstAdmNotRobot, setFirstAdmNotRobot] = useState(false);
   const [forcedResetTick, setForcedResetTick] = useState(0);
   const [inAppResetOobCode, setInAppResetOobCode] = useState<string | null>(
     null
@@ -761,6 +767,49 @@ const BtmfoodWorkspace: React.FC = () => {
   const [inAppResetError, setInAppResetError] = useState<string | null>(null);
   const [inAppResetDone, setInAppResetDone] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
+
+  // Reseta a confirmação "Não sou um robô" ao trocar de tela, portal ou modo
+  useEffect(() => {
+    setLoginNotRobot(false);
+    setSignupNotRobot(false);
+    setFirstAdmNotRobot(false);
+  }, [portalAuthView, selectedPortal, enteredPortal, admSubMode]);
+
+  // Atualiza contagem regressiva de 5 minutos em tempo real quando a conta estiver inativa por 3 erros de senha
+  const currentLoginLockedUntil = (() => {
+    void forcedResetTick;
+    if (portalAuthView !== 'login' || enteredPortal) return 0;
+    const portalForLock: AppMode = selectedPortal ?? dedicatedApp ?? 'CLIENTE';
+    const cleanEmail = loginIdentifier.trim().toLowerCase();
+    if (!isValidEmail(cleanEmail)) return 0;
+    const status = getAccountLockoutStatus(portalForLock, cleanEmail);
+    return status.locked ? status.lockedUntil : 0;
+  })();
+
+  useEffect(() => {
+    if (!currentLoginLockedUntil) return;
+    const portalForLock: AppMode = selectedPortal ?? dedicatedApp ?? 'CLIENTE';
+    const cleanEmail = loginIdentifier.trim().toLowerCase();
+
+    const timer = window.setInterval(() => {
+      const next = getAccountLockoutStatus(portalForLock, cleanEmail);
+      setForcedResetTick((t) => t + 1);
+      if (!next.locked) {
+        clearAuthError();
+        setPortalFormError(null);
+        window.clearInterval(timer);
+      }
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [
+    currentLoginLockedUntil,
+    selectedPortal,
+    dedicatedApp,
+    loginIdentifier,
+    clearAuthError,
+  ]);
 
   // Detecta link de redefinição de senha do Firebase (?mode=resetPassword&oobCode=...) dentro do app
   useEffect(() => {
@@ -852,6 +901,7 @@ const BtmfoodWorkspace: React.FC = () => {
       }
 
       clearForcedPasswordResetState(inAppResetEmail);
+      void clearAccountLockoutAllPortals(inAppResetEmail);
       setForcedResetTick((t) => t + 1);
       setLoginIdentifier(inAppResetEmail);
       setLoginPassword('');
@@ -2177,6 +2227,19 @@ const BtmfoodWorkspace: React.FC = () => {
       setPortalFormError('Informe sua senha.');
       return;
     }
+    if (!loginNotRobot) {
+      setPortalFormError('Marque a caixinha "Não sou um robô" para entrar.');
+      return;
+    }
+
+    const currentLockout = getAccountLockoutStatus(portal, normalizedIdentifier);
+    if (currentLockout.locked && currentLockout.remainingMs > 0) {
+      setPortalFormError(
+        `Conta inativa por 5 minutos devido a 3 erros seguidos de senha. Tente novamente em ${formatLockoutCountdown(currentLockout.remainingMs)}.`
+      );
+      setForcedResetTick((t) => t + 1);
+      return;
+    }
 
     setPortalSubmitting(true);
     pendingPortalRef.current = portal;
@@ -2196,6 +2259,7 @@ const BtmfoodWorkspace: React.FC = () => {
     }
 
     setLoginPassword('');
+    setLoginNotRobot(false);
     setForcedResetTick((t) => t + 1);
 
     if (portal === 'ENTREGADOR') {
@@ -2222,6 +2286,10 @@ const BtmfoodWorkspace: React.FC = () => {
     clearAuthError();
     setPortalFormError(null);
     setLoginSuccessMsg(null);
+    if (!loginNotRobot) {
+      setPortalFormError('Marque a caixinha "Não sou um robô" para entrar.');
+      return;
+    }
     setGoogleLoginBusy(true);
     pendingPortalRef.current = portal;
 
@@ -2299,6 +2367,12 @@ const BtmfoodWorkspace: React.FC = () => {
     }
     if (firstAdmPassword !== firstAdmConfirmPassword) {
       setPortalFormError('As duas senhas não coincidem.');
+      return;
+    }
+    if (!firstAdmNotRobot) {
+      setPortalFormError(
+        'Marque a caixinha "Não sou um robô" para criar a conta ADM.'
+      );
       return;
     }
 
@@ -2514,6 +2588,12 @@ const BtmfoodWorkspace: React.FC = () => {
     if (portal === 'CLIENTE' && !termsAccepted) {
       setPortalFormError(
         'Marque todas as caixinhas do Termo e clique em ACEITAR antes de finalizar o cadastro.'
+      );
+      return;
+    }
+    if (!signupNotRobot) {
+      setPortalFormError(
+        'Marque a caixinha "Não sou um robô" para se cadastrar.'
       );
       return;
     }
@@ -4449,50 +4529,77 @@ const BtmfoodWorkspace: React.FC = () => {
                       const normalizedEmailInput = loginIdentifier
                         .trim()
                         .toLowerCase();
-                      const lockState = isValidEmail(normalizedEmailInput)
-                        ? getForcedPasswordResetState(normalizedEmailInput)
+                      const lockoutStatus = isValidEmail(normalizedEmailInput)
+                        ? getAccountLockoutStatus(
+                            activePortalMeta.id,
+                            normalizedEmailInput
+                          )
                         : null;
-                      const showForgotSuggestion = Boolean(
-                        lockState?.locked && !lockState.resetEmailSent
+                      const isAccountLocked = Boolean(
+                        lockoutStatus?.locked && lockoutStatus.remainingMs > 0
                       );
+                      const countdownLabel = isAccountLocked
+                        ? formatLockoutCountdown(lockoutStatus!.remainingMs)
+                        : '';
 
                       return (
                         <>
-                          {(portalFormError || authError) && (
+                          <CheckboxCaptcha
+                            checked={loginNotRobot}
+                            onChange={(checked) => {
+                              setLoginNotRobot(checked);
+                              if (portalFormError) setPortalFormError(null);
+                            }}
+                            disabled={portalSubmitting || isAccountLocked}
+                          />
+
+                          {isAccountLocked && (
+                            <div className="p-3.5 rounded-2xl bg-red-50 border-2 border-red-300 text-xs text-red-800 space-y-2 text-center">
+                              <div className="flex items-center justify-center gap-1.5 font-extrabold text-red-700">
+                                <ShieldAlert className="w-4 h-4 shrink-0" />
+                                <span>Conta inativa por 5 minutos</span>
+                              </div>
+                              <p className="font-semibold leading-relaxed">
+                                Você errou a senha 3 vezes seguidas. Aguarde o tempo acabar para tentar entrar novamente.
+                              </p>
+                              <div className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600 text-white font-black text-sm tabular-nums shadow-xs">
+                                <Clock className="w-4 h-4" />
+                                <span>Tempo restante: {countdownLabel}</span>
+                              </div>
+                              <div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (activePortalMeta.id === 'CLIENTE') {
+                                      openClienteForgotPassword(
+                                        '',
+                                        normalizedEmailInput
+                                      );
+                                    } else {
+                                      setResetEmail(normalizedEmailInput);
+                                      setResetSentMsg(null);
+                                      setPortalFormError(null);
+                                      clearAuthError();
+                                      setPortalAuthView('esqueci');
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 rounded-xl bg-white border border-red-300 text-red-700 text-xs font-extrabold hover:bg-red-100 transition-colors cursor-pointer"
+                                >
+                                  Esqueci minha senha
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {!isAccountLocked && (portalFormError || authError) && (
                             <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold text-center">
                               {portalFormError || authError}
                             </div>
                           )}
 
-                          {showForgotSuggestion && (
-                            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-900 font-semibold text-center space-y-2">
-                              <p>{PASSWORD_CANCELLED_ERROR}</p>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (activePortalMeta.id === 'CLIENTE') {
-                                    openClienteForgotPassword(
-                                      '',
-                                      normalizedEmailInput
-                                    );
-                                  } else {
-                                    setResetEmail(normalizedEmailInput);
-                                    setResetSentMsg(null);
-                                    setPortalFormError(null);
-                                    clearAuthError();
-                                    setPortalAuthView('esqueci');
-                                  }
-                                }}
-                                className="px-3 py-1.5 rounded-xl bg-[#FF6A00] text-white text-xs font-extrabold hover:bg-[#E55F00] transition-colors"
-                              >
-                                Redefinir senha por e-mail
-                              </button>
-                            </div>
-                          )}
-
                           <button
                             type="submit"
-                            disabled={portalSubmitting}
+                            disabled={portalSubmitting || isAccountLocked}
                             className={
                               isUnifiedLoginPortal
                                 ? 'w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-all flex items-center justify-center gap-2 shadow-lg shadow-[#FF6A00]/25 disabled:opacity-50'
@@ -4500,7 +4607,9 @@ const BtmfoodWorkspace: React.FC = () => {
                             }
                           >
                             {activePortalMeta.icon}
-                            {portalSubmitting
+                            {isAccountLocked
+                              ? `Conta inativa (${countdownLabel})`
+                              : portalSubmitting
                               ? 'Entrando...'
                               : isUnifiedLoginPortal
                               ? 'Fazer login'
@@ -4695,6 +4804,15 @@ const BtmfoodWorkspace: React.FC = () => {
                           className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
                         />
                       </div>
+
+                      <CheckboxCaptcha
+                        checked={firstAdmNotRobot}
+                        onChange={(checked) => {
+                          setFirstAdmNotRobot(checked);
+                          if (portalFormError) setPortalFormError(null);
+                        }}
+                        disabled={portalSubmitting}
+                      />
 
                       {(portalFormError || authError) && (
                         <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
@@ -5865,6 +5983,15 @@ const BtmfoodWorkspace: React.FC = () => {
                         onAcceptChange={setTermsAccepted}
                       />
                     )}
+
+                    <CheckboxCaptcha
+                      checked={signupNotRobot}
+                      onChange={(checked) => {
+                        setSignupNotRobot(checked);
+                        if (portalFormError) setPortalFormError(null);
+                      }}
+                      disabled={portalSubmitting}
+                    />
 
                     {(portalFormError || authError) && (
                       <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">

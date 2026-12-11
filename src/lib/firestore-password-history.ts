@@ -237,6 +237,276 @@ export function clearFailedAttemptsForEmail(email: string): void {
   }
 }
 
+export const MAX_WRONG_PASSWORD_ATTEMPTS = 3;
+export const ACCOUNT_LOCKOUT_DURATION_MS = 5 * 60 * 1000; // 5 minutos
+export const ACCOUNT_LOCKOUT_STORAGE_KEY = 'btmfood_login_lockout_v4';
+const ATTEMPT_WINDOW_MS = 15 * 60 * 1000; // reinicia contagem antiga se passar 15 min sem errar
+
+export type LockoutPortal = 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
+
+interface AccountLockoutRecord {
+  attempts: number;
+  lockedUntil: number;
+  updatedAt: number;
+}
+
+export interface AccountLockoutStatus {
+  locked: boolean;
+  attempts: number;
+  remainingAttempts: number;
+  lockedUntil: number;
+  remainingMs: number;
+}
+
+function buildLockoutStorageKey(portal: LockoutPortal, email: string): string {
+  return `${portal}:${normalizeEmail(email)}`;
+}
+
+async function buildRemoteLockoutDocId(
+  portal: LockoutPortal,
+  email: string
+): Promise<string> {
+  const hash = await sha256Hex(
+    `btmfood-lockout-v1::${portal}::${normalizeEmail(email)}`
+  );
+  return `login_lockout_${hash.slice(0, 32)}`;
+}
+
+export function formatLockoutCountdown(remainingMs: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+export function getAccountLockoutStatus(
+  portal: LockoutPortal,
+  email: string,
+  nowMs = Date.now()
+): AccountLockoutStatus {
+  const cleanEmail = normalizeEmail(email);
+  if (!cleanEmail) {
+    return {
+      locked: false,
+      attempts: 0,
+      remainingAttempts: MAX_WRONG_PASSWORD_ATTEMPTS,
+      lockedUntil: 0,
+      remainingMs: 0,
+    };
+  }
+  const key = buildLockoutStorageKey(portal, cleanEmail);
+  const map = readJsonMap<AccountLockoutRecord>(ACCOUNT_LOCKOUT_STORAGE_KEY);
+  const entry = map[key];
+  if (!entry || typeof entry !== 'object') {
+    return {
+      locked: false,
+      attempts: 0,
+      remainingAttempts: MAX_WRONG_PASSWORD_ATTEMPTS,
+      lockedUntil: 0,
+      remainingMs: 0,
+    };
+  }
+
+  const lockedUntil = Number(entry.lockedUntil) || 0;
+  const updatedAt = Number(entry.updatedAt) || 0;
+  const attempts = Number(entry.attempts) || 0;
+
+  // Se o bloqueio de 5 minutos já expirou, libera a conta automaticamente
+  if (lockedUntil > 0 && lockedUntil <= nowMs) {
+    delete map[key];
+    writeJsonMap(ACCOUNT_LOCKOUT_STORAGE_KEY, map);
+    return {
+      locked: false,
+      attempts: 0,
+      remainingAttempts: MAX_WRONG_PASSWORD_ATTEMPTS,
+      lockedUntil: 0,
+      remainingMs: 0,
+    };
+  }
+
+  if (lockedUntil > nowMs) {
+    return {
+      locked: true,
+      attempts: MAX_WRONG_PASSWORD_ATTEMPTS,
+      remainingAttempts: 0,
+      lockedUntil,
+      remainingMs: lockedUntil - nowMs,
+    };
+  }
+
+  // Se houve tentativas antigas que já expiraram fora da janela
+  if (updatedAt > 0 && nowMs - updatedAt > ATTEMPT_WINDOW_MS) {
+    delete map[key];
+    writeJsonMap(ACCOUNT_LOCKOUT_STORAGE_KEY, map);
+    return {
+      locked: false,
+      attempts: 0,
+      remainingAttempts: MAX_WRONG_PASSWORD_ATTEMPTS,
+      lockedUntil: 0,
+      remainingMs: 0,
+    };
+  }
+
+  return {
+    locked: false,
+    attempts,
+    remainingAttempts: Math.max(0, MAX_WRONG_PASSWORD_ATTEMPTS - attempts),
+    lockedUntil: 0,
+    remainingMs: 0,
+  };
+}
+
+export async function checkAccountLockoutWithRemote(
+  portal: LockoutPortal,
+  email: string
+): Promise<AccountLockoutStatus> {
+  const now = Date.now();
+  const local = getAccountLockoutStatus(portal, email, now);
+  if (local.locked) return local;
+
+  const cleanEmail = normalizeEmail(email);
+  if (!cleanEmail) return local;
+
+  try {
+    const docId = await buildRemoteLockoutDocId(portal, cleanEmail);
+    const snap = await getDoc(doc(db, 'configuracoes', docId));
+    if (snap.exists()) {
+      const data = snap.data() as {
+        lockedUntil?: number;
+        attempts?: number;
+        updatedAt?: number;
+      };
+      const remoteLockedUntil = Number(data?.lockedUntil) || 0;
+      if (remoteLockedUntil > now) {
+        const key = buildLockoutStorageKey(portal, cleanEmail);
+        const map = readJsonMap<AccountLockoutRecord>(
+          ACCOUNT_LOCKOUT_STORAGE_KEY
+        );
+        map[key] = {
+          attempts: MAX_WRONG_PASSWORD_ATTEMPTS,
+          lockedUntil: remoteLockedUntil,
+          updatedAt: Number(data?.updatedAt) || now,
+        };
+        writeJsonMap(ACCOUNT_LOCKOUT_STORAGE_KEY, map);
+        return {
+          locked: true,
+          attempts: MAX_WRONG_PASSWORD_ATTEMPTS,
+          remainingAttempts: 0,
+          lockedUntil: remoteLockedUntil,
+          remainingMs: remoteLockedUntil - now,
+        };
+      }
+    }
+  } catch {
+    // Fallback silencioso para bloqueio local
+  }
+
+  return local;
+}
+
+export async function recordAccountPasswordFailure(
+  portal: LockoutPortal,
+  email: string
+): Promise<AccountLockoutStatus> {
+  const cleanEmail = normalizeEmail(email);
+  const now = Date.now();
+  if (!cleanEmail) {
+    return {
+      locked: false,
+      attempts: 1,
+      remainingAttempts: MAX_WRONG_PASSWORD_ATTEMPTS - 1,
+      lockedUntil: 0,
+      remainingMs: 0,
+    };
+  }
+
+  const current = getAccountLockoutStatus(portal, cleanEmail, now);
+  if (current.locked) {
+    return current;
+  }
+
+  const nextAttempts = current.attempts + 1;
+  const key = buildLockoutStorageKey(portal, cleanEmail);
+  const map = readJsonMap<AccountLockoutRecord>(ACCOUNT_LOCKOUT_STORAGE_KEY);
+
+  if (nextAttempts >= MAX_WRONG_PASSWORD_ATTEMPTS) {
+    const lockedUntil = now + ACCOUNT_LOCKOUT_DURATION_MS;
+    map[key] = {
+      attempts: MAX_WRONG_PASSWORD_ATTEMPTS,
+      lockedUntil,
+      updatedAt: now,
+    };
+    writeJsonMap(ACCOUNT_LOCKOUT_STORAGE_KEY, map);
+
+    try {
+      const docId = await buildRemoteLockoutDocId(portal, cleanEmail);
+      await setDoc(
+        doc(db, 'configuracoes', docId),
+        {
+          attempts: MAX_WRONG_PASSWORD_ATTEMPTS,
+          lockedUntil,
+          updatedAt: now,
+        },
+        { merge: true }
+      );
+    } catch {
+      // Fallback silencioso caso regras impeçam escrita sem sessão
+    }
+
+    return {
+      locked: true,
+      attempts: MAX_WRONG_PASSWORD_ATTEMPTS,
+      remainingAttempts: 0,
+      lockedUntil,
+      remainingMs: ACCOUNT_LOCKOUT_DURATION_MS,
+    };
+  }
+
+  map[key] = {
+    attempts: nextAttempts,
+    lockedUntil: 0,
+    updatedAt: now,
+  };
+  writeJsonMap(ACCOUNT_LOCKOUT_STORAGE_KEY, map);
+
+  return {
+    locked: false,
+    attempts: nextAttempts,
+    remainingAttempts: Math.max(0, MAX_WRONG_PASSWORD_ATTEMPTS - nextAttempts),
+    lockedUntil: 0,
+    remainingMs: 0,
+  };
+}
+
+export async function clearAccountLockout(
+  portal: LockoutPortal,
+  email: string
+): Promise<void> {
+  const cleanEmail = normalizeEmail(email);
+  if (!cleanEmail) return;
+  const key = buildLockoutStorageKey(portal, cleanEmail);
+  const map = readJsonMap<AccountLockoutRecord>(ACCOUNT_LOCKOUT_STORAGE_KEY);
+  if (key in map) {
+    delete map[key];
+    writeJsonMap(ACCOUNT_LOCKOUT_STORAGE_KEY, map);
+  }
+  try {
+    const docId = await buildRemoteLockoutDocId(portal, cleanEmail);
+    await deleteDoc(doc(db, 'configuracoes', docId));
+  } catch {
+    // ignore remote cleanup error
+  }
+}
+
+export async function clearAccountLockoutAllPortals(
+  email: string
+): Promise<void> {
+  const portals: LockoutPortal[] = ['CLIENTE', 'LOJA', 'ENTREGADOR', 'ADM'];
+  await Promise.allSettled(
+    portals.map((portal) => clearAccountLockout(portal, email))
+  );
+}
+
 /**
  * Lê do Firestore os hashes das 2 últimas senhas em `users/{uid}/passwordHistory`.
  */

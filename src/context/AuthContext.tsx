@@ -29,11 +29,14 @@ import {
   registerAdmInFirestore,
 } from '../lib/firestore-adm.ts';
 import {
+  checkAccountLockoutWithRemote,
+  clearAccountLockout,
   clearFailedAttemptsForEmail,
   clearForcedPasswordResetState,
+  formatLockoutCountdown,
   hashPasswordForHistory,
   markForcedResetEmailSent,
-  recordFailedPasswordAttempt,
+  recordAccountPasswordFailure,
   savePasswordHashToFirestore,
   setUserPasswordResetRequiredFirestore,
 } from '../lib/firestore-password-history.ts';
@@ -896,6 +899,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         return null;
       }
 
+      // Verifica se a conta está inativa por 5 minutos após 3 erros seguidos de senha
+      const activeLock = await checkAccountLockoutWithRemote(
+        payload.portal,
+        cleanEmail
+      );
+      if (activeLock.locked && activeLock.remainingMs > 0) {
+        setAuthError(
+          `Conta inativa por 5 minutos devido a 3 erros seguidos de senha. Tente novamente em ${formatLockoutCountdown(activeLock.remainingMs)}.`
+        );
+        return null;
+      }
+
       // Login 100% sincronizado com Firebase Auth — suporta e-mail real e alias exclusivo do portal
       setSuppressAutoSessionRestore(true);
       try {
@@ -1000,6 +1015,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
         clearForcedPasswordResetState(cleanEmail);
         clearFailedAttemptsForEmail(cleanEmail);
+        void clearAccountLockout(payload.portal, cleanEmail);
         wrongPasswordCountRef.current = 0;
 
         const fbSession = buildFirebasePortalSession(
@@ -1029,7 +1045,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           fbCode === 'auth/invalid-credential' ||
           fbCode === 'auth/wrong-password'
         ) {
-          setAuthError('E-mail ou senha incorretos');
+          const failureStatus = await recordAccountPasswordFailure(
+            payload.portal,
+            cleanEmail
+          );
+          if (failureStatus.locked) {
+            setAuthError(
+              `Você errou a senha 3 vezes seguidas. Sua conta ficou inativa por 5 minutos. Tente novamente em ${formatLockoutCountdown(failureStatus.remainingMs)}.`
+            );
+          } else if (failureStatus.remainingAttempts === 1) {
+            setAuthError(
+              'E-mail ou senha incorretos. Atenção: resta apenas 1 tentativa antes da conta ficar inativa por 5 minutos.'
+            );
+          } else {
+            setAuthError(
+              `E-mail ou senha incorretos. Restam ${failureStatus.remainingAttempts} tentativas antes da conta ficar inativa por 5 minutos.`
+            );
+          }
           return null;
         }
         setAuthError(translateFirebaseError(err));
@@ -1066,6 +1098,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           await firebaseSignOut(auth).catch(() => {});
           const msg =
             'Não foi possível obter o e-mail da sua conta Google. Tente novamente.';
+          setAuthError(msg);
+          return { session: null, message: msg };
+        }
+
+        // Respeita bloqueio temporário de 5 minutos caso a conta esteja inativa por 3 erros de senha
+        const activeGoogleLock = await checkAccountLockoutWithRemote(
+          payload.portal,
+          googleEmail
+        );
+        if (activeGoogleLock.locked && activeGoogleLock.remainingMs > 0) {
+          await firebaseSignOut(auth).catch(() => {});
+          const msg = `Conta inativa por 5 minutos devido a 3 erros seguidos de senha. Tente novamente em ${formatLockoutCountdown(activeGoogleLock.remainingMs)}.`;
           setAuthError(msg);
           return { session: null, message: msg };
         }
@@ -1172,6 +1216,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
         clearForcedPasswordResetState(googleEmail);
         clearFailedAttemptsForEmail(googleEmail);
+        void clearAccountLockout(payload.portal, googleEmail);
         wrongPasswordCountRef.current = 0;
 
         const fbSession = buildFirebasePortalSession(

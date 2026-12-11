@@ -333,7 +333,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
       return;
     }
     if (!regFoto) {
-      setGeneralError('Tire uma selfie ou envie uma foto da galeria para continuar.');
+      setGeneralError('Tire uma selfie na hora com a câmera frontal para continuar.');
       return;
     }
 
@@ -417,9 +417,9 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
           <p className="text-xs text-white/90 mt-1">
             {hasDriverRecord
               ? registeredFoto
-                ? 'Tire uma selfie com a câmera frontal para comparar com a foto do seu cadastro.'
-                : 'Tire ou envie sua selfie oficial para proteger sua conta de entregador.'
-              : 'Complete seus dados e tire sua selfie oficial para acessar o App Entregador.'}
+                ? 'Tire uma selfie na hora com a câmera frontal para comparar com a foto do seu cadastro.'
+                : 'Tire sua selfie oficial na hora com a câmera frontal para proteger sua conta de entregador.'
+              : 'Complete seus dados e tire sua selfie oficial na hora para acessar o App Entregador.'}
           </p>
         </div>
 
@@ -453,11 +453,11 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
 
               {!registeredFoto && (
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900">
-                  Seu cadastro ainda não tinha uma selfie salva no Firebase. Tire ou envie uma foto nítida do seu rosto agora para registrar sua selfie oficial.
+                  Seu cadastro ainda não tinha uma selfie salva no Firebase. Tire uma selfie nítida do seu rosto agora com a câmera frontal para registrar sua selfie oficial.
                 </div>
               )}
 
-              {/* Câmera frontal + botão "Enviar foto da galeria" se navegador não suportar */}
+              {/* Câmera frontal — somente selfie ao vivo na hora (sem envio da galeria) */}
               <FaceCameraCapture
                 key={captureSessionKey}
                 value={liveFoto}
@@ -468,7 +468,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
                 autoStart={true}
                 disabled={verifying || Boolean(successMsg)}
                 hideRetakeButton={true}
-                allowGalleryFallback={true}
+                allowGalleryFallback={false}
               />
 
               {/* Estado de comparação em andamento */}
@@ -623,11 +623,11 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
                 value={regFoto}
                 onChange={setRegFoto}
                 title="Selfie Oficial do Cadastro *"
-                subtitle="Esta foto será salva no Firebase para confirmar sua identidade nos próximos logins."
+                subtitle="Tire a selfie na hora com a câmera frontal. Esta foto será salva para confirmar sua identidade nos próximos logins."
                 captureLabel="Tirar Selfie"
                 autoStart={true}
                 disabled={regSubmitting}
-                allowGalleryFallback={true}
+                allowGalleryFallback={false}
               />
 
               {generalError && (

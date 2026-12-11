@@ -826,14 +826,22 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
 export const CheckboxCaptcha: React.FC<{
   checked: boolean;
   onChange: (checked: boolean) => void;
-}> = ({ checked, onChange }) => (
-  <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] cursor-pointer select-none">
+  disabled?: boolean;
+}> = ({ checked, onChange, disabled = false }) => (
+  <label
+    className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border transition-colors select-none ${
+      checked
+        ? 'border-emerald-300 bg-emerald-50/70'
+        : 'border-[#FFD6BA] bg-[#FFF8F3]'
+    } ${disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
+  >
     <span className="flex items-center gap-2.5">
       <input
         type="checkbox"
         checked={checked}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="w-5 h-5 accent-[#FF6A00] rounded cursor-pointer shrink-0"
+        className="w-5 h-5 accent-[#FF6A00] rounded cursor-pointer shrink-0 disabled:cursor-not-allowed"
       />
       <span className="text-xs font-bold text-neutral-800">
         Não sou um robô

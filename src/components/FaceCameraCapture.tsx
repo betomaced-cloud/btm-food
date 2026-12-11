@@ -126,7 +126,9 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
       ) {
         setCameraUnsupported(true);
         setCameraError(
-          'Seu navegador não suporta a câmera frontal. Use o botão "Enviar foto da galeria" abaixo.'
+          allowGalleryFallback
+            ? 'Seu navegador não suporta a câmera frontal. Use o botão "Enviar foto da galeria" abaixo.'
+            : 'Seu navegador não suporta a câmera frontal. Para entrar, utilize um dispositivo ou navegador com câmera frontal para tirar a selfie na hora.'
         );
         return;
       }
@@ -148,13 +150,15 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
     } catch {
       setCameraUnsupported(true);
       setCameraError(
-        'Não foi possível abrir a câmera frontal. Permita o acesso ou clique em "Enviar foto da galeria".'
+        allowGalleryFallback
+          ? 'Não foi possível abrir a câmera frontal. Permita o acesso ou clique em "Enviar foto da galeria".'
+          : 'Não foi possível abrir a câmera frontal. Permita o acesso à câmera nas configurações do navegador e toque em "Abrir Câmera Frontal" novamente.'
       );
       stopStream();
     } finally {
       setStarting(false);
     }
-  }, [disabled, isNative, openNativeCamera, stopStream]);
+  }, [allowGalleryFallback, disabled, isNative, openNativeCamera, stopStream]);
 
   useEffect(() => {
     // No APK nativo, só pede permissão e abre a câmera nativa quando o usuário tocar no botão.
@@ -203,6 +207,10 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
   const handleGalleryFileChange = async (
     event: React.ChangeEvent<HTMLInputElement>
   ) => {
+    if (!allowGalleryFallback) {
+      event.target.value = '';
+      return;
+    }
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
@@ -239,7 +247,7 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
   };
 
   const openGalleryPicker = async () => {
-    if (disabled || processingFile) return;
+    if (!allowGalleryFallback || disabled || processingFile) return;
     if (isNative) {
       setCameraError(null);
       setProcessingFile(true);
@@ -268,13 +276,15 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
 
   return (
     <div className="bg-[#FFF0E6]/65 border border-[#FFD6BA] rounded-2xl p-4 space-y-3">
-      <input
-        ref={galleryInputRef}
-        type="file"
-        accept="image/*"
-        onChange={(e) => void handleGalleryFileChange(e)}
-        className="hidden"
-      />
+      {allowGalleryFallback && (
+        <input
+          ref={galleryInputRef}
+          type="file"
+          accept="image/*"
+          onChange={(e) => void handleGalleryFileChange(e)}
+          className="hidden"
+        />
+      )}
 
       <div className="flex items-start justify-between gap-2">
         <div>
