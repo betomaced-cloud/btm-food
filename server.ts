@@ -789,9 +789,18 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
+const ALLOWED_OTP_CORS_ORIGINS = new Set([
+  'https://btmfood.com.br',
+  'https://www.btmfood.com.br',
+  'capacitor://localhost',
+  'https://localhost',
+  'http://localhost',
+]);
+
 function isSameOriginRequest(req: express.Request): boolean {
   const origin = req.headers.origin;
   if (!origin) return true;
+  if (ALLOWED_OTP_CORS_ORIGINS.has(origin)) return true;
   const expectedHostRaw = req.headers['x-forwarded-host'] || req.headers.host;
   const expectedHost = Array.isArray(expectedHostRaw)
     ? expectedHostRaw[0]
@@ -803,6 +812,21 @@ function isSameOriginRequest(req: express.Request): boolean {
     return false;
   }
 }
+
+const applyEmailOtpCors: express.RequestHandler = (req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_OTP_CORS_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  }
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+};
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
@@ -1160,6 +1184,9 @@ const handleConsumeEmailOtpRoute = (
   }
   res.json({ ok: true });
 };
+
+app.use('/api/auth/cliente-email-otp', applyEmailOtpCors);
+app.use('/api/auth/email-otp', applyEmailOtpCors);
 
 app.post('/api/auth/cliente-email-otp/send', handleSendEmailOtpRoute);
 app.post('/api/auth/cliente-email-otp/verify', handleVerifyEmailOtpRoute);

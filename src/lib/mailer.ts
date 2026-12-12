@@ -73,12 +73,12 @@ function sanitizeHttpUrl(rawUrl: string | undefined): string | null {
 }
 
 function getSmtpConfig() {
-  const pass = process.env.SMTP_PASS?.trim() || '';
+  // Remove espaços internos comuns em senhas de aplicativo do Gmail (ex.: "xxxx xxxx xxxx xxxx")
+  const pass = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
   const host = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
   const port = Number(process.env.SMTP_PORT || '587') || 587;
   const user = process.env.SMTP_USER?.trim() || DEFAULT_SENDER_EMAIL;
-  const from =
-    process.env.SMTP_FROM?.trim() || `BTMFood <${DEFAULT_SENDER_EMAIL}>`;
+  const from = process.env.SMTP_FROM?.trim() || `BTMFood <${user}>`;
   return { host, port, user, pass, from };
 }
 
@@ -106,6 +106,7 @@ export async function sendVerificationCodeEmail(params: {
     host,
     port,
     secure: port === 465,
+    requireTLS: port === 587,
     auth: { user, pass },
   });
 
@@ -239,6 +240,7 @@ export async function sendClienteEmailOtpCode(params: {
     host,
     port,
     secure: port === 465,
+    requireTLS: port === 587,
     auth: { user, pass },
   });
 
@@ -277,17 +279,37 @@ export async function sendClienteEmailOtpCode(params: {
     </div>
   `;
 
+  const mailOptions = {
+    from,
+    replyTo: user,
+    to: params.to,
+    subject,
+    text,
+    html,
+  };
+
   try {
-    await transporter.sendMail({
-      from,
-      replyTo: DEFAULT_SENDER_EMAIL,
-      to: params.to,
-      subject,
-      text,
-      html,
-    });
+    await transporter.sendMail(mailOptions);
     return { sent: true, smtpConfigured: true };
   } catch (err) {
+    if (port === 587) {
+      try {
+        const sslTransporter = nodemailer.createTransport({
+          host,
+          port: 465,
+          secure: true,
+          auth: { user, pass },
+        });
+        await sslTransporter.sendMail(mailOptions);
+        return { sent: true, smtpConfigured: true };
+      } catch (sslErr) {
+        console.error(
+          'Failed to send OTP email via SMTP (587 & 465 fallback):',
+          sslErr
+        );
+        return { sent: false, smtpConfigured: true };
+      }
+    }
     console.error('Failed to send Cliente OTP email via SMTP:', err);
     return { sent: false, smtpConfigured: true };
   }
@@ -316,6 +338,7 @@ export async function sendSecurityAlertEmail(params: {
     host,
     port,
     secure: port === 465,
+    requireTLS: port === 587,
     auth: { user, pass },
   });
 

@@ -66,6 +66,7 @@ const SupportModal = lazy(() =>
   import('./components/SupportModal.tsx').then((m) => ({ default: m.SupportModal }))
 );
 import { ClientFoodCarousel } from './components/ClientFoodCarousel.tsx';
+import { postEmailOtpEndpoint } from './lib/email-otp-client.ts';
 import {
   AdmSupportMessagesModal,
   BirthDateAgeFields,
@@ -2480,24 +2481,19 @@ const BtmfoodWorkspace: React.FC = () => {
 
     setClienteSignupOtpBusy(true);
     try {
-      const resp = await fetch('/api/auth/email-otp/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: emailClean,
-          purpose: 'SIGNUP',
-          portalLabel,
-        }),
-      });
-      const body = (await resp.json().catch(() => ({}))) as {
+      const { ok, status, body } = await postEmailOtpEndpoint<{
         ok?: boolean;
         error?: string;
         retryAfterSeconds?: number;
         resendCooldownSeconds?: number;
-      };
+      }>('/api/auth/email-otp/send', {
+        email: emailClean,
+        purpose: 'SIGNUP',
+        portalLabel,
+      });
 
-      if (!resp.ok || !body.ok) {
-        if (resp.status === 429 && typeof body.retryAfterSeconds === 'number') {
+      if (!ok || !body.ok) {
+        if (status === 429 && typeof body.retryAfterSeconds === 'number') {
           setClienteSignupOtpCooldown(body.retryAfterSeconds);
           setClienteSignupOtpSent(true);
           setClienteSignupOtpEmail(emailClean);
@@ -2547,24 +2543,19 @@ const BtmfoodWorkspace: React.FC = () => {
     setClienteSignupOtpBusy(true);
     setClienteSignupOtpError(null);
     try {
-      const resp = await fetch('/api/auth/email-otp/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: emailClean,
-          purpose: 'SIGNUP',
-          code: cleanCode,
-        }),
-      });
-      const body = (await resp.json().catch(() => ({}))) as {
+      const { ok, body } = await postEmailOtpEndpoint<{
         ok?: boolean;
         verificationToken?: string;
         locked?: boolean;
         expired?: boolean;
         error?: string;
-      };
+      }>('/api/auth/email-otp/verify', {
+        email: emailClean,
+        purpose: 'SIGNUP',
+        code: cleanCode,
+      });
 
-      if (!resp.ok || !body.ok || !body.verificationToken) {
+      if (!ok || !body.ok || !body.verificationToken) {
         if (body.locked) {
           setClienteSignupOtpLocked(true);
           setClienteSignupOtpCooldown(0);
@@ -2757,20 +2748,15 @@ const BtmfoodWorkspace: React.FC = () => {
 
     // Consome o token único gerado na verificação do código enviado por e-mail
     try {
-      const consumeResp = await fetch('/api/auth/email-otp/consume', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: normalizedSignupEmail,
-          purpose: 'SIGNUP',
-          verificationToken: clienteSignupOtpToken,
-        }),
-      });
-      const consumeBody = (await consumeResp.json().catch(() => ({}))) as {
+      const { ok: consumeOk, body: consumeBody } = await postEmailOtpEndpoint<{
         ok?: boolean;
         error?: string;
-      };
-      if (!consumeResp.ok || !consumeBody.ok) {
+      }>('/api/auth/email-otp/consume', {
+        email: normalizedSignupEmail,
+        purpose: 'SIGNUP',
+        verificationToken: clienteSignupOtpToken,
+      });
+      if (!consumeOk || !consumeBody.ok) {
         resetClienteSignupOtpState();
         pendingPortalRef.current = null;
         setPortalSubmitting(false);
@@ -2991,23 +2977,18 @@ const BtmfoodWorkspace: React.FC = () => {
 
     setClienteResetBusy(true);
     try {
-      const resp = await fetch('/api/auth/cliente-email-otp/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: emailClean,
-          purpose: 'PASSWORD_RESET',
-          code: cleanCode,
-        }),
-      });
-      const body = (await resp.json().catch(() => ({}))) as {
+      const { ok, body } = await postEmailOtpEndpoint<{
         ok?: boolean;
         verificationToken?: string;
         locked?: boolean;
         error?: string;
-      };
+      }>('/api/auth/cliente-email-otp/verify', {
+        email: emailClean,
+        purpose: 'PASSWORD_RESET',
+        code: cleanCode,
+      });
 
-      if (!resp.ok || !body.ok || !body.verificationToken) {
+      if (!ok || !body.ok || !body.verificationToken) {
         if (body.locked) {
           setClienteResetLocked(true);
           setClienteResetCooldown(0);
@@ -3056,24 +3037,19 @@ const BtmfoodWorkspace: React.FC = () => {
 
     setClienteResetBusy(true);
     try {
-      const resp = await fetch('/api/auth/cliente-email-otp/reset-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: emailClean,
-          authEmail: clienteResetAuthEmail || emailClean,
-          resetToken: clienteResetToken,
-          newPassword: clienteResetNewPassword,
-          confirmPassword: clienteResetConfirmPassword,
-        }),
-      });
-      const body = (await resp.json().catch(() => ({}))) as {
+      const { ok, body } = await postEmailOtpEndpoint<{
         ok?: boolean;
         message?: string;
         error?: string;
-      };
+      }>('/api/auth/cliente-email-otp/reset-password', {
+        email: emailClean,
+        authEmail: clienteResetAuthEmail || emailClean,
+        resetToken: clienteResetToken,
+        newPassword: clienteResetNewPassword,
+        confirmPassword: clienteResetConfirmPassword,
+      });
 
-      if (!resp.ok || !body.ok) {
+      if (!ok || !body.ok) {
         setPortalFormError(
           body.error || 'Não foi possível salvar a nova senha.'
         );

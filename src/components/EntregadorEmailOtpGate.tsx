@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { OtpCodeInput } from './OtpCodeInput.tsx';
+import { postEmailOtpEndpoint } from '../lib/email-otp-client.ts';
 
 interface EntregadorEmailOtpGateProps {
   userEmail: string;
@@ -63,25 +64,20 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
     setErrorMsg(null);
     setInfoMsg(null);
     try {
-      const resp = await fetch('/api/auth/email-otp/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: cleanEmail,
-          purpose: 'ENTREGADOR_LOGIN',
-          portalLabel: 'Entregador',
-        }),
-      });
-      const body = (await resp.json().catch(() => ({}))) as {
+      const { ok, status, body } = await postEmailOtpEndpoint<{
         ok?: boolean;
         error?: string;
         retryAfterSeconds?: number;
         resendCooldownSeconds?: number;
-      };
+      }>('/api/auth/email-otp/send', {
+        email: cleanEmail,
+        purpose: 'ENTREGADOR_LOGIN',
+        portalLabel: 'Entregador',
+      });
       if (!mountedRef.current) return;
 
-      if (!resp.ok || !body.ok) {
-        if (resp.status === 429 && typeof body.retryAfterSeconds === 'number') {
+      if (!ok || !body.ok) {
+        if (status === 429 && typeof body.retryAfterSeconds === 'number') {
           setCooldown(body.retryAfterSeconds);
           setCodeSent(true);
         }
@@ -130,25 +126,20 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
       setVerifying(true);
       setErrorMsg(null);
       try {
-        const resp = await fetch('/api/auth/email-otp/verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: cleanEmail,
-            purpose: 'ENTREGADOR_LOGIN',
-            code: cleanCode,
-          }),
-        });
-        const body = (await resp.json().catch(() => ({}))) as {
+        const { ok, body } = await postEmailOtpEndpoint<{
           ok?: boolean;
           verificationToken?: string;
           locked?: boolean;
           expired?: boolean;
           error?: string;
-        };
+        }>('/api/auth/email-otp/verify', {
+          email: cleanEmail,
+          purpose: 'ENTREGADOR_LOGIN',
+          code: cleanCode,
+        });
         if (!mountedRef.current) return;
 
-        if (!resp.ok || !body.ok || !body.verificationToken) {
+        if (!ok || !body.ok || !body.verificationToken) {
           if (body.locked) {
             setLocked(true);
             setCooldown(0);
@@ -157,24 +148,19 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
           return;
         }
 
-        const consumeResp = await fetch('/api/auth/email-otp/consume', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: cleanEmail,
-            purpose: 'ENTREGADOR_LOGIN',
-            verificationToken: body.verificationToken,
-          }),
-        });
-        const consumeBody = (await consumeResp.json().catch(() => ({}))) as {
+        const consumeRes = await postEmailOtpEndpoint<{
           ok?: boolean;
           error?: string;
-        };
+        }>('/api/auth/email-otp/consume', {
+          email: cleanEmail,
+          purpose: 'ENTREGADOR_LOGIN',
+          verificationToken: body.verificationToken,
+        });
         if (!mountedRef.current) return;
 
-        if (!consumeResp.ok || !consumeBody.ok) {
+        if (!consumeRes.ok || !consumeRes.body.ok) {
           setErrorMsg(
-            consumeBody.error ||
+            consumeRes.body.error ||
               'A confirmação expirou. Peça um novo código por e-mail.'
           );
           return;
