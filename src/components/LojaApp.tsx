@@ -1500,81 +1500,81 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   return (
     <div className="pb-4">
       {/* Cabeçalho Parceiro contínuo com o topo laranja */}
-      <div className="bg-[#FF6A00] text-white pt-2 pb-6 px-4 sm:px-6 rounded-b-3xl shadow-md shadow-[#FF6A00]/15">
-        <div className="max-w-5xl mx-auto space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="flex items-center gap-3">
+      <div className="bg-gradient-to-b from-[#FF6A00] to-[#F25C00] text-white pt-2 pb-4 sm:pb-5 px-3.5 sm:px-6 rounded-b-2xl sm:rounded-b-3xl shadow-md shadow-[#FF6A00]/15">
+        <div className="max-w-5xl mx-auto space-y-3 sm:space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <img
                 src={BTMFOOD_ICON_LOJA_URL}
                 alt="BTM Para seus Negócios"
-                className="w-14 h-14 sm:w-16 sm:h-16 object-contain drop-shadow-sm shrink-0"
+                className="w-11 h-11 sm:w-14 sm:h-14 object-contain drop-shadow-sm shrink-0"
               />
               <div className="min-w-0">
-                <p className="text-xs text-white/90 font-semibold">
+                <p className="text-[11px] sm:text-xs text-white/85 font-semibold truncate">
                   BTM Para seus Negócios
-                  {loja.documento ? ` · CPF/CNPJ: ${loja.documento}` : ''}
+                  {loja.documento ? ` · ${loja.documento}` : ''}
                 </p>
-                <div className="flex flex-wrap items-center gap-2.5 mt-0.5">
-                  <h1 className="text-xl font-bold text-white truncate">
-                    {loja.nome}
-                  </h1>
-                </div>
+                <h1 className="text-base sm:text-xl font-extrabold text-white truncate leading-tight">
+                  {loja.nome}
+                </h1>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  if (loja.ativa) {
-                    void onToggleLoja(loja.id, false);
-                  } else {
-                    setSelectedStoreClima('');
-                    setOpenStoreWeatherModal(true);
-                  }
-                }}
-                className={`flex-1 sm:flex-none min-h-[44px] py-2 px-3.5 rounded-xl text-xs font-extrabold leading-tight text-center transition-colors ${
-                  loja.ativa
-                    ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
-                    : 'bg-white text-[#FF6A00] hover:bg-[#FFF0E6]'
-                }`}
-              >
-                {loja.ativa ? 'Loja Aberta · Fechar Loja' : 'Loja Fechada · Abrir Loja'}
-              </button>
-
-              <button
-                type="button"
-                onClick={async () => {
-                  unlockLojaBellAudio();
-                  if (notifPerm === 'default') {
-                    const perm = await requestLojaNotificationPermission();
-                    setNotifPerm(perm);
-                    if (perm === 'granted') {
-                      onNotify?.(
-                        'ok',
-                        'Notificações em segundo plano ativadas! Campainha pronta.'
-                      );
+            <div className="flex flex-col sm:items-end gap-1.5 w-full sm:w-auto">
+              <div className="flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    if (loja.ativa) {
+                      void onToggleLoja(loja.id, false);
+                    } else {
+                      setSelectedStoreClima('');
+                      setOpenStoreWeatherModal(true);
                     }
-                  }
-                  await playLojaRestaurantBellTest();
-                }}
-                title="Ativar notificações em segundo plano e testar campainha de 3 sininhos"
-                className="h-11 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
-              >
-                <BellRing className="w-4 h-4 text-white shrink-0" />
-                {notifPerm === 'default' ? 'Ativar Campainha' : 'Testar Campainha'}
-              </button>
+                  }}
+                  className={`flex-1 sm:flex-none min-h-[40px] sm:min-h-[42px] py-1.5 px-3 sm:px-4 rounded-xl text-xs font-extrabold leading-tight text-center transition-colors cursor-pointer ${
+                    loja.ativa
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
+                      : 'bg-white text-[#FF6A00] hover:bg-[#FFF0E6] shadow-xs'
+                  }`}
+                >
+                  {loja.ativa ? 'Aberta · Fechar' : 'Fechada · Abrir'}
+                </button>
 
-              <button
-                type="button"
-                onClick={() => onOpenSupport(loja.nome)}
-                className="h-11 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0"
-              >
-                <Headphones className="w-4 h-4 text-white shrink-0" />
-                Suporte
-              </button>
-              <p className="w-full text-[11px] font-semibold text-white/90 sm:text-right">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    unlockLojaBellAudio();
+                    if (notifPerm === 'default') {
+                      const perm = await requestLojaNotificationPermission();
+                      setNotifPerm(perm);
+                      if (perm === 'granted') {
+                        onNotify?.(
+                          'ok',
+                          'Notificações em segundo plano ativadas! Campainha pronta.'
+                        );
+                      }
+                    }
+                    await playLojaRestaurantBellTest();
+                  }}
+                  title="Ativar notificações em segundo plano e testar campainha de 3 sininhos"
+                  className="h-10 sm:h-[42px] px-2.5 sm:px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/15 text-white text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <BellRing className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white shrink-0" />
+                  <span>{notifPerm === 'default' ? 'Ativar' : 'Campainha'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenSupport(loja.nome)}
+                  className="h-10 sm:h-[42px] px-2.5 sm:px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/15 text-white text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <Headphones className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white shrink-0" />
+                  <span className="hidden xs:inline sm:inline">Suporte</span>
+                </button>
+              </div>
+              <p className="text-[10px] sm:text-[11px] font-medium text-white/85 sm:text-right leading-tight">
                 {loja.ativa
                   ? 'Online · Funciona em segundo plano com campainha · Só fecha ao sair'
                   : 'Fechada · Abra a loja para receber pedidos'}
@@ -1582,34 +1582,39 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             </div>
           </div>
 
-          {/* Saldo a Receber */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-white/20">
-            <div className="bg-white rounded-2xl p-4 text-neutral-800">
-              <div className="flex items-center justify-between text-xs text-neutral-500 font-semibold">
-                <span>Quanto tem a receber</span>
-                <Wallet className="w-4 h-4 text-[#FF6A00]" />
+          {/* Barra compacta de Saldos e Fila (otimizada para celular e desktop) */}
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-2.5 border-t border-white/20">
+            <div className="bg-white rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 text-neutral-800 shadow-xs min-w-0">
+              <div className="flex items-center justify-between gap-1 text-[10px] sm:text-[11px] text-neutral-500 font-bold">
+                <span className="truncate">A receber</span>
+                <Wallet className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#FF6A00] shrink-0" />
               </div>
-              <p className="text-2xl font-bold text-[#FF6A00] font-mono-num mt-1.5">
+              <p className="text-sm sm:text-lg font-extrabold text-[#FF6A00] font-mono-num tabular-nums truncate mt-0.5 leading-snug">
                 {formatBRL(loja.saldoReceber)}
               </p>
             </div>
 
-            <div className="bg-[#FFF0E6] rounded-2xl p-4 text-neutral-800">
-              <p className="text-xs text-neutral-600 font-semibold">
-                Total já recebido
+            <div className="bg-white/14 backdrop-blur-xs border border-white/20 rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 text-white min-w-0">
+              <p className="text-[10px] sm:text-[11px] text-white/85 font-semibold truncate">
+                Já recebido
               </p>
-              <p className="text-2xl font-bold text-[#FF6A00] font-mono-num mt-1.5">
+              <p className="text-sm sm:text-lg font-extrabold text-white font-mono-num tabular-nums truncate mt-0.5 leading-snug">
                 {formatBRL(loja.totalPago)}
               </p>
             </div>
 
-            <div className="bg-[#FFF0E6] rounded-2xl p-4 text-neutral-800">
-              <p className="text-xs text-neutral-600 font-semibold">
-                Pedidos na fila
-              </p>
-              <p className="text-2xl font-bold text-[#FF6A00] font-mono-num mt-1.5">
-                {pedidosNovos.length +
-                  pedidosAceitos.length}
+            <div className="bg-white/14 backdrop-blur-xs border border-white/20 rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 text-white min-w-0">
+              <div className="flex items-center justify-between gap-1 text-[10px] sm:text-[11px] text-white/85 font-semibold">
+                <span className="truncate">Na fila</span>
+                {pedidosNovos.length + pedidosAceitos.length > 0 && (
+                  <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse shrink-0" />
+                )}
+              </div>
+              <p className="text-sm sm:text-lg font-extrabold text-white font-mono-num tabular-nums mt-0.5 leading-snug">
+                {pedidosNovos.length + pedidosAceitos.length}
+                <span className="text-[10px] sm:text-xs font-semibold text-white/80 ml-1">
+                  {pedidosNovos.length + pedidosAceitos.length === 1 ? 'pedido' : 'pedidos'}
+                </span>
               </p>
             </div>
           </div>
@@ -3533,29 +3538,29 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-4 sm:p-5 space-y-4">
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                        <div className="rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] p-3.5">
-                          <span className="text-neutral-500 font-bold block">
-                            Valor total dos pedidos
+                    <div className="p-3.5 sm:p-5 space-y-3.5">
+                      <div className="grid grid-cols-3 gap-2 sm:gap-3 text-xs">
+                        <div className="rounded-xl sm:rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] px-2.5 py-2 sm:p-3 min-w-0">
+                          <span className="text-[10px] sm:text-[11px] text-neutral-500 font-bold block truncate">
+                            Total pedidos
                           </span>
-                          <strong className="text-lg font-extrabold font-mono-num text-neutral-900 mt-0.5 block">
+                          <strong className="text-sm sm:text-lg font-extrabold font-mono-num tabular-nums text-neutral-900 mt-0.5 block truncate">
                             {formatCentsBRL(totalValorCents)}
                           </strong>
                         </div>
-                        <div className="rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] p-3.5">
-                          <span className="text-neutral-500 font-bold block">
-                            Taxa do aplicativo
+                        <div className="rounded-xl sm:rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] px-2.5 py-2 sm:p-3 min-w-0">
+                          <span className="text-[10px] sm:text-[11px] text-neutral-500 font-bold block truncate">
+                            Taxa app
                           </span>
-                          <strong className="text-lg font-extrabold font-mono-num text-[#FF6A00] mt-0.5 block">
+                          <strong className="text-sm sm:text-lg font-extrabold font-mono-num tabular-nums text-[#FF6A00] mt-0.5 block truncate">
                             - {formatCentsBRL(totalTaxaAppCents)}
                           </strong>
                         </div>
-                        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5">
-                          <span className="text-emerald-800 font-bold block">
-                            Valor que a loja recebe
+                        <div className="rounded-xl sm:rounded-2xl border border-emerald-200 bg-emerald-50 px-2.5 py-2 sm:p-3 min-w-0">
+                          <span className="text-[10px] sm:text-[11px] text-emerald-800 font-bold block truncate">
+                            Loja recebe
                           </span>
-                          <strong className="text-lg font-extrabold font-mono-num text-emerald-700 mt-0.5 block">
+                          <strong className="text-sm sm:text-lg font-extrabold font-mono-num tabular-nums text-emerald-700 mt-0.5 block truncate">
                             {formatCentsBRL(totalReceberLojaCents)}
                           </strong>
                         </div>
