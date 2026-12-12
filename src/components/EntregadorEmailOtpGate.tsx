@@ -9,7 +9,6 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { auth } from '../lib/firebase.ts';
-import { isPortalScopedAuthEmail } from '../lib/firestore-api.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 
 interface EntregadorEmailOtpGateProps {
@@ -94,29 +93,30 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
     }
   }, [cleanEmail, resendFirebaseVerification]);
 
-  // Verifica no Firebase Auth se o e-mail já está confirmado; se não estiver, dispara a confirmação real do Firebase
+  // Verifica estritamente no Firebase Auth se emailVerified === true; se não estiver, bloqueia e dispara confirmação real
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
     void (async () => {
       const fbUser = auth.currentUser;
       if (!fbUser) {
-        setErrorMsg('Sessão expirada. Faça login novamente.');
+        setErrorMsg('Confirme seu email antes de entrar.');
+        onSignOut();
         return;
       }
       await fbUser.reload().catch(() => {});
       if (!mountedRef.current) return;
 
-      const fbEmail = (fbUser.email || '').trim().toLowerCase();
-      if (fbUser.emailVerified || isPortalScopedAuthEmail(fbEmail)) {
+      if (fbUser.emailVerified === true) {
         setVerifiedSuccess(true);
         onVerified();
         return;
       }
 
+      setErrorMsg('Confirme seu email antes de entrar.');
       await sendFirebaseEmail();
     })();
-  }, [onVerified, sendFirebaseEmail]);
+  }, [onSignOut, onVerified, sendFirebaseEmail]);
 
   const handleCheckConfirmed = useCallback(
     async (silent = false) => {

@@ -395,10 +395,12 @@ const BtmfoodWorkspace: React.FC = () => {
     loading,
     authError,
     sessionKickedMessage,
+    unverifiedEmailBlock,
     antiHackLockout,
     isEmailConfirmed,
     clearAuthError,
     clearSessionKickedMessage,
+    clearUnverifiedEmailBlock,
     portalLogin,
     portalGoogleLogin,
     portalSignup,
@@ -3154,7 +3156,8 @@ const BtmfoodWorkspace: React.FC = () => {
 
   const handleVerifyGateOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeUserEmail) return;
+    const targetEmail = activeUserEmail || unverifiedEmailBlock?.email || '';
+    if (!targetEmail) return;
     setGateError(null);
     setGateInfo(null);
     const trimmed = gateOtpCode.trim();
@@ -3174,6 +3177,18 @@ const BtmfoodWorkspace: React.FC = () => {
         return;
       }
       setGateOtpCode('');
+      if (res.requiresRelogin) {
+        clearUnverifiedEmailBlock();
+        clearAuthError();
+        setLoginIdentifier(targetEmail);
+        setLoginPassword('');
+        setLoginSuccessMsg(
+          'E-mail confirmado com sucesso pelo Firebase! Faça login para entrar.'
+        );
+        setPortalAuthView('login');
+        notify('ok', 'E-mail confirmado com sucesso pelo Firebase!');
+        return;
+      }
       if (selfRegisteredEntregadorRef.current) {
         setVerifiedEntregadorId(selfRegisteredEntregadorRef.current);
         setEntregadorEmailOtpSessionOk(true);
@@ -4106,7 +4121,7 @@ const BtmfoodWorkspace: React.FC = () => {
     );
   }
 
-  // Mandatory email verification gate (SOMENTE no cadastro — NUNCA no "Esqueci minha senha")
+  // Mandatory email verification gate (bloqueia cadastro não confirmado E qualquer tentativa de login sem emailVerified = true no Firebase)
   const emailGateMatchesActiveApp = Boolean(
     isAuthenticated &&
       !isEmailConfirmed &&
@@ -4115,7 +4130,30 @@ const BtmfoodWorkspace: React.FC = () => {
       (!selectedPortal || customSession?.portal === selectedPortal) &&
       (!dedicatedApp || customSession?.portal === dedicatedApp)
   );
-  if (emailGateMatchesActiveApp) {
+  const blockedUnverifiedLoginScreen = Boolean(
+    !isAuthenticated &&
+      unverifiedEmailBlock &&
+      portalAuthView !== 'esqueci'
+  );
+  if (emailGateMatchesActiveApp || blockedUnverifiedLoginScreen) {
+    const displayGateEmail =
+      activeUserEmail || unverifiedEmailBlock?.email || 'Sem e-mail';
+    const isLoggedOutUnverifiedBlock =
+      blockedUnverifiedLoginScreen && !emailGateMatchesActiveApp;
+    const effectiveGateError =
+      gateError ||
+      (isLoggedOutUnverifiedBlock
+        ? unverifiedEmailBlock?.sendError
+          ? `${unverifiedEmailBlock.message}. ${unverifiedEmailBlock.sendError}`
+          : unverifiedEmailBlock?.message ||
+            'Confirme seu email antes de entrar'
+        : null);
+    const effectiveGateInfo =
+      gateInfo ||
+      (isLoggedOutUnverifiedBlock && unverifiedEmailBlock?.sent
+        ? `Reenviamos a confirmação pelo Firebase para ${displayGateEmail}. Abra seu e-mail (Caixa de entrada ou Spam), confirme e faça login novamente.`
+        : null);
+
     return (
       <div className="fixed inset-0 z-[95] min-h-[100dvh] w-full overflow-y-auto bg-gradient-to-br from-[#FF6A00] to-[#FF8533] text-white flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-white text-neutral-800 rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl border border-[#FFF0E6]">
@@ -4125,19 +4163,19 @@ const BtmfoodWorkspace: React.FC = () => {
             </div>
             <div>
               <span className="inline-block text-[11px] font-extrabold text-[#FF6A00] bg-[#FFF0E6] border border-[#FFD6BA] px-2.5 py-0.5 rounded-lg">
-                CONFIRMAÇÃO REAL · FIREBASE
+                CONFIRMAÇÃO OBRIGATÓRIA · FIREBASE
               </span>
               <h1 className="text-lg font-extrabold text-neutral-900 mt-1 leading-tight">
-                Confirme seu e-mail para continuar
+                Digite o código enviado para seu e-mail
               </h1>
             </div>
           </div>
 
           <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-4 space-y-1.5 text-xs text-neutral-700">
             <p>
-              E-mail cadastrado:{' '}
+              E-mail:{' '}
               <strong className="text-neutral-900 break-all">
-                {activeUserEmail || 'Sem e-mail'}
+                {displayGateEmail}
               </strong>
             </p>
             <p>
@@ -4147,73 +4185,98 @@ const BtmfoodWorkspace: React.FC = () => {
             </p>
           </div>
 
-          {gateError && (
+          {effectiveGateError && (
             <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 break-words">
-              {gateError}
+              {effectiveGateError}
             </div>
           )}
 
-          {gateInfo && (
+          {effectiveGateInfo && (
             <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700">
-              {gateInfo}
+              {effectiveGateInfo}
             </div>
           )}
-
-          <div className="space-y-2.5">
-            <button
-              type="button"
-              disabled={gateBusy}
-              onClick={handleCheckLinkNow}
-              className="w-full h-12 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              Já confirmei no e-mail — Entrar no BTMFood
-            </button>
-
-            <button
-              type="button"
-              disabled={gateBusy || gateResendCooldown > 0}
-              onClick={handleResendGateCode}
-              className="w-full h-11 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
-            >
-              <RefreshCw className={`w-4 h-4 ${gateBusy ? 'animate-spin' : ''}`} />
-              {gateResendCooldown > 0
-                ? `REENVIAR CÓDIGO EM ${gateResendCooldown}s`
-                : 'REENVIAR CÓDIGO / CONFIRMAÇÃO'}
-            </button>
-          </div>
 
           <form
             onSubmit={handleVerifyGateOtp}
-            className="space-y-2.5 pt-3 border-t border-[#FFF0E6]"
+            className="space-y-2.5"
           >
             <label className="block text-[11px] font-bold text-neutral-600">
-              Ou cole o código / link de confirmação recebido no e-mail do Firebase:
+              Digite ou cole o código / link enviado para seu e-mail:
             </label>
             <div className="flex gap-2">
               <input
                 type="text"
-                placeholder="Cole o código ou link"
+                placeholder="Cole o código ou link do Firebase"
                 value={gateOtpCode}
                 onChange={(e) => {
                   setGateOtpCode(e.target.value);
                   if (gateError) setGateError(null);
                 }}
-                className="flex-1 h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-xs font-bold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                className="flex-1 h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-xs font-bold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
               />
               <button
                 type="submit"
                 disabled={gateBusy || !gateOtpCode.trim()}
-                className="h-10 px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-extrabold disabled:opacity-40 cursor-pointer"
+                className="h-11 px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-extrabold disabled:opacity-40 cursor-pointer"
               >
                 Confirmar
               </button>
             </div>
           </form>
 
+          <div className="space-y-2.5 pt-2 border-t border-[#FFF0E6]">
+            {!isLoggedOutUnverifiedBlock ? (
+              <>
+                <button
+                  type="button"
+                  disabled={gateBusy}
+                  onClick={handleCheckLinkNow}
+                  className="w-full h-12 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  Já confirmei no e-mail — Entrar no BTMFood
+                </button>
+
+                <button
+                  type="button"
+                  disabled={gateBusy || gateResendCooldown > 0}
+                  onClick={handleResendGateCode}
+                  className="w-full h-11 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
+                >
+                  <RefreshCw className={`w-4 h-4 ${gateBusy ? 'animate-spin' : ''}`} />
+                  {gateResendCooldown > 0
+                    ? `REENVIAR CÓDIGO EM ${gateResendCooldown}s`
+                    : 'REENVIAR CÓDIGO / CONFIRMAÇÃO'}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  clearUnverifiedEmailBlock();
+                  setGateError(null);
+                  setGateInfo(null);
+                  setGateOtpCode('');
+                  setLoginIdentifier(displayGateEmail);
+                  setPortalAuthView('login');
+                }}
+                className="w-full h-12 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Já confirmei no e-mail — Voltar para o Login
+              </button>
+            )}
+          </div>
+
           <button
             type="button"
-            onClick={handleSignOutAll}
+            onClick={() => {
+              clearUnverifiedEmailBlock();
+              setGateError(null);
+              setGateInfo(null);
+              void handleSignOutAll();
+            }}
             className="w-full h-9 rounded-xl text-xs font-bold text-neutral-500 hover:text-[#FF6A00] inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
