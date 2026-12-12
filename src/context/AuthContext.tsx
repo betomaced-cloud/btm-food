@@ -717,9 +717,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             if (!active) return;
 
             const freshUser = auth.currentUser || fbUser;
-            const isVerifiedOnFirebase = Boolean(
-              reloadSucceeded && freshUser.emailVerified === true
-            );
+            // ENTREGADOR: sempre exige reload() bem-sucedido + emailVerified === true ao abrir o app.
+            // CLIENTE e LOJA: uma vez que emailVerified virou true no Firebase (no cadastro), nunca pede novamente.
+            const isVerifiedOnFirebase =
+              targetPortal === 'ENTREGADOR'
+                ? Boolean(reloadSucceeded && freshUser.emailVerified === true)
+                : Boolean(freshUser.emailVerified === true);
 
             if (!isVerifiedOnFirebase) {
               const resolvedForDisplay = emailNorm
@@ -788,6 +791,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               setVerificationStatus(null);
               setLoading(false);
               return;
+            }
+
+            if (
+              resolved &&
+              resolved.emailVerificado === false &&
+              freshUser.emailVerified === true
+            ) {
+              void markPortalEmailVerifiedInFirestore(
+                targetPortal,
+                resolved.id
+              );
             }
 
             const displayEmail = resolved?.email || emailNorm;
@@ -1114,11 +1128,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         const loggedAuthEmail = (refreshedUser.email || '').trim().toLowerCase();
         const isSyntheticAliasLogin = isPortalScopedAuthEmail(loggedAuthEmail);
 
-        // BLOQUEIO OBRIGATÓRIO: verifica emailVerified diretamente no Firebase Authentication ANTES de entrar
-        if (
-          scopedPortalForLogin &&
-          (!loginReloadOk || refreshedUser.emailVerified !== true)
-        ) {
+        // Regra final de verificação:
+        // - ENTREGADOR: verifica TODA VEZ que loga (exige reload() + emailVerified === true; se false, signOut imediato).
+        // - CLIENTE e LOJA: verifica só no cadastro; uma vez emailVerified === true no Firebase, login normal sem pedir de novo.
+        const isLoginEmailVerified =
+          scopedPortalForLogin === 'ENTREGADOR'
+            ? Boolean(loginReloadOk && refreshedUser.emailVerified === true)
+            : Boolean(refreshedUser.emailVerified === true);
+
+        if (scopedPortalForLogin && !isLoginEmailVerified) {
           let resentOk = false;
           let sendErrorMsg: string | null = null;
           if (!isSyntheticAliasLogin && !payload.skipAutoResend) {
@@ -1959,18 +1977,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         return false;
       }
       try {
-        // Recuperação 100% pelo Firebase Auth — NÃO verifica Firestore
+        // Recuperação 100% pelo Firebase Auth (sendPasswordResetEmail) para Cliente, Loja, Entregador e ADM
         await withAuthNetworkRetry(() =>
           sendPasswordResetEmail(auth, cleanEmail)
         );
         markForcedResetEmailSent(cleanEmail);
         return true;
       } catch (err: unknown) {
+        console.error('[Firebase Auth] Falha em sendPasswordResetEmail:', err);
         const fbCode = getFirebaseErrorCode(err);
         if (fbCode === 'auth/user-not-found') {
           setAuthError('Esse e-mail não tem conta.');
         } else {
-          setAuthError(translateFirebaseError(err));
+          setAuthError(
+            formatFirebaseAuthError(err, 'enviar link para redefinir senha')
+          );
         }
         return false;
       }

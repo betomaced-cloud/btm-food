@@ -21,7 +21,7 @@ export const ACCOUNT_NOT_FOUND_FOR_RESET_MSG =
   'Esse e-mail não tem conta, faça seu cadastro';
 
 export const PASSWORD_RESET_LINK_SENT_MSG =
-  'Link para redefinir sua senha enviado para o seu e-mail. Abra o link recebido para criar uma nova senha.';
+  'Link enviado para redefinir senha';
 
 const LOCAL_REGISTERED_ACCOUNTS_KEY = 'btmfood_registered_accounts_v1';
 
