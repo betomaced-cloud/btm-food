@@ -38,6 +38,7 @@ import {
   setUserPasswordResetRequiredFirestore,
 } from './firestore-password-history.ts';
 import { syncDriverGpsToFirestore } from './firestore-gps.ts';
+import { isLojaOnlineAndOpen } from './loja-presence.ts';
 import {
   clearLocalRegisteredAccountsKeepingAdmin,
   hashAccountEmailKey,
@@ -1810,7 +1811,8 @@ export async function executeFirestoreApi<T = unknown>(
       saldoReceber: '0.00',
       saldoDevedor: '0.00',
       totalPago: '0.00',
-      ativa: body.ativa !== false,
+      ativa: false,
+      onlineHeartbeatMs: null,
       usaEntregadorProprio: Boolean(body.usaEntregadorProprio),
       limitePesoKg: body.limitePesoKg ? Number(body.limitePesoKg) : null,
       planoMensalista: Boolean(body.planoMensalista),
@@ -1864,6 +1866,11 @@ export async function executeFirestoreApi<T = unknown>(
     if (patch.climaDeclarado !== undefined) {
       patch.climaDeclaradoEm = nowIso();
     }
+    if (patch.ativa === true) {
+      patch.onlineHeartbeatMs = Date.now();
+    } else if (patch.ativa === false) {
+      patch.onlineHeartbeatMs = null;
+    }
     await putDoc('lojas', found.docId, patch);
     return { ...found.data, ...patch } as T;
   }
@@ -1886,7 +1893,8 @@ export async function executeFirestoreApi<T = unknown>(
     const aprovar = body.aprovar !== false;
     await putDoc('lojas', found.docId, {
       aprovadoAdm: aprovar,
-      ativa: aprovar,
+      ativa: false,
+      onlineHeartbeatMs: null,
     });
     return { ok: true } as T;
   }
@@ -2818,6 +2826,11 @@ export async function executeFirestoreApi<T = unknown>(
       getConfiguracoesFirestore(),
     ]);
     const loja = lojaFound?.data;
+    if (!loja || !isLojaOnlineAndOpen(loja)) {
+      throw new Error(
+        'Esta loja está fechada no momento (offline) e não pode receber pedidos.'
+      );
+    }
     const pixCfg = getPlatformPixConfig(cfgs);
     const rules = parseDeliveryPricingRules(cfgs);
     const platformRules = parseGfoodPlatformRules(cfgs);

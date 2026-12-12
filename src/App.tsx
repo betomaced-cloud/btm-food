@@ -1,4 +1,4 @@
-import React, { Component, ErrorInfo, ReactNode, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Component, ErrorInfo, ReactNode, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
@@ -129,6 +129,16 @@ import {
   purgeBrowserStorageSync,
 } from './lib/local-media-cache.ts';
 import { syncDriverGpsToFirestore } from './lib/firestore-gps.ts';
+import {
+  closeLojaImmediatelyKeepalive,
+  closeLojaNowFirestore,
+  LOJA_BACKGROUND_GRACE_MS,
+  LOJA_HEARTBEAT_INTERVAL_MS,
+  normalizeLojaOnlineStatus,
+  resolveLojaDocId,
+  sendLojaHeartbeatFirestore,
+  subscribeLojasRealtime,
+} from './lib/loja-presence.ts';
 import {
   setMaintenanceModeFirestore,
   subscribeMaintenanceModeFirestore,
@@ -2279,6 +2289,274 @@ const BtmfoodWorkspace: React.FC = () => {
     };
   }, [enteredPortal, verifiedEntregadorId]);
 
+  // Sincronização em tempo real do status aberta/fechada das lojas + expiração automática de presença offline
+  useEffect(() => {
+    if (!isAuthenticated || !isEmailConfirmed || !enteredPortal) return;
+
+    const unsubscribeLojas = subscribeLojasRealtime((liveLojas) => {
+      setData((prev) => {
+        if (!prev) return prev;
+        const next: BootstrapData = {
+          ...prev,
+          lojas: liveLojas,
+        };
+        latestDataRef.current = next;
+        return next;
+      });
+    });
+
+    const freshnessInterval = window.setInterval(() => {
+      const nowMs = Date.now();
+      setData((prev) => {
+        if (!prev || prev.lojas.length === 0) return prev;
+        let changed = false;
+        const nextLojas = prev.lojas.map((l) => {
+          const normalized = normalizeLojaOnlineStatus(l, nowMs);
+          if (normalized.ativa !== l.ativa) {
+            changed = true;
+          }
+          return normalized;
+        });
+        if (!changed) return prev;
+        const next: BootstrapData = {
+          ...prev,
+          lojas: nextLojas,
+        };
+        latestDataRef.current = next;
+        return next;
+      });
+    }, 15_000);
+
+    return () => {
+      unsubscribeLojas();
+      window.clearInterval(freshnessInterval);
+    };
+  }, [isAuthenticated, isEmailConfirmed, enteredPortal]);
+
+  // Presença online do App Loja: mantém a loja aberta SOMENTE enquanto o app está online
+  // e fecha automaticamente ao fechar o app/aba, sair ou ficar em segundo plano.
+  const activeLojaForPresence = useMemo(() => {
+    if (enteredPortal !== 'LOJA' || customSession?.portal !== 'LOJA') {
+      return null;
+    }
+    const lojasList = data?.lojas ?? [];
+    if (customSession.targetId) {
+      const byId = lojasList.find((l) => l.id === customSession.targetId);
+      if (byId) return byId;
+    }
+    const emailNorm = String(activeUserEmail ?? '').trim().toLowerCase();
+    if (!emailNorm) return null;
+    return (
+      lojasList.find(
+        (l) => (l.email || '').trim().toLowerCase() === emailNorm
+      ) ?? null
+    );
+  }, [enteredPortal, customSession, data?.lojas, activeUserEmail]);
+
+  const activeLojaIdRef = useRef<number | null>(null);
+  const activeLojaOpenRef = useRef<boolean>(false);
+  const activeLojaDocIdRef = useRef<string | null>(null);
+  const activeLojaIdTokenRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    activeLojaIdRef.current = activeLojaForPresence?.id ?? null;
+    activeLojaOpenRef.current = Boolean(activeLojaForPresence?.ativa);
+  }, [activeLojaForPresence?.id, activeLojaForPresence?.ativa]);
+
+  // Pré-carrega docId e token do Firebase para fechamento síncrono instantâneo com keepalive
+  useEffect(() => {
+    const lojaId = activeLojaForPresence?.id ?? null;
+    if (!lojaId || enteredPortal !== 'LOJA') {
+      activeLojaDocIdRef.current = null;
+      return;
+    }
+    let cancelled = false;
+    void resolveLojaDocId(lojaId).then((docId) => {
+      if (!cancelled) activeLojaDocIdRef.current = docId;
+    });
+    if (auth.currentUser) {
+      void auth.currentUser
+        .getIdToken()
+        .then((tok) => {
+          if (!cancelled) activeLojaIdTokenRef.current = tok;
+        })
+        .catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [activeLojaForPresence?.id, enteredPortal]);
+
+  // Heartbeat enquanto a loja está aberta e online + fechamento automático ao fechar o app/aba
+  useEffect(() => {
+    if (enteredPortal !== 'LOJA' || customSession?.portal !== 'LOJA') return;
+    const lojaId = activeLojaForPresence?.id ?? null;
+    if (!lojaId) return;
+
+    let bgCloseTimer: number | null = null;
+    let capacitorHandle: { remove: () => Promise<void> } | null = null;
+    let disposed = false;
+
+    const clearBgTimer = () => {
+      if (bgCloseTimer !== null) {
+        window.clearTimeout(bgCloseTimer);
+        bgCloseTimer = null;
+      }
+    };
+
+    const markClosedLocally = (targetId: number) => {
+      setData((prev) => {
+        if (!prev) return prev;
+        const next: BootstrapData = {
+          ...prev,
+          lojas: prev.lojas.map((l) =>
+            l.id === targetId
+              ? { ...l, ativa: false, onlineHeartbeatMs: null }
+              : l
+          ),
+        };
+        latestDataRef.current = next;
+        return next;
+      });
+    };
+
+    const triggerImmediateClose = () => {
+      clearBgTimer();
+      const targetId = activeLojaIdRef.current;
+      if (!targetId || !activeLojaOpenRef.current) return;
+      activeLojaOpenRef.current = false;
+      closeLojaImmediatelyKeepalive({
+        lojaId: targetId,
+        docId: activeLojaDocIdRef.current,
+        idToken: activeLojaIdTokenRef.current,
+      });
+      markClosedLocally(targetId);
+    };
+
+    const sendHeartbeatIfOpen = async () => {
+      if (disposed) return;
+      const targetId = activeLojaIdRef.current;
+      if (!targetId || !activeLojaOpenRef.current) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      try {
+        if (auth.currentUser) {
+          const freshToken = await auth.currentUser.getIdToken().catch(() => null);
+          if (freshToken) activeLojaIdTokenRef.current = freshToken;
+        }
+        const now = await sendLojaHeartbeatFirestore(targetId);
+        if (disposed) return;
+        setData((prev) => {
+          if (!prev) return prev;
+          const next: BootstrapData = {
+            ...prev,
+            lojas: prev.lojas.map((l) =>
+              l.id === targetId ? { ...l, ativa: true, onlineHeartbeatMs: now } : l
+            ),
+          };
+          latestDataRef.current = next;
+          return next;
+        });
+      } catch {
+        // se falhar a rede, o TTL de presença fechará automaticamente
+      }
+    };
+
+    const scheduleBackgroundAutoClose = () => {
+      if (!activeLojaOpenRef.current) return;
+      clearBgTimer();
+      bgCloseTimer = window.setTimeout(() => {
+        triggerImmediateClose();
+      }, LOJA_BACKGROUND_GRACE_MS);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        scheduleBackgroundAutoClose();
+      } else {
+        clearBgTimer();
+        void sendHeartbeatIfOpen();
+      }
+    };
+
+    const handleOffline = () => {
+      const targetId = activeLojaIdRef.current;
+      if (!targetId || !activeLojaOpenRef.current) return;
+      activeLojaOpenRef.current = false;
+      markClosedLocally(targetId);
+    };
+
+    // Envia heartbeat imediato ao abrir a loja e mantém ativo a cada intervalo
+    if (activeLojaForPresence?.ativa) {
+      void sendHeartbeatIfOpen();
+    }
+    const heartbeatInterval = window.setInterval(() => {
+      void sendHeartbeatIfOpen();
+    }, LOJA_HEARTBEAT_INTERVAL_MS);
+
+    window.addEventListener('pagehide', triggerImmediateClose);
+    window.addEventListener('beforeunload', triggerImmediateClose);
+    window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    // Suporte nativo Capacitor (Android/iOS): detecta envio do app para segundo plano / fechamento
+    void import('@capacitor/app')
+      .then(({ App: CapacitorApp }) => {
+        if (disposed) return;
+        return CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+          if (!isActive) {
+            scheduleBackgroundAutoClose();
+          } else {
+            clearBgTimer();
+            void sendHeartbeatIfOpen();
+          }
+        }).then((handle) => {
+          if (disposed) {
+            void handle.remove();
+          } else {
+            capacitorHandle = handle;
+          }
+        });
+      })
+      .catch(() => {
+        // Ambiente web puro sem plugin nativo
+      });
+
+    return () => {
+      disposed = true;
+      clearBgTimer();
+      window.clearInterval(heartbeatInterval);
+      window.removeEventListener('pagehide', triggerImmediateClose);
+      window.removeEventListener('beforeunload', triggerImmediateClose);
+      window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (capacitorHandle) {
+        void capacitorHandle.remove().catch(() => {});
+      }
+    };
+  }, [
+    enteredPortal,
+    customSession?.portal,
+    activeLojaForPresence?.id,
+    activeLojaForPresence?.ativa,
+  ]);
+
+  // Se sair do portal LOJA para outro portal ou tela de login, fecha a loja aberta imediatamente
+  useEffect(() => {
+    return () => {
+      if (enteredPortal === 'LOJA' && activeLojaIdRef.current && activeLojaOpenRef.current) {
+        activeLojaOpenRef.current = false;
+        closeLojaImmediatelyKeepalive({
+          lojaId: activeLojaIdRef.current,
+          docId: activeLojaDocIdRef.current,
+          idToken: activeLojaIdTokenRef.current,
+        });
+      }
+    };
+  }, [enteredPortal]);
+
   // Política de zero cache: ao fechar o navegador/app, apaga localStorage, sessionStorage, cookies e Cache Storage
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -3134,6 +3412,19 @@ const BtmfoodWorkspace: React.FC = () => {
         } catch {
           // ignore offline/network errors during sign out
         }
+      }
+    }
+
+    if (enteredPortal === 'LOJA' && activeLojaIdRef.current && activeLojaOpenRef.current) {
+      const closingLojaId = activeLojaIdRef.current;
+      activeLojaOpenRef.current = false;
+      closeLojaImmediatelyKeepalive({
+        lojaId: closingLojaId,
+        docId: activeLojaDocIdRef.current,
+        idToken: activeLojaIdTokenRef.current,
+      });
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        await closeLojaNowFirestore(closingLojaId);
       }
     }
 

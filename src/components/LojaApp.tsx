@@ -1536,6 +1536,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 <Headphones className="w-4 h-4 text-white shrink-0" />
                 Suporte
               </button>
+              <p className="w-full text-[11px] font-semibold text-white/90 sm:text-right">
+                {loja.ativa
+                  ? 'Online · Fecha automaticamente ao sair ou fechar o app'
+                  : 'Fechada · Só fica aberta enquanto você estiver online no app'}
+              </p>
             </div>
           </div>
 

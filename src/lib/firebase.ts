@@ -55,6 +55,12 @@ const resolvedFirebaseConfig = {
   apiKey: resolveFirebaseApiKey(),
 };
 
+export const FIREBASE_PROJECT_ID = (resolvedFirebaseConfig.projectId || '').trim();
+export const FIREBASE_DATABASE_ID = (
+  resolvedFirebaseConfig.firestoreDatabaseId || '(default)'
+).trim();
+export const FIREBASE_API_KEY = (resolvedFirebaseConfig.apiKey || '').trim();
+
 export const app = getApps().length
   ? getApps()[0]
   : initializeApp(resolvedFirebaseConfig);

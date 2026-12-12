@@ -397,6 +397,7 @@ export interface Loja {
   saldoDevedor?: string;
   totalPago: string;
   ativa: boolean;
+  onlineHeartbeatMs?: number | null;
   climaDeclarado?: ClimaDeclaracaoTipo;
   climaDeclaradoEm?: string | null;
   usaEntregadorProprio?: boolean;
