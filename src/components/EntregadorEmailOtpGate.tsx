@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { auth } from '../lib/firebase.ts';
+import { formatFirebaseAuthError } from '../lib/firebase-auth-errors.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 
 interface EntregadorEmailOtpGateProps {
@@ -26,14 +27,9 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
   onBackHome,
   onSignOut,
 }) => {
-  const {
-    resendFirebaseVerification,
-    verifyFirebaseEmailActionCode,
-    reloadFirebaseUser,
-  } = useAuth();
+  const { resendFirebaseVerification, reloadFirebaseUser } = useAuth();
 
   const cleanEmail = userEmail.trim().toLowerCase();
-  const [codeInput, setCodeInput] = useState('');
   const [sending, setSending] = useState(false);
   const [checking, setChecking] = useState(false);
   const [emailSent, setEmailSent] = useState(false);
@@ -70,22 +66,18 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
       if (!res.ok) {
         setErrorMsg(
           res.error ||
-            'Falha ao enviar o e-mail de confirmação pelo Firebase Authentication.'
+            'Falha ao enviar o link de verificação pelo Firebase Authentication (verifique o console).'
         );
         return;
       }
       setEmailSent(true);
       setCooldown(60);
       setInfoMsg(
-        `Confirmação enviada pelo Firebase para ${cleanEmail}. Abra o e-mail (Caixa de entrada ou Spam) e clique no link ou cole o código abaixo.`
+        `Link de confirmação enviado pelo Firebase para ${cleanEmail}. Abra sua caixa de entrada ou spam e clique no link para confirmar.`
       );
     } catch (err) {
       if (!mountedRef.current) return;
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Erro ao enviar e-mail de confirmação pelo Firebase.'
-      );
+      setErrorMsg(formatFirebaseAuthError(err, 'Entregador sendEmailVerification'));
     } finally {
       if (mountedRef.current) {
         setSending(false);
@@ -93,7 +85,7 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
     }
   }, [cleanEmail, resendFirebaseVerification]);
 
-  // Verifica estritamente no Firebase Auth se emailVerified === true; se não estiver, bloqueia e dispara confirmação real
+  // Verifica estritamente no Firebase Auth se emailVerified === true; se não estiver, bloqueia e envia o link real
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
@@ -104,7 +96,9 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
         onSignOut();
         return;
       }
-      await fbUser.reload().catch(() => {});
+      await fbUser.reload().catch((err) => {
+        console.error('[BTMFood EntregadorGate] reload falhou:', err);
+      });
       if (!mountedRef.current) return;
 
       if (fbUser.emailVerified === true) {
@@ -143,16 +137,12 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
         }
         if (!silent) {
           setErrorMsg(
-            'Seu e-mail ainda não foi confirmado no Firebase. Abra o e-mail enviado e clique no link de confirmação (ou cole o código abaixo).'
+            'Seu e-mail ainda não foi confirmado no Firebase. Verifique seu e-mail (Caixa de entrada ou Spam) e clique no link para confirmar.'
           );
         }
       } catch (err) {
         if (!mountedRef.current || silent) return;
-        setErrorMsg(
-          err instanceof Error
-            ? err.message
-            : 'Erro ao consultar confirmação no Firebase.'
-        );
+        setErrorMsg(formatFirebaseAuthError(err, 'Entregador reloadFirebaseUser'));
       } finally {
         if (mountedRef.current && !silent) {
           setChecking(false);
@@ -168,45 +158,22 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
     const onFocus = () => {
       void handleCheckConfirmed(true);
     };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void handleCheckConfirmed(true);
+      }
+    };
     window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
     const interval = window.setInterval(() => {
       void handleCheckConfirmed(true);
     }, 4000);
     return () => {
       window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(interval);
     };
   }, [handleCheckConfirmed, verifiedSuccess]);
-
-  const handleApplyCode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (checking || verifiedSuccess) return;
-    setChecking(true);
-    setErrorMsg(null);
-    try {
-      const res = await verifyFirebaseEmailActionCode(codeInput);
-      if (!mountedRef.current) return;
-      if (!res.ok) {
-        setErrorMsg(
-          res.error || 'Código ou link inválido no Firebase Authentication.'
-        );
-        return;
-      }
-      setVerifiedSuccess(true);
-      setInfoMsg(
-        'E-mail confirmado com sucesso! Avançando para o reconhecimento facial...'
-      );
-      window.setTimeout(() => {
-        if (mountedRef.current) {
-          onVerified();
-        }
-      }, 350);
-    } finally {
-      if (mountedRef.current) {
-        setChecking(false);
-      }
-    }
-  };
 
   return (
     <div className="fixed inset-0 z-[95] min-h-[100dvh] w-full overflow-y-auto bg-white flex flex-col">
@@ -229,8 +196,8 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
               </button>
             )}
           </div>
-          <h1 className="text-2xl font-black tracking-tight">
-            Confirme seu e-mail
+          <h1 className="text-2xl font-black tracking-tight leading-snug">
+            Verifique seu email e clique no link para confirmar
           </h1>
           <p className="text-xs text-white/90 mt-1">
             Confirmação obrigatória pelo Firebase Authentication antes de liberar o reconhecimento facial.
@@ -244,7 +211,7 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
           <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-neutral-50 border border-neutral-200">
             <div className="min-w-0">
               <p className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">
-                Entregador autenticado
+                Entregador
               </p>
               <p className="text-sm font-extrabold text-neutral-900 truncate">
                 {userName || cleanEmail}
@@ -260,19 +227,19 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
           </div>
 
           <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-4 sm:p-5 space-y-4">
-            <div className="space-y-1 text-center">
+            <div className="space-y-1.5 text-center">
               <p className="text-sm font-extrabold text-neutral-900">
-                Confirme seu e-mail pelo link do Firebase
+                Enviamos um link de confirmação pelo Firebase
               </p>
-              <p className="text-xs text-neutral-600">
-                Verifique sua caixa de entrada e também a pasta de spam ou lixo eletrônico.
+              <p className="text-xs text-neutral-600 leading-relaxed">
+                Abra seu e-mail <strong className="text-neutral-900 break-all">{cleanEmail}</strong> (verifique também a pasta <strong>Spam / Lixo eletrônico</strong>), clique no link de verificação e volte para esta tela.
               </p>
             </div>
 
             {sending && !emailSent && (
               <div className="p-3 rounded-xl bg-white border border-[#FFD6BA] flex items-center justify-center gap-2 text-xs font-bold text-[#FF6A00]">
                 <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
-                <span>Enviando confirmação via Firebase para {cleanEmail}...</span>
+                <span>Enviando link via Firebase para {cleanEmail}...</span>
               </div>
             )}
 
@@ -309,7 +276,7 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
               ) : (
                 <>
                   <ShieldCheck className="w-4 h-4" />
-                  Já confirmei no e-mail — Continuar
+                  Já cliquei no link — Continuar
                 </>
               )}
             </button>
@@ -324,40 +291,11 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
                 className={`w-3.5 h-3.5 ${sending ? 'animate-spin' : ''}`}
               />
               {sending
-                ? 'Reenviando...'
+                ? 'Reenviando link...'
                 : cooldown > 0
-                ? `Reenviar em ${cooldown}s`
-                : 'Reenviar e-mail de confirmação'}
+                ? `Reenviar link em ${cooldown}s`
+                : 'Reenviar link de verificação'}
             </button>
-
-            <form
-              onSubmit={handleApplyCode}
-              className="space-y-2 pt-3 border-t border-[#FFD6BA]/70"
-            >
-              <label className="block text-[11px] font-bold text-neutral-600">
-                Ou cole o código / link recebido no e-mail do Firebase:
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={codeInput}
-                  onChange={(e) => {
-                    setCodeInput(e.target.value);
-                    if (errorMsg) setErrorMsg(null);
-                  }}
-                  placeholder="Cole o código ou link"
-                  disabled={checking || verifiedSuccess}
-                  className="flex-1 h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-bold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                />
-                <button
-                  type="submit"
-                  disabled={checking || verifiedSuccess || !codeInput.trim()}
-                  className="h-10 px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-extrabold disabled:opacity-40 cursor-pointer"
-                >
-                  Confirmar
-                </button>
-              </div>
-            </form>
           </div>
 
           {/* Rodapé: sair */}

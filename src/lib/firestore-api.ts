@@ -2,7 +2,6 @@ import {
   EmailAuthProvider,
   applyActionCode,
   reauthenticateWithCredential,
-  sendEmailVerification,
   sendPasswordResetEmail,
   updatePassword,
 } from 'firebase/auth';
@@ -27,6 +26,10 @@ import {
   handleFirestoreError,
   OperationType,
 } from './firebase.ts';
+import {
+  formatFirebaseAuthError,
+  sendFirebaseEmailVerificationLink,
+} from './firebase-auth-errors.ts';
 import {
   hashPasswordForHistory,
   isPasswordReusedInHistory,
@@ -959,21 +962,20 @@ export async function executeFirestoreApi<T = unknown>(
     } as T;
   }
 
-  if (pathname === '/api/auth/send-verification' && method === 'POST') {
+  if (
+    (pathname === '/api/auth/send-verification' ||
+      pathname === '/api/auth/portal-resend-otp') &&
+    method === 'POST'
+  ) {
     if (!auth.currentUser) {
-      throw new Error('Faça login para enviar a confirmação de e-mail.');
+      throw new Error(
+        'Sessão expirada. Faça login novamente para enviar o link de verificação pelo Firebase.'
+      );
     }
-    auth.languageCode = 'pt-BR';
-    await sendEmailVerification(auth.currentUser);
-    return { ok: true, sent: true } as T;
-  }
-
-  if (pathname === '/api/auth/portal-resend-otp' && method === 'POST') {
-    if (!auth.currentUser) {
-      throw new Error('Sessão expirada. Faça login novamente para reenviar.');
+    const sendRes = await sendFirebaseEmailVerificationLink(auth.currentUser);
+    if (!sendRes.ok) {
+      throw new Error(sendRes.error);
     }
-    auth.languageCode = 'pt-BR';
-    await sendEmailVerification(auth.currentUser);
     return { ok: true, sent: true } as T;
   }
 
@@ -986,13 +988,17 @@ export async function executeFirestoreApi<T = unknown>(
       throw new Error('Sessão expirada. Faça login novamente.');
     }
     const rawCode = String(body.code ?? '').trim();
-    if (rawCode) {
-      await applyActionCode(auth, rawCode);
+    if (rawCode && rawCode.length > 6) {
+      try {
+        await applyActionCode(auth, rawCode);
+      } catch (err: unknown) {
+        throw new Error(formatFirebaseAuthError(err, 'applyActionCode'));
+      }
     }
     await auth.currentUser.reload();
     if (!auth.currentUser.emailVerified) {
       throw new Error(
-        'E-mail ainda não confirmado no Firebase. Abra o link enviado ao seu e-mail ou cole o código de verificação.'
+        'Seu e-mail ainda não foi confirmado no Firebase. Verifique seu e-mail e clique no link para confirmar.'
       );
     }
     return { ok: true, verified: true } as T;

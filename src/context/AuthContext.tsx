@@ -15,7 +15,6 @@ import {
   createUserWithEmailAndPassword,
   getAdditionalUserInfo,
   onAuthStateChanged,
-  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithCredential,
   signInWithEmailAndPassword,
@@ -24,6 +23,10 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { auth } from '../lib/firebase.ts';
+import {
+  formatFirebaseAuthError,
+  sendFirebaseEmailVerificationLink,
+} from '../lib/firebase-auth-errors.ts';
 import { authenticateGoogleViaCustomTab } from '../lib/native-google-custom-tab.ts';
 import {
   isRegisteredAdmInFirestore,
@@ -272,60 +275,7 @@ async function withAuthNetworkRetry<T>(
 }
 
 function translateFirebaseError(err: unknown): string {
-  const code = getFirebaseErrorCode(err);
-  const rawMessage = err instanceof Error ? err.message : String(err ?? '');
-  if (code === 'auth/network-request-failed') {
-    console.warn('[BTMFood Auth] network-request-failed:', err);
-  }
-  if (
-    code.includes('api-key-not-valid') ||
-    rawMessage.toLowerCase().includes('api-key-not-valid') ||
-    rawMessage.toLowerCase().includes('api_key_invalid')
-  ) {
-    return 'A chave de API do Firebase (apiKey) está inválida no firebase-applet-config.json. Atualize a configuração do projeto Firebase.';
-  }
-  switch (code) {
-    case 'auth/invalid-email':
-      return 'O endereço de e-mail informado é inválido.';
-    case 'auth/user-disabled':
-      return 'Esta conta foi desativada.';
-    case 'auth/user-not-found':
-      return 'Esse e-mail não tem conta.';
-    case 'auth/wrong-password':
-    case 'auth/invalid-credential':
-      return 'E-mail ou senha incorretos';
-    case 'auth/email-already-in-use':
-      return 'Este e-mail já está cadastrado. Faça login ou clique em Esqueci minha senha.';
-    case 'auth/weak-password':
-      return 'A senha deve ter no mínimo 6 caracteres (recomendado 8 caracteres com letras e números).';
-    case 'auth/too-many-requests':
-      return 'Muitas tentativas em sequência. Aguarde alguns instantes e tente novamente.';
-    case 'auth/network-request-failed':
-      return 'Falha temporária de conexão com o servidor de cadastro/login. Verifique sua internet (Wi-Fi/4G), desative VPN ou bloqueador se houver e toque novamente.';
-    case 'auth/popup-closed-by-user':
-      return 'Login com Google cancelado antes da conclusão.';
-    case 'auth/cancelled-popup-request':
-      return 'Uma janela de login com Google já está aberta. Conclua ou feche a janela e tente novamente.';
-    case 'auth/popup-blocked':
-      return 'O navegador bloqueou a janela do Google. Permita pop-ups para este site e toque novamente em Continuar com Google.';
-    case 'auth/account-exists-with-different-credential':
-      return 'Este e-mail já está cadastrado com outro método de entrada. Entre com seu e-mail e senha.';
-    case 'auth/invalid-action-code':
-      return 'Código ou link de confirmação inválido ou já utilizado (auth/invalid-action-code). Clique em "Reenviar" para receber um novo e-mail.';
-    case 'auth/expired-action-code':
-      return 'Este código ou link de confirmação expirou (auth/expired-action-code). Clique em "Reenviar" para receber um novo e-mail.';
-    case 'auth/operation-not-allowed':
-      return 'Este método de login/verificação ainda não está ativado no Firebase Authentication (auth/operation-not-allowed).';
-    case 'auth/unauthorized-domain':
-      return 'Este domínio ainda não foi autorizado no Firebase Authentication (auth/unauthorized-domain). Adicione o domínio em Authentication → Settings → Authorized domains.';
-    case 'auth/unauthorized-continue-uri':
-      return 'Domínio de retorno não autorizado no Firebase Authentication (auth/unauthorized-continue-uri).';
-    default:
-      if (code) {
-        return `${rawMessage || 'Falha no Firebase Authentication.'} (${code})`;
-      }
-      return err instanceof Error ? err.message : 'Falha na autenticação.';
-  }
+  return formatFirebaseAuthError(err, 'Firebase Auth');
 }
 
 function extractFirebaseActionCode(rawInput: string): string {
@@ -1040,12 +990,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           let resentOk = false;
           let sendErrorMsg: string | null = null;
           if (!isSyntheticAliasLogin) {
-            try {
-              auth.languageCode = 'pt-BR';
-              await withAuthNetworkRetry(() => sendEmailVerification(fbUser));
+            const sendRes = await sendFirebaseEmailVerificationLink(fbUser);
+            if (sendRes.ok) {
               resentOk = true;
-            } catch (sendErr: unknown) {
-              sendErrorMsg = translateFirebaseError(sendErr);
+            } else {
+              sendErrorMsg = sendRes.error;
             }
           }
           // Faz logout automático imediatamente para impedir entrada no app sem confirmação
@@ -1290,12 +1239,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           if (!fbUser.emailVerified) {
             let sent = false;
             let sendError: string | undefined;
-            try {
-              auth.languageCode = 'pt-BR';
-              await sendEmailVerification(fbUser);
+            const sendRes = await sendFirebaseEmailVerificationLink(fbUser);
+            if (sendRes.ok) {
               sent = true;
-            } catch (sendErr: unknown) {
-              sendError = translateFirebaseError(sendErr);
+            } else {
+              sendError = sendRes.error;
             }
             await firebaseSignOut(auth).catch(() => {});
             activePortalRef.current = null;
@@ -1745,12 +1693,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           if (isSyntheticAliasSignup) {
             verificationSendError = `Confirme seu email antes de entrar. Para receber o e-mail de confirmação do Firebase em ${email}, use a mesma senha da sua conta principal neste e-mail.`;
           } else {
-            try {
-              auth.languageCode = 'pt-BR';
-              await withAuthNetworkRetry(() => sendEmailVerification(fbUser));
+            const sendRes = await sendFirebaseEmailVerificationLink(fbUser);
+            if (sendRes.ok) {
               verificationSent = true;
-            } catch (verifyErr: unknown) {
-              verificationSendError = translateFirebaseError(verifyErr);
+            } else {
+              verificationSendError = sendRes.error;
             }
           }
         }
@@ -1825,15 +1772,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         error: 'Sessão expirada. Faça login novamente para reenviar a confirmação.',
       };
     }
-    try {
-      auth.languageCode = 'pt-BR';
-      await withAuthNetworkRetry(() =>
-        sendEmailVerification(auth.currentUser!)
-      );
+    const sendRes = await sendFirebaseEmailVerificationLink(auth.currentUser);
+    if (sendRes.ok) {
       return { ok: true };
-    } catch (err: unknown) {
-      return { ok: false, error: translateFirebaseError(err) };
     }
+    return { ok: false, error: sendRes.error };
   }, []);
 
   const verifyFirebaseEmailActionCode = useCallback(

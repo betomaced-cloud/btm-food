@@ -6528,14 +6528,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   {!activeClienteHasValidCpf
                     ? 'CPF obrigatório para pedir'
                     : !activeClienteHasVerifiedEmail
-                    ? 'Verifique seu e-mail, enviamos um código de confirmação'
+                    ? 'Verifique seu email e clique no link para confirmar'
                     : checkoutCpfError}
                 </p>
                 <p className="text-[11px] text-red-600">
                   {!activeClienteHasValidCpf
                     ? 'Cadastre um CPF válido em "Meu Cadastro" para liberar o pedido.'
                     : !activeClienteHasVerifiedEmail
-                    ? 'Confirme o código de 6 dígitos enviado para o e-mail deste cliente antes de finalizar o pedido.'
+                    ? 'Abra o e-mail enviado pelo Firebase e clique no link de confirmação antes de finalizar o pedido.'
                     : pesoExcedido
                     ? 'Use o botão "-" ao lado dos itens no seu pedido para diminuir o peso.'
                     : 'Escolha retirar no local com frete grátis ou aguarde um entregador.'}
