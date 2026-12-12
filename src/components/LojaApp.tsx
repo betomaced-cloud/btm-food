@@ -6,16 +6,17 @@ import {
   Camera,
   Check,
   ChefHat,
+  ChevronDown,
   Clock,
   CloudRain,
   Headphones,
   Image as ImageIcon,
   KeyRound,
-  Layers,
   Lock,
   Mail,
   MapPin,
   PackageCheck,
+  Pencil,
   Plus,
   QrCode,
   RefreshCw,
@@ -26,6 +27,7 @@ import {
   Sun,
   Trash2,
   User,
+  UtensilsCrossed,
   Wallet,
   Wrench,
   X,
@@ -257,9 +259,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     return emailMatchedLoja;
   }, [data.lojas, customSessionTargetId, emailMatchedLoja]);
 
-  const [activeSection, setActiveSection] = useState<'pedidos' | 'perfil'>(
-    'pedidos'
-  );
+  const [activeSection, setActiveSection] = useState<
+    'pedidos' | 'cardapio' | 'perfil' | 'taxas'
+  >('pedidos');
 
   const lastProcessedMenuTickRef = useRef<number | null>(null);
   const storeAddressSectionRef = useRef<HTMLDivElement | null>(null);
@@ -340,9 +342,29 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     precoAdicional: '0',
     pesoKg: '0.1',
   });
-  const [draftOptInputs, setDraftOptInputs] = useState<
-    Record<string, { nome: string; precoAdicional: string; pesoKg: string }>
-  >({});
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editItemForm, setEditItemForm] = useState<{
+    nome: string;
+    descricao: string;
+    preco: string;
+    categoriaCardapio: string;
+    categoriaCardapioOutro: string;
+    pesoKg: string;
+    imagemUrl: string;
+    modoMontagem: 'MONTADO' | 'CLIENTE_MONTA';
+    opcoesMontagem: MenuCustomizationOption[];
+  } | null>(null);
+  const [editOptDraft, setEditOptDraft] = useState({
+    nome: '',
+    precoAdicional: '0',
+    pesoKg: '0.1',
+  });
+  const [cardapioFeedback, setCardapioFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+  const [cardapioSaving, setCardapioSaving] = useState(false);
+  const [showAppFeesDetails, setShowAppFeesDetails] = useState(false);
   const [configFeedback, setConfigFeedback] = useState<string | null>(null);
   const [deliverySwitchNotice, setDeliverySwitchNotice] = useState<string | null>(
     null
@@ -1114,18 +1136,32 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       isAguaGasNext
         ? 'Configuração de Água e Gás (entrega própria e taxa de entrega) salva!'
         : isDeliveryNext && nextProprio
-        ? 'Configuração de Entrega PRÓPRIA (taxa de 4,7% + seu frete) salva!'
+        ? 'Configuração de Entrega PRÓPRIA e frete salva!'
         : 'Configuração da loja, categoria e peso salva!'
     );
   };
 
+  const parseDecimalBr = (raw: string): number => {
+    const cleaned = String(raw || '')
+      .replace(/R\$/gi, '')
+      .replace(/\s+/g, '')
+      .replace(',', '.')
+      .trim();
+    if (!cleaned) return NaN;
+    return Number(cleaned);
+  };
+
   const handleAddNewItemOpt = () => {
     const nome = newOptDraft.nome.trim();
-    if (!nome) return;
-    const precoAdicional = Number(
-      newOptDraft.precoAdicional.replace(',', '.')
-    );
-    const pesoKg = Number(newOptDraft.pesoKg.replace(',', '.'));
+    if (!nome) {
+      setCardapioFeedback({
+        type: 'err',
+        text: 'Digite o nome da opção antes de adicionar.',
+      });
+      return;
+    }
+    const precoAdicional = parseDecimalBr(newOptDraft.precoAdicional);
+    const pesoKg = parseDecimalBr(newOptDraft.pesoKg);
     setNewItemForm((f) => ({
       ...f,
       opcoesMontagem: [
@@ -1145,13 +1181,93 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       ],
     }));
     setNewOptDraft({ nome: '', precoAdicional: '0', pesoKg: '0.1' });
+    setCardapioFeedback(null);
   };
 
-  const handleAddCardapioItem = () => {
+  const handleAddEditItemOpt = () => {
+    if (!editItemForm) return;
+    const nome = editOptDraft.nome.trim();
+    if (!nome) {
+      setCardapioFeedback({
+        type: 'err',
+        text: 'Digite o nome da opção antes de adicionar.',
+      });
+      return;
+    }
+    const precoAdicional = parseDecimalBr(editOptDraft.precoAdicional);
+    const pesoKg = parseDecimalBr(editOptDraft.pesoKg);
+    setEditItemForm((prev) =>
+      prev
+        ? {
+            ...prev,
+            opcoesMontagem: [
+              ...prev.opcoesMontagem,
+              {
+                id: `opt-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+                nome,
+                precoAdicional:
+                  Number.isFinite(precoAdicional) && precoAdicional >= 0
+                    ? Math.round(precoAdicional * 100) / 100
+                    : 0,
+                pesoKg:
+                  Number.isFinite(pesoKg) && pesoKg > 0
+                    ? Math.round(pesoKg * 1000) / 1000
+                    : 0,
+              },
+            ],
+          }
+        : prev
+    );
+    setEditOptDraft({ nome: '', precoAdicional: '0', pesoKg: '0.1' });
+    setCardapioFeedback(null);
+  };
+
+  const persistCardapioList = async (
+    nextList: MenuItem[],
+    successMsg: string
+  ) => {
+    setCardapioDraft(nextList);
+    if (!loja || !onUpdateLojaConfig) {
+      setCardapioFeedback({ type: 'ok', text: successMsg });
+      return;
+    }
+    setCardapioSaving(true);
+    try {
+      await onUpdateLojaConfig(loja.id, { cardapio: nextList });
+      setCardapioFeedback({ type: 'ok', text: successMsg });
+      onNotify?.('ok', successMsg);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível salvar o cardápio. Tente novamente.';
+      setCardapioFeedback({ type: 'err', text: msg });
+      onNotify?.('err', msg);
+    } finally {
+      setCardapioSaving(false);
+    }
+  };
+
+  const handleAddCardapioItem = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setCardapioFeedback(null);
     const nome = newItemForm.nome.trim();
-    const preco = Number(newItemForm.preco.replace(',', '.'));
-    const peso = Number(newItemForm.pesoKg.replace(',', '.'));
-    if (!nome || !Number.isFinite(preco) || preco <= 0) return;
+    const preco = parseDecimalBr(newItemForm.preco);
+    const peso = parseDecimalBr(newItemForm.pesoKg);
+    if (!nome) {
+      setCardapioFeedback({
+        type: 'err',
+        text: 'Informe o nome do produto para adicionar ao cardápio.',
+      });
+      return;
+    }
+    if (!Number.isFinite(preco) || preco <= 0) {
+      setCardapioFeedback({
+        type: 'err',
+        text: 'Informe um preço válido maior que zero (ex: 25,90).',
+      });
+      return;
+    }
 
     const resolvedMenuCat = isDeliveryMenuEnabled
       ? newItemForm.categoriaCardapio === 'Outro'
@@ -1174,7 +1290,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           ? newItemForm.opcoesMontagem
           : [],
     };
-    setCardapioDraft((prev) => [...prev, item]);
+    const nextList = [...cardapioDraft, item];
     setNewItemForm((prev) => ({
       nome: '',
       descricao: '',
@@ -1186,13 +1302,111 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       modoMontagem: 'MONTADO',
       opcoesMontagem: [],
     }));
+    await persistCardapioList(
+      nextList,
+      `"${nome}" adicionado e publicado no cardápio!`
+    );
+  };
+
+  const handleStartEditCardapioItem = (item: MenuItem) => {
+    setCardapioFeedback(null);
+    const isPresetCat = DELIVERY_MENU_CATEGORY_PRESETS.includes(
+      (item.categoriaCardapio || '') as (typeof DELIVERY_MENU_CATEGORY_PRESETS)[number]
+    );
+    setEditingItemId(item.id);
+    setEditItemForm({
+      nome: item.nome || '',
+      descricao: item.descricao || '',
+      preco: String(item.preco ?? '').replace('.', ','),
+      categoriaCardapio: isPresetCat
+        ? item.categoriaCardapio || 'Restaurante'
+        : item.categoriaCardapio
+        ? 'Outro'
+        : 'Restaurante',
+      categoriaCardapioOutro: isPresetCat ? '' : item.categoriaCardapio || '',
+      pesoKg: String(item.pesoKg ?? 0).replace('.', ','),
+      imagemUrl: item.imagemUrl || '',
+      modoMontagem: item.modoMontagem === 'CLIENTE_MONTA' ? 'CLIENTE_MONTA' : 'MONTADO',
+      opcoesMontagem: Array.isArray(item.opcoesMontagem)
+        ? item.opcoesMontagem.map((op) => ({ ...op }))
+        : [],
+    });
+    setEditOptDraft({ nome: '', precoAdicional: '0', pesoKg: '0.1' });
+  };
+
+  const handleCancelEditCardapioItem = () => {
+    setEditingItemId(null);
+    setEditItemForm(null);
+    setCardapioFeedback(null);
+  };
+
+  const handleSaveEditCardapioItem = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!editingItemId || !editItemForm) return;
+    setCardapioFeedback(null);
+    const nome = editItemForm.nome.trim();
+    const preco = parseDecimalBr(editItemForm.preco);
+    const peso = parseDecimalBr(editItemForm.pesoKg);
+    if (!nome) {
+      setCardapioFeedback({
+        type: 'err',
+        text: 'Informe o nome do produto para salvar a edição.',
+      });
+      return;
+    }
+    if (!Number.isFinite(preco) || preco <= 0) {
+      setCardapioFeedback({
+        type: 'err',
+        text: 'Informe um preço válido maior que zero (ex: 25,90).',
+      });
+      return;
+    }
+    const resolvedMenuCat = isDeliveryMenuEnabled
+      ? editItemForm.categoriaCardapio === 'Outro'
+        ? editItemForm.categoriaCardapioOutro.trim() || 'Outro'
+        : editItemForm.categoriaCardapio.trim() || 'Restaurante'
+      : undefined;
+
+    const nextList = cardapioDraft.map((it) =>
+      it.id === editingItemId
+        ? {
+            ...it,
+            nome,
+            descricao: editItemForm.descricao.trim() || 'Item do cardápio da loja.',
+            preco: Math.round(preco * 100) / 100,
+            ...(resolvedMenuCat ? { categoriaCardapio: resolvedMenuCat } : {}),
+            pesoKg:
+              Number.isFinite(peso) && peso > 0
+                ? Math.round(peso * 1000) / 1000
+                : 0,
+            imagemUrl: editItemForm.imagemUrl.trim() || undefined,
+            modoMontagem: editItemForm.modoMontagem,
+            opcoesMontagem:
+              editItemForm.modoMontagem === 'CLIENTE_MONTA'
+                ? editItemForm.opcoesMontagem
+                : [],
+          }
+        : it
+    );
+    setEditingItemId(null);
+    setEditItemForm(null);
+    await persistCardapioList(nextList, `"${nome}" atualizado no cardápio!`);
+  };
+
+  const handleDeleteCardapioItem = async (itemId: string, itemNome: string) => {
+    if (editingItemId === itemId) {
+      setEditingItemId(null);
+      setEditItemForm(null);
+    }
+    const nextList = cardapioDraft.filter((it) => it.id !== itemId);
+    await persistCardapioList(nextList, `"${itemNome}" removido do cardápio.`);
   };
 
   const handleSaveCardapio = async () => {
-    if (!loja || !onUpdateLojaConfig) return;
-    setConfigFeedback(null);
-    await onUpdateLojaConfig(loja.id, { cardapio: cardapioDraft });
-    setConfigFeedback('Cardápio atualizado e publicado com sucesso!');
+    await persistCardapioList(
+      cardapioDraft,
+      'Cardápio atualizado e publicado com sucesso!'
+    );
   };
 
   const handleGenerateReturnCode = async (pedidoId: number) => {
@@ -1422,13 +1636,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           )}
         </div>
 
-        {/* Abas: Pedidos vs Perfil da Loja */}
+        {/* Abas: Pedidos | Cardápio | Perfil | Financeiro & Taxas */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-          <div className="grid grid-cols-2 w-full sm:w-auto sm:inline-flex bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-1 gap-1">
+          <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-1 gap-1">
             <button
               type="button"
               onClick={() => setActiveSection('pedidos')}
-              className={`min-h-[40px] py-1.5 px-2.5 sm:px-4 rounded-xl text-xs font-extrabold leading-tight text-center transition-colors ${
+              className={`min-h-[44px] py-1.5 px-2.5 sm:px-4 rounded-xl text-xs font-extrabold leading-tight text-center transition-colors whitespace-nowrap cursor-pointer ${
                 activeSection === 'pedidos'
                   ? 'bg-[#FF6A00] text-white shadow-xs'
                   : 'text-[#FF6A00] hover:bg-white/60'
@@ -1438,15 +1652,39 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setActiveSection('cardapio')}
+              className={`min-h-[44px] py-1.5 px-2.5 sm:px-4 rounded-xl text-xs font-extrabold leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors whitespace-nowrap cursor-pointer ${
+                activeSection === 'cardapio'
+                  ? 'bg-[#FF6A00] text-white shadow-xs'
+                  : 'text-[#FF6A00] hover:bg-white/60'
+              }`}
+            >
+              <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" />
+              <span>Cardápio ({cardapioDraft.length})</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveSection('perfil')}
-              className={`min-h-[40px] py-1.5 px-2.5 sm:px-4 rounded-xl text-xs font-extrabold leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors ${
+              className={`min-h-[44px] py-1.5 px-2.5 sm:px-4 rounded-xl text-xs font-extrabold leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors whitespace-nowrap cursor-pointer ${
                 activeSection === 'perfil'
                   ? 'bg-[#FF6A00] text-white shadow-xs'
                   : 'text-[#FF6A00] hover:bg-white/60'
               }`}
             >
               <User className="w-3.5 h-3.5 shrink-0" />
-              <span>Perfil, Cardápio &amp; Taxas</span>
+              <span>Perfil</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection('taxas')}
+              className={`min-h-[44px] py-1.5 px-2.5 sm:px-4 rounded-xl text-xs font-extrabold leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors whitespace-nowrap cursor-pointer ${
+                activeSection === 'taxas'
+                  ? 'bg-[#FF6A00] text-white shadow-xs'
+                  : 'text-[#FF6A00] hover:bg-white/60'
+              }`}
+            >
+              <Wallet className="w-3.5 h-3.5 shrink-0" />
+              <span>Financeiro</span>
             </button>
           </div>
 
@@ -1458,7 +1696,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     type="button"
                     disabled={busy}
                     onClick={() => void handleQuickToggleDeliveryMode(false)}
-                    className={`min-h-[34px] px-3 py-1 rounded-xl text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+                    className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-extrabold transition-colors whitespace-nowrap cursor-pointer ${
                       !loja.usaEntregadorProprio
                         ? 'bg-[#FF6A00] text-white shadow-xs'
                         : 'text-neutral-700 hover:bg-white/70'
@@ -1470,7 +1708,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     type="button"
                     disabled={busy}
                     onClick={() => void handleQuickToggleDeliveryMode(true)}
-                    className={`min-h-[34px] px-3 py-1 rounded-xl text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+                    className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-extrabold transition-colors whitespace-nowrap cursor-pointer ${
                       loja.usaEntregadorProprio
                         ? 'bg-emerald-600 text-white shadow-xs'
                         : 'text-neutral-700 hover:bg-white/70'
@@ -1483,7 +1721,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   {!podeTrocarEntregaHoje
                     ? `Troca 1x/dia usada · Próxima: ${proximaTrocaEntregaTexto}`
                     : loja.usaEntregadorProprio
-                    ? 'Entrega PRÓPRIA ativa · Taxa do app: 4,7% (troca 1x/dia)'
+                    ? 'Entrega PRÓPRIA ativa · Troca 1x/dia'
                     : availableDrivers.length > 0
                     ? `${availableDrivers.length} entregador(es) online · Troca 1x/dia`
                     : '0 entregadores online · Troca 1x/dia'}
@@ -1524,8 +1762,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           </div>
         )}
 
-        {lojaIsDeliveryOwnDriver && (
-          <div className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-3.5 sm:p-4 space-y-3 text-xs text-emerald-950">
+        {lojaIsDeliveryOwnDriver && activeSection !== 'cardapio' && (
+          <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-3.5 sm:p-4 space-y-3 text-xs text-emerald-950">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5">
                 <p className="font-extrabold text-emerald-900">
@@ -1538,18 +1776,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         )}
                   </span>
                 </p>
-                <p className="text-[11px] text-emerald-900/90">
-                  Entregador próprio da loja · O app cobra só{' '}
-                  <strong>4,7% de taxa de serviço</strong> (nenhuma outra taxa de entrega) e o frete vai 100% para sua loja.
+                <p className="text-[11px] text-emerald-900/80">
+                  Entregador próprio da loja · O frete configurado vai 100% para sua loja.
                 </p>
               </div>
               {onUpdateLojaConfig && (
                 <button
                   type="button"
                   onClick={() => setQuickFeeEditorOpen((v) => !v)}
-                  className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors shrink-0"
+                  className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors shrink-0 cursor-pointer"
                 >
-                  {quickFeeEditorOpen ? 'Fechar' : 'Alterar Taxa de Entrega'}
+                  {quickFeeEditorOpen ? 'Fechar' : 'Alterar Frete'}
                 </button>
               )}
             </div>
@@ -1752,34 +1989,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     {loja.tempoEntrega}
                   </strong>
                 </div>
-              </div>
-
-              <div className="rounded-2xl p-3.5 border text-xs flex flex-wrap items-center justify-between gap-2 bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800">
-                <div>
-                  <span className="font-extrabold block text-sm">
-                    {lojaIsAguaGas
-                      ? `Comissão do App (Água e Gás): ${String(AGUA_E_GAS_COMMISSION_PCT).replace('.', ',')}% sobre a venda`
-                      : lojaIsDeliveryOwnDriver
-                      ? `Taxa de Serviço do App (Entrega Própria): ${String(DELIVERY_OWN_DRIVER_COMMISSION_PCT).replace('.', ',')}% sobre o valor do pedido`
-                      : `Taxa do App: ${String(activeCommissionPct).replace('.', ',')}% sobre o valor do pedido`}
-                  </span>
-                  <span className="text-neutral-600">
-                    Em um pedido de R$ 100,00, o app cobra só{' '}
-                    <strong className="font-mono-num text-[#FF6A00]">
-                      {formatBRL((100 * activeCommissionPct) / 100)}
-                    </strong>{' '}
-                    e sua loja recebe{' '}
-                    <strong className="font-mono-num text-emerald-700">
-                      {formatBRL(100 - (100 * activeCommissionPct) / 100)}
-                    </strong>
-                    {lojaUsesCustomOwnDelivery
-                      ? ' + 100% do frete configurado por você (sem outra taxa de entrega e sem entregador do app).'
-                      : '.'}
-                  </span>
-                </div>
-                <span className="px-3 py-1 rounded-xl font-extrabold bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] font-mono-num">
-                  {String(activeCommissionPct).replace('.', ',')}% POR PEDIDO
-                </span>
               </div>
             </div>
 
@@ -2097,9 +2306,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   }`}
                 >
                   {configIsAguaGas
-                    ? 'Água e Gás · Entrega própria · 4,5%'
+                    ? 'Água e Gás · Entrega própria'
                     : configIsDelivery && configProprio
-                    ? 'Delivery · Entrega própria · 4,7%'
+                    ? 'Delivery · Entrega própria'
                     : !isSupermercadoCategory(
                         configCategoria,
                         weightRestrictedCats
@@ -2208,25 +2417,21 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
 
               {configUsesCustomOwnDelivery ? (
-                <div className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-4 space-y-3 text-xs text-emerald-950">
+                <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-4 space-y-3 text-xs text-emerald-950">
                   <div className="space-y-1">
                     <p className="font-extrabold text-emerald-900 text-sm">
                       {configIsAguaGas
-                        ? 'Água e Gás — Entrega Própria da Loja (Comissão fixa de 4,5%)'
-                        : 'Delivery / Lanchonete — Entrega Própria (Taxa de serviço fixa de 4,7%)'}
+                        ? 'Água e Gás — Entrega Própria da Loja'
+                        : 'Delivery / Lanchonete — Entrega Própria da Loja'}
                     </p>
                     <p className="text-emerald-900/90 leading-relaxed">
                       {configIsAguaGas ? (
                         <>
-                          O BTMFood apenas repassa os pedidos para sua loja e{' '}
-                          <strong>não utiliza entregador do app</strong> nesta categoria.
+                          O BTMFood repassa os pedidos para sua loja sem utilizar entregador do app.
                         </>
                       ) : (
                         <>
-                          Com <strong>Entrega PRÓPRIA</strong>, o entregador é da sua loja
-                          (não usa entregador do app), o app cobra{' '}
-                          <strong>só 4,7% de taxa de serviço</strong> sobre o pedido e o
-                          frete escolhido abaixo vai <strong>100% para sua loja</strong>.
+                          Com <strong>Entrega PRÓPRIA</strong>, o entregador é da sua loja e o frete escolhido abaixo vai <strong>100% para sua loja</strong>.
                         </>
                       )}{' '}
                       Escolha se deseja cobrar o frete em{' '}
@@ -2237,14 +2442,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block font-bold text-emerald-900 mb-1">
+                      <label className="block text-[11px] font-bold text-emerald-900 mb-1">
                         Tipo de taxa de entrega própria
                       </label>
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
                           onClick={() => setConfigTaxaEntregaModo('FIXO')}
-                          className={`h-10 px-3 rounded-xl border text-xs font-extrabold transition-colors ${
+                          className={`h-10 px-3 rounded-xl border text-xs font-extrabold transition-colors cursor-pointer ${
                             configTaxaEntregaModo === 'FIXO'
                               ? 'bg-emerald-600 text-white border-emerald-600'
                               : 'bg-white text-emerald-900 border-emerald-300'
@@ -2255,7 +2460,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         <button
                           type="button"
                           onClick={() => setConfigTaxaEntregaModo('PERCENTUAL')}
-                          className={`h-10 px-3 rounded-xl border text-xs font-extrabold transition-colors ${
+                          className={`h-10 px-3 rounded-xl border text-xs font-extrabold transition-colors cursor-pointer ${
                             configTaxaEntregaModo === 'PERCENTUAL'
                               ? 'bg-emerald-600 text-white border-emerald-600'
                               : 'bg-white text-emerald-900 border-emerald-300'
@@ -2267,7 +2472,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     </div>
 
                     <div>
-                      <label className="block font-bold text-emerald-900 mb-1">
+                      <label className="block text-[11px] font-bold text-emerald-900 mb-1">
                         {configTaxaEntregaModo === 'PERCENTUAL'
                           ? 'Porcentagem da taxa de entrega (%)'
                           : 'Valor da taxa de entrega (R$)'}
@@ -2288,47 +2493,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       />
                     </div>
                   </div>
-
-                  {(() => {
-                    const numFee = Math.max(
-                      0,
-                      Number(configTaxaEntregaValor.replace(',', '.')) || 0
-                    );
-                    const exampleSale = 100;
-                    const exampleDeliveryFee =
-                      configTaxaEntregaModo === 'PERCENTUAL'
-                        ? Math.round((exampleSale * Math.min(100, numFee)) * 100) /
-                          10000
-                        : numFee;
-                    const pctRate = configIsAguaGas
-                      ? AGUA_E_GAS_COMMISSION_PCT
-                      : DELIVERY_OWN_DRIVER_COMMISSION_PCT;
-                    const appCommission = Math.round(exampleSale * pctRate) / 100;
-                    const storeNet = Math.max(
-                      0,
-                      exampleSale + exampleDeliveryFee - appCommission
-                    );
-                    return (
-                      <div className="bg-white border border-emerald-200 rounded-xl px-3 py-2.5 text-[11px] text-neutral-700 leading-relaxed">
-                        <strong>Simulação em um pedido de R$ 100,00:</strong>{' '}
-                        Cliente paga{' '}
-                        <strong className="font-mono-num text-neutral-900">
-                          {formatBRL(exampleSale + exampleDeliveryFee)}
-                        </strong>{' '}
-                        (produtos {formatBRL(exampleSale)} + frete{' '}
-                        {formatBRL(exampleDeliveryFee)}) · Taxa de serviço do app (
-                        {String(pctRate).replace('.', ',')}%):{' '}
-                        <strong className="font-mono-num text-[#FF6A00]">
-                          {formatBRL(appCommission)}
-                        </strong>{' '}
-                        (sem outra taxa de entrega) · Sua loja recebe:{' '}
-                        <strong className="font-mono-num text-emerald-700">
-                          {formatBRL(storeNet)}
-                        </strong>
-                        .
-                      </div>
-                    );
-                  })()}
                 </div>
               ) : !isSupermercadoCategory(
                 configCategoria,
@@ -2429,495 +2593,117 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               )}
             </form>
-
-            {/* Catálogo de Produtos (Foto, Preço, Peso, Já vem montado vs Cliente monta) */}
-            <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-4 sm:p-6 space-y-4 shadow-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#FFF0E6] pb-3">
-                <div className="min-w-0">
-                  <h3 className="text-base font-extrabold text-neutral-900">
-                    Cardápio / Produtos, Fotos &amp; Montagem
-                  </h3>
-                  <p className="text-xs text-neutral-500">
-                    Adicione foto, preço, peso (kg) e escolha se o produto{' '}
-                    <strong>Já vem montado</strong> ou se o{' '}
-                    <strong>Cliente monta</strong>.
-                  </p>
-                </div>
-                {onUpdateLojaConfig && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleSaveCardapio()}
-                    className="w-full sm:w-auto h-10 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors"
-                  >
-                    Salvar Cardápio
-                  </button>
-                )}
+          </div>
+        ) : activeSection === 'cardapio' ? (
+          <div className="space-y-6">
+            {cardapioFeedback && (
+              <div
+                className={`rounded-2xl px-4 py-3 text-xs font-bold border flex items-center justify-between gap-2 ${
+                  cardapioFeedback.type === 'ok'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-red-50 border-red-200 text-red-700'
+                }`}
+              >
+                <span>{cardapioFeedback.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setCardapioFeedback(null)}
+                  className="text-xs font-extrabold opacity-75 hover:opacity-100 px-2 py-0.5 cursor-pointer"
+                >
+                  OK
+                </button>
               </div>
+            )}
 
-              <div className="space-y-3">
-                {cardapioDraft.map((item, idx) => {
-                  const optDraft = draftOptInputs[item.id] ?? {
-                    nome: '',
-                    precoAdicional: '0',
-                    pesoKg: '0.1',
-                  };
-                  return (
-                    <div
-                      key={item.id}
-                      className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5 space-y-3"
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <div className="w-14 h-14 rounded-xl bg-white border border-[#FFD6BA] overflow-hidden flex items-center justify-center shrink-0">
-                            {isSafeImageSrc(item.imagemUrl) ? (
-                              <img
-                                src={item.imagemUrl}
-                                alt={item.nome}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <ImageIcon className="w-5 h-5 text-[#FF6A00]/60" />
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="text-sm font-extrabold text-neutral-900 truncate">
-                                {item.nome}
-                              </p>
-                              {isDeliveryMenuEnabled && item.categoriaCardapio && (
-                                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00]">
-                                  {item.categoriaCardapio}
-                                </span>
-                              )}
-                              <span
-                                className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md ${
-                                  item.modoMontagem === 'CLIENTE_MONTA'
-                                    ? 'bg-[#FF6A00] text-white'
-                                    : 'bg-white border border-[#FFD6BA] text-neutral-700'
-                                }`}
-                              >
-                                {item.modoMontagem === 'CLIENTE_MONTA'
-                                  ? 'Cliente monta'
-                                  : 'Já vem montado'}
-                              </span>
-                            </div>
-                            <p className="text-xs text-neutral-500 truncate mt-0.5">
-                              {item.descricao} ·{' '}
-                              <strong className="text-[#FF6A00] font-mono-num">
-                                {formatBRL(item.preco)}
-                              </strong>
-                              {item.pesoKg
-                                ? ` · ${formatWeightKg(item.pesoKg)}`
-                                : ''}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          {isDeliveryMenuEnabled && (
-                            <select
-                              value={
-                                DELIVERY_MENU_CATEGORY_PRESETS.includes(
-                                  (item.categoriaCardapio || '') as (typeof DELIVERY_MENU_CATEGORY_PRESETS)[number]
-                                )
-                                  ? item.categoriaCardapio || 'Restaurante'
-                                  : item.categoriaCardapio
-                                  ? 'Outro'
-                                  : 'Restaurante'
-                              }
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setCardapioDraft((prev) =>
-                                  prev.map((it, i) =>
-                                    i === idx
-                                      ? { ...it, categoriaCardapio: val }
-                                      : it
-                                  )
-                                );
-                              }}
-                              aria-label={`Categoria do cardápio para ${item.nome}`}
-                              className="h-9 px-2.5 rounded-lg bg-white border border-[#FFD6BA] text-neutral-800 text-[11px] font-bold"
-                            >
-                              {DELIVERY_MENU_CATEGORY_PRESETS.map((cat) => (
-                                <option key={cat} value={cat}>
-                                  {cat}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setCardapioDraft((prev) =>
-                                prev.map((it, i) =>
-                                  i === idx
-                                    ? {
-                                        ...it,
-                                        modoMontagem:
-                                          it.modoMontagem === 'CLIENTE_MONTA'
-                                            ? 'MONTADO'
-                                            : 'CLIENTE_MONTA',
-                                      }
-                                    : it
-                                )
-                              )
-                            }
-                            className="h-9 px-2.5 rounded-lg bg-white border border-[#FFD6BA] text-[#FF6A00] text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
-                          >
-                            <Layers className="w-3.5 h-3.5" />
-                            {item.modoMontagem === 'CLIENTE_MONTA'
-                              ? 'Mudar p/ Montado'
-                              : 'Mudar p/ Cliente monta'}
-                          </button>
-                          <div className="flex items-center gap-1">
-                            <label className="text-[11px] font-bold text-neutral-600">
-                              kg:
-                            </label>
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.1"
-                              value={item.pesoKg ?? 0}
-                              onChange={(e) => {
-                                const val = Number(e.target.value);
-                                setCardapioDraft((prev) =>
-                                  prev.map((it, i) =>
-                                    i === idx
-                                      ? {
-                                          ...it,
-                                          pesoKg:
-                                            Number.isFinite(val) && val >= 0
-                                              ? val
-                                              : 0,
-                                        }
-                                      : it
-                                  )
-                                );
-                              }}
-                              className="w-20 h-9 px-2 rounded-lg border border-[#FFD6BA] bg-white text-xs font-mono-num font-bold"
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setCardapioDraft((prev) =>
-                                prev.filter((_, i) => i !== idx)
-                              )
-                            }
-                            aria-label={`Remover ${item.nome}`}
-                            className="h-9 px-2.5 rounded-lg bg-white border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <input
-                          type="text"
-                          placeholder="URL da foto do produto (opcional)"
-                          value={item.imagemUrl ?? ''}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setCardapioDraft((prev) =>
-                              prev.map((it, i) =>
-                                i === idx ? { ...it, imagemUrl: val } : it
-                              )
-                            );
-                          }}
-                          className="h-9 px-3 rounded-lg border border-[#FFD6BA] bg-white text-xs"
-                        />
-                        {isNativeCameraAvailable() ? (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                const dataUrl = await captureNativePhoto({
-                                  source: 'prompt',
-                                  direction: 'rear',
-                                  maxWidth: 960,
-                                });
-                                if (dataUrl) {
-                                  setCardapioDraft((prev) =>
-                                    prev.map((it, i) =>
-                                      i === idx ? { ...it, imagemUrl: dataUrl } : it
-                                    )
-                                  );
-                                }
-                              } catch (err) {
-                                onNotify?.(
-                                  'err',
-                                  err instanceof Error
-                                    ? err.message
-                                    : 'Erro ao abrir câmera ou galeria.'
-                                );
-                              }
-                            }}
-                            className="h-9 px-3 rounded-lg border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <Camera className="w-3.5 h-3.5" />
-                            Câmera / Foto
-                          </button>
-                        ) : (
-                          <label className="h-9 px-3 rounded-lg border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
-                            <ImageIcon className="w-3.5 h-3.5" />
-                            Enviar Foto
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                e.target.value = '';
-                                if (!file) return;
-                                try {
-                                  const dataUrl = await compressImageFileToDataUrl(file);
-                                  setCardapioDraft((prev) =>
-                                    prev.map((it, i) =>
-                                      i === idx ? { ...it, imagemUrl: dataUrl } : it
-                                    )
-                                  );
-                                } catch (err) {
-                                  onNotify?.(
-                                    'err',
-                                    err instanceof Error
-                                      ? err.message
-                                      : 'Erro ao carregar foto.'
-                                  );
-                                }
-                              }}
-                            />
-                          </label>
-                        )}
-                        <div className="flex items-center gap-2">
-                          <label className="text-[11px] font-bold text-neutral-600 shrink-0">
-                            Preço R$:
-                          </label>
-                          <input
-                            type="number"
-                            min="0.1"
-                            step="0.1"
-                            value={item.preco}
-                            onChange={(e) => {
-                              const val = Number(e.target.value);
-                              if (Number.isFinite(val) && val >= 0) {
-                                setCardapioDraft((prev) =>
-                                  prev.map((it, i) =>
-                                    i === idx ? { ...it, preco: val } : it
-                                  )
-                                );
-                              }
-                            }}
-                            className="flex-1 h-9 px-2.5 rounded-lg border border-[#FFD6BA] bg-white text-xs font-mono-num font-bold"
-                          />
-                        </div>
-                      </div>
-
-                      {item.modoMontagem === 'CLIENTE_MONTA' && (
-                        <div className="bg-white border border-[#FFD6BA] rounded-xl p-3 space-y-2">
-                          <p className="text-[11px] font-extrabold text-[#FF6A00]">
-                            Opções que o cliente escolhe ao montar:
-                          </p>
-                          {(item.opcoesMontagem ?? []).length > 0 ? (
-                            <div className="flex flex-wrap gap-1.5">
-                              {(item.opcoesMontagem ?? []).map((op, opIdx) => (
-                                <span
-                                  key={op.id}
-                                  className="inline-flex items-center gap-1.5 text-[11px] bg-[#FFF0E6] border border-[#FFD6BA] text-neutral-800 px-2.5 py-1 rounded-lg font-semibold"
-                                >
-                                  {op.nome}
-                                  {op.precoAdicional > 0
-                                    ? ` (+${formatBRL(op.precoAdicional)})`
-                                    : ''}
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setCardapioDraft((prev) =>
-                                        prev.map((it, i) =>
-                                          i === idx
-                                            ? {
-                                                ...it,
-                                                opcoesMontagem: (
-                                                  it.opcoesMontagem ?? []
-                                                ).filter((_, j) => j !== opIdx),
-                                              }
-                                            : it
-                                        )
-                                      )
-                                    }
-                                    className="text-red-600 font-bold ml-1"
-                                  >
-                                    ×
-                                  </button>
-                                </span>
-                              ))}
-                            </div>
-                          ) : (
-                            <p className="text-[11px] text-neutral-500">
-                              Nenhuma opção adicionada ainda (ex: Morango, Leite
-                              condensado, Bacon extra).
-                            </p>
-                          )}
-
-                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1">
-                            <input
-                              type="text"
-                              placeholder="Opção (ex: Morango)"
-                              value={optDraft.nome}
-                              onChange={(e) =>
-                                setDraftOptInputs((prev) => ({
-                                  ...prev,
-                                  [item.id]: {
-                                    ...optDraft,
-                                    nome: e.target.value,
-                                  },
-                                }))
-                              }
-                              className="sm:col-span-2 h-8 px-2.5 rounded-lg border border-[#FFD6BA] bg-[#FFF8F3] text-xs"
-                            />
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.5"
-                              placeholder="+ R$"
-                              value={optDraft.precoAdicional}
-                              onChange={(e) =>
-                                setDraftOptInputs((prev) => ({
-                                  ...prev,
-                                  [item.id]: {
-                                    ...optDraft,
-                                    precoAdicional: e.target.value,
-                                  },
-                                }))
-                              }
-                              className="h-8 px-2.5 rounded-lg border border-[#FFD6BA] bg-[#FFF8F3] text-xs font-mono-num"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const nome = optDraft.nome.trim();
-                                if (!nome) return;
-                                const addVal = Number(
-                                  optDraft.precoAdicional.replace(',', '.')
-                                );
-                                const weightVal = Number(
-                                  optDraft.pesoKg.replace(',', '.')
-                                );
-                                setCardapioDraft((prev) =>
-                                  prev.map((it, i) =>
-                                    i === idx
-                                      ? {
-                                          ...it,
-                                          opcoesMontagem: [
-                                            ...(it.opcoesMontagem ?? []),
-                                            {
-                                              id: `opt-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-                                              nome,
-                                              precoAdicional:
-                                                Number.isFinite(addVal) &&
-                                                addVal >= 0
-                                                  ? Math.round(addVal * 100) /
-                                                    100
-                                                  : 0,
-                                              pesoKg:
-                                                Number.isFinite(weightVal) &&
-                                                weightVal > 0
-                                                  ? weightVal
-                                                  : 0,
-                                            },
-                                          ],
-                                        }
-                                      : it
-                                  )
-                                );
-                                setDraftOptInputs((prev) => ({
-                                  ...prev,
-                                  [item.id]: {
-                                    nome: '',
-                                    precoAdicional: '0',
-                                    pesoKg: '0.1',
-                                  },
-                                }));
-                              }}
-                              className="h-8 px-3 rounded-lg bg-[#FF6A00] text-white text-xs font-bold"
-                            >
-                              + Opção
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Adicionar novo produto */}
-              <div className="bg-[#FFF0E6]/60 border border-[#FFD6BA] rounded-2xl p-4 space-y-3">
-                <p className="text-xs font-extrabold text-[#FF6A00]">
-                  + Adicionar Produto ao Cardápio
+            {/* 1. ADICIONAR NOVO PRODUTO AO CARDÁPIO */}
+            <form
+              noValidate
+              onSubmit={(e) => void handleAddCardapioItem(e)}
+              className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-4 sm:p-6 space-y-4 shadow-xs"
+            >
+              <div className="border-b border-[#FFF0E6] pb-3">
+                <h2 className="text-base sm:text-lg font-extrabold text-neutral-900">
+                  Adicionar Produto ao Cardápio
+                </h2>
+                <p className="text-xs text-neutral-500 mt-0.5">
+                  Preencha os campos abaixo e clique em Adicionar ao Cardápio para publicar direto para os clientes.
                 </p>
-                {isDeliveryMenuEnabled && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              </div>
+
+              {isDeliveryMenuEnabled && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                      Categoria do cardápio *
+                    </label>
+                    <select
+                      value={newItemForm.categoriaCardapio}
+                      onChange={(e) =>
+                        setNewItemForm((f) => ({
+                          ...f,
+                          categoriaCardapio: e.target.value,
+                          categoriaCardapioOutro:
+                            e.target.value === 'Outro'
+                              ? f.categoriaCardapioOutro
+                              : '',
+                        }))
+                      }
+                      className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                    >
+                      {DELIVERY_MENU_CATEGORY_PRESETS.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {newItemForm.categoriaCardapio === 'Outro' && (
                     <div>
-                      <label className="block text-[11px] font-bold text-[#FF6A00] mb-1">
-                        Categoria do cardápio *
+                      <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                        Nome da categoria personalizada
                       </label>
-                      <select
-                        value={newItemForm.categoriaCardapio}
+                      <input
+                        type="text"
+                        placeholder="Ex: Espetinhos, Massas, Pastelaria..."
+                        value={newItemForm.categoriaCardapioOutro}
                         onChange={(e) =>
                           setNewItemForm((f) => ({
                             ...f,
-                            categoriaCardapio: e.target.value,
-                            categoriaCardapioOutro:
-                              e.target.value === 'Outro'
-                                ? f.categoriaCardapioOutro
-                                : '',
+                            categoriaCardapioOutro: e.target.value,
                           }))
                         }
-                        className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-semibold"
-                      >
-                        {DELIVERY_MENU_CATEGORY_PRESETS.map((cat) => (
-                          <option key={cat} value={cat}>
-                            {cat}
-                          </option>
-                        ))}
-                      </select>
+                        className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                      />
                     </div>
-                    {newItemForm.categoriaCardapio === 'Outro' && (
-                      <div>
-                        <label className="block text-[11px] font-bold text-[#FF6A00] mb-1">
-                          Nome da categoria personalizada
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="Ex: Espetinhos, Massas, Pastelaria..."
-                          value={newItemForm.categoriaCardapioOutro}
-                          onChange={(e) =>
-                            setNewItemForm((f) => ({
-                              ...f,
-                              categoriaCardapioOutro: e.target.value,
-                            }))
-                          }
-                          className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs"
-                        />
-                      </div>
-                    )}
-                  </div>
-                )}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                    Nome do produto *
+                  </label>
                   <input
                     type="text"
-                    placeholder="Nome do produto *"
+                    required
+                    placeholder="Ex: X-Bacon Artesanal, Açaí 500ml..."
                     value={newItemForm.nome}
-                    onChange={(e) =>
-                      setNewItemForm((f) => ({ ...f, nome: e.target.value }))
-                    }
-                    className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs"
+                    onChange={(e) => {
+                      setNewItemForm((f) => ({ ...f, nome: e.target.value }));
+                      if (cardapioFeedback?.type === 'err') setCardapioFeedback(null);
+                    }}
+                    className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
                   />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                    Descrição / ingredientes
+                  </label>
                   <input
                     type="text"
-                    placeholder="Descrição"
+                    placeholder="Ex: Pão brioche, carne 160g, queijo e bacon"
                     value={newItemForm.descricao}
                     onChange={(e) =>
                       setNewItemForm((f) => ({
@@ -2925,34 +2711,54 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         descricao: e.target.value,
                       }))
                     }
-                    className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs"
+                    className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
                   />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                    Preço de venda (R$) *
+                  </label>
                   <input
-                    type="number"
-                    min="0.1"
-                    step="0.01"
-                    placeholder="Preço R$ *"
+                    type="text"
+                    inputMode="decimal"
+                    required
+                    placeholder="Ex: 25,90"
                     value={newItemForm.preco}
-                    onChange={(e) =>
-                      setNewItemForm((f) => ({ ...f, preco: e.target.value }))
-                    }
-                    className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-mono-num"
+                    onChange={(e) => {
+                      setNewItemForm((f) => ({ ...f, preco: e.target.value }));
+                      if (cardapioFeedback?.type === 'err') setCardapioFeedback(null);
+                    }}
+                    className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
                   />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                    Peso aproximado (kg)
+                  </label>
                   <input
-                    type="number"
-                    min="0"
-                    step="0.1"
-                    placeholder="Peso kg"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="Ex: 0,5"
                     value={newItemForm.pesoKg}
                     onChange={(e) =>
                       setNewItemForm((f) => ({ ...f, pesoKg: e.target.value }))
                     }
-                    className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-mono-num"
+                    className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
                   />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                    Foto do produto (link ou galeria)
+                  </label>
                   <div className="flex gap-1.5">
                     <input
                       type="text"
-                      placeholder="URL da imagem (opcional)"
+                      placeholder="Link da foto (opcional)"
                       value={newItemForm.imagemUrl}
                       onChange={(e) =>
                         setNewItemForm((f) => ({
@@ -2960,7 +2766,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           imagemUrl: e.target.value,
                         }))
                       }
-                      className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs"
+                      className="flex-1 min-w-0 h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-xs text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
                     />
                     {isNativeCameraAvailable() ? (
                       <button
@@ -2988,7 +2794,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             );
                           }
                         }}
-                        className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
+                        className="h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6] hover:bg-[#FFE3D1] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
                       >
                         <Camera className="w-4 h-4" />
                         Foto
@@ -2996,7 +2802,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     ) : (
                       <label
                         title="Enviar foto do dispositivo"
-                        className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
+                        className="h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6] hover:bg-[#FFE3D1] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
                       >
                         <ImageIcon className="w-4 h-4" />
                         Foto
@@ -3028,91 +2834,90 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     )}
                   </div>
                 </div>
+              </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-bold text-neutral-700">
-                      Montagem:
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setNewItemForm((f) => ({
-                          ...f,
-                          modoMontagem: 'MONTADO',
-                        }))
-                      }
-                      className={`h-9 px-3 rounded-xl text-xs font-extrabold border ${
-                        newItemForm.modoMontagem === 'MONTADO'
-                          ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                          : 'bg-white text-neutral-700 border-[#FFD6BA]'
-                      }`}
-                    >
-                      Já vem montado
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setNewItemForm((f) => ({
-                          ...f,
-                          modoMontagem: 'CLIENTE_MONTA',
-                        }))
-                      }
-                      className={`h-9 px-3 rounded-xl text-xs font-extrabold border ${
-                        newItemForm.modoMontagem === 'CLIENTE_MONTA'
-                          ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                          : 'bg-white text-neutral-700 border-[#FFD6BA]'
-                      }`}
-                    >
-                      Cliente monta
-                    </button>
-                  </div>
-
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-bold text-neutral-600">
+                  Tipo de montagem do produto
+                </label>
+                <div className="grid grid-cols-2 sm:inline-flex gap-2">
                   <button
                     type="button"
-                    onClick={handleAddCardapioItem}
-                    className="h-10 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
+                    onClick={() =>
+                      setNewItemForm((f) => ({
+                        ...f,
+                        modoMontagem: 'MONTADO',
+                      }))
+                    }
+                    className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold border cursor-pointer transition-colors ${
+                      newItemForm.modoMontagem === 'MONTADO'
+                        ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                        : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA]'
+                    }`}
                   >
-                    <Plus className="w-4 h-4" />
-                    Adicionar ao Cardápio
+                    Já vem montado
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setNewItemForm((f) => ({
+                        ...f,
+                        modoMontagem: 'CLIENTE_MONTA',
+                      }))
+                    }
+                    className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold border cursor-pointer transition-colors ${
+                      newItemForm.modoMontagem === 'CLIENTE_MONTA'
+                        ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                        : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA]'
+                    }`}
+                  >
+                    Cliente monta
                   </button>
                 </div>
+              </div>
 
-                {newItemForm.modoMontagem === 'CLIENTE_MONTA' && (
-                  <div className="bg-white border border-[#FFD6BA] rounded-xl p-3 space-y-2">
-                    <p className="text-[11px] font-extrabold text-[#FF6A00]">
-                      Adicionais / ingredientes para o cliente montar este item:
-                    </p>
-                    {newItemForm.opcoesMontagem.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {newItemForm.opcoesMontagem.map((op, i) => (
-                          <span
-                            key={op.id}
-                            className="inline-flex items-center gap-1 text-[11px] bg-[#FFF0E6] border border-[#FFD6BA] px-2 py-0.5 rounded-md font-semibold"
+              {newItemForm.modoMontagem === 'CLIENTE_MONTA' && (
+                <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5 space-y-3">
+                  <p className="text-xs font-extrabold text-[#FF6A00]">
+                    Adicionais / ingredientes para o cliente escolher:
+                  </p>
+                  {newItemForm.opcoesMontagem.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {newItemForm.opcoesMontagem.map((op, i) => (
+                        <span
+                          key={op.id}
+                          className="inline-flex items-center gap-1.5 text-xs bg-white border border-[#FFD6BA] px-2.5 py-1 rounded-lg font-semibold text-neutral-800"
+                        >
+                          {op.nome}
+                          {op.precoAdicional > 0
+                            ? ` (+${formatBRL(op.precoAdicional)})`
+                            : ''}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNewItemForm((f) => ({
+                                ...f,
+                                opcoesMontagem: f.opcoesMontagem.filter(
+                                  (_, idx) => idx !== i
+                                ),
+                              }))
+                            }
+                            className="text-red-600 font-bold ml-0.5 cursor-pointer"
                           >
-                            {op.nome} (+{formatBRL(op.precoAdicional)})
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setNewItemForm((f) => ({
-                                  ...f,
-                                  opcoesMontagem: f.opcoesMontagem.filter(
-                                    (_, idx) => idx !== i
-                                  ),
-                                }))
-                              }
-                              className="text-red-600 font-bold"
-                            >
-                              ×
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                        Nome do adicional / opção
+                      </label>
                       <input
                         type="text"
-                        placeholder="Nome da opção"
+                        placeholder="Ex: Morango, Leite condensado, Bacon"
                         value={newOptDraft.nome}
                         onChange={(e) =>
                           setNewOptDraft((d) => ({
@@ -3120,13 +2925,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             nome: e.target.value,
                           }))
                         }
-                        className="sm:col-span-2 h-9 px-2.5 rounded-lg border border-[#FFD6BA] text-xs"
+                        className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
                       />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                        Valor adicional (+ R$)
+                      </label>
                       <input
-                        type="number"
-                        min="0"
-                        step="0.5"
-                        placeholder="+ R$"
+                        type="text"
+                        inputMode="decimal"
+                        placeholder="0,00"
                         value={newOptDraft.precoAdicional}
                         onChange={(e) =>
                           setNewOptDraft((d) => ({
@@ -3134,22 +2943,527 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             precoAdicional: e.target.value,
                           }))
                         }
-                        className="h-9 px-2.5 rounded-lg border border-[#FFD6BA] text-xs font-mono-num"
+                        className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
                       />
-                      <button
-                        type="button"
-                        onClick={handleAddNewItemOpt}
-                        className="h-9 px-3 rounded-lg bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold"
-                      >
-                        + Add Opção
-                      </button>
                     </div>
+                    <button
+                      type="button"
+                      onClick={handleAddNewItemOpt}
+                      className="h-10 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold cursor-pointer transition-colors"
+                    >
+                      + Adicionar opção
+                    </button>
                   </div>
+                </div>
+              )}
+
+              <div className="pt-1 space-y-2">
+                {cardapioFeedback && !editingItemId && (
+                  <p
+                    className={`text-xs font-bold ${
+                      cardapioFeedback.type === 'ok'
+                        ? 'text-emerald-700'
+                        : 'text-red-600'
+                    }`}
+                  >
+                    {cardapioFeedback.text}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={busy || cardapioSaving}
+                  className="w-full sm:w-auto min-h-[48px] px-6 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.99] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer relative z-10"
+                >
+                  <Plus className="w-4 h-4 shrink-0" />
+                  {cardapioSaving ? 'Salvando...' : 'Adicionar ao Cardápio'}
+                </button>
+              </div>
+            </form>
+
+            {/* 2. EDITAR CARDÁPIO — LISTA DE PRODUTOS CADASTRADOS */}
+            <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-4 sm:p-6 space-y-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#FFF0E6] pb-3">
+                <div className="min-w-0">
+                  <h2 className="text-base sm:text-lg font-extrabold text-neutral-900">
+                    Editar Cardápio ({cardapioDraft.length})
+                  </h2>
+                  <p className="text-xs text-neutral-500 mt-0.5">
+                    Toque em <strong>Editar</strong> em qualquer produto para alterar nome, descrição, preço, foto ou adicionais.
+                  </p>
+                </div>
+                {onUpdateLojaConfig && cardapioDraft.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={busy || cardapioSaving}
+                    onClick={() => void handleSaveCardapio()}
+                    className="w-full sm:w-auto min-h-[42px] px-4 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold transition-colors cursor-pointer"
+                  >
+                    Salvar Cardápio
+                  </button>
                 )}
               </div>
-            </div>
 
-            {/* Extrato Financeiro da Loja (Taxa do App %) */}
+              {cardapioDraft.length === 0 ? (
+                <div className="text-center py-8 text-xs text-neutral-500">
+                  Nenhum produto cadastrado ainda. Use o formulário acima para adicionar seu primeiro item ao cardápio.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {cardapioDraft.map((item) => {
+                    const isEditing = editingItemId === item.id && editItemForm !== null;
+
+                    if (isEditing && editItemForm) {
+                      return (
+                        <form
+                          key={item.id}
+                          noValidate
+                          onSubmit={(e) => void handleSaveEditCardapioItem(e)}
+                          className="bg-[#FFF8F3] border-2 border-[#FF6A00] rounded-2xl p-4 space-y-3.5"
+                        >
+                          <div className="flex items-center justify-between gap-2 border-b border-[#FFD6BA] pb-2.5">
+                            <p className="text-xs font-extrabold text-[#FF6A00]">
+                              Editando produto: {item.nome}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={handleCancelEditCardapioItem}
+                              className="text-xs font-bold text-neutral-500 hover:text-neutral-800 px-2 py-1 cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+
+                          {isDeliveryMenuEnabled && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div>
+                                <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                                  Categoria do cardápio
+                                </label>
+                                <select
+                                  value={editItemForm.categoriaCardapio}
+                                  onChange={(e) =>
+                                    setEditItemForm((prev) =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            categoriaCardapio: e.target.value,
+                                            categoriaCardapioOutro:
+                                              e.target.value === 'Outro'
+                                                ? prev.categoriaCardapioOutro
+                                                : '',
+                                          }
+                                        : prev
+                                    )
+                                  }
+                                  className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-semibold text-neutral-900"
+                                >
+                                  {DELIVERY_MENU_CATEGORY_PRESETS.map((cat) => (
+                                    <option key={cat} value={cat}>
+                                      {cat}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              {editItemForm.categoriaCardapio === 'Outro' && (
+                                <div>
+                                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                                    Nome da categoria personalizada
+                                  </label>
+                                  <input
+                                    type="text"
+                                    placeholder="Ex: Massas, Espetinhos..."
+                                    value={editItemForm.categoriaCardapioOutro}
+                                    onChange={(e) =>
+                                      setEditItemForm((prev) =>
+                                        prev
+                                          ? {
+                                              ...prev,
+                                              categoriaCardapioOutro: e.target.value,
+                                            }
+                                          : prev
+                                      )
+                                    }
+                                    className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs text-neutral-900"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                                Nome do produto *
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={editItemForm.nome}
+                                onChange={(e) =>
+                                  setEditItemForm((prev) =>
+                                    prev ? { ...prev, nome: e.target.value } : prev
+                                  )
+                                }
+                                className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                                Descrição / ingredientes
+                              </label>
+                              <input
+                                type="text"
+                                value={editItemForm.descricao}
+                                onChange={(e) =>
+                                  setEditItemForm((prev) =>
+                                    prev ? { ...prev, descricao: e.target.value } : prev
+                                  )
+                                }
+                                className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                              <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                                Preço de venda (R$) *
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                required
+                                value={editItemForm.preco}
+                                onChange={(e) =>
+                                  setEditItemForm((prev) =>
+                                    prev ? { ...prev, preco: e.target.value } : prev
+                                  )
+                                }
+                                className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                                Peso aproximado (kg)
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                value={editItemForm.pesoKg}
+                                onChange={(e) =>
+                                  setEditItemForm((prev) =>
+                                    prev ? { ...prev, pesoKg: e.target.value } : prev
+                                  )
+                                }
+                                className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                                Foto do produto (link ou galeria)
+                              </label>
+                              <div className="flex gap-1.5">
+                                <input
+                                  type="text"
+                                  placeholder="Link da foto (opcional)"
+                                  value={editItemForm.imagemUrl}
+                                  onChange={(e) =>
+                                    setEditItemForm((prev) =>
+                                      prev ? { ...prev, imagemUrl: e.target.value } : prev
+                                    )
+                                  }
+                                  className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs text-neutral-900"
+                                />
+                                {isNativeCameraAvailable() ? (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      try {
+                                        const dataUrl = await captureNativePhoto({
+                                          source: 'prompt',
+                                          direction: 'rear',
+                                          maxWidth: 960,
+                                        });
+                                        if (dataUrl) {
+                                          setEditItemForm((prev) =>
+                                            prev ? { ...prev, imagemUrl: dataUrl } : prev
+                                          );
+                                        }
+                                      } catch (err) {
+                                        onNotify?.(
+                                          'err',
+                                          err instanceof Error
+                                            ? err.message
+                                            : 'Erro ao abrir câmera ou galeria.'
+                                        );
+                                      }
+                                    }}
+                                    className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
+                                  >
+                                    <Camera className="w-3.5 h-3.5" />
+                                    Foto
+                                  </button>
+                                ) : (
+                                  <label className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0">
+                                    <ImageIcon className="w-3.5 h-3.5" />
+                                    Foto
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      className="hidden"
+                                      onChange={async (e) => {
+                                        const file = e.target.files?.[0];
+                                        e.target.value = '';
+                                        if (!file) return;
+                                        try {
+                                          const dataUrl = await compressImageFileToDataUrl(file);
+                                          setEditItemForm((prev) =>
+                                            prev ? { ...prev, imagemUrl: dataUrl } : prev
+                                          );
+                                        } catch (err) {
+                                          onNotify?.(
+                                            'err',
+                                            err instanceof Error
+                                              ? err.message
+                                              : 'Erro ao carregar foto.'
+                                          );
+                                        }
+                                      }}
+                                    />
+                                  </label>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <label className="block text-[11px] font-bold text-neutral-600">
+                              Tipo de montagem do produto
+                            </label>
+                            <div className="grid grid-cols-2 sm:inline-flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditItemForm((prev) =>
+                                    prev ? { ...prev, modoMontagem: 'MONTADO' } : prev
+                                  )
+                                }
+                                className={`min-h-[40px] px-4 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                                  editItemForm.modoMontagem === 'MONTADO'
+                                    ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                                    : 'bg-white text-neutral-700 border-[#FFD6BA]'
+                                }`}
+                              >
+                                Já vem montado
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditItemForm((prev) =>
+                                    prev ? { ...prev, modoMontagem: 'CLIENTE_MONTA' } : prev
+                                  )
+                                }
+                                className={`min-h-[40px] px-4 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                                  editItemForm.modoMontagem === 'CLIENTE_MONTA'
+                                    ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                                    : 'bg-white text-neutral-700 border-[#FFD6BA]'
+                                }`}
+                              >
+                                Cliente monta
+                              </button>
+                            </div>
+                          </div>
+
+                          {editItemForm.modoMontagem === 'CLIENTE_MONTA' && (
+                            <div className="bg-white border border-[#FFD6BA] rounded-xl p-3 space-y-2.5">
+                              <p className="text-[11px] font-extrabold text-[#FF6A00]">
+                                Opções / adicionais deste produto:
+                              </p>
+                              {editItemForm.opcoesMontagem.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {editItemForm.opcoesMontagem.map((op, opIdx) => (
+                                    <span
+                                      key={op.id}
+                                      className="inline-flex items-center gap-1.5 text-[11px] bg-[#FFF0E6] border border-[#FFD6BA] text-neutral-800 px-2.5 py-1 rounded-lg font-semibold"
+                                    >
+                                      {op.nome}
+                                      {op.precoAdicional > 0
+                                        ? ` (+${formatBRL(op.precoAdicional)})`
+                                        : ''}
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setEditItemForm((prev) =>
+                                            prev
+                                              ? {
+                                                  ...prev,
+                                                  opcoesMontagem: prev.opcoesMontagem.filter(
+                                                    (_, j) => j !== opIdx
+                                                  ),
+                                                }
+                                              : prev
+                                          )
+                                        }
+                                        className="text-red-600 font-bold ml-0.5 cursor-pointer"
+                                      >
+                                        ×
+                                      </button>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+                                <div className="sm:col-span-2">
+                                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                                    Nome do adicional / opção
+                                  </label>
+                                  <input
+                                    type="text"
+                                    placeholder="Ex: Morango, Bacon"
+                                    value={editOptDraft.nome}
+                                    onChange={(e) =>
+                                      setEditOptDraft((d) => ({
+                                        ...d,
+                                        nome: e.target.value,
+                                      }))
+                                    }
+                                    className="w-full h-9 px-2.5 rounded-lg border border-[#FFD6BA] bg-[#FFF8F3] text-xs"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                                    Valor adicional (+ R$)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    placeholder="0,00"
+                                    value={editOptDraft.precoAdicional}
+                                    onChange={(e) =>
+                                      setEditOptDraft((d) => ({
+                                        ...d,
+                                        precoAdicional: e.target.value,
+                                      }))
+                                    }
+                                    className="w-full h-9 px-2.5 rounded-lg border border-[#FFD6BA] bg-[#FFF8F3] text-xs font-mono-num"
+                                  />
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={handleAddEditItemOpt}
+                                  className="h-9 px-3 rounded-lg bg-[#FF6A00] text-white text-xs font-bold cursor-pointer"
+                                >
+                                  + Opção
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                            <button
+                              type="submit"
+                              disabled={busy || cardapioSaving}
+                              className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <Check className="w-4 h-4" />
+                              {cardapioSaving ? 'Salvando...' : 'Salvar edição'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleCancelEditCardapioItem}
+                              className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl bg-white border border-neutral-300 text-neutral-700 text-xs font-bold cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        </form>
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <div className="w-14 h-14 rounded-xl bg-white border border-[#FFD6BA] overflow-hidden flex items-center justify-center shrink-0">
+                            {isSafeImageSrc(item.imagemUrl) ? (
+                              <img
+                                src={item.imagemUrl}
+                                alt={item.nome}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <ImageIcon className="w-5 h-5 text-[#FF6A00]/60" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-extrabold text-neutral-900 truncate">
+                              {item.nome}
+                            </p>
+                            <p className="text-xs text-neutral-500 truncate mt-0.5">
+                              {item.descricao}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-neutral-600 mt-1">
+                              <strong className="text-[#FF6A00] font-mono-num">
+                                {formatBRL(item.preco)}
+                              </strong>
+                              {item.pesoKg ? (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono-num">
+                                    {formatWeightKg(item.pesoKg)}
+                                  </span>
+                                </>
+                              ) : null}
+                              {isDeliveryMenuEnabled && item.categoriaCardapio && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{item.categoriaCardapio}</span>
+                                </>
+                              )}
+                              <span aria-hidden="true">·</span>
+                              <span>
+                                {item.modoMontagem === 'CLIENTE_MONTA'
+                                  ? `Cliente monta (${(item.opcoesMontagem ?? []).length} opções)`
+                                  : 'Já vem montado'}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditCardapioItem(item)}
+                            className="flex-1 sm:flex-initial min-h-[42px] px-3.5 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy || cardapioSaving}
+                            onClick={() =>
+                              void handleDeleteCardapioItem(item.id, item.nome)
+                            }
+                            aria-label={`Remover ${item.nome}`}
+                            className="min-h-[42px] px-3 rounded-xl bg-white border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold inline-flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : activeSection === 'taxas' ? (
+          <div className="space-y-6">
+            {/* Extrato Financeiro da Loja */}
             {(() => {
               const validPedidos = lojaPedidos.filter(
                 (p) =>
@@ -3169,92 +3483,134 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 (acc, p) => acc + toCents(p.valorLoja),
                 0
               );
-              const pctLabel = String(platformRules.taxaLojaAppPct).replace('.', ',');
-              const exAppCents = Math.round((10000 * platformRules.taxaLojaAppPct) / 100);
+              const pctLabel = String(activeCommissionPct).replace('.', ',');
+              const exAppCents = Math.round((10000 * activeCommissionPct) / 100);
               const exLojaCents = Math.max(0, 10000 - exAppCents);
               return (
-                <div className="bg-white border-2 border-[#FF6A00]/40 rounded-3xl overflow-hidden shadow-xs">
-                  <div className="bg-[#FF6A00] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <ShieldCheck className="w-5 h-5 shrink-0" />
-                      <div>
-                        <h3 className="text-base font-extrabold">
-                          Extrato Financeiro da Loja
-                        </h3>
-                        <p className="text-xs text-white/90">
-                          Regra vigente: {pctLabel}% sobre o valor do pedido para o app (Pedido R$ 100,00 → App {formatCentsBRL(exAppCents)} · Loja recebe {formatCentsBRL(exLojaCents)}).
-                        </p>
+                <div className="space-y-4">
+                  <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl overflow-hidden shadow-xs">
+                    <div className="bg-[#FF6A00] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <ShieldCheck className="w-5 h-5 shrink-0" />
+                        <div>
+                          <h2 className="text-base font-extrabold">
+                            Extrato Financeiro da Loja
+                          </h2>
+                          <p className="text-xs text-white/90">
+                            Resumo de vendas e valores a receber da sua loja.
+                          </p>
+                        </div>
                       </div>
+                    </div>
+
+                    <div className="p-4 sm:p-5 space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                        <div className="rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] p-3.5">
+                          <span className="text-neutral-500 font-bold block">
+                            Valor total dos pedidos
+                          </span>
+                          <strong className="text-lg font-extrabold font-mono-num text-neutral-900 mt-0.5 block">
+                            {formatCentsBRL(totalValorCents)}
+                          </strong>
+                        </div>
+                        <div className="rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] p-3.5">
+                          <span className="text-neutral-500 font-bold block">
+                            Taxa do aplicativo
+                          </span>
+                          <strong className="text-lg font-extrabold font-mono-num text-[#FF6A00] mt-0.5 block">
+                            - {formatCentsBRL(totalTaxaAppCents)}
+                          </strong>
+                        </div>
+                        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5">
+                          <span className="text-emerald-800 font-bold block">
+                            Valor que a loja recebe
+                          </span>
+                          <strong className="text-lg font-extrabold font-mono-num text-emerald-700 mt-0.5 block">
+                            {formatCentsBRL(totalReceberLojaCents)}
+                          </strong>
+                        </div>
+                      </div>
+
+                      {validPedidos.length > 0 ? (
+                        <div className="divide-y divide-[#FFE5D4] border border-[#FFD6BA] rounded-2xl overflow-hidden">
+                          {validPedidos.slice(0, 15).map((p) => {
+                            const valorPedidoCents = Math.max(
+                              0,
+                              toCents(p.valorLoja) + toCents(p.taxaLoja)
+                            );
+                            return (
+                              <div
+                                key={`ext-loja-${p.id}`}
+                                className="p-3 bg-white hover:bg-[#FFF8F3] flex flex-wrap items-center justify-between gap-2 text-xs"
+                              >
+                                <div>
+                                  <p className="font-extrabold text-neutral-900">
+                                    Pedido #{p.id} · {p.clienteNome}
+                                  </p>
+                                  <p className="text-[11px] text-neutral-500">
+                                    {formatDateTime(p.createdAt)} · {formatOrderStatusLabel(p.status)}
+                                  </p>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-3 font-mono-num text-[11px]">
+                                  <span>
+                                    Total: <strong className="text-neutral-900">{formatCentsBRL(valorPedidoCents)}</strong>
+                                  </span>
+                                  <span>
+                                    Taxa App: <strong className="text-[#FF6A00]">- {formatBRL(p.taxaLoja)}</strong>
+                                  </span>
+                                  <span>
+                                    Loja recebe: <strong className="text-emerald-700">{formatBRL(p.valorLoja)}</strong>
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-neutral-500 text-center py-3">
+                          Assim que novos pedidos chegarem, o extrato completo aparecerá aqui.
+                        </p>
+                      )}
                     </div>
                   </div>
 
-                  <div className="p-4 sm:p-5 space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                      <div className="rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] p-3.5">
-                        <span className="text-neutral-500 font-bold block">
-                          Valor total dos pedidos
-                        </span>
-                        <strong className="text-lg font-extrabold font-mono-num text-neutral-900 mt-0.5 block">
-                          {formatCentsBRL(totalValorCents)}
-                        </strong>
+                  {/* Detalhes de taxas e comissões (recolhido por padrão) */}
+                  <div className="bg-white border border-[#FFD6BA] rounded-2xl overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowAppFeesDetails((v) => !v)}
+                      className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left text-xs font-extrabold text-neutral-700 hover:bg-[#FFF8F3] transition-colors cursor-pointer"
+                    >
+                      <span>Detalhes de taxas e comissões do aplicativo</span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-neutral-500 transition-transform ${
+                          showAppFeesDetails ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {showAppFeesDetails && (
+                      <div className="px-4 pb-4 pt-1 border-t border-[#FFF0E6] text-xs text-neutral-700 space-y-2">
+                        <p className="font-bold text-neutral-900">
+                          {lojaIsAguaGas
+                            ? `Comissão vigente (Água e Gás): ${pctLabel}% sobre a venda`
+                            : lojaIsDeliveryOwnDriver
+                            ? `Taxa de serviço vigente (Entrega Própria): ${pctLabel}% sobre o pedido`
+                            : `Taxa vigente do aplicativo: ${pctLabel}% sobre o pedido`}
+                        </p>
+                        <p className="text-neutral-600 leading-relaxed">
+                          Simulação em um pedido de R$ 100,00: taxa do app{' '}
+                          <strong className="font-mono-num text-[#FF6A00]">
+                            {formatCentsBRL(exAppCents)}
+                          </strong>{' '}
+                          · sua loja recebe{' '}
+                          <strong className="font-mono-num text-emerald-700">
+                            {formatCentsBRL(exLojaCents)}
+                          </strong>
+                          {lojaUsesCustomOwnDelivery
+                            ? ' + 100% do frete próprio configurado pela sua loja.'
+                            : '.'}
+                        </p>
                       </div>
-                      <div className="rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] p-3.5">
-                        <span className="text-neutral-500 font-bold block">
-                          Taxa do App ({pctLabel}%)
-                        </span>
-                        <strong className="text-lg font-extrabold font-mono-num text-[#FF6A00] mt-0.5 block">
-                          - {formatCentsBRL(totalTaxaAppCents)}
-                        </strong>
-                      </div>
-                      <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5">
-                        <span className="text-emerald-800 font-bold block">
-                          Valor que a loja recebe
-                        </span>
-                        <strong className="text-lg font-extrabold font-mono-num text-emerald-700 mt-0.5 block">
-                          {formatCentsBRL(totalReceberLojaCents)}
-                        </strong>
-                      </div>
-                    </div>
-
-                    {validPedidos.length > 0 ? (
-                      <div className="divide-y divide-[#FFE5D4] border border-[#FFD6BA] rounded-2xl overflow-hidden">
-                        {validPedidos.slice(0, 15).map((p) => {
-                          const valorPedidoCents = Math.max(
-                            0,
-                            toCents(p.valorLoja) + toCents(p.taxaLoja)
-                          );
-                          return (
-                            <div
-                              key={`ext-loja-${p.id}`}
-                              className="p-3 bg-white hover:bg-[#FFF8F3] flex flex-wrap items-center justify-between gap-2 text-xs"
-                            >
-                              <div>
-                                <p className="font-extrabold text-neutral-900">
-                                  Pedido #{p.id} · {p.clienteNome}
-                                </p>
-                                <p className="text-[11px] text-neutral-500">
-                                  {formatDateTime(p.createdAt)} · {formatOrderStatusLabel(p.status)}
-                                </p>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-3 font-mono-num text-[11px]">
-                                <span>
-                                  Total: <strong className="text-neutral-900">{formatCentsBRL(valorPedidoCents)}</strong>
-                                </span>
-                                <span>
-                                  Taxa App: <strong className="text-[#FF6A00]">- {formatBRL(p.taxaLoja)}</strong>
-                                </span>
-                                <span>
-                                  Loja recebe: <strong className="text-emerald-700">{formatBRL(p.valorLoja)}</strong>
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-neutral-500 text-center py-3">
-                        Assim que novos pedidos chegarem, o extrato completo aparecerá aqui.
-                      </p>
                     )}
                   </div>
                 </div>
@@ -3379,23 +3735,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-2 bg-[#FFF0E6] border border-[#FFD6BA] rounded-xl p-2.5 text-[11px]">
+                        <div className="grid grid-cols-2 gap-2 bg-[#FFF0E6] border border-[#FFD6BA] rounded-xl p-2.5 text-[11px]">
                           <div>
                             <span className="text-neutral-500 block">
-                              Valor total
+                              Valor do pedido
                             </span>
                             <strong className="font-mono-num text-neutral-900">
                               {formatCentsBRL(
                                 Math.max(0, toCents(p.valorLoja) + toCents(p.taxaLoja))
                               )}
-                            </strong>
-                          </div>
-                          <div>
-                            <span className="text-neutral-500 block">
-                              Taxa do App ({String(platformRules.taxaLojaAppPct).replace('.', ',')}%)
-                            </span>
-                            <strong className="font-mono-num text-[#FF6A00]">
-                              {formatBRL(p.taxaLoja)}
                             </strong>
                           </div>
                           <div>
@@ -3576,10 +3924,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               {isProprio && !isRetirada && (
                                 <span className="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md">
                                   {lojaIsAguaGas
-                                    ? 'ÁGUA E GÁS · ENTREGA PRÓPRIA · COMISSÃO 4,5%'
+                                    ? 'ÁGUA E GÁS · ENTREGA PRÓPRIA'
                                     : lojaIsDeliveryOwnDriver
-                                    ? 'ENTREGA PRÓPRIA · TAXA APP 4,7% · FRETE P/ LOJA'
-                                    : `JÁ TENHO O MEU · TAXA ${formatBRL(ownDriverFeeReais)} · SEM CÓDIGO 4 DÍGITOS`}
+                                    ? 'ENTREGA PRÓPRIA · FRETE P/ LOJA'
+                                    : 'ENTREGADOR PRÓPRIO DA LOJA'}
                                 </span>
                               )}
                               {renderTipoEnderecoBadge(p)}
@@ -3621,10 +3969,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-950 space-y-1">
                             <p className="font-extrabold text-emerald-800">
                               {lojaIsAguaGas
-                                ? 'Entrega Própria da Loja (Água e Gás · Comissão do app 4,5%)'
+                                ? 'Entrega Própria da Loja (Água e Gás)'
                                 : lojaIsDeliveryOwnDriver
-                                ? 'Entrega Própria da Loja (Taxa de serviço do app 4,7% · Frete 100% seu)'
-                                : `Entregador Próprio (Taxa de serviço ${formatBRL(ownDriverFeeReais)} · Sem código de 4 dígitos)`}
+                                ? 'Entrega Própria da Loja · Frete 100% seu'
+                                : 'Entregador Próprio da Loja'}
                             </p>
                             <p className="flex items-start gap-1">
                               <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
@@ -3820,15 +4168,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               .join(', ')}
                           </p>
                           <p className="text-[11px] font-mono-num text-neutral-600 mt-1">
-                            Valor total{' '}
+                            Valor do pedido{' '}
                             <strong className="text-neutral-900">
                               {formatCentsBRL(
                                 Math.max(0, toCents(p.valorLoja) + toCents(p.taxaLoja))
                               )}
-                            </strong>{' '}
-                            · Taxa do App ({String(activeCommissionPct).replace('.', ',')}%) {' '}
-                            <strong className="text-[#FF6A00]">
-                              {formatBRL(p.taxaLoja)}
                             </strong>{' '}
                             · Loja recebe{' '}
                             <strong className="text-emerald-700">
