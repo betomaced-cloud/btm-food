@@ -8,8 +8,9 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
-import { OtpCodeInput } from './OtpCodeInput.tsx';
-import { postEmailOtpEndpoint } from '../lib/email-otp-client.ts';
+import { auth } from '../lib/firebase.ts';
+import { isPortalScopedAuthEmail } from '../lib/firestore-api.ts';
+import { useAuth } from '../context/AuthContext.tsx';
 
 interface EntregadorEmailOtpGateProps {
   userEmail: string;
@@ -26,19 +27,24 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
   onBackHome,
   onSignOut,
 }) => {
+  const {
+    resendFirebaseVerification,
+    verifyFirebaseEmailActionCode,
+    reloadFirebaseUser,
+  } = useAuth();
+
   const cleanEmail = userEmail.trim().toLowerCase();
-  const [code, setCode] = useState('');
+  const [codeInput, setCodeInput] = useState('');
   const [sending, setSending] = useState(false);
-  const [verifying, setVerifying] = useState(false);
-  const [codeSent, setCodeSent] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [emailSent, setEmailSent] = useState(false);
   const [cooldown, setCooldown] = useState(0);
-  const [locked, setLocked] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [verifiedSuccess, setVerifiedSuccess] = useState(false);
 
   const mountedRef = useRef(true);
-  const autoSentEmailRef = useRef<string>('');
+  const initializedRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -55,140 +61,152 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
     return () => window.clearInterval(timer);
   }, [cooldown]);
 
-  const sendCode = useCallback(async () => {
-    if (!cleanEmail) {
-      setErrorMsg('E-mail do entregador não encontrado. Faça login novamente.');
-      return;
-    }
+  const sendFirebaseEmail = useCallback(async () => {
     setSending(true);
     setErrorMsg(null);
     setInfoMsg(null);
     try {
-      const { ok, status, body } = await postEmailOtpEndpoint<{
-        ok?: boolean;
-        error?: string;
-        retryAfterSeconds?: number;
-        resendCooldownSeconds?: number;
-      }>('/api/auth/email-otp/send', {
-        email: cleanEmail,
-        purpose: 'ENTREGADOR_LOGIN',
-        portalLabel: 'Entregador',
-      });
+      const res = await resendFirebaseVerification();
       if (!mountedRef.current) return;
-
-      if (!ok || !body.ok) {
-        if (status === 429 && typeof body.retryAfterSeconds === 'number') {
-          setCooldown(body.retryAfterSeconds);
-          setCodeSent(true);
-        }
+      if (!res.ok) {
         setErrorMsg(
-          body.error ||
-            'Não foi possível enviar o código para o seu e-mail. Tente novamente.'
+          res.error ||
+            'Falha ao enviar o e-mail de confirmação pelo Firebase Authentication.'
         );
         return;
       }
-
-      setCodeSent(true);
-      setCode('');
-      setLocked(false);
-      setCooldown(body.resendCooldownSeconds ?? 60);
+      setEmailSent(true);
+      setCooldown(60);
       setInfoMsg(
-        `Código de 6 números enviado para ${cleanEmail}. Válido por 10 minutos.`
+        `Confirmação enviada pelo Firebase para ${cleanEmail}. Abra o e-mail (Caixa de entrada ou Spam) e clique no link ou cole o código abaixo.`
       );
-    } catch {
+    } catch (err) {
       if (!mountedRef.current) return;
       setErrorMsg(
-        'Erro de conexão ao enviar o código de verificação por e-mail.'
+        err instanceof Error
+          ? err.message
+          : 'Erro ao enviar e-mail de confirmação pelo Firebase.'
       );
     } finally {
       if (mountedRef.current) {
         setSending(false);
       }
     }
-  }, [cleanEmail]);
+  }, [cleanEmail, resendFirebaseVerification]);
 
+  // Verifica no Firebase Auth se o e-mail já está confirmado; se não estiver, dispara a confirmação real do Firebase
   useEffect(() => {
-    if (!cleanEmail) return;
-    if (autoSentEmailRef.current === cleanEmail) return;
-    autoSentEmailRef.current = cleanEmail;
-    void sendCode();
-  }, [cleanEmail, sendCode]);
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+    void (async () => {
+      const fbUser = auth.currentUser;
+      if (!fbUser) {
+        setErrorMsg('Sessão expirada. Faça login novamente.');
+        return;
+      }
+      await fbUser.reload().catch(() => {});
+      if (!mountedRef.current) return;
 
-  const handleVerifyCode = useCallback(
-    async (codeOverride?: string) => {
-      if (verifying || verifiedSuccess) return;
-      const cleanCode = (codeOverride ?? code).replace(/\D/g, '').slice(0, 6);
-      if (cleanCode.length !== 6) {
-        setErrorMsg('Digite os 6 números do código enviado ao seu e-mail.');
+      const fbEmail = (fbUser.email || '').trim().toLowerCase();
+      if (fbUser.emailVerified || isPortalScopedAuthEmail(fbEmail)) {
+        setVerifiedSuccess(true);
+        onVerified();
         return;
       }
 
-      setVerifying(true);
-      setErrorMsg(null);
-      try {
-        const { ok, body } = await postEmailOtpEndpoint<{
-          ok?: boolean;
-          verificationToken?: string;
-          locked?: boolean;
-          expired?: boolean;
-          error?: string;
-        }>('/api/auth/email-otp/verify', {
-          email: cleanEmail,
-          purpose: 'ENTREGADOR_LOGIN',
-          code: cleanCode,
-        });
-        if (!mountedRef.current) return;
+      await sendFirebaseEmail();
+    })();
+  }, [onVerified, sendFirebaseEmail]);
 
-        if (!ok || !body.ok || !body.verificationToken) {
-          if (body.locked) {
-            setLocked(true);
-            setCooldown(0);
-          }
-          setErrorMsg(body.error || 'Código incorreto. Tente novamente.');
-          return;
-        }
-
-        const consumeRes = await postEmailOtpEndpoint<{
-          ok?: boolean;
-          error?: string;
-        }>('/api/auth/email-otp/consume', {
-          email: cleanEmail,
-          purpose: 'ENTREGADOR_LOGIN',
-          verificationToken: body.verificationToken,
-        });
-        if (!mountedRef.current) return;
-
-        if (!consumeRes.ok || !consumeRes.body.ok) {
-          setErrorMsg(
-            consumeRes.body.error ||
-              'A confirmação expirou. Peça um novo código por e-mail.'
-          );
-          return;
-        }
-
-        setVerifiedSuccess(true);
+  const handleCheckConfirmed = useCallback(
+    async (silent = false) => {
+      if (verifiedSuccess) return;
+      if (!silent) {
+        setChecking(true);
         setErrorMsg(null);
-        setInfoMsg(
-          'Código confirmado com sucesso! Avançando para o reconhecimento facial...'
-        );
-        window.setTimeout(() => {
-          if (mountedRef.current) {
-            onVerified();
-          }
-        }, 450);
-      } catch {
+      }
+      try {
+        const verified = await reloadFirebaseUser();
         if (!mountedRef.current) return;
+        if (verified) {
+          setVerifiedSuccess(true);
+          setErrorMsg(null);
+          setInfoMsg(
+            'E-mail confirmado pelo Firebase! Avançando para o reconhecimento facial...'
+          );
+          window.setTimeout(() => {
+            if (mountedRef.current) {
+              onVerified();
+            }
+          }, 350);
+          return;
+        }
+        if (!silent) {
+          setErrorMsg(
+            'Seu e-mail ainda não foi confirmado no Firebase. Abra o e-mail enviado e clique no link de confirmação (ou cole o código abaixo).'
+          );
+        }
+      } catch (err) {
+        if (!mountedRef.current || silent) return;
         setErrorMsg(
-          'Erro de conexão ao verificar o código. Tente novamente.'
+          err instanceof Error
+            ? err.message
+            : 'Erro ao consultar confirmação no Firebase.'
         );
       } finally {
-        if (mountedRef.current) {
-          setVerifying(false);
+        if (mountedRef.current && !silent) {
+          setChecking(false);
         }
       }
     },
-    [cleanEmail, code, onVerified, verifiedSuccess, verifying]
+    [onVerified, reloadFirebaseUser, verifiedSuccess]
   );
+
+  // Checa automaticamente ao voltar para a aba ou a cada 4 segundos
+  useEffect(() => {
+    if (verifiedSuccess) return;
+    const onFocus = () => {
+      void handleCheckConfirmed(true);
+    };
+    window.addEventListener('focus', onFocus);
+    const interval = window.setInterval(() => {
+      void handleCheckConfirmed(true);
+    }, 4000);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.clearInterval(interval);
+    };
+  }, [handleCheckConfirmed, verifiedSuccess]);
+
+  const handleApplyCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (checking || verifiedSuccess) return;
+    setChecking(true);
+    setErrorMsg(null);
+    try {
+      const res = await verifyFirebaseEmailActionCode(codeInput);
+      if (!mountedRef.current) return;
+      if (!res.ok) {
+        setErrorMsg(
+          res.error || 'Código ou link inválido no Firebase Authentication.'
+        );
+        return;
+      }
+      setVerifiedSuccess(true);
+      setInfoMsg(
+        'E-mail confirmado com sucesso! Avançando para o reconhecimento facial...'
+      );
+      window.setTimeout(() => {
+        if (mountedRef.current) {
+          onVerified();
+        }
+      }, 350);
+    } finally {
+      if (mountedRef.current) {
+        setChecking(false);
+      }
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-[95] min-h-[100dvh] w-full overflow-y-auto bg-white flex flex-col">
@@ -198,7 +216,7 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider bg-white/15 px-2.5 py-1 rounded-lg">
               <Mail className="w-3.5 h-3.5" />
-              Verificação por E-mail
+              Verificação Firebase
             </span>
             {onBackHome && (
               <button
@@ -212,10 +230,10 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
             )}
           </div>
           <h1 className="text-2xl font-black tracking-tight">
-            Confirme seu login
+            Confirme seu e-mail
           </h1>
           <p className="text-xs text-white/90 mt-1">
-            Por segurança, enviamos um código de 6 números no seu e-mail toda vez que você entra no App Entregador.
+            Confirmação obrigatória pelo Firebase Authentication antes de liberar o reconhecimento facial.
           </p>
         </div>
       </div>
@@ -223,7 +241,6 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
       {/* Corpo em tela cheia */}
       <div className="flex-1 w-full flex flex-col">
         <div className="flex-1 w-full max-w-lg mx-auto px-5 py-5 flex flex-col gap-4">
-          {/* Dados do entregador */}
           <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-neutral-50 border border-neutral-200">
             <div className="min-w-0">
               <p className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">
@@ -245,17 +262,17 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
           <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="space-y-1 text-center">
               <p className="text-sm font-extrabold text-neutral-900">
-                Digite o código enviado para seu e-mail
+                Confirme seu e-mail pelo link do Firebase
               </p>
               <p className="text-xs text-neutral-600">
                 Verifique sua caixa de entrada e também a pasta de spam ou lixo eletrônico.
               </p>
             </div>
 
-            {sending && !codeSent && (
+            {sending && !emailSent && (
               <div className="p-3 rounded-xl bg-white border border-[#FFD6BA] flex items-center justify-center gap-2 text-xs font-bold text-[#FF6A00]">
                 <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
-                <span>Enviando código para {cleanEmail}...</span>
+                <span>Enviando confirmação via Firebase para {cleanEmail}...</span>
               </div>
             )}
 
@@ -269,79 +286,84 @@ export const EntregadorEmailOtpGate: React.FC<EntregadorEmailOtpGateProps> = ({
             {errorMsg && (
               <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                <span>{errorMsg}</span>
+                <span className="break-words">{errorMsg}</span>
               </div>
             )}
 
-            <OtpCodeInput
-              value={code}
-              onChange={(val) => {
-                setCode(val);
-                if (errorMsg) setErrorMsg(null);
-              }}
-              disabled={sending || verifying || verifiedSuccess || locked}
-              hasError={Boolean(errorMsg)}
-              autoFocus={true}
-              onComplete={(fullCode) => {
-                if (!locked && !verifying && !verifiedSuccess) {
-                  void handleVerifyCode(fullCode);
-                }
-              }}
-            />
-
             <button
               type="button"
-              disabled={
-                verifying ||
-                verifiedSuccess ||
-                sending ||
-                locked ||
-                code.replace(/\D/g, '').length !== 6
-              }
-              onClick={() => void handleVerifyCode()}
+              disabled={checking || verifiedSuccess}
+              onClick={() => void handleCheckConfirmed(false)}
               className="w-full h-12 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 cursor-pointer"
             >
-              {verifying ? (
+              {checking ? (
                 <>
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  Validando código...
+                  Verificando no Firebase...
                 </>
               ) : verifiedSuccess ? (
                 <>
                   <CheckCircle2 className="w-4 h-4" />
-                  Código confirmado!
+                  E-mail confirmado!
                 </>
               ) : (
                 <>
                   <ShieldCheck className="w-4 h-4" />
-                  Confirmar código e continuar
+                  Já confirmei no e-mail — Continuar
                 </>
               )}
             </button>
 
             <button
               type="button"
-              disabled={sending || verifying || verifiedSuccess || cooldown > 0}
-              onClick={() => void sendCode()}
+              disabled={sending || checking || verifiedSuccess || cooldown > 0}
+              onClick={() => void sendFirebaseEmail()}
               className="w-full h-10 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${sending ? 'animate-spin' : ''}`}
               />
               {sending
-                ? 'Enviando novo código...'
+                ? 'Reenviando...'
                 : cooldown > 0
-                ? `Reenviar código em ${cooldown}s`
-                : codeSent
-                ? 'Reenviar código por e-mail'
-                : 'Enviar código por e-mail'}
+                ? `Reenviar em ${cooldown}s`
+                : 'Reenviar e-mail de confirmação'}
             </button>
+
+            <form
+              onSubmit={handleApplyCode}
+              className="space-y-2 pt-3 border-t border-[#FFD6BA]/70"
+            >
+              <label className="block text-[11px] font-bold text-neutral-600">
+                Ou cole o código / link recebido no e-mail do Firebase:
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={codeInput}
+                  onChange={(e) => {
+                    setCodeInput(e.target.value);
+                    if (errorMsg) setErrorMsg(null);
+                  }}
+                  placeholder="Cole o código ou link"
+                  disabled={checking || verifiedSuccess}
+                  className="flex-1 h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-bold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                />
+                <button
+                  type="submit"
+                  disabled={checking || verifiedSuccess || !codeInput.trim()}
+                  className="h-10 px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-extrabold disabled:opacity-40 cursor-pointer"
+                >
+                  Confirmar
+                </button>
+              </div>
+            </form>
           </div>
 
           {/* Rodapé: sair */}
           <div className="mt-auto pt-4 border-t border-neutral-100 flex items-center justify-between">
             <span className="text-[11px] text-neutral-400">
-              Verificação de segurança BTM Food
+              Confirmação obrigatória · Firebase Auth
             </span>
             <button
               type="button"

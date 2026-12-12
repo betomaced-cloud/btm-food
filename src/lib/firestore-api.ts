@@ -1,5 +1,6 @@
 import {
   EmailAuthProvider,
+  applyActionCode,
   reauthenticateWithCredential,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -320,6 +321,26 @@ export async function findPortalTargetByEmail(
     // ignora
   }
   return null;
+}
+
+export async function markPortalEmailVerifiedInFirestore(
+  portal: ScopedAccountPortal,
+  targetId: number
+): Promise<void> {
+  if (!Number.isFinite(targetId) || targetId <= 0) return;
+  const colName = getPortalCollectionName(portal);
+  try {
+    await setDoc(
+      doc(db, colName, String(targetId)),
+      {
+        emailVerificado: true,
+        emailVerificadoEm: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+  } catch {
+    // ignora se a regra/documento não permitir atualização direta
+  }
 }
 
 export async function findAdmStaffByEmail(email: string): Promise<{
@@ -939,20 +960,40 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/auth/send-verification' && method === 'POST') {
-    if (auth.currentUser) {
-      await sendEmailVerification(auth.currentUser).catch(() => {});
+    if (!auth.currentUser) {
+      throw new Error('Faça login para enviar a confirmação de e-mail.');
     }
+    auth.languageCode = 'pt-BR';
+    await sendEmailVerification(auth.currentUser);
+    return { ok: true, sent: true } as T;
+  }
+
+  if (pathname === '/api/auth/portal-resend-otp' && method === 'POST') {
+    if (!auth.currentUser) {
+      throw new Error('Sessão expirada. Faça login novamente para reenviar.');
+    }
+    auth.languageCode = 'pt-BR';
+    await sendEmailVerification(auth.currentUser);
     return { ok: true, sent: true } as T;
   }
 
   if (
     (pathname === '/api/auth/verify-code' ||
-      pathname === '/api/auth/portal-verify-email' ||
-      pathname === '/api/auth/portal-resend-otp') &&
+      pathname === '/api/auth/portal-verify-email') &&
     method === 'POST'
   ) {
-    if (pathname === '/api/auth/portal-resend-otp' && auth.currentUser) {
-      await sendEmailVerification(auth.currentUser).catch(() => {});
+    if (!auth.currentUser) {
+      throw new Error('Sessão expirada. Faça login novamente.');
+    }
+    const rawCode = String(body.code ?? '').trim();
+    if (rawCode) {
+      await applyActionCode(auth, rawCode);
+    }
+    await auth.currentUser.reload();
+    if (!auth.currentUser.emailVerified) {
+      throw new Error(
+        'E-mail ainda não confirmado no Firebase. Abra o link enviado ao seu e-mail ou cole o código de verificação.'
+      );
     }
     return { ok: true, verified: true } as T;
   }

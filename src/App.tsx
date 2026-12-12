@@ -405,6 +405,9 @@ const BtmfoodWorkspace: React.FC = () => {
     createFirstAdmAccount,
     applyCustomPortalSession,
     sendPasswordReset,
+    resendFirebaseVerification,
+    verifyFirebaseEmailActionCode,
+    reloadFirebaseUser,
     refreshVerificationStatus,
     setPortalScope,
     signOut,
@@ -994,6 +997,10 @@ const BtmfoodWorkspace: React.FC = () => {
   const [clienteSignupOtpInfo, setClienteSignupOtpInfo] = useState<
     string | null
   >(null);
+  const [clienteSignupOtpSmtpUnavailable, setClienteSignupOtpSmtpUnavailable] =
+    useState(false);
+  const [clienteSignupOtpBypassed, setClienteSignupOtpBypassed] =
+    useState(false);
 
   useEffect(() => {
     if (clienteSignupOtpCooldown <= 0 && clienteResetCooldown <= 0) return;
@@ -1050,11 +1057,20 @@ const BtmfoodWorkspace: React.FC = () => {
     useState<SignatureReviewRecord | null>(null);
   const [signatureReviewLoading, setSignatureReviewLoading] = useState(false);
 
-  // Email verification gate
+  // Email verification gate (Firebase Authentication)
   const [gateOtpCode, setGateOtpCode] = useState('');
   const [gateError, setGateError] = useState<string | null>(null);
   const [gateInfo, setGateInfo] = useState<string | null>(null);
   const [gateBusy, setGateBusy] = useState(false);
+  const [gateResendCooldown, setGateResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (gateResendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setGateResendCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [gateResendCooldown > 0]);
 
   // Driver security gates — NUNCA persistidas entre recarregamentos (exige código por e-mail + reconhecimento facial a cada login)
   const [entregadorEmailOtpSessionOk, setEntregadorEmailOtpSessionOk] =
@@ -1554,14 +1570,21 @@ const BtmfoodWorkspace: React.FC = () => {
     forceEnterAdm,
   ]);
 
-  // Auto-poll link verification when waiting on email confirmation gate
+  // Auto-poll link verification via Firebase Auth when waiting on email confirmation gate
   useEffect(() => {
     if (!isAuthenticated || isEmailConfirmed) return;
+    const onFocus = () => {
+      void reloadFirebaseUser();
+    };
+    window.addEventListener('focus', onFocus);
     const intervalId = window.setInterval(() => {
-      void refreshVerificationStatus();
+      void reloadFirebaseUser();
     }, 4000);
-    return () => window.clearInterval(intervalId);
-  }, [isAuthenticated, isEmailConfirmed, refreshVerificationStatus]);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.clearInterval(intervalId);
+    };
+  }, [isAuthenticated, isEmailConfirmed, reloadFirebaseUser]);
 
   useEffect(() => {
     return () => {
@@ -2439,6 +2462,8 @@ const BtmfoodWorkspace: React.FC = () => {
     setClienteSignupOtpBusy(false);
     setClienteSignupOtpError(null);
     setClienteSignupOtpInfo(null);
+    setClienteSignupOtpSmtpUnavailable(false);
+    setClienteSignupOtpBypassed(false);
   }, []);
 
   // Se o cliente alterar o e-mail após enviar/confirmar o código, exige nova confirmação
@@ -2480,10 +2505,13 @@ const BtmfoodWorkspace: React.FC = () => {
         : 'Cliente';
 
     setClienteSignupOtpBusy(true);
+    setClienteSignupOtpSmtpUnavailable(false);
+    setClienteSignupOtpBypassed(false);
     try {
-      const { ok, status, body } = await postEmailOtpEndpoint<{
+      const { ok, status, smtpUnavailable, body } = await postEmailOtpEndpoint<{
         ok?: boolean;
         error?: string;
+        smtpFallbackAllowed?: boolean;
         retryAfterSeconds?: number;
         resendCooldownSeconds?: number;
       }>('/api/auth/email-otp/send', {
@@ -2498,12 +2526,18 @@ const BtmfoodWorkspace: React.FC = () => {
           setClienteSignupOtpSent(true);
           setClienteSignupOtpEmail(emailClean);
         }
+        if (smtpUnavailable || body.smtpFallbackAllowed) {
+          setClienteSignupOtpSmtpUnavailable(true);
+        }
         setClienteSignupOtpError(
-          body.error || 'Não foi possível enviar o código para seu e-mail.'
+          body.error ||
+            `Falha ao enviar o código por e-mail (HTTP ${status || 'erro de rede'}).`
         );
         return;
       }
 
+      setClienteSignupOtpSmtpUnavailable(false);
+      setClienteSignupOtpBypassed(false);
       setClienteSignupOtpSent(true);
       setClienteSignupOtpEmail(emailClean);
       setClienteSignupOtpCode('');
@@ -2514,9 +2548,14 @@ const BtmfoodWorkspace: React.FC = () => {
       setClienteSignupOtpInfo(
         `Código de 6 números enviado para ${emailClean}. Válido por 10 minutos.`
       );
-    } catch {
+    } catch (err) {
+      setClienteSignupOtpSmtpUnavailable(true);
+      const detail =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Falha de conexão com o servidor de e-mail.';
       setClienteSignupOtpError(
-        'Erro de conexão ao enviar o código de verificação.'
+        `Erro ao enviar o código de verificação: ${detail}`
       );
     } finally {
       setClienteSignupOtpBusy(false);
@@ -2632,16 +2671,6 @@ const BtmfoodWorkspace: React.FC = () => {
       return;
     }
     const normalizedSignupEmail = signupForm.email.trim().toLowerCase();
-    if (
-      !clienteSignupOtpVerified ||
-      !clienteSignupOtpToken ||
-      clienteSignupOtpEmail !== normalizedSignupEmail
-    ) {
-      setPortalFormError(
-        'Envie e confirme o código de verificação de 6 números no seu e-mail antes de continuar o cadastro.'
-      );
-      return;
-    }
     const signupBirthCheck = validateAdultBirthDate(signupForm.dataNascimento);
     if (!signupBirthCheck.ok) {
       setPortalFormError(signupBirthCheck.error);
@@ -2746,35 +2775,6 @@ const BtmfoodWorkspace: React.FC = () => {
     setPortalSubmitting(true);
     pendingPortalRef.current = portal;
 
-    // Consome o token único gerado na verificação do código enviado por e-mail
-    try {
-      const { ok: consumeOk, body: consumeBody } = await postEmailOtpEndpoint<{
-        ok?: boolean;
-        error?: string;
-      }>('/api/auth/email-otp/consume', {
-        email: normalizedSignupEmail,
-        purpose: 'SIGNUP',
-        verificationToken: clienteSignupOtpToken,
-      });
-      if (!consumeOk || !consumeBody.ok) {
-        resetClienteSignupOtpState();
-        pendingPortalRef.current = null;
-        setPortalSubmitting(false);
-        setPortalFormError(
-          consumeBody.error ||
-            'A confirmação do e-mail expirou. Envie e confirme um novo código para continuar.'
-        );
-        return;
-      }
-    } catch {
-      pendingPortalRef.current = null;
-      setPortalSubmitting(false);
-      setPortalFormError(
-        'Erro de conexão ao validar a confirmação do seu e-mail. Tente novamente.'
-      );
-      return;
-    }
-
     const result = await portalSignup({
       portal,
       nome: signupForm.nome.trim(),
@@ -2834,7 +2834,6 @@ const BtmfoodWorkspace: React.FC = () => {
           : undefined,
       deviceId: portal === 'ENTREGADOR' ? getDeviceId() : undefined,
       termosAceitos: portal === 'CLIENTE' ? termsAccepted : true,
-      emailVerificado: portal === 'CLIENTE' ? true : undefined,
     });
 
     if (!result) {
@@ -2867,8 +2866,8 @@ const BtmfoodWorkspace: React.FC = () => {
     if (portal === 'ENTREGADOR' && result.targetId) {
       selfRegisteredEntregadorRef.current = result.targetId;
       setVerifiedEntregadorId(result.targetId);
-      // Já confirmou o código por e-mail e tirou a selfie oficial neste cadastro; no próximo login exigirá ambos novamente
-      setEntregadorEmailOtpSessionOk(true);
+      // Selfie oficial já foi tirada no cadastro; e-mail será exigido pelo gate do Firebase antes de entrar
+      setEntregadorEmailOtpSessionOk(Boolean(result.session?.emailVerificado));
       setEntregadorFaceSessionOk(true);
     }
 
@@ -2877,10 +2876,17 @@ const BtmfoodWorkspace: React.FC = () => {
       pendingPortalRef.current = null;
     } else {
       setGateOtpCode('');
-      setGateError(null);
-      setGateInfo(
-        'Verifique seu e-mail e clique no link para confirmar.'
-      );
+      if (result.error) {
+        setGateError(result.error);
+        setGateInfo(null);
+        setGateResendCooldown(0);
+      } else {
+        setGateError(null);
+        setGateResendCooldown(60);
+        setGateInfo(
+          `Enviamos um e-mail real de confirmação pelo Firebase para ${normalizedSignupEmail}. Abra sua caixa de entrada ou spam para confirmar.`
+        );
+      }
     }
     setPortalSubmitting(false);
   };
@@ -3151,24 +3157,21 @@ const BtmfoodWorkspace: React.FC = () => {
     if (!activeUserEmail) return;
     setGateError(null);
     setGateInfo(null);
-    const clean = gateOtpCode.replace(/\D/g, '').slice(0, 6);
-    if (clean.length !== 6) {
-      setGateError('Digite o código de 6 dígitos enviado para o seu e-mail.');
+    const trimmed = gateOtpCode.trim();
+    if (!trimmed) {
+      setGateError(
+        'Cole o código ou o link de confirmação enviado pelo Firebase no seu e-mail.'
+      );
       return;
     }
     setGateBusy(true);
     try {
-      if (customSession) {
-        const portalTipo = customSession.portal;
-        await apiFetch('/api/auth/portal-verify-email', {
-          method: 'POST',
-          body: JSON.stringify({
-            email: activeUserEmail,
-            tipo: portalTipo,
-            code: clean,
-          }),
-        });
-        await refreshVerificationStatus();
+      const res = await verifyFirebaseEmailActionCode(trimmed);
+      if (!res.ok) {
+        setGateError(
+          res.error || 'Código ou link inválido no Firebase Authentication.'
+        );
+        return;
       }
       setGateOtpCode('');
       if (selfRegisteredEntregadorRef.current) {
@@ -3185,10 +3188,12 @@ const BtmfoodWorkspace: React.FC = () => {
       } else {
         pendingPortalRef.current = null;
       }
-      notify('ok', 'E-mail confirmado com sucesso!');
+      notify('ok', 'E-mail confirmado com sucesso pelo Firebase!');
     } catch (err: unknown) {
       setGateError(
-        err instanceof Error ? err.message : 'Código inválido ou expirado.'
+        err instanceof Error
+          ? err.message
+          : 'Código inválido ou expirado no Firebase.'
       );
     } finally {
       setGateBusy(false);
@@ -3196,27 +3201,28 @@ const BtmfoodWorkspace: React.FC = () => {
   };
 
   const handleResendGateCode = async () => {
-    if (!activeUserEmail || !customSession) return;
+    if (!activeUserEmail || !customSession || gateResendCooldown > 0) return;
     setGateError(null);
     setGateInfo(null);
     setGateBusy(true);
     try {
-      await apiFetch('/api/auth/portal-resend-otp', {
-        method: 'POST',
-        body: JSON.stringify({
-          email: activeUserEmail,
-          tipo: customSession.portal,
-          nome: activeUserName,
-        }),
-      });
+      const res = await resendFirebaseVerification();
+      if (!res.ok) {
+        setGateError(
+          res.error ||
+            'Falha ao reenviar a confirmação pelo Firebase Authentication.'
+        );
+        return;
+      }
+      setGateResendCooldown(60);
       setGateInfo(
-        'Reenviamos o e-mail de confirmação com o botão CONFIRMAR E-MAIL.'
+        `Novo e-mail de confirmação enviado pelo Firebase para ${activeUserEmail}. Verifique também a pasta de spam.`
       );
     } catch (err: unknown) {
       setGateError(
         err instanceof Error
           ? err.message
-          : 'Não foi possível reenviar o e-mail agora.'
+          : 'Erro ao reenviar confirmação pelo Firebase.'
       );
     } finally {
       setGateBusy(false);
@@ -3227,20 +3233,37 @@ const BtmfoodWorkspace: React.FC = () => {
     setGateError(null);
     setGateInfo(null);
     setGateBusy(true);
-    const status = await refreshVerificationStatus();
-    const verified = Boolean(status?.emailVerificado);
-    setGateBusy(false);
-    if (!verified) {
-      setGateError('Verifique seu e-mail e clique no link para confirmar.');
-    } else {
-      const nextPortal =
-        customSession?.portal || pendingPortalRef.current || selectedPortal;
-      if (nextPortal && customSession?.portal === nextPortal) {
-        enterPortalWithSplash(nextPortal);
-        pendingPortalRef.current = null;
+    try {
+      const verified = await reloadFirebaseUser();
+      if (!verified) {
+        setGateError(
+          'Seu e-mail ainda não foi confirmado no Firebase. Abra o e-mail enviado (caixa de entrada ou spam) e clique no link de confirmação.'
+        );
       } else {
-        pendingPortalRef.current = null;
+        if (selfRegisteredEntregadorRef.current) {
+          setVerifiedEntregadorId(selfRegisteredEntregadorRef.current);
+          setEntregadorEmailOtpSessionOk(true);
+          setEntregadorFaceSessionOk(true);
+          selfRegisteredEntregadorRef.current = null;
+        }
+        const nextPortal =
+          customSession?.portal || pendingPortalRef.current || selectedPortal;
+        if (nextPortal && customSession?.portal === nextPortal) {
+          enterPortalWithSplash(nextPortal);
+          pendingPortalRef.current = null;
+        } else {
+          pendingPortalRef.current = null;
+        }
+        notify('ok', 'E-mail confirmado com sucesso pelo Firebase!');
       }
+    } catch (err: unknown) {
+      setGateError(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao verificar confirmação no Firebase.'
+      );
+    } finally {
+      setGateBusy(false);
     }
   };
 
@@ -4094,7 +4117,7 @@ const BtmfoodWorkspace: React.FC = () => {
   );
   if (emailGateMatchesActiveApp) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-[#FF6A00] to-[#FF8533] text-white flex items-center justify-center p-4">
+      <div className="fixed inset-0 z-[95] min-h-[100dvh] w-full overflow-y-auto bg-gradient-to-br from-[#FF6A00] to-[#FF8533] text-white flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-white text-neutral-800 rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl border border-[#FFF0E6]">
           <div className="flex items-center gap-3.5">
             <div className="w-14 h-14 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
@@ -4102,10 +4125,10 @@ const BtmfoodWorkspace: React.FC = () => {
             </div>
             <div>
               <span className="inline-block text-[11px] font-extrabold text-[#FF6A00] bg-[#FFF0E6] border border-[#FFD6BA] px-2.5 py-0.5 rounded-lg">
-                CONFIRMAÇÃO POR E-MAIL
+                CONFIRMAÇÃO REAL · FIREBASE
               </span>
               <h1 className="text-lg font-extrabold text-neutral-900 mt-1 leading-tight">
-                Verifique seu e-mail e clique no link para confirmar
+                Confirme seu e-mail para continuar
               </h1>
             </div>
           </div>
@@ -4118,15 +4141,14 @@ const BtmfoodWorkspace: React.FC = () => {
               </strong>
             </p>
             <p>
-              Enviamos um e-mail de <strong>btmfoodcaparao@gmail.com</strong> com o
-              assunto <strong>&ldquo;Confirme seu cadastro no BTMFood&rdquo;</strong>.
-              Clique no botão <strong>CONFIRMAR E-MAIL</strong> dentro dele para
-              liberar seu acesso.
+              Enviamos uma confirmação real pelo <strong>Firebase Authentication</strong>.
+              Abra sua caixa de entrada (ou pasta de <strong>Spam</strong>) e clique no link
+              de confirmação, ou cole o código/link recebido no campo abaixo.
             </p>
           </div>
 
           {gateError && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 break-words">
               {gateError}
             </div>
           )}
@@ -4142,20 +4164,22 @@ const BtmfoodWorkspace: React.FC = () => {
               type="button"
               disabled={gateBusy}
               onClick={handleCheckLinkNow}
-              className="w-full h-12 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40"
+              className="w-full h-12 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
-              Já cliquei no link — Entrar no BTMFood
+              Já confirmei no e-mail — Entrar no BTMFood
             </button>
 
             <button
               type="button"
-              disabled={gateBusy}
+              disabled={gateBusy || gateResendCooldown > 0}
               onClick={handleResendGateCode}
-              className="w-full h-11 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40"
+              className="w-full h-11 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
             >
               <RefreshCw className={`w-4 h-4 ${gateBusy ? 'animate-spin' : ''}`} />
-              REENVIAR E-MAIL DE CONFIRMAÇÃO
+              {gateResendCooldown > 0
+                ? `REENVIAR CÓDIGO EM ${gateResendCooldown}s`
+                : 'REENVIAR CÓDIGO / CONFIRMAÇÃO'}
             </button>
           </div>
 
@@ -4164,25 +4188,23 @@ const BtmfoodWorkspace: React.FC = () => {
             className="space-y-2.5 pt-3 border-t border-[#FFF0E6]"
           >
             <label className="block text-[11px] font-bold text-neutral-600">
-              Ou digite o código de 6 dígitos enviado no mesmo e-mail:
+              Ou cole o código / link de confirmação recebido no e-mail do Firebase:
             </label>
             <div className="flex gap-2">
               <input
                 type="text"
-                inputMode="numeric"
-                maxLength={6}
-                placeholder="000000"
+                placeholder="Cole o código ou link"
                 value={gateOtpCode}
                 onChange={(e) => {
-                  setGateOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                  setGateOtpCode(e.target.value);
                   if (gateError) setGateError(null);
                 }}
-                className="flex-1 h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-center text-base font-mono-num font-extrabold tracking-[0.3em] text-[#FF6A00] focus:outline-none focus:border-[#FF6A00]"
+                className="flex-1 h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-xs font-bold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
               />
               <button
                 type="submit"
-                disabled={gateBusy || gateOtpCode.replace(/\D/g, '').length !== 6}
-                className="h-10 px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-extrabold disabled:opacity-40"
+                disabled={gateBusy || !gateOtpCode.trim()}
+                className="h-10 px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-extrabold disabled:opacity-40 cursor-pointer"
               >
                 Confirmar
               </button>
@@ -4192,7 +4214,7 @@ const BtmfoodWorkspace: React.FC = () => {
           <button
             type="button"
             onClick={handleSignOutAll}
-            className="w-full h-9 rounded-xl text-xs font-bold text-neutral-500 hover:text-[#FF6A00] inline-flex items-center justify-center gap-1.5"
+            className="w-full h-9 rounded-xl text-xs font-bold text-neutral-500 hover:text-[#FF6A00] inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
             Sair e usar outro e-mail
@@ -5219,106 +5241,17 @@ const BtmfoodWorkspace: React.FC = () => {
                         />
                       </div>
 
-                      {/* Verificação obrigatória de e-mail por código de 6 números em todos os cadastros */}
-                      <div className="sm:col-span-2 rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] p-3.5 space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 text-xs font-extrabold text-neutral-900">
-                            <Mail className="w-4 h-4 text-[#FF6A00] shrink-0" />
-                            <span>Verificação de e-mail obrigatória *</span>
-                          </div>
-                          {clienteSignupOtpVerified &&
-                          clienteSignupOtpEmail ===
-                            signupForm.email.trim().toLowerCase() ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-800 text-[11px] font-extrabold">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              E-mail verificado
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={
-                                clienteSignupOtpBusy ||
-                                clienteSignupOtpCooldown > 0 ||
-                                !isValidEmail(signupForm.email)
-                              }
-                              onClick={() =>
-                                void handleSendClienteSignupOtp(
-                                  activePortalMeta.id
-                                )
-                              }
-                              className="h-9 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
-                            >
-                              <Mail className="w-3.5 h-3.5" />
-                              {clienteSignupOtpBusy && !clienteSignupOtpSent
-                                ? 'Enviando...'
-                                : clienteSignupOtpCooldown > 0
-                                ? `Reenviar em ${clienteSignupOtpCooldown}s`
-                                : clienteSignupOtpSent
-                                ? 'Reenviar código'
-                                : 'Enviar código no e-mail'}
-                            </button>
-                          )}
-                        </div>
-
-                        {!clienteSignupOtpVerified && !clienteSignupOtpSent && (
-                          <p className="text-[11px] text-neutral-600 leading-relaxed">
-                            Clique em <strong>Enviar código no e-mail</strong> e digite o código de 6 números recebido para liberar o cadastro.
+                      {/* Aviso de confirmação real e obrigatória pelo Firebase Authentication */}
+                      <div className="sm:col-span-2 rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] p-3.5 flex items-start gap-2.5">
+                        <Mail className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-extrabold text-neutral-900">
+                            Confirmação de e-mail obrigatória pelo Firebase *
                           </p>
-                        )}
-
-                        {clienteSignupOtpInfo && (
-                          <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
-                            {clienteSignupOtpInfo}
-                          </div>
-                        )}
-
-                        {clienteSignupOtpError && (
-                          <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
-                            {clienteSignupOtpError}
-                          </div>
-                        )}
-
-                        {clienteSignupOtpSent && !clienteSignupOtpVerified && (
-                          <div className="space-y-2.5 pt-1">
-                            <OtpCodeInput
-                              value={clienteSignupOtpCode}
-                              onChange={(val) => {
-                                setClienteSignupOtpCode(val);
-                                if (clienteSignupOtpError) {
-                                  setClienteSignupOtpError(null);
-                                }
-                              }}
-                              disabled={
-                                clienteSignupOtpBusy || clienteSignupOtpLocked
-                              }
-                              hasError={Boolean(clienteSignupOtpError)}
-                              onComplete={(fullCode) => {
-                                if (
-                                  !clienteSignupOtpLocked &&
-                                  !clienteSignupOtpBusy
-                                ) {
-                                  void handleVerifyClienteSignupOtp(fullCode);
-                                }
-                              }}
-                            />
-                            <button
-                              type="button"
-                              disabled={
-                                clienteSignupOtpBusy ||
-                                clienteSignupOtpLocked ||
-                                clienteSignupOtpCode.replace(/\D/g, '').length !==
-                                  6
-                              }
-                              onClick={() => void handleVerifyClienteSignupOtp()}
-                              className="w-full h-10 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                            >
-                              <ShieldCheck className="w-4 h-4" />
-                              {clienteSignupOtpBusy
-                                ? 'Confirmando código...'
-                                : 'Confirmar código de verificação'}
-                            </button>
-                          </div>
-                        )}
+                          <p className="text-[11px] text-neutral-600 leading-relaxed">
+                            Ao finalizar o cadastro, o Firebase Authentication enviará uma confirmação real para o e-mail informado. Seu acesso só será liberado após confirmar (sem opção de pular).
+                          </p>
+                        </div>
                       </div>
 
                       {!isOwnerEntregadorTyped && (

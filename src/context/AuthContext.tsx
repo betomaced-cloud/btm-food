@@ -11,6 +11,7 @@ import {
   GoogleAuthProvider,
   User,
   UserCredential,
+  applyActionCode,
   createUserWithEmailAndPassword,
   getAdditionalUserInfo,
   onAuthStateChanged,
@@ -56,6 +57,7 @@ import {
   findPortalTargetByEmail,
   getPortalLabel,
   isPortalScopedAuthEmail,
+  markPortalEmailVerifiedInFirestore,
   PortalDuplicateAccountError,
   type ScopedAccountPortal,
 } from '../lib/firestore-api.ts';
@@ -187,7 +189,10 @@ interface AuthContextValue {
     email: string,
     portal?: AccountPortalKind
   ) => Promise<boolean>;
-  resendFirebaseVerification: () => Promise<boolean>;
+  resendFirebaseVerification: () => Promise<{ ok: boolean; error?: string }>;
+  verifyFirebaseEmailActionCode: (
+    rawCodeOrLink: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   reloadFirebaseUser: () => Promise<boolean>;
   refreshVerificationStatus: () => Promise<AuthVerificationStatus | null>;
   setPortalScope: (portal: CustomPortalSessionInfo['portal']) => void;
@@ -295,13 +300,47 @@ function translateFirebaseError(err: unknown): string {
       return 'O navegador bloqueou a janela do Google. Permita pop-ups para este site e toque novamente em Continuar com Google.';
     case 'auth/account-exists-with-different-credential':
       return 'Este e-mail já está cadastrado com outro método de entrada. Entre com seu e-mail e senha.';
+    case 'auth/invalid-action-code':
+      return 'Código ou link de confirmação inválido ou já utilizado (auth/invalid-action-code). Clique em "Reenviar" para receber um novo e-mail.';
+    case 'auth/expired-action-code':
+      return 'Este código ou link de confirmação expirou (auth/expired-action-code). Clique em "Reenviar" para receber um novo e-mail.';
     case 'auth/operation-not-allowed':
-      return 'Este método de login ainda não está ativado no Firebase Authentication.';
+      return 'Este método de login/verificação ainda não está ativado no Firebase Authentication (auth/operation-not-allowed).';
     case 'auth/unauthorized-domain':
-      return 'Este domínio ainda não foi autorizado no Firebase Authentication (adicione o domínio em Authentication → Settings → Authorized domains).';
+      return 'Este domínio ainda não foi autorizado no Firebase Authentication (auth/unauthorized-domain). Adicione o domínio em Authentication → Settings → Authorized domains.';
+    case 'auth/unauthorized-continue-uri':
+      return 'Domínio de retorno não autorizado no Firebase Authentication (auth/unauthorized-continue-uri).';
     default:
+      if (code) {
+        return `${rawMessage || 'Falha no Firebase Authentication.'} (${code})`;
+      }
       return err instanceof Error ? err.message : 'Falha na autenticação.';
   }
+}
+
+function extractFirebaseActionCode(rawInput: string): string {
+  const trimmed = String(rawInput ?? '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed) || trimmed.includes('oobCode=')) {
+    try {
+      const normalized = /^https?:\/\//i.test(trimmed)
+        ? trimmed
+        : `https://btmfood.com.br/?${trimmed.replace(/^\?/, '')}`;
+      const url = new URL(normalized);
+      const fromQuery = url.searchParams.get('oobCode');
+      if (fromQuery && fromQuery.trim()) return fromQuery.trim();
+    } catch {
+      const match = trimmed.match(/oobCode=([^&\s]+)/i);
+      if (match?.[1]) {
+        try {
+          return decodeURIComponent(match[1]).trim();
+        } catch {
+          return match[1].trim();
+        }
+      }
+    }
+  }
+  return trimmed.replace(/\s+/g, '');
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -591,16 +630,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           setVerificationStatus(null);
           return null;
         }
+        await fbUser.reload().catch(() => {});
         const portal = activePortalRef.current ?? portalScopeRef.current;
         const emailNorm = (fbUser.email || '').trim().toLowerCase();
+        const isSyntheticAlias = isPortalScopedAuthEmail(emailNorm);
         let overrides: Partial<CustomPortalSessionInfo> | undefined;
+        let emailVerificadoReal = Boolean(
+          portal === 'ADM' || isSyntheticAlias || fbUser.emailVerified
+        );
+
         if (portal === 'CLIENTE' || portal === 'LOJA' || portal === 'ENTREGADOR') {
           const resolved = await findPortalTargetByEmail(portal, emailNorm);
           if (resolved) {
+            if (resolved.emailVerificado === false) {
+              if (fbUser.emailVerified) {
+                emailVerificadoReal = true;
+                void markPortalEmailVerifiedInFirestore(portal, resolved.id);
+              } else {
+                emailVerificadoReal = false;
+              }
+            } else {
+              emailVerificadoReal = true;
+            }
             overrides = {
               targetId: resolved.id,
               email: resolved.email || emailNorm,
               nome: resolved.nome || undefined,
+              emailVerificado: emailVerificadoReal,
+            };
+          } else {
+            overrides = {
+              emailVerificado: emailVerificadoReal,
             };
           }
         }
@@ -608,7 +668,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         const status: AuthVerificationStatus = {
           uid: fbUser.uid,
           email: fbSession.email,
-          emailVerificado: true,
+          emailVerificado: fbSession.emailVerificado,
           portal,
           smtpConfigured: false,
           customSession: fbSession,
@@ -945,6 +1005,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           );
         }
         const fbUser = cred.user;
+        await fbUser.reload().catch(() => {});
+        const loggedAuthEmail = (fbUser.email || '').trim().toLowerCase();
+        const isSyntheticAliasLogin = isPortalScopedAuthEmail(loggedAuthEmail);
 
         let sessionOverrides: Partial<CustomPortalSessionInfo> = {
           email: cleanEmail,
@@ -959,6 +1022,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             cleanEmail
           ).catch(() => null);
           if (profile) {
+            let isVerifiedForPortal = true;
+            if (profile.emailVerificado === false && !isSyntheticAliasLogin) {
+              if (fbUser.emailVerified) {
+                isVerifiedForPortal = true;
+                void markPortalEmailVerifiedInFirestore(
+                  scopedPortalForLogin,
+                  profile.id
+                );
+              } else {
+                isVerifiedForPortal = false;
+                auth.languageCode = 'pt-BR';
+                void sendEmailVerification(fbUser).catch(() => {});
+              }
+            }
             sessionOverrides = {
               targetId: profile.id,
               email: profile.email || cleanEmail,
@@ -966,7 +1043,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                 profile.nome ||
                 fbUser.displayName ||
                 cleanEmail.split('@')[0],
-              emailVerificado: true,
+              emailVerificado: isVerifiedForPortal,
             };
           }
         } else if (
@@ -1502,6 +1579,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         }
         clearForcedPasswordResetState(email);
 
+        await fbUser.reload().catch(() => {});
+        const isSyntheticAliasSignup = isPortalScopedAuthEmail(authEmailUsed);
+        const needsFirebaseVerification =
+          !isSyntheticAliasSignup && !fbUser.emailVerified;
+        const initialEmailVerified = !needsFirebaseVerification;
+
         // 3. Salva o novo perfil no Firestore na coleção exclusiva do app atual, sempre guardando o e-mail real + authEmail usado
         let createdTargetId: number | null = null;
         try {
@@ -1516,7 +1599,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                   email,
                   authEmail: authEmailUsed,
                   nome,
-                  emailVerificado: true,
+                  emailVerificado: initialEmailVerified,
                 }),
               }
             );
@@ -1533,7 +1616,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                   email,
                   authEmail: authEmailUsed,
                   nome,
-                  emailVerificado: true,
+                  emailVerificado: initialEmailVerified,
                 }),
               }
             );
@@ -1550,7 +1633,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                   email,
                   authEmail: authEmailUsed,
                   nome,
-                  emailVerificado: true,
+                  emailVerificado: initialEmailVerified,
                 }),
               }
             );
@@ -1575,13 +1658,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           };
         }
 
+        // 4. Envia confirmação real pelo Firebase Authentication (usa FIREBASE_API_KEY, funciona no GitHub Pages)
+        let verificationSent = false;
+        let verificationSendError: string | undefined;
+        if (needsFirebaseVerification) {
+          try {
+            auth.languageCode = 'pt-BR';
+            await withAuthNetworkRetry(() => sendEmailVerification(fbUser));
+            verificationSent = true;
+          } catch (verifyErr: unknown) {
+            verificationSendError = translateFirebaseError(verifyErr);
+          }
+        }
+
         void recordRegisteredAccountEmail(email, portal);
 
         const fbSession = buildFirebasePortalSession(fbUser, portal, {
           targetId: createdTargetId,
           email,
           nome: nome || fbUser.displayName || email.split('@')[0],
-          emailVerificado: true,
+          emailVerificado: initialEmailVerified,
         });
         const claimedToken = await claimSingleDeviceSession({
           portal,
@@ -1596,8 +1692,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           email,
           targetId: createdTargetId,
           smtpConfigured: false,
-          sent: false,
-          needsEmailVerification: false,
+          sent: verificationSent,
+          needsEmailVerification: needsFirebaseVerification,
+          error: verificationSendError,
         };
       } finally {
         setSuppressAutoSessionRestore(false);
@@ -1634,15 +1731,57 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     []
   );
 
-  const resendFirebaseVerification = useCallback(async () => {
-    if (!auth.currentUser) return false;
+  const resendFirebaseVerification = useCallback(async (): Promise<{
+    ok: boolean;
+    error?: string;
+  }> => {
+    if (!auth.currentUser) {
+      return {
+        ok: false,
+        error: 'Sessão expirada. Faça login novamente para reenviar a confirmação.',
+      };
+    }
     try {
-      await sendEmailVerification(auth.currentUser);
-      return true;
-    } catch {
-      return false;
+      auth.languageCode = 'pt-BR';
+      await withAuthNetworkRetry(() =>
+        sendEmailVerification(auth.currentUser!)
+      );
+      return { ok: true };
+    } catch (err: unknown) {
+      return { ok: false, error: translateFirebaseError(err) };
     }
   }, []);
+
+  const verifyFirebaseEmailActionCode = useCallback(
+    async (rawCodeOrLink: string): Promise<{ ok: boolean; error?: string }> => {
+      const code = extractFirebaseActionCode(rawCodeOrLink);
+      if (!code) {
+        return {
+          ok: false,
+          error:
+            'Cole o código ou o link de confirmação enviado pelo Firebase no seu e-mail.',
+        };
+      }
+      try {
+        await withAuthNetworkRetry(() => applyActionCode(auth, code));
+        if (auth.currentUser) {
+          await auth.currentUser.reload().catch(() => {});
+        }
+        const status = await refreshVerificationStatus();
+        if (status?.emailVerificado || auth.currentUser?.emailVerified) {
+          return { ok: true };
+        }
+        return {
+          ok: false,
+          error:
+            'O código foi processado, mas o Firebase ainda não confirmou o e-mail desta conta.',
+        };
+      } catch (err: unknown) {
+        return { ok: false, error: translateFirebaseError(err) };
+      }
+    },
+    [refreshVerificationStatus]
+  );
 
   const reloadFirebaseUser = useCallback(async () => {
     if (auth.currentUser) {
@@ -1706,6 +1845,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         applyCustomPortalSession,
         sendPasswordReset,
         resendFirebaseVerification,
+        verifyFirebaseEmailActionCode,
         reloadFirebaseUser,
         refreshVerificationStatus,
         setPortalScope,

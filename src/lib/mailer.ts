@@ -72,19 +72,201 @@ function sanitizeHttpUrl(rawUrl: string | undefined): string | null {
   }
 }
 
+function cleanEnvValue(raw: string | undefined): string {
+  return String(raw ?? '')
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .trim();
+}
+
 function getSmtpConfig() {
-  // Remove espaços internos comuns em senhas de aplicativo do Gmail (ex.: "xxxx xxxx xxxx xxxx")
-  const pass = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
-  const host = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
-  const port = Number(process.env.SMTP_PORT || '587') || 587;
-  const user = process.env.SMTP_USER?.trim() || DEFAULT_SENDER_EMAIL;
-  const from = process.env.SMTP_FROM?.trim() || `BTMFood <${user}>`;
+  // Remove espaços internos comuns em senhas de aplicativo do Gmail (ex.: "xxxx xxxx xxxx xxxx") e aspas acidentais
+  const pass = cleanEnvValue(process.env.SMTP_PASS).replace(/[\s\u00A0]+/g, '');
+  const host = cleanEnvValue(process.env.SMTP_HOST) || 'smtp.gmail.com';
+  const rawPort = Number(cleanEnvValue(process.env.SMTP_PORT) || '587');
+  const port = Number.isFinite(rawPort) && rawPort > 0 ? rawPort : 587;
+  const user = cleanEnvValue(process.env.SMTP_USER) || DEFAULT_SENDER_EMAIL;
+  const rawFrom = cleanEnvValue(process.env.SMTP_FROM);
+  const from = rawFrom
+    ? rawFrom.includes('<')
+      ? rawFrom
+      : `BTMFood <${rawFrom}>`
+    : `BTMFood <${user}>`;
   return { host, port, user, pass, from };
 }
 
 export function isSmtpConfigured(): boolean {
   const cfg = getSmtpConfig();
   return Boolean(cfg.host && cfg.user && cfg.pass);
+}
+
+function sanitizeSmtpErrorDetail(raw: string, passToRedact?: string): string {
+  let clean = String(raw || '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (passToRedact && passToRedact.length >= 4) {
+    clean = clean.split(passToRedact).join('***');
+  }
+  return clean.slice(0, 220);
+}
+
+function formatSmtpDiagnosticError(
+  err: unknown,
+  cfg: { host: string; port: number; user: string; pass?: string }
+): { errorCode: string; errorMessage: string } {
+  const errObj =
+    typeof err === 'object' && err !== null
+      ? (err as {
+          code?: unknown;
+          responseCode?: unknown;
+          command?: unknown;
+          response?: unknown;
+          message?: unknown;
+        })
+      : {};
+  const code = String(errObj.code ?? '').trim();
+  const responseCode = errObj.responseCode ? String(errObj.responseCode) : '';
+  const rawMsg = sanitizeSmtpErrorDetail(
+    String(errObj.response || errObj.message || err || ''),
+    cfg.pass
+  );
+  const errorCode = responseCode
+    ? code
+      ? `${code}/${responseCode}`
+      : `SMTP_${responseCode}`
+    : code || 'SMTP_ERROR';
+
+  if (
+    responseCode === '535' ||
+    code === 'EAUTH' ||
+    /535|Username and Password not accepted|Invalid login/i.test(rawMsg)
+  ) {
+    return {
+      errorCode,
+      errorMessage: `Erro SMTP (${errorCode}): O Gmail recusou a autenticação de ${cfg.user}. Verifique se SMTP_PASS nas Secrets é uma Senha de App válida de 16 letras (sem espaços) e se a Verificação em 2 Etapas está ativa.`,
+    };
+  }
+
+  if (
+    responseCode === '534' ||
+    responseCode === '530' ||
+    /Application-specific password|WebLoginRequired/i.test(rawMsg)
+  ) {
+    return {
+      errorCode,
+      errorMessage: `Erro SMTP (${errorCode}): O Gmail bloqueou o acesso por exigir Senha de App ativa para ${cfg.user}.`,
+    };
+  }
+
+  if (
+    code === 'ETIMEDOUT' ||
+    code === 'ECONNECTION' ||
+    code === 'ESOCKET' ||
+    code === 'ECONNREFUSED' ||
+    code === 'ENOTFOUND' ||
+    code === 'EDNS'
+  ) {
+    return {
+      errorCode,
+      errorMessage: `Erro SMTP (${errorCode}): Não foi possível conectar em ${cfg.host}:${cfg.port}. ${rawMsg || 'Conexão recusada ou expirou.'}`,
+    };
+  }
+
+  return {
+    errorCode,
+    errorMessage: `Erro SMTP (${errorCode}) em ${cfg.host}:${cfg.port}: ${
+      rawMsg || 'Falha ao entregar o e-mail.'
+    }`,
+  };
+}
+
+function createSmtpTransporter(cfg: {
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+}) {
+  return nodemailer.createTransport({
+    host: cfg.host,
+    port: cfg.port,
+    secure: cfg.port === 465,
+    requireTLS: cfg.port === 587,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
+    auth: { user: cfg.user, pass: cfg.pass },
+    tls: { minVersion: 'TLSv1.2' },
+  });
+}
+
+export async function verifySmtpConnection(): Promise<{
+  ok: boolean;
+  smtpConfigured: boolean;
+  host: string;
+  port: number;
+  verifiedPort?: number;
+  user: string;
+  from: string;
+  passConfigured: boolean;
+  passLength: number;
+  errorCode?: string;
+  errorMessage?: string;
+}> {
+  const cfg = getSmtpConfig();
+  const baseInfo = {
+    smtpConfigured: Boolean(cfg.host && cfg.user && cfg.pass),
+    host: cfg.host,
+    port: cfg.port,
+    user: cfg.user,
+    from: cfg.from,
+    passConfigured: Boolean(cfg.pass),
+    passLength: cfg.pass.length,
+  };
+
+  if (!baseInfo.smtpConfigured) {
+    return {
+      ...baseInfo,
+      ok: false,
+      errorCode: 'SMTP_NOT_CONFIGURED',
+      errorMessage:
+        'Secret SMTP_PASS não encontrada no servidor. Configure SMTP_USER e SMTP_PASS nas Secrets.',
+    };
+  }
+
+  try {
+    const t587 = createSmtpTransporter(cfg);
+    await t587.verify();
+    return { ...baseInfo, ok: true, verifiedPort: cfg.port };
+  } catch (err) {
+    const diag587 = formatSmtpDiagnosticError(err, cfg);
+    const isAuthError =
+      diag587.errorCode.includes('EAUTH') || diag587.errorCode.includes('535');
+    if (cfg.port === 587 && !isAuthError) {
+      try {
+        const t465 = createSmtpTransporter({ ...cfg, port: 465 });
+        await t465.verify();
+        return { ...baseInfo, ok: true, verifiedPort: 465 };
+      } catch (err465) {
+        const diag465 = formatSmtpDiagnosticError(err465, {
+          ...cfg,
+          port: 465,
+        });
+        return {
+          ...baseInfo,
+          ok: false,
+          errorCode: diag465.errorCode,
+          errorMessage: diag465.errorMessage,
+        };
+      }
+    }
+    return {
+      ...baseInfo,
+      ok: false,
+      errorCode: diag587.errorCode,
+      errorMessage: diag587.errorMessage,
+    };
+  }
 }
 
 export async function sendVerificationCodeEmail(params: {
@@ -100,15 +282,10 @@ export async function sendVerificationCodeEmail(params: {
     return { sent: false, smtpConfigured: false };
   }
 
-  const { host, port, user, pass, from } = getSmtpConfig();
+  const cfg = getSmtpConfig();
+  const { from } = cfg;
 
-  const transporter = nodemailer.createTransport({
-    host,
-    port,
-    secure: port === 465,
-    requireTLS: port === 587,
-    auth: { user, pass },
-  });
+  const transporter = createSmtpTransporter(cfg);
 
   const recipientName = params.nome?.trim() || 'Olá';
   const safeName = escapeHtml(recipientName);
@@ -219,7 +396,8 @@ export async function sendVerificationCodeEmail(params: {
     });
     return { sent: true, smtpConfigured: true };
   } catch (err) {
-    console.error('Failed to send verification email via SMTP:', err);
+    const diag = formatSmtpDiagnosticError(err, cfg);
+    console.error('[SMTP Verification Email Error]', diag.errorCode, diag.errorMessage);
     return { sent: false, smtpConfigured: true };
   }
 }
@@ -229,20 +407,35 @@ export async function sendClienteEmailOtpCode(params: {
   code: string;
   purpose: 'SIGNUP' | 'PASSWORD_RESET' | 'ENTREGADOR_LOGIN';
   portalLabel?: string;
-}): Promise<{ sent: boolean; smtpConfigured: boolean }> {
-  const configured = isSmtpConfigured();
-  if (!configured) {
-    return { sent: false, smtpConfigured: false };
+}): Promise<{
+  sent: boolean;
+  smtpConfigured: boolean;
+  smtpHost?: string;
+  smtpPort?: number;
+  smtpResponse?: string;
+  errorCode?: string;
+  errorMessage?: string;
+}> {
+  const cfg = getSmtpConfig();
+  if (!cfg.host || !cfg.user || !cfg.pass) {
+    const missing = [!cfg.user ? 'SMTP_USER' : '', !cfg.pass ? 'SMTP_PASS' : '']
+      .filter(Boolean)
+      .join(', ');
+    const msg = `Envio de e-mail não configurado no servidor: faltando ${
+      missing || 'SMTP_PASS'
+    } nas Secrets.`;
+    console.error('[SMTP OTP Config Missing]', msg);
+    return {
+      sent: false,
+      smtpConfigured: false,
+      smtpHost: cfg.host,
+      smtpPort: cfg.port,
+      errorCode: 'SMTP_NOT_CONFIGURED',
+      errorMessage: msg,
+    };
   }
 
-  const { host, port, user, pass, from } = getSmtpConfig();
-  const transporter = nodemailer.createTransport({
-    host,
-    port,
-    secure: port === 465,
-    requireTLS: port === 587,
-    auth: { user, pass },
-  });
+  const transporter = createSmtpTransporter(cfg);
 
   const cleanCode = String(params.code ?? '').replace(/\D/g, '').slice(0, 6);
   const safeCode = escapeHtml(cleanCode);
@@ -275,13 +468,15 @@ export async function sendClienteEmailOtpCode(params: {
       <p style="color:#333333;font-size:13px;line-height:1.5;margin:14px 0 0;">
         Seu código do BTM Food é: <strong>${safeCode}</strong>. Vale por 10 minutos. Não compartilhe com ninguém.
       </p>
-      <p style="color:#6B7280;font-size:11px;margin-top:16px;">Enviado por BTM Food (${DEFAULT_SENDER_EMAIL}). Se você não solicitou este código, ignore este e-mail.</p>
+      <p style="color:#6B7280;font-size:11px;margin-top:16px;">Enviado por BTM Food (${escapeHtml(
+        cfg.user
+      )}). Se você não solicitou este código, ignore este e-mail.</p>
     </div>
   `;
 
   const mailOptions = {
-    from,
-    replyTo: user,
+    from: cfg.from,
+    replyTo: cfg.user,
     to: params.to,
     subject,
     text,
@@ -289,29 +484,71 @@ export async function sendClienteEmailOtpCode(params: {
   };
 
   try {
-    await transporter.sendMail(mailOptions);
-    return { sent: true, smtpConfigured: true };
+    const info = await transporter.sendMail(mailOptions);
+    console.info(
+      `[SMTP OTP Sent] host=${cfg.host}:${cfg.port} user=${cfg.user} to=${params.to} accepted=${JSON.stringify(
+        info.accepted
+      )} rejected=${JSON.stringify(info.rejected)} response=${info.response}`
+    );
+    return {
+      sent: true,
+      smtpConfigured: true,
+      smtpHost: cfg.host,
+      smtpPort: cfg.port,
+      smtpResponse: String(info.response || '250 OK'),
+    };
   } catch (err) {
-    if (port === 587) {
+    const diag = formatSmtpDiagnosticError(err, cfg);
+    console.error(
+      `[SMTP OTP Error] host=${cfg.host}:${cfg.port} user=${cfg.user} code=${diag.errorCode} detail=${diag.errorMessage}`
+    );
+
+    const isAuthError =
+      diag.errorCode.includes('EAUTH') || diag.errorCode.includes('535');
+
+    if (cfg.port === 587 && !isAuthError) {
       try {
-        const sslTransporter = nodemailer.createTransport({
-          host,
-          port: 465,
-          secure: true,
-          auth: { user, pass },
-        });
-        await sslTransporter.sendMail(mailOptions);
-        return { sent: true, smtpConfigured: true };
-      } catch (sslErr) {
-        console.error(
-          'Failed to send OTP email via SMTP (587 & 465 fallback):',
-          sslErr
+        const sslTransporter = createSmtpTransporter({ ...cfg, port: 465 });
+        const info465 = await sslTransporter.sendMail(mailOptions);
+        console.info(
+          `[SMTP OTP Sent 465 Fallback] host=${cfg.host}:465 user=${cfg.user} to=${params.to} accepted=${JSON.stringify(
+            info465.accepted
+          )} response=${info465.response}`
         );
-        return { sent: false, smtpConfigured: true };
+        return {
+          sent: true,
+          smtpConfigured: true,
+          smtpHost: cfg.host,
+          smtpPort: 465,
+          smtpResponse: String(info465.response || '250 OK'),
+        };
+      } catch (sslErr) {
+        const diag465 = formatSmtpDiagnosticError(sslErr, {
+          ...cfg,
+          port: 465,
+        });
+        console.error(
+          `[SMTP OTP Error 465 Fallback] host=${cfg.host}:465 user=${cfg.user} code=${diag465.errorCode} detail=${diag465.errorMessage}`
+        );
+        return {
+          sent: false,
+          smtpConfigured: true,
+          smtpHost: cfg.host,
+          smtpPort: 465,
+          errorCode: diag465.errorCode,
+          errorMessage: diag465.errorMessage,
+        };
       }
     }
-    console.error('Failed to send Cliente OTP email via SMTP:', err);
-    return { sent: false, smtpConfigured: true };
+
+    return {
+      sent: false,
+      smtpConfigured: true,
+      smtpHost: cfg.host,
+      smtpPort: cfg.port,
+      errorCode: diag.errorCode,
+      errorMessage: diag.errorMessage,
+    };
   }
 }
 

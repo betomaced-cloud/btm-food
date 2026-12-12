@@ -183,6 +183,8 @@ export interface SendClienteOtpResult {
   status: number;
   sent: boolean;
   smtpConfigured: boolean;
+  smtpFallbackAllowed?: boolean;
+  smtpErrorCode?: string;
   expiresInSeconds?: number;
   resendCooldownSeconds?: number;
   retryAfterSeconds?: number;
@@ -285,8 +287,11 @@ export async function requestClienteEmailOtp(params: {
       status: 503,
       sent: false,
       smtpConfigured: false,
+      smtpFallbackAllowed: true,
+      smtpErrorCode: mailRes.errorCode || 'SMTP_NOT_CONFIGURED',
       error:
-        'O envio de e-mail SMTP ainda não está configurado no servidor (configure SMTP_PASS em Secrets para disparar o código por btmfoodcaparao@gmail.com).',
+        mailRes.errorMessage ||
+        'O envio de e-mail SMTP ainda não está configurado no servidor (configure SMTP_USER e SMTP_PASS nas Secrets).',
     };
   }
 
@@ -297,8 +302,11 @@ export async function requestClienteEmailOtp(params: {
       status: 502,
       sent: false,
       smtpConfigured: true,
+      smtpFallbackAllowed: true,
+      smtpErrorCode: mailRes.errorCode || 'SMTP_SEND_FAILED',
       error:
-        'Não foi possível enviar o e-mail com o código agora. Verifique o endereço digitado e tente novamente em instantes.',
+        mailRes.errorMessage ||
+        'Falha ao enviar o e-mail pelo servidor SMTP. Verifique as credenciais em Secrets.',
     };
   }
 

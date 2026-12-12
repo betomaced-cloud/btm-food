@@ -107,6 +107,7 @@ function createSafeFirebaseAuth(): Auth {
 }
 
 export const auth = createSafeFirebaseAuth();
+auth.languageCode = 'pt-BR';
 
 export enum OperationType {
   CREATE = 'create',

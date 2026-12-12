@@ -38,7 +38,11 @@ import {
 } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { AMBIENTE } from './src/lib/ambiente.ts';
-import { hashPasswordScrypt, isSmtpConfigured } from './src/lib/mailer.ts';
+import {
+  hashPasswordScrypt,
+  isSmtpConfigured,
+  verifySmtpConnection,
+} from './src/lib/mailer.ts';
 import {
   consumeClienteVerifiedToken,
   normalizeOtpPurpose,
@@ -1193,6 +1197,15 @@ app.post('/api/auth/cliente-email-otp/verify', handleVerifyEmailOtpRoute);
 app.post('/api/auth/cliente-email-otp/consume-signup', (req, res) => {
   req.body = { ...(req.body ?? {}), purpose: 'SIGNUP' };
   handleConsumeEmailOtpRoute(req, res);
+});
+
+app.get('/api/auth/email-otp/health', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ ok: false, error: 'Origem não autorizada.' });
+    return;
+  }
+  const diag = await verifySmtpConnection();
+  res.status(diag.ok ? 200 : 503).json(diag);
 });
 
 app.post('/api/auth/email-otp/send', handleSendEmailOtpRoute);
