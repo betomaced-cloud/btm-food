@@ -401,6 +401,7 @@ const BtmfoodWorkspace: React.FC = () => {
     applyCustomPortalSession,
     sendPasswordReset,
     resendFirebaseVerification,
+    recheckPendingUnverifiedEmail,
     verifyFirebaseEmailActionCode,
     reloadFirebaseUser,
     refreshVerificationStatus,
@@ -540,14 +541,22 @@ const BtmfoodWorkspace: React.FC = () => {
       clearAuthError();
       if (target === 'CLIENTE') {
         setSelectedPortal(null);
-        if (isAuthenticated && customSession?.portal === 'CLIENTE') {
+        if (
+          isAuthenticated &&
+          isEmailConfirmed &&
+          customSession?.portal === 'CLIENTE'
+        ) {
           setEnteredPortal('CLIENTE');
         } else {
           setEnteredPortal(null);
         }
       } else {
         setSelectedPortal(target);
-        if (isAuthenticated && customSession?.portal === target) {
+        if (
+          isAuthenticated &&
+          isEmailConfirmed &&
+          customSession?.portal === target
+        ) {
           setEnteredPortal(target);
         } else {
           setEnteredPortal(null);
@@ -586,12 +595,16 @@ const BtmfoodWorkspace: React.FC = () => {
         setEnteredPortal(null);
       } else if (resolved.app && resolved.app !== 'CLIENTE') {
         setSelectedPortal(resolved.app);
-        if (customSession?.portal !== resolved.app) {
+        if (customSession?.portal !== resolved.app || !isEmailConfirmed) {
           setEnteredPortal(null);
         }
       } else {
         setSelectedPortal(null);
-        if (customSession?.portal === 'CLIENTE' && isAuthenticated) {
+        if (
+          customSession?.portal === 'CLIENTE' &&
+          isAuthenticated &&
+          isEmailConfirmed
+        ) {
           setEnteredPortal('CLIENTE');
         } else {
           setEnteredPortal(null);
@@ -1239,7 +1252,12 @@ const BtmfoodWorkspace: React.FC = () => {
 
   const isAdmSessionAuthorized = customSession?.portal === 'ADM';
   const isCurrentPortalAuthorized = Boolean(
-    customSession && enteredPortal && customSession.portal === enteredPortal
+    isAuthenticated &&
+      isEmailConfirmed &&
+      customSession &&
+      enteredPortal &&
+      customSession.portal === enteredPortal &&
+      (customSession.portal === 'ADM' || Boolean(user?.emailVerified === true))
   );
 
   const resolvedBootstrapPortal: AppMode =
@@ -1516,6 +1534,9 @@ const BtmfoodWorkspace: React.FC = () => {
         window.clearInterval(gpsHeartbeatRef.current.intervalId);
         gpsHeartbeatRef.current = null;
       }
+    } else {
+      // Usuário autenticado mas com e-mail NÃO verificado no Firebase: nunca abrir nenhum portal
+      setEnteredPortal(null);
     }
   }, [
     isAuthenticated,
@@ -2390,7 +2411,13 @@ const BtmfoodWorkspace: React.FC = () => {
       pendingPortalRef.current = null;
       setBootstrapError(null);
       setUsingFallbackData(false);
-      enterPortalWithSplash(portal);
+      if (portal === 'ADM' || session.emailVerificado === true) {
+        enterPortalWithSplash(portal);
+      } else {
+        setEnteredPortal(null);
+        setGateError('Confirme seu email antes de entrar.');
+        setGateInfo(null);
+      }
     } finally {
       setGoogleLoginBusy(false);
     }
@@ -2721,17 +2748,19 @@ const BtmfoodWorkspace: React.FC = () => {
       setEntregadorFaceSessionOk(true);
     }
 
-    if (result.session?.emailVerificado) {
+    if (result.session?.emailVerificado === true) {
       enterPortalWithSplash(portal);
       pendingPortalRef.current = null;
     } else {
+      pendingPortalRef.current = null;
+      setEnteredPortal(null);
       if (result.error) {
         setGateError(result.error);
         setGateInfo(null);
         setGateResendCooldown(0);
       } else {
         setGateError(null);
-        setGateResendCooldown(60);
+        setGateResendCooldown(result.sent ? 60 : 0);
         setGateInfo(
           `Link de confirmação enviado pelo Firebase para ${normalizedSignupEmail}. Verifique sua caixa de entrada ou spam e clique no link para confirmar.`
         );
@@ -2875,12 +2904,18 @@ const BtmfoodWorkspace: React.FC = () => {
   };
 
   const handleResendGateCode = async () => {
-    if (!activeUserEmail || !customSession || gateResendCooldown > 0) return;
+    const targetEmail = activeUserEmail || unverifiedEmailBlock?.email || '';
+    if (!targetEmail || gateResendCooldown > 0) return;
     setGateError(null);
     setGateInfo(null);
     setGateBusy(true);
     try {
       const res = await resendFirebaseVerification();
+      if (res.alreadyVerified) {
+        setGateBusy(false);
+        await handleCheckLinkNow();
+        return;
+      }
       if (!res.ok) {
         setGateError(
           res.error ||
@@ -2890,7 +2925,7 @@ const BtmfoodWorkspace: React.FC = () => {
       }
       setGateResendCooldown(60);
       setGateInfo(
-        `Novo link de verificação enviado pelo Firebase para ${activeUserEmail}. Abra sua caixa de entrada ou spam e clique no link para confirmar.`
+        `Novo link de verificação enviado pelo Firebase para ${targetEmail}. Abra sua caixa de entrada ou spam e clique no link para confirmar.`
       );
     } catch (err: unknown) {
       setGateError(
@@ -2908,27 +2943,82 @@ const BtmfoodWorkspace: React.FC = () => {
     setGateInfo(null);
     setGateBusy(true);
     try {
-      const verified = await reloadFirebaseUser();
-      if (!verified) {
-        setGateError(
-          'Seu e-mail ainda não foi confirmado no Firebase. Verifique seu e-mail (Caixa de entrada ou Spam) e clique no link para confirmar.'
-        );
-      } else {
-        if (selfRegisteredEntregadorRef.current) {
-          setVerifiedEntregadorId(selfRegisteredEntregadorRef.current);
-          setEntregadorFaceSessionOk(true);
-          selfRegisteredEntregadorRef.current = null;
-        }
-        const nextPortal =
-          customSession?.portal || pendingPortalRef.current || selectedPortal;
-        if (nextPortal && customSession?.portal === nextPortal) {
-          enterPortalWithSplash(nextPortal);
-          pendingPortalRef.current = null;
+      if (isAuthenticated) {
+        const verified = await reloadFirebaseUser();
+        if (!verified) {
+          setGateError(
+            'Seu e-mail ainda não foi confirmado no Firebase. Verifique seu e-mail (Caixa de entrada ou Spam) e clique no link para confirmar.'
+          );
         } else {
-          pendingPortalRef.current = null;
+          if (selfRegisteredEntregadorRef.current) {
+            setVerifiedEntregadorId(selfRegisteredEntregadorRef.current);
+            setEntregadorFaceSessionOk(true);
+            selfRegisteredEntregadorRef.current = null;
+          }
+          const nextPortal =
+            customSession?.portal || pendingPortalRef.current || selectedPortal;
+          if (nextPortal && customSession?.portal === nextPortal) {
+            enterPortalWithSplash(nextPortal);
+            pendingPortalRef.current = null;
+          } else {
+            pendingPortalRef.current = null;
+          }
+          notify('ok', 'E-mail confirmado com sucesso pelo Firebase!');
         }
-        notify('ok', 'E-mail confirmado com sucesso pelo Firebase!');
+        return;
       }
+
+      const recheck = await recheckPendingUnverifiedEmail();
+      if (recheck.ok && recheck.session) {
+        if (recheck.session.portal === 'ENTREGADOR') {
+          if (
+            selfRegisteredEntregadorRef.current &&
+            (!recheck.session.targetId ||
+              selfRegisteredEntregadorRef.current === recheck.session.targetId)
+          ) {
+            setVerifiedEntregadorId(selfRegisteredEntregadorRef.current);
+            setEntregadorFaceSessionOk(true);
+            selfRegisteredEntregadorRef.current = null;
+          } else {
+            if (recheck.session.targetId) {
+              setVerifiedEntregadorId(recheck.session.targetId);
+            }
+            setEntregadorFaceSessionOk(false);
+          }
+        }
+        pendingPortalRef.current = null;
+        setBootstrapError(null);
+        setUsingFallbackData(false);
+        enterPortalWithSplash(recheck.session.portal);
+        notify('ok', 'E-mail confirmado com sucesso pelo Firebase!');
+        return;
+      }
+
+      if (recheck.needsLogin) {
+        const emailToPrefill = unverifiedEmailBlock?.email || '';
+        const portalToOpen = unverifiedEmailBlock?.portal || selectedPortal;
+        clearUnverifiedEmailBlock();
+        setGateError(null);
+        setGateInfo(null);
+        if (emailToPrefill) {
+          setLoginIdentifier(emailToPrefill);
+        }
+        if (portalToOpen && portalToOpen !== 'CLIENTE') {
+          setSelectedPortal(portalToOpen);
+        } else if (portalToOpen === 'CLIENTE') {
+          setSelectedPortal('CLIENTE');
+        }
+        setLoginSuccessMsg(
+          'Se você já clicou no link do seu e-mail, informe sua senha abaixo para entrar.'
+        );
+        setPortalAuthView('login');
+        return;
+      }
+
+      setGateError(
+        recheck.error ||
+          'Seu e-mail ainda não foi confirmado no Firebase. Verifique seu e-mail (Caixa de entrada ou Spam) e clique no link para confirmar.'
+      );
     } catch (err: unknown) {
       setGateError(
         err instanceof Error
@@ -3780,14 +3870,9 @@ const BtmfoodWorkspace: React.FC = () => {
     );
   }
 
-  // Mandatory email verification gate (bloqueia cadastro não confirmado E qualquer tentativa de login sem emailVerified = true no Firebase)
+  // Mandatory email verification gate (bloqueia cadastro não confirmado, restauração de sessão e qualquer tentativa de login sem emailVerified = true no Firebase)
   const emailGateMatchesActiveApp = Boolean(
-    isAuthenticated &&
-      !isEmailConfirmed &&
-      portalAuthView !== 'esqueci' &&
-      !showPortalLauncher &&
-      (!selectedPortal || customSession?.portal === selectedPortal) &&
-      (!dedicatedApp || customSession?.portal === dedicatedApp)
+    isAuthenticated && !isEmailConfirmed && portalAuthView !== 'esqueci'
   );
   const blockedUnverifiedLoginScreen = Boolean(
     !isAuthenticated &&
@@ -3810,7 +3895,7 @@ const BtmfoodWorkspace: React.FC = () => {
     const effectiveGateInfo =
       gateInfo ||
       (isLoggedOutUnverifiedBlock && unverifiedEmailBlock?.sent
-        ? `Enviamos um link de confirmação pelo Firebase para ${displayGateEmail}. Abra sua caixa de entrada (ou Spam), clique no link e volte para fazer login.`
+        ? `Enviamos um link de confirmação pelo Firebase para ${displayGateEmail}. Abra sua caixa de entrada (ou Spam), clique no link e depois clique em "Já cliquei no link — Entrar".`
         : null);
 
     return (
@@ -3825,7 +3910,7 @@ const BtmfoodWorkspace: React.FC = () => {
                 VERIFICAÇÃO DE E-MAIL · FIREBASE
               </span>
               <h1 className="text-lg font-extrabold text-neutral-900 mt-1 leading-tight">
-                Verifique seu email e clique no link para confirmar
+                Verifique seu email e clique no link
               </h1>
             </div>
           </div>
@@ -3839,7 +3924,7 @@ const BtmfoodWorkspace: React.FC = () => {
             </p>
             <p>
               Enviamos um link oficial pelo <strong>Firebase Authentication</strong>.
-              Abra sua caixa de entrada (verifique também a pasta de <strong>Spam / Lixo eletrônico</strong>) e <strong>clique no link de confirmação</strong>.
+              Abra sua caixa de entrada (verifique também a pasta de <strong>Spam / Lixo eletrônico</strong>) e <strong>clique no link de confirmação</strong> para liberar seu acesso.
             </p>
           </div>
 
@@ -3856,62 +3941,55 @@ const BtmfoodWorkspace: React.FC = () => {
           )}
 
           <div className="space-y-2.5 pt-2 border-t border-[#FFF0E6]">
-            {!isLoggedOutUnverifiedBlock ? (
-              <>
-                <button
-                  type="button"
-                  disabled={gateBusy}
-                  onClick={handleCheckLinkNow}
-                  className="w-full h-12 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  {gateBusy
-                    ? 'Verificando no Firebase...'
-                    : 'Já cliquei no link — Entrar no BTMFood'}
-                </button>
+            <button
+              type="button"
+              disabled={gateBusy}
+              onClick={handleCheckLinkNow}
+              className="w-full h-12 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              {gateBusy
+                ? 'Verificando no Firebase...'
+                : 'Já cliquei no link — Entrar no BTMFood'}
+            </button>
 
-                <button
-                  type="button"
-                  disabled={gateBusy || gateResendCooldown > 0}
-                  onClick={handleResendGateCode}
-                  className="w-full h-11 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
-                >
-                  <RefreshCw className={`w-4 h-4 ${gateBusy ? 'animate-spin' : ''}`} />
-                  {gateResendCooldown > 0
-                    ? `REENVIAR LINK EM ${gateResendCooldown}s`
-                    : 'REENVIAR LINK DE VERIFICAÇÃO'}
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  clearUnverifiedEmailBlock();
-                  setGateError(null);
-                  setGateInfo(null);
-                  setLoginIdentifier(displayGateEmail);
-                  setPortalAuthView('login');
-                }}
-                className="w-full h-12 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                Já cliquei no link — Voltar para o Login
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={gateBusy || gateResendCooldown > 0}
+              onClick={handleResendGateCode}
+              className="w-full h-11 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${gateBusy ? 'animate-spin' : ''}`} />
+              {gateResendCooldown > 0
+                ? `Reenviar link em ${gateResendCooldown}s`
+                : 'Reenviar link'}
+            </button>
           </div>
 
           <button
             type="button"
             onClick={() => {
+              const targetEmail =
+                displayGateEmail !== 'Sem e-mail' ? displayGateEmail : '';
+              const targetPortal = unverifiedEmailBlock?.portal || selectedPortal;
               clearUnverifiedEmailBlock();
               setGateError(null);
               setGateInfo(null);
+              if (targetEmail) {
+                setLoginIdentifier(targetEmail);
+              }
+              if (targetPortal && targetPortal !== 'CLIENTE') {
+                setSelectedPortal(targetPortal);
+              } else if (targetPortal === 'CLIENTE') {
+                setSelectedPortal('CLIENTE');
+              }
+              setPortalAuthView('login');
               void handleSignOutAll();
             }}
             className="w-full h-9 rounded-xl text-xs font-bold text-neutral-500 hover:text-[#FF6A00] inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            Sair e usar outro e-mail
+            Voltar para o Login / usar outro e-mail
           </button>
         </div>
       </div>
@@ -3921,6 +3999,7 @@ const BtmfoodWorkspace: React.FC = () => {
   // Launcher & Portal Auth Screens
   if (
     !isAuthenticated ||
+    !isEmailConfirmed ||
     !enteredPortal ||
     !isCurrentPortalAuthorized
   ) {
@@ -4115,9 +4194,12 @@ const BtmfoodWorkspace: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    if (customSession?.portal !== activePortalMeta.id) {
+                    if (
+                      customSession?.portal !== activePortalMeta.id ||
+                      !isEmailConfirmed
+                    ) {
                       setPortalFormError(
-                        'Faça login com sua conta cadastrada neste aplicativo.'
+                        'Confirme seu e-mail pelo link do Firebase e faça login novamente.'
                       );
                       return;
                     }

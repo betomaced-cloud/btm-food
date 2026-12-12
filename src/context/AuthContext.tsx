@@ -162,6 +162,7 @@ interface AuthContextValue {
     identifier: string;
     password: string;
     admSubMode?: 'ADMINISTRATIVO' | 'COLABORADOR';
+    skipAutoResend?: boolean;
   }) => Promise<CustomPortalSessionInfo | null>;
   portalGoogleLogin: (payload: {
     portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
@@ -202,7 +203,18 @@ interface AuthContextValue {
     email: string,
     portal?: AccountPortalKind
   ) => Promise<boolean>;
-  resendFirebaseVerification: () => Promise<{ ok: boolean; error?: string }>;
+  resendFirebaseVerification: () => Promise<{
+    ok: boolean;
+    alreadyVerified?: boolean;
+    needsLogin?: boolean;
+    error?: string;
+  }>;
+  recheckPendingUnverifiedEmail: () => Promise<{
+    ok: boolean;
+    session?: CustomPortalSessionInfo | null;
+    needsLogin?: boolean;
+    error?: string;
+  }>;
   verifyFirebaseEmailActionCode: (
     rawCodeOrLink: string
   ) => Promise<{ ok: boolean; requiresRelogin?: boolean; error?: string }>;
@@ -481,6 +493,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   );
   const activePortalRef = useRef<PortalType | null>(null);
   const wrongPasswordCountRef = useRef<number>(0);
+  // Credenciais mantidas SOMENTE em memória React (nunca em localStorage/sessionStorage) apenas para o botão "Reenviar link" e "Já cliquei no link"
+  const pendingUnverifiedCredsRef = useRef<{
+    email: string;
+    authEmail: string;
+    password: string;
+    portal: PortalType;
+  } | null>(null);
 
   const setPortalScope = useCallback((nextPortal: PortalType) => {
     if (portalScopeRef.current === nextPortal) return;
@@ -519,6 +538,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       smtpConfigured = false,
       token?: string | null
     ) => {
+      // Trava de segurança absoluta: nunca aplica sessão para Cliente/Loja/Entregador se emailVerified !== true no Firebase
+      if (session.portal !== 'ADM' && !fbUser.emailVerified) {
+        console.warn(
+          '[BTMFood Auth] Sessão bloqueada: user.emailVerified é false no Firebase.'
+        );
+        void firebaseSignOut(auth).catch(() => {});
+        clearStaleBrowserSessionData();
+        activePortalRef.current = null;
+        persistSessionToken(null, session.portal);
+        writeLastFirebasePortal(null);
+        writeCachedVerificationStatus(null);
+        setActiveSingleSessionToken(null);
+        setUser(null);
+        setCustomSession(null);
+        setVerificationStatus(null);
+        return;
+      }
+      pendingUnverifiedCredsRef.current = null;
+      setUnverifiedEmailBlock(null);
       setUser(fbUser);
       setAuthError(null);
       setSessionKickedMessage(null);
@@ -547,10 +585,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     () => setSessionKickedMessage(null),
     []
   );
-  const clearUnverifiedEmailBlock = useCallback(
-    () => setUnverifiedEmailBlock(null),
-    []
-  );
+  const clearUnverifiedEmailBlock = useCallback(() => {
+    pendingUnverifiedCredsRef.current = null;
+    setUnverifiedEmailBlock(null);
+  }, []);
   const setAuthErrorMessage = useCallback(
     (msg: string | null) => setAuthError(msg),
     []
@@ -648,95 +686,160 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
       if (!active) return;
       if (isAutoSessionRestoreSuppressed()) return;
-      setUser(fbUser);
 
-      // App Entregador nunca restaura sessão automaticamente — exige login + verificação facial
-      if (targetPortal === 'ENTREGADOR') {
-        sessionTokenRef.current = null;
+      if (!fbUser) {
         activePortalRef.current = null;
+        setUser(null);
         setCustomSession(null);
         setVerificationStatus(null);
         setLoading(false);
         return;
       }
 
-      if (fbUser) {
-        const lastPortal = readLastFirebasePortal();
-        const emailNorm = (fbUser.email || '').trim().toLowerCase();
-        const isPortalAllowedForAutoRestore =
-          lastPortal === targetPortal ||
-          (targetPortal === 'ADM' && emailNorm === 'beto.maced@gmail.com');
+      const emailNorm = (fbUser.email || '').trim().toLowerCase();
 
-        if (!isPortalAllowedForAutoRestore || !emailNorm) {
-          setCustomSession(null);
-          setVerificationStatus(null);
-          setLoading(false);
-          return;
-        }
-
+      // RESTAURAÇÃO DE SESSÃO (Cliente, Loja e Entregador):
+      // SEMPRE faz fbUser.reload() e checa fbUser.emailVerified no Firebase ANTES de qualquer coisa.
+      // Se emailVerified for false (ou reload falhar), faz signOut() imediato e bloqueia na tela de verificação.
+      if (targetPortal !== 'ADM') {
         void (async () => {
           try {
-            if (targetPortal === 'CLIENTE' || targetPortal === 'LOJA') {
-              const resolved = await findPortalTargetByEmail(
-                targetPortal,
-                emailNorm
-              ).catch(() => null);
+            let reloadSucceeded = false;
+            try {
+              await fbUser.reload();
+              reloadSucceeded = true;
+            } catch (reloadErr) {
+              console.error(
+                '[BTMFood Auth] Falha no user.reload() ao restaurar sessão:',
+                reloadErr
+              );
+            }
+            if (!active) return;
+
+            const freshUser = auth.currentUser || fbUser;
+            const isVerifiedOnFirebase = Boolean(
+              reloadSucceeded && freshUser.emailVerified === true
+            );
+
+            if (!isVerifiedOnFirebase) {
+              const resolvedForDisplay = emailNorm
+                ? await findPortalTargetByEmail(targetPortal, emailNorm).catch(
+                    () => null
+                  )
+                : null;
+              await firebaseSignOut(auth).catch(() => {});
+              clearStaleBrowserSessionData();
+              activePortalRef.current = null;
+              sessionTokenRef.current = null;
+              persistSessionToken(null, targetPortal);
+              clearAllLocalSingleSessionTokens();
+              writeLastFirebasePortal(null);
+              writeCachedVerificationStatus(null);
               if (!active) return;
-              // Se o usuário autenticado for um alias de OUTRO portal, não restaura neste app
-              if (
-                isPortalScopedAuthEmail(emailNorm) &&
-                !resolved
-              ) {
-                activePortalRef.current = null;
-                setCustomSession(null);
-                setVerificationStatus(null);
-                setLoading(false);
-                return;
-              }
-              await fbUser.reload().catch(() => {});
-              if (!active) return;
-              if (!fbUser.emailVerified) {
-                await firebaseSignOut(auth).catch(() => {});
-                activePortalRef.current = null;
-                setUser(null);
-                setCustomSession(null);
-                setVerificationStatus(null);
-                setAuthError('Confirme seu email antes de entrar.');
-                setUnverifiedEmailBlock({
-                  email: resolved?.email || emailNorm,
-                  portal: targetPortal,
-                  message: 'Confirme seu email antes de entrar',
-                  sent: false,
-                });
-                setLoading(false);
-                return;
-              }
-              const displayEmail = resolved?.email || emailNorm;
-              const fbSession = buildFirebasePortalSession(fbUser, targetPortal, {
-                targetId: resolved?.id ?? null,
-                email: displayEmail,
-                nome:
-                  resolved?.nome ||
-                  fbUser.displayName ||
-                  displayEmail.split('@')[0],
-                emailVerificado: true,
-              });
-              const check = await verifyRestoredSingleDeviceSession({
+              setActiveSingleSessionToken(null);
+              setUser(null);
+              setCustomSession(null);
+              setVerificationStatus(null);
+              setAuthError('Confirme seu email antes de entrar.');
+              setUnverifiedEmailBlock({
+                email: resolvedForDisplay?.email || emailNorm || '',
                 portal: targetPortal,
-                uid: fbUser.uid,
-                targetId: fbSession.targetId,
+                message: 'Confirme seu email antes de entrar',
+                sent: false,
               });
-              if (!active) return;
-              if (!check.valid) {
-                await forceDisconnectDueToAnotherDevice();
-                setLoading(false);
-                return;
-              }
-              setActiveSingleSessionToken(check.token);
-              applyFirebaseSession(fbUser, fbSession, false, null);
               setLoading(false);
               return;
             }
+
+            // App Entregador nunca restaura sessão automaticamente — exige login + reconhecimento facial
+            if (targetPortal === 'ENTREGADOR') {
+              await firebaseSignOut(auth).catch(() => {});
+              sessionTokenRef.current = null;
+              activePortalRef.current = null;
+              writeLastFirebasePortal(null);
+              if (!active) return;
+              setUser(null);
+              setCustomSession(null);
+              setVerificationStatus(null);
+              setLoading(false);
+              return;
+            }
+
+            const lastPortal = readLastFirebasePortal();
+            if (lastPortal !== targetPortal || !emailNorm) {
+              activePortalRef.current = null;
+              setUser(null);
+              setCustomSession(null);
+              setVerificationStatus(null);
+              setLoading(false);
+              return;
+            }
+
+            const resolved = await findPortalTargetByEmail(
+              targetPortal,
+              emailNorm
+            ).catch(() => null);
+            if (!active) return;
+            // Se o usuário autenticado for um alias de OUTRO portal, não restaura neste app
+            if (isPortalScopedAuthEmail(emailNorm) && !resolved) {
+              activePortalRef.current = null;
+              setUser(null);
+              setCustomSession(null);
+              setVerificationStatus(null);
+              setLoading(false);
+              return;
+            }
+
+            const displayEmail = resolved?.email || emailNorm;
+            const fbSession = buildFirebasePortalSession(freshUser, targetPortal, {
+              targetId: resolved?.id ?? null,
+              email: displayEmail,
+              nome:
+                resolved?.nome ||
+                freshUser.displayName ||
+                displayEmail.split('@')[0],
+              emailVerificado: Boolean(freshUser.emailVerified),
+            });
+            const check = await verifyRestoredSingleDeviceSession({
+              portal: targetPortal,
+              uid: freshUser.uid,
+              targetId: fbSession.targetId,
+            });
+            if (!active) return;
+            if (!check.valid) {
+              await forceDisconnectDueToAnotherDevice();
+              setLoading(false);
+              return;
+            }
+            setActiveSingleSessionToken(check.token);
+            applyFirebaseSession(freshUser, fbSession, false, null);
+            setLoading(false);
+          } catch {
+            if (!active) return;
+            activePortalRef.current = null;
+            setUser(null);
+            setCustomSession(null);
+            setVerificationStatus(null);
+            setLoading(false);
+          }
+        })();
+        return;
+      }
+
+      // Fluxo ADM
+      setUser(fbUser);
+      const lastPortal = readLastFirebasePortal();
+      const isPortalAllowedForAutoRestore =
+        lastPortal === 'ADM' || emailNorm === 'beto.maced@gmail.com';
+      if (!isPortalAllowedForAutoRestore || !emailNorm) {
+        setCustomSession(null);
+        setVerificationStatus(null);
+        setLoading(false);
+        return;
+      }
+
+      void (async () => {
+        try {
 
             if (targetPortal === 'ADM') {
               if (isPortalScopedAuthEmail(emailNorm)) {
@@ -813,13 +916,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             setLoading(false);
           }
         })();
-        return;
-      }
-
-      activePortalRef.current = null;
-      setCustomSession(null);
-      setVerificationStatus(null);
-      setLoading(false);
     });
 
     return () => {
@@ -874,13 +970,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     async (email: string, password: string): Promise<User | null> => {
       setAuthError(null);
       try {
+        const cleanEmail = email.trim().toLowerCase();
         const cred = await withAuthNetworkRetry(() =>
-          signInWithEmailAndPassword(
-            auth,
-            email.trim().toLowerCase(),
-            password
-          )
+          signInWithEmailAndPassword(auth, cleanEmail, password)
         );
+        await cred.user.reload();
+        if (!cred.user.emailVerified) {
+          const sendRes = await sendFirebaseEmailVerificationLink(cred.user);
+          await firebaseSignOut(auth).catch(() => {});
+          setUser(null);
+          setCustomSession(null);
+          setVerificationStatus(null);
+          setAuthError('Confirme seu email antes de entrar.');
+          setUnverifiedEmailBlock({
+            email: cleanEmail,
+            portal: portalScopeRef.current,
+            message: 'Confirme seu email antes de entrar',
+            sent: sendRes.ok,
+            sendError: sendRes.ok ? undefined : sendRes.error,
+          });
+          return null;
+        }
         setUser(cred.user);
         return cred.user;
       } catch (err: unknown) {
@@ -899,20 +1009,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     ): Promise<User | null> => {
       setAuthError(null);
       try {
+        const cleanEmail = email.trim().toLowerCase();
         const cred = await withAuthNetworkRetry(() =>
-          createUserWithEmailAndPassword(
-            auth,
-            email.trim().toLowerCase(),
-            password
-          )
+          createUserWithEmailAndPassword(auth, cleanEmail, password)
         );
         if (displayName.trim()) {
           await updateProfile(cred.user, {
             displayName: displayName.trim(),
           }).catch(() => {});
         }
-        setUser(cred.user);
-        return cred.user;
+        const sendRes = await sendFirebaseEmailVerificationLink(cred.user);
+        await firebaseSignOut(auth).catch(() => {});
+        setUser(null);
+        setCustomSession(null);
+        setVerificationStatus(null);
+        setUnverifiedEmailBlock({
+          email: cleanEmail,
+          portal: portalScopeRef.current,
+          message: 'Verifique seu email e clique no link para confirmar',
+          sent: sendRes.ok,
+          sendError: sendRes.ok ? undefined : sendRes.error,
+        });
+        return null;
       } catch (err: unknown) {
         setAuthError(translateFirebaseError(err));
         return null;
@@ -927,6 +1045,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       identifier: string;
       password: string;
       admSubMode?: 'ADMINISTRATIVO' | 'COLABORADOR';
+      skipAutoResend?: boolean;
     }): Promise<CustomPortalSessionInfo | null> => {
       setAuthError(null);
       const cleanEmail = String(payload.identifier ?? '').trim().toLowerCase();
@@ -981,28 +1100,52 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           );
         }
         const fbUser = cred.user;
-        await fbUser.reload().catch(() => {});
-        const loggedAuthEmail = (fbUser.email || '').trim().toLowerCase();
+        let loginReloadOk = false;
+        try {
+          await fbUser.reload();
+          loginReloadOk = true;
+        } catch (reloadErr) {
+          console.error(
+            '[BTMFood Auth] Falha no user.reload() durante login:',
+            reloadErr
+          );
+        }
+        const refreshedUser = auth.currentUser || fbUser;
+        const loggedAuthEmail = (refreshedUser.email || '').trim().toLowerCase();
         const isSyntheticAliasLogin = isPortalScopedAuthEmail(loggedAuthEmail);
 
         // BLOQUEIO OBRIGATÓRIO: verifica emailVerified diretamente no Firebase Authentication ANTES de entrar
-        if (scopedPortalForLogin && !fbUser.emailVerified) {
+        if (
+          scopedPortalForLogin &&
+          (!loginReloadOk || refreshedUser.emailVerified !== true)
+        ) {
           let resentOk = false;
           let sendErrorMsg: string | null = null;
-          if (!isSyntheticAliasLogin) {
-            const sendRes = await sendFirebaseEmailVerificationLink(fbUser);
+          if (!isSyntheticAliasLogin && !payload.skipAutoResend) {
+            const sendRes = await sendFirebaseEmailVerificationLink(refreshedUser);
             if (sendRes.ok) {
               resentOk = true;
             } else {
               sendErrorMsg = sendRes.error;
             }
           }
-          // Faz logout automático imediatamente para impedir entrada no app sem confirmação
+          // Guarda credenciais SOMENTE em memória para permitir "Reenviar link" e "Já cliquei no link" sem salvar sessão
+          pendingUnverifiedCredsRef.current = {
+            email: cleanEmail,
+            authEmail: loggedAuthEmail || cleanEmail,
+            password: payload.password,
+            portal: payload.portal,
+          };
+          // Faz logout automático IMEDIATAMENTE e limpa qualquer sessão/storage
           await firebaseSignOut(auth).catch(() => {});
           clearStaleBrowserSessionData();
           activePortalRef.current = null;
+          sessionTokenRef.current = null;
           persistSessionToken(null, payload.portal);
+          clearAllLocalSingleSessionTokens();
           writeLastFirebasePortal(null);
+          writeCachedVerificationStatus(null);
+          setActiveSingleSessionToken(null);
           setUser(null);
           setCustomSession(null);
           setVerificationStatus(null);
@@ -1017,6 +1160,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           return null;
         }
 
+        pendingUnverifiedCredsRef.current = null;
         setUnverifiedEmailBlock(null);
 
         let sessionOverrides: Partial<CustomPortalSessionInfo> = {
@@ -1235,17 +1379,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             };
           }
 
-          await fbUser.reload().catch(() => {});
-          if (!fbUser.emailVerified) {
+          let googleReloadOk = true;
+          try {
+            await fbUser.reload();
+          } catch (reloadErr) {
+            googleReloadOk = false;
+            console.error(
+              '[Firebase Auth] Falha ao recarregar usuário Google no servidor:',
+              reloadErr
+            );
+          }
+          const freshGoogleUser = auth.currentUser ?? fbUser;
+          if (!googleReloadOk || freshGoogleUser.emailVerified !== true) {
             let sent = false;
             let sendError: string | undefined;
-            const sendRes = await sendFirebaseEmailVerificationLink(fbUser);
+            const sendRes = await sendFirebaseEmailVerificationLink(freshGoogleUser);
             if (sendRes.ok) {
               sent = true;
             } else {
               sendError = sendRes.error;
             }
             await firebaseSignOut(auth).catch(() => {});
+            clearStaleBrowserSessionData();
+            persistSessionToken(null);
+            clearAllLocalSingleSessionTokens();
+            writeLastFirebasePortal(null);
+            writeCachedVerificationStatus(null);
             activePortalRef.current = null;
             setUser(null);
             setCustomSession(null);
@@ -1357,6 +1516,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       smtpConfigured = false,
       token?: string | null
     ) => {
+      if (
+        session.portal !== 'ADM' &&
+        (!auth.currentUser || auth.currentUser.emailVerified !== true)
+      ) {
+        console.warn(
+          '[BTMFood Auth] applyCustomPortalSession bloqueado: e-mail não verificado no Firebase.'
+        );
+        void firebaseSignOut(auth).catch(() => {});
+        clearStaleBrowserSessionData();
+        activePortalRef.current = null;
+        persistSessionToken(null, session.portal);
+        writeLastFirebasePortal(null);
+        setUser(null);
+        setCustomSession(null);
+        setVerificationStatus(null);
+        return;
+      }
       setAuthError(null);
       clearStaleBrowserSessionData();
       activePortalRef.current = session.portal;
@@ -1686,12 +1862,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           };
         }
 
-        // 4. Envia confirmação real pelo Firebase Authentication (usa FIREBASE_API_KEY, funciona no GitHub Pages)
+        // 4. Envia link de verificação real pelo Firebase Authentication (sem SMTP, sem backend Node)
         let verificationSent = false;
         let verificationSendError: string | undefined;
         if (needsFirebaseVerification) {
           if (isSyntheticAliasSignup) {
-            verificationSendError = `Confirme seu email antes de entrar. Para receber o e-mail de confirmação do Firebase em ${email}, use a mesma senha da sua conta principal neste e-mail.`;
+            verificationSendError = `Confirme seu email antes de entrar. Para receber o link de verificação do Firebase em ${email}, use a mesma senha da sua conta principal neste e-mail.`;
           } else {
             const sendRes = await sendFirebaseEmailVerificationLink(fbUser);
             if (sendRes.ok) {
@@ -1704,11 +1880,51 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
         void recordRegisteredAccountEmail(email, portal);
 
+        // BLOQUEIO OBRIGATÓRIO APÓS CADASTRO:
+        // Se emailVerified !== true no Firebase, faz signOut() IMEDIATO, não salva sessão e mostra a tela de verificação!
+        if (scopedPortal && fbUser.emailVerified !== true) {
+          pendingUnverifiedCredsRef.current = {
+            email,
+            authEmail: authEmailUsed,
+            password,
+            portal,
+          };
+          await firebaseSignOut(auth).catch(() => {});
+          clearStaleBrowserSessionData();
+          activePortalRef.current = null;
+          sessionTokenRef.current = null;
+          persistSessionToken(null, portal);
+          clearAllLocalSingleSessionTokens();
+          writeLastFirebasePortal(null);
+          writeCachedVerificationStatus(null);
+          setActiveSingleSessionToken(null);
+          setUser(null);
+          setCustomSession(null);
+          setVerificationStatus(null);
+          setAuthError(null);
+          setUnverifiedEmailBlock({
+            email,
+            portal,
+            message: 'Verifique seu email e clique no link para confirmar',
+            sent: verificationSent,
+            sendError: verificationSendError,
+          });
+          return {
+            session: null,
+            email,
+            targetId: createdTargetId,
+            smtpConfigured: false,
+            sent: verificationSent,
+            needsEmailVerification: true,
+            error: verificationSendError,
+          };
+        }
+
         const fbSession = buildFirebasePortalSession(fbUser, portal, {
           targetId: createdTargetId,
           email,
           nome: nome || fbUser.displayName || email.split('@')[0],
-          emailVerificado: initialEmailVerified,
+          emailVerificado: Boolean(fbUser.emailVerified),
         });
         const claimedToken = await claimSingleDeviceSession({
           portal,
@@ -1724,14 +1940,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           targetId: createdTargetId,
           smtpConfigured: false,
           sent: verificationSent,
-          needsEmailVerification: needsFirebaseVerification,
+          needsEmailVerification: false,
           error: verificationSendError,
         };
       } finally {
         setSuppressAutoSessionRestore(false);
       }
     },
-    [applyFirebaseSession]
+    [applyFirebaseSession, persistSessionToken]
   );
 
   const sendPasswordReset = useCallback(
@@ -1764,20 +1980,96 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const resendFirebaseVerification = useCallback(async (): Promise<{
     ok: boolean;
+    alreadyVerified?: boolean;
+    needsLogin?: boolean;
     error?: string;
   }> => {
-    if (!auth.currentUser) {
+    if (auth.currentUser) {
+      await auth.currentUser.reload().catch(() => {});
+      if (auth.currentUser.emailVerified) {
+        return { ok: true, alreadyVerified: true };
+      }
+      const sendRes = await sendFirebaseEmailVerificationLink(auth.currentUser);
+      if (sendRes.ok) {
+        return { ok: true };
+      }
+      return { ok: false, error: sendRes.error };
+    }
+
+    const pending = pendingUnverifiedCredsRef.current;
+    if (!pending) {
       return {
         ok: false,
-        error: 'Sessão expirada. Faça login novamente para reenviar a confirmação.',
+        needsLogin: true,
+        error:
+          'Faça login com seu e-mail e senha novamente para reenviar o link de verificação pelo Firebase.',
       };
     }
-    const sendRes = await sendFirebaseEmailVerificationLink(auth.currentUser);
-    if (sendRes.ok) {
-      return { ok: true };
+
+    setSuppressAutoSessionRestore(true);
+    try {
+      const cred = await withAuthNetworkRetry(() =>
+        signInWithEmailAndPassword(auth, pending.authEmail, pending.password)
+      );
+      await cred.user.reload().catch(() => {});
+      if (cred.user.emailVerified === true) {
+        await firebaseSignOut(auth).catch(() => {});
+        return { ok: true, alreadyVerified: true };
+      }
+      const sendRes = await sendFirebaseEmailVerificationLink(cred.user);
+      await firebaseSignOut(auth).catch(() => {});
+      if (sendRes.ok) {
+        setUnverifiedEmailBlock((prev) =>
+          prev
+            ? { ...prev, sent: true, sendError: null }
+            : {
+                email: pending.email,
+                portal: pending.portal,
+                message: 'Verifique seu email e clique no link para confirmar',
+                sent: true,
+                sendError: null,
+              }
+        );
+        return { ok: true };
+      }
+      return { ok: false, error: sendRes.error };
+    } catch (err: unknown) {
+      await firebaseSignOut(auth).catch(() => {});
+      return { ok: false, error: translateFirebaseError(err) };
+    } finally {
+      setSuppressAutoSessionRestore(false);
     }
-    return { ok: false, error: sendRes.error };
   }, []);
+
+  const recheckPendingUnverifiedEmail = useCallback(async (): Promise<{
+    ok: boolean;
+    session?: CustomPortalSessionInfo | null;
+    needsLogin?: boolean;
+    error?: string;
+  }> => {
+    const pending = pendingUnverifiedCredsRef.current;
+    if (!pending) {
+      return {
+        ok: false,
+        needsLogin: true,
+        error: 'Volte para o login e entre com seu e-mail e senha após clicar no link.',
+      };
+    }
+    const session = await portalLogin({
+      portal: pending.portal,
+      identifier: pending.email,
+      password: pending.password,
+      skipAutoResend: true,
+    });
+    if (session && session.emailVerificado) {
+      return { ok: true, session };
+    }
+    return {
+      ok: false,
+      error:
+        'Seu e-mail ainda não foi confirmado no Firebase. Abra o e-mail enviado (Caixa de entrada ou Spam) e clique no link para confirmar.',
+    };
+  }, [portalLogin]);
 
   const verifyFirebaseEmailActionCode = useCallback(
     async (
@@ -1788,7 +2080,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         return {
           ok: false,
           error:
-            'Cole o código ou o link de confirmação enviado pelo Firebase no seu e-mail.',
+            'Link de confirmação inválido. Clique no link enviado pelo Firebase no seu e-mail.',
         };
       }
       try {
@@ -1797,16 +2089,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           await auth.currentUser.reload().catch(() => {});
           const status = await refreshVerificationStatus();
           if (status?.emailVerificado && auth.currentUser.emailVerified) {
+            pendingUnverifiedCredsRef.current = null;
             setUnverifiedEmailBlock(null);
             return { ok: true };
           }
           return {
             ok: false,
             error:
-              'O código foi processado, mas o Firebase ainda não confirmou o e-mail desta conta.',
+              'O link foi processado, mas o Firebase ainda não confirmou o e-mail desta conta.',
           };
         }
-        // Usuário deslogado (bloqueado no login): applyActionCode já confirmou o e-mail no servidor do Firebase
+        // Usuário deslogado (bloqueado no login/cadastro): applyActionCode já confirmou o e-mail no servidor do Firebase
         setUnverifiedEmailBlock(null);
         return { ok: true, requiresRelogin: true };
       } catch (err: unknown) {
@@ -1825,6 +2118,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const signOut = useCallback(async () => {
     const currentPortal = activePortalRef.current ?? portalScopeRef.current;
+    pendingUnverifiedCredsRef.current = null;
     try {
       await firebaseSignOut(auth);
     } catch {
@@ -1850,7 +2144,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const isEmailConfirmed = Boolean(
     customSession &&
       customSession.emailVerificado &&
-      (customSession.portal === 'ADM' || Boolean(user?.emailVerified))
+      (customSession.portal === 'ADM' ||
+        Boolean(user?.emailVerified === true && auth.currentUser?.emailVerified === true))
   );
 
   return (
@@ -1881,6 +2176,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         applyCustomPortalSession,
         sendPasswordReset,
         resendFirebaseVerification,
+        recheckPendingUnverifiedEmail,
         verifyFirebaseEmailActionCode,
         reloadFirebaseUser,
         refreshVerificationStatus,
