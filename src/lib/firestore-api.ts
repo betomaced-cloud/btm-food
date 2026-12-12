@@ -57,6 +57,7 @@ import {
   TERMS_CONFIG_KEY_LOJA,
   WALLET_TOPUPS_CONFIG_KEY,
   calculateOrderPricing,
+  getLojaFreteProprio,
   evaluateOrderWeightRules,
   fromCents,
   generatePixBrCode,
@@ -1863,6 +1864,20 @@ export async function executeFirestoreApi<T = unknown>(
     if (patch.taxaEntrega !== undefined) {
       patch.taxaEntrega = toFixedMoney(Number(patch.taxaEntrega));
     }
+    if (patch.valor_inicial !== undefined) {
+      const vIni = Math.max(0, Math.round(Number(patch.valor_inicial) * 100) / 100);
+      if (Number.isFinite(vIni)) {
+        patch.valor_inicial = vIni;
+        patch.taxaEntregaModo = 'FIXO';
+        patch.taxaEntregaValor = vIni;
+      }
+    }
+    if (patch.valor_por_km !== undefined) {
+      const vKm = Math.max(0, Math.round(Number(patch.valor_por_km) * 100) / 100);
+      if (Number.isFinite(vKm)) {
+        patch.valor_por_km = vKm;
+      }
+    }
     if (patch.climaDeclarado !== undefined) {
       patch.climaDeclaradoEm = nowIso();
     }
@@ -2668,6 +2683,7 @@ export async function executeFirestoreApi<T = unknown>(
 
     const isAguaGas = isAguaEGasCategory(loja?.categoria);
     const isOwnDriver = Boolean(loja?.usaEntregadorProprio);
+    const freteProprio = getLojaFreteProprio(loja);
     const basePricing = calculateOrderPricing({
       subtotal: fromCents(subtotalCents),
       distanciaKm,
@@ -2678,8 +2694,8 @@ export async function executeFirestoreApi<T = unknown>(
       mensalista: Boolean(loja?.planoMensalista),
       isAguaEGas: isAguaGas,
       isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja?.categoria),
-      customDeliveryFeeMode: loja?.taxaEntregaModo ?? 'FIXO',
-      customDeliveryFeeValue: Number(loja?.taxaEntregaValor ?? loja?.taxaEntrega ?? 0),
+      valorInicialFrete: freteProprio.valor_inicial,
+      valorPorKmFrete: freteProprio.valor_por_km,
     });
 
     let descontoCupom = 0;
@@ -2768,8 +2784,8 @@ export async function executeFirestoreApi<T = unknown>(
       mensalista: Boolean(loja?.planoMensalista),
       isAguaEGas: isAguaGas,
       isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja?.categoria),
-      customDeliveryFeeMode: loja?.taxaEntregaModo ?? 'FIXO',
-      customDeliveryFeeValue: Number(loja?.taxaEntregaValor ?? loja?.taxaEntrega ?? 0),
+      valorInicialFrete: freteProprio.valor_inicial,
+      valorPorKmFrete: freteProprio.valor_por_km,
     });
 
     const saldoDispCents = clienteFound
@@ -2835,6 +2851,7 @@ export async function executeFirestoreApi<T = unknown>(
     const rules = parseDeliveryPricingRules(cfgs);
     const platformRules = parseGfoodPlatformRules(cfgs);
     const isOwnDriver = Boolean(loja?.usaEntregadorProprio);
+    const freteProprio = getLojaFreteProprio(loja);
     const pricing = calculateOrderPricing({
       subtotal: quote.subtotal,
       distanciaKm: quote.distanciaKm,
@@ -2846,8 +2863,8 @@ export async function executeFirestoreApi<T = unknown>(
       mensalista: Boolean(loja?.planoMensalista),
       isAguaEGas: isAguaEGasCategory(loja?.categoria),
       isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja?.categoria),
-      customDeliveryFeeMode: loja?.taxaEntregaModo ?? 'FIXO',
-      customDeliveryFeeValue: Number(loja?.taxaEntregaValor ?? loja?.taxaEntrega ?? 0),
+      valorInicialFrete: freteProprio.valor_inicial,
+      valorPorKmFrete: freteProprio.valor_por_km,
     });
 
     const formaPagamento = (

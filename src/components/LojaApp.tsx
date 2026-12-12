@@ -48,7 +48,6 @@ import {
   Entregador,
   EntregadorOrigem,
   Loja,
-  LojaTaxaEntregaModo,
   MenuCustomizationOption,
   MenuItem,
   Pedido,
@@ -62,6 +61,7 @@ import {
   formatWeightKg,
   fromCents,
   getAvailableDriversForStore,
+  getLojaFreteProprio,
   isAguaEGasCategory,
   isDeliveryCategory,
   isFarmaciaCategory,
@@ -131,7 +131,9 @@ interface LojaAppProps {
       usaEntregadorProprio?: boolean;
       limitePesoKg?: number | null;
       planoMensalista?: boolean;
-      taxaEntregaModo?: LojaTaxaEntregaModo;
+      valor_inicial?: number;
+      valor_por_km?: number;
+      taxaEntregaModo?: 'FIXO';
       taxaEntregaValor?: number;
       cardapio?: MenuItem[];
     }
@@ -312,9 +314,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [configCategoriaOutro, setConfigCategoriaOutro] = useState('');
   const [configProprio, setConfigProprio] = useState(false);
   const [configLimitePeso, setConfigLimitePeso] = useState('');
-  const [configTaxaEntregaModo, setConfigTaxaEntregaModo] =
-    useState<LojaTaxaEntregaModo>('FIXO');
-  const [configTaxaEntregaValor, setConfigTaxaEntregaValor] = useState('5');
+  const [configValorInicial, setConfigValorInicial] = useState('3,00');
+  const [configValorPorKm, setConfigValorPorKm] = useState('1,50');
   const [cardapioDraft, setCardapioDraft] = useState<MenuItem[]>([]);
   const [newItemForm, setNewItemForm] = useState<{
     nome: string;
@@ -568,14 +569,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         ? String(loja.limitePesoKg)
         : ''
     );
-    setConfigTaxaEntregaModo(
-      loja.taxaEntregaModo === 'PERCENTUAL' ? 'PERCENTUAL' : 'FIXO'
-    );
-    const initialFeeVal =
-      loja.taxaEntregaValor !== undefined && Number.isFinite(loja.taxaEntregaValor)
-        ? loja.taxaEntregaValor
-        : Number(loja.taxaEntrega) || 0;
-    setConfigTaxaEntregaValor(String(initialFeeVal));
+    const freteCfg = getLojaFreteProprio(loja);
+    setConfigValorInicial(freteCfg.valor_inicial.toFixed(2).replace('.', ','));
+    setConfigValorPorKm(freteCfg.valor_por_km.toFixed(2).replace('.', ','));
     setCardapioDraft(
       Array.isArray(loja.cardapio)
         ? loja.cardapio.map((item) => ({
@@ -597,6 +593,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     loja?.taxaEntrega,
     loja?.taxaEntregaModo,
     loja?.taxaEntregaValor,
+    loja?.valor_inicial,
+    loja?.valor_por_km,
     loja?.cardapio,
   ]);
 
@@ -1045,28 +1043,29 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const handleSaveQuickOwnDeliveryFee = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!loja || !onUpdateLojaConfig) return;
-    const parsedTaxaVal = Number(configTaxaEntregaValor.replace(',', '.'));
-    if (!Number.isFinite(parsedTaxaVal) || parsedTaxaVal < 0) {
-      setDeliverySwitchNotice('Informe um valor válido para a taxa de entrega.');
-      return;
-    }
-    if (configTaxaEntregaModo === 'PERCENTUAL' && parsedTaxaVal > 100) {
+    const parsedInicial = parseDecimalBr(configValorInicial);
+    const parsedPorKm = parseDecimalBr(configValorPorKm);
+    if (!Number.isFinite(parsedInicial) || parsedInicial < 0 || parsedInicial > 500) {
       setDeliverySwitchNotice(
-        'A porcentagem da taxa de entrega deve ser entre 0% e 100%.'
+        'Informe um Frete inicial válido em R$ (entre R$ 0,00 e R$ 500,00).'
       );
       return;
     }
-    if (configTaxaEntregaModo === 'FIXO' && parsedTaxaVal > 500) {
+    if (!Number.isFinite(parsedPorKm) || parsedPorKm < 0 || parsedPorKm > 500) {
       setDeliverySwitchNotice(
-        'O valor fixo da taxa de entrega deve ser até R$ 500,00.'
+        'Informe um Valor por Km válido em R$ (entre R$ 0,00 e R$ 500,00).'
       );
       return;
     }
+    const valorInicial = Math.round(parsedInicial * 100) / 100;
+    const valorPorKm = Math.round(parsedPorKm * 100) / 100;
     await onUpdateLojaConfig(loja.id, {
-      taxaEntregaModo: configTaxaEntregaModo,
-      taxaEntregaValor: Math.round(parsedTaxaVal * 100) / 100,
+      valor_inicial: valorInicial,
+      valor_por_km: valorPorKm,
+      taxaEntregaModo: 'FIXO',
+      taxaEntregaValor: valorInicial,
     });
-    setDeliverySwitchNotice('Taxa de entrega própria atualizada com sucesso!');
+    setDeliverySwitchNotice('Frete de entrega própria atualizado com sucesso!');
     setQuickFeeEditorOpen(false);
   };
 
@@ -1104,21 +1103,25 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         : null;
 
     const usesCustomFeeNext = isAguaGasNext || (isDeliveryNext && nextProprio);
-    const parsedTaxaVal = Number(configTaxaEntregaValor.replace(',', '.'));
+    const parsedInicial = parseDecimalBr(configValorInicial);
+    const parsedPorKm = parseDecimalBr(configValorPorKm);
     if (usesCustomFeeNext) {
-      if (!Number.isFinite(parsedTaxaVal) || parsedTaxaVal < 0) {
-        setConfigFeedback('Informe um valor válido para a taxa de entrega.');
+      if (!Number.isFinite(parsedInicial) || parsedInicial < 0 || parsedInicial > 500) {
+        setConfigFeedback(
+          'Informe um Frete inicial válido em R$ (entre R$ 0,00 e R$ 500,00).'
+        );
         return;
       }
-      if (configTaxaEntregaModo === 'PERCENTUAL' && parsedTaxaVal > 100) {
-        setConfigFeedback('A porcentagem da taxa de entrega deve ser entre 0% e 100%.');
-        return;
-      }
-      if (configTaxaEntregaModo === 'FIXO' && parsedTaxaVal > 500) {
-        setConfigFeedback('O valor fixo da taxa de entrega deve ser até R$ 500,00.');
+      if (!Number.isFinite(parsedPorKm) || parsedPorKm < 0 || parsedPorKm > 500) {
+        setConfigFeedback(
+          'Informe um Valor por Km válido em R$ (entre R$ 0,00 e R$ 500,00).'
+        );
         return;
       }
     }
+
+    const valorInicial = Math.round(parsedInicial * 100) / 100;
+    const valorPorKm = Math.round(parsedPorKm * 100) / 100;
 
     await onUpdateLojaConfig(loja.id, {
       categoria: configCategoria.trim() || loja.categoria,
@@ -1127,14 +1130,16 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       limitePesoKg: nextLimite,
       ...(usesCustomFeeNext
         ? {
-            taxaEntregaModo: configTaxaEntregaModo,
-            taxaEntregaValor: Math.round(parsedTaxaVal * 100) / 100,
+            valor_inicial: valorInicial,
+            valor_por_km: valorPorKm,
+            taxaEntregaModo: 'FIXO',
+            taxaEntregaValor: valorInicial,
           }
         : {}),
     });
     setConfigFeedback(
       isAguaGasNext
-        ? 'Configuração de Água e Gás (entrega própria e taxa de entrega) salva!'
+        ? 'Configuração de Água e Gás (entrega própria e frete) salva!'
         : isDeliveryNext && nextProprio
         ? 'Configuração de Entrega PRÓPRIA e frete salva!'
         : 'Configuração da loja, categoria e peso salva!'
@@ -1767,96 +1772,96 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           </div>
         )}
 
-        {lojaIsDeliveryOwnDriver && activeSection !== 'cardapio' && (
-          <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-3.5 sm:p-4 space-y-3 text-xs text-emerald-950">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="space-y-0.5">
-                <p className="font-extrabold text-emerald-900">
-                  Entrega PRÓPRIA ativa · Frete do cliente:{' '}
-                  <span className="font-mono-num text-emerald-700">
-                    {loja.taxaEntregaModo === 'PERCENTUAL'
-                      ? `${String(loja.taxaEntregaValor ?? 0).replace('.', ',')}% sobre o pedido`
-                      : formatBRL(
-                          loja.taxaEntregaValor ?? Number(loja.taxaEntrega || 0)
-                        )}
-                  </span>
-                </p>
-                <p className="text-[11px] text-emerald-900/80">
-                  Entregador próprio da loja · O frete configurado vai 100% para sua loja.
-                </p>
+        {lojaIsDeliveryOwnDriver && activeSection !== 'cardapio' && (() => {
+          const freteAtual = getLojaFreteProprio(loja);
+          const previewInicial = parseDecimalBr(configValorInicial);
+          const previewKm = parseDecimalBr(configValorPorKm);
+          const preview4Km =
+            Number.isFinite(previewInicial) &&
+            previewInicial >= 0 &&
+            Number.isFinite(previewKm) &&
+            previewKm >= 0
+              ? previewInicial + 4 * previewKm
+              : null;
+          return (
+            <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-3.5 sm:p-4 space-y-3 text-xs text-emerald-950">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <p className="font-extrabold text-emerald-900">
+                    Entrega PRÓPRIA ativa
+                  </p>
+                  <p className="text-xs font-bold text-emerald-800 font-mono-num">
+                    Frete: {formatBRL(freteAtual.valor_inicial)} inicial +{' '}
+                    {formatBRL(freteAtual.valor_por_km)} por km
+                  </p>
+                </div>
+                {onUpdateLojaConfig && (
+                  <button
+                    type="button"
+                    onClick={() => setQuickFeeEditorOpen((v) => !v)}
+                    className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors shrink-0 cursor-pointer"
+                  >
+                    {quickFeeEditorOpen ? 'Fechar' : 'Alterar Frete'}
+                  </button>
+                )}
               </div>
-              {onUpdateLojaConfig && (
-                <button
-                  type="button"
-                  onClick={() => setQuickFeeEditorOpen((v) => !v)}
-                  className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors shrink-0 cursor-pointer"
-                >
-                  {quickFeeEditorOpen ? 'Fechar' : 'Alterar Frete'}
-                </button>
-              )}
-            </div>
 
-            {quickFeeEditorOpen && onUpdateLojaConfig && (
-              <form
-                onSubmit={(e) => void handleSaveQuickOwnDeliveryFee(e)}
-                className="bg-white border border-emerald-200 rounded-xl p-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end"
-              >
-                <div>
-                  <label className="block text-[11px] font-bold text-emerald-900 mb-1">
-                    Tipo do frete
-                  </label>
-                  <div className="grid grid-cols-2 gap-1.5">
+              {quickFeeEditorOpen && onUpdateLojaConfig && (
+                <form
+                  noValidate
+                  onSubmit={(e) => void handleSaveQuickOwnDeliveryFee(e)}
+                  className="bg-white border border-emerald-200 rounded-xl p-3 space-y-2.5"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                    <div>
+                      <label className="block text-[11px] font-bold text-emerald-900 mb-1">
+                        Frete inicial (R$)
+                      </label>
+                      <input
+                        type="text"
+                        name="valor_inicial"
+                        inputMode="decimal"
+                        placeholder="Ex: 3,00"
+                        value={configValorInicial}
+                        onChange={(e) => setConfigValorInicial(e.target.value)}
+                        className="w-full h-10 px-3 rounded-lg border border-emerald-300 text-xs font-mono-num text-neutral-900 focus:outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-emerald-900 mb-1">
+                        Valor por Km (R$)
+                      </label>
+                      <input
+                        type="text"
+                        name="valor_por_km"
+                        inputMode="decimal"
+                        placeholder="Ex: 1,50"
+                        value={configValorPorKm}
+                        onChange={(e) => setConfigValorPorKm(e.target.value)}
+                        className="w-full h-10 px-3 rounded-lg border border-emerald-300 text-xs font-mono-num text-neutral-900 focus:outline-none focus:border-emerald-600"
+                      />
+                    </div>
                     <button
-                      type="button"
-                      onClick={() => setConfigTaxaEntregaModo('FIXO')}
-                      className={`h-9 px-2 rounded-lg border text-[11px] font-extrabold ${
-                        configTaxaEntregaModo === 'FIXO'
-                          ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-emerald-50/40 text-emerald-900 border-emerald-200'
-                      }`}
+                      type="submit"
+                      disabled={busy}
+                      className="h-10 px-4 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer"
                     >
-                      Valor (R$)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfigTaxaEntregaModo('PERCENTUAL')}
-                      className={`h-9 px-2 rounded-lg border text-[11px] font-extrabold ${
-                        configTaxaEntregaModo === 'PERCENTUAL'
-                          ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-emerald-50/40 text-emerald-900 border-emerald-200'
-                      }`}
-                    >
-                      Percentual (%)
+                      Salvar Frete
                     </button>
                   </div>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-emerald-900 mb-1">
-                    {configTaxaEntregaModo === 'PERCENTUAL'
-                      ? 'Porcentagem (%)'
-                      : 'Valor fixo (R$)'}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max={configTaxaEntregaModo === 'PERCENTUAL' ? '100' : '500'}
-                    step="0.5"
-                    value={configTaxaEntregaValor}
-                    onChange={(e) => setConfigTaxaEntregaValor(e.target.value)}
-                    className="w-full h-9 px-3 rounded-lg border border-emerald-300 text-xs font-mono-num"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="h-9 px-4 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold"
-                >
-                  Salvar Frete
-                </button>
-              </form>
-            )}
-          </div>
-        )}
+                  {preview4Km !== null && (
+                    <p className="text-[11px] text-emerald-800 font-semibold">
+                      Exemplo para 4 km:{' '}
+                      <strong className="font-mono-num">
+                        {formatBRL(preview4Km)}
+                      </strong>
+                    </p>
+                  )}
+                </form>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Banner Categoria aguardando aprovação */}
         {loja.aprovadoAdm === false && (
@@ -2427,77 +2432,64 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     <p className="font-extrabold text-emerald-900 text-sm">
                       {configIsAguaGas
                         ? 'Água e Gás — Entrega Própria da Loja'
-                        : 'Delivery / Lanchonete — Entrega Própria da Loja'}
+                        : 'Entrega Própria da Loja'}
                     </p>
                     <p className="text-emerald-900/90 leading-relaxed">
-                      {configIsAguaGas ? (
-                        <>
-                          O BTMFood repassa os pedidos para sua loja sem utilizar entregador do app.
-                        </>
-                      ) : (
-                        <>
-                          Com <strong>Entrega PRÓPRIA</strong>, o entregador é da sua loja e o frete escolhido abaixo vai <strong>100% para sua loja</strong>.
-                        </>
-                      )}{' '}
-                      Escolha se deseja cobrar o frete em{' '}
-                      <strong>valor fixo (R$)</strong> ou em{' '}
-                      <strong>porcentagem (%)</strong> sobre o pedido:
+                      Configure o frete inicial e o valor por quilômetro rodado:
                     </p>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[11px] font-bold text-emerald-900 mb-1">
-                        Tipo de taxa de entrega própria
+                        Frete inicial (R$)
                       </label>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setConfigTaxaEntregaModo('FIXO')}
-                          className={`h-10 px-3 rounded-xl border text-xs font-extrabold transition-colors cursor-pointer ${
-                            configTaxaEntregaModo === 'FIXO'
-                              ? 'bg-emerald-600 text-white border-emerald-600'
-                              : 'bg-white text-emerald-900 border-emerald-300'
-                          }`}
-                        >
-                          Valor fixo (R$)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfigTaxaEntregaModo('PERCENTUAL')}
-                          className={`h-10 px-3 rounded-xl border text-xs font-extrabold transition-colors cursor-pointer ${
-                            configTaxaEntregaModo === 'PERCENTUAL'
-                              ? 'bg-emerald-600 text-white border-emerald-600'
-                              : 'bg-white text-emerald-900 border-emerald-300'
-                          }`}
-                        >
-                          Porcentagem (%)
-                        </button>
-                      </div>
+                      <input
+                        type="text"
+                        name="valor_inicial"
+                        inputMode="decimal"
+                        value={configValorInicial}
+                        onChange={(e) => setConfigValorInicial(e.target.value)}
+                        placeholder="Ex: 3,00"
+                        className="w-full h-10 px-3 rounded-xl border border-emerald-300 bg-white text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-emerald-600"
+                      />
                     </div>
 
                     <div>
                       <label className="block text-[11px] font-bold text-emerald-900 mb-1">
-                        {configTaxaEntregaModo === 'PERCENTUAL'
-                          ? 'Porcentagem da taxa de entrega (%)'
-                          : 'Valor da taxa de entrega (R$)'}
+                        Valor por Km (R$)
                       </label>
                       <input
-                        type="number"
-                        min="0"
-                        max={configTaxaEntregaModo === 'PERCENTUAL' ? '100' : '500'}
-                        step="0.5"
-                        value={configTaxaEntregaValor}
-                        onChange={(e) => setConfigTaxaEntregaValor(e.target.value)}
-                        placeholder={
-                          configTaxaEntregaModo === 'PERCENTUAL'
-                            ? 'Ex: 5 ou 10 (%)'
-                            : 'Ex: 5,00'
-                        }
+                        type="text"
+                        name="valor_por_km"
+                        inputMode="decimal"
+                        value={configValorPorKm}
+                        onChange={(e) => setConfigValorPorKm(e.target.value)}
+                        placeholder="Ex: 1,50"
                         className="w-full h-10 px-3 rounded-xl border border-emerald-300 bg-white text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-emerald-600"
                       />
                     </div>
                   </div>
+                  {(() => {
+                    const pIni = parseDecimalBr(configValorInicial);
+                    const pKm = parseDecimalBr(configValorPorKm);
+                    if (
+                      Number.isFinite(pIni) &&
+                      pIni >= 0 &&
+                      Number.isFinite(pKm) &&
+                      pKm >= 0
+                    ) {
+                      return (
+                        <p className="text-[11px] text-emerald-800 font-semibold">
+                          Exemplo para cliente a 4 km:{' '}
+                          <strong className="font-mono-num">
+                            {formatBRL(pIni + 4 * pKm)}
+                          </strong>
+                        </p>
+                      );
+                    }
+                    return null;
+                  })()}
                 </div>
               ) : !isSupermercadoCategory(
                 configCategoria,
@@ -3611,9 +3603,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           <strong className="font-mono-num text-emerald-700">
                             {formatCentsBRL(exLojaCents)}
                           </strong>
-                          {lojaUsesCustomOwnDelivery
-                            ? ' + 100% do frete próprio configurado pela sua loja.'
-                            : '.'}
+                          .
                         </p>
                       </div>
                     )}

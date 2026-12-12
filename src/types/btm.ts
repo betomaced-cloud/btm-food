@@ -392,6 +392,8 @@ export interface Loja {
   taxaEntrega: string;
   taxaEntregaModo?: LojaTaxaEntregaModo;
   taxaEntregaValor?: number;
+  valor_inicial?: number;
+  valor_por_km?: number;
   comissaoPct: string;
   saldoReceber: string;
   saldoDevedor?: string;
@@ -1711,6 +1713,44 @@ export function fromCents(cents: number): number {
   return Math.round(cents) / 100;
 }
 
+export function getLojaFreteProprio(
+  loja:
+    | Pick<
+        Loja,
+        'valor_inicial' | 'valor_por_km' | 'taxaEntregaModo' | 'taxaEntregaValor' | 'taxaEntrega'
+      >
+    | null
+    | undefined
+): { valor_inicial: number; valor_por_km: number } {
+  if (!loja) {
+    return { valor_inicial: 0, valor_por_km: 0 };
+  }
+  const hasValorInicial =
+    loja.valor_inicial !== undefined &&
+    loja.valor_inicial !== null &&
+    Number.isFinite(Number(loja.valor_inicial));
+  const fallbackInicial =
+    loja.taxaEntregaModo !== 'PERCENTUAL' &&
+    loja.taxaEntregaValor !== undefined &&
+    loja.taxaEntregaValor !== null &&
+    Number.isFinite(Number(loja.taxaEntregaValor))
+      ? Number(loja.taxaEntregaValor)
+      : Number(loja.taxaEntrega) || 0;
+  const valorInicial = Math.max(
+    0,
+    roundMoney(hasValorInicial ? Number(loja.valor_inicial) : fallbackInicial)
+  );
+  const hasValorPorKm =
+    loja.valor_por_km !== undefined &&
+    loja.valor_por_km !== null &&
+    Number.isFinite(Number(loja.valor_por_km));
+  const valorPorKm = Math.max(
+    0,
+    roundMoney(hasValorPorKm ? Number(loja.valor_por_km) : 0)
+  );
+  return { valor_inicial: valorInicial, valor_por_km: valorPorKm };
+}
+
 export function calculateOrderPricing(params: {
   subtotal: number;
   distanciaKm: number;
@@ -1725,6 +1765,8 @@ export function calculateOrderPricing(params: {
   isDeliveryOwnDriver?: boolean;
   customDeliveryFeeMode?: LojaTaxaEntregaModo;
   customDeliveryFeeValue?: number;
+  valorInicialFrete?: number;
+  valorPorKmFrete?: number;
 }): OrderPricingBreakdown {
   const {
     subtotal,
@@ -1739,20 +1781,26 @@ export function calculateOrderPricing(params: {
     isDeliveryOwnDriver = false,
     customDeliveryFeeMode = 'FIXO',
     customDeliveryFeeValue = 0,
+    valorInicialFrete,
+    valorPorKmFrete = 0,
   } = params;
   const subtotalCents = Math.max(0, toCents(subtotal));
   const safeDist = Math.max(0, roundMoney(distanciaKm));
   const isPickup = tipoEntrega === 'RETIRADA';
 
   if (isAguaEGas || isDeliveryOwnDriver) {
-    const safeCustomVal = Number.isFinite(Number(customDeliveryFeeValue))
-      ? Math.max(0, Number(customDeliveryFeeValue))
+    const resolvedInicial =
+      valorInicialFrete !== undefined && Number.isFinite(Number(valorInicialFrete))
+        ? Math.max(0, Number(valorInicialFrete))
+        : customDeliveryFeeMode !== 'PERCENTUAL' &&
+          Number.isFinite(Number(customDeliveryFeeValue))
+        ? Math.max(0, Number(customDeliveryFeeValue))
+        : 0;
+    const resolvedPorKm = Number.isFinite(Number(valorPorKmFrete))
+      ? Math.max(0, Number(valorPorKmFrete))
       : 0;
-    const taxaEntregaCents = isPickup
-      ? 0
-      : customDeliveryFeeMode === 'PERCENTUAL'
-      ? Math.round((subtotalCents * Math.min(100, safeCustomVal)) / 100)
-      : Math.max(0, toCents(safeCustomVal));
+    const freteTotalReais = roundMoney(resolvedInicial + safeDist * resolvedPorKm);
+    const taxaEntregaCents = isPickup ? 0 : Math.max(0, toCents(freteTotalReais));
     const grossTotalCents = subtotalCents + taxaEntregaCents;
     const descontoCents = Math.min(
       grossTotalCents,

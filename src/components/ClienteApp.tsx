@@ -81,6 +81,7 @@ import {
   formatOrderStatusLabel,
   formatWeightKg,
   getAvailableDriversForStore,
+  getLojaFreteProprio,
   getPlatformPixConfig,
   haversineKm,
   isAguaEGasCategory,
@@ -5348,10 +5349,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           <>
                             <span className="text-neutral-300">·</span>
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-extrabold bg-emerald-50 border-emerald-200 text-emerald-700">
-                              Entrega própria da loja ·{' '}
-                              {currentLoja.taxaEntregaModo === 'PERCENTUAL'
-                                ? `Frete ${String(currentLoja.taxaEntregaValor ?? 0).replace('.', ',')}%`
-                                : `Frete ${formatBRL(currentLoja.taxaEntregaValor ?? Number(currentLoja.taxaEntrega || 0))}`}
+                              {(() => {
+                                const frete = getLojaFreteProprio(currentLoja);
+                                return `Entrega própria · Frete ${formatBRL(frete.valor_inicial)} inicial + ${formatBRL(frete.valor_por_km)}/km`;
+                              })()}
                             </span>
                           </>
                         )}
