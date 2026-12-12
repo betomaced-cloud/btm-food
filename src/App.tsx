@@ -2300,6 +2300,8 @@ const BtmfoodWorkspace: React.FC = () => {
     e.preventDefault();
     clearAuthError();
     setPortalFormError(null);
+    setGateError(null);
+    setGateInfo(null);
     const normalizedIdentifier = loginIdentifier.trim().toLowerCase();
     if (!isValidEmail(normalizedIdentifier)) {
       setPortalFormError('Informe um endereço de e-mail válido.');
@@ -3895,7 +3897,7 @@ const BtmfoodWorkspace: React.FC = () => {
     const effectiveGateInfo =
       gateInfo ||
       (isLoggedOutUnverifiedBlock && unverifiedEmailBlock?.sent
-        ? `Enviamos um link de confirmação pelo Firebase para ${displayGateEmail}. Abra sua caixa de entrada (ou Spam), clique no link e depois clique em "Já cliquei no link — Entrar".`
+        ? `Enviamos um link de confirmação pelo Firebase para ${displayGateEmail}. Abra sua caixa de entrada (ou Spam), clique no link e depois clique em "Já verifiquei, tentar de novo".`
         : null);
 
     return (
@@ -3950,7 +3952,7 @@ const BtmfoodWorkspace: React.FC = () => {
               <CheckCircle2 className="w-4 h-4" />
               {gateBusy
                 ? 'Verificando no Firebase...'
-                : 'Já cliquei no link — Entrar no BTMFood'}
+                : 'Já verifiquei, tentar de novo'}
             </button>
 
             <button
@@ -5093,19 +5095,6 @@ const BtmfoodWorkspace: React.FC = () => {
                           placeholder="Repita seu e-mail"
                           className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
                         />
-                      </div>
-
-                      {/* Aviso de confirmação real e obrigatória pelo Firebase Authentication */}
-                      <div className="sm:col-span-2 rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] p-3.5 flex items-start gap-2.5">
-                        <Mail className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
-                        <div className="space-y-0.5">
-                          <p className="text-xs font-extrabold text-neutral-900">
-                            Confirmação de e-mail obrigatória pelo Firebase *
-                          </p>
-                          <p className="text-[11px] text-neutral-600 leading-relaxed">
-                            Ao finalizar o cadastro, o Firebase Authentication enviará uma confirmação real para o e-mail informado. Seu acesso só será liberado após confirmar (sem opção de pular).
-                          </p>
-                        </div>
                       </div>
 
                       {!isOwnerEntregadorTyped && (
