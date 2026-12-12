@@ -1259,7 +1259,7 @@ export const ChangePasswordModal: React.FC<{
                 }}
                 className="w-full h-9 rounded-xl border border-[#FFD6BA] text-[#FF6A00] text-xs font-bold"
               >
-                Reenviar código
+                Reenviar link
               </button>
             )}
           </div>

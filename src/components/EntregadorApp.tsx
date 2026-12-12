@@ -1407,7 +1407,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                   <Mail className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
                   <div>
                     <p className="font-extrabold text-[#FF6A00]">
-                      Verifique seu e-mail, enviamos um código de confirmação
+                      Verifique seu email e clique no link para confirmar
                     </p>
                     <p className="mt-0.5">
                       E-mail cadastrado:{' '}

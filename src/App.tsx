@@ -51,11 +51,6 @@ const EntregadorApp = lazy(() =>
 const EntregadorFaceGate = lazy(() =>
   import('./components/EntregadorFaceGate.tsx').then((m) => ({ default: m.EntregadorFaceGate }))
 );
-const EntregadorEmailOtpGate = lazy(() =>
-  import('./components/EntregadorEmailOtpGate.tsx').then((m) => ({
-    default: m.EntregadorEmailOtpGate,
-  }))
-);
 const FaceCameraCapture = lazy(() =>
   import('./components/FaceCameraCapture.tsx').then((m) => ({ default: m.FaceCameraCapture }))
 );
@@ -1054,9 +1049,7 @@ const BtmfoodWorkspace: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [gateResendCooldown > 0]);
 
-  // Driver security gates — NUNCA persistidas entre recarregamentos (exige código por e-mail + reconhecimento facial a cada login)
-  const [entregadorEmailOtpSessionOk, setEntregadorEmailOtpSessionOk] =
-    useState<boolean>(false);
+  // Driver facial recognition gate — NUNCA persistida entre recarregamentos (verificação de e-mail já é bloqueada pelo Firebase Auth)
   const [entregadorFaceSessionOk, setEntregadorFaceSessionOk] =
     useState<boolean>(false);
   const [verifiedEntregadorId, setVerifiedEntregadorId] = useState<number | null>(
@@ -1175,7 +1168,6 @@ const BtmfoodWorkspace: React.FC = () => {
         if (!active || !verified) return;
         if (selfRegisteredEntregadorRef.current) {
           setVerifiedEntregadorId(selfRegisteredEntregadorRef.current);
-          setEntregadorEmailOtpSessionOk(true);
           setEntregadorFaceSessionOk(true);
           selfRegisteredEntregadorRef.current = null;
         }
@@ -1399,7 +1391,6 @@ const BtmfoodWorkspace: React.FC = () => {
       setData(null);
       setBootstrapError(null);
       setUsingFallbackData(false);
-      setEntregadorEmailOtpSessionOk(false);
       setEntregadorFaceSessionOk(false);
       setVerifiedEntregadorId(null);
     }
@@ -1434,7 +1425,6 @@ const BtmfoodWorkspace: React.FC = () => {
       wasAuthenticatedRef.current = true;
       if (selfRegisteredEntregadorRef.current) {
         setVerifiedEntregadorId(selfRegisteredEntregadorRef.current);
-        setEntregadorEmailOtpSessionOk(true);
         setEntregadorFaceSessionOk(true);
         selfRegisteredEntregadorRef.current = null;
       }
@@ -1507,7 +1497,6 @@ const BtmfoodWorkspace: React.FC = () => {
         wasAuthenticatedRef.current = false;
         setPortalAuthView('login');
       }
-      setEntregadorEmailOtpSessionOk(false);
       setEntregadorFaceSessionOk(false);
       setVerifiedEntregadorId(null);
       writeCachedDriverSession(null, false);
@@ -2338,8 +2327,7 @@ const BtmfoodWorkspace: React.FC = () => {
       if (session.targetId) {
         setVerifiedEntregadorId(session.targetId);
       }
-      // Sempre exigir código por e-mail + reconhecimento facial ("Confirme sua identidade") a cada login
-      setEntregadorEmailOtpSessionOk(false);
+      // Sempre exigir reconhecimento facial ("Confirme sua identidade") a cada login após e-mail verificado no Firebase
       setEntregadorFaceSessionOk(false);
     }
     if (session.emailVerificado) {
@@ -2396,7 +2384,6 @@ const BtmfoodWorkspace: React.FC = () => {
         if (session.targetId) {
           setVerifiedEntregadorId(session.targetId);
         }
-        setEntregadorEmailOtpSessionOk(false);
         setEntregadorFaceSessionOk(false);
       }
 
@@ -2731,7 +2718,6 @@ const BtmfoodWorkspace: React.FC = () => {
       selfRegisteredEntregadorRef.current = result.targetId;
       setVerifiedEntregadorId(result.targetId);
       // Selfie oficial já foi tirada no cadastro; e-mail será exigido pelo link do Firebase antes de entrar
-      setEntregadorEmailOtpSessionOk(Boolean(result.session?.emailVerificado));
       setEntregadorFaceSessionOk(true);
     }
 
@@ -2930,7 +2916,6 @@ const BtmfoodWorkspace: React.FC = () => {
       } else {
         if (selfRegisteredEntregadorRef.current) {
           setVerifiedEntregadorId(selfRegisteredEntregadorRef.current);
-          setEntregadorEmailOtpSessionOk(true);
           setEntregadorFaceSessionOk(true);
           selfRegisteredEntregadorRef.current = null;
         }
@@ -3017,7 +3002,6 @@ const BtmfoodWorkspace: React.FC = () => {
     const activeApp = selectedPortal ?? enteredPortal ?? dedicatedApp;
     pendingPortalRef.current = null;
     selfRegisteredEntregadorRef.current = null;
-    setEntregadorEmailOtpSessionOk(false);
     setEntregadorFaceSessionOk(false);
     setVerifiedEntregadorId(null);
     writeCachedDriverSession(null, false);
@@ -3065,7 +3049,6 @@ const BtmfoodWorkspace: React.FC = () => {
       dedicatedApp && dedicatedApp !== 'CLIENTE' ? dedicatedApp : null;
     pendingPortalRef.current = null;
     selfRegisteredEntregadorRef.current = null;
-    setEntregadorEmailOtpSessionOk(false);
     setEntregadorFaceSessionOk(false);
     setVerifiedEntregadorId(null);
     writeCachedDriverSession(null, false);
@@ -6039,8 +6022,7 @@ const BtmfoodWorkspace: React.FC = () => {
   setMoneyValuesHidden(activePortalMoneyHidden);
 
   const isEntregadorFaceGateActive =
-    enteredPortal === 'ENTREGADOR' &&
-    (!entregadorEmailOtpSessionOk || !entregadorFaceSessionOk);
+    enteredPortal === 'ENTREGADOR' && !entregadorFaceSessionOk;
 
   return (
     <div
@@ -6392,25 +6374,7 @@ const BtmfoodWorkspace: React.FC = () => {
             : 'bg-[#FFF6EE] pb-12 apk-keyboard-safe'
         }`}
       >
-        {enteredPortal === 'ENTREGADOR' &&
-        customSession?.portal === 'ENTREGADOR' &&
-        !entregadorEmailOtpSessionOk ? (
-          <EntregadorEmailOtpGate
-            userEmail={activeUserEmail}
-            userName={activeUserName}
-            onVerified={() => {
-              setEntregadorEmailOtpSessionOk(true);
-            }}
-            onBackHome={
-              isEditMode
-                ? () => {
-                    void handleSignOutAll();
-                  }
-                : undefined
-            }
-            onSignOut={handleSignOutAll}
-          />
-        ) : !data ? (
+        {!data ? (
           isAdmPortal ? (
             <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-8 space-y-4">
               <div className="bg-white border-2 border-[#FFD6BA] rounded-2xl p-6 text-center space-y-4 shadow-sm">
@@ -6831,23 +6795,7 @@ const BtmfoodWorkspace: React.FC = () => {
 
             {enteredPortal === 'ENTREGADOR' &&
               customSession?.portal === 'ENTREGADOR' &&
-              (!entregadorEmailOtpSessionOk ? (
-                <EntregadorEmailOtpGate
-                  userEmail={activeUserEmail}
-                  userName={activeUserName}
-                  onVerified={() => {
-                    setEntregadorEmailOtpSessionOk(true);
-                  }}
-                  onBackHome={
-                    isEditMode
-                      ? () => {
-                          void handleSignOutAll();
-                        }
-                      : undefined
-                  }
-                  onSignOut={handleSignOutAll}
-                />
-              ) : !entregadorFaceSessionOk ? (
+              (!entregadorFaceSessionOk ? (
                 <EntregadorFaceGate
                   userEmail={activeUserEmail}
                   entregadores={data.entregadores}
