@@ -7,6 +7,7 @@ import {
   onSnapshot,
   query,
   setDoc,
+  where,
 } from 'firebase/firestore';
 import {
   auth,
@@ -17,50 +18,27 @@ import {
   FIREBASE_PROJECT_ID,
   OperationType,
 } from './firebase.ts';
-import type { Loja } from '../types/btm.ts';
-
-/**
- * Intervalo de sinal de presença (heartbeat) enquanto o App Loja está aberto e com a loja ABERTA.
- */
-export const LOJA_HEARTBEAT_INTERVAL_MS = 35_000;
-
-/**
- * Tempo máximo sem sinal de presença antes da loja ser considerada FECHADA automaticamente
- * (cobre fechamento forçado, queda de energia, perda de internet ou navegador encerrado pelo sistema).
- */
-export const LOJA_HEARTBEAT_TTL_MS = 105_000;
-
-/**
- * Tolerância em segundo plano (ex.: abrir câmera para tirar foto do cardápio) antes de fechar automaticamente.
- */
-export const LOJA_BACKGROUND_GRACE_MS = 25_000;
+import type { Loja, Pedido } from '../types/btm.ts';
 
 const SENTINEL_DOC_ID = '_init';
 const lojaDocIdCache = new Map<number, string>();
 
 /**
- * Verifica se a loja está realmente ABERTA e ONLINE (com sinal de presença recente do App Loja).
+ * Verifica se a loja está aberta.
+ * A loja permanece aberta inclusive em segundo plano enquanto o lojista estiver logado,
+ * fechando automaticamente somente ao clicar em Sair ou quando não estiver logado.
  */
 export function isLojaOnlineAndOpen(
-  loja: Pick<Loja, 'ativa' | 'onlineHeartbeatMs'> | null | undefined,
-  nowMs: number = Date.now()
+  loja: Pick<Loja, 'ativa' | 'onlineHeartbeatMs'> | null | undefined
 ): boolean {
-  if (!loja || !loja.ativa) return false;
-  const hb = loja.onlineHeartbeatMs;
-  if (typeof hb !== 'number' || !Number.isFinite(hb) || hb <= 0) {
-    return false;
-  }
-  return nowMs - hb <= LOJA_HEARTBEAT_TTL_MS;
+  return Boolean(loja?.ativa);
 }
 
 /**
- * Normaliza o objeto Loja para que `ativa` reflita sempre o estado real online + aberta.
+ * Mantém a assinatura de normalização compatível com o restante do app.
  */
-export function normalizeLojaOnlineStatus<T extends Loja>(
-  loja: T,
-  nowMs: number = Date.now()
-): T {
-  const effectiveOpen = isLojaOnlineAndOpen(loja, nowMs);
+export function normalizeLojaOnlineStatus<T extends Loja>(loja: T): T {
+  const effectiveOpen = Boolean(loja.ativa);
   if (loja.ativa === effectiveOpen) {
     return loja;
   }
@@ -112,25 +90,7 @@ export function getCachedLojaDocId(lojaId: number): string {
 }
 
 /**
- * Atualiza o sinal de presença da loja no Firestore mantendo-a ABERTA enquanto estiver online.
- */
-export async function sendLojaHeartbeatFirestore(lojaId: number): Promise<number> {
-  const now = Date.now();
-  if (!auth.currentUser) return now;
-  const docId = await resolveLojaDocId(lojaId);
-  await setDoc(
-    doc(db, 'lojas', docId),
-    {
-      ativa: true,
-      onlineHeartbeatMs: now,
-    },
-    { merge: true }
-  );
-  return now;
-}
-
-/**
- * Fecha a loja no Firestore imediatamente (uso assíncrono no Sair/logout ou limpeza de sessão expirada).
+ * Fecha a loja no Firestore imediatamente (usado quando o lojista sai / não está logado).
  */
 export async function closeLojaNowFirestore(lojaId: number): Promise<void> {
   if (!auth.currentUser) return;
@@ -155,9 +115,7 @@ export async function closeLojaNowFirestore(lojaId: number): Promise<void> {
 }
 
 /**
- * Envia fechamento imediato compatível com fechamento de aba/app (`pagehide` / `beforeunload`).
- * Usa `fetch(..., { keepalive: true })` na API REST do Firestore para garantir entrega mesmo após a aba fechar,
- * além de disparar o SDK do Firestore como redundância.
+ * Envia fechamento imediato com keepalive (usado como redundância ao sair / encerrar sessão).
  */
 export function closeLojaImmediatelyKeepalive(params: {
   lojaId: number;
@@ -170,7 +128,6 @@ export function closeLojaImmediatelyKeepalive(params: {
   const resolvedDocId = (docId || getCachedLojaDocId(lojaId)).trim();
   if (!resolvedDocId) return;
 
-  // 1. Firestore REST PATCH com keepalive: true (sobrevive ao encerramento da aba/WebView)
   if (
     typeof fetch === 'function' &&
     FIREBASE_PROJECT_ID &&
@@ -208,11 +165,10 @@ export function closeLojaImmediatelyKeepalive(params: {
         keepalive: true,
       }).catch(() => {});
     } catch {
-      // ignora erro síncrono durante unload
+      // ignora erro síncrono
     }
   }
 
-  // 2. Redundância via SDK do Firestore (útil se o navegador mantiver a página viva brevemente)
   if (auth.currentUser) {
     void setDoc(
       doc(db, 'lojas', resolvedDocId),
@@ -236,7 +192,6 @@ export function subscribeLojasRealtime(
   return onSnapshot(
     q,
     (snap) => {
-      const nowMs = Date.now();
       const nextLojas: Loja[] = [];
       for (const d of snap.docs) {
         if (d.id === SENTINEL_DOC_ID) continue;
@@ -250,7 +205,7 @@ export function subscribeLojasRealtime(
         if (typeof lojaObj.id === 'number' && Number.isFinite(lojaObj.id)) {
           lojaDocIdCache.set(lojaObj.id, d.id);
         }
-        nextLojas.push(normalizeLojaOnlineStatus(lojaObj, nowMs));
+        nextLojas.push(normalizeLojaOnlineStatus(lojaObj));
       }
       onLojasUpdate(nextLojas);
     },
@@ -258,6 +213,51 @@ export function subscribeLojasRealtime(
       console.warn(
         'Firestore lojas realtime listener warning:',
         JSON.stringify(buildFirestoreErrorInfo(err, OperationType.LIST, 'lojas'))
+      );
+    }
+  );
+}
+
+/**
+ * Assina em tempo real os pedidos da loja no Firestore (funciona em primeiro e segundo plano).
+ */
+export function subscribeLojaPedidosRealtime(
+  lojaId: number,
+  onPedidosUpdate: (pedidos: Pedido[]) => void
+): () => void {
+  if (!auth.currentUser || !Number.isInteger(lojaId) || lojaId <= 0) {
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'pedidos'),
+    where('lojaId', '==', lojaId),
+    limit(150)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const nextPedidos: Pedido[] = [];
+      for (const d of snap.docs) {
+        if (d.id === SENTINEL_DOC_ID) continue;
+        const raw = d.data();
+        if (raw?._initialized === true && Object.keys(raw).length <= 2) continue;
+        const numericId = Number(raw?.id ?? d.id);
+        nextPedidos.push({
+          ...raw,
+          id: Number.isFinite(numericId) ? numericId : d.id,
+        } as Pedido);
+      }
+      nextPedidos.sort((a, b) => {
+        const ta = Date.parse(a.createdAt || '') || 0;
+        const tb = Date.parse(b.createdAt || '') || 0;
+        return tb - ta;
+      });
+      onPedidosUpdate(nextPedidos);
+    },
+    (err) => {
+      console.warn(
+        'Firestore pedidos loja realtime warning:',
+        JSON.stringify(buildFirestoreErrorInfo(err, OperationType.LIST, 'pedidos'))
       );
     }
   );

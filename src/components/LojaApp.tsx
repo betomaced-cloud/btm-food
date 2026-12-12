@@ -37,6 +37,13 @@ import {
   isNativeCameraAvailable,
 } from '../lib/native-camera.ts';
 import {
+  getLojaNotificationPermission,
+  playLojaRestaurantBellTest,
+  requestLojaNotificationPermission,
+  stopLojaOrderBellAlert,
+  unlockLojaBellAudio,
+} from '../lib/lojaOrderBellAudio.ts';
+import {
   ALEGRE_ES_CENTER,
   BTMFOOD_ICON_LOJA_URL,
   BootstrapData,
@@ -309,6 +316,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [pendingVerify, setPendingVerify] =
     useState<PendingEmailVerification | null>(null);
   const [returnCodeBusyId, setReturnCodeBusyId] = useState<number | null>(null);
+  const [notifPerm, setNotifPerm] = useState<
+    'granted' | 'denied' | 'default' | 'unsupported'
+  >(() => getLojaNotificationPermission());
 
   const [configCategoria, setConfigCategoria] = useState('Delivery');
   const [configCategoriaOutro, setConfigCategoriaOutro] = useState('');
@@ -1535,6 +1545,29 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
               <button
                 type="button"
+                onClick={async () => {
+                  unlockLojaBellAudio();
+                  if (notifPerm === 'default') {
+                    const perm = await requestLojaNotificationPermission();
+                    setNotifPerm(perm);
+                    if (perm === 'granted') {
+                      onNotify?.(
+                        'ok',
+                        'Notificações em segundo plano ativadas! Campainha pronta.'
+                      );
+                    }
+                  }
+                  await playLojaRestaurantBellTest();
+                }}
+                title="Ativar notificações em segundo plano e testar campainha de 3 sininhos"
+                className="h-11 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <BellRing className="w-4 h-4 text-white shrink-0" />
+                {notifPerm === 'default' ? 'Ativar Campainha' : 'Testar Campainha'}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => onOpenSupport(loja.nome)}
                 className="h-11 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0"
               >
@@ -1543,8 +1576,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </button>
               <p className="w-full text-[11px] font-semibold text-white/90 sm:text-right">
                 {loja.ativa
-                  ? 'Online · Fecha automaticamente ao sair ou fechar o app'
-                  : 'Fechada · Só fica aberta enquanto você estiver online no app'}
+                  ? 'Online · Funciona em segundo plano com campainha · Só fecha ao sair'
+                  : 'Fechada · Abra a loja para receber pedidos'}
               </p>
             </div>
           </div>
@@ -3635,13 +3668,25 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
             {/* Pedidos Novos (apenas pedidos com pagamento aprovado pelo Mercado Pago ou Retirada em Dinheiro) */}
             <section className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-bold text-[#FF6A00]">
                   Pedidos Novos ({pedidosNovos.length})
                 </h2>
-                <span className="text-xs text-neutral-500">
-                  Aceite e escolha entre Entregador do app ou Já tenho o meu
-                </span>
+                <div className="flex items-center gap-2">
+                  {pedidosNovos.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => stopLojaOrderBellAlert()}
+                      className="h-8 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <BellRing className="w-3.5 h-3.5" />
+                      Silenciar campainha
+                    </button>
+                  )}
+                  <span className="text-xs text-neutral-500">
+                    Aceite e escolha entre Entregador do app ou Já tenho o meu
+                  </span>
+                </div>
               </div>
 
               {pedidosNovos.length === 0 ? (

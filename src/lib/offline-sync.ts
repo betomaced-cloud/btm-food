@@ -89,9 +89,8 @@ export function normalizeBootstrapData(raw: unknown): BootstrapData | null {
   if (!Array.isArray(obj.lojas) || !Array.isArray(obj.configuracoes)) {
     return null;
   }
-  const nowMs = Date.now();
   return {
-    lojas: obj.lojas.map((l) => normalizeLojaOnlineStatus(l, nowMs)),
+    lojas: obj.lojas.map((l) => normalizeLojaOnlineStatus(l)),
     entregadores: Array.isArray(obj.entregadores) ? obj.entregadores : [],
     entregadorLogins: Array.isArray(obj.entregadorLogins)
       ? obj.entregadorLogins
