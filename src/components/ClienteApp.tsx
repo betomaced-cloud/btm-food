@@ -74,6 +74,7 @@ import {
   Pedido,
   TipoEntrega,
   WalletTopUpPayment,
+  areSameCity,
   evaluateOrderWeightRules,
   formatBRL,
   formatCentsBRL,
@@ -569,6 +570,7 @@ interface ClienteAppProps {
     status?: 'AGUARDANDO_CONFIRMACAO' | 'NOVO';
     usarCreditos?: boolean;
     pixChaveUsada?: string;
+    cidadeCliente?: string;
   }) => Promise<Pedido | null>;
   onCreateCliente: (payload: {
     nome: string;
@@ -2112,24 +2114,16 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const matchesUserRegion = useCallback(
     (item: { loja: Loja; distKm: number }) => {
-      const storeCityNorm = normalizeCityText(item.loja.cidade || '');
-      const selectedCityNorm = normalizeCityText(selectedCityFilter);
-      if (selectedCityNorm) {
-        if (storeCityNorm) {
-          return (
-            storeCityNorm === selectedCityNorm ||
-            storeCityNorm.includes(selectedCityNorm) ||
-            selectedCityNorm.includes(storeCityNorm)
-          );
-        }
-        return item.distKm <= clientMaxRadiusKm;
+      const storeCityRaw = (item.loja.cidade || '').trim();
+      const selectedCityRaw = selectedCityFilter.trim();
+      if (selectedCityRaw) {
+        if (!storeCityRaw) return false;
+        return areSameCity(storeCityRaw, selectedCityRaw);
       }
-      if (activeAddressCityNorm && storeCityNorm) {
-        const sameCity =
-          storeCityNorm === activeAddressCityNorm ||
-          storeCityNorm.includes(activeAddressCityNorm) ||
-          activeAddressCityNorm.includes(storeCityNorm);
-        if (!sameCity) return false;
+      if (activeAddressCityNorm && storeCityRaw) {
+        if (!areSameCity(storeCityRaw, activeAddressCityNorm)) {
+          return false;
+        }
       }
       return item.distKm <= clientMaxRadiusKm;
     },
@@ -3482,6 +3476,25 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         ? parcelasCartao
         : 1;
 
+    const resolvedCustomerCity =
+      selectedCityFilter.trim() ||
+      (addressMode === 'GPS' ? (gpsDetectedCity || '').trim() : '') ||
+      extractCityFromAddressText(endereco, visibleLojas) ||
+      activeCliente.cidade?.trim() ||
+      '';
+    const currentStoreCity = (currentLoja.cidade || '').trim();
+    if (
+      currentStoreCity &&
+      resolvedCustomerCity &&
+      !areSameCity(currentStoreCity, resolvedCustomerCity)
+    ) {
+      onNotify?.(
+        'err',
+        `Esta loja atende exclusivamente a cidade de ${currentStoreCity}. Pedidos de ${resolvedCustomerCity} não podem ser enviados para outra cidade.`
+      );
+      return;
+    }
+
     setSubmittingOrder(true);
     setCheckoutCpfError(null);
     try {
@@ -3511,6 +3524,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           : orderStatus,
         usarCreditos: usarCreditos && clienteSaldoCreditos > 0,
         pixChaveUsada: '',
+        cidadeCliente: resolvedCustomerCity,
       });
 
       if (createdPedido) {

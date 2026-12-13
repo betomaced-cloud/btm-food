@@ -60,7 +60,6 @@ import {
   toCents,
 } from '../types/btm.ts';
 import {
-  playDriverAlertTest,
   playDriverNewRideAlert,
   preloadDriverAlertAudio,
   stopDriverAlert,
@@ -968,27 +967,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     }
   }, [activeRun, nowMs, dispatchTimeouts.pickupMinutes, isOnline, onRefresh]);
 
-  const [testingAlertSound, setTestingAlertSound] = useState(false);
-
-  const testingAlertSoundRef = useRef(false);
-
-  const handleTestDriverSound = async () => {
-    if (testingAlertSoundRef.current || testingAlertSound) {
-      testingAlertSoundRef.current = false;
-      stopDriverAlert();
-      setTestingAlertSound(false);
-      return;
-    }
-    testingAlertSoundRef.current = true;
-    setTestingAlertSound(true);
-    try {
-      await playDriverAlertTest();
-    } finally {
-      testingAlertSoundRef.current = false;
-      setTestingAlertSound(false);
-    }
-  };
-
   useEffect(() => {
     // Mantém o MP3 local já pré-carregado na memória do aparelho
     void preloadDriverAlertAudio();
@@ -996,7 +974,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     window.addEventListener('pointerdown', onPointer, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', onPointer);
-      testingAlertSoundRef.current = false;
       stopDriverAlert();
     };
   }, []);
@@ -1027,7 +1004,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   const prevRingingKeyRef = useRef<string>('');
   useEffect(() => {
     if (!ringingKey) {
-      if (prevRingingKeyRef.current && !testingAlertSoundRef.current) {
+      if (prevRingingKeyRef.current) {
         stopDriverAlert();
       }
       prevRingingKeyRef.current = '';
@@ -1035,8 +1012,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     }
 
     if (ringingKey !== prevRingingKeyRef.current) {
-      testingAlertSoundRef.current = false;
-      setTestingAlertSound(false);
       void playDriverNewRideAlert(firstRingingSubtitle);
     }
     prevRingingKeyRef.current = ringingKey;
@@ -2272,27 +2247,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
       </section>
       )}
 
-      {/* Som de aviso compacto (sempre ligado, abaixo da Loja do Entregador) */}
-      {mode === 'painel' && activeEntregador && !isShowingDeliveryScreen && (
-        <div className="bg-gradient-to-r from-white via-[#FFF9F4] to-[#FFF1E6] border border-[#FFBE8C] rounded-2xl px-3 py-2 shadow-xs flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-xl bg-[#FF6A00] text-white flex items-center justify-center shrink-0">
-              <Volume2 className="w-3.5 h-3.5" />
-            </div>
-            <p className="text-xs font-extrabold text-neutral-900 leading-tight truncate">
-              Som de aviso
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void handleTestDriverSound()}
-            className="h-7 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] active:scale-95 text-white text-[10px] font-extrabold transition-all shadow-xs cursor-pointer whitespace-nowrap shrink-0"
-          >
-            {testingAlertSound ? '⏹ Parar' : '🔊 Testar som'}
-          </button>
-        </div>
-      )}
+      {/* Som de aviso do entregador fica sempre ativo em segundo plano; teste movido para área oculta do ADM */}
 
       {/* Botão discreto no canto inferior direito para relatar erro */}
       {mode === 'painel' && activeEntregador && (

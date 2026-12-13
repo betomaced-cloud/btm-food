@@ -19,6 +19,7 @@ import {
   DRIVER_VEHICLE_REQUESTS_CONFIG_KEY,
   type DriverVehicleChangeRequest,
   OWNER_BYPASS_EMAIL,
+  areSameCity,
   generateRandomBtmPixKey,
   getDriverVehicleDisplayLabel,
   isEmailLikePixKey,
@@ -2973,9 +2974,13 @@ function isSafeStoreLogoUrl(url: string): boolean {
 
 app.post('/api/lojas', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
-    if (!isAdmPortalSession(req)) {
+    const isAdm = isAdmPortalSession(req);
+    const isLojaOwnerAddingBranch =
+      req.customSession?.portal === 'LOJA' &&
+      Boolean(req.body?.isAdditionalBranch);
+    if (!isAdm && !isLojaOwnerAddingBranch) {
       res.status(403).json({
-        error: 'Acesso negado. Apenas Administradores podem criar lojas.',
+        error: 'Acesso negado. Apenas Administradores ou o dono da loja podem cadastrar nova loja.',
       });
       return;
     }
@@ -3001,13 +3006,17 @@ app.post('/api/lojas', requireAuth, requireVerifiedEmail, async (req: AuthReques
       cardapio,
     } = req.body ?? {};
 
+    const resolvedEmail = isLojaOwnerAddingBranch
+      ? String(req.customSession?.email || req.user?.email || email || '').trim()
+      : typeof email === 'string'
+        ? email.trim()
+        : '';
+
     if (
       !nome ||
       typeof nome !== 'string' ||
       !nome.trim() ||
-      !email ||
-      typeof email !== 'string' ||
-      !email.trim()
+      !resolvedEmail
     ) {
       res.status(400).json({
         error: 'Nome e e-mail da loja são obrigatórios.',
@@ -3015,8 +3024,22 @@ app.post('/api/lojas', requireAuth, requireVerifiedEmail, async (req: AuthReques
       return;
     }
 
-    const senhaTrimmed = typeof senha === 'string' ? senha.trim() : '';
-    if (senhaTrimmed.length < 6) {
+    if (
+      isLojaOwnerAddingBranch &&
+      (!cidade || typeof cidade !== 'string' || !cidade.trim() || !endereco || typeof endereco !== 'string' || !endereco.trim())
+    ) {
+      res.status(400).json({
+        error: 'Informe a cidade e o endereço completo da nova loja.',
+      });
+      return;
+    }
+
+    const senhaTrimmed = isLojaOwnerAddingBranch
+      ? `Branch#${Date.now().toString(36)}`
+      : typeof senha === 'string'
+        ? senha.trim()
+        : '';
+    if (!isLojaOwnerAddingBranch && senhaTrimmed.length < 6) {
       res.status(400).json({
         error: 'Cadastre uma senha de pelo menos 6 caracteres para a loja.',
       });
@@ -3065,9 +3088,9 @@ app.post('/api/lojas', requireAuth, requireVerifiedEmail, async (req: AuthReques
       taxaEntrega: Number(taxaEntrega) >= 0 ? Number(taxaEntrega) : 5.0,
       comissaoPct: Number(comissaoPct) >= 0 ? Number(comissaoPct) : 5,
       documento: typeof documento === 'string' ? documento.trim() : '',
-      email: email.trim(),
+      email: resolvedEmail,
       senha: senhaTrimmed,
-      createdByAdm: true,
+      createdByAdm: isAdm || isLojaOwnerAddingBranch,
       chavePix: typeof chavePix === 'string' ? chavePix.trim() : '',
       usaEntregadorProprio: Boolean(usaEntregadorProprio),
       limitePesoKg:
@@ -3076,7 +3099,7 @@ app.post('/api/lojas', requireAuth, requireVerifiedEmail, async (req: AuthReques
           : null,
       planoMensalista: Boolean(planoMensalista),
       cardapio: Array.isArray(cardapio) ? cardapio : undefined,
-      admNome: getAdmActorName(req),
+      admNome: isAdm ? getAdmActorName(req) : resolvedEmail,
     });
 
     const { senhaHash: _strippedSenhaHash, ...safeCreated } = created;
@@ -3096,8 +3119,26 @@ app.patch('/api/lojas/:id', requireAuth, requireVerifiedEmail, async (req: AuthR
       return;
     }
     const isAdm = isAdmPortalSession(req);
-    const isOwnLoja =
+    let isOwnLoja =
       req.customSession?.portal === 'LOJA' && req.customSession.targetId === id;
+    if (!isAdm && !isOwnLoja && req.customSession?.portal === 'LOJA') {
+      const ownerEmail = String(req.customSession.email || req.user?.email || '')
+        .trim()
+        .toLowerCase();
+      if (ownerEmail) {
+        const [targetLojaRow] = await db
+          .select()
+          .from(lojas)
+          .where(eq(lojas.id, id))
+          .limit(1);
+        if (
+          targetLojaRow &&
+          String(targetLojaRow.email || '').trim().toLowerCase() === ownerEmail
+        ) {
+          isOwnLoja = true;
+        }
+      }
+    }
     if (!isAdm && !isOwnLoja) {
       res.status(403).json({
         error: 'Acesso negado. Apenas Administradores ou a própria loja podem editar esta loja.',
@@ -4815,6 +4856,24 @@ app.post('/api/pedidos', requireAuth, requireVerifiedEmail, async (req: AuthRequ
     ) {
       res.status(400).json({
         error: 'Dados do pedido incompletos (loja, endereço, itens e pagamento obrigatórios).',
+      });
+      return;
+    }
+
+    // Trava obrigatória por cidade: pedido de uma cidade NUNCA pode cair na loja de outra cidade
+    const [targetLojaForCityCheck] = await db
+      .select()
+      .from(lojas)
+      .where(eq(lojas.id, Number(lojaId)))
+      .limit(1);
+    const clienteCidadeReq = String(req.body?.cidadeCliente ?? '').trim();
+    if (
+      targetLojaForCityCheck?.cidade &&
+      clienteCidadeReq &&
+      !areSameCity(targetLojaForCityCheck.cidade, clienteCidadeReq)
+    ) {
+      res.status(400).json({
+        error: `Esta loja atende apenas a cidade de ${targetLojaForCityCheck.cidade}. Pedidos de ${clienteCidadeReq} não podem ser enviados para outra cidade.`,
       });
       return;
     }

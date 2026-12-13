@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Award,
   Bell,
+  BellRing,
   Briefcase,
   Check,
   CheckCircle2,
@@ -38,9 +39,18 @@ import {
   Unlock,
   UserCheck,
   Users,
+  Volume2,
   Wallet,
   X,
 } from 'lucide-react';
+import {
+  playLojaRestaurantBellTest,
+  stopLojaOrderBellAlert,
+} from '../lib/lojaOrderBellAudio.ts';
+import {
+  playDriverAlertTest,
+  stopDriverAlert,
+} from '../lib/driverAlertAudio.ts';
 import { QRCodeSVG } from 'qrcode.react';
 import { AdmSignatureReviewsPanel } from './SignatureReviewGate.tsx';
 import { CepAddressInput } from './CepAddressFields.tsx';
@@ -1064,8 +1074,11 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   });
   const [lojaGearId, setLojaGearId] = useState<number | null>(null);
   const [lojaGearMode, setLojaGearMode] = useState<
-    'MENU' | 'TAXAS' | 'FINANCEIRO'
+    'MENU' | 'TAXAS' | 'FINANCEIRO' | 'TESTES_SONS'
   >('MENU');
+  const [admSoundTesting, setAdmSoundTesting] = useState<
+    null | 'LOJA' | 'ENTREGADOR'
+  >(null);
   const [lojaFinanceUnlockedPwd, setLojaFinanceUnlockedPwd] = useState<string | null>(
     null
   );
@@ -7313,6 +7326,21 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
                   <button
                     type="button"
+                    onClick={() => setLojaGearMode('TESTES_SONS')}
+                    className="w-full h-10 px-3.5 rounded-lg border border-dashed border-slate-300 bg-slate-50/70 hover:bg-slate-100 text-left text-xs font-bold text-slate-700 flex items-center justify-between cursor-pointer"
+                    title="Área oculta exclusiva do ADM para testar sons da loja e do entregador"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Volume2 className="w-4 h-4 text-[#FF6A00]" />
+                      Testes / Sons
+                    </span>
+                    <span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
+                      Oculto · Só ADM
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
                     disabled={isWorking}
                     onClick={async () => {
                       const ok = await runAdmCall(
@@ -7329,6 +7357,110 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     <Trash2 className="w-4 h-4" />
                     Excluir loja
                   </button>
+                </div>
+              )}
+
+              {lojaGearMode === 'TESTES_SONS' && (
+                <div className="space-y-3">
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#FF6A00]">
+                      Área oculta · Testes / Sons (Somente ADM)
+                    </p>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Teste a campainha da loja{' '}
+                      <strong className="text-slate-900">
+                        {activeGearLoja.nome}
+                      </strong>{' '}
+                      (toca aqui e dispara o teste na loja selecionada) e o toque
+                      de alerta do entregador. Estes botões não aparecem para a
+                      loja nem para o entregador.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      stopDriverAlert();
+                      setAdmSoundTesting('LOJA');
+                      try {
+                        await playLojaRestaurantBellTest();
+                        await apiFetch(`/api/lojas/${activeGearLoja.id}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({ bellTestAt: Date.now() }),
+                        }).catch(() => {});
+                        onNotify?.(
+                          'ok',
+                          `Campainha testada na loja ${activeGearLoja.nome}!`
+                        );
+                      } finally {
+                        setAdmSoundTesting((cur) =>
+                          cur === 'LOJA' ? null : cur
+                        );
+                      }
+                    }}
+                    className="w-full min-h-[44px] px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all active:scale-[0.99]"
+                  >
+                    <BellRing className="w-4 h-4 shrink-0" />
+                    {admSoundTesting === 'LOJA'
+                      ? 'Tocando campainha da loja...'
+                      : 'Testar Campainha da Loja'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (admSoundTesting === 'ENTREGADOR') {
+                        stopDriverAlert();
+                        setAdmSoundTesting(null);
+                        return;
+                      }
+                      stopLojaOrderBellAlert();
+                      setAdmSoundTesting('ENTREGADOR');
+                      try {
+                        await playDriverAlertTest();
+                        onNotify?.(
+                          'ok',
+                          'Toque de nova corrida do entregador testado!'
+                        );
+                      } finally {
+                        setAdmSoundTesting((cur) =>
+                          cur === 'ENTREGADOR' ? null : cur
+                        );
+                      }
+                    }}
+                    className="w-full min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all active:scale-[0.99]"
+                  >
+                    <Motorbike className="w-4 h-4 shrink-0" />
+                    {admSoundTesting === 'ENTREGADOR'
+                      ? 'Parar Toque do Entregador'
+                      : 'Testar Toque do Entregador'}
+                  </button>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopLojaOrderBellAlert();
+                        stopDriverAlert();
+                        setAdmSoundTesting(null);
+                      }}
+                      className="flex-1 h-9 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
+                    >
+                      Parar sons
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopLojaOrderBellAlert();
+                        stopDriverAlert();
+                        setAdmSoundTesting(null);
+                        setLojaGearMode('MENU');
+                      }}
+                      className="flex-1 h-9 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
+                    >
+                      Voltar
+                    </button>
+                  </div>
                 </div>
               )}
 

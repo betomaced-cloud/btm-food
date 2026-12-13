@@ -56,6 +56,7 @@ import {
   TERMS_CONFIG_KEY_ENTREGADOR,
   TERMS_CONFIG_KEY_LOJA,
   WALLET_TOPUPS_CONFIG_KEY,
+  areSameCity,
   calculateOrderPricing,
   getLojaFreteProprio,
   evaluateOrderWeightRules,
@@ -1792,23 +1793,39 @@ export async function executeFirestoreApi<T = unknown>(
       .trim()
       .toLowerCase();
     const uid = String(body.uid || auth.currentUser?.uid || '').trim();
+    const isAdditionalBranch = Boolean(body.isAdditionalBranch);
+    const idDono = String(body.id_dono || uid || emailNorm).trim();
+    const cidadeClean = String(body.cidade ?? '').trim();
+    const nomeClean = String(body.nome ?? '').trim();
+    const enderecoClean = String(body.endereco ?? '').trim();
+
+    if (!nomeClean) {
+      throw new Error('Informe o nome da loja.');
+    }
+    if (isAdditionalBranch && (!cidadeClean || !enderecoClean)) {
+      throw new Error(
+        'Informe a cidade e o endereço completo da nova loja.'
+      );
+    }
 
     const id = generateNumericId();
     const loja: Loja = {
       id,
-      nome: String(body.nome ?? '').trim(),
+      id_dono: idDono,
+      nome: nomeClean,
       categoria: String(body.categoria ?? 'Delivery').trim(),
       categoriaOutro: String(body.categoriaOutro ?? '').trim(),
       aprovadoAdm: body.aprovadoAdm !== false,
       imagemUrl: String(body.imagemUrl ?? '').trim(),
-      endereco: String(body.endereco ?? '').trim(),
-      cidade: String(body.cidade ?? '').trim(),
+      endereco: enderecoClean,
+      cidade: cidadeClean,
       estado: String(body.estado ?? '').trim().toUpperCase(),
+      telefone: String(body.telefone ?? '').trim(),
       lat: Number.isFinite(Number(body.lat)) ? Number(body.lat) : ALEGRE_ES_CENTER.lat,
       lng: Number.isFinite(Number(body.lng)) ? Number(body.lng) : ALEGRE_ES_CENTER.lng,
       tempoEntrega: String(body.tempoEntrega ?? '30-45 min'),
       taxaEntrega: toFixedMoney(Number(body.taxaEntrega ?? 5)),
-      comissaoPct: String(body.comissaoPct ?? '12'),
+      comissaoPct: String(body.comissaoPct ?? '5'),
       saldoReceber: '0.00',
       saldoDevedor: '0.00',
       totalPago: '0.00',
@@ -1831,11 +1848,13 @@ export async function executeFirestoreApi<T = unknown>(
       .toLowerCase();
     await putDoc('lojas', String(id), {
       ...(loja as unknown as Record<string, unknown>),
+      id_loja: id,
+      id_dono: idDono,
       uid,
       authEmail: authEmailNorm,
       authUid: uid,
     });
-    if (uid) {
+    if (uid && !isAdditionalBranch) {
       await putDoc('users', uid, {
         uid,
         email: emailNorm,
@@ -1847,7 +1866,10 @@ export async function executeFirestoreApi<T = unknown>(
         updatedAt: nowIso(),
       }).catch(() => {});
     }
-    await appendRegistro('LOJA_CRIADA', `Loja ${loja.nome} cadastrada.`);
+    await appendRegistro(
+      'LOJA_CRIADA',
+      `Loja ${loja.nome}${cidadeClean ? ` (${cidadeClean})` : ''} cadastrada.`
+    );
     return loja as T;
   }
 
@@ -2845,6 +2867,20 @@ export async function executeFirestoreApi<T = unknown>(
     if (!loja || !isLojaOnlineAndOpen(loja)) {
       throw new Error(
         'Esta loja está fechada no momento (offline) e não pode receber pedidos.'
+      );
+    }
+
+    // Trava obrigatória por cidade: pedido de uma cidade NUNCA pode cair na loja de outra cidade
+    const clienteRecPreCheck = clienteId
+      ? await findDocById<Cliente>('clientes', clienteId)
+      : null;
+    const storeCity = String(loja.cidade ?? '').trim();
+    const customerCity = String(
+      body.cidadeCliente || clienteRecPreCheck?.data.cidade || ''
+    ).trim();
+    if (storeCity && customerCity && !areSameCity(storeCity, customerCity)) {
+      throw new Error(
+        `Esta loja atende apenas a cidade de ${storeCity}. Pedidos de ${customerCity} não podem ser enviados para outra cidade.`
       );
     }
     const pixCfg = getPlatformPixConfig(cfgs);

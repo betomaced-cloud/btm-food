@@ -138,6 +138,7 @@ import {
 } from './lib/loja-presence.ts';
 import {
   isLojaBellEnabled,
+  playLojaRestaurantBellTest,
   startLojaNewOrderBellAlert,
   stopLojaOrderBellAlert,
   unlockLojaBellAudio,
@@ -2314,25 +2315,80 @@ const BtmfoodWorkspace: React.FC = () => {
     };
   }, [isAuthenticated, isEmailConfirmed, enteredPortal]);
 
+  const [selectedLojaId, setSelectedLojaId] = useState<number | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = window.localStorage.getItem('btm_selected_loja_id_v1');
+      const parsed = raw ? Number(raw) : NaN;
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const handleSelectOwnerLoja = useCallback((lojaId: number) => {
+    setSelectedLojaId(lojaId);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem('btm_selected_loja_id_v1', String(lojaId));
+      } catch {
+        // ignora erro de storage
+      }
+    }
+  }, []);
+
+  const ownerLojas = useMemo(() => {
+    if (enteredPortal !== 'LOJA' || customSession?.portal !== 'LOJA') {
+      return [] as Loja[];
+    }
+    const lojasList = data?.lojas ?? [];
+    const emailNorm = String(
+      activeUserEmail || customSession.email || ''
+    )
+      .trim()
+      .toLowerCase();
+    const uidNorm = String(auth.currentUser?.uid || '').trim();
+    const primary = customSession.targetId
+      ? lojasList.find((l) => l.id === customSession.targetId) ?? null
+      : null;
+    const ownerKeys = new Set<string>();
+    if (uidNorm) ownerKeys.add(uidNorm);
+    if (emailNorm) ownerKeys.add(emailNorm);
+    if (primary?.id_dono) ownerKeys.add(String(primary.id_dono).trim());
+    if (primary?.email) ownerKeys.add(primary.email.trim().toLowerCase());
+
+    const matched = lojasList.filter((l) => {
+      if (customSession.targetId && l.id === customSession.targetId) return true;
+      const lEmail = (l.email || '').trim().toLowerCase();
+      const lOwner = String(l.id_dono || '').trim();
+      if (lEmail && ownerKeys.has(lEmail)) return true;
+      if (lOwner && ownerKeys.has(lOwner)) return true;
+      return false;
+    });
+
+    const uniqueById = new Map<number, Loja>();
+    for (const item of matched) {
+      uniqueById.set(item.id, item);
+    }
+    return Array.from(uniqueById.values()).sort((a, b) => a.id - b.id);
+  }, [enteredPortal, customSession, data?.lojas, activeUserEmail]);
+
   // App Loja: permanece aberta inclusive em segundo plano enquanto estiver logada;
   // fecha automaticamente SOMENTE quando clicar em Sair ou não estiver logada.
   const activeLojaForPresence = useMemo(() => {
     if (enteredPortal !== 'LOJA' || customSession?.portal !== 'LOJA') {
       return null;
     }
-    const lojasList = data?.lojas ?? [];
+    if (selectedLojaId) {
+      const bySelected = ownerLojas.find((l) => l.id === selectedLojaId);
+      if (bySelected) return bySelected;
+    }
     if (customSession.targetId) {
-      const byId = lojasList.find((l) => l.id === customSession.targetId);
+      const byId = ownerLojas.find((l) => l.id === customSession.targetId);
       if (byId) return byId;
     }
-    const emailNorm = String(activeUserEmail ?? '').trim().toLowerCase();
-    if (!emailNorm) return null;
-    return (
-      lojasList.find(
-        (l) => (l.email || '').trim().toLowerCase() === emailNorm
-      ) ?? null
-    );
-  }, [enteredPortal, customSession, data?.lojas, activeUserEmail]);
+    return ownerLojas[0] ?? null;
+  }, [enteredPortal, customSession, selectedLojaId, ownerLojas]);
 
   const activeLojaIdRef = useRef<number | null>(null);
   const activeLojaOpenRef = useRef<boolean>(false);
@@ -2340,6 +2396,28 @@ const BtmfoodWorkspace: React.FC = () => {
   const activeLojaIdTokenRef = useRef<string | null>(null);
   const seenLojaNewOrderIdsRef = useRef<Set<number>>(new Set());
   const lojaOrdersBootstrappedRef = useRef<boolean>(false);
+  const lastProcessedBellTestAtRef = useRef<number>(0);
+
+  // Toca a campainha automaticamente quando o ADM dispara um teste oculto para esta loja
+  useEffect(() => {
+    if (enteredPortal !== 'LOJA' || customSession?.portal !== 'LOJA') {
+      lastProcessedBellTestAtRef.current = 0;
+      return;
+    }
+    const bellTestAt = Number(activeLojaForPresence?.bellTestAt ?? 0);
+    if (!bellTestAt || !Number.isFinite(bellTestAt)) return;
+    if (lastProcessedBellTestAtRef.current === 0) {
+      lastProcessedBellTestAtRef.current = bellTestAt;
+      return;
+    }
+    if (
+      bellTestAt > lastProcessedBellTestAtRef.current &&
+      Date.now() - bellTestAt < 60_000
+    ) {
+      lastProcessedBellTestAtRef.current = bellTestAt;
+      void playLojaRestaurantBellTest();
+    }
+  }, [enteredPortal, customSession?.portal, activeLojaForPresence?.id, activeLojaForPresence?.bellTestAt]);
 
   useEffect(() => {
     activeLojaIdRef.current = activeLojaForPresence?.id ?? null;
@@ -6960,10 +7038,62 @@ const BtmfoodWorkspace: React.FC = () => {
                       : null
                   }
                   customSessionTargetId={
-                    customSession?.portal === 'LOJA'
+                    activeLojaForPresence?.id ??
+                    (customSession?.portal === 'LOJA'
                       ? customSession.targetId
-                      : null
+                      : null)
                   }
+                  ownerLojas={ownerLojas}
+                  onSelectLoja={handleSelectOwnerLoja}
+                  onCreateBranchLoja={async (payload) => {
+                    const ownerUid = String(auth.currentUser?.uid || '').trim();
+                    const ownerEmail = String(
+                      activeUserEmail || customSession?.email || ''
+                    )
+                      .trim()
+                      .toLowerCase();
+                    const created = await apiFetch<Loja>('/api/lojas', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        ...payload,
+                        isAdditionalBranch: true,
+                        id_dono:
+                          activeLojaForPresence?.id_dono ||
+                          ownerUid ||
+                          ownerEmail,
+                        email: ownerEmail,
+                        uid: ownerUid,
+                        aprovadoAdm: true,
+                        documento: activeLojaForPresence?.documento || '',
+                        chavePix: activeLojaForPresence?.chavePix || '',
+                      }),
+                    });
+                    if (created && typeof created.id === 'number') {
+                      setData((prev) => {
+                        if (!prev) return prev;
+                        const exists = prev.lojas.some(
+                          (l) => l.id === created.id
+                        );
+                        const nextData: BootstrapData = {
+                          ...prev,
+                          lojas: exists
+                            ? prev.lojas.map((l) =>
+                                l.id === created.id ? created : l
+                              )
+                            : [...prev.lojas, created],
+                        };
+                        latestDataRef.current = nextData;
+                        return nextData;
+                      });
+                      handleSelectOwnerLoja(created.id);
+                    }
+                    notify(
+                      'ok',
+                      `Nova loja "${payload.nome}" em ${payload.cidade} cadastrada!`
+                    );
+                    void silentRefresh();
+                    return created;
+                  }}
                   onRefresh={refreshAll}
                   onNotify={notify}
                   onConfirmPix={async (id) => {

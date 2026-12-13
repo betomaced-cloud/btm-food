@@ -23,47 +23,41 @@ type WebkitAudioWindow = Window & {
 };
 
 /**
- * Lê se a campainha do App da Loja está ativada (padrão: ativada).
+ * A campainha do App da Loja fica SEMPRE ATIVADA (não pode ser desligada pela loja).
  */
 export function isLojaBellEnabled(): boolean {
-  if (typeof window === 'undefined') return true;
-  try {
-    const raw = window.localStorage.getItem(LOJA_BELL_ENABLED_STORAGE_KEY);
-    if (raw === null) return true;
-    return raw !== '0' && raw !== 'false';
-  } catch {
-    return true;
-  }
-}
-
-/**
- * Ativa ou desativa a campainha do App da Loja de verdade.
- * Ao desativar, interrompe imediatamente qualquer som/vibração/notificação em andamento.
- */
-export function setLojaBellEnabled(enabled: boolean): boolean {
   if (typeof window !== 'undefined') {
     try {
-      window.localStorage.setItem(
-        LOJA_BELL_ENABLED_STORAGE_KEY,
-        enabled ? '1' : '0'
-      );
+      if (window.localStorage.getItem(LOJA_BELL_ENABLED_STORAGE_KEY) !== '1') {
+        window.localStorage.setItem(LOJA_BELL_ENABLED_STORAGE_KEY, '1');
+      }
     } catch {
       // ignora erro de storage
     }
   }
-  if (!enabled) {
-    stopLojaOrderBellAlert();
-  } else {
-    unlockLojaBellAudio();
+  return true;
+}
+
+/**
+ * Mantém a campainha sempre ativa (bloqueia desligamento pela loja).
+ */
+export function setLojaBellEnabled(_enabled: boolean): boolean {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(LOJA_BELL_ENABLED_STORAGE_KEY, '1');
+    } catch {
+      // ignora erro de storage
+    }
   }
+  unlockLojaBellAudio();
   enabledListeners.forEach((cb) => {
     try {
-      cb(enabled);
+      cb(true);
     } catch {
       // ignora
     }
   });
-  return enabled;
+  return true;
 }
 
 export function subscribeLojaBellEnabled(

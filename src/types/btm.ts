@@ -376,8 +376,30 @@ export function formatClimaDeclaracaoLabel(
   return 'Não declarado';
 }
 
+export function normalizeCityForMatch(raw: string | null | undefined): string {
+  return String(raw ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s*[-/,]\s*[a-z]{2}\s*$/i, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function areSameCity(
+  cityA: string | null | undefined,
+  cityB: string | null | undefined
+): boolean {
+  const a = normalizeCityForMatch(cityA);
+  const b = normalizeCityForMatch(cityB);
+  if (!a || !b) return false;
+  return a === b;
+}
+
 export interface Loja {
   id: number;
+  id_dono?: string;
   nome: string;
   categoria: string;
   categoriaOutro?: string;
@@ -386,6 +408,7 @@ export interface Loja {
   endereco: string;
   cidade?: string;
   estado?: string;
+  telefone?: string;
   lat: number;
   lng: number;
   tempoEntrega: string;
@@ -400,6 +423,7 @@ export interface Loja {
   totalPago: string;
   ativa: boolean;
   onlineHeartbeatMs?: number | null;
+  bellTestAt?: number | null;
   climaDeclarado?: ClimaDeclaracaoTipo;
   climaDeclaradoEm?: string | null;
   usaEntregadorProprio?: boolean;
