@@ -21,6 +21,7 @@ import {
   LayoutDashboard,
   Lock,
   Mail,
+  Map as MapIcon,
   MapPin,
   Menu,
   MessageCircle,
@@ -146,6 +147,7 @@ const TAB_ICON_MAP: Record<AdmSidebarTab, React.ReactNode> = {
   Sócios: <Briefcase className="w-4 h-4 shrink-0" />,
   Colaboradores: <UserCheck className="w-4 h-4 shrink-0" />,
   Registros: <FileText className="w-4 h-4 shrink-0" />,
+  Map: <MapIcon className="w-4 h-4 shrink-0" />,
 };
 
 function normText(v: string | null | undefined): string {
@@ -1199,93 +1201,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     admPlatformRules.transitoMensagens,
   ]);
 
-  const [admLiveMapEnabled, setAdmLiveMapEnabled] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return window.localStorage.getItem('btmfood_adm_live_map_enabled') === 'true';
-    } catch {
-      return false;
-    }
-  });
-
-  const handleToggleAdmLiveMap = (enabled: boolean) => {
-    setAdmLiveMapEnabled(enabled);
-    try {
-      window.localStorage.setItem(
-        'btmfood_adm_live_map_enabled',
-        enabled ? 'true' : 'false'
-      );
-    } catch {
-      // Ignora erro de armazenamento local
-    }
-  };
-
-  const renderAdmLiveMapSection = () => (
-    <div className="space-y-3">
-      <label className="bg-white border border-[#FFD6BA] rounded-xl px-4 py-3 flex items-center justify-between gap-3 cursor-pointer select-none shadow-xs hover:bg-[#FFFBF8] transition-colors">
-        <div className="flex items-center gap-3 min-w-0">
-          <input
-            type="checkbox"
-            checked={admLiveMapEnabled}
-            onChange={(e) => handleToggleAdmLiveMap(e.target.checked)}
-            className="w-4 h-4 accent-[#FF6A00] rounded cursor-pointer shrink-0"
-          />
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <MapPin className="w-4 h-4 text-[#FF6A00] shrink-0" />
-              <span className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
-                Ativar mapa ao vivo (Entregadores e Lojas)
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              {admLiveMapEnabled
-                ? 'Mapa ativado · Desmarque a caixinha para deixar o ADM mais leve.'
-                : 'Mapa desativado para deixar o painel leve · Marque a caixinha quando quiser visualizar.'}
-            </p>
-          </div>
-        </div>
-        <span
-          className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wide shrink-0 ${
-            admLiveMapEnabled
-              ? 'bg-emerald-100 text-emerald-700'
-              : 'bg-slate-100 text-slate-600'
-          }`}
-        >
-          {admLiveMapEnabled ? 'Ativo' : 'Desativado'}
-        </span>
-      </label>
-
-      {admLiveMapEnabled && (
-        <AdmLiveMap
-          lojas={
-            lockedCity
-              ? data.lojas.filter((l) =>
-                  isCityAllowedForSocio(lockedCity, l.cidade || l.endereco)
-                )
-              : data.lojas
-          }
-          entregadores={
-            lockedCity
-              ? data.entregadores.filter(
-                  (e) =>
-                    isCityAllowedForSocio(lockedCity, e.cidade) ||
-                    isCityAllowedForSocio(lockedCity, e.endereco)
-                )
-              : data.entregadores
-          }
-          onRefresh={onRefresh}
-          onSyncStoreLocations={() =>
-            apiFetch<{
-              syncedCount: number;
-              unresolvedIds: number[];
-              updatedLojaIds: number[];
-            }>('/api/adm/sync-lojas-geo', { method: 'POST' }).catch(() => null)
-          }
-        />
-      )}
-    </div>
-  );
-
   const pendingVehicleChangeRequests = useMemo(() => {
     const all = parseDriverVehicleChangeRequests(data.configuracoes).filter(
       (r) => r.status === 'PENDENTE'
@@ -2317,9 +2232,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               </div>
             </div>
 
-            {/* Mapa Real ao Vivo — Lojas Cadastradas e Entregadores ONLINE (com caixinha para ativar/desativar) */}
-            {renderAdmLiveMapSection()}
-
             {/* Email Confirmation Box */}
             <div className="bg-white border border-[#FFD6BA] rounded-xl overflow-hidden shadow-xs">
               <div className="bg-[#FF6A00] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
@@ -2694,8 +2606,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               onRefreshBootstrap={onRefresh}
               onNotify={onNotify}
             />
-
-            {renderAdmLiveMapSection()}
 
             {/* Filters: Nome, CPF, Cidade (pesquisa com autocompletar) */}
             <div className="bg-white border border-[#FFD6BA] rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -5814,6 +5724,54 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                 </tbody>
               </table>
             </div>
+          </div>
+        )}
+
+        {/* ======================= TAB 11: MAP ======================= */}
+        {activeTab === 'Map' && (
+          <div className="space-y-4">
+            <div>
+              <h1 className="text-lg font-extrabold text-slate-900">Map</h1>
+              <p className="text-xs text-slate-600">
+                Visualização centralizada de lojas com radar de cobertura, entregadores online e endereços de clientes com localização cadastrada.
+              </p>
+            </div>
+
+            <AdmLiveMap
+              lojas={
+                lockedCity
+                  ? data.lojas.filter((l) =>
+                      isCityAllowedForSocio(lockedCity, l.cidade || l.endereco)
+                    )
+                  : data.lojas
+              }
+              entregadores={
+                lockedCity
+                  ? data.entregadores.filter(
+                      (e) =>
+                        isCityAllowedForSocio(lockedCity, e.cidade) ||
+                        isCityAllowedForSocio(lockedCity, e.endereco)
+                    )
+                  : data.entregadores
+              }
+              clientes={
+                lockedCity
+                  ? data.clientes.filter(
+                      (c) =>
+                        isCityAllowedForSocio(lockedCity, c.cidade) ||
+                        isCityAllowedForSocio(lockedCity, c.enderecoPadrao)
+                    )
+                  : data.clientes
+              }
+              onRefresh={onRefresh}
+              onSyncStoreLocations={() =>
+                apiFetch<{
+                  syncedCount: number;
+                  unresolvedIds: number[];
+                  updatedLojaIds: number[];
+                }>('/api/adm/sync-lojas-geo', { method: 'POST' }).catch(() => null)
+              }
+            />
           </div>
         )}
       </section>

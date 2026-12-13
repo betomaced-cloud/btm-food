@@ -26,6 +26,7 @@ export const ADM_SIDEBAR_TABS = [
   'Sócios',
   'Colaboradores',
   'Registros',
+  'Map',
 ] as const;
 
 export const SOCIO_PERMISSION_TABS = [
@@ -36,6 +37,7 @@ export const SOCIO_PERMISSION_TABS = [
   'Pedidos',
   'Cupom e Avisos',
   'Cupom Especial',
+  'Map',
 ] as const;
 
 export type AdmSidebarTab = (typeof ADM_SIDEBAR_TABS)[number];

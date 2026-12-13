@@ -11,15 +11,21 @@ import {
 import {
   AlertCircle,
   Crosshair,
+  Home,
   MapPin,
   Navigation,
+  Radar,
   Radio,
   RefreshCw,
+  Search,
   Store,
+  Users,
 } from 'lucide-react';
 import {
+  Cliente,
   Entregador,
   Loja,
+  MAX_DELIVERY_DISTANCE_KM,
   MAX_DISPATCH_RADIUS_KM,
   haversineKm,
 } from '../types/btm.ts';
@@ -36,13 +42,14 @@ import {
   parseTimestampToMs,
 } from '../lib/geo-validation.ts';
 
-// Centro neutro do Brasil usado SOMENTE quando ainda não há nenhuma loja nem entregador real no mapa
+// Centro neutro do Brasil usado SOMENTE quando ainda não há nenhum ponto real no mapa
 const BRAZIL_NEUTRAL_CENTER = { lat: -14.235, lng: -51.9253 } as const;
 const BRAZIL_NEUTRAL_ZOOM = 4;
 
 interface AdmLiveMapProps {
   lojas: Loja[];
   entregadores: Entregador[];
+  clientes?: Cliente[];
   onRefresh?: () => Promise<void>;
   onSyncStoreLocations?: () => Promise<{
     syncedCount: number;
@@ -69,38 +76,117 @@ interface RankedDriverEntry {
   refLojaNome: string | null;
 }
 
+interface AdmClientMapEntry {
+  key: string;
+  clienteId: number;
+  nome: string;
+  telefone: string;
+  apelido: string;
+  endereco: string;
+  cidade: string;
+  estado: string;
+  lat: number;
+  lng: number;
+  estradaDeChao: boolean;
+  distKm: number | null;
+  refLojaNome: string | null;
+  withinCoverage: boolean | null;
+}
+
 type MarkerAnchor = ReturnType<typeof useAdvancedMarkerRef>[1];
 
 function formatSyncAge(updatedAtMs: number | null, nowMs: number): string {
   return formatGpsElapsed(updatedAtMs, nowMs) ?? 'agora mesmo';
 }
 
-interface RadiusCircleProps {
-  center: { lat: number; lng: number } | null;
-  radiusMeters: number;
+interface StoreRadarOverlayProps {
+  stores: Loja[];
+  focusedStoreId: number | null;
+  coverageKm: number;
+  visible: boolean;
 }
 
-const RadiusCircle: React.FC<RadiusCircleProps> = ({ center, radiusMeters }) => {
+/**
+ * Desenha anéis concêntricos estilo radar ao redor de cada loja mapeada
+ * mostrando a distância de cobertura com preenchimento ultraleve e não-bloqueante,
+ * preservando totalmente a visibilidade das ruas e dos marcadores do mapa.
+ */
+const StoreRadarOverlay: React.FC<StoreRadarOverlayProps> = ({
+  stores,
+  focusedStoreId,
+  coverageKm,
+  visible,
+}) => {
   const map = useMap();
   const mapsLib = useMapsLibrary('maps');
 
   useEffect(() => {
-    if (!map || !mapsLib || !center) return;
-    const circle = new mapsLib.Circle({
-      map,
-      center,
-      radius: radiusMeters,
-      strokeColor: '#FF6A00',
-      strokeOpacity: 0.65,
-      strokeWeight: 1.5,
-      fillColor: '#FF6A00',
-      fillOpacity: 0.07,
-      clickable: false,
-    });
+    if (!map || !mapsLib || !visible || stores.length === 0) return;
+
+    const overlays: Array<{ setMap: (m: unknown) => void }> = [];
+    const outerRadiusMeters = coverageKm * 1000;
+    const midRadiusMeters = Math.round(outerRadiusMeters * 0.66);
+    const innerRadiusMeters = Math.round(outerRadiusMeters * 0.33);
+
+    for (const loja of stores) {
+      const isFocused = focusedStoreId === loja.id;
+      const isDimmed = focusedStoreId !== null && !isFocused;
+      const center = { lat: loja.lat, lng: loja.lng };
+      const baseColor = loja.ativa ? '#FF6A00' : '#64748B';
+
+      // Anel externo (distância máxima de cobertura)
+      overlays.push(
+        new mapsLib.Circle({
+          map,
+          center,
+          radius: outerRadiusMeters,
+          strokeColor: baseColor,
+          strokeOpacity: isFocused ? 0.65 : isDimmed ? 0.14 : 0.38,
+          strokeWeight: isFocused ? 1.8 : 1.2,
+          fillColor: baseColor,
+          fillOpacity: isFocused ? 0.05 : isDimmed ? 0.01 : 0.03,
+          clickable: false,
+          zIndex: isFocused ? 5 : 2,
+        })
+      );
+
+      // Anel intermediário estilo radar (sem preenchimento para manter o mapa limpo)
+      overlays.push(
+        new mapsLib.Circle({
+          map,
+          center,
+          radius: midRadiusMeters,
+          strokeColor: baseColor,
+          strokeOpacity: isFocused ? 0.36 : isDimmed ? 0.08 : 0.2,
+          strokeWeight: 1,
+          fillOpacity: 0,
+          clickable: false,
+          zIndex: isFocused ? 4 : 1,
+        })
+      );
+
+      // Anel interno estilo radar (sem preenchimento)
+      overlays.push(
+        new mapsLib.Circle({
+          map,
+          center,
+          radius: innerRadiusMeters,
+          strokeColor: baseColor,
+          strokeOpacity: isFocused ? 0.28 : isDimmed ? 0.06 : 0.14,
+          strokeWeight: 1,
+          fillOpacity: 0,
+          clickable: false,
+          zIndex: isFocused ? 4 : 1,
+        })
+      );
+    }
+
     return () => {
-      circle.setMap(null);
+      for (const item of overlays) {
+        item.setMap(null);
+      }
     };
-  }, [map, mapsLib, center, radiusMeters]);
+  }, [map, mapsLib, stores, focusedStoreId, coverageKm, visible]);
 
   return null;
 };
@@ -108,25 +194,34 @@ const RadiusCircle: React.FC<RadiusCircleProps> = ({ center, radiusMeters }) => 
 interface StorePinProps {
   loja: Loja;
   isSelected: boolean;
+  showRadar: boolean;
+  coverageKm: number;
   onSelect: (loja: Loja, marker: MarkerAnchor) => void;
 }
 
-const StorePin: React.FC<StorePinProps> = ({ loja, isSelected, onSelect }) => {
+const StorePin: React.FC<StorePinProps> = ({
+  loja,
+  isSelected,
+  showRadar,
+  coverageKm,
+  onSelect,
+}) => {
   const [markerRef, marker] = useAdvancedMarkerRef();
 
   return (
     <AdvancedMarker
       ref={markerRef}
       position={{ lat: loja.lat, lng: loja.lng }}
-      title={`${loja.nome} · ${loja.cidade || loja.endereco}`}
+      title={`${loja.nome} · Cobertura ${coverageKm} km · ${loja.cidade || loja.endereco}`}
       onClick={() => onSelect(loja, marker)}
+      zIndex={isSelected ? 40 : 25}
     >
       <div className="flex flex-col items-center -translate-y-1/2 cursor-pointer select-none">
         <div
           className={`px-2 py-0.5 rounded-md text-[10px] font-bold shadow mb-1 whitespace-nowrap flex items-center gap-1 border ${
             isSelected
               ? 'bg-neutral-900 text-white border-white'
-              : 'bg-[#FF6A00] text-white border-white/80'
+              : 'bg-[#FF6A00] text-white border-white/85'
           }`}
         >
           <span
@@ -135,13 +230,23 @@ const StorePin: React.FC<StorePinProps> = ({ loja, isSelected, onSelect }) => {
             }`}
           />
           <span>{loja.nome}</span>
+          {showRadar && (
+            <span className="text-[9px] font-mono-num px-1 py-0.2 rounded bg-black/20 text-white/95">
+              {coverageKm} km
+            </span>
+          )}
         </div>
-        <div
-          className={`w-7 h-7 rounded-xl border-2 border-white shadow-md flex items-center justify-center text-white ${
-            loja.ativa ? 'bg-[#FF6A00]' : 'bg-neutral-600'
-          }`}
-        >
-          <Store className="w-3.5 h-3.5" />
+        <div className="relative flex items-center justify-center">
+          {showRadar && loja.ativa && (
+            <span className="pointer-events-none absolute w-11 h-11 rounded-full border border-[#FF6A00]/45 bg-[#FF6A00]/10 animate-ping" />
+          )}
+          <div
+            className={`relative w-7 h-7 rounded-xl border-2 border-white shadow-md flex items-center justify-center text-white ${
+              loja.ativa ? 'bg-[#FF6A00]' : 'bg-neutral-600'
+            }`}
+          >
+            <Store className="w-3.5 h-3.5" />
+          </div>
         </div>
       </div>
     </AdvancedMarker>
@@ -173,6 +278,7 @@ const CourierPin: React.FC<CourierPinProps> = ({
           : `${entregador.nome} · ${isInRoute ? 'EM ROTA' : 'ONLINE'}`
       }
       onClick={() => onSelect(entry, marker)}
+      zIndex={isSelected ? 45 : 30}
     >
       <div className="flex flex-col items-center -translate-y-1/2 cursor-pointer select-none">
         <div
@@ -227,6 +333,55 @@ const CourierPin: React.FC<CourierPinProps> = ({
   );
 };
 
+interface ClientPinProps {
+  entry: AdmClientMapEntry;
+  isSelected: boolean;
+  onSelect: (entry: AdmClientMapEntry, marker: MarkerAnchor) => void;
+}
+
+const ClientPin: React.FC<ClientPinProps> = ({
+  entry,
+  isSelected,
+  onSelect,
+}) => {
+  const [markerRef, marker] = useAdvancedMarkerRef();
+  const firstName = entry.nome.split(/\s+/)[0] || entry.nome;
+
+  return (
+    <AdvancedMarker
+      ref={markerRef}
+      position={{ lat: entry.lat, lng: entry.lng }}
+      title={`Cliente: ${entry.nome} · ${entry.endereco}`}
+      onClick={() => onSelect(entry, marker)}
+      zIndex={isSelected ? 42 : 18}
+    >
+      <div className="flex flex-col items-center -translate-y-1/2 cursor-pointer select-none">
+        <div
+          className={`px-2 py-0.5 rounded-md text-[10px] font-bold shadow mb-0.5 whitespace-nowrap flex items-center gap-1 border ${
+            isSelected
+              ? 'bg-blue-700 text-white border-white'
+              : 'bg-white/95 text-blue-800 border-blue-400'
+          }`}
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+              isSelected ? 'bg-white' : 'bg-blue-600'
+            }`}
+          />
+          <span className="max-w-[96px] truncate">{firstName}</span>
+        </div>
+        <div
+          className={`w-6 h-6 rounded-full border-2 border-white shadow-md flex items-center justify-center text-white ${
+            isSelected ? 'bg-blue-700 scale-110' : 'bg-blue-600'
+          } transition-transform`}
+        >
+          <Home className="w-3 h-3" />
+        </div>
+      </div>
+    </AdvancedMarker>
+  );
+};
+
 interface MapCameraControllerProps {
   points: Array<{ lat: number; lng: number }>;
   focusTarget: { lat: number; lng: number; zoom?: number; tick: number } | null;
@@ -242,7 +397,7 @@ const MapCameraController: React.FC<MapCameraControllerProps> = ({
   const coreLib = useMapsLibrary('core');
   const didInitialFitRef = useRef(false);
 
-  // Enquadra automaticamente todas as lojas e entregadores reais assim que carregam ou ao trocar filtro
+  // Enquadra automaticamente todas as lojas, entregadores e clientes reais assim que carregam
   useEffect(() => {
     if (!map || !coreLib || points.length === 0) return;
     if (didInitialFitRef.current && fitTick === 0) return;
@@ -260,7 +415,6 @@ const MapCameraController: React.FC<MapCameraControllerProps> = ({
     }
     map.fitBounds(bounds, { top: 64, right: 48, bottom: 48, left: 48 });
 
-    // Evita zoom excessivo quando todos os pontos estão muito próximos
     const listener = map.addListener('idle', () => {
       const z = map.getZoom();
       if (typeof z === 'number' && z > 16) {
@@ -270,7 +424,7 @@ const MapCameraController: React.FC<MapCameraControllerProps> = ({
     });
   }, [map, coreLib, points, fitTick]);
 
-  // Foco manual ao clicar em uma loja ou entregador na lista
+  // Foco manual ao clicar em uma loja, entregador ou cliente na lista
   useEffect(() => {
     if (!map || !focusTarget) return;
     map.panTo({ lat: focusTarget.lat, lng: focusTarget.lng });
@@ -285,12 +439,18 @@ const MapCameraController: React.FC<MapCameraControllerProps> = ({
 export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
   lojas,
   entregadores,
+  clientes = [],
   onRefresh,
   onSyncStoreLocations,
 }) => {
-  // 0 = Todas as lojas cadastradas + todos os entregadores ONLINE reais
+  // 0 = Todas as lojas cadastradas
   const [refLojaId, setRefLojaId] = useState<number>(0);
-  const [sidebarTab, setSidebarTab] = useState<'ENTREGADORES' | 'LOJAS'>('ENTREGADORES');
+  const [sidebarTab, setSidebarTab] = useState<'LOJAS' | 'ENTREGADORES' | 'CLIENTES'>('LOJAS');
+  const [showLojas, setShowLojas] = useState<boolean>(true);
+  const [showEntregadores, setShowEntregadores] = useState<boolean>(true);
+  const [showClientes, setShowClientes] = useState<boolean>(true);
+  const [showRadar, setShowRadar] = useState<boolean>(true);
+  const [clientSearch, setClientSearch] = useState<string>('');
   const [fitTick, setFitTick] = useState<number>(0);
   const [focusTarget, setFocusTarget] = useState<{
     lat: number;
@@ -304,6 +464,10 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
   } | null>(null);
   const [selectedStore, setSelectedStore] = useState<{
     id: number;
+    marker: MarkerAnchor;
+  } | null>(null);
+  const [selectedClient, setSelectedClient] = useState<{
+    key: string;
     marker: MarkerAnchor;
   } | null>(null);
   const [firestoreDrivers, setFirestoreDrivers] = useState<
@@ -326,7 +490,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     });
   }, []);
 
-  // Mantém lojas cadastradas e status dos entregadores em sincronia periódica com o servidor
+  // Mantém lojas cadastradas, clientes e status dos entregadores em sincronia periódica
   useEffect(() => {
     if (!onRefresh) return;
     const id = window.setInterval(() => {
@@ -337,7 +501,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     return () => window.clearInterval(id);
   }, [onRefresh]);
 
-  // Separa lojas com coordenadas reais de lojas antigas que ainda estavam com placeholder de Alegre ou (0, 0)
+  // Separa lojas com coordenadas reais de lojas antigas com placeholder
   const { realLojas, pendingGeoLojas } = useMemo(() => {
     const valid: Loja[] = [];
     const pending: Loja[] = [];
@@ -374,7 +538,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     }
   }, [syncingGeo, onSyncStoreLocations, onRefresh]);
 
-  // Se houver lojas cadastradas ainda com o antigo placeholder de Alegre, geocodifica automaticamente 1x
+  // Se houver lojas cadastradas ainda com placeholder antigo, geocodifica automaticamente 1x
   useEffect(() => {
     if (
       autoSyncedOnceRef.current ||
@@ -398,15 +562,12 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     })();
   }, [pendingGeoLojas.length, onSyncStoreLocations, onRefresh]);
 
-  // Garante que a loja selecionada ainda existe na lista de lojas reais
   const activeLoja = useMemo(() => {
     if (refLojaId === 0) return null;
     return realLojas.find((l) => l.id === refLojaId) ?? null;
   }, [realLojas, refLojaId]);
 
-  // Mescla entregadores reais do servidor com telemetria ao vivo do Firestore,
-  // exibindo SOMENTE quem está realmente ONLINE com batimento recente de GPS
-  // (<= 75s). Nunca mantém entregador desligado/fechado "preso" na última posição.
+  // Entregadores realmente ONLINE ou EM_ROTA com batimento recente de GPS
   const realOnlineDrivers = useMemo<AdmLiveDriverEntry[]>(() => {
     const list: AdmLiveDriverEntry[] = [];
 
@@ -451,8 +612,6 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
           })
       );
 
-      // Se o servidor já registrou desligamento explícito (OFFLINE / gpsAtivo=false)
-      // em momento igual ou posterior ao Firestore, respeita o desligamento imediatamente.
       const serverExplicitlyOffline =
         !ent.gpsAtivo &&
         ent.status === 'OFFLINE' &&
@@ -495,7 +654,146 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     return list;
   }, [entregadores, firestoreDrivers, nowMs]);
 
-  // Calcula distância real até a loja selecionada (ou até a loja cadastrada mais próxima quando em "Todas as lojas")
+  // Endereços de clientes que possuem localização real cadastrada (enderecosSalvos + endereço padrão)
+  const { mappedClients, clientsWithoutGeoCount } = useMemo(() => {
+    const entries: AdmClientMapEntry[] = [];
+    let withoutGeo = 0;
+
+    const computeStoreRef = (lat: number, lng: number) => {
+      if (activeLoja) {
+        const d = haversineKm(activeLoja.lat, activeLoja.lng, lat, lng);
+        return {
+          distKm: d,
+          refLojaNome: activeLoja.nome,
+          withinCoverage: d <= MAX_DELIVERY_DISTANCE_KM,
+        };
+      }
+      if (realLojas.length === 0) {
+        return { distKm: null, refLojaNome: null, withinCoverage: null };
+      }
+      let bestLoja = realLojas[0];
+      let bestDist = haversineKm(bestLoja.lat, bestLoja.lng, lat, lng);
+      for (let i = 1; i < realLojas.length; i += 1) {
+        const d = haversineKm(realLojas[i].lat, realLojas[i].lng, lat, lng);
+        if (d < bestDist) {
+          bestDist = d;
+          bestLoja = realLojas[i];
+        }
+      }
+      return {
+        distKm: bestDist,
+        refLojaNome: bestLoja.nome,
+        withinCoverage: bestDist <= MAX_DELIVERY_DISTANCE_KM,
+      };
+    };
+
+    for (const cli of clientes) {
+      const clientPoints: Array<{
+        key: string;
+        apelido: string;
+        endereco: string;
+        lat: number;
+        lng: number;
+        estradaDeChao: boolean;
+      }> = [];
+
+      const saved = Array.isArray(cli.enderecosSalvos) ? cli.enderecosSalvos : [];
+      for (const addr of saved) {
+        if (
+          isLegacyStorePlaceholderCoords({
+            lat: addr.lat,
+            lng: addr.lng,
+            cidade: cli.cidade,
+            endereco: addr.endereco || cli.enderecoPadrao,
+          })
+        ) {
+          continue;
+        }
+        const alreadyNear = clientPoints.some(
+          (p) => haversineKm(p.lat, p.lng, addr.lat, addr.lng) < 0.03
+        );
+        if (alreadyNear) continue;
+        clientPoints.push({
+          key: `cli-${cli.id}-addr-${addr.id || clientPoints.length}`,
+          apelido: addr.apelido?.trim() || addr.tipo || 'Endereço salvo',
+          endereco: (addr.endereco || cli.enderecoPadrao || '').trim() || 'Localização cadastrada',
+          lat: addr.lat,
+          lng: addr.lng,
+          estradaDeChao: Boolean(addr.estradaDeChao),
+        });
+      }
+
+      // Inclui endereço padrão do cliente caso tenha localização real e não esteja duplicado
+      if (
+        !isLegacyStorePlaceholderCoords({
+          lat: cli.lat,
+          lng: cli.lng,
+          cidade: cli.cidade,
+          endereco: cli.enderecoPadrao,
+        })
+      ) {
+        const alreadyNear = clientPoints.some(
+          (p) => haversineKm(p.lat, p.lng, cli.lat, cli.lng) < 0.03
+        );
+        if (!alreadyNear) {
+          clientPoints.push({
+            key: `cli-${cli.id}-main`,
+            apelido: 'Endereço padrão',
+            endereco: (cli.enderecoPadrao || '').trim() || 'Localização cadastrada',
+            lat: cli.lat,
+            lng: cli.lng,
+            estradaDeChao: Boolean(cli.estradaDeChao),
+          });
+        }
+      }
+
+      if (clientPoints.length === 0) {
+        withoutGeo += 1;
+        continue;
+      }
+
+      for (const pt of clientPoints) {
+        const ref = computeStoreRef(pt.lat, pt.lng);
+        entries.push({
+          key: pt.key,
+          clienteId: cli.id,
+          nome: cli.nome || `Cliente #${cli.id}`,
+          telefone: cli.telefone || '',
+          apelido: pt.apelido,
+          endereco: pt.endereco,
+          cidade: cli.cidade || '',
+          estado: cli.estado || '',
+          lat: pt.lat,
+          lng: pt.lng,
+          estradaDeChao: pt.estradaDeChao,
+          distKm: ref.distKm,
+          refLojaNome: ref.refLojaNome,
+          withinCoverage: ref.withinCoverage,
+        });
+      }
+    }
+
+    entries.sort((a, b) => {
+      if (a.distKm !== null && b.distKm !== null) return a.distKm - b.distKm;
+      return a.nome.localeCompare(b.nome, 'pt-BR');
+    });
+
+    return { mappedClients: entries, clientsWithoutGeoCount: withoutGeo };
+  }, [clientes, activeLoja, realLojas]);
+
+  const filteredClientsList = useMemo(() => {
+    const q = clientSearch.trim().toLowerCase();
+    if (!q) return mappedClients;
+    return mappedClients.filter(
+      (c) =>
+        c.nome.toLowerCase().includes(q) ||
+        c.endereco.toLowerCase().includes(q) ||
+        c.cidade.toLowerCase().includes(q) ||
+        c.apelido.toLowerCase().includes(q)
+    );
+  }, [mappedClients, clientSearch]);
+
+  // Distância real dos entregadores até a loja selecionada (ou até a loja mais próxima)
   const { visibleDrivers, outsideRadiusCount } = useMemo(() => {
     if (activeLoja) {
       const within: RankedDriverEntry[] = [];
@@ -547,7 +845,9 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     });
 
     allRanked.sort((a, b) => {
-      if (a.distKm === null && b.distKm === null) return a.entregador.nome.localeCompare(b.entregador.nome);
+      if (a.distKm === null && b.distKm === null) {
+        return a.entregador.nome.localeCompare(b.entregador.nome);
+      }
       if (a.distKm === null) return 1;
       if (b.distKm === null) return -1;
       return a.distKm - b.distKm;
@@ -556,21 +856,38 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     return { visibleDrivers: allRanked, outsideRadiusCount: 0 };
   }, [realOnlineDrivers, activeLoja, realLojas]);
 
-  // Pontos reais usados para auto-enquadrar o mapa (sem nenhum exemplo/Alegre fixo)
+  // Pontos reais usados para auto-enquadrar o mapa
   const allMapPoints = useMemo(() => {
     const pts: Array<{ lat: number; lng: number }> = [];
-    if (activeLoja) {
-      pts.push({ lat: activeLoja.lat, lng: activeLoja.lng });
-    } else {
-      for (const l of realLojas) {
-        pts.push({ lat: l.lat, lng: l.lng });
+    if (showLojas) {
+      if (activeLoja) {
+        pts.push({ lat: activeLoja.lat, lng: activeLoja.lng });
+      } else {
+        for (const l of realLojas) {
+          pts.push({ lat: l.lat, lng: l.lng });
+        }
       }
     }
-    for (const d of visibleDrivers) {
-      pts.push({ lat: d.entregador.lat, lng: d.entregador.lng });
+    if (showEntregadores) {
+      for (const d of visibleDrivers) {
+        pts.push({ lat: d.entregador.lat, lng: d.entregador.lng });
+      }
+    }
+    if (showClientes) {
+      for (const c of mappedClients) {
+        pts.push({ lat: c.lat, lng: c.lng });
+      }
     }
     return pts;
-  }, [activeLoja, realLojas, visibleDrivers]);
+  }, [
+    showLojas,
+    showEntregadores,
+    showClientes,
+    activeLoja,
+    realLojas,
+    visibleDrivers,
+    mappedClients,
+  ]);
 
   const selectedLiveEntry = useMemo(() => {
     if (!selectedCourier) return null;
@@ -580,7 +897,6 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     );
   }, [selectedCourier, visibleDrivers]);
 
-  // Fecha o InfoWindow automaticamente caso o entregador fique OFFLINE
   useEffect(() => {
     if (selectedCourier && !selectedLiveEntry) {
       setSelectedCourier(null);
@@ -597,6 +913,11 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     return realLojas.find((l) => l.id === selectedStore.id) ?? null;
   }, [selectedStore, realLojas]);
 
+  const selectedClientEntry = useMemo(() => {
+    if (!selectedClient) return null;
+    return mappedClients.find((c) => c.key === selectedClient.key) ?? null;
+  }, [selectedClient, mappedClients]);
+
   const onlineCountNearStore = useCallback(
     (loja: Loja) =>
       realOnlineDrivers.filter(
@@ -605,267 +926,431 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     [realOnlineDrivers]
   );
 
+  const clientsWithinStoreCoverage = useCallback(
+    (loja: Loja) =>
+      mappedClients.filter(
+        (c) => haversineKm(loja.lat, loja.lng, c.lat, c.lng) <= MAX_DELIVERY_DISTANCE_KM
+      ).length,
+    [mappedClients]
+  );
+
   const initialCenter = useMemo(() => {
     if (activeLoja) return { lat: activeLoja.lat, lng: activeLoja.lng };
     if (realLojas.length > 0) return { lat: realLojas[0].lat, lng: realLojas[0].lng };
     if (realOnlineDrivers.length > 0) {
       return { lat: realOnlineDrivers[0].lat, lng: realOnlineDrivers[0].lng };
     }
+    if (mappedClients.length > 0) {
+      return { lat: mappedClients[0].lat, lng: mappedClients[0].lng };
+    }
     return BRAZIL_NEUTRAL_CENTER;
-  }, [activeLoja, realLojas, realOnlineDrivers]);
+  }, [activeLoja, realLojas, realOnlineDrivers, mappedClients]);
 
-  const initialZoom =
-    allMapPoints.length > 0 ? 13 : BRAZIL_NEUTRAL_ZOOM;
+  const initialZoom = allMapPoints.length > 0 ? 13 : BRAZIL_NEUTRAL_ZOOM;
 
   return (
     <div className="bg-white border border-[#FFD6BA] rounded-2xl overflow-hidden shadow-xs">
-      <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-[#FFF4EB] via-[#FFF8F2] to-white border-b border-[#FFD6BA] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                realOnlineDrivers.length > 0
-                  ? 'bg-emerald-500 shadow-[0_0_0_4px_rgba(16,185,129,0.18)]'
-                  : 'bg-slate-300'
-              }`}
-            />
-            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight">
-              Mapa Operacional em Tempo Real
-            </h2>
-            <span
-              className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
-                realOnlineDrivers.length > 0
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-slate-100 text-slate-600 border-slate-200'
-              }`}
-            >
-              {realOnlineDrivers.length > 0
-                ? `${realOnlineDrivers.length} online agora`
-                : '0 online'}
-            </span>
-            {inRouteOnlineCount > 0 && (
-              <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-orange-50 text-[#FF6A00] border border-orange-200">
-                {inRouteOnlineCount} em rota
+      {/* Cabeçalho Operacional + Filtros de Camada */}
+      <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-[#FFF4EB] via-[#FFF8F2] to-white border-b border-[#FFD6BA] space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                  realOnlineDrivers.length > 0
+                    ? 'bg-emerald-500 shadow-[0_0_0_4px_rgba(16,185,129,0.18)]'
+                    : 'bg-[#FF6A00]'
+                }`}
+              />
+              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight">
+                Mapa Operacional em Tempo Real
+              </h2>
+              <span
+                className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
+                  realOnlineDrivers.length > 0
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                }`}
+              >
+                {realOnlineDrivers.length > 0
+                  ? `${realOnlineDrivers.length} entregador(es) online`
+                  : '0 entregadores online'}
               </span>
-            )}
+              {inRouteOnlineCount > 0 && (
+                <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-orange-50 text-[#FF6A00] border border-orange-200">
+                  {inRouteOnlineCount} em rota
+                </span>
+              )}
+              <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
+                {mappedClients.length} endereço(s) de cliente
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 mt-1">
+              {activeLoja
+                ? `Foco em ${activeLoja.nome} (${activeLoja.cidade || activeLoja.endereco}) · Radar de cobertura de ${MAX_DELIVERY_DISTANCE_KM} km e chamada de entregadores em ${MAX_DISPATCH_RADIUS_KM} km.`
+                : `${realLojas.length} loja(s) com radar de cobertura (${MAX_DELIVERY_DISTANCE_KM} km) · ${realOnlineDrivers.length} entregador(es) ao vivo · ${mappedClients.length} cliente(s) com localização cadastrada.`}
+            </p>
           </div>
-          <p className="text-xs text-slate-600 mt-1">
-            {activeLoja
-              ? `Raio de ${MAX_DISPATCH_RADIUS_KM} km ao redor de ${activeLoja.nome} (${activeLoja.cidade || activeLoja.endereco}) · Somente entregadores com GPS ativo agora.`
-              : `${realLojas.length} loja(s) mapeada(s) · Exibe apenas entregadores com GPS ativo em tempo real.`}
-          </p>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="flex items-center gap-2">
-            <label className="text-xs font-bold text-[#FF6A00] whitespace-nowrap">
-              Visualizar:
-            </label>
-            <select
-              value={refLojaId}
-              onChange={(e) => {
-                const nextId = Number(e.target.value);
-                setRefLojaId(nextId);
-                setSelectedCourier(null);
-                setSelectedStore(null);
-                if (nextId === 0) {
-                  setFitTick((t) => t + 1);
-                } else {
-                  const found = realLojas.find((l) => l.id === nextId);
-                  if (found) {
-                    setFocusTarget({
-                      lat: found.lat,
-                      lng: found.lng,
-                      zoom: 13,
-                      tick: Date.now(),
-                    });
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2">
+              <label className="text-xs font-bold text-[#FF6A00] whitespace-nowrap">
+                Visualizar:
+              </label>
+              <select
+                value={refLojaId}
+                onChange={(e) => {
+                  const nextId = Number(e.target.value);
+                  setRefLojaId(nextId);
+                  setSelectedCourier(null);
+                  setSelectedStore(null);
+                  setSelectedClient(null);
+                  if (nextId === 0) {
+                    setFitTick((t) => t + 1);
+                  } else {
+                    const found = realLojas.find((l) => l.id === nextId);
+                    if (found) {
+                      setFocusTarget({
+                        lat: found.lat,
+                        lng: found.lng,
+                        zoom: 13,
+                        tick: Date.now(),
+                      });
+                    }
                   }
-                }
-              }}
-              className="h-9 px-3 rounded-xl border border-[#FFD6BA] text-xs font-semibold bg-white text-neutral-800 focus:outline-none focus:border-[#FF6A00] max-w-[230px]"
-            >
-              <option value={0}>
-                Todas as lojas reais ({realLojas.length})
-              </option>
-              {realLojas.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.nome}
-                  {l.cidade ? ` · ${l.cidade}` : ''}
+                }}
+                className="h-9 px-3 rounded-xl border border-[#FFD6BA] text-xs font-semibold bg-white text-neutral-800 focus:outline-none focus:border-[#FF6A00] max-w-[230px]"
+              >
+                <option value={0}>
+                  Todas as lojas ({realLojas.length})
                 </option>
-              ))}
-            </select>
-          </div>
+                {realLojas.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.nome}
+                    {l.cidade ? ` · ${l.cidade}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          {allMapPoints.length > 0 && (
+            {allMapPoints.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setFitTick((t) => t + 1)}
+                className="h-9 px-3 rounded-xl border border-[#FFD6BA] bg-white hover:bg-[#FFF8F2] text-xs font-bold text-neutral-700 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                title="Enquadrar todas as lojas, entregadores e clientes"
+              >
+                <Crosshair className="w-3.5 h-3.5 text-[#FF6A00]" />
+                Enquadrar
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setFitTick((t) => t + 1)}
-              className="h-9 px-3 rounded-xl border border-[#FFD6BA] bg-white hover:bg-[#FFF8F2] text-xs font-bold text-neutral-700 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-              title="Enquadrar todas as lojas e entregadores reais"
+              onClick={() => void handleSyncNow()}
+              disabled={syncingGeo}
+              className="h-9 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Crosshair className="w-3.5 h-3.5 text-[#FF6A00]" />
-              Enquadrar
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${syncingGeo ? 'animate-spin' : ''}`}
+              />
+              {syncingGeo ? 'Sincronizando...' : 'Sincronizar'}
             </button>
-          )}
+          </div>
+        </div>
+
+        {/* Controles rápidos de camadas + Legenda limpa */}
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#FFE6D4]">
+          <span className="text-[11px] font-bold text-slate-500 mr-1">
+            Camadas:
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowLojas((v) => !v)}
+            className={`h-7 px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+              showLojas
+                ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <Store className="w-3 h-3" />
+            Lojas ({realLojas.length})
+          </button>
 
           <button
             type="button"
-            onClick={() => void handleSyncNow()}
-            disabled={syncingGeo}
-            className="h-9 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+            onClick={() => setShowRadar((v) => !v)}
+            className={`h-7 px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+              showRadar
+                ? 'bg-[#FFF0E6] text-[#FF6A00] border-[#FF6A00]/60'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
+            title={`Anéis de radar de cobertura (${MAX_DELIVERY_DISTANCE_KM} km) nas lojas`}
           >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${syncingGeo ? 'animate-spin' : ''}`}
-            />
-            {syncingGeo ? 'Sincronizando...' : 'Sincronizar'}
+            <Radar className="w-3 h-3" />
+            Radar cobertura ({MAX_DELIVERY_DISTANCE_KM} km)
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowEntregadores((v) => !v)}
+            className={`h-7 px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+              showEntregadores
+                ? 'bg-emerald-600 text-white border-emerald-600'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <Navigation className="w-3 h-3" />
+            Entregadores ({visibleDrivers.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowClientes((v) => !v)}
+            className={`h-7 px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+              showClientes
+                ? 'bg-blue-600 text-white border-blue-600'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <Users className="w-3 h-3" />
+            Clientes ({mappedClients.length})
           </button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12">
         {/* Map Viewport */}
-        <div className="lg:col-span-8 h-[460px] relative bg-[#FFF0E6]">
+        <div className="lg:col-span-8 h-[520px] lg:h-[600px] relative bg-[#FFF0E6]">
           {Boolean((import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim()) ? (
-          <GoogleMap
-            defaultCenter={initialCenter}
-            defaultZoom={initialZoom}
-            mapId="DEMO_MAP_ID"
-            renderingType={RenderingType.RASTER}
-            gestureHandling="greedy"
-            internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-            style={{ width: '100%', height: '100%' }}
-          >
-            <MapCameraController
-              points={allMapPoints}
-              focusTarget={focusTarget}
-              fitTick={fitTick}
-            />
-
-            {/* Círculo de 12 km quando uma loja específica está selecionada */}
-            <RadiusCircle
-              center={
-                activeLoja
-                  ? { lat: activeLoja.lat, lng: activeLoja.lng }
-                  : null
-              }
-              radiusMeters={MAX_DISPATCH_RADIUS_KM * 1000}
-            />
-
-            {/* Lojas cadastradas com localização real */}
-            {realLojas.map((loja) => (
-              <StorePin
-                key={`loja-${loja.id}`}
-                loja={loja}
-                isSelected={selectedStoreEntry?.id === loja.id}
-                onSelect={(l, marker) => {
-                  setSelectedCourier(null);
-                  setSelectedStore({ id: l.id, marker });
-                }}
+            <GoogleMap
+              defaultCenter={initialCenter}
+              defaultZoom={initialZoom}
+              mapId="DEMO_MAP_ID"
+              renderingType={RenderingType.RASTER}
+              gestureHandling="greedy"
+              internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
+              style={{ width: '100%', height: '100%' }}
+            >
+              <MapCameraController
+                points={allMapPoints}
+                focusTarget={focusTarget}
+                fitTick={fitTick}
               />
-            ))}
 
-            {/* Entregadores ONLINE com GPS real */}
-            {visibleDrivers.map((entry) => (
-              <CourierPin
-                key={`ent-${entry.entregador.id}`}
-                entry={entry}
-                isSelected={selectedLiveEntry?.entregador.id === entry.entregador.id}
-                onSelect={(item, marker) => {
-                  setSelectedStore(null);
-                  setSelectedCourier({ id: item.entregador.id, marker });
-                }}
+              {/* Circuito tipo radar mostrando a distância de cobertura das lojas sem bloquear a visibilidade */}
+              <StoreRadarOverlay
+                stores={activeLoja ? [activeLoja] : realLojas}
+                focusedStoreId={selectedStoreEntry?.id ?? activeLoja?.id ?? null}
+                coverageKm={MAX_DELIVERY_DISTANCE_KM}
+                visible={showLojas && showRadar}
               />
-            ))}
 
-            {/* InfoWindow da Loja */}
-            {selectedStoreEntry && selectedStore?.marker && (
-              <InfoWindow
-                anchor={selectedStore.marker}
-                onCloseClick={() => setSelectedStore(null)}
-              >
-                <div className="p-1 min-w-[215px] space-y-1 text-xs text-neutral-800">
-                  <p className="font-bold text-sm text-[#FF6A00]">
-                    {selectedStoreEntry.nome}
-                  </p>
-                  <p className="text-neutral-600">
-                    {selectedStoreEntry.endereco}
-                    {selectedStoreEntry.cidade
-                      ? ` · ${selectedStoreEntry.cidade}`
-                      : ''}
-                    {selectedStoreEntry.estado
-                      ? `/${selectedStoreEntry.estado}`
-                      : ''}
-                  </p>
-                  <p>
-                    Status:{' '}
-                    <strong
-                      className={
-                        selectedStoreEntry.ativa
-                          ? 'text-emerald-600'
-                          : 'text-neutral-500'
-                      }
-                    >
-                      {selectedStoreEntry.ativa ? 'ABERTA' : 'FECHADA'}
-                    </strong>
-                  </p>
-                  <p className="font-mono-num text-[11px] text-neutral-700">
-                    Entregadores ONLINE até {MAX_DISPATCH_RADIUS_KM} km:{' '}
-                    <strong className="text-[#FF6A00]">
-                      {onlineCountNearStore(selectedStoreEntry)}
-                    </strong>
-                  </p>
-                </div>
-              </InfoWindow>
-            )}
+              {/* Lojas cadastradas com localização real */}
+              {showLojas &&
+                realLojas.map((loja) => (
+                  <StorePin
+                    key={`loja-${loja.id}`}
+                    loja={loja}
+                    isSelected={selectedStoreEntry?.id === loja.id}
+                    showRadar={showRadar}
+                    coverageKm={MAX_DELIVERY_DISTANCE_KM}
+                    onSelect={(l, marker) => {
+                      setSelectedCourier(null);
+                      setSelectedClient(null);
+                      setSelectedStore({ id: l.id, marker });
+                    }}
+                  />
+                ))}
 
-            {/* InfoWindow do Entregador */}
-            {selectedLiveEntry && selectedCourier?.marker && (
-              <InfoWindow
-                anchor={selectedCourier.marker}
-                onCloseClick={() => setSelectedCourier(null)}
-              >
-                <div className="p-1 min-w-[220px] space-y-1.5 text-xs text-neutral-800">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-extrabold text-sm text-slate-900">
-                      {selectedLiveEntry.entregador.nome}
+              {/* Entregadores ONLINE com GPS real */}
+              {showEntregadores &&
+                visibleDrivers.map((entry) => (
+                  <CourierPin
+                    key={`ent-${entry.entregador.id}`}
+                    entry={entry}
+                    isSelected={
+                      selectedLiveEntry?.entregador.id === entry.entregador.id
+                    }
+                    onSelect={(item, marker) => {
+                      setSelectedStore(null);
+                      setSelectedClient(null);
+                      setSelectedCourier({ id: item.entregador.id, marker });
+                    }}
+                  />
+                ))}
+
+              {/* Endereços de clientes com localização cadastrada */}
+              {showClientes &&
+                mappedClients.map((entry) => (
+                  <ClientPin
+                    key={entry.key}
+                    entry={entry}
+                    isSelected={selectedClientEntry?.key === entry.key}
+                    onSelect={(item, marker) => {
+                      setSelectedStore(null);
+                      setSelectedCourier(null);
+                      setSelectedClient({ key: item.key, marker });
+                    }}
+                  />
+                ))}
+
+              {/* InfoWindow da Loja */}
+              {selectedStoreEntry && selectedStore?.marker && (
+                <InfoWindow
+                  anchor={selectedStore.marker}
+                  onCloseClick={() => setSelectedStore(null)}
+                >
+                  <div className="p-1 min-w-[230px] space-y-1 text-xs text-neutral-800">
+                    <p className="font-bold text-sm text-[#FF6A00]">
+                      {selectedStoreEntry.nome}
                     </p>
-                    <span
-                      className={`text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded ${
-                        selectedLiveEntry.entregador.status === 'EM_ROTA'
-                          ? 'bg-orange-100 text-[#FF6A00]'
-                          : 'bg-emerald-100 text-emerald-700'
-                      }`}
-                    >
-                      {selectedLiveEntry.entregador.status === 'EM_ROTA'
-                        ? 'EM ROTA'
-                        : 'ONLINE'}
-                    </span>
+                    <p className="text-neutral-600">
+                      {selectedStoreEntry.endereco}
+                      {selectedStoreEntry.cidade
+                        ? ` · ${selectedStoreEntry.cidade}`
+                        : ''}
+                      {selectedStoreEntry.estado
+                        ? `/${selectedStoreEntry.estado}`
+                        : ''}
+                    </p>
+                    <p>
+                      Status:{' '}
+                      <strong
+                        className={
+                          selectedStoreEntry.ativa
+                            ? 'text-emerald-600'
+                            : 'text-neutral-500'
+                        }
+                      >
+                        {selectedStoreEntry.ativa ? 'ABERTA' : 'FECHADA'}
+                      </strong>
+                    </p>
+                    <p className="font-mono-num text-[11px] text-neutral-700">
+                      Radar de cobertura:{' '}
+                      <strong className="text-[#FF6A00]">
+                        {MAX_DELIVERY_DISTANCE_KM} km
+                      </strong>
+                    </p>
+                    <p className="font-mono-num text-[11px] text-neutral-700">
+                      Clientes no raio ({MAX_DELIVERY_DISTANCE_KM} km):{' '}
+                      <strong className="text-blue-700">
+                        {clientsWithinStoreCoverage(selectedStoreEntry)}
+                      </strong>
+                    </p>
+                    <p className="font-mono-num text-[11px] text-neutral-700">
+                      Entregadores ONLINE até {MAX_DISPATCH_RADIUS_KM} km:{' '}
+                      <strong className="text-emerald-700">
+                        {onlineCountNearStore(selectedStoreEntry)}
+                      </strong>
+                    </p>
                   </div>
-                  {selectedLiveEntry.distKm !== null &&
-                    selectedLiveEntry.refLojaNome && (
-                      <p className="font-mono-num text-slate-700">
-                        Distância até{' '}
-                        <strong>{selectedLiveEntry.refLojaNome}</strong>:{' '}
-                        <strong className="text-[#FF6A00]">
-                          {selectedLiveEntry.distKm.toFixed(2)} km
-                        </strong>
+                </InfoWindow>
+              )}
+
+              {/* InfoWindow do Entregador */}
+              {selectedLiveEntry && selectedCourier?.marker && (
+                <InfoWindow
+                  anchor={selectedCourier.marker}
+                  onCloseClick={() => setSelectedCourier(null)}
+                >
+                  <div className="p-1 min-w-[220px] space-y-1.5 text-xs text-neutral-800">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-extrabold text-sm text-slate-900">
+                        {selectedLiveEntry.entregador.nome}
+                      </p>
+                      <span
+                        className={`text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded ${
+                          selectedLiveEntry.entregador.status === 'EM_ROTA'
+                            ? 'bg-orange-100 text-[#FF6A00]'
+                            : 'bg-emerald-100 text-emerald-700'
+                        }`}
+                      >
+                        {selectedLiveEntry.entregador.status === 'EM_ROTA'
+                          ? 'EM ROTA'
+                          : 'ONLINE'}
+                      </span>
+                    </div>
+                    {selectedLiveEntry.distKm !== null &&
+                      selectedLiveEntry.refLojaNome && (
+                        <p className="font-mono-num text-slate-700">
+                          Distância até{' '}
+                          <strong>{selectedLiveEntry.refLojaNome}</strong>:{' '}
+                          <strong className="text-[#FF6A00]">
+                            {selectedLiveEntry.distKm.toFixed(2)} km
+                          </strong>
+                        </p>
+                      )}
+                    <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
+                      <span>
+                        {selectedLiveEntry.entregador.veiculo} · GPS ativo (
+                        {formatSyncAge(
+                          selectedLiveEntry.entregador.updatedAtMs,
+                          nowMs
+                        )}
+                        )
+                      </span>
+                    </p>
+                  </div>
+                </InfoWindow>
+              )}
+
+              {/* InfoWindow do Cliente */}
+              {selectedClientEntry && selectedClient?.marker && (
+                <InfoWindow
+                  anchor={selectedClient.marker}
+                  onCloseClick={() => setSelectedClient(null)}
+                >
+                  <div className="p-1 min-w-[235px] space-y-1 text-xs text-neutral-800">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-extrabold text-sm text-blue-700">
+                        {selectedClientEntry.nome}
+                      </p>
+                      <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-50 text-blue-700">
+                        {selectedClientEntry.apelido}
+                      </span>
+                    </div>
+                    <p className="text-neutral-700 leading-snug">
+                      {selectedClientEntry.endereco}
+                      {selectedClientEntry.cidade
+                        ? ` · ${selectedClientEntry.cidade}`
+                        : ''}
+                      {selectedClientEntry.estado
+                        ? `/${selectedClientEntry.estado}`
+                        : ''}
+                    </p>
+                    {selectedClientEntry.telefone && (
+                      <p className="text-[11px] text-neutral-500">
+                        Tel: {selectedClientEntry.telefone}
                       </p>
                     )}
-                  <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
-                    <span>
-                      {selectedLiveEntry.entregador.veiculo} · GPS ativo (
-                      {formatSyncAge(
-                        selectedLiveEntry.entregador.updatedAtMs,
-                        nowMs
+                    {selectedClientEntry.distKm !== null &&
+                      selectedClientEntry.refLojaNome && (
+                        <p className="font-mono-num text-[11px] text-neutral-700 pt-0.5">
+                          Até <strong>{selectedClientEntry.refLojaNome}</strong>:{' '}
+                          <strong
+                            className={
+                              selectedClientEntry.withinCoverage
+                                ? 'text-emerald-700'
+                                : 'text-red-600'
+                            }
+                          >
+                            {selectedClientEntry.distKm.toFixed(2)} km
+                          </strong>{' '}
+                          <span className="text-[10px] text-neutral-500">
+                            (
+                            {selectedClientEntry.withinCoverage
+                              ? 'dentro da cobertura'
+                              : 'fora da cobertura'}
+                            )
+                          </span>
+                        </p>
                       )}
-                      )
-                    </span>
-                  </p>
-                </div>
-              </InfoWindow>
-            )}
-          </GoogleMap>
+                  </div>
+                </InfoWindow>
+              )}
+            </GoogleMap>
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#FFF8F3] gap-2">
               <AlertCircle className="w-6 h-6 text-[#FF6A00]" />
@@ -873,48 +1358,39 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                 Google Maps indisponível neste ambiente.
               </p>
               <p className="text-[11px] text-neutral-600 max-w-xs">
-                Configure a variável <span className="font-mono">VITE_GOOGLE_MAPS_API_KEY</span> para visualizar o mapa operacional em tempo real.
+                Configure a variável{' '}
+                <span className="font-mono">VITE_GOOGLE_MAPS_API_KEY</span> para
+                visualizar o mapa operacional em tempo real.
               </p>
             </div>
           )}
 
-          {/* Aviso discreto quando não há nenhum entregador realmente ONLINE no mapa */}
-          {visibleDrivers.length === 0 && (
-            <div className="absolute inset-x-4 bottom-4 pointer-events-none flex justify-center">
-              <div className="bg-white/95 backdrop-blur-xs border border-[#FFD6BA] rounded-xl px-4 py-2.5 shadow-md text-center max-w-md">
-                <p className="text-xs font-bold text-slate-800">
-                  {allMapPoints.length === 0
-                    ? 'Nenhuma localização ativa no mapa no momento'
-                    : activeLoja
-                    ? `Nenhum entregador online até ${MAX_DISPATCH_RADIUS_KM} km de ${activeLoja.nome}`
-                    : 'Nenhum entregador online no mapa no momento'}
-                </p>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Apenas entregadores com o app aberto e GPS ativo em tempo real são exibidos aqui.
-                </p>
-              </div>
+          {/* Legenda compacta no canto inferior esquerdo */}
+          <div className="absolute left-3 bottom-3 pointer-events-none">
+            <div className="bg-white/92 backdrop-blur-xs border border-[#FFD6BA] rounded-xl px-3 py-1.5 shadow-sm flex flex-wrap items-center gap-3 text-[10px] font-bold text-slate-700">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#FF6A00]" />
+                Loja + Radar {MAX_DELIVERY_DISTANCE_KM} km
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                Entregador
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
+                Cliente
+              </span>
             </div>
-          )}
+          </div>
         </div>
 
-        {/* Painel Lateral Sincronizado (Entregadores Reais + Lojas Cadastradas) */}
-        <div className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-[#FFD6BA] flex flex-col max-h-[460px] bg-white">
-          <div className="grid grid-cols-2 border-b border-[#FFD6BA] bg-[#FFF0E6]/70">
-            <button
-              type="button"
-              onClick={() => setSidebarTab('ENTREGADORES')}
-              className={`px-3 py-2.5 text-xs font-bold transition-colors border-b-2 ${
-                sidebarTab === 'ENTREGADORES'
-                  ? 'border-[#FF6A00] text-[#FF6A00] bg-white'
-                  : 'border-transparent text-neutral-600 hover:text-neutral-900'
-              }`}
-            >
-              Entregadores ({visibleDrivers.length})
-            </button>
+        {/* Painel Lateral Sincronizado (Lojas + Entregadores + Clientes com localização) */}
+        <div className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-[#FFD6BA] flex flex-col max-h-[520px] lg:max-h-[600px] bg-white">
+          <div className="grid grid-cols-3 border-b border-[#FFD6BA] bg-[#FFF0E6]/70">
             <button
               type="button"
               onClick={() => setSidebarTab('LOJAS')}
-              className={`px-3 py-2.5 text-xs font-bold transition-colors border-b-2 ${
+              className={`px-2 py-2.5 text-[11px] font-bold transition-colors border-b-2 cursor-pointer ${
                 sidebarTab === 'LOJAS'
                   ? 'border-[#FF6A00] text-[#FF6A00] bg-white'
                   : 'border-transparent text-neutral-600 hover:text-neutral-900'
@@ -922,10 +1398,123 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
             >
               Lojas ({realLojas.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setSidebarTab('ENTREGADORES')}
+              className={`px-2 py-2.5 text-[11px] font-bold transition-colors border-b-2 cursor-pointer ${
+                sidebarTab === 'ENTREGADORES'
+                  ? 'border-[#FF6A00] text-[#FF6A00] bg-white'
+                  : 'border-transparent text-neutral-600 hover:text-neutral-900'
+              }`}
+            >
+              Entreg. ({visibleDrivers.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSidebarTab('CLIENTES')}
+              className={`px-2 py-2.5 text-[11px] font-bold transition-colors border-b-2 cursor-pointer ${
+                sidebarTab === 'CLIENTES'
+                  ? 'border-blue-600 text-blue-700 bg-white'
+                  : 'border-transparent text-neutral-600 hover:text-neutral-900'
+              }`}
+            >
+              Clientes ({mappedClients.length})
+            </button>
           </div>
 
+          {sidebarTab === 'CLIENTES' && (
+            <div className="p-2.5 border-b border-[#FFF0E6] bg-slate-50/70">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-blue-600 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={clientSearch}
+                  onChange={(e) => setClientSearch(e.target.value)}
+                  placeholder="Buscar cliente ou endereço..."
+                  className="w-full h-8 pl-8 pr-2.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+          )}
+
           <div className="divide-y divide-[#FFF0E6] overflow-y-auto flex-1">
-            {sidebarTab === 'ENTREGADORES' ? (
+            {sidebarTab === 'LOJAS' ? (
+              <>
+                {realLojas.length === 0 ? (
+                  <div className="px-4 py-8 text-center space-y-1.5">
+                    <p className="text-xs font-bold text-neutral-700">
+                      Nenhuma loja com endereço geocodificado ainda.
+                    </p>
+                    <p className="text-[11px] text-neutral-500">
+                      Cadastre o endereço e a cidade real da loja e clique em Sincronizar.
+                    </p>
+                  </div>
+                ) : (
+                  realLojas.map((loja) => {
+                    const nearDrivers = onlineCountNearStore(loja);
+                    const nearClients = clientsWithinStoreCoverage(loja);
+                    return (
+                      <button
+                        key={loja.id}
+                        type="button"
+                        onClick={() => {
+                          setRefLojaId(loja.id);
+                          setFocusTarget({
+                            lat: loja.lat,
+                            lng: loja.lng,
+                            zoom: 13,
+                            tick: Date.now(),
+                          });
+                        }}
+                        className={`w-full text-left px-4 py-3 flex items-center justify-between gap-2 text-sm hover:bg-[#FFF0E6]/50 transition-colors cursor-pointer ${
+                          activeLoja?.id === loja.id ? 'bg-[#FFF0E6]/70' : ''
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <MapPin className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
+                            <span className="font-bold text-neutral-900 truncate">
+                              {loja.nome}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-neutral-500 mt-0.5 pl-5 truncate">
+                            {loja.endereco}
+                            {loja.cidade ? ` · ${loja.cidade}` : ''}
+                            {loja.estado ? `/${loja.estado}` : ''}
+                          </p>
+                          <p className="text-[10px] text-[#FF6A00] font-semibold mt-0.5 pl-5 font-mono-num">
+                            Radar {MAX_DELIVERY_DISTANCE_KM} km · {nearClients} cliente(s) · {nearDrivers} entreg.
+                          </p>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <span
+                            className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              loja.ativa
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-neutral-100 text-neutral-600'
+                            }`}
+                          >
+                            {loja.ativa ? 'ABERTA' : 'FECHADA'}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+
+                {pendingGeoLojas.length > 0 && (
+                  <div className="px-4 py-3 bg-amber-50/80 space-y-1">
+                    <p className="text-[11px] font-bold text-amber-900">
+                      {pendingGeoLojas.length} loja(s) aguardando endereço completo:
+                    </p>
+                    <p className="text-[10px] text-amber-800">
+                      {pendingGeoLojas.map((l) => l.nome).join(', ')} — edite o endereço/cidade real na aba Loja para exibir no mapa.
+                    </p>
+                  </div>
+                )}
+              </>
+            ) : sidebarTab === 'ENTREGADORES' ? (
               <>
                 {activeLoja && outsideRadiusCount > 0 && (
                   <div className="px-4 py-2 bg-amber-50 text-[11px] text-amber-800 font-semibold">
@@ -1022,76 +1611,82 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
               </>
             ) : (
               <>
-                {realLojas.length === 0 ? (
-                  <div className="px-4 py-8 text-center space-y-1.5">
-                    <p className="text-xs font-bold text-neutral-700">
-                      Nenhuma loja com endereço geocodificado ainda.
+                {filteredClientsList.length === 0 ? (
+                  <div className="px-5 py-10 text-center space-y-2">
+                    <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-500 flex items-center justify-center mx-auto">
+                      <Home className="w-4 h-4" />
+                    </div>
+                    <p className="text-xs font-bold text-slate-700">
+                      {mappedClients.length === 0
+                        ? 'Nenhum cliente com localização cadastrada ainda.'
+                        : 'Nenhum cliente encontrado para a busca.'}
                     </p>
-                    <p className="text-[11px] text-neutral-500">
-                      Cadastre o endereço e a cidade real da loja e clique em Sincronizar.
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      Assim que o cliente salvar o endereço com pino/localização no app, ele aparecerá aqui no mapa.
                     </p>
                   </div>
                 ) : (
-                  realLojas.map((loja) => {
-                    const nearCount = onlineCountNearStore(loja);
-                    return (
-                      <button
-                        key={loja.id}
-                        type="button"
-                        onClick={() => {
-                          setRefLojaId(loja.id);
-                          setFocusTarget({
-                            lat: loja.lat,
-                            lng: loja.lng,
-                            zoom: 14,
-                            tick: Date.now(),
-                          });
-                        }}
-                        className={`w-full text-left px-4 py-3 flex items-center justify-between gap-2 text-sm hover:bg-[#FFF0E6]/50 transition-colors ${
-                          activeLoja?.id === loja.id ? 'bg-[#FFF0E6]/60' : ''
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <MapPin className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
-                            <span className="font-bold text-neutral-900 truncate">
-                              {loja.nome}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-neutral-500 mt-0.5 pl-5 truncate">
-                            {loja.endereco}
-                            {loja.cidade ? ` · ${loja.cidade}` : ''}
-                            {loja.estado ? `/${loja.estado}` : ''}
-                          </p>
-                        </div>
-
-                        <div className="text-right shrink-0">
-                          <span
-                            className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                              loja.ativa
-                                ? 'bg-emerald-100 text-emerald-700'
-                                : 'bg-neutral-100 text-neutral-600'
-                            }`}
-                          >
-                            {loja.ativa ? 'ABERTA' : 'FECHADA'}
+                  filteredClientsList.map((entry) => (
+                    <button
+                      key={entry.key}
+                      type="button"
+                      onClick={() =>
+                        setFocusTarget({
+                          lat: entry.lat,
+                          lng: entry.lng,
+                          zoom: 16,
+                          tick: Date.now(),
+                        })
+                      }
+                      className="w-full text-left px-4 py-3 flex items-center justify-between gap-2 text-sm hover:bg-blue-50/50 transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <Home className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                          <span className="font-bold text-slate-900 truncate">
+                            {entry.nome}
                           </span>
-                          <p className="text-[10px] text-neutral-500 mt-0.5 font-mono-num">
-                            {nearCount} online até {MAX_DISPATCH_RADIUS_KM} km
-                          </p>
+                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 shrink-0">
+                            {entry.apelido}
+                          </span>
                         </div>
-                      </button>
-                    );
-                  })
+                        <p className="text-[11px] text-slate-500 mt-0.5 pl-5 truncate">
+                          {entry.endereco}
+                          {entry.cidade ? ` · ${entry.cidade}` : ''}
+                        </p>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        {entry.distKm !== null ? (
+                          <>
+                            <p
+                              className={`font-mono-num font-bold text-xs ${
+                                entry.withinCoverage
+                                  ? 'text-emerald-700'
+                                  : 'text-red-600'
+                              }`}
+                            >
+                              {entry.distKm.toFixed(2)} km
+                            </p>
+                            {entry.refLojaNome && (
+                              <p className="text-[10px] text-slate-500 max-w-[105px] truncate">
+                                até {entry.refLojaNome}
+                              </p>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-blue-700">
+                            No mapa
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  ))
                 )}
 
-                {pendingGeoLojas.length > 0 && (
-                  <div className="px-4 py-3 bg-amber-50/80 space-y-1">
-                    <p className="text-[11px] font-bold text-amber-900">
-                      {pendingGeoLojas.length} loja(s) aguardando endereço completo:
-                    </p>
-                    <p className="text-[10px] text-amber-800">
-                      {pendingGeoLojas.map((l) => l.nome).join(', ')} — edite o endereço/cidade real na aba Loja para exibir no mapa.
-                    </p>
+                {clientsWithoutGeoCount > 0 && (
+                  <div className="px-4 py-2.5 bg-slate-50 text-[10px] text-slate-500">
+                    {clientsWithoutGeoCount} cliente(s) cadastrado(s) ainda sem localização GPS definida no endereço.
                   </div>
                 )}
               </>
