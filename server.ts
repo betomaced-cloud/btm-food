@@ -101,8 +101,11 @@ import {
   deleteNotificacao,
   deleteNotificacoesByPortal,
   deleteSocio,
+  alterarPinCaixa,
+  ensurePedidoCaixaEntradaDb,
   generateGiftCardsBtm,
   gerarCodigoDevolucaoLoja,
+  migrarEntradasAntigasCaixa,
   registrarDevolucaoClienteCaixa,
   registrarIncidenteBarroPedido,
   registrarPagamentoCaixa,
@@ -2944,6 +2947,44 @@ app.post('/api/adm/finance/settle', requireAuth, requireVerifiedEmail, async (re
   }
 });
 
+app.post('/api/adm/caixa/pin', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    if (!req.customSession?.isAdmin || req.customSession?.isSocio) {
+      res.status(403).json({ error: 'Acesso restrito ao administrador principal.' });
+      return;
+    }
+    const { currentPin, newPin, confirmPin } = req.body ?? {};
+    const result = await alterarPinCaixa({
+      currentPin: String(currentPin ?? ''),
+      newPin: String(newPin ?? ''),
+      confirmPin: confirmPin !== undefined ? String(confirmPin) : undefined,
+      admNome: getAdmActorName(req),
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao alterar PIN do Caixa.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/adm/caixa/migrar-entradas', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    if (!req.customSession?.isAdmin || req.customSession?.isSocio) {
+      res.status(403).json({ error: 'Acesso restrito ao administrador principal.' });
+      return;
+    }
+    const result = await migrarEntradasAntigasCaixa(getAdmActorName(req));
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao migrar entradas antigas.';
+    res.status(status).json({ error: message });
+  }
+});
+
 app.post('/api/adm/caixa/pagar', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     if (!assertAdmPortalSession(req, res)) return;
@@ -2951,7 +2992,7 @@ app.post('/api/adm/caixa/pagar', requireAuth, requireVerifiedEmail, async (req: 
       res.status(403).json({ error: 'Acesso restrito ao administrador principal.' });
       return;
     }
-    const { tipo, id, valor, formaPagamento, motivo } = req.body ?? {};
+    const { tipo, id, valor, formaPagamento, motivo, pin } = req.body ?? {};
     if (!['LOJA', 'ENTREGADOR'].includes(String(tipo)) || !Number.isInteger(Number(id))) {
       res.status(400).json({ error: 'Dados inválidos para pagamento no Caixa.' });
       return;
@@ -2963,6 +3004,7 @@ app.post('/api/adm/caixa/pagar', requireAuth, requireVerifiedEmail, async (req: 
       formaPagamento: String(formaPagamento ?? 'Pix'),
       motivo: String(motivo ?? ''),
       admNome: getAdmActorName(req),
+      pin: String(pin ?? ''),
     });
     res.json(result);
   } catch (error: unknown) {
@@ -2979,7 +3021,7 @@ app.post('/api/adm/caixa/devolver-cliente', requireAuth, requireVerifiedEmail, a
       res.status(403).json({ error: 'Acesso restrito ao administrador principal.' });
       return;
     }
-    const { pedidoId, valor, motivo, formaDevolucao } = req.body ?? {};
+    const { pedidoId, valor, motivo, formaDevolucao, pin } = req.body ?? {};
     if (!Number.isInteger(Number(pedidoId)) || Number(pedidoId) <= 0) {
       res.status(400).json({ error: 'Pedido inválido para devolução.' });
       return;
@@ -2990,6 +3032,7 @@ app.post('/api/adm/caixa/devolver-cliente', requireAuth, requireVerifiedEmail, a
       motivo: String(motivo ?? ''),
       formaDevolucao: String(formaDevolucao ?? 'Pix'),
       admNome: getAdmActorName(req),
+      pin: String(pin ?? ''),
     });
     res.json(result);
   } catch (error: unknown) {
@@ -5043,6 +5086,9 @@ app.post('/api/pedidos', requireAuth, requireVerifiedEmail, async (req: AuthRequ
       usarCreditos: Boolean(usarCreditos),
       pixChaveUsada: typeof pixChaveUsada === 'string' ? pixChaveUsada.trim() : undefined,
     });
+    if (created?.id) {
+      await ensurePedidoCaixaEntradaDb(created.id).catch(() => {});
+    }
     if (created?.id && created?.clienteId) {
       void notifyClientePedidoEvent('NOVO', {
         id: created.id,
@@ -5110,6 +5156,7 @@ app.post('/api/pedidos/:id/pagamento/cartao', requireAuth, requireVerifiedEmail,
       payerCpf: typeof req.body?.payerCpf === 'string' ? req.body.payerCpf : undefined,
       notificationUrl: resolvePublicWebhookUrl(req),
     });
+    await ensurePedidoCaixaEntradaDb(id).catch(() => {});
     res.status(201).json(result);
   } catch (error: unknown) {
     const status = error instanceof ValidationError ? 400 : 500;
@@ -5137,6 +5184,7 @@ app.get('/api/pedidos/:id/pagamento/status', requireAuth, requireVerifiedEmail, 
       clienteId,
       isAdm,
     });
+    await ensurePedidoCaixaEntradaDb(id).catch(() => {});
     res.json(result);
   } catch (error: unknown) {
     const status = error instanceof ValidationError ? 400 : 500;
@@ -5165,6 +5213,7 @@ app.post('/api/pedidos/:id/confirmar-pix', requireAuth, requireVerifiedEmail, as
       clienteId,
       isAdm,
     });
+    await ensurePedidoCaixaEntradaDb(id).catch(() => {});
     res.json(result.pedido);
   } catch (error: unknown) {
     const status = error instanceof ValidationError ? 400 : 500;
@@ -5223,6 +5272,8 @@ app.patch('/api/pedidos/:id/status', requireAuth, requireVerifiedEmail, async (r
       res.status(404).json({ error: 'Pedido não encontrado.' });
       return;
     }
+
+    await ensurePedidoCaixaEntradaDb(updated.id).catch(() => {});
 
     if (updated.clienteId && beforePedido?.status !== updated.status) {
       if (updated.status === 'ACEITO') {

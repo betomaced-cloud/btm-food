@@ -50,6 +50,7 @@ import {
   BTMFOOD_TERMO_ENTREGADOR,
   BTMFOOD_TERMO_LOJA,
   CAIXA_MOVIMENTACOES_CONFIG_KEY,
+  CAIXA_PIN_CONFIG_KEY,
   DRIVER_VEHICLE_REQUESTS_CONFIG_KEY,
   GIFT_CARDS_CONFIG_KEY,
   ORDER_MP_PAYMENTS_CONFIG_KEY,
@@ -59,6 +60,11 @@ import {
   WALLET_TOPUPS_CONFIG_KEY,
   type CaixaFormaPagamento,
   type CaixaMovimentacao,
+  type CaixaPedidoClienteRef,
+  formatCaixaFormaFromPedido,
+  getPedidoEffectiveTotalCents,
+  isPedidoCashInDriverHand,
+  isPedidoConfirmedPaid,
   parseCaixaMovimentacoes,
   areSameCity,
   calculateOrderPricing,
@@ -681,6 +687,180 @@ async function verifyAdmMasterPassword(rawPassword: string): Promise<boolean> {
   return false;
 }
 
+const CAIXA_PIN_HASH_NS = 'btm_caixa_pin_v1@security.local';
+const DEFAULT_INITIAL_CAIXA_PIN = '9892';
+
+async function getStoredCaixaPinHashFirestore(): Promise<string> {
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'caixaPin'));
+    if (snap.exists()) {
+      const raw = snap.data() as Record<string, unknown>;
+      const fromSettings = String(raw.pinHash ?? '').trim();
+      if (fromSettings) return fromSettings;
+    }
+  } catch {
+    // fallback below
+  }
+  const cfgs = await getConfiguracoesFirestore();
+  return cfgs.find((c) => c.chave === CAIXA_PIN_CONFIG_KEY)?.valor?.trim() || '';
+}
+
+async function verifyCaixaPinFirestore(rawPin: unknown): Promise<boolean> {
+  const pin = String(rawPin ?? '').trim();
+  if (!/^\d{4}$/.test(pin)) return false;
+  const candidateHash = await hashPasswordForHistory(CAIXA_PIN_HASH_NS, pin);
+  const stored = await getStoredCaixaPinHashFirestore();
+  if (stored) {
+    return candidateHash === stored;
+  }
+  const defaultHash = await hashPasswordForHistory(
+    CAIXA_PIN_HASH_NS,
+    DEFAULT_INITIAL_CAIXA_PIN
+  );
+  return candidateHash === defaultHash;
+}
+
+async function updateCaixaPinFirestore(
+  currentPin: string,
+  newPin: string
+): Promise<void> {
+  const validCurrent = await verifyCaixaPinFirestore(currentPin);
+  if (!validCurrent) {
+    throw new Error('PIN atual incorreto.');
+  }
+  const cleanNew = String(newPin ?? '').trim();
+  if (!/^\d{4}$/.test(cleanNew)) {
+    throw new Error('O novo PIN deve ter exatamente 4 números.');
+  }
+  const newHash = await hashPasswordForHistory(CAIXA_PIN_HASH_NS, cleanNew);
+  await putDoc('settings', 'caixaPin', {
+    pinHash: newHash,
+    updatedAt: nowIso(),
+  });
+}
+
+function buildPedidoCaixaEntradaMov(
+  pedido: Pedido,
+  loja?: Pick<Loja, 'nome' | 'cidade'> | null
+): CaixaMovimentacao | null {
+  if (!isPedidoConfirmedPaid(pedido)) return null;
+  const totalCents = getPedidoEffectiveTotalCents(pedido);
+  if (totalCents <= 0) return null;
+  const valorStr = fromCents(totalCents).toFixed(2);
+  const valorBr = valorStr.replace('.', ',');
+  const clienteNome = String(pedido.clienteNome || 'Cliente').trim() || 'Cliente';
+  const lojaNome = loja?.nome || `Loja #${pedido.lojaId}`;
+  const formaPagamento = formatCaixaFormaFromPedido(pedido);
+  const isCash = isPedidoCashInDriverHand(pedido);
+
+  return {
+    id: `cx-ped-${pedido.id}`,
+    tipo: isCash ? 'A_RECEBER_ENTREGADOR' : 'ENTRADA_PEDIDO',
+    direcao: 'ENTRADA',
+    valor: valorStr,
+    dataHora: pedido.createdAt || nowIso(),
+    quemFez: clienteNome,
+    paraQuem: isCash
+      ? `A receber do entregador / ${lojaNome}`
+      : `Caixa BTMFood / ${lojaNome}`,
+    motivo: isCash
+      ? `A receber do entregador - Pedido #${pedido.id} - Cliente ${clienteNome} - R$ ${valorBr}`
+      : `Entrada - Pedido #${pedido.id} - Cliente ${clienteNome} - R$ ${valorBr}`,
+    formaPagamento,
+    status: isCash ? 'A_RECEBER_ENTREGADOR' : 'RECEBIDO',
+    alvoId: pedido.clienteId ?? null,
+    alvoTipo: 'CLIENTE',
+    pedidoId: pedido.id,
+    lojaId: pedido.lojaId,
+    lojaNome,
+    cidade: loja?.cidade || '',
+    clienteNome,
+    valorClientePago: valorStr,
+  };
+}
+
+async function ensurePedidoCaixaEntradaFirestore(
+  pedido: Pedido,
+  loja?: Pick<Loja, 'nome' | 'cidade'> | null
+): Promise<boolean> {
+  const mov = buildPedidoCaixaEntradaMov(pedido, loja);
+  if (!mov) return false;
+  const cfgs = await getConfiguracoesFirestore();
+  const existing = parseCaixaMovimentacoes(cfgs);
+  const alreadyExists = existing.some(
+    (m) =>
+      (m.tipo === 'ENTRADA_PEDIDO' || m.tipo === 'A_RECEBER_ENTREGADOR') &&
+      Number(m.pedidoId) === pedido.id
+  );
+  if (alreadyExists) return false;
+  let resolvedLoja = loja;
+  if (!resolvedLoja) {
+    const foundLoja = await findDocById<Loja>('lojas', pedido.lojaId);
+    resolvedLoja = foundLoja?.data ?? null;
+    if (resolvedLoja) {
+      mov.lojaNome = resolvedLoja.nome;
+      mov.cidade = resolvedLoja.cidade || '';
+      mov.paraQuem =
+        mov.tipo === 'A_RECEBER_ENTREGADOR'
+          ? `A receber do entregador / ${resolvedLoja.nome}`
+          : `Caixa BTMFood / ${resolvedLoja.nome}`;
+    }
+  }
+  const nextList = [mov, ...existing]
+    .sort((a, b) => Date.parse(b.dataHora || '') - Date.parse(a.dataHora || ''))
+    .slice(0, 1500);
+  await upsertConfiguracoesFirestore([
+    { chave: CAIXA_MOVIMENTACOES_CONFIG_KEY, valor: JSON.stringify(nextList) },
+  ]);
+  return true;
+}
+
+function computeConfirmedCaixaBalanceCents(
+  allPedidos: Pedido[],
+  movimentacoes: CaixaMovimentacao[]
+): {
+  entradasCents: number;
+  saidasCents: number;
+  devolucoesCents: number;
+  saldoCents: number;
+} {
+  const persistedEntradaPedidoIds = new Set<number>();
+  let entradasCents = 0;
+  let saidasCents = 0;
+  let devolucoesCents = 0;
+
+  for (const m of movimentacoes) {
+    const valCents = Math.max(0, toCents(m.valor));
+    if (m.tipo === 'ENTRADA_PEDIDO') {
+      if (m.pedidoId) persistedEntradaPedidoIds.add(Number(m.pedidoId));
+      entradasCents += valCents;
+    } else if (m.tipo === 'A_RECEBER_ENTREGADOR') {
+      if (m.pedidoId) persistedEntradaPedidoIds.add(Number(m.pedidoId));
+      // Dinheiro com entregador não entra em saldo disponível em caixa ainda
+    } else if (m.direcao === 'ENTRADA') {
+      entradasCents += valCents;
+    } else if (m.direcao === 'SAIDA') {
+      saidasCents += valCents;
+    } else if (m.direcao === 'DEVOLUCAO') {
+      devolucoesCents += valCents;
+    }
+  }
+
+  for (const p of allPedidos) {
+    if (persistedEntradaPedidoIds.has(p.id)) continue;
+    if (!isPedidoConfirmedPaid(p)) continue;
+    if (isPedidoCashInDriverHand(p)) continue;
+    entradasCents += getPedidoEffectiveTotalCents(p);
+  }
+
+  return {
+    entradasCents,
+    saidasCents,
+    devolucoesCents,
+    saldoCents: entradasCents - saidasCents - devolucoesCents,
+  };
+}
+
 async function saveAdmMasterPassword(newPassword: string): Promise<void> {
   const pwdErr = validateStrongPassword(newPassword);
   if (pwdErr) {
@@ -1154,7 +1334,8 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/configuracoes' && method === 'GET') {
-    return (await getConfiguracoesFirestore()) as T;
+    const cfgs = await getConfiguracoesFirestore();
+    return cfgs.filter((c) => c.chave !== CAIXA_PIN_CONFIG_KEY) as T;
   }
 
   if (pathname === '/api/configuracoes' && method === 'POST') {
@@ -1163,7 +1344,8 @@ export async function executeFirestoreApi<T = unknown>(
       : typeof body.chave === 'string'
       ? [{ chave: body.chave, valor: String(body.valor ?? '') }]
       : [];
-    const saved = await upsertConfiguracoesFirestore(rawItems);
+    const safeItems = rawItems.filter((it) => it.chave !== CAIXA_PIN_CONFIG_KEY);
+    const saved = await upsertConfiguracoesFirestore(safeItems);
     return { ok: true, items: saved } as T;
   }
 
@@ -1351,7 +1533,89 @@ export async function executeFirestoreApi<T = unknown>(
     return { ok: true } as T;
   }
 
+  if (pathname === '/api/adm/caixa/pin' && method === 'POST') {
+    const currentPin = String(body.currentPin ?? '').trim();
+    const newPin = String(body.newPin ?? '').trim();
+    const confirmPin = String(body.confirmPin ?? newPin).trim();
+    const admNome = String(
+      body.admNome || auth.currentUser?.displayName || auth.currentUser?.email || 'ADM'
+    ).trim();
+    if (!/^\d{4}$/.test(newPin)) {
+      throw new Error('O novo PIN deve conter exatamente 4 dígitos numéricos.');
+    }
+    if (newPin !== confirmPin) {
+      throw new Error('A confirmação do novo PIN não confere.');
+    }
+    await updateCaixaPinFirestore(currentPin, newPin);
+    await appendRegistro(
+      'CAIXA_PIN_ALTERADO',
+      `${admNome} alterou o PIN de 4 dígitos de pagamento do Caixa.`
+    );
+    return { ok: true } as T;
+  }
+
+  if (pathname === '/api/adm/caixa/migrar-entradas' && method === 'POST') {
+    const admNome = String(
+      body.admNome || auth.currentUser?.displayName || auth.currentUser?.email || 'ADM'
+    ).trim();
+    const [allPedidos, allLojas, cfgs] = await Promise.all([
+      listCollection<Pedido>('pedidos', 1000),
+      listCollection<Loja>('lojas', 300),
+      getConfiguracoesFirestore(),
+    ]);
+    const lojaMap = new Map<number, Loja>();
+    for (const l of allLojas) lojaMap.set(l.id, l);
+
+    const existing = parseCaixaMovimentacoes(cfgs);
+    const existingPedidoIds = new Set<number>();
+    for (const m of existing) {
+      if (
+        (m.tipo === 'ENTRADA_PEDIDO' || m.tipo === 'A_RECEBER_ENTREGADOR') &&
+        m.pedidoId
+      ) {
+        existingPedidoIds.add(Number(m.pedidoId));
+      }
+    }
+
+    const added: CaixaMovimentacao[] = [];
+    let totalMigradoCents = 0;
+    for (const p of allPedidos) {
+      if (existingPedidoIds.has(p.id)) continue;
+      const mov = buildPedidoCaixaEntradaMov(p, lojaMap.get(p.lojaId) ?? null);
+      if (!mov) continue;
+      added.push(mov);
+      if (mov.tipo === 'ENTRADA_PEDIDO') {
+        totalMigradoCents += toCents(mov.valor);
+      }
+    }
+
+    if (added.length > 0) {
+      const nextList = [...added, ...existing]
+        .sort((a, b) => Date.parse(b.dataHora || '') - Date.parse(a.dataHora || ''))
+        .slice(0, 1500);
+      await upsertConfiguracoesFirestore([
+        { chave: CAIXA_MOVIMENTACOES_CONFIG_KEY, valor: JSON.stringify(nextList) },
+      ]);
+      await appendRegistro(
+        'CAIXA_MIGRACAO_ENTRADAS',
+        `${admNome} migrou ${added.length} pedido(s) pago(s) antigo(s) para Entradas do Caixa (Total em caixa: R$ ${fromCents(totalMigradoCents).toFixed(2)}).`,
+        fromCents(totalMigradoCents).toFixed(2)
+      );
+    }
+
+    return {
+      ok: true,
+      migrados: added.length,
+      totalMigrado: fromCents(totalMigradoCents).toFixed(2),
+    } as T;
+  }
+
   if (pathname === '/api/adm/caixa/pagar' && method === 'POST') {
+    const pinValid = await verifyCaixaPinFirestore(body.pin);
+    if (!pinValid) {
+      throw new Error('PIN de pagamento (4 dígitos) incorreto.');
+    }
+
     const tipo = String(body.tipo ?? '').toUpperCase();
     const id = Number(body.id);
     if (!['LOJA', 'ENTREGADOR'].includes(tipo) || !Number.isInteger(id) || id <= 0) {
@@ -1365,13 +1629,17 @@ export async function executeFirestoreApi<T = unknown>(
     ).trim();
 
     const colName = tipo === 'LOJA' ? 'lojas' : 'entregadores';
-    const found = await findDocById<{
-      id: number;
-      nome: string;
-      cidade?: string;
-      saldoReceber?: string;
-      totalPago?: string;
-    }>(colName, id);
+    const [found, allPedidos, cfgs] = await Promise.all([
+      findDocById<{
+        id: number;
+        nome: string;
+        cidade?: string;
+        saldoReceber?: string;
+        totalPago?: string;
+      }>(colName, id),
+      listCollection<Pedido>('pedidos', 1000),
+      getConfiguracoesFirestore(),
+    ]);
     if (!found) {
       throw new Error(`${tipo === 'LOJA' ? 'Loja' : 'Entregador'} não encontrado.`);
     }
@@ -1390,12 +1658,57 @@ export async function executeFirestoreApi<T = unknown>(
       throw new Error('Não há saldo a pagar para este cadastro.');
     }
 
+    const existing = parseCaixaMovimentacoes(cfgs);
+    const balance = computeConfirmedCaixaBalanceCents(allPedidos, existing);
+
+    const linkedPedidos = allPedidos
+      .filter((p) =>
+        tipo === 'LOJA' ? p.lojaId === id : p.entregadorId === id
+      )
+      .filter((p) => p.status !== 'CANCELADO')
+      .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+
+    const confirmedLinked = linkedPedidos.filter((p) => isPedidoConfirmedPaid(p));
+    if (linkedPedidos.length > 0 && confirmedLinked.length === 0) {
+      throw new Error(
+        'Pagamento bloqueado: o pagamento do cliente ainda não foi confirmado no Caixa.'
+      );
+    }
+
+    if (balance.saldoCents < payCents) {
+      throw new Error(
+        `Pagamento bloqueado: saldo confirmado em Caixa insuficiente (disponível: R$ ${fromCents(
+          balance.saldoCents
+        )
+          .toFixed(2)
+          .replace('.', ',')}). Confirme a entrada do pedido do cliente antes de repassar.`
+      );
+    }
+
+    const pedidosRef: CaixaPedidoClienteRef[] = confirmedLinked.slice(0, 10).map((p) => ({
+      pedidoId: p.id,
+      clienteNome: String(p.clienteNome || 'Cliente').trim() || 'Cliente',
+      valorTotal: fromCents(getPedidoEffectiveTotalCents(p)).toFixed(2),
+      formaPagamento: formatCaixaFormaFromPedido(p),
+      entrouNoCaixa: !isPedidoCashInDriverHand(p),
+    }));
+    const clientePrincipal = pedidosRef[0]?.clienteNome || '';
+    const clienteResumo =
+      pedidosRef.length > 1
+        ? `${clientePrincipal} (+${pedidosRef.length - 1})`
+        : clientePrincipal;
+    const totalClientePagoCents = pedidosRef.reduce(
+      (sum, ref) => sum + toCents(ref.valorTotal),
+      0
+    );
+
     const valorStr = fromCents(payCents).toFixed(2);
+    const valorBr = valorStr.replace('.', ',');
     const motivo =
       String(body.motivo ?? '').trim() ||
       (tipo === 'LOJA'
-        ? `Pagamento de repasse ao lojista (${formaPagamento})`
-        : `Pagamento de repasse ao entregador (${formaPagamento})`);
+        ? `Saída - Repasse Lojista - R$ ${valorBr}`
+        : `Saída - Repasse Entregador - R$ ${valorBr}`);
 
     await putDoc(colName, found.docId, {
       saldoReceber: fromCents(Math.max(0, curReceberCents - payCents)).toFixed(2),
@@ -1416,24 +1729,37 @@ export async function executeFirestoreApi<T = unknown>(
       alvoId: found.data.id,
       alvoTipo: tipo === 'LOJA' ? 'LOJA' : 'ENTREGADOR',
       cidade: found.data.cidade || '',
+      clienteNome: clienteResumo || undefined,
+      valorClientePago:
+        totalClientePagoCents > 0
+          ? fromCents(totalClientePagoCents).toFixed(2)
+          : undefined,
+      pedidosRef: pedidosRef.length > 0 ? pedidosRef : undefined,
     };
 
-    const cfgs = await getConfiguracoesFirestore();
-    const existing = parseCaixaMovimentacoes(cfgs);
-    const nextList = [mov, ...existing].slice(0, 500);
+    const nextList = [mov, ...existing].slice(0, 1500);
     await upsertConfiguracoesFirestore([
       { chave: CAIXA_MOVIMENTACOES_CONFIG_KEY, valor: JSON.stringify(nextList) },
     ]);
 
     await appendRegistro(
       tipo === 'LOJA' ? 'CAIXA_PAGAMENTO_LOJA' : 'CAIXA_PAGAMENTO_ENTREGADOR',
-      `${admNome} pagou R$ ${valorStr} para ${found.data.nome} via ${formaPagamento}. Motivo: ${motivo}`,
+      `${admNome} pagou R$ ${valorStr} para ${found.data.nome} via ${formaPagamento}.${
+        clienteResumo
+          ? ` Cliente ${clienteResumo} pagou R$ ${fromCents(totalClientePagoCents).toFixed(2)}.`
+          : ''
+      } Motivo: ${motivo}`,
       valorStr
     );
     return { ok: true, movimentacao: mov } as T;
   }
 
   if (pathname === '/api/adm/caixa/devolver-cliente' && method === 'POST') {
+    const pinValid = await verifyCaixaPinFirestore(body.pin);
+    if (!pinValid) {
+      throw new Error('PIN de pagamento (4 dígitos) incorreto.');
+    }
+
     const pedidoId = Number(body.pedidoId);
     const rawValor = Number(String(body.valor ?? '').replace(',', '.'));
     const motivo = String(body.motivo ?? '').trim();
@@ -1459,7 +1785,7 @@ export async function executeFirestoreApi<T = unknown>(
       throw new Error('Pedido não encontrado.');
     }
     const pedido = foundPedido.data;
-    const totalPedidoCents = Math.max(0, toCents(pedido.valorTotal));
+    const totalPedidoCents = getPedidoEffectiveTotalCents(pedido);
     const valorDevolucaoCents = Math.min(
       totalPedidoCents > 0 ? totalPedidoCents : toCents(rawValor),
       toCents(rawValor)
@@ -1500,6 +1826,25 @@ export async function executeFirestoreApi<T = unknown>(
       });
     }
 
+    // Desconta também do entregador se ainda não tiver sido pago
+    let descontoEntregadorCents = 0;
+    const pedidoValorDriverCents = Math.max(0, toCents(pedido.valorEntregador));
+    if (pedido.entregadorId && pedidoValorDriverCents > 0) {
+      const entFound = await findDocById<Entregador>('entregadores', pedido.entregadorId);
+      if (entFound) {
+        const curEntSaldo = Math.max(0, toCents(entFound.data.saldoReceber));
+        descontoEntregadorCents = Math.min(
+          curEntSaldo,
+          Math.min(valorDevolucaoCents, pedidoValorDriverCents)
+        );
+        if (descontoEntregadorCents > 0) {
+          await putDoc('entregadores', entFound.docId, {
+            saldoReceber: fromCents(Math.max(0, curEntSaldo - descontoEntregadorCents)).toFixed(2),
+          });
+        }
+      }
+    }
+
     // Se devolução for em Crédito no App, credita imediatamente o saldo do cliente
     if (formaPagamento === 'Crédito no App' && pedido.clienteId) {
       const cliFound = await findDocById<Cliente>('clientes', pedido.clienteId);
@@ -1536,17 +1881,24 @@ export async function executeFirestoreApi<T = unknown>(
       lojaId: pedido.lojaId,
       lojaNome: lojaFound?.data.nome || `Loja #${pedido.lojaId}`,
       cidade: lojaFound?.data.cidade || '',
+      clienteNome: pedido.clienteNome || `Cliente #${pedido.clienteId ?? ''}`,
+      valorClientePago: fromCents(totalPedidoCents).toFixed(2),
       descontoLojista: fromCents(descontoLojistaCents).toFixed(2),
+      descontoEntregador: fromCents(descontoEntregadorCents).toFixed(2),
     };
 
-    const nextList = [mov, ...existing].slice(0, 500);
+    const nextList = [mov, ...existing].slice(0, 1500);
     await upsertConfiguracoesFirestore([
       { chave: CAIXA_MOVIMENTACOES_CONFIG_KEY, valor: JSON.stringify(nextList) },
     ]);
 
     await appendRegistro(
       'CAIXA_DEVOLUCAO_CLIENTE',
-      `${admNome} devolveu R$ ${valorStr} ao cliente ${mov.paraQuem} (Pedido #${pedido.id}) via ${formaPagamento}. Desconto no lojista: R$ ${mov.descontoLojista}. Motivo: ${motivo}`,
+      `${admNome} devolveu R$ ${valorStr} ao cliente ${mov.paraQuem} (Pedido #${pedido.id}) via ${formaPagamento}. Desconto no lojista: R$ ${mov.descontoLojista}${
+        descontoEntregadorCents > 0
+          ? ` · Desconto no entregador: R$ ${mov.descontoEntregador}`
+          : ''
+      }. Motivo: ${motivo}`,
       valorStr
     );
     return { ok: true, movimentacao: mov } as T;
@@ -3337,6 +3689,10 @@ export async function executeFirestoreApi<T = unknown>(
       });
     }
 
+    if (isPedidoConfirmedPaid(pedido)) {
+      await ensurePedidoCaixaEntradaFirestore(pedido, loja);
+    }
+
     return pedido as T;
   }
 
@@ -3429,6 +3785,7 @@ export async function executeFirestoreApi<T = unknown>(
         pixConfirmado: true,
         updatedAt: nextPedido.updatedAt,
       });
+      await ensurePedidoCaixaEntradaFirestore(nextPedido);
       const existing = await readJsonConfigArray<OrderMercadoPagoPayment>(
         ORDER_MP_PAYMENTS_CONFIG_KEY
       );
@@ -3456,7 +3813,9 @@ export async function executeFirestoreApi<T = unknown>(
         updatedAt: nowIso(),
       };
       await putDoc('pedidos', found.docId, patch);
-      return { ...pedido, ...patch } as T;
+      const confirmedPedido: Pedido = { ...pedido, ...patch };
+      await ensurePedidoCaixaEntradaFirestore(confirmedPedido);
+      return confirmedPedido as T;
     }
 
     if (action === 'status' && method === 'PATCH') {
@@ -3553,7 +3912,11 @@ export async function executeFirestoreApi<T = unknown>(
         }
       }
       await putDoc('pedidos', found.docId, patch);
-      return { ...pedido, ...patch } as T;
+      const updatedPedido = { ...pedido, ...patch } as Pedido;
+      if (isPedidoConfirmedPaid(updatedPedido)) {
+        await ensurePedidoCaixaEntradaFirestore(updatedPedido);
+      }
+      return updatedPedido as T;
     }
 
     if (action === 'chamar-entregador' && method === 'POST') {

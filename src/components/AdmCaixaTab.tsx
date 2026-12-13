@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowLeft,
   ArrowUpRight,
@@ -8,8 +9,10 @@ import {
   DollarSign,
   FileText,
   Filter,
+  KeyRound,
   Lock,
   Motorbike,
+  RefreshCw,
   RotateCcw,
   Search,
   Settings,
@@ -22,17 +25,19 @@ import {
   BootstrapData,
   CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY,
   CaixaAjusteFinanceiroConfig,
-  CaixaFormaPagamento,
   CaixaMovimentacao,
-  Entregador,
   GfoodPlatformRules,
   Loja,
   Pedido,
   formatBRL,
+  formatCaixaFormaFromPedido,
   formatDateTime,
   formatOrderStatusLabel,
   generateRandomBtmPixKey,
+  getPedidoEffectiveTotalCents,
   isEmailLikePixKey,
+  isPedidoCashInDriverHand,
+  isPedidoConfirmedPaid,
   parseCaixaAjusteFinanceiro,
   parseCaixaMovimentacoes,
   toCents,
@@ -42,7 +47,7 @@ type CaixaSubTab = 'RESUMO' | 'LOJISTAS' | 'ENTREGADORES' | 'DEVOLUCOES' | 'EXTR
 type PeriodFilter = 'TODOS' | 'HOJE' | '7D' | '30D';
 type StatusPayFilter = 'TODOS' | 'A_PAGAR' | 'PAGOS';
 type DevolucaoTabFilter = 'PENDENTES' | 'TODOS' | 'DEVOLVIDOS';
-type ExtratoDirFilter = 'TODOS' | 'ENTRADA' | 'SAIDA' | 'DEVOLUCAO';
+type ExtratoDirFilter = 'TODOS' | 'ENTRADA' | 'A_RECEBER' | 'SAIDA' | 'DEVOLUCAO';
 
 export interface AdmCaixaTabProps {
   data: BootstrapData;
@@ -115,12 +120,32 @@ interface UnifiedExtratoRow {
   id: string;
   dataHora: string;
   tipoLabel: string;
-  direcao: 'ENTRADA' | 'SAIDA' | 'DEVOLUCAO';
+  direcao: 'ENTRADA' | 'A_RECEBER' | 'SAIDA' | 'DEVOLUCAO';
   quemFez: string;
   paraQuem: string;
   formaPagamento: string;
   motivo: string;
+  clienteInfo?: string;
   valorCents: number;
+}
+
+interface TargetCustomerPaySummary {
+  totalClientePagoCents: number;
+  totalEmCaixaCents: number;
+  totalDinheiroEntregadorCents: number;
+  confirmedCount: number;
+  unconfirmedCount: number;
+  jaEntrouNoCaixa: boolean;
+  somenteDinheiro: boolean;
+  recentOrders: Array<{
+    pedidoId: number;
+    clienteNome: string;
+    valorTotalCents: number;
+    formaPagamento: string;
+    confirmed: boolean;
+    entrouNoCaixa: boolean;
+    isCash: boolean;
+  }>;
 }
 
 export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
@@ -180,12 +205,19 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const [payValorInput, setPayValorInput] = useState('');
   const [payForma, setPayForma] = useState<'Pix' | 'Dinheiro' | 'Transferência'>('Pix');
   const [payMotivo, setPayMotivo] = useState('');
+  const [payPinInput, setPayPinInput] = useState('');
 
   // Modal: Devolver para Cliente
   const [refundModalPedido, setRefundModalPedido] = useState<Pedido | null>(null);
   const [refundValorInput, setRefundValorInput] = useState('');
   const [refundForma, setRefundForma] = useState<'Pix' | 'Estorno' | 'Crédito no App'>('Pix');
   const [refundMotivo, setRefundMotivo] = useState('');
+  const [refundPinInput, setRefundPinInput] = useState('');
+
+  // Trocar PIN de 4 dígitos do Caixa (Ajuste Financeiro)
+  const [pinAtualInput, setPinAtualInput] = useState('');
+  const [pinNovoInput, setPinNovoInput] = useState('');
+  const [pinConfirmInput, setPinConfirmInput] = useState('');
 
   // Ajuste Financeiro config state
   const savedAjuste = useMemo(
@@ -222,6 +254,30 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   // =========================================================================
   // CONTABILIDADE DO CAIXA (Entradas − Saídas − Devoluções = Saldo em Caixa)
   // =========================================================================
+  const persistedEntradaPedidoIds = useMemo(() => {
+    const set = new Set<number>();
+    for (const m of movimentacoes) {
+      if (
+        (m.tipo === 'ENTRADA_PEDIDO' || m.tipo === 'A_RECEBER_ENTREGADOR') &&
+        m.pedidoId
+      ) {
+        set.add(Number(m.pedidoId));
+      }
+    }
+    return set;
+  }, [movimentacoes]);
+
+  const unmigratedPaidOrdersCount = useMemo(() => {
+    let count = 0;
+    for (const p of data.pedidos) {
+      if (persistedEntradaPedidoIds.has(p.id)) continue;
+      if (!isPedidoConfirmedPaid(p)) continue;
+      if (getPedidoEffectiveTotalCents(p) <= 0) continue;
+      count += 1;
+    }
+    return count;
+  }, [data.pedidos, persistedEntradaPedidoIds]);
+
   const metrics = useMemo(() => {
     const now = new Date();
     const nowMs = now.getTime();
@@ -232,34 +288,22 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     let lucroSemanaCents = 0;
     let lucroMesCents = 0;
 
-    for (const p of data.pedidos) {
-      if (p.status === 'CANCELADO') continue;
-      const brutoCents = Math.max(0, toCents(p.valorTotal));
-      totalVendidoBrutoCents += brutoCents;
-
-      const isRefunded = p.status === 'DEVOLVIDO' || refundedPedidoIds.has(p.id);
-      if (p.status !== 'NAO_DEVOLVIDO' && !isRefunded) {
-        const appCents = Math.max(0, toCents(p.valorApp));
-        totalTaxaAppCents += appCents;
-        if (isInPeriod(p.createdAt, 'HOJE', nowMs)) {
-          lucroHojeCents += appCents;
-        }
-        if (isInPeriod(p.createdAt, '7D', nowMs)) {
-          lucroSemanaCents += appCents;
-        }
-        if (isSameCalendarMonth(p.createdAt, now)) {
-          lucroMesCents += appCents;
-        }
-      }
-    }
-
+    let entradasPedidosEmCaixaCents = 0;
+    let aReceberEntregadorCents = 0;
+    let recebimentosExtrasCents = 0;
     let saidasPagamentosCents = 0;
     let devolucoesCents = 0;
-    let recebimentosExtrasCents = 0;
 
+    // 1. Contabiliza movimentações persistidas no extrato do Caixa
     for (const m of movimentacoes) {
       const valCents = Math.max(0, toCents(m.valor));
-      if (m.direcao === 'ENTRADA') {
+      if (m.tipo === 'ENTRADA_PEDIDO') {
+        entradasPedidosEmCaixaCents += valCents;
+        totalVendidoBrutoCents += valCents;
+      } else if (m.tipo === 'A_RECEBER_ENTREGADOR') {
+        aReceberEntregadorCents += valCents;
+        totalVendidoBrutoCents += valCents;
+      } else if (m.direcao === 'ENTRADA') {
         recebimentosExtrasCents += valCents;
       } else if (m.direcao === 'SAIDA') {
         saidasPagamentosCents += valCents;
@@ -278,6 +322,37 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       }
     }
 
+    // 2. Soma pedidos confirmados/pagos que ainda não foram migrados para o extrato
+    //    e calcula o Lucro BTM (soma das Taxas BTM dos pedidos pagos)
+    for (const p of data.pedidos) {
+      if (!isPedidoConfirmedPaid(p)) continue;
+      const brutoCents = getPedidoEffectiveTotalCents(p);
+
+      if (!persistedEntradaPedidoIds.has(p.id) && brutoCents > 0) {
+        totalVendidoBrutoCents += brutoCents;
+        if (isPedidoCashInDriverHand(p)) {
+          aReceberEntregadorCents += brutoCents;
+        } else {
+          entradasPedidosEmCaixaCents += brutoCents;
+        }
+      }
+
+      const isRefunded = p.status === 'DEVOLVIDO' || refundedPedidoIds.has(p.id);
+      if (p.status !== 'NAO_DEVOLVIDO' && !isRefunded) {
+        const appCents = Math.max(0, toCents(p.valorApp));
+        totalTaxaAppCents += appCents;
+        if (isInPeriod(p.createdAt, 'HOJE', nowMs)) {
+          lucroHojeCents += appCents;
+        }
+        if (isInPeriod(p.createdAt, '7D', nowMs)) {
+          lucroSemanaCents += appCents;
+        }
+        if (isSameCalendarMonth(p.createdAt, now)) {
+          lucroMesCents += appCents;
+        }
+      }
+    }
+
     const totalPagarLojistasCents = data.lojas.reduce(
       (sum, l) => sum + Math.max(0, toCents(l.saldoReceber)),
       0
@@ -287,23 +362,103 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       0
     );
 
-    const entradasCents = totalVendidoBrutoCents + recebimentosExtrasCents;
+    const entradasCents = entradasPedidosEmCaixaCents + recebimentosExtrasCents;
     const saldoEmCaixaCents = entradasCents - saidasPagamentosCents - devolucoesCents;
+    const lucroLiquidoTotalCents = totalTaxaAppCents - devolucoesCents;
 
     return {
       lucroHojeCents,
       lucroSemanaCents,
       lucroMesCents,
+      lucroLiquidoTotalCents,
       totalVendidoBrutoCents,
       totalTaxaAppCents,
       totalPagarLojistasCents,
       totalPagarEntregadoresCents,
       totalDevolucoesCents: devolucoesCents,
       entradasCents,
+      aReceberEntregadorCents,
       saidasCents: saidasPagamentosCents,
       saldoEmCaixaCents,
     };
-  }, [data.pedidos, data.lojas, data.entregadores, movimentacoes, refundedPedidoIds]);
+  }, [
+    data.pedidos,
+    data.lojas,
+    data.entregadores,
+    movimentacoes,
+    refundedPedidoIds,
+    persistedEntradaPedidoIds,
+  ]);
+
+  // Resumo de pagamento do cliente por Loja e por Entregador (para exibir + travar pagamento)
+  const { lojaCustomerPayMap, driverCustomerPayMap } = useMemo(() => {
+    const lojaMap = new Map<number, TargetCustomerPaySummary>();
+    const driverMap = new Map<number, TargetCustomerPaySummary>();
+
+    const empty = (): TargetCustomerPaySummary => ({
+      totalClientePagoCents: 0,
+      totalEmCaixaCents: 0,
+      totalDinheiroEntregadorCents: 0,
+      confirmedCount: 0,
+      unconfirmedCount: 0,
+      jaEntrouNoCaixa: false,
+      somenteDinheiro: false,
+      recentOrders: [],
+    });
+
+    const sortedPedidos = [...data.pedidos].sort(
+      (a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')
+    );
+
+    const record = (map: Map<number, TargetCustomerPaySummary>, keyId: number, p: Pedido) => {
+      const cur = map.get(keyId) ?? empty();
+      const confirmed = isPedidoConfirmedPaid(p);
+      const isCash = isPedidoCashInDriverHand(p);
+      const totalCents = getPedidoEffectiveTotalCents(p);
+      const entrouNoCaixa = confirmed && !isCash;
+
+      if (confirmed) {
+        cur.confirmedCount += 1;
+        cur.totalClientePagoCents += totalCents;
+        if (isCash) {
+          cur.totalDinheiroEntregadorCents += totalCents;
+        } else {
+          cur.totalEmCaixaCents += totalCents;
+        }
+      } else {
+        cur.unconfirmedCount += 1;
+      }
+
+      if (cur.recentOrders.length < 6) {
+        cur.recentOrders.push({
+          pedidoId: p.id,
+          clienteNome: String(p.clienteNome || 'Cliente').trim() || 'Cliente',
+          valorTotalCents: totalCents,
+          formaPagamento: formatCaixaFormaFromPedido(p),
+          confirmed,
+          entrouNoCaixa,
+          isCash,
+        });
+      }
+
+      cur.jaEntrouNoCaixa = cur.totalEmCaixaCents > 0;
+      cur.somenteDinheiro =
+        cur.confirmedCount > 0 &&
+        cur.totalEmCaixaCents === 0 &&
+        cur.totalDinheiroEntregadorCents > 0;
+      map.set(keyId, cur);
+    };
+
+    for (const p of sortedPedidos) {
+      if (p.status === 'CANCELADO') continue;
+      record(lojaMap, p.lojaId, p);
+      if (p.entregadorId) {
+        record(driverMap, p.entregadorId, p);
+      }
+    }
+
+    return { lojaCustomerPayMap: lojaMap, driverCustomerPayMap: driverMap };
+  }, [data.pedidos]);
 
   // Last payment lookup per target
   const lastPayByLojaId = useMemo(() => {
@@ -494,47 +649,65 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     [data.pedidos, refundedPedidoIds]
   );
 
-  // Unified Extrato (Entradas de pedidos + Movimentações do Caixa)
+  // Unified Extrato (Entradas de pedidos deduplicadas + Movimentações do Caixa)
   const extratoRows = useMemo<UnifiedExtratoRow[]>(() => {
     const rows: UnifiedExtratoRow[] = [];
 
-    for (const p of data.pedidos) {
-      if (p.status === 'CANCELADO') continue;
-      const brutoCents = Math.max(0, toCents(p.valorTotal));
-      if (brutoCents <= 0) continue;
-      const lojaNome = lojasById.get(p.lojaId)?.nome || `Loja #${p.lojaId}`;
-      rows.push({
-        id: `pedido-${p.id}`,
-        dataHora: p.createdAt,
-        tipoLabel: 'Entrada (Pedido)',
-        direcao: 'ENTRADA',
-        quemFez: p.clienteNome || 'Cliente',
-        paraQuem: `BTMFood / ${lojaNome}`,
-        formaPagamento: p.formaPagamento,
-        motivo: `Pedido #${p.id} · ${formatOrderStatusLabel(p.status)}`,
-        valorCents: brutoCents,
-      });
-    }
-
+    // 1. Movimentações já persistidas no Caixa
     for (const m of movimentacoes) {
+      const isCashAReceber = m.tipo === 'A_RECEBER_ENTREGADOR';
       const tipoLabel =
-        m.tipo === 'PAGAMENTO_LOJA'
-          ? 'Pagamento Lojista'
+        m.tipo === 'ENTRADA_PEDIDO'
+          ? 'Entrada (Pedido Pago)'
+          : isCashAReceber
+          ? 'A receber do entregador'
+          : m.tipo === 'PAGAMENTO_LOJA'
+          ? 'Saída (Repasse Lojista)'
           : m.tipo === 'PAGAMENTO_ENTREGADOR'
-          ? 'Pagamento Entregador'
+          ? 'Saída (Repasse Entregador)'
           : m.tipo === 'DEVOLUCAO_CLIENTE'
           ? 'Devolução Cliente'
           : 'Recebimento';
+      const clienteInfo =
+        m.clienteNome && m.valorClientePago
+          ? `Cliente ${m.clienteNome} pagou ${formatBRL(m.valorClientePago)}`
+          : undefined;
       rows.push({
         id: m.id,
         dataHora: m.dataHora,
         tipoLabel,
-        direcao: m.direcao,
+        direcao: isCashAReceber ? 'A_RECEBER' : m.direcao,
         quemFez: m.quemFez || 'ADM',
         paraQuem: m.paraQuem,
         formaPagamento: m.formaPagamento,
         motivo: m.motivo,
+        clienteInfo,
         valorCents: Math.max(0, toCents(m.valor)),
+      });
+    }
+
+    // 2. Pedidos pagos antigos ainda não migrados (sem duplicar com movimentacoes)
+    for (const p of data.pedidos) {
+      if (persistedEntradaPedidoIds.has(p.id)) continue;
+      if (!isPedidoConfirmedPaid(p)) continue;
+      const brutoCents = getPedidoEffectiveTotalCents(p);
+      if (brutoCents <= 0) continue;
+      const lojaNome = lojasById.get(p.lojaId)?.nome || `Loja #${p.lojaId}`;
+      const isCash = isPedidoCashInDriverHand(p);
+      const clienteNome = p.clienteNome || 'Cliente';
+      rows.push({
+        id: `pedido-${p.id}`,
+        dataHora: p.createdAt,
+        tipoLabel: isCash ? 'A receber do entregador' : 'Entrada (Pedido Pago)',
+        direcao: isCash ? 'A_RECEBER' : 'ENTRADA',
+        quemFez: clienteNome,
+        paraQuem: isCash ? `Entregador / ${lojaNome}` : `Caixa BTMFood / ${lojaNome}`,
+        formaPagamento: formatCaixaFormaFromPedido(p),
+        motivo: isCash
+          ? `A receber do entregador - Pedido #${p.id} - Cliente ${clienteNome} - ${formatBRL(brutoCents / 100)}`
+          : `Entrada - Pedido #${p.id} - Cliente ${clienteNome} - ${formatBRL(brutoCents / 100)}`,
+        clienteInfo: `Cliente ${clienteNome} pagou ${formatBRL(brutoCents / 100)}`,
+        valorCents: brutoCents,
       });
     }
 
@@ -547,7 +720,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       if (!isInPeriod(r.dataHora, extratoPeriodFilter, nowMs)) return false;
       if (q) {
         const hay = normStr(
-          `${r.tipoLabel} ${r.quemFez} ${r.paraQuem} ${r.formaPagamento} ${r.motivo}`
+          `${r.tipoLabel} ${r.quemFez} ${r.paraQuem} ${r.formaPagamento} ${r.motivo} ${r.clienteInfo ?? ''}`
         );
         if (!hay.includes(q)) return false;
       }
@@ -556,11 +729,35 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   }, [
     data.pedidos,
     movimentacoes,
+    persistedEntradaPedidoIds,
     lojasById,
     extratoDirFilter,
     extratoPeriodFilter,
     extratoSearch,
   ]);
+
+  const handleMigrarEntradasAntigas = async () => {
+    const res = await runAdmCall(
+      () =>
+        apiFetch<{ ok: boolean; migrados: number; totalMigrado: string }>(
+          '/api/adm/caixa/migrar-entradas',
+          {
+            method: 'POST',
+            body: JSON.stringify({ admNome }),
+          }
+        )
+    );
+    if (res) {
+      if (res.migrados > 0) {
+        onNotify(
+          'ok',
+          `${res.migrados} pedido(s) antigo(s) migrado(s) para Entradas do Caixa (${formatBRL(res.totalMigrado)})!`
+        );
+      } else {
+        onNotify('ok', 'Todos os pedidos pagos já estão registrados como Entradas no Caixa.');
+      }
+    }
+  };
 
   const openPayModal = (
     tipo: 'LOJA' | 'ENTREGADOR',
@@ -574,6 +771,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     }
   ) => {
     const saldoCents = Math.max(0, toCents(target.saldoReceber));
+    const maxPayableCents = Math.max(0, Math.min(saldoCents, metrics.saldoEmCaixaCents));
     setPayModal({
       tipo,
       id: target.id,
@@ -582,13 +780,15 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       chavePix: target.chavePix ?? target.pix ?? '',
       saldoReceberCents: saldoCents,
     });
-    setPayValorInput((saldoCents / 100).toFixed(2).replace('.', ','));
+    const suggested = maxPayableCents > 0 ? maxPayableCents : saldoCents;
+    setPayValorInput((suggested / 100).toFixed(2).replace('.', ','));
     setPayForma('Pix');
     setPayMotivo(
       tipo === 'LOJA'
-        ? `Repasse semanal/período para ${target.nome}`
-        : `Repasse de entregas e gorjetas para ${target.nome}`
+        ? `Saída - Repasse Lojista (${target.nome})`
+        : `Saída - Repasse Entregador (${target.nome})`
     );
+    setPayPinInput('');
   };
 
   const handleConfirmPay = async (e: React.FormEvent) => {
@@ -597,6 +797,11 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     const parsedValor = Number(payValorInput.replace(/\./g, '').replace(',', '.').trim());
     if (!Number.isFinite(parsedValor) || parsedValor <= 0) {
       onNotify('err', 'Informe um valor válido maior que zero.');
+      return;
+    }
+    const cleanPin = payPinInput.replace(/\D/g, '');
+    if (cleanPin.length !== 4) {
+      onNotify('err', 'Digite o PIN de 4 dígitos para confirmar o pagamento.');
       return;
     }
     const ok = await runAdmCall(
@@ -610,21 +815,24 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             formaPagamento: payForma,
             motivo: payMotivo.trim(),
             admNome,
+            pin: cleanPin,
           }),
         }),
       `Pagamento de ${formatBRL(parsedValor)} via ${payForma} registrado como PAGO!`
     );
     if (ok) {
+      setPayPinInput('');
       setPayModal(null);
     }
   };
 
   const openRefundModal = (pedido: Pedido) => {
     setRefundModalPedido(pedido);
-    const totalCents = Math.max(0, toCents(pedido.valorTotal));
+    const totalCents = getPedidoEffectiveTotalCents(pedido);
     setRefundValorInput((totalCents / 100).toFixed(2).replace('.', ','));
     setRefundForma('Pix');
     setRefundMotivo('');
+    setRefundPinInput('');
   };
 
   const handleConfirmRefund = async (e: React.FormEvent) => {
@@ -639,6 +847,11 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       onNotify('err', 'Informe o motivo da devolução para o cliente.');
       return;
     }
+    const cleanPin = refundPinInput.replace(/\D/g, '');
+    if (cleanPin.length !== 4) {
+      onNotify('err', 'Digite o PIN de 4 dígitos para confirmar a devolução.');
+      return;
+    }
     const ok = await runAdmCall(
       () =>
         apiFetch('/api/adm/caixa/devolver-cliente', {
@@ -649,12 +862,51 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             formaDevolucao: refundForma,
             motivo: refundMotivo.trim(),
             admNome,
+            pin: cleanPin,
           }),
         }),
-      `Devolução de ${formatBRL(parsedValor)} (${refundForma}) registrada e descontada do lojista!`
+      `Devolução de ${formatBRL(parsedValor)} (${refundForma}) registrada e abatida do lojista e entregador!`
     );
     if (ok) {
+      setRefundPinInput('');
       setRefundModalPedido(null);
+    }
+  };
+
+  const handleChangeCaixaPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cur = pinAtualInput.replace(/\D/g, '');
+    const next = pinNovoInput.replace(/\D/g, '');
+    const conf = pinConfirmInput.replace(/\D/g, '');
+    if (cur.length !== 4) {
+      onNotify('err', 'Informe o PIN atual de 4 dígitos.');
+      return;
+    }
+    if (next.length !== 4) {
+      onNotify('err', 'O novo PIN deve conter exatamente 4 dígitos numéricos.');
+      return;
+    }
+    if (next !== conf) {
+      onNotify('err', 'A confirmação do novo PIN não confere.');
+      return;
+    }
+    const ok = await runAdmCall(
+      () =>
+        apiFetch('/api/adm/caixa/pin', {
+          method: 'POST',
+          body: JSON.stringify({
+            currentPin: cur,
+            newPin: next,
+            confirmPin: conf,
+            admNome,
+          }),
+        }),
+      'PIN de pagamento do Caixa alterado com sucesso!'
+    );
+    if (ok) {
+      setPinAtualInput('');
+      setPinNovoInput('');
+      setPinConfirmInput('');
     }
   };
 
@@ -1113,6 +1365,84 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           </button>
         </form>
 
+        {/* 3.5 PIN de 4 dígitos para Pagamentos no Caixa */}
+        <form
+          onSubmit={handleChangeCaixaPin}
+          className="bg-white border border-orange-200 rounded-xl p-5 space-y-3.5 shadow-xs"
+        >
+          <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
+            <KeyRound className="w-4 h-4 text-[#FF6A00]" />
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                PIN de Pagamento do Caixa (4 dígitos)
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Exigido sempre que o ADM realizar pagamentos para lojistas, entregadores ou devoluções.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                PIN Atual (4 dígitos) *
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                required
+                value={pinAtualInput}
+                onChange={(e) => setPinAtualInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="••••"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold tracking-widest focus:outline-none focus:border-[#FF6A00]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                Novo PIN (4 dígitos) *
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                required
+                value={pinNovoInput}
+                onChange={(e) => setPinNovoInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="••••"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold tracking-widest focus:outline-none focus:border-[#FF6A00]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                Confirmar Novo PIN *
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                required
+                value={pinConfirmInput}
+                onChange={(e) =>
+                  setPinConfirmInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                }
+                placeholder="••••"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold tracking-widest focus:outline-none focus:border-[#FF6A00]"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={isWorking}
+            className="h-10 px-5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+          >
+            Trocar PIN do Caixa
+          </button>
+        </form>
+
         {/* 4. Mercado Pago + Senha ADM + Termos + Limpeza (migrados da antiga Configurações) */}
         {mercadoPagoAndSecuritySlot}
       </div>
@@ -1197,27 +1527,58 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       {/* ==================== A) RESUMO DO CAIXA / LUCROS ==================== */}
       {subTab === 'RESUMO' && (
         <div className="space-y-4">
-          {/* Barra principal de conciliação contábil */}
-          <div className="rounded-2xl bg-gradient-to-r from-[#FF6A00] to-[#EA580C] text-white p-5 shadow-sm">
+          {/* Aviso de migração para pedidos antigos ainda não gravados como Entrada */}
+          {unmigratedPaidOrdersCount > 0 && (
+            <div className="rounded-xl bg-[#FFF8F3] border border-[#FF6A00]/40 p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
+                <div className="text-xs">
+                  <p className="font-extrabold text-slate-900">
+                    {unmigratedPaidOrdersCount} pedido(s) pago(s) antigo(s) aguardando gravação definitiva no Extrato
+                  </p>
+                  <p className="text-slate-600">
+                    Os valores já estão somados no Saldo acima. Clique para gravar cada entrada no histórico do Caixa sem duplicar.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isWorking}
+                onClick={() => void handleMigrarEntradasAntigas()}
+                className="h-9 px-3.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Migrar Entradas Antigas
+              </button>
+            </div>
+          )}
+
+          {/* Barra principal de conciliação contábil: Saldo em Caixa vs Lucro BTM */}
+          <div className="rounded-2xl bg-gradient-to-r from-[#FF6A00] to-[#EA580C] text-white p-5 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-wider text-orange-100">
-                  Saldo em Caixa
+                  Saldo Disponível em Caixa
                 </p>
                 <p className="text-3xl font-black font-mono-num tabular-nums mt-0.5">
                   {formatBRL(metrics.saldoEmCaixaCents / 100)}
                 </p>
+                <p className="text-[11px] text-orange-100 mt-0.5">
+                  Dinheiro em caixa (inclui repasses pendentes a lojistas e entregadores)
+                </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 sm:gap-5 text-xs">
                 <div>
-                  <p className="text-orange-100 text-[10px] font-bold uppercase">Entradas</p>
+                  <p className="text-orange-100 text-[10px] font-bold uppercase">
+                    Entradas (Pedidos Pagos)
+                  </p>
                   <p className="font-mono-num tabular-nums font-extrabold text-sm">
                     + {formatBRL(metrics.entradasCents / 100)}
                   </p>
                 </div>
                 <span className="text-orange-200 font-bold">−</span>
                 <div>
-                  <p className="text-orange-100 text-[10px] font-bold uppercase">Saídas (Pagos)</p>
+                  <p className="text-orange-100 text-[10px] font-bold uppercase">Saídas (Repasses)</p>
                   <p className="font-mono-num tabular-nums font-extrabold text-sm">
                     {formatBRL(metrics.saidasCents / 100)}
                   </p>
@@ -1231,12 +1592,34 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 </div>
               </div>
             </div>
+
+            <div className="pt-3 border-t border-white/20 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-4">
+                <span>
+                  Lucro BTM (Taxas do App):{' '}
+                  <strong className="font-mono-num tabular-nums text-white text-sm">
+                    {formatBRL(metrics.lucroLiquidoTotalCents / 100)}
+                  </strong>
+                </span>
+                {metrics.aReceberEntregadorCents > 0 && (
+                  <span className="px-2.5 py-1 rounded-lg bg-white/15 font-bold">
+                    A receber do entregador (Dinheiro):{' '}
+                    <strong className="font-mono-num tabular-nums">
+                      {formatBRL(metrics.aReceberEntregadorCents / 100)}
+                    </strong>
+                  </span>
+                )}
+              </div>
+              <span className="text-[11px] text-orange-100">
+                Lucro BTM é o que sobra para o app após pagar lojistas e entregadores.
+              </span>
+            </div>
           </div>
 
           {/* Lucro por período: Hoje / Semana / Mês */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-              <p className="text-[11px] font-bold uppercase text-slate-500">Lucro Total Hoje</p>
+              <p className="text-[11px] font-bold uppercase text-slate-500">Lucro BTM Hoje</p>
               <p
                 className={`text-2xl font-extrabold font-mono-num tabular-nums mt-1 ${
                   metrics.lucroHojeCents >= 0 ? 'text-emerald-700' : 'text-red-600'
@@ -1251,7 +1634,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
               <p className="text-[11px] font-bold uppercase text-slate-500">
-                Lucro Total na Semana
+                Lucro BTM na Semana
               </p>
               <p
                 className={`text-2xl font-extrabold font-mono-num tabular-nums mt-1 ${
@@ -1264,7 +1647,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             </div>
 
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-              <p className="text-[11px] font-bold uppercase text-slate-500">Lucro Total no Mês</p>
+              <p className="text-[11px] font-bold uppercase text-slate-500">Lucro BTM no Mês</p>
               <p
                 className={`text-2xl font-extrabold font-mono-num tabular-nums mt-1 ${
                   metrics.lucroMesCents >= 0 ? 'text-emerald-700' : 'text-red-600'
@@ -1276,8 +1659,8 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             </div>
           </div>
 
-          {/* 5 indicadores operacionais do Caixa */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+          {/* 6 indicadores operacionais do Caixa */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
               <p className="text-[11px] font-bold uppercase text-slate-500">
                 Total Vendido (Bruto)
@@ -1285,7 +1668,17 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
               <p className="text-xl font-extrabold font-mono-num tabular-nums text-slate-900 mt-1">
                 {formatBRL(metrics.totalVendidoBrutoCents / 100)}
               </p>
-              <p className="text-[11px] text-slate-500 mt-1">Soma dos pedidos válidos</p>
+              <p className="text-[11px] text-slate-500 mt-1">Valor pago pelos clientes</p>
+            </div>
+
+            <div className="bg-white border border-amber-200 rounded-xl p-4 shadow-xs">
+              <p className="text-[11px] font-bold uppercase text-amber-700">
+                A Receber Entregador
+              </p>
+              <p className="text-xl font-extrabold font-mono-num tabular-nums text-amber-700 mt-1">
+                {formatBRL(metrics.aReceberEntregadorCents / 100)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">Pedidos pagos em Dinheiro</p>
             </div>
 
             <div className="bg-white border border-[#FFD6BA] rounded-xl p-4 shadow-xs">
@@ -1315,7 +1708,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
               <p className="text-xl font-extrabold font-mono-num tabular-nums text-slate-900 mt-1">
                 {formatBRL(metrics.totalPagarLojistasCents / 100)}
               </p>
-              <p className="text-[11px] text-[#FF6A00] font-bold mt-1">Abrir lista de pagamentos →</p>
+              <p className="text-[11px] text-[#FF6A00] font-bold mt-1">Abrir lista →</p>
             </button>
 
             <button
@@ -1327,12 +1720,12 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
               className="text-left bg-white hover:bg-[#FFF9F4] border border-slate-200 hover:border-[#FF6A00] rounded-xl p-4 shadow-xs transition-colors cursor-pointer"
             >
               <p className="text-[11px] font-bold uppercase text-slate-500">
-                A Pagar para Entregadores
+                A Pagar Entregadores
               </p>
               <p className="text-xl font-extrabold font-mono-num tabular-nums text-slate-900 mt-1">
                 {formatBRL(metrics.totalPagarEntregadoresCents / 100)}
               </p>
-              <p className="text-[11px] text-[#FF6A00] font-bold mt-1">Abrir lista de pagamentos →</p>
+              <p className="text-[11px] text-[#FF6A00] font-bold mt-1">Abrir lista →</p>
             </button>
 
             <button
@@ -1411,7 +1804,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
               <thead>
                 <tr className="bg-[#FF6A00] text-white text-[11px] font-bold uppercase">
                   <th className="py-2.5 px-3">Lojista</th>
-                  <th className="py-2.5 px-3">Cidade</th>
+                  <th className="py-2.5 px-3">Pagamento do Cliente no Caixa</th>
                   <th className="py-2.5 px-3">Chave Pix</th>
                   <th className="py-2.5 px-3 text-right">A Receber</th>
                   <th className="py-2.5 px-3 text-right">Já Pago</th>
@@ -1423,10 +1816,58 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 {filteredLojistas.map((l) => {
                   const saldoCents = Math.max(0, toCents(l.saldoReceber));
                   const lastPay = lastPayByLojaId.get(l.id);
+                  const custInfo = lojaCustomerPayMap.get(l.id);
+                  const hasOrders = Boolean(
+                    custInfo && (custInfo.confirmedCount > 0 || custInfo.unconfirmedCount > 0)
+                  );
+                  const paymentConfirmed = !hasOrders || Boolean(custInfo && custInfo.confirmedCount > 0);
+                  const caixaHasSaldo = metrics.saldoEmCaixaCents > 0;
+                  const canPay = saldoCents > 0 && paymentConfirmed && caixaHasSaldo;
+                  const latestOrder = custInfo?.recentOrders[0];
                   return (
                     <tr key={l.id} className="hover:bg-orange-50/30">
-                      <td className="py-2.5 px-3 font-extrabold text-slate-900">{l.nome}</td>
-                      <td className="py-2.5 px-3 text-slate-600">{l.cidade || '-'}</td>
+                      <td className="py-2.5 px-3">
+                        <p className="font-extrabold text-slate-900">{l.nome}</p>
+                        <p className="text-[11px] text-slate-500">{l.cidade || '-'}</p>
+                      </td>
+                      <td className="py-2.5 px-3 text-[11px]">
+                        {custInfo && custInfo.totalClientePagoCents > 0 ? (
+                          <div className="space-y-0.5">
+                            <p className="font-bold text-slate-800">
+                              Valor do pedido do cliente:{' '}
+                              <span className="font-mono-num">
+                                {formatBRL(custInfo.totalClientePagoCents / 100)}
+                              </span>{' '}
+                              — Já entrou no caixa:{' '}
+                              {custInfo.jaEntrouNoCaixa ? (
+                                <strong className="text-emerald-700">SIM</strong>
+                              ) : custInfo.somenteDinheiro ? (
+                                <strong className="text-amber-700">Dinheiro c/ entregador</strong>
+                              ) : (
+                                <strong className="text-red-600">NÃO</strong>
+                              )}
+                            </p>
+                            {latestOrder && (
+                              <p className="text-slate-600">
+                                Cliente <strong>{latestOrder.clienteNome}</strong> pagou{' '}
+                                <strong className="font-mono-num">
+                                  {formatBRL(latestOrder.valorTotalCents / 100)}
+                                </strong>{' '}
+                                ({latestOrder.formaPagamento})
+                                {custInfo.confirmedCount > 1
+                                  ? ` · +${custInfo.confirmedCount - 1} pedido(s)`
+                                  : ''}
+                              </p>
+                            )}
+                          </div>
+                        ) : hasOrders ? (
+                          <span className="text-red-600 font-extrabold">
+                            Já entrou no caixa: NÃO (aguardando pagamento do cliente)
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">Sem pedidos vinculados</span>
+                        )}
+                      </td>
                       <td className="py-2.5 px-3 font-mono-num text-[11px] text-slate-600">
                         {l.chavePix || 'Não cadastrada'}
                       </td>
@@ -1438,10 +1879,22 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                       </td>
                       <td className="py-2.5 px-3 text-[11px] text-slate-600">
                         {lastPay ? (
-                          <span>
-                            <strong className="text-emerald-700">Pago</strong> ·{' '}
-                            {lastPay.formaPagamento} · {formatDateTime(lastPay.dataHora)}
-                          </span>
+                          <div className="space-y-0.5">
+                            <p>
+                              <strong className="text-emerald-700">Pago</strong> ·{' '}
+                              {lastPay.formaPagamento} · {formatDateTime(lastPay.dataHora)}
+                            </p>
+                            {(lastPay.clienteNome && lastPay.valorClientePago) ? (
+                              <p className="text-[11px] font-bold text-slate-700">
+                                Cliente {lastPay.clienteNome} pagou {formatBRL(lastPay.valorClientePago)}
+                              </p>
+                            ) : latestOrder ? (
+                              <p className="text-[11px] font-bold text-slate-700">
+                                Cliente {latestOrder.clienteNome} pagou{' '}
+                                {formatBRL(latestOrder.valorTotalCents / 100)}
+                              </p>
+                            ) : null}
+                          </div>
                         ) : (
                           <span className="text-slate-400">Nenhum registrado</span>
                         )}
@@ -1449,11 +1902,26 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                       <td className="py-2.5 px-3 text-right">
                         <button
                           type="button"
-                          disabled={isWorking || saldoCents <= 0}
+                          disabled={isWorking || !canPay}
+                          title={
+                            saldoCents <= 0
+                              ? 'Sem saldo pendente'
+                              : !paymentConfirmed
+                              ? 'Travado: pagamento do cliente ainda não entrou no Caixa'
+                              : !caixaHasSaldo
+                              ? 'Travado: saldo confirmado em Caixa insuficiente'
+                              : 'Pagar lojista (exige PIN de 4 dígitos)'
+                          }
                           onClick={() => openPayModal('LOJA', l)}
                           className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         >
-                          {saldoCents > 0 ? 'Pagar' : 'Quitado'}
+                          {saldoCents <= 0
+                            ? 'Quitado'
+                            : !paymentConfirmed
+                            ? 'Aguard. Cliente'
+                            : !caixaHasSaldo
+                            ? 'Sem Saldo'
+                            : 'Pagar'}
                         </button>
                       </td>
                     </tr>
@@ -1477,27 +1945,52 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 Pagamentos Efetuados para Lojistas ({filteredLojistaPagamentos.length})
               </h3>
               <div className="divide-y divide-slate-100 text-xs">
-                {filteredLojistaPagamentos.slice(0, 20).map((m) => (
-                  <div
-                    key={m.id}
-                    className="py-2 flex flex-wrap items-center justify-between gap-2"
-                  >
-                    <div>
-                      <span className="font-extrabold text-slate-900">{m.paraQuem}</span>
-                      {m.cidade ? <span className="text-slate-500"> · {m.cidade}</span> : null}
-                      <span className="text-slate-500"> · {m.formaPagamento}</span>
-                      <p className="text-[11px] text-slate-500">
-                        {formatDateTime(m.dataHora)} · Pago por {m.quemFez} · {m.motivo}
-                      </p>
+                {filteredLojistaPagamentos.slice(0, 20).map((m) => {
+                  const fallbackInfo = m.alvoId ? lojaCustomerPayMap.get(m.alvoId)?.recentOrders[0] : undefined;
+                  return (
+                    <div
+                      key={m.id}
+                      className="py-2.5 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="space-y-0.5">
+                        <div>
+                          <span className="font-extrabold text-slate-900">{m.paraQuem}</span>
+                          {m.cidade ? <span className="text-slate-500"> · {m.cidade}</span> : null}
+                          <span className="text-slate-500"> · {m.formaPagamento}</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          {formatDateTime(m.dataHora)} · Pago por {m.quemFez} · {m.motivo}
+                        </p>
+                        {m.pedidosRef && m.pedidosRef.length > 0 ? (
+                          <p className="text-[11px] font-bold text-emerald-700">
+                            {m.pedidosRef
+                              .slice(0, 3)
+                              .map(
+                                (ref) =>
+                                  `Cliente ${ref.clienteNome} pagou ${formatBRL(ref.valorTotal)} (Pedido #${ref.pedidoId})`
+                              )
+                              .join(' · ')}
+                          </p>
+                        ) : m.clienteNome && m.valorClientePago ? (
+                          <p className="text-[11px] font-bold text-emerald-700">
+                            Cliente {m.clienteNome} pagou {formatBRL(m.valorClientePago)}
+                          </p>
+                        ) : fallbackInfo ? (
+                          <p className="text-[11px] font-bold text-emerald-700">
+                            Cliente {fallbackInfo.clienteNome} pagou{' '}
+                            {formatBRL(fallbackInfo.valorTotalCents / 100)} (Pedido #{fallbackInfo.pedidoId})
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="text-right">
+                        <span className="font-mono-num tabular-nums font-extrabold text-emerald-700">
+                          {formatBRL(m.valor)}
+                        </span>
+                        <p className="text-[10px] font-bold uppercase text-emerald-700">Pago</p>
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <span className="font-mono-num tabular-nums font-extrabold text-emerald-700">
-                        {formatBRL(m.valor)}
-                      </span>
-                      <p className="text-[10px] font-bold uppercase text-emerald-700">Pago</p>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1548,7 +2041,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
               <thead>
                 <tr className="bg-[#FF6A00] text-white text-[11px] font-bold uppercase">
                   <th className="py-2.5 px-3">Entregador</th>
-                  <th className="py-2.5 px-3">Chave Pix</th>
+                  <th className="py-2.5 px-3">Pagamento do Cliente no Caixa</th>
                   <th className="py-2.5 px-3 text-right">Entregas + Gorjetas</th>
                   <th className="py-2.5 px-3 text-right">A Receber</th>
                   <th className="py-2.5 px-3 text-right">Já Pago</th>
@@ -1565,16 +2058,57 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                     entregasCents: 0,
                     gorjetasCents: 0,
                   };
+                  const custInfo = driverCustomerPayMap.get(e.id);
+                  const hasOrders = Boolean(
+                    custInfo && (custInfo.confirmedCount > 0 || custInfo.unconfirmedCount > 0)
+                  );
+                  const paymentConfirmed = !hasOrders || Boolean(custInfo && custInfo.confirmedCount > 0);
+                  const caixaHasSaldo = metrics.saldoEmCaixaCents > 0;
+                  const canPay = saldoCents > 0 && paymentConfirmed && caixaHasSaldo;
+                  const latestOrder = custInfo?.recentOrders[0];
                   return (
                     <tr key={e.id} className="hover:bg-orange-50/30">
                       <td className="py-2.5 px-3">
                         <p className="font-extrabold text-slate-900">{e.nome}</p>
                         <p className="text-[11px] text-slate-500">
-                          {e.cidade || '-'} · {brk.corridas} corrida(s)
+                          {e.cidade || '-'} · {brk.corridas} corrida(s) · Pix:{' '}
+                          <span className="font-mono-num">{e.pix || 'Não cadastrada'}</span>
                         </p>
                       </td>
-                      <td className="py-2.5 px-3 font-mono-num text-[11px] text-slate-600">
-                        {e.pix || 'Não cadastrada'}
+                      <td className="py-2.5 px-3 text-[11px]">
+                        {custInfo && custInfo.totalClientePagoCents > 0 ? (
+                          <div className="space-y-0.5">
+                            <p className="font-bold text-slate-800">
+                              Pedido cliente:{' '}
+                              <span className="font-mono-num">
+                                {formatBRL(custInfo.totalClientePagoCents / 100)}
+                              </span>{' '}
+                              — Entrou no caixa:{' '}
+                              {custInfo.jaEntrouNoCaixa ? (
+                                <strong className="text-emerald-700">SIM</strong>
+                              ) : custInfo.somenteDinheiro ? (
+                                <strong className="text-amber-700">Dinheiro c/ entregador</strong>
+                              ) : (
+                                <strong className="text-red-600">NÃO</strong>
+                              )}
+                            </p>
+                            {latestOrder && (
+                              <p className="text-slate-600">
+                                Cliente <strong>{latestOrder.clienteNome}</strong> pagou{' '}
+                                <strong className="font-mono-num">
+                                  {formatBRL(latestOrder.valorTotalCents / 100)}
+                                </strong>{' '}
+                                ({latestOrder.formaPagamento})
+                              </p>
+                            )}
+                          </div>
+                        ) : hasOrders ? (
+                          <span className="text-red-600 font-extrabold">
+                            Já entrou no caixa: NÃO
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">Sem entregas vinculadas</span>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono-num tabular-nums text-[11px] text-slate-700">
                         <div>Entregas: {formatBRL(brk.entregasCents / 100)}</div>
@@ -1590,10 +2124,22 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                       </td>
                       <td className="py-2.5 px-3 text-[11px] text-slate-600">
                         {lastPay ? (
-                          <span>
-                            <strong className="text-emerald-700">Pago</strong> ·{' '}
-                            {lastPay.formaPagamento} · {formatDateTime(lastPay.dataHora)}
-                          </span>
+                          <div className="space-y-0.5">
+                            <p>
+                              <strong className="text-emerald-700">Pago</strong> ·{' '}
+                              {lastPay.formaPagamento} · {formatDateTime(lastPay.dataHora)}
+                            </p>
+                            {lastPay.clienteNome && lastPay.valorClientePago ? (
+                              <p className="text-[11px] font-bold text-slate-700">
+                                Cliente {lastPay.clienteNome} pagou {formatBRL(lastPay.valorClientePago)}
+                              </p>
+                            ) : latestOrder ? (
+                              <p className="text-[11px] font-bold text-slate-700">
+                                Cliente {latestOrder.clienteNome} pagou{' '}
+                                {formatBRL(latestOrder.valorTotalCents / 100)}
+                              </p>
+                            ) : null}
+                          </div>
                         ) : (
                           <span className="text-slate-400">Nenhum registrado</span>
                         )}
@@ -1601,11 +2147,26 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                       <td className="py-2.5 px-3 text-right">
                         <button
                           type="button"
-                          disabled={isWorking || saldoCents <= 0}
+                          disabled={isWorking || !canPay}
+                          title={
+                            saldoCents <= 0
+                              ? 'Sem saldo pendente'
+                              : !paymentConfirmed
+                              ? 'Travado: pagamento do cliente ainda não entrou no Caixa'
+                              : !caixaHasSaldo
+                              ? 'Travado: saldo confirmado em Caixa insuficiente'
+                              : 'Pagar entregador (exige PIN de 4 dígitos)'
+                          }
                           onClick={() => openPayModal('ENTREGADOR', e)}
                           className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         >
-                          {saldoCents > 0 ? 'Pagar' : 'Quitado'}
+                          {saldoCents <= 0
+                            ? 'Quitado'
+                            : !paymentConfirmed
+                            ? 'Aguard. Cliente'
+                            : !caixaHasSaldo
+                            ? 'Sem Saldo'
+                            : 'Pagar'}
                         </button>
                       </td>
                     </tr>
@@ -1629,26 +2190,51 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 Pagamentos Efetuados para Entregadores ({filteredDriverPagamentos.length})
               </h3>
               <div className="divide-y divide-slate-100 text-xs">
-                {filteredDriverPagamentos.slice(0, 20).map((m) => (
-                  <div
-                    key={m.id}
-                    className="py-2 flex flex-wrap items-center justify-between gap-2"
-                  >
-                    <div>
-                      <span className="font-extrabold text-slate-900">{m.paraQuem}</span>
-                      <span className="text-slate-500"> · {m.formaPagamento}</span>
-                      <p className="text-[11px] text-slate-500">
-                        {formatDateTime(m.dataHora)} · Pago por {m.quemFez} · {m.motivo}
-                      </p>
+                {filteredDriverPagamentos.slice(0, 20).map((m) => {
+                  const fallbackInfo = m.alvoId ? driverCustomerPayMap.get(m.alvoId)?.recentOrders[0] : undefined;
+                  return (
+                    <div
+                      key={m.id}
+                      className="py-2.5 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="space-y-0.5">
+                        <div>
+                          <span className="font-extrabold text-slate-900">{m.paraQuem}</span>
+                          <span className="text-slate-500"> · {m.formaPagamento}</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          {formatDateTime(m.dataHora)} · Pago por {m.quemFez} · {m.motivo}
+                        </p>
+                        {m.pedidosRef && m.pedidosRef.length > 0 ? (
+                          <p className="text-[11px] font-bold text-emerald-700">
+                            {m.pedidosRef
+                              .slice(0, 3)
+                              .map(
+                                (ref) =>
+                                  `Cliente ${ref.clienteNome} pagou ${formatBRL(ref.valorTotal)} (Pedido #${ref.pedidoId})`
+                              )
+                              .join(' · ')}
+                          </p>
+                        ) : m.clienteNome && m.valorClientePago ? (
+                          <p className="text-[11px] font-bold text-emerald-700">
+                            Cliente {m.clienteNome} pagou {formatBRL(m.valorClientePago)}
+                          </p>
+                        ) : fallbackInfo ? (
+                          <p className="text-[11px] font-bold text-emerald-700">
+                            Cliente {fallbackInfo.clienteNome} pagou{' '}
+                            {formatBRL(fallbackInfo.valorTotalCents / 100)} (Pedido #{fallbackInfo.pedidoId})
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="text-right">
+                        <span className="font-mono-num tabular-nums font-extrabold text-emerald-700">
+                          {formatBRL(m.valor)}
+                        </span>
+                        <p className="text-[10px] font-bold uppercase text-emerald-700">Pago</p>
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <span className="font-mono-num tabular-nums font-extrabold text-emerald-700">
-                        {formatBRL(m.valor)}
-                      </span>
-                      <p className="text-[10px] font-bold uppercase text-emerald-700">Pago</p>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1806,10 +2392,26 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   {formatBRL(metrics.saldoEmCaixaCents / 100)}
                 </strong>
               </span>
+              {metrics.aReceberEntregadorCents > 0 && (
+                <span className="text-amber-700 font-bold">
+                  · A receber entregador: {formatBRL(metrics.aReceberEntregadorCents / 100)}
+                </span>
+              )}
             </div>
-            <span className="text-[11px] font-bold text-slate-500">
-              {extratoRows.length} lançamento(s)
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={isWorking}
+                onClick={() => void handleMigrarEntradasAntigas()}
+                className="h-8 px-3 rounded-lg bg-white hover:bg-orange-50 border border-orange-300 text-[#FF6A00] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className="w-3 h-3" />
+                Sincronizar Entradas
+              </button>
+              <span className="text-[11px] font-bold text-slate-500">
+                {extratoRows.length} lançamento(s)
+              </span>
+            </div>
           </div>
 
           {/* Filtros do Extrato */}
@@ -1820,7 +2422,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 type="text"
                 value={extratoSearch}
                 onChange={(e) => setExtratoSearch(e.target.value)}
-                placeholder="Buscar por nome, motivo, forma..."
+                placeholder="Buscar por cliente, loja, motivo, forma..."
                 className="w-full h-9 pl-9 pr-3 rounded-lg border border-orange-200 text-xs focus:outline-none focus:border-[#FF6A00]"
               />
             </div>
@@ -1833,8 +2435,9 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 className="w-full h-9 pl-8 pr-2.5 rounded-lg border border-orange-200 bg-white text-xs font-bold text-slate-700 focus:outline-none focus:border-[#FF6A00]"
               >
                 <option value="TODOS">Tipo: Todas movimentações</option>
-                <option value="ENTRADA">Somente Entradas</option>
-                <option value="SAIDA">Somente Saídas (Pagamentos)</option>
+                <option value="ENTRADA">Somente Entradas em Caixa</option>
+                <option value="A_RECEBER">Somente A receber do entregador</option>
+                <option value="SAIDA">Somente Saídas (Repasses)</option>
                 <option value="DEVOLUCAO">Somente Devoluções</option>
               </select>
             </div>
@@ -1864,8 +2467,9 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {extratoRows.slice(0, 100).map((row) => {
+                {extratoRows.slice(0, 120).map((row) => {
                   const isIn = row.direcao === 'ENTRADA';
+                  const isCashRecv = row.direcao === 'A_RECEBER';
                   const isDev = row.direcao === 'DEVOLUCAO';
                   return (
                     <tr key={row.id} className="hover:bg-slate-50/80">
@@ -1877,12 +2481,14 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                           className={`inline-flex items-center gap-1 font-extrabold ${
                             isIn
                               ? 'text-emerald-700'
+                              : isCashRecv
+                              ? 'text-amber-700'
                               : isDev
                               ? 'text-red-600'
                               : 'text-[#FF6A00]'
                           }`}
                         >
-                          {isIn ? (
+                          {isIn || isCashRecv ? (
                             <ArrowDownLeft className="w-3.5 h-3.5" />
                           ) : (
                             <ArrowUpRight className="w-3.5 h-3.5" />
@@ -1898,13 +2504,26 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                       <td className="py-2.5 px-3 font-bold text-slate-700 whitespace-nowrap">
                         {row.formaPagamento}
                       </td>
-                      <td className="py-2.5 px-3 text-slate-600">{row.motivo}</td>
+                      <td className="py-2.5 px-3 text-slate-600">
+                        <div>{row.motivo}</div>
+                        {row.clienteInfo && !isIn && !isCashRecv && (
+                          <div className="text-[11px] font-bold text-emerald-700">
+                            {row.clienteInfo}
+                          </div>
+                        )}
+                      </td>
                       <td
                         className={`py-2.5 px-3 text-right font-mono-num tabular-nums font-extrabold whitespace-nowrap ${
-                          isIn ? 'text-emerald-700' : isDev ? 'text-red-600' : 'text-slate-900'
+                          isIn
+                            ? 'text-emerald-700'
+                            : isCashRecv
+                            ? 'text-amber-700'
+                            : isDev
+                            ? 'text-red-600'
+                            : 'text-slate-900'
                         }`}
                       >
-                        {isIn ? '+ ' : '− '}
+                        {isIn ? '+ ' : isCashRecv ? '⏳ ' : '− '}
                         {formatBRL(row.valorCents / 100)}
                       </td>
                     </tr>
@@ -1924,108 +2543,162 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       )}
 
       {/* ==================== MODAL: PAGAR LOJISTA / ENTREGADOR ==================== */}
-      {payModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl border border-orange-200 overflow-hidden shadow-2xl">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between">
-              <span className="text-sm font-extrabold">
-                {payModal.tipo === 'LOJA' ? 'Pagar Lojista' : 'Pagar Entregador'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setPayModal(null)}
-                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleConfirmPay} className="p-5 space-y-3.5">
-              <div className="rounded-xl bg-[#FFF8F3] border border-[#FFD6BA] p-3 text-xs space-y-1">
-                <p className="font-extrabold text-slate-900">{payModal.nome}</p>
-                {payModal.cidade && <p className="text-slate-600">Cidade: {payModal.cidade}</p>}
-                <p className="text-slate-600 font-mono-num">
-                  Pix: {payModal.chavePix || 'Não cadastrada'}
-                </p>
-                <p className="font-bold text-[#FF6A00]">
-                  Saldo a pagar: {formatBRL(payModal.saldoReceberCents / 100)}
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Valor a pagar (R$) *
-                </label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  required
-                  value={payValorInput}
-                  onChange={(e) => setPayValorInput(e.target.value.replace(/[^0-9.,]/g, ''))}
-                  className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Forma de pagamento *
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(['Pix', 'Dinheiro', 'Transferência'] as const).map((forma) => (
-                    <button
-                      key={forma}
-                      type="button"
-                      onClick={() => setPayForma(forma)}
-                      className={`h-9 rounded-lg text-xs font-extrabold border transition-colors cursor-pointer ${
-                        payForma === forma
-                          ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-orange-50'
-                      }`}
-                    >
-                      {forma}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Observação / Motivo
-                </label>
-                <input
-                  type="text"
-                  value={payMotivo}
-                  onChange={(e) => setPayMotivo(e.target.value)}
-                  placeholder="Ex: Repasse semanal via Pix"
-                  className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-[#FF6A00]"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
+      {payModal && (() => {
+        const custInfo =
+          payModal.tipo === 'LOJA'
+            ? lojaCustomerPayMap.get(payModal.id)
+            : driverCustomerPayMap.get(payModal.id);
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+            <div className="max-w-md w-full bg-white rounded-2xl border border-orange-200 overflow-hidden shadow-2xl max-h-[92vh] overflow-y-auto">
+              <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between">
+                <span className="text-sm font-extrabold">
+                  {payModal.tipo === 'LOJA' ? 'Pagar Lojista' : 'Pagar Entregador'}
+                </span>
                 <button
                   type="button"
                   onClick={() => setPayModal(null)}
-                  className="h-10 px-4 rounded-lg border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                  className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
                 >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={isWorking}
-                  className="h-10 px-5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
-                >
-                  Confirmar Pagamento
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-            </form>
+
+              <form onSubmit={handleConfirmPay} className="p-5 space-y-3.5">
+                <div className="rounded-xl bg-[#FFF8F3] border border-[#FFD6BA] p-3 text-xs space-y-1">
+                  <p className="font-extrabold text-slate-900">{payModal.nome}</p>
+                  {payModal.cidade && <p className="text-slate-600">Cidade: {payModal.cidade}</p>}
+                  <p className="text-slate-600 font-mono-num">
+                    Pix: {payModal.chavePix || 'Não cadastrada'}
+                  </p>
+                  <p className="font-bold text-[#FF6A00]">
+                    Saldo a pagar: {formatBRL(payModal.saldoReceberCents / 100)}
+                  </p>
+                  <p className="text-[11px] text-slate-700">
+                    Saldo disponível no Caixa:{' '}
+                    <strong className="font-mono-num text-emerald-700">
+                      {formatBRL(metrics.saldoEmCaixaCents / 100)}
+                    </strong>
+                  </p>
+                </div>
+
+                {/* Confirmação visual do pagamento do cliente */}
+                {custInfo && custInfo.recentOrders.length > 0 && (
+                  <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 text-xs space-y-1">
+                    <p className="font-extrabold text-emerald-800">
+                      Valor do pedido do cliente:{' '}
+                      {formatBRL(custInfo.totalClientePagoCents / 100)} — Já entrou no caixa:{' '}
+                      {custInfo.jaEntrouNoCaixa ? 'SIM' : 'NÃO'}
+                    </p>
+                    {custInfo.recentOrders.slice(0, 3).map((ord) => (
+                      <p key={ord.pedidoId} className="text-[11px] text-slate-700">
+                        • Cliente <strong>{ord.clienteNome}</strong> pagou{' '}
+                        <strong className="font-mono-num">
+                          {formatBRL(ord.valorTotalCents / 100)}
+                        </strong>{' '}
+                        (Pedido #{ord.pedidoId} · {ord.formaPagamento})
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Valor a pagar (R$) *
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    required
+                    value={payValorInput}
+                    onChange={(e) => setPayValorInput(e.target.value.replace(/[^0-9.,]/g, ''))}
+                    className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Forma de pagamento *
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(['Pix', 'Dinheiro', 'Transferência'] as const).map((forma) => (
+                      <button
+                        key={forma}
+                        type="button"
+                        onClick={() => setPayForma(forma)}
+                        className={`h-9 rounded-lg text-xs font-extrabold border transition-colors cursor-pointer ${
+                          payForma === forma
+                            ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-orange-50'
+                        }`}
+                      >
+                        {forma}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Observação / Motivo
+                  </label>
+                  <input
+                    type="text"
+                    value={payMotivo}
+                    onChange={(e) => setPayMotivo(e.target.value)}
+                    placeholder="Ex: Saída - Repasse Lojista via Pix"
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-[#FF6A00]"
+                  />
+                </div>
+
+                <div className="rounded-xl bg-slate-50 border border-orange-200 p-3 space-y-1.5">
+                  <label className="block text-[11px] font-extrabold text-slate-800 flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-[#FF6A00]" />
+                    PIN de Pagamento do ADM (4 dígitos) *
+                  </label>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    required
+                    value={payPinInput}
+                    onChange={(e) =>
+                      setPayPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                    }
+                    placeholder="Digite os 4 dígitos"
+                    className="w-full h-10 px-3 rounded-lg border border-orange-300 bg-white text-base font-mono-num font-black tracking-[0.4em] text-center focus:outline-none focus:border-[#FF6A00]"
+                  />
+                  <p className="text-[10px] text-slate-500">
+                    Você pode alterar este PIN em Ajuste Financeiro.
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setPayModal(null)}
+                    className="h-10 px-4 rounded-lg border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isWorking || payPinInput.length !== 4}
+                    className="h-10 px-5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                  >
+                    Confirmar Pagamento
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ==================== MODAL: DEVOLVER PARA CLIENTE ==================== */}
       {refundModalPedido && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl border border-red-200 overflow-hidden shadow-2xl">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-red-200 overflow-hidden shadow-2xl max-h-[92vh] overflow-y-auto">
             <div className="bg-red-600 text-white px-5 py-3.5 flex items-center justify-between">
               <span className="text-sm font-extrabold">
                 Devolver para Cliente — Pedido #{refundModalPedido.id}
@@ -2048,10 +2721,10 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   Loja: {lojasById.get(refundModalPedido.lojaId)?.nome || `#${refundModalPedido.lojaId}`}
                 </p>
                 <p className="font-bold text-red-700">
-                  Valor do pedido: {formatBRL(refundModalPedido.valorTotal)}
+                  Valor pago pelo cliente: {formatBRL(getPedidoEffectiveTotalCents(refundModalPedido) / 100)}
                 </p>
                 <p className="text-[11px] text-red-800 pt-1">
-                  Ao confirmar, o valor devolvido será descontado automaticamente do lucro do Caixa e do repasse do lojista.
+                  Ao confirmar, o valor devolvido será descontado do Caixa e abatido automaticamente do repasse do lojista e do entregador (se ainda não foi pago).
                 </p>
               </div>
 
@@ -2105,7 +2778,26 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="rounded-xl bg-red-50/60 border border-red-200 p-3 space-y-1.5">
+                <label className="block text-[11px] font-extrabold text-red-900 flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-red-600" />
+                  PIN de Pagamento do ADM (4 dígitos) *
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  required
+                  value={refundPinInput}
+                  onChange={(e) =>
+                    setRefundPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                  }
+                  placeholder="Digite os 4 dígitos"
+                  className="w-full h-10 px-3 rounded-lg border border-red-300 bg-white text-base font-mono-num font-black tracking-[0.4em] text-center focus:outline-none focus:border-red-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setRefundModalPedido(null)}
@@ -2115,7 +2807,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isWorking}
+                  disabled={isWorking || refundPinInput.length !== 4}
                   className="h-10 px-5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
                 >
                   Confirmar Devolução

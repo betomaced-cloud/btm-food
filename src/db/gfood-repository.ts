@@ -63,8 +63,14 @@ import {
   AGUA_E_GAS_COMMISSION_PCT,
   ADM_SIDEBAR_TABS,
   CAIXA_MOVIMENTACOES_CONFIG_KEY,
+  CAIXA_PIN_CONFIG_KEY,
   type CaixaFormaPagamento,
   type CaixaMovimentacao,
+  type CaixaPedidoClienteRef,
+  formatCaixaFormaFromPedido,
+  getPedidoEffectiveTotalCents,
+  isPedidoCashInDriverHand,
+  isPedidoConfirmedPaid,
   parseCaixaMovimentacoes,
   type AppMode,
   DRIVER_SIGNUP_VEHICLE_OPTIONS,
@@ -4948,15 +4954,123 @@ export async function settleEntityFinance(input: {
   return safe;
 }
 
-async function appendCaixaMovimentacaoDb(mov: CaixaMovimentacao): Promise<void> {
+const DEFAULT_INITIAL_CAIXA_PIN_DB = '9892';
+
+async function verifyCaixaPinDb(rawPin: unknown): Promise<boolean> {
+  const pin = String(rawPin ?? '').trim();
+  if (!/^\d{4}$/.test(pin)) return false;
   const [row] = await db
     .select()
     .from(configuracoes)
-    .where(eq(configuracoes.chave, CAIXA_MOVIMENTACOES_CONFIG_KEY))
+    .where(eq(configuracoes.chave, CAIXA_PIN_CONFIG_KEY))
     .limit(1);
-  const current = parseCaixaMovimentacoes(row ? [row] : []);
-  const nextList = [mov, ...current].slice(0, 500);
-  const serialized = JSON.stringify(nextList);
+  if (row?.valor && row.valor.includes(':')) {
+    return verifyPasswordScrypt(pin, row.valor);
+  }
+  return pin === DEFAULT_INITIAL_CAIXA_PIN_DB;
+}
+
+export async function alterarPinCaixa(input: {
+  currentPin: string;
+  newPin: string;
+  confirmPin?: string;
+  admNome?: string;
+}) {
+  const validCurrent = await verifyCaixaPinDb(input.currentPin);
+  if (!validCurrent) {
+    throw new ValidationError('PIN atual incorreto.');
+  }
+  const cleanNew = String(input.newPin ?? '').trim();
+  const cleanConfirm = String(input.confirmPin ?? cleanNew).trim();
+  if (!/^\d{4}$/.test(cleanNew)) {
+    throw new ValidationError('O novo PIN deve conter exatamente 4 dígitos numéricos.');
+  }
+  if (cleanNew !== cleanConfirm) {
+    throw new ValidationError('A confirmação do novo PIN não confere.');
+  }
+  const hashed = hashPasswordScrypt(cleanNew);
+  await db
+    .insert(configuracoes)
+    .values({
+      chave: CAIXA_PIN_CONFIG_KEY,
+      valor: hashed,
+    })
+    .onConflictDoUpdate({
+      target: configuracoes.chave,
+      set: { valor: hashed },
+    });
+  await logRegistro(
+    'CAIXA_PIN_ALTERADO',
+    `${String(input.admNome || 'ADM').trim()} alterou o PIN de 4 dígitos de pagamento do Caixa.`,
+    0,
+    String(input.admNome || 'ADM').trim()
+  );
+  return { ok: true };
+}
+
+function buildPedidoCaixaEntradaMovDb(
+  pedido: typeof pedidos.$inferSelect,
+  loja?: { nome: string; cidade: string | null } | null
+): CaixaMovimentacao | null {
+  const pedidoLike = {
+    status: pedido.status as 'NOVO',
+    pixConfirmado: Boolean(pedido.pixConfirmado),
+    formaPagamento: pedido.formaPagamento as 'PIX' | 'DINHEIRO' | 'CARTAO',
+    tipoEntrega: pedido.tipoEntrega as 'ENTREGA' | 'RETIRADA',
+    creditoUsado: String(pedido.creditoUsado ?? '0.00'),
+    valorTotal: String(pedido.valorTotal ?? '0.00'),
+    subtotal: String(pedido.subtotal ?? '0.00'),
+    taxaEntrega: String(pedido.taxaEntrega ?? '0.00'),
+    descontoCupom: String(pedido.descontoCupom ?? '0.00'),
+    valorLoja: String(pedido.valorLoja ?? '0.00'),
+    valorEntregador: String(pedido.valorEntregador ?? '0.00'),
+    valorApp: String(pedido.valorApp ?? '0.00'),
+  };
+  if (!isPedidoConfirmedPaid(pedidoLike)) return null;
+  const totalCents = getPedidoEffectiveTotalCents(pedidoLike);
+  if (totalCents <= 0) return null;
+  const valorStr = fromCents(totalCents).toFixed(2);
+  const valorBr = valorStr.replace('.', ',');
+  const clienteNome = String(pedido.clienteNome || 'Cliente').trim() || 'Cliente';
+  const lojaNome = loja?.nome || `Loja #${pedido.lojaId}`;
+  const formaPagamento = formatCaixaFormaFromPedido(pedidoLike);
+  const isCash = isPedidoCashInDriverHand(pedidoLike);
+
+  return {
+    id: `cx-ped-${pedido.id}`,
+    tipo: isCash ? 'A_RECEBER_ENTREGADOR' : 'ENTRADA_PEDIDO',
+    direcao: 'ENTRADA',
+    valor: valorStr,
+    dataHora:
+      pedido.createdAt instanceof Date
+        ? pedido.createdAt.toISOString()
+        : String(pedido.createdAt || new Date().toISOString()),
+    quemFez: clienteNome,
+    paraQuem: isCash
+      ? `A receber do entregador / ${lojaNome}`
+      : `Caixa BTMFood / ${lojaNome}`,
+    motivo: isCash
+      ? `A receber do entregador - Pedido #${pedido.id} - Cliente ${clienteNome} - R$ ${valorBr}`
+      : `Entrada - Pedido #${pedido.id} - Cliente ${clienteNome} - R$ ${valorBr}`,
+    formaPagamento,
+    status: isCash ? 'A_RECEBER_ENTREGADOR' : 'RECEBIDO',
+    alvoId: pedido.clienteId ?? null,
+    alvoTipo: 'CLIENTE',
+    pedidoId: pedido.id,
+    lojaId: pedido.lojaId,
+    lojaNome,
+    cidade: loja?.cidade || '',
+    clienteNome,
+    valorClientePago: valorStr,
+  };
+}
+
+async function saveCaixaMovimentacoesListDb(list: CaixaMovimentacao[]): Promise<void> {
+  const serialized = JSON.stringify(
+    [...list]
+      .sort((a, b) => Date.parse(b.dataHora || '') - Date.parse(a.dataHora || ''))
+      .slice(0, 1500)
+  );
   await db
     .insert(configuracoes)
     .values({
@@ -4969,6 +5083,148 @@ async function appendCaixaMovimentacaoDb(mov: CaixaMovimentacao): Promise<void> 
     });
 }
 
+async function appendCaixaMovimentacaoDb(mov: CaixaMovimentacao): Promise<void> {
+  const [row] = await db
+    .select()
+    .from(configuracoes)
+    .where(eq(configuracoes.chave, CAIXA_MOVIMENTACOES_CONFIG_KEY))
+    .limit(1);
+  const current = parseCaixaMovimentacoes(row ? [row] : []);
+  await saveCaixaMovimentacoesListDb([mov, ...current]);
+}
+
+export async function ensurePedidoCaixaEntradaDb(pedidoId: number): Promise<boolean> {
+  const [pedido] = await db
+    .select()
+    .from(pedidos)
+    .where(eq(pedidos.id, pedidoId))
+    .limit(1);
+  if (!pedido) return false;
+  const [loja] = await db
+    .select({ nome: lojas.nome, cidade: lojas.cidade })
+    .from(lojas)
+    .where(eq(lojas.id, pedido.lojaId))
+    .limit(1);
+  const mov = buildPedidoCaixaEntradaMovDb(pedido, loja ?? null);
+  if (!mov) return false;
+  const [row] = await db
+    .select()
+    .from(configuracoes)
+    .where(eq(configuracoes.chave, CAIXA_MOVIMENTACOES_CONFIG_KEY))
+    .limit(1);
+  const current = parseCaixaMovimentacoes(row ? [row] : []);
+  if (
+    current.some(
+      (m) =>
+        (m.tipo === 'ENTRADA_PEDIDO' || m.tipo === 'A_RECEBER_ENTREGADOR') &&
+        Number(m.pedidoId) === pedido.id
+    )
+  ) {
+    return false;
+  }
+  await saveCaixaMovimentacoesListDb([mov, ...current]);
+  return true;
+}
+
+export async function migrarEntradasAntigasCaixa(admNome = 'ADM') {
+  const [allPedidos, allLojas, cfgRows] = await Promise.all([
+    db.select().from(pedidos),
+    db.select({ id: lojas.id, nome: lojas.nome, cidade: lojas.cidade }).from(lojas),
+    db
+      .select()
+      .from(configuracoes)
+      .where(eq(configuracoes.chave, CAIXA_MOVIMENTACOES_CONFIG_KEY))
+      .limit(1),
+  ]);
+  const lojaMap = new Map<number, { nome: string; cidade: string | null }>();
+  for (const l of allLojas) lojaMap.set(l.id, l);
+
+  const existing = parseCaixaMovimentacoes(cfgRows);
+  const existingPedidoIds = new Set<number>();
+  for (const m of existing) {
+    if (
+      (m.tipo === 'ENTRADA_PEDIDO' || m.tipo === 'A_RECEBER_ENTREGADOR') &&
+      m.pedidoId
+    ) {
+      existingPedidoIds.add(Number(m.pedidoId));
+    }
+  }
+
+  const added: CaixaMovimentacao[] = [];
+  let totalMigradoCents = 0;
+  for (const p of allPedidos) {
+    if (existingPedidoIds.has(p.id)) continue;
+    const mov = buildPedidoCaixaEntradaMovDb(p, lojaMap.get(p.lojaId) ?? null);
+    if (!mov) continue;
+    added.push(mov);
+    if (mov.tipo === 'ENTRADA_PEDIDO') {
+      totalMigradoCents += toCents(mov.valor);
+    }
+  }
+
+  if (added.length > 0) {
+    await saveCaixaMovimentacoesListDb([...added, ...existing]);
+    await logRegistro(
+      'CAIXA_MIGRACAO_ENTRADAS',
+      `${admNome} migrou ${added.length} pedido(s) pago(s) antigo(s) para Entradas do Caixa (Total em caixa: R$ ${fromCents(totalMigradoCents).toFixed(2)}).`,
+      fromCents(totalMigradoCents),
+      admNome
+    );
+  }
+
+  return {
+    ok: true,
+    migrados: added.length,
+    totalMigrado: fromCents(totalMigradoCents).toFixed(2),
+  };
+}
+
+function computeConfirmedCaixaBalanceDb(
+  allPedidos: Array<typeof pedidos.$inferSelect>,
+  movimentacoes: CaixaMovimentacao[]
+): number {
+  const persistedIds = new Set<number>();
+  let entradas = 0;
+  let saidas = 0;
+  let devolucoes = 0;
+  for (const m of movimentacoes) {
+    const val = Math.max(0, toCents(m.valor));
+    if (m.tipo === 'ENTRADA_PEDIDO') {
+      if (m.pedidoId) persistedIds.add(Number(m.pedidoId));
+      entradas += val;
+    } else if (m.tipo === 'A_RECEBER_ENTREGADOR') {
+      if (m.pedidoId) persistedIds.add(Number(m.pedidoId));
+    } else if (m.direcao === 'ENTRADA') {
+      entradas += val;
+    } else if (m.direcao === 'SAIDA') {
+      saidas += val;
+    } else if (m.direcao === 'DEVOLUCAO') {
+      devolucoes += val;
+    }
+  }
+  for (const p of allPedidos) {
+    if (persistedIds.has(p.id)) continue;
+    const like = {
+      status: p.status as 'NOVO',
+      pixConfirmado: Boolean(p.pixConfirmado),
+      formaPagamento: p.formaPagamento as 'PIX' | 'DINHEIRO' | 'CARTAO',
+      tipoEntrega: p.tipoEntrega as 'ENTREGA' | 'RETIRADA',
+      creditoUsado: String(p.creditoUsado ?? '0.00'),
+      valorTotal: String(p.valorTotal ?? '0.00'),
+      subtotal: String(p.subtotal ?? '0.00'),
+      taxaEntrega: String(p.taxaEntrega ?? '0.00'),
+      descontoCupom: String(p.descontoCupom ?? '0.00'),
+      valorLoja: String(p.valorLoja ?? '0.00'),
+      valorEntregador: String(p.valorEntregador ?? '0.00'),
+      valorApp: String(p.valorApp ?? '0.00'),
+    };
+    if (!isPedidoConfirmedPaid(like)) continue;
+    if (isPedidoCashInDriverHand(like)) continue;
+    entradas += getPedidoEffectiveTotalCents(like);
+  }
+  return entradas - saidas - devolucoes;
+}
+
 export async function registrarPagamentoCaixa(input: {
   tipo: 'LOJA' | 'ENTREGADOR';
   id: number;
@@ -4976,12 +5232,76 @@ export async function registrarPagamentoCaixa(input: {
   formaPagamento: string;
   motivo?: string;
   admNome?: string;
+  pin?: string;
 }) {
+  const pinOk = await verifyCaixaPinDb(input.pin);
+  if (!pinOk) {
+    throw new ValidationError('PIN de pagamento (4 dígitos) incorreto.');
+  }
+
   const formaPagamento: CaixaFormaPagamento =
     input.formaPagamento === 'Dinheiro' || input.formaPagamento === 'Transferência'
       ? input.formaPagamento
       : 'Pix';
   const admNome = String(input.admNome || 'ADM').trim();
+
+  const [allPedidos, cfgRows] = await Promise.all([
+    db.select().from(pedidos),
+    db
+      .select()
+      .from(configuracoes)
+      .where(eq(configuracoes.chave, CAIXA_MOVIMENTACOES_CONFIG_KEY))
+      .limit(1),
+  ]);
+  const existingMovs = parseCaixaMovimentacoes(cfgRows);
+  const saldoDisponivelCents = computeConfirmedCaixaBalanceDb(allPedidos, existingMovs);
+
+  const linkedPedidos = allPedidos
+    .filter((p) => (input.tipo === 'LOJA' ? p.lojaId === input.id : p.entregadorId === input.id))
+    .filter((p) => p.status !== 'CANCELADO')
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  const confirmedLinked = linkedPedidos.filter((p) =>
+    isPedidoConfirmedPaid({
+      status: p.status as 'NOVO',
+      pixConfirmado: Boolean(p.pixConfirmado),
+      formaPagamento: p.formaPagamento as 'PIX' | 'DINHEIRO' | 'CARTAO',
+      creditoUsado: String(p.creditoUsado ?? '0.00'),
+      valorTotal: String(p.valorTotal ?? '0.00'),
+    })
+  );
+
+  if (linkedPedidos.length > 0 && confirmedLinked.length === 0) {
+    throw new ValidationError(
+      'Pagamento bloqueado: o pagamento do cliente ainda não foi confirmado no Caixa.'
+    );
+  }
+
+  const pedidosRef: CaixaPedidoClienteRef[] = confirmedLinked.slice(0, 10).map((p) => {
+    const like = {
+      valorTotal: String(p.valorTotal ?? '0.00'),
+      subtotal: String(p.subtotal ?? '0.00'),
+      taxaEntrega: String(p.taxaEntrega ?? '0.00'),
+      descontoCupom: String(p.descontoCupom ?? '0.00'),
+      valorLoja: String(p.valorLoja ?? '0.00'),
+      valorEntregador: String(p.valorEntregador ?? '0.00'),
+      valorApp: String(p.valorApp ?? '0.00'),
+      formaPagamento: p.formaPagamento as 'PIX' | 'DINHEIRO' | 'CARTAO',
+      tipoEntrega: p.tipoEntrega as 'ENTREGA' | 'RETIRADA',
+      creditoUsado: String(p.creditoUsado ?? '0.00'),
+    };
+    return {
+      pedidoId: p.id,
+      clienteNome: String(p.clienteNome || 'Cliente').trim() || 'Cliente',
+      valorTotal: fromCents(getPedidoEffectiveTotalCents(like)).toFixed(2),
+      formaPagamento: formatCaixaFormaFromPedido(like),
+      entrouNoCaixa: !isPedidoCashInDriverHand(like),
+    };
+  });
+  const clientePrincipal = pedidosRef[0]?.clienteNome || '';
+  const clienteResumo =
+    pedidosRef.length > 1 ? `${clientePrincipal} (+${pedidosRef.length - 1})` : clientePrincipal;
+  const totalClientePagoCents = pedidosRef.reduce((sum, ref) => sum + toCents(ref.valorTotal), 0);
 
   if (input.tipo === 'LOJA') {
     const [loja] = await db.select().from(lojas).where(eq(lojas.id, input.id)).limit(1);
@@ -4993,6 +5313,15 @@ export async function registrarPagamentoCaixa(input: {
         : curReceberCents;
     if (payCents <= 0) {
       throw new ValidationError('Esta loja não possui saldo pendente para pagamento.');
+    }
+    if (saldoDisponivelCents < payCents) {
+      throw new ValidationError(
+        `Pagamento bloqueado: saldo confirmado em Caixa insuficiente (disponível: R$ ${fromCents(
+          saldoDisponivelCents
+        )
+          .toFixed(2)
+          .replace('.', ',')}).`
+      );
     }
     const nextReceberCents = Math.max(0, curReceberCents - payCents);
     const nextTotalPagoCents = Math.max(0, toCents(loja.totalPago)) + payCents;
@@ -5012,7 +5341,7 @@ export async function registrarPagamentoCaixa(input: {
     const valorStr = fromCents(payCents).toFixed(2);
     const motivo =
       String(input.motivo ?? '').trim() ||
-      `Pagamento de repasse ao lojista (${formaPagamento})`;
+      `Saída - Repasse Lojista - R$ ${valorStr.replace('.', ',')}`;
     const mov: CaixaMovimentacao = {
       id: `cx-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
       tipo: 'PAGAMENTO_LOJA',
@@ -5027,11 +5356,19 @@ export async function registrarPagamentoCaixa(input: {
       alvoId: loja.id,
       alvoTipo: 'LOJA',
       cidade: loja.cidade || '',
+      clienteNome: clienteResumo || undefined,
+      valorClientePago:
+        totalClientePagoCents > 0 ? fromCents(totalClientePagoCents).toFixed(2) : undefined,
+      pedidosRef: pedidosRef.length > 0 ? pedidosRef : undefined,
     };
     await appendCaixaMovimentacaoDb(mov);
     await logRegistro(
       'CAIXA_PAGAMENTO_LOJA',
-      `${admNome} pagou R$ ${valorStr} para a loja ${loja.nome} via ${formaPagamento}. Motivo: ${motivo}`,
+      `${admNome} pagou R$ ${valorStr} para a loja ${loja.nome} via ${formaPagamento}.${
+        clienteResumo
+          ? ` Cliente ${clienteResumo} pagou R$ ${fromCents(totalClientePagoCents).toFixed(2)}.`
+          : ''
+      } Motivo: ${motivo}`,
       fromCents(payCents),
       admNome
     );
@@ -5052,6 +5389,15 @@ export async function registrarPagamentoCaixa(input: {
   if (payCents <= 0) {
     throw new ValidationError('Este entregador não possui saldo pendente para pagamento.');
   }
+  if (saldoDisponivelCents < payCents) {
+    throw new ValidationError(
+      `Pagamento bloqueado: saldo confirmado em Caixa insuficiente (disponível: R$ ${fromCents(
+        saldoDisponivelCents
+      )
+        .toFixed(2)
+        .replace('.', ',')}).`
+    );
+  }
   const nextReceberCents = Math.max(0, curReceberCents - payCents);
   const nextTotalPagoCents = Math.max(0, toCents(ent.totalPago)) + payCents;
   await db
@@ -5070,7 +5416,7 @@ export async function registrarPagamentoCaixa(input: {
   const valorStr = fromCents(payCents).toFixed(2);
   const motivo =
     String(input.motivo ?? '').trim() ||
-    `Pagamento de repasse ao entregador (${formaPagamento})`;
+    `Saída - Repasse Entregador - R$ ${valorStr.replace('.', ',')}`;
   const mov: CaixaMovimentacao = {
     id: `cx-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
     tipo: 'PAGAMENTO_ENTREGADOR',
@@ -5085,11 +5431,19 @@ export async function registrarPagamentoCaixa(input: {
     alvoId: ent.id,
     alvoTipo: 'ENTREGADOR',
     cidade: ent.cidade || '',
+    clienteNome: clienteResumo || undefined,
+    valorClientePago:
+      totalClientePagoCents > 0 ? fromCents(totalClientePagoCents).toFixed(2) : undefined,
+    pedidosRef: pedidosRef.length > 0 ? pedidosRef : undefined,
   };
   await appendCaixaMovimentacaoDb(mov);
   await logRegistro(
     'CAIXA_PAGAMENTO_ENTREGADOR',
-    `${admNome} pagou R$ ${valorStr} para o entregador ${ent.nome} via ${formaPagamento}. Motivo: ${motivo}`,
+    `${admNome} pagou R$ ${valorStr} para o entregador ${ent.nome} via ${formaPagamento}.${
+      clienteResumo
+        ? ` Cliente ${clienteResumo} pagou R$ ${fromCents(totalClientePagoCents).toFixed(2)}.`
+        : ''
+    } Motivo: ${motivo}`,
     fromCents(payCents),
     admNome
   );
@@ -5102,7 +5456,13 @@ export async function registrarDevolucaoClienteCaixa(input: {
   motivo: string;
   formaDevolucao: string;
   admNome?: string;
+  pin?: string;
 }) {
+  const pinOk = await verifyCaixaPinDb(input.pin);
+  if (!pinOk) {
+    throw new ValidationError('PIN de pagamento (4 dígitos) incorreto.');
+  }
+
   const motivo = String(input.motivo ?? '').trim();
   if (!motivo || motivo.length < 3) {
     throw new ValidationError('Informe o motivo da devolução/reembolso.');
@@ -5137,7 +5497,15 @@ export async function registrarDevolucaoClienteCaixa(input: {
     throw new ValidationError(`O Pedido #${pedido.id} já foi devolvido/reembolsado.`);
   }
 
-  const totalPedidoCents = Math.max(0, toCents(pedido.valorTotal));
+  const totalPedidoCents = getPedidoEffectiveTotalCents({
+    valorTotal: String(pedido.valorTotal ?? '0.00'),
+    subtotal: String(pedido.subtotal ?? '0.00'),
+    taxaEntrega: String(pedido.taxaEntrega ?? '0.00'),
+    descontoCupom: String(pedido.descontoCupom ?? '0.00'),
+    valorLoja: String(pedido.valorLoja ?? '0.00'),
+    valorEntregador: String(pedido.valorEntregador ?? '0.00'),
+    valorApp: String(pedido.valorApp ?? '0.00'),
+  });
   const valorDevolucaoCents = Math.min(
     totalPedidoCents > 0 ? totalPedidoCents : toCents(input.valor),
     toCents(input.valor)
@@ -5172,6 +5540,32 @@ export async function registrarDevolucaoClienteCaixa(input: {
           : {}),
       })
       .where(eq(lojas.id, loja.id));
+  }
+
+  // Abate também do entregador se ainda não tiver sido pago
+  let descontoEntregadorCents = 0;
+  const pedidoValorDriverCents = Math.max(0, toCents(pedido.valorEntregador));
+  if (pedido.entregadorId && pedidoValorDriverCents > 0) {
+    const [ent] = await db
+      .select()
+      .from(entregadores)
+      .where(eq(entregadores.id, pedido.entregadorId))
+      .limit(1);
+    if (ent) {
+      const curEntSaldo = Math.max(0, toCents(ent.saldoReceber));
+      descontoEntregadorCents = Math.min(
+        curEntSaldo,
+        Math.min(valorDevolucaoCents, pedidoValorDriverCents)
+      );
+      if (descontoEntregadorCents > 0) {
+        await db
+          .update(entregadores)
+          .set({
+            saldoReceber: toMoneyString(fromCents(Math.max(0, curEntSaldo - descontoEntregadorCents))),
+          })
+          .where(eq(entregadores.id, ent.id));
+      }
+    }
   }
 
   if (formaPagamento === 'Crédito no App' && pedido.clienteId) {
@@ -5217,12 +5611,17 @@ export async function registrarDevolucaoClienteCaixa(input: {
     lojaId: pedido.lojaId,
     lojaNome: loja?.nome || `Loja #${pedido.lojaId}`,
     cidade: loja?.cidade || '',
+    clienteNome: pedido.clienteNome || `Cliente #${pedido.clienteId ?? ''}`,
+    valorClientePago: fromCents(totalPedidoCents).toFixed(2),
     descontoLojista: fromCents(descontoLojistaCents).toFixed(2),
+    descontoEntregador: fromCents(descontoEntregadorCents).toFixed(2),
   };
   await appendCaixaMovimentacaoDb(mov);
   await logRegistro(
     'CAIXA_DEVOLUCAO_CLIENTE',
-    `${admNome} devolveu R$ ${valorStr} ao cliente ${mov.paraQuem} (Pedido #${pedido.id}) via ${formaPagamento}. Desconto lojista: R$ ${mov.descontoLojista}. Motivo: ${motivo}`,
+    `${admNome} devolveu R$ ${valorStr} ao cliente ${mov.paraQuem} (Pedido #${pedido.id}) via ${formaPagamento}. Desconto lojista: R$ ${mov.descontoLojista}${
+      descontoEntregadorCents > 0 ? ` · Desconto entregador: R$ ${mov.descontoEntregador}` : ''
+    }. Motivo: ${motivo}`,
     fromCents(valorDevolucaoCents),
     admNome
   );

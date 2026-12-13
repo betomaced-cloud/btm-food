@@ -1732,7 +1732,22 @@ function roundMoney(v: number): number {
 }
 
 export function toCents(v: number | string | null | undefined): number {
-  const num = typeof v === 'number' ? v : Number(v ?? 0);
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v)) return 0;
+    return Math.round(v * 100);
+  }
+  const raw = String(v ?? '')
+    .trim()
+    .replace(/R\$/gi, '')
+    .replace(/\s+/g, '');
+  if (!raw) return 0;
+  let normalized = raw;
+  if (normalized.includes(',') && normalized.includes('.')) {
+    normalized = normalized.replace(/\./g, '').replace(',', '.');
+  } else if (normalized.includes(',')) {
+    normalized = normalized.replace(',', '.');
+  }
+  const num = Number(normalized);
   if (!Number.isFinite(num)) return 0;
   return Math.round(num * 100);
 }
@@ -2955,8 +2970,11 @@ export function isOrderEligibleForLoyaltyPoints(
 
 export const CAIXA_MOVIMENTACOES_CONFIG_KEY = 'btm_caixa_movimentacoes_v1';
 export const CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY = 'btm_caixa_ajuste_financeiro_v1';
+export const CAIXA_PIN_CONFIG_KEY = 'btm_caixa_pin_v1';
 
 export type CaixaMovimentacaoTipo =
+  | 'ENTRADA_PEDIDO'
+  | 'A_RECEBER_ENTREGADOR'
   | 'PAGAMENTO_LOJA'
   | 'PAGAMENTO_ENTREGADOR'
   | 'DEVOLUCAO_CLIENTE'
@@ -2965,10 +2983,20 @@ export type CaixaMovimentacaoTipo =
 
 export type CaixaFormaPagamento =
   | 'Pix'
+  | 'Cartão'
   | 'Dinheiro'
+  | 'Saldo'
   | 'Transferência'
   | 'Estorno'
   | 'Crédito no App';
+
+export interface CaixaPedidoClienteRef {
+  pedidoId: number;
+  clienteNome: string;
+  valorTotal: string;
+  formaPagamento: string;
+  entrouNoCaixa: boolean;
+}
 
 export interface CaixaMovimentacao {
   id: string;
@@ -2980,14 +3008,77 @@ export interface CaixaMovimentacao {
   paraQuem: string;
   motivo: string;
   formaPagamento: CaixaFormaPagamento;
-  status: 'PAGO' | 'DEVOLVIDO' | 'RECEBIDO';
+  status: 'PAGO' | 'DEVOLVIDO' | 'RECEBIDO' | 'A_RECEBER_ENTREGADOR';
   alvoId?: number | null;
   alvoTipo?: 'LOJA' | 'ENTREGADOR' | 'CLIENTE' | null;
   pedidoId?: number | null;
   lojaId?: number | null;
   lojaNome?: string;
   cidade?: string;
+  clienteNome?: string;
+  valorClientePago?: string;
+  pedidosRef?: CaixaPedidoClienteRef[];
   descontoLojista?: string;
+  descontoEntregador?: string;
+}
+
+export function getPedidoEffectiveTotalCents(
+  pedido: Pick<
+    Pedido,
+    | 'valorTotal'
+    | 'subtotal'
+    | 'taxaEntrega'
+    | 'descontoCupom'
+    | 'valorLoja'
+    | 'valorEntregador'
+    | 'valorApp'
+  >
+): number {
+  const direct = Math.max(0, toCents(pedido.valorTotal));
+  const fromItems = Math.max(
+    0,
+    toCents(pedido.subtotal) +
+      toCents(pedido.taxaEntrega) -
+      Math.max(0, toCents(pedido.descontoCupom))
+  );
+  const fromSplit = Math.max(
+    0,
+    toCents(pedido.valorLoja) +
+      toCents(pedido.valorEntregador) +
+      toCents(pedido.valorApp)
+  );
+  return Math.max(direct, fromItems, fromSplit);
+}
+
+export function isPedidoConfirmedPaid(
+  pedido: Pick<Pedido, 'status' | 'pixConfirmado' | 'formaPagamento' | 'creditoUsado' | 'valorTotal'>
+): boolean {
+  if (pedido.status === 'CANCELADO') return false;
+  if (pedido.status === 'AGUARDANDO_CONFIRMACAO') {
+    if (pedido.pixConfirmado) return true;
+    const totalCents = Math.max(0, toCents(pedido.valorTotal));
+    const credCents = Math.max(0, toCents(pedido.creditoUsado));
+    return totalCents > 0 && credCents >= totalCents;
+  }
+  return true;
+}
+
+export function isPedidoCashInDriverHand(
+  pedido: Pick<Pedido, 'formaPagamento' | 'tipoEntrega'>
+): boolean {
+  return String(pedido.formaPagamento ?? '').toUpperCase() === 'DINHEIRO';
+}
+
+export function formatCaixaFormaFromPedido(
+  pedido: Pick<Pedido, 'formaPagamento' | 'creditoUsado' | 'valorTotal'>
+): CaixaFormaPagamento {
+  const totalCents = Math.max(0, toCents(pedido.valorTotal));
+  const credCents = Math.max(0, toCents(pedido.creditoUsado));
+  if (totalCents > 0 && credCents >= totalCents) return 'Saldo';
+  const f = String(pedido.formaPagamento ?? '').toUpperCase();
+  if (f === 'CARTAO') return 'Cartão';
+  if (f === 'DINHEIRO') return 'Dinheiro';
+  return 'Pix';
 }
 
 export interface CaixaAjusteFinanceiroConfig {

@@ -59,6 +59,7 @@ import {
   AGUA_E_GAS_DELIVERY_FEE_CONFIG_KEY,
   type AppMode,
   CAIXA_MOVIMENTACOES_CONFIG_KEY,
+  CAIXA_PIN_CONFIG_KEY,
   calculateOrderPricing,
   type ClientPricingQuote,
   DEFAULT_GFOOD_STORE_FEE_TABLE,
@@ -1574,6 +1575,7 @@ export async function getBootstrapData(
           c.chave !== PEDIDO_DELIVERY_META_CONFIG_KEY &&
           c.chave !== AUTO_BACKUP_LAST_KEY &&
           c.chave !== AUTO_BACKUP_HISTORY_KEY &&
+          c.chave !== CAIXA_PIN_CONFIG_KEY &&
           (isAdmCaller ||
             (c.chave !== 'adm_master_email' &&
               c.chave !== 'btm_cartoes_presente_v1' &&
@@ -5971,7 +5973,8 @@ export async function deletePedido(id: number) {
 
 export async function saveConfiguracoes(items: Array<{ chave: string; valor: string }>) {
   try {
-    for (const item of items) {
+    const safeItems = items.filter((item) => item.chave !== CAIXA_PIN_CONFIG_KEY);
+    for (const item of safeItems) {
       await db
         .insert(configuracoes)
         .values({
@@ -5988,7 +5991,8 @@ export async function saveConfiguracoes(items: Array<{ chave: string; valor: str
         });
     }
     await logRegistro('CONFIG', 'Configurações da plataforma atualizadas.');
-    return await db.select().from(configuracoes).orderBy(configuracoes.id);
+    const rows = await db.select().from(configuracoes).orderBy(configuracoes.id);
+    return rows.filter((r) => r.chave !== CAIXA_PIN_CONFIG_KEY);
   } catch (error) {
     console.error('Failed to save configuracoes:', error);
     throw new Error('Erro ao salvar configurações.', { cause: error });
