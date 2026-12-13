@@ -74,6 +74,7 @@ import {
   adminConfirmPortalUserEmail,
   admFinalizarPedido,
   approveLojaOutroCategory,
+  autoConfirmarEntregaPedido,
   changeColaboradorSixDigitPin,
   changePortalPassword,
   checkClienteCpfExists,
@@ -102,7 +103,9 @@ import {
   deleteSocio,
   generateGiftCardsBtm,
   gerarCodigoDevolucaoLoja,
+  registrarDevolucaoClienteCaixa,
   registrarIncidenteBarroPedido,
+  registrarPagamentoCaixa,
   completePasswordResetByLink,
   getAdmPasswordConfig,
   getFirstAdmSetupStatus,
@@ -2937,6 +2940,61 @@ app.post('/api/adm/finance/settle', requireAuth, requireVerifiedEmail, async (re
   } catch (error: unknown) {
     const status = error instanceof ValidationError ? 400 : 500;
     const message = error instanceof Error ? error.message : 'Erro ao liquidar movimentação.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/adm/caixa/pagar', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    if (!req.customSession?.isAdmin || req.customSession?.isSocio) {
+      res.status(403).json({ error: 'Acesso restrito ao administrador principal.' });
+      return;
+    }
+    const { tipo, id, valor, formaPagamento, motivo } = req.body ?? {};
+    if (!['LOJA', 'ENTREGADOR'].includes(String(tipo)) || !Number.isInteger(Number(id))) {
+      res.status(400).json({ error: 'Dados inválidos para pagamento no Caixa.' });
+      return;
+    }
+    const result = await registrarPagamentoCaixa({
+      tipo,
+      id: Number(id),
+      valor: valor !== undefined && valor !== null && valor !== '' ? Number(valor) : undefined,
+      formaPagamento: String(formaPagamento ?? 'Pix'),
+      motivo: String(motivo ?? ''),
+      admNome: getAdmActorName(req),
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao registrar pagamento no Caixa.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/adm/caixa/devolver-cliente', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    if (!req.customSession?.isAdmin || req.customSession?.isSocio) {
+      res.status(403).json({ error: 'Acesso restrito ao administrador principal.' });
+      return;
+    }
+    const { pedidoId, valor, motivo, formaDevolucao } = req.body ?? {};
+    if (!Number.isInteger(Number(pedidoId)) || Number(pedidoId) <= 0) {
+      res.status(400).json({ error: 'Pedido inválido para devolução.' });
+      return;
+    }
+    const result = await registrarDevolucaoClienteCaixa({
+      pedidoId: Number(pedidoId),
+      valor: Number(String(valor ?? '0').replace(',', '.')),
+      motivo: String(motivo ?? ''),
+      formaDevolucao: String(formaDevolucao ?? 'Pix'),
+      admNome: getAdmActorName(req),
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao registrar devolução.';
     res.status(status).json({ error: message });
   }
 });
@@ -5803,7 +5861,13 @@ app.post('/api/pedidos/:id/incidente-barro', requireAuth, requireVerifiedEmail, 
 app.post('/api/pedidos/:id/receber-avaliar-gorjeta', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
-    const { clienteId, avaliacaoEntregador, gorjetaValor, gorjetaForma } = req.body ?? {};
+    const {
+      clienteId,
+      avaliacaoLoja,
+      avaliacaoEntregador,
+      gorjetaValor,
+      gorjetaForma,
+    } = req.body ?? {};
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'ID de pedido inválido.' });
       return;
@@ -5811,6 +5875,10 @@ app.post('/api/pedidos/:id/receber-avaliar-gorjeta', requireAuth, requireVerifie
     const updated = await confirmarRecebimentoAvaliarGorjeta({
       pedidoId: id,
       clienteId: clienteId ? Number(clienteId) : null,
+      avaliacaoLoja:
+        avaliacaoLoja !== undefined && avaliacaoLoja !== null
+          ? Number(avaliacaoLoja)
+          : null,
       avaliacaoEntregador:
         avaliacaoEntregador !== undefined && avaliacaoEntregador !== null
           ? Number(avaliacaoEntregador)
@@ -5827,6 +5895,27 @@ app.post('/api/pedidos/:id/receber-avaliar-gorjeta', requireAuth, requireVerifie
   } catch (error: unknown) {
     const status = error instanceof ValidationError ? 400 : 500;
     const message = error instanceof Error ? error.message : 'Erro ao confirmar recebimento.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/pedidos/:id/auto-confirmar-entrega', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    const updated = await autoConfirmarEntregaPedido(id);
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao concluir entrega automaticamente.';
     res.status(status).json({ error: message });
   }
 });

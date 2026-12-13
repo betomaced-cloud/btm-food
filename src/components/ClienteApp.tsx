@@ -84,12 +84,16 @@ import {
   formatOrderStatusLabel,
   formatWeightKg,
   getAvailableDriversForStore,
+  getDeliveryAutoConfirmRemainingMs,
   getLojaFreteProprio,
   getPlatformPixConfig,
   haversineKm,
   isAguaEGasCategory,
+  isDeliveryAutoConfirmedByApp,
   isDeliveryCategory,
   isFarmaciaCategory,
+  isOrderEligibleForLoyaltyPoints,
+  isOrderRatedByCustomer,
   isSupermercadoCategory,
   isValidCpf,
   isValidEmail,
@@ -938,6 +942,13 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     item: MenuItem;
     precoAntigo?: number;
   } | null>(null);
+  const [productModalQty, setProductModalQty] = useState(1);
+
+  useEffect(() => {
+    if (selectedProductModal) {
+      setProductModalQty(1);
+    }
+  }, [selectedProductModal]);
   const [loyaltyState, setLoyaltyState] = useState<LoyaltyRedemptionState>({
     redeemedOrderIds: [],
     totalRedeemedReais: 0,
@@ -1032,12 +1043,28 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const [giftCodeError, setGiftCodeError] = useState<string | null>(null);
   const [giftCodeSuccess, setGiftCodeSuccess] = useState<string | null>(null);
 
-  // Confirm receipt + 0..5 star driver rating + optional tip modal
+  // Confirm receipt ("Recebi minha entrega") + 1..5 stars (loja + entregador) + optional tip modal
   const [ratingModalOrderId, setRatingModalOrderId] = useState<number | null>(null);
+  const [storeRatingStars, setStoreRatingStars] = useState<number>(5);
   const [ratingStars, setRatingStars] = useState<number>(5);
   const [tipValue, setTipValue] = useState<string>('0');
   const [tipForma, setTipForma] = useState<'SALDO' | 'CARTAO'>('SALDO');
   const [ratingBusy, setRatingBusy] = useState(false);
+  const autoConfirmInFlightRef = useRef<Set<number>>(new Set());
+
+  const openDeliveryRatingModal = useCallback((pedido: Pedido) => {
+    setRatingModalOrderId(pedido.id);
+    setStoreRatingStars(
+      pedido.avaliacaoLoja && pedido.avaliacaoLoja >= 1 ? pedido.avaliacaoLoja : 5
+    );
+    setRatingStars(
+      pedido.avaliacaoEntregador && pedido.avaliacaoEntregador >= 1
+        ? pedido.avaliacaoEntregador
+        : 5
+    );
+    setTipValue('0');
+    setTipForma('SALDO');
+  }, []);
 
   useEffect(() => {
     if (tipoEntrega !== 'RETIRADA' && formaPagamento === 'DINHEIRO') {
@@ -2652,7 +2679,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const handleAddItemFromStore = (
     loja: Loja,
     item: MenuItem,
-    goToCheckout = false
+    goToCheckout = false,
+    options?: { openBag?: boolean; qty?: number }
   ) => {
     if (isGuestMode) {
       setSelectedProductModal(null);
@@ -2660,7 +2688,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       onRequireLogin?.();
       return;
     }
-    const isDifferentStore = currentLoja && currentLoja.id !== loja.id;
+    const qtyToAdd = Math.max(1, Math.floor(Number(options?.qty ?? 1) || 1));
+    const itemKey = String(item.id || `${loja.id}:${item.nome}`);
+    const isDifferentStore = Boolean(currentLoja && currentLoja.id !== loja.id);
     setSelectedLoja(loja);
     setViewMode('cardapio');
     setPromoPageCategory(null);
@@ -2683,33 +2713,41 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
     setCartEntries((prev) => {
       const base = isDifferentStore ? [] : prev;
-      const existing = base.find((c) => c.cartKey === item.id);
+      const existing = base.find((c) => c.cartKey === itemKey);
       if (existing) {
         return base.map((c) =>
-          c.cartKey === item.id ? { ...c, qtd: c.qtd + 1 } : c
+          c.cartKey === itemKey ? { ...c, qtd: c.qtd + qtyToAdd } : c
         );
       }
       return [
         ...base,
         {
-          cartKey: item.id,
+          cartKey: itemKey,
           item,
-          qtd: 1,
+          qtd: qtyToAdd,
           precoUnitario: Number(item.preco) || 0,
           pesoUnitarioKg: Number(item.pesoKg ?? 0) || 0,
         },
       ];
     });
 
-    onNotify?.('ok', `"${item.nome}" adicionado à sua sacola!`);
+    onNotify?.(
+      'ok',
+      qtyToAdd > 1
+        ? `${qtyToAdd}x "${item.nome}" adicionados à sua sacola!`
+        : `"${item.nome}" adicionado à sua sacola!`
+    );
 
     if (goToCheckout) {
+      setBagModalOpen(false);
       setStoreMenuOpen(true);
       window.setTimeout(() => {
         document
           .getElementById('cliente-checkout-panel')
           ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 100);
+    } else if (options?.openBag) {
+      setBagModalOpen(true);
     }
   };
 
@@ -4032,21 +4070,47 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const handleConfirmReceiveOrder = async () => {
     if (!ratingModalOrderId) return;
+    const modalOrder =
+      data.pedidos.find((p) => p.id === ratingModalOrderId) ?? null;
+    const isRetiradaModal = modalOrder?.tipoEntrega === 'RETIRADA';
+
+    if (storeRatingStars < 1 || storeRatingStars > 5) {
+      onNotify?.('err', 'Dê de 1 a 5 estrelas para a loja.');
+      return;
+    }
+    if (!isRetiradaModal && (ratingStars < 1 || ratingStars > 5)) {
+      onNotify?.('err', 'Dê de 1 a 5 estrelas para o entregador.');
+      return;
+    }
+
     setRatingBusy(true);
     try {
-      const gorjetaVal = Math.max(0, Number(tipValue.replace(',', '.')) || 0);
+      const gorjetaVal = isRetiradaModal
+        ? 0
+        : Math.max(0, Number(tipValue.replace(',', '.')) || 0);
       await apiFetch(`/api/pedidos/${ratingModalOrderId}/receber-avaliar-gorjeta`, {
         method: 'POST',
         body: JSON.stringify({
           clienteId: activeCliente?.id ?? null,
-          avaliacaoEntregador: ratingStars,
+          avaliacaoLoja: storeRatingStars,
+          avaliacaoEntregador: isRetiradaModal ? null : ratingStars,
           gorjetaValor: gorjetaVal,
           gorjetaForma: gorjetaVal > 0 ? tipForma : '',
         }),
       });
       await onRefresh();
-      onNotify?.('ok', 'Recebimento confirmado! Obrigado pelo seu pedido no BTMFood.');
+      const earnedPts =
+        modalOrder && Number(modalOrder.valorTotal || 0) > 0
+          ? computeOrderLoyalty(Number(modalOrder.valorTotal || 0)).pontos
+          : 0;
+      onNotify?.(
+        'ok',
+        earnedPts > 0
+          ? `Entrega confirmada e avaliada! Você acumulou +${earnedPts.toLocaleString('pt-BR')} pontos no Programa de Fidelidade.`
+          : 'Recebimento confirmado e avaliação enviada! Obrigado pelo seu pedido no BTMFood.'
+      );
       setRatingModalOrderId(null);
+      setStoreRatingStars(5);
       setRatingStars(5);
       setTipValue('0');
     } catch (err: unknown) {
@@ -4093,16 +4157,74 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     };
   }, []);
 
+  // Após 3 horas da entrega sem o cliente apertar "Recebi minha entrega",
+  // o próprio app conclui automaticamente como entregue e remove o aviso pendente.
+  useEffect(() => {
+    const expiredDelivered = clientOrders.filter(
+      (p) =>
+        p.status === 'ENTREGUE' &&
+        !p.clienteConfirmouRecebimento &&
+        isDeliveryAutoConfirmedByApp(p, loyaltyNowMs)
+    );
+    if (expiredDelivered.length === 0) return;
+
+    let cancelled = false;
+    (async () => {
+      let anyUpdated = false;
+      for (const order of expiredDelivered) {
+        if (autoConfirmInFlightRef.current.has(order.id)) continue;
+        autoConfirmInFlightRef.current.add(order.id);
+        try {
+          await apiFetch(`/api/pedidos/${order.id}/auto-confirmar-entrega`, {
+            method: 'POST',
+          });
+          anyUpdated = true;
+        } catch {
+          autoConfirmInFlightRef.current.delete(order.id);
+        }
+      }
+      if (anyUpdated && !cancelled) {
+        await onRefresh();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [clientOrders, loyaltyNowMs, onRefresh]);
+
+  const pendingDeliveryConfirmOrders = useMemo(
+    () =>
+      clientOrders.filter(
+        (p) =>
+          p.status === 'ENTREGUE' &&
+          !p.clienteConfirmouRecebimento &&
+          !isDeliveryAutoConfirmedByApp(p, loyaltyNowMs)
+      ),
+    [clientOrders, loyaltyNowMs]
+  );
+
+  const unratedDeliveredOrders = useMemo(
+    () =>
+      clientOrders.filter(
+        (p) =>
+          p.status === 'ENTREGUE' &&
+          Number(p.valorTotal || 0) > 0 &&
+          !isOrderRatedByCustomer(p)
+      ),
+    [clientOrders]
+  );
+
   const loyaltySummary = useMemo(() => {
     const redeemedSet = new Set(loyaltyState.redeemedOrderIds);
+    // Regra obrigatória: só acumula pontos no Programa de Fidelidade o pedido
+    // com entrega concluída E avaliado com estrelas para a loja e o entregador.
     const qualifyingOrders = (activeCliente
       ? data.pedidos.filter(
           (p) =>
             (p.clienteId === activeCliente.id ||
               (activeCliente.nome && p.clienteNome === activeCliente.nome)) &&
-            p.status !== 'CANCELADO' &&
-            p.status !== 'NAO_DEVOLVIDO' &&
-            Number(p.valorTotal || 0) > 0
+            isOrderEligibleForLoyaltyPoints(p)
         )
       : []
     ).map((p) => {
@@ -4564,6 +4686,64 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       </div>
 
       <div className="max-w-7xl mx-auto px-3 sm:px-6 pt-4 sm:pt-5 space-y-5 sm:space-y-6 w-full overflow-x-clip">
+        {pendingDeliveryConfirmOrders.length > 0 && (
+          <div className="space-y-2.5">
+            {pendingDeliveryConfirmOrders.map((deliveredOrder) => {
+              const deliveredLoja = lojaById[deliveredOrder.lojaId];
+              const remainingMs = getDeliveryAutoConfirmRemainingMs(
+                deliveredOrder,
+                loyaltyNowMs
+              );
+              const remainingHours = Math.floor(remainingMs / (60 * 60 * 1000));
+              const remainingMins = Math.max(
+                1,
+                Math.ceil((remainingMs % (60 * 60 * 1000)) / 60_000)
+              );
+              const remainingLabel =
+                remainingHours > 0
+                  ? `${remainingHours}h ${String(remainingMins % 60).padStart(2, '0')}min`
+                  : `${remainingMins}min`;
+              const ptsPreview =
+                Number(deliveredOrder.valorTotal || 0) > 0
+                  ? computeOrderLoyalty(Number(deliveredOrder.valorTotal || 0)).pontos
+                  : 0;
+              return (
+                <div
+                  key={`pending-confirm-${deliveredOrder.id}`}
+                  className="bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                      <CheckCircle2 className="w-6 h-6" />
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-sm sm:text-base font-black text-emerald-950 leading-tight">
+                        Entrega concluída · Pedido #{deliveredOrder.id}
+                      </p>
+                      <p className="text-xs font-semibold text-emerald-900">
+                        {deliveredLoja?.nome ?? 'Sua loja'} · Confirme abaixo e dê estrelas para a loja e o entregador
+                        {ptsPreview > 0
+                          ? ` para ganhar +${ptsPreview.toLocaleString('pt-BR')} pontos na Fidelidade.`
+                          : '.'}
+                      </p>
+                      <p className="text-[11px] font-bold text-emerald-700">
+                        Se não confirmar agora, este aviso some e fica como entregue pelo app em {remainingLabel}.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openDeliveryRatingModal(deliveredOrder)}
+                    className="h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs sm:text-sm font-black whitespace-nowrap shrink-0 shadow-md inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                  >
+                    <Star className="w-4 h-4 fill-current shrink-0" />
+                    Recebi minha entrega
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
       {viewMode === 'pedidos' ? (
         <div className="space-y-4">
@@ -4859,13 +5039,26 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       const { pontos, reais } = computeOrderLoyalty(
                         Number(p.valorTotal || 0)
                       );
-                      return (
-                        <div className="flex items-center justify-between gap-2 text-xs bg-[#FFF8F3] border border-[#FFD6BA] text-[#FF6A00] rounded-xl px-3 py-2 font-bold">
+                      const ratedForLoyalty = isOrderEligibleForLoyaltyPoints(p);
+                      return ratedForLoyalty ? (
+                        <div className="flex items-center justify-between gap-2 text-xs bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl px-3 py-2 font-bold">
                           <span className="inline-flex items-center gap-1.5">
-                            <Award className="w-4 h-4 shrink-0" />
-                            Você ganhou +{pontos.toLocaleString('pt-BR')} pontos neste pedido
+                            <Award className="w-4 h-4 shrink-0 text-emerald-600" />
+                            Você acumulou +{pontos.toLocaleString('pt-BR')} pontos na Fidelidade!
                           </span>
                           <span className="font-mono-num shrink-0">
+                            +{formatBRL(reais)}
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2 text-xs bg-[#FFF8F3] border border-[#FFD6BA] text-[#FF6A00] rounded-xl px-3 py-2 font-bold">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Star className="w-4 h-4 shrink-0" />
+                            {p.status === 'ENTREGUE'
+                              ? `Dê estrelas para a loja e o entregador para ganhar +${pontos.toLocaleString('pt-BR')} pontos na Fidelidade`
+                              : `Avalie com estrelas após a entrega para ganhar +${pontos.toLocaleString('pt-BR')} pontos`}
+                          </span>
+                          <span className="font-mono-num shrink-0 opacity-80">
                             +{formatBRL(reais)}
                           </span>
                         </div>
@@ -4881,42 +5074,107 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     </div>
                   )}
 
-                  {p.status === 'ENTREGUE' && !p.clienteConfirmouRecebimento && (
-                    <div className="bg-emerald-50 border-2 border-emerald-400 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-                      <div className="text-xs text-emerald-950">
-                        <p className="font-extrabold">O pedido chegou?</p>
-                        <p className="text-[11px] text-emerald-800">
-                          Confirme o recebimento e avalie o atendimento.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRatingModalOrderId(p.id);
-                          setRatingStars(5);
-                          setTipValue('0');
-                          setTipForma('SALDO');
-                        }}
-                        className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold whitespace-nowrap shrink-0 shadow-xs"
-                      >
-                        Recebi o meu pedido
-                      </button>
-                    </div>
-                  )}
+                  {p.status === 'ENTREGUE' && (() => {
+                    const autoConfirmed = isDeliveryAutoConfirmedByApp(
+                      p,
+                      loyaltyNowMs
+                    );
+                    const isConfirmedOrAuto =
+                      Boolean(p.clienteConfirmouRecebimento) || autoConfirmed;
+                    const isRated = isOrderRatedByCustomer(p);
+                    const remainingMs = getDeliveryAutoConfirmRemainingMs(
+                      p,
+                      loyaltyNowMs
+                    );
+                    const remH = Math.floor(remainingMs / (60 * 60 * 1000));
+                    const remM = Math.max(
+                      1,
+                      Math.ceil((remainingMs % (60 * 60 * 1000)) / 60_000)
+                    );
+                    const remText =
+                      remH > 0
+                        ? `${remH}h ${String(remM % 60).padStart(2, '0')}min`
+                        : `${remM}min`;
+                    const ptsVal =
+                      Number(p.valorTotal || 0) > 0
+                        ? computeOrderLoyalty(Number(p.valorTotal || 0)).pontos
+                        : 0;
 
-                  {p.status === 'ENTREGUE' && p.clienteConfirmouRecebimento && (
-                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs font-bold text-emerald-800 flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Check className="w-4 h-4 text-emerald-600" />
-                        Recebimento confirmado! Obrigado pela preferência.
-                      </span>
-                      {Number(p.gorjetaEntregador || 0) > 0 && (
-                        <span className="font-mono-num text-emerald-700">
-                          Gorjeta: {formatBRL(p.gorjetaEntregador)}
-                        </span>
-                      )}
-                    </div>
-                  )}
+                    if (!isConfirmedOrAuto) {
+                      return (
+                        <div className="bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+                          <div className="text-xs text-emerald-950 space-y-0.5 min-w-0">
+                            <p className="font-black text-sm text-emerald-900">
+                              Entrega concluída!
+                            </p>
+                            <p className="text-[11px] text-emerald-800 font-semibold">
+                              Toque em <strong>Recebi minha entrega</strong> e dê estrelas para a loja e o entregador para acumular pontos.
+                            </p>
+                            <p className="text-[11px] text-emerald-700 font-bold">
+                              Confirmação automática pelo app em {remText} se não tocar.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openDeliveryRatingModal(p)}
+                            className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black whitespace-nowrap shrink-0 shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Star className="w-3.5 h-3.5 fill-current" />
+                            Recebi minha entrega
+                          </button>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2.5 text-xs font-bold text-emerald-800 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                            {autoConfirmed && !isRated
+                              ? 'Entregue automaticamente pelo app (após 3h).'
+                              : isRated
+                              ? 'Entrega concluída e avaliada! Obrigado.'
+                              : 'Recebimento confirmado!'}
+                          </span>
+                          {Number(p.gorjetaEntregador || 0) > 0 && (
+                            <span className="font-mono-num text-emerald-700">
+                              Gorjeta: {formatBRL(p.gorjetaEntregador)}
+                            </span>
+                          )}
+                        </div>
+                        {isRated ? (
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] font-extrabold text-amber-700">
+                            <span className="inline-flex items-center gap-1 bg-white border border-amber-200 rounded-lg px-2 py-0.5">
+                              <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                              Loja: {p.avaliacaoLoja}★
+                            </span>
+                            {p.tipoEntrega !== 'RETIRADA' && p.avaliacaoEntregador ? (
+                              <span className="inline-flex items-center gap-1 bg-white border border-amber-200 rounded-lg px-2 py-0.5">
+                                <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                                Entregador: {p.avaliacaoEntregador}★
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-emerald-200/80">
+                            <span className="text-[11px] font-semibold text-emerald-900">
+                              Avalie com estrelas para liberar seus pontos de troca na Fidelidade:
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => openDeliveryRatingModal(p)}
+                              className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                            >
+                              <Star className="w-3 h-3 fill-current" />
+                              Avaliar loja e entregador
+                              {ptsVal > 0 ? ` (+${ptsVal.toLocaleString('pt-BR')} pts)` : ''}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {(p.status === 'NOVO' ||
                     p.status === 'ACEITO' ||
@@ -5620,16 +5878,33 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           key={item.id}
                           className="bg-white border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-3 flex items-stretch gap-3 transition-colors shadow-2xs"
                         >
-                          <MenuItemSquarePhoto src={thumbSrc} alt={item.nome} />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedProductModal({ loja: currentLoja, item })
+                            }
+                            aria-label={`Ver detalhes de ${item.nome}`}
+                            className="shrink-0 cursor-pointer text-left"
+                          >
+                            <MenuItemSquarePhoto src={thumbSrc} alt={item.nome} />
+                          </button>
 
                           <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
-                            <div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSelectedProductModal({ loja: currentLoja, item })
+                              }
+                              className="text-left cursor-pointer"
+                            >
                               <h4 className="font-bold text-sm text-neutral-900 leading-snug line-clamp-1">
                                 {item.nome}
                               </h4>
                               <p className="text-xs text-neutral-500 line-clamp-2 mt-0.5 leading-relaxed">
                                 {item.descricao}
                               </p>
+                            </button>
+                            <div>
                               <div className="flex flex-wrap items-center gap-1 mt-1">
                                 {isDeliveryStore && item.categoriaCardapio ? (
                                   <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-[#FF6A00] bg-[#FFF0E6] border border-[#FFD6BA] px-1.5 py-0.5 rounded-md">
@@ -7881,137 +8156,200 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         </div>
       )}
 
-      {/* Modal "Recebi o meu pedido" + 0..5 estrelas + gorjeta opcional */}
-      {ratingModalOrderId !== null && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4">
-          <div className="bg-white border-2 border-[#FF6A00] rounded-3xl w-full max-w-md shadow-2xl apk-modal-card">
-            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 shrink-0">
-              {showBackButtons && (
+      {/* Modal "Recebi minha entrega" + Estrelas para Loja e Entregador + gorjeta opcional */}
+      {ratingModalOrderId !== null && (() => {
+        const modalOrder =
+          data.pedidos.find((p) => p.id === ratingModalOrderId) ?? null;
+        const modalLoja = modalOrder ? lojaById[modalOrder.lojaId] : null;
+        const modalEntregador =
+          modalOrder?.entregadorId ? entregadorById[modalOrder.entregadorId] : null;
+        const isRetiradaModal = modalOrder?.tipoEntrega === 'RETIRADA';
+        const modalLoyalty =
+          modalOrder && Number(modalOrder.valorTotal || 0) > 0
+            ? computeOrderLoyalty(Number(modalOrder.valorTotal || 0))
+            : null;
+        return (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4">
+            <div className="bg-white border-2 border-[#FF6A00] rounded-3xl w-full max-w-md shadow-2xl apk-modal-card">
+              <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 shrink-0">
+                {showBackButtons && (
+                  <button
+                    type="button"
+                    onClick={() => setRatingModalOrderId(null)}
+                    className="h-8 px-2.5 sm:px-3 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    Voltar
+                  </button>
+                )}
+                <h3 className="text-sm font-extrabold truncate">
+                  Recebi minha entrega · #{ratingModalOrderId}
+                </h3>
                 <button
                   type="button"
                   onClick={() => setRatingModalOrderId(null)}
-                  className="h-8 px-2.5 sm:px-3 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+                  aria-label="Fechar avaliação"
+                  className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
                 >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  Voltar
+                  <X className="w-4 h-4" />
                 </button>
-              )}
-              <h3 className="text-sm font-extrabold truncate">
-                Recebi o Pedido #{ratingModalOrderId}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setRatingModalOrderId(null)}
-                aria-label="Fechar avaliação"
-                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-4 sm:p-5 space-y-4 apk-modal-scroll">
-              <div className="space-y-2">
-                <label className="text-xs font-extrabold text-neutral-800 block">
-                  Avalie o entregador (0 a 5 estrelas — análise interna do BTMFood):
-                </label>
-                <div className="grid grid-cols-6 gap-1.5">
-                  {[0, 1, 2, 3, 4, 5].map((star) => (
-                    <button
-                      key={star}
-                      type="button"
-                      onClick={() => setRatingStars(star)}
-                      className={`h-10 px-1 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-0.5 transition-colors ${
-                        ratingStars === star
-                          ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                          : 'bg-[#FFF0E6] text-[#FF6A00] border-[#FFD6BA]'
-                      }`}
-                    >
-                      <Star
-                        className={`w-3 h-3 shrink-0 ${
-                          star <= ratingStars ? 'fill-current' : ''
-                        }`}
-                      />
-                      {star}
-                    </button>
-                  ))}
-                </div>
               </div>
 
-              <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5 space-y-2.5">
-                <label className="text-xs font-extrabold text-[#FF6A00] inline-flex items-center gap-1.5">
-                  <Gift className="w-4 h-4" />
-                  Gorjeta opcional para o entregador
-                </label>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {[
-                    { label: 'Sem', val: '0' },
-                    { label: 'R$ 2', val: '2' },
-                    { label: 'R$ 5', val: '5' },
-                    { label: 'R$ 10', val: '10' },
-                  ].map((opt) => (
-                    <button
-                      key={opt.val}
-                      type="button"
-                      onClick={() => setTipValue(opt.val)}
-                      className={`h-9 rounded-lg border text-xs font-bold ${
-                        tipValue === opt.val
-                          ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                          : 'bg-white text-neutral-700 border-[#FFD6BA]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  type="number"
-                  step="0.50"
-                  min="0"
-                  value={tipValue}
-                  onChange={(e) => setTipValue(e.target.value)}
-                  placeholder="Ou outro valor (R$)"
-                  className="w-full h-9 px-3 rounded-lg border border-[#FFD6BA] bg-white text-xs font-mono-num font-bold"
-                />
-                {Number(tipValue.replace(',', '.')) > 0 && (
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setTipForma('SALDO')}
-                      className={`h-9 rounded-lg border text-xs font-bold ${
-                        tipForma === 'SALDO'
-                          ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                          : 'bg-white text-neutral-700 border-[#FFD6BA]'
-                      }`}
-                    >
-                      Usar Saldo ({formatBRL(clienteSaldoCreditos)})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTipForma('CARTAO')}
-                      className={`h-9 rounded-lg border text-xs font-bold ${
-                        tipForma === 'CARTAO'
-                          ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                          : 'bg-white text-neutral-700 border-[#FFD6BA]'
-                      }`}
-                    >
-                      Cartão
-                    </button>
+              <div className="p-4 sm:p-5 space-y-4 apk-modal-scroll">
+                {modalLoyalty && modalLoyalty.pontos > 0 && (
+                  <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3 flex items-center gap-2.5 text-xs text-[#FF6A00] font-bold">
+                    <Award className="w-5 h-5 shrink-0" />
+                    <span>
+                      Dê estrelas para {isRetiradaModal ? 'a loja' : 'a loja e o entregador'} para acumular{' '}
+                      <strong className="font-mono-num">
+                        +{modalLoyalty.pontos.toLocaleString('pt-BR')} pontos
+                      </strong>{' '}
+                      ({formatBRL(modalLoyalty.reais)}) no Programa de Fidelidade!
+                    </span>
                   </div>
                 )}
-              </div>
 
-              <button
-                type="button"
-                disabled={ratingBusy}
-                onClick={handleConfirmReceiveOrder}
-                className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold disabled:opacity-50"
-              >
-                {ratingBusy ? 'Enviando...' : 'Confirmar Recebimento'}
-              </button>
+                {/* Estrelas para a Loja */}
+                <div className="bg-white border border-[#FFD6BA] rounded-2xl p-3.5 space-y-2">
+                  <label className="text-xs font-extrabold text-neutral-900 flex items-center gap-1.5">
+                    <Store className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                    Avalie a loja ({modalLoja?.nome || 'Loja'}):
+                  </label>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={`store-star-${star}`}
+                        type="button"
+                        onClick={() => setStoreRatingStars(star)}
+                        className={`h-11 px-1 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                          star <= storeRatingStars
+                            ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                            : 'bg-[#FFF0E6] text-[#FF6A00] border-[#FFD6BA]'
+                        }`}
+                      >
+                        <Star
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            star <= storeRatingStars ? 'fill-current' : ''
+                          }`}
+                        />
+                        {star}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Estrelas para o Entregador */}
+                {!isRetiradaModal && (
+                  <div className="bg-white border border-[#FFD6BA] rounded-2xl p-3.5 space-y-2">
+                    <label className="text-xs font-extrabold text-neutral-900 flex items-center gap-1.5">
+                      <Bike className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                      Avalie o entregador
+                      {modalEntregador?.nome ? ` (${modalEntregador.nome})` : ''}:
+                    </label>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={`driver-star-${star}`}
+                          type="button"
+                          onClick={() => setRatingStars(star)}
+                          className={`h-11 px-1 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                            star <= ratingStars
+                              ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                              : 'bg-[#FFF0E6] text-[#FF6A00] border-[#FFD6BA]'
+                          }`}
+                        >
+                          <Star
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              star <= ratingStars ? 'fill-current' : ''
+                            }`}
+                          />
+                          {star}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {!isRetiradaModal && (
+                  <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5 space-y-2.5">
+                    <label className="text-xs font-extrabold text-[#FF6A00] inline-flex items-center gap-1.5">
+                      <Gift className="w-4 h-4" />
+                      Gorjeta opcional para o entregador
+                    </label>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[
+                        { label: 'Sem', val: '0' },
+                        { label: 'R$ 2', val: '2' },
+                        { label: 'R$ 5', val: '5' },
+                        { label: 'R$ 10', val: '10' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.val}
+                          type="button"
+                          onClick={() => setTipValue(opt.val)}
+                          className={`h-9 rounded-lg border text-xs font-bold cursor-pointer ${
+                            tipValue === opt.val
+                              ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                              : 'bg-white text-neutral-700 border-[#FFD6BA]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="number"
+                      step="0.50"
+                      min="0"
+                      value={tipValue}
+                      onChange={(e) => setTipValue(e.target.value)}
+                      placeholder="Ou outro valor (R$)"
+                      className="w-full h-9 px-3 rounded-lg border border-[#FFD6BA] bg-white text-xs font-mono-num font-bold"
+                    />
+                    {Number(tipValue.replace(',', '.')) > 0 && (
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setTipForma('SALDO')}
+                          className={`h-9 rounded-lg border text-xs font-bold cursor-pointer ${
+                            tipForma === 'SALDO'
+                              ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                              : 'bg-white text-neutral-700 border-[#FFD6BA]'
+                          }`}
+                        >
+                          Usar Saldo ({formatBRL(clienteSaldoCreditos)})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTipForma('CARTAO')}
+                          className={`h-9 rounded-lg border text-xs font-bold cursor-pointer ${
+                            tipForma === 'CARTAO'
+                              ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                              : 'bg-white text-neutral-700 border-[#FFD6BA]'
+                          }`}
+                        >
+                          Cartão
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={ratingBusy}
+                  onClick={handleConfirmReceiveOrder}
+                  className="w-full h-12 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black disabled:opacity-50 cursor-pointer shadow-sm"
+                >
+                  {ratingBusy
+                    ? 'Enviando avaliação...'
+                    : 'Recebi minha entrega · Enviar estrelas'}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Modal de Meu Perfil (fecha no X, Voltar, clicando fora ou ESC) */}
       {activeMenuScreen === 'perfil' && (
@@ -9262,11 +9600,53 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               ) : (
                 <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-4 text-center space-y-1">
                   <p className="text-base font-black text-[#FF6A00]">
-                    Continue pedindo para resgatar
+                    Avalie suas entregas para acumular pontos
                   </p>
                   <p className="text-xs font-semibold text-neutral-600">
-                    Cada ponto vale por 1 ano. Saldo já resgatado no Saldo BTM não vence.
+                    Após cada entrega concluída, dê estrelas para a loja e para o entregador para liberar seus pontos de troca. Cada ponto vale por 1 ano.
                   </p>
+                </div>
+              )}
+
+              {unratedDeliveredOrders.length > 0 && (
+                <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-3.5 space-y-2">
+                  <p className="text-xs font-black text-amber-900 flex items-center gap-1.5">
+                    <Star className="w-4 h-4 fill-amber-400 text-amber-600 shrink-0" />
+                    Pedidos entregues aguardando suas estrelas ({unratedDeliveredOrders.length})
+                  </p>
+                  <div className="space-y-1.5">
+                    {unratedDeliveredOrders.slice(0, 3).map((ord) => {
+                      const ordLoja = lojaById[ord.lojaId];
+                      const ordPts = computeOrderLoyalty(
+                        Number(ord.valorTotal || 0)
+                      ).pontos;
+                      return (
+                        <div
+                          key={`unrated-loyalty-${ord.id}`}
+                          className="bg-white border border-amber-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-neutral-900 truncate">
+                              Pedido #{ord.id} · {ordLoja?.nome || 'Loja'}
+                            </p>
+                            <p className="text-[11px] font-bold text-[#FF6A00]">
+                              Libere +{ordPts.toLocaleString('pt-BR')} pontos avaliando
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveMenuScreen('none');
+                              openDeliveryRatingModal(ord);
+                            }}
+                            className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[11px] font-extrabold shrink-0 cursor-pointer"
+                          >
+                            Avaliar
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
@@ -9648,91 +10028,142 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         </div>
       )}
 
-      {/* Modal de Detalhe do Produto (clicando em qualquer produto nos Destaques) */}
-      {selectedProductModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
-          onClick={() => setSelectedProductModal(null)}
-        >
-          <div
-            className="bg-white border-2 border-[#FF6A00] rounded-3xl max-w-md w-full shadow-2xl apk-modal-card overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="relative h-52 sm:h-60 bg-[#FFF0E6] shrink-0">
-              <img
-                src={
-                  selectedProductModal.item.imagemUrl ||
-                  selectedProductModal.loja.imagemUrl ||
-                  BTMFOOD_LOGO_URL
-                }
-                alt={selectedProductModal.item.nome}
-                className="w-full h-full object-cover"
-              />
+      {/* Tela Cheia de Detalhe do Produto */}
+      {selectedProductModal && (() => {
+        const productPrice = Number(selectedProductModal.item.preco) || 0;
+        const subtotalProduto = Math.round(productPrice * productModalQty * 100) / 100;
+        const modalTipo: TipoEntrega =
+          currentLoja?.id === selectedProductModal.loja.id
+            ? tipoEntrega
+            : 'ENTREGA';
+        const productFrete = getStoreFreightInfo(selectedProductModal.loja, {
+          tipo: modalTipo,
+          subtotal: subtotalProduto,
+        });
+        const totalComFrete =
+          Math.round((subtotalProduto + productFrete.valorFrete) * 100) / 100;
+        const canAdd =
+          isGuestMode || selectedProductModal.loja.ativa !== false;
+
+        return (
+          <div className="fixed inset-0 z-50 bg-[#FFF9F5] flex flex-col w-full h-[100dvh] overflow-hidden">
+            {/* Cabeçalho fixo laranja */}
+            <header className="bg-[#FF6A00] text-white px-4 py-3 flex items-center justify-between gap-3 shrink-0 shadow-sm">
+              <button
+                type="button"
+                onClick={() => setSelectedProductModal(null)}
+                className="h-9 px-3 rounded-xl bg-white/20 hover:bg-white/30 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span>Voltar</span>
+              </button>
+              <div className="min-w-0 text-center flex-1">
+                <p className="text-sm font-black text-white truncate">
+                  {selectedProductModal.loja.nome}
+                </p>
+                <p className="text-[11px] font-semibold text-white/85 truncate">
+                  {selectedProductModal.loja.tempoEntrega || 'Entrega rápida'}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setSelectedProductModal(null)}
                 aria-label="Fechar produto"
-                className="absolute top-3 right-3 w-9 h-9 rounded-xl bg-black/65 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 rounded-xl bg-white/20 hover:bg-white/30 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
-              <span className="absolute bottom-3 left-3 px-2.5 py-1 rounded-xl bg-[#FF6A00] text-white text-xs font-extrabold shadow-sm">
-                {selectedProductModal.loja.nome}
-              </span>
-            </div>
+            </header>
 
-            <div className="p-4 sm:p-5 space-y-4">
-              <div className="space-y-1.5">
-                <h3 className="text-lg font-black text-neutral-900 leading-tight">
-                  {selectedProductModal.item.nome}
-                </h3>
-                <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed">
-                  {selectedProductModal.item.descricao ||
-                    `Preparado na hora por ${selectedProductModal.loja.nome}.`}
-                </p>
-              </div>
+            {/* Conteúdo rolável ocupando toda a tela */}
+            <div className="flex-1 overflow-y-auto">
+              <div className="max-w-xl mx-auto w-full pb-6">
+                <div className="relative w-full h-64 sm:h-80 bg-[#FFF0E6] overflow-hidden sm:rounded-b-3xl">
+                  <img
+                    src={
+                      selectedProductModal.item.imagemUrl ||
+                      selectedProductModal.loja.imagemUrl ||
+                      BTMFOOD_LOGO_URL
+                    }
+                    alt={selectedProductModal.item.nome}
+                    className="w-full h-full object-cover"
+                  />
+                  <span className="absolute bottom-3 left-3 px-3 py-1 rounded-xl bg-[#FF6A00] text-white text-xs font-extrabold shadow-sm">
+                    {selectedProductModal.loja.nome}
+                  </span>
+                </div>
 
-              {(() => {
-                const productPrice = Number(selectedProductModal.item.preco) || 0;
-                const modalTipo: TipoEntrega =
-                  currentLoja?.id === selectedProductModal.loja.id
-                    ? tipoEntrega
-                    : 'ENTREGA';
-                const productFrete = getStoreFreightInfo(
-                  selectedProductModal.loja,
-                  {
-                    tipo: modalTipo,
-                    subtotal: productPrice,
-                  }
-                );
-                const totalComFrete =
-                  Math.round((productPrice + productFrete.valorFrete) * 100) / 100;
-                return (
-                  <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl px-4 py-3 space-y-2">
+                <div className="p-4 sm:p-6 space-y-4">
+                  <div className="space-y-1.5">
+                    <h2 className="text-2xl font-black text-neutral-900 leading-tight">
+                      {selectedProductModal.item.nome}
+                    </h2>
+                    <p className="text-sm text-neutral-600 leading-relaxed">
+                      {selectedProductModal.item.descricao ||
+                        `Preparado na hora por ${selectedProductModal.loja.nome}.`}
+                    </p>
+                  </div>
+
+                  {/* Seletor de Quantidade */}
+                  <div className="bg-white border border-[#FFD6BA] rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+                    <span className="text-xs font-extrabold text-neutral-700">
+                      Quantidade
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setProductModalQty((q) => Math.max(1, q - 1))
+                        }
+                        aria-label="Diminuir quantidade"
+                        className="w-9 h-9 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] hover:bg-[#FFE3D1] flex items-center justify-center cursor-pointer"
+                      >
+                        <Minus className="w-4 h-4" />
+                      </button>
+                      <span className="w-7 text-center font-mono-num text-base font-black text-neutral-900">
+                        {productModalQty}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setProductModalQty((q) => q + 1)}
+                        aria-label="Aumentar quantidade"
+                        className="w-9 h-9 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Resumo de Preço + Frete + Total */}
+                  <div className="bg-white border-2 border-[#FFD6BA] rounded-2xl px-4 py-3.5 space-y-2.5 shadow-2xs">
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="text-xs font-bold text-neutral-600">
-                        Preço
+                        {productModalQty > 1
+                          ? `Preço (${productModalQty}x ${formatBRL(productPrice)})`
+                          : 'Preço'}
                       </span>
                       <div className="flex items-baseline gap-2">
                         {selectedProductModal.precoAntigo &&
                           selectedProductModal.precoAntigo > productPrice && (
                             <span className="text-xs text-neutral-400 line-through font-mono-num">
-                              {formatBRL(selectedProductModal.precoAntigo)}
+                              {formatBRL(
+                                selectedProductModal.precoAntigo * productModalQty
+                              )}
                             </span>
                           )}
                         <span className="text-xl font-black text-[#FF6A00] font-mono-num">
-                          {formatBRL(productPrice)}
+                          {formatBRL(subtotalProduto)}
                         </span>
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-[#FFE2CC] flex items-center justify-between gap-2 text-xs">
+                    <div className="pt-2.5 border-t border-[#FFE2CC] flex items-center justify-between gap-2 text-xs">
                       <span className="font-bold text-neutral-600 inline-flex items-center gap-1.5">
-                        <Bike className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
+                        <Bike className="w-4 h-4 text-[#FF6A00] shrink-0" />
                         {productFrete.isRetirada ? 'Retirada' : 'Frete'}
                       </span>
                       <span
-                        className={`font-mono-num font-extrabold ${
+                        className={`font-mono-num text-sm font-extrabold ${
                           productFrete.isGratis
                             ? 'text-emerald-600'
                             : productFrete.foraAreaEntrega
@@ -9751,42 +10182,56 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     </div>
 
                     {productFrete.freteGratisAcimaLabel && (
-                      <p className="text-[11px] font-bold text-emerald-700">
+                      <p className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-1.5">
                         {productFrete.freteGratisAcimaLabel}
                       </p>
                     )}
 
                     {!productFrete.foraAreaEntrega && (
-                      <div className="pt-2 border-t border-[#FFE2CC] flex items-center justify-between gap-2 text-xs">
-                        <span className="font-extrabold text-neutral-800">
+                      <div className="pt-2.5 border-t border-[#FFE2CC] flex items-center justify-between gap-2">
+                        <span className="text-sm font-extrabold text-neutral-900">
                           Total com frete
                         </span>
-                        <span className="text-sm font-black font-mono-num text-[#FF6A00]">
+                        <span className="text-lg font-black font-mono-num text-[#FF6A00]">
                           {formatBRL(totalComFrete)}
                         </span>
                       </div>
                     )}
                   </div>
-                );
-              })()}
 
-              <button
-                type="button"
-                onClick={() =>
-                  handleAddItemFromStore(
-                    selectedProductModal.loja,
-                    selectedProductModal.item,
-                    false
-                  )
-                }
-                className="w-full min-h-[50px] rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.98] text-white text-sm sm:text-base font-black tracking-wide shadow-lg shadow-[#FF6A00]/25 transition-all cursor-pointer"
-              >
-                ADICIONAR
-              </button>
+                  {!canAdd && (
+                    <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-bold text-red-700">
+                      Esta loja está fechada no momento.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Rodapé fixo com botão ADICIONAR indo direto para a Sacola */}
+            <div className="shrink-0 bg-white border-t border-[#FFD6BA] px-4 pt-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+              <div className="max-w-xl mx-auto w-full">
+                <button
+                  type="button"
+                  disabled={!canAdd}
+                  onClick={() =>
+                    handleAddItemFromStore(
+                      selectedProductModal.loja,
+                      selectedProductModal.item,
+                      false,
+                      { openBag: true, qty: productModalQty }
+                    )
+                  }
+                  className="w-full min-h-[52px] rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.98] disabled:opacity-50 text-white text-sm sm:text-base font-black tracking-wide shadow-lg shadow-[#FF6A00]/25 transition-all cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <ShoppingBag className="w-4 h-4 shrink-0" />
+                  <span>ADICIONAR · {formatBRL(totalComFrete)}</span>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Modal Escolha seu endereço (somente seleção dos endereços já salvos) */}
       {addressPickerOpen && (

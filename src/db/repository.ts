@@ -58,9 +58,11 @@ import {
   AGUA_E_GAS_COMMISSION_PCT,
   AGUA_E_GAS_DELIVERY_FEE_CONFIG_KEY,
   type AppMode,
+  CAIXA_MOVIMENTACOES_CONFIG_KEY,
   calculateOrderPricing,
   type ClientPricingQuote,
   DEFAULT_GFOOD_STORE_FEE_TABLE,
+  DELIVERY_AUTO_CONFIRM_MS,
   DELIVERY_OWN_DRIVER_COMMISSION_PCT,
   DRIVER_CALL_TIMEOUT_MS,
   type EntregadorOrigem,
@@ -102,6 +104,67 @@ import {
 } from '../types/btm.ts';
 
 const ACCOUNT_BIRTH_DATES_KEY = 'account_birth_dates_v1';
+const PEDIDO_DELIVERY_META_CONFIG_KEY = 'pedido_delivery_meta_v1';
+
+interface PedidoDeliveryMetaEntryRepo {
+  entregueEm?: string | null;
+  avaliacaoLoja?: number | null;
+  avaliadoEm?: string | null;
+  confirmadoAutomaticamenteApp?: boolean;
+}
+
+function parsePedidoDeliveryMetaMapRepo(
+  allConfigs: Array<{ chave: string; valor: string }>
+): Record<string, PedidoDeliveryMetaEntryRepo> {
+  const row = allConfigs.find((c) => c.chave === PEDIDO_DELIVERY_META_CONFIG_KEY);
+  if (!row?.valor) return {};
+  try {
+    const parsed = JSON.parse(row.valor);
+    return parsed && typeof parsed === 'object'
+      ? (parsed as Record<string, PedidoDeliveryMetaEntryRepo>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+async function upsertPedidoDeliveryMetaRepo(
+  pedidoId: number,
+  patch: Partial<PedidoDeliveryMetaEntryRepo>
+): Promise<void> {
+  const [row] = await db
+    .select()
+    .from(configuracoes)
+    .where(eq(configuracoes.chave, PEDIDO_DELIVERY_META_CONFIG_KEY))
+    .limit(1);
+  let map: Record<string, PedidoDeliveryMetaEntryRepo> = {};
+  if (row?.valor) {
+    try {
+      const parsed = JSON.parse(row.valor);
+      if (parsed && typeof parsed === 'object') {
+        map = parsed as Record<string, PedidoDeliveryMetaEntryRepo>;
+      }
+    } catch {
+      map = {};
+    }
+  }
+  const key = String(pedidoId);
+  map[key] = {
+    ...(map[key] ?? {}),
+    ...patch,
+  };
+  const serialized = JSON.stringify(map);
+  await db
+    .insert(configuracoes)
+    .values({
+      chave: PEDIDO_DELIVERY_META_CONFIG_KEY,
+      valor: serialized,
+    })
+    .onConflictDoUpdate({
+      target: configuracoes.chave,
+      set: { valor: serialized },
+    });
+}
 
 async function loadAccountBirthDatesMap(): Promise<Record<string, string>> {
   const [row] = await db
@@ -1508,12 +1571,14 @@ export async function getBootstrapData(
           c.chave !== ADM_FACE_EXEMPT_DRIVERS_CONFIG_KEY &&
           !c.chave.startsWith('cliente_active_session_v1_') &&
           !c.chave.startsWith('signature_review_v1_') &&
+          c.chave !== PEDIDO_DELIVERY_META_CONFIG_KEY &&
           c.chave !== AUTO_BACKUP_LAST_KEY &&
           c.chave !== AUTO_BACKUP_HISTORY_KEY &&
           (isAdmCaller ||
             (c.chave !== 'adm_master_email' &&
               c.chave !== 'btm_cartoes_presente_v1' &&
-              c.chave !== 'btm_recargas_saldo_v1'))
+              c.chave !== 'btm_recargas_saldo_v1' &&
+              c.chave !== CAIXA_MOVIMENTACOES_CONFIG_KEY))
       )
       .map((c) => {
         if (c.chave === 'chave_pix_plataforma') {
@@ -1534,7 +1599,10 @@ export async function getBootstrapData(
         return c;
       });
 
+    const pedidoDeliveryMetaMap = parsePedidoDeliveryMetaMapRepo(allConfigs);
+
     // Reverte automaticamente chamadas de entregador que passaram de 2 minutos sem aceite
+    // e conclui automaticamente entregas sem confirmação do cliente após 3 horas
     for (const p of allPedidosRaw) {
       if (
         p.status === 'AGUARDANDO_ENTREGADOR' &&
@@ -1557,17 +1625,53 @@ export async function getBootstrapData(
         p.chamadaEntregadorId = null;
         p.chamadaIniciadaEm = null;
       }
+
+      if (p.status === 'ENTREGUE' && !p.clienteConfirmouRecebimento) {
+        const meta = pedidoDeliveryMetaMap[String(p.id)];
+        const refMs = meta?.entregueEm
+          ? Date.parse(meta.entregueEm)
+          : p.updatedAt instanceof Date
+          ? p.updatedAt.getTime()
+          : Date.parse(String(p.updatedAt));
+        if (Number.isFinite(refMs) && nowMs - refMs >= DELIVERY_AUTO_CONFIRM_MS) {
+          await db
+            .update(pedidos)
+            .set({
+              clienteConfirmouRecebimento: true,
+              updatedAt: new Date(nowMs),
+            })
+            .where(eq(pedidos.id, p.id));
+          await upsertPedidoDeliveryMetaRepo(p.id, {
+            confirmadoAutomaticamenteApp: true,
+          });
+          p.clienteConfirmouRecebimento = true;
+          pedidoDeliveryMetaMap[String(p.id)] = {
+            ...(meta ?? {}),
+            confirmadoAutomaticamenteApp: true,
+          };
+        }
+      }
     }
 
-    // Privacidade estrita: avaliação em estrelas (0-5) do entregador visível apenas para ADM
-    // e nunca expor email pessoal em pixChaveUsada
+    // Privacidade estrita: avaliação em estrelas do entregador visível para ADM e para o próprio CLIENTE;
+    // nunca expor email pessoal em pixChaveUsada
+    const isClientCaller = callerPortal === 'CLIENTE';
     let allPedidos = allPedidosRaw.map((p) => {
       const safePixChave = isEmailLikePixKey(p.pixChaveUsada)
         ? `btmfood-p${String(p.id).padStart(3, '0')}-92md-pagamento`
         : p.pixChaveUsada;
-      return isAdmCaller
-        ? { ...p, pixChaveUsada: safePixChave }
-        : { ...p, pixChaveUsada: safePixChave, avaliacaoEntregador: null };
+      const meta = pedidoDeliveryMetaMap[String(p.id)];
+      const enriched = {
+        ...p,
+        pixChaveUsada: safePixChave,
+        entregueEm: meta?.entregueEm ?? null,
+        avaliacaoLoja: meta?.avaliacaoLoja ?? null,
+        avaliadoEm: meta?.avaliadoEm ?? null,
+        confirmadoAutomaticamenteApp: Boolean(meta?.confirmadoAutomaticamenteApp),
+      };
+      return isAdmCaller || isClientCaller
+        ? enriched
+        : { ...enriched, avaliacaoEntregador: null };
     });
     let scopedMensagens = allMensagens;
     let scopedCupons = allCupons;
@@ -4841,6 +4945,12 @@ export async function updatePedidoStatus(input: {
       })
       .where(eq(pedidos.id, input.id))
       .returning();
+
+    if (nextStatus === 'ENTREGUE' && prevStatus !== 'ENTREGUE') {
+      await upsertPedidoDeliveryMetaRepo(updated.id, {
+        entregueEm: new Date().toISOString(),
+      });
+    }
 
     const proprioFeeFormatted = fromCents(toCents(nextTaxaLojaStr))
       .toFixed(2)

@@ -113,6 +113,7 @@ import { AdmCarouselAdsTab } from './adm/AdmCarouselAdsTab.tsx';
 import { BirthDateAgeFields, PasswordInput } from './PortalChrome.tsx';
 import { AdmEditableTermsSection } from './AdmEditableTermsSection.tsx';
 import { AdmLiveMap } from './AdmLiveMap.tsx';
+import { AdmCaixaTab } from './AdmCaixaTab.tsx';
 import { writePersistentBootstrapCache } from '../lib/offline-sync.ts';
 
 export interface AdmAppProps {
@@ -133,6 +134,7 @@ export interface AdmAppProps {
 
 const TAB_ICON_MAP: Record<AdmSidebarTab, React.ReactNode> = {
   'Meu Painel': <LayoutDashboard className="w-4 h-4 shrink-0" />,
+  Caixa: <Wallet className="w-4 h-4 shrink-0" />,
   Loja: <Store className="w-4 h-4 shrink-0" />,
   Entregador: <Motorbike className="w-4 h-4 shrink-0" />,
   Cliente: <Users className="w-4 h-4 shrink-0" />,
@@ -143,9 +145,7 @@ const TAB_ICON_MAP: Record<AdmSidebarTab, React.ReactNode> = {
   'Cartões Presente BTM': <Gift className="w-4 h-4 shrink-0" />,
   Sócios: <Briefcase className="w-4 h-4 shrink-0" />,
   Colaboradores: <UserCheck className="w-4 h-4 shrink-0" />,
-  Financeiro: <Landmark className="w-4 h-4 shrink-0" />,
   Registros: <FileText className="w-4 h-4 shrink-0" />,
-  Configurações: <Settings className="w-4 h-4 shrink-0" />,
 };
 
 function normText(v: string | null | undefined): string {
@@ -258,7 +258,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     }
     const perms = new Set(customSession?.permissoes ?? []);
     const filtered = ADM_SIDEBAR_TABS.filter(
-      (tab) => tab !== 'Configurações' && perms.has(tab)
+      (tab) => tab !== 'Caixa' && perms.has(tab)
     );
     return filtered.length > 0 ? filtered : ['Meu Painel'];
   }, [customSession, isMainAdmin, isSocio]);
@@ -623,11 +623,11 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   }, [refreshAdmPasswordStatus]);
 
   useEffect(() => {
-    if (isMainAdmin && activeTab === 'Configurações' && configTabUnlocked) {
+    if (isMainAdmin && activeTab === 'Caixa' && financeUnlocked) {
       void loadAdmPasswordConfig();
       void loadMercadoPagoConfig();
     }
-  }, [isMainAdmin, activeTab, configTabUnlocked, loadAdmPasswordConfig, loadMercadoPagoConfig]);
+  }, [isMainAdmin, activeTab, financeUnlocked, loadAdmPasswordConfig, loadMercadoPagoConfig]);
 
   const handleUnlockConfigTab = useCallback(
     async (e: React.FormEvent) => {
@@ -1074,7 +1074,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   });
   const [lojaGearId, setLojaGearId] = useState<number | null>(null);
   const [lojaGearMode, setLojaGearMode] = useState<
-    'MENU' | 'TAXAS' | 'FINANCEIRO' | 'TESTES_SONS'
+    'MENU' | 'TAXAS' | 'TESTES_SONS'
   >('MENU');
   const [admSoundTesting, setAdmSoundTesting] = useState<
     null | 'LOJA' | 'ENTREGADOR'
@@ -1154,7 +1154,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   });
   const [driverGearId, setDriverGearId] = useState<number | null>(null);
   const [driverGearMode, setDriverGearMode] = useState<
-    'MENU' | 'EDITAR' | 'FINANCEIRO' | 'SALDO'
+    'MENU' | 'EDITAR'
   >('MENU');
   const [driverFinanceUnlockedPwd, setDriverFinanceUnlockedPwd] = useState<string | null>(
     null
@@ -1544,7 +1544,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     'Entregador',
     'Cliente',
     'Pedidos',
-    'Financeiro',
   ]);
   const [socioCidades, setSocioCidades] = useState<SocioCidadeRegra[]>([
     { cidade: '', pct: 10 },
@@ -4487,7 +4486,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     'Entregador',
                     'Cliente',
                     'Pedidos',
-                    'Financeiro',
                   ]);
                   setSocioCidades([{ cidade: '', pct: 10 }]);
                 }
@@ -4837,22 +4835,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                         </button>
                         <button
                           type="button"
-                          disabled={isWorking || toCents(s.saldoReceber) <= 0}
-                          onClick={() =>
-                            void runAdmCall(
-                              () =>
-                                apiFetch(`/api/socios/${s.id}/pagar`, {
-                                  method: 'POST',
-                                }),
-                              `Repasse para ${s.nome} registrado!`
-                            )
-                          }
-                          className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-40"
-                        >
-                          Pagar Saldo
-                        </button>
-                        <button
-                          type="button"
                           disabled={isWorking}
                           onClick={() => {
                             openAdmPwdPrompt({
@@ -5054,7 +5036,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   O que ele pode acessar no ADM *
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
-                  {ADM_SIDEBAR_TABS.filter((tab) => tab !== 'Configurações').map((tab) => (
+                  {ADM_SIDEBAR_TABS.filter((tab) => tab !== 'Caixa').map((tab) => (
                     <label
                       key={tab}
                       className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold cursor-pointer"
@@ -5194,29 +5176,19 @@ export const AdmApp: React.FC<AdmAppProps> = ({
           </div>
         )}
 
-        {/* ======================= TAB 9: FINANCEIRO ======================= */}
-        {activeTab === 'Financeiro' && (
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* ======================= TAB 2: CAIXA (SOMENTE ADM) ======================= */}
+        {activeTab === 'Caixa' && isMainAdmin && (
+          !financeUnlocked ? (
+            <div className="space-y-5">
               <div>
-                <h1 className="text-lg font-extrabold text-slate-900">Financeiro</h1>
+                <h1 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                  <Wallet className="w-5 h-5 text-[#FF6A00]" />
+                  Caixa
+                </h1>
                 <p className="text-xs text-slate-500">
-                  Área protegida por senha ADM com chave PIX, lucros, taxas e descontos.
+                  Área exclusiva do ADM protegida por senha: lucros, pagamentos, devoluções, extrato e Ajuste Financeiro.
                 </p>
               </div>
-              {financeUnlocked && (
-                <button
-                  type="button"
-                  onClick={() => setFinanceUnlocked(false)}
-                  className="h-9 px-3.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-xs font-bold text-white inline-flex items-center gap-1.5"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  Bloquear Financeiro
-                </button>
-              )}
-            </div>
-
-            {!financeUnlocked ? (
               <div className="max-w-md mx-auto bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4 mt-6">
                 <div className="flex items-center gap-3">
                   <div className="w-11 h-11 rounded-xl bg-[#FFF4EC] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
@@ -5225,13 +5197,13 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   <div>
                     <h2 className="text-sm font-extrabold text-slate-900">
                       {admPasswordConfigured === false
-                        ? 'Criar Senha do Financeiro (ADM)'
+                        ? 'Criar Senha do Caixa (ADM)'
                         : 'Digite a Senha do ADM'}
                     </h2>
                     <p className="text-xs text-slate-500">
                       {admPasswordConfigured === false
-                        ? 'Defina a senha master para proteger Financeiro, Pagar/Receber e Sócios.'
-                        : 'Esta aba exige a senha administrativa do Beto para abrir.'}
+                        ? 'Defina a senha master para proteger o Caixa, Ajuste Financeiro e ações administrativas.'
+                        : 'Esta aba exige a senha administrativa para abrir o Caixa.'}
                     </p>
                   </div>
                 </div>
@@ -5265,9 +5237,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     <button
                       type="submit"
                       disabled={isWorking}
-                      className="w-full h-10 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold"
+                      className="w-full h-10 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer"
                     >
-                      Salvar Senha ADM e Entrar
+                      Salvar Senha ADM e Entrar no Caixa
                     </button>
                   </form>
                 ) : (
@@ -5287,496 +5259,494 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     <button
                       type="submit"
                       disabled={isWorking || !financeUnlockPassword}
-                      className="w-full h-10 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                      className="w-full h-10 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Unlock className="w-4 h-4" />
-                      Desbloquear Financeiro
+                      Desbloquear Caixa
                     </button>
                   </form>
                 )}
               </div>
-            ) : (
-              <>
-                {/* 5 Financial Breakdown Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-                  <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-                    <p className="text-[11px] font-bold uppercase text-slate-500">
-                      Lucros
-                    </p>
-                    <p className="text-2xl font-extrabold font-mono-num text-emerald-700 mt-1.5">
-                      {(financeSummary.lucroLiquidoCents / 100).toLocaleString('pt-BR', {
-                        style: 'currency',
-                        currency: 'BRL',
-                      })}
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      Resultado líquido BTMFood
-                    </p>
-                  </div>
+            </div>
+          ) : (
+            <AdmCaixaTab
+              data={data}
+              admNome={admNome}
+              isWorking={isWorking}
+              isMainAdmin={isMainAdmin}
+              apiFetch={apiFetch}
+              runAdmCall={runAdmCall}
+              onNotify={onNotify}
+              pixChaveInput={pixChaveInput}
+              setPixChaveInput={setPixChaveInput}
+              pixRecebedorInput={pixRecebedorInput}
+              setPixRecebedorInput={setPixRecebedorInput}
+              taxaEntregadorPctInput={taxaEntregadorPctInput}
+              setTaxaEntregadorPctInput={setTaxaEntregadorPctInput}
+              taxaLojaPctInput={taxaLojaPctInput}
+              setTaxaLojaPctInput={setTaxaLojaPctInput}
+              parsedTaxaEntregadorPreview={parsedTaxaEntregadorPreview}
+              parsedTaxaLojaPreview={parsedTaxaLojaPreview}
+              admPlatformRules={admPlatformRules}
+              onLockCaixa={() => setFinanceUnlocked(false)}
+              mercadoPagoAndSecuritySlot={
+                <div className="space-y-5">
+                  {/* Integração Mercado Pago (PIX Sandbox & Produção) */}
+                  <div className="bg-white border-2 border-[#FF6A00] rounded-2xl p-5 space-y-4 shadow-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-orange-100 pb-3.5">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-10 h-10 rounded-xl bg-[#FFF4EC] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
+                          <Wallet className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
+                            Mercado Pago — PIX &amp; Cartão Automático
+                          </h2>
+                          <p className="text-[11px] text-slate-500">
+                            Configure o ambiente (Modo Teste / Modo Real) e as credenciais oficiais do Mercado Pago.
+                          </p>
+                        </div>
+                      </div>
 
-                  <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-                    <p className="text-[11px] font-bold uppercase text-slate-500">
-                      Prejuízos (se houver)
-                    </p>
-                    <p className="text-2xl font-extrabold font-mono-num text-red-600 mt-1.5">
-                      {(financeSummary.prejuizosCents / 100).toLocaleString('pt-BR', {
-                        style: 'currency',
-                        currency: 'BRL',
-                      })}
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      Devoluções e ajustes
-                    </p>
-                  </div>
-
-                  <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-                    <p className="text-[11px] font-bold uppercase text-slate-500">
-                      Taxa da Loja ({formatPctLabel(admPlatformRules.taxaLojaAppPct)}%)
-                    </p>
-                    <p className="text-2xl font-extrabold font-mono-num text-slate-900 mt-1.5">
-                      {(financeSummary.taxaLojaCents / 100).toLocaleString('pt-BR', {
-                        style: 'currency',
-                        currency: 'BRL',
-                      })}
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      Entrou das lojas
-                    </p>
-                  </div>
-
-                  <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-                    <p className="text-[11px] font-bold uppercase text-slate-500">
-                      Taxa da Entrega ({formatPctLabel(admPlatformRules.taxaEntregadorAppPct)}%)
-                    </p>
-                    <p className="text-2xl font-extrabold font-mono-num text-slate-900 mt-1.5">
-                      {(financeSummary.taxaEntregaAppCents / 100).toLocaleString('pt-BR', {
-                        style: 'currency',
-                        currency: 'BRL',
-                      })}
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      Entrou das entregas
-                    </p>
-                  </div>
-
-                  <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-                    <p className="text-[11px] font-bold uppercase text-slate-500">
-                      Moedas e Cupons
-                    </p>
-                    <p className="text-2xl font-extrabold font-mono-num text-[#FF6A00] mt-1.5">
-                      {(financeSummary.saidaMoedasCuponsCents / 100).toLocaleString(
-                        'pt-BR',
-                        { style: 'currency', currency: 'BRL' }
-                      )}
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      Saiu em descontos
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                  {/* Configurar Chave PIX */}
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      const nextKey = pixChaveInput.trim();
-                      const nextReceiver = pixRecebedorInput.trim();
-                      if (isEmailLikePixKey(nextKey)) {
-                        onNotify(
-                          'err',
-                          'Por privacidade, não use e-mail como Chave PIX. Gere uma chave aleatória do app.'
-                        );
-                        return;
-                      }
-                      if (isEmailLikePixKey(nextReceiver)) {
-                        onNotify(
-                          'err',
-                          'Por privacidade, não use e-mail no nome do recebedor PIX.'
-                        );
-                        return;
-                      }
-                      await runAdmCall(
-                        () =>
-                          apiFetch('/api/configuracoes', {
-                            method: 'POST',
-                            body: JSON.stringify({
-                              items: [
-                                {
-                                  chave: 'chave_pix_plataforma',
-                                  valor: nextKey || generateRandomBtmPixKey(),
-                                },
-                                {
-                                  chave: 'nome_recebedor_pix',
-                                  valor: nextReceiver || 'BTMFood Delivery',
-                                },
-                              ],
-                            }),
-                          }),
-                        'Chave PIX aleatória do BTMFood atualizada!'
-                      );
-                    }}
-                    className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3.5 shadow-xs"
-                  >
-                    <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
-                      <Wallet className="w-4 h-4 text-[#FF6A00]" />
-                      <h2 className="text-sm font-extrabold text-slate-900">
-                        CHAVE PIX Aleatória do BTMFood
-                      </h2>
-                    </div>
-
-                    <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-[11px] text-emerald-900 font-semibold leading-snug">
-                      Privacidade ativa: cada pagamento PIX exibe apenas uma chave aleatória gerada pelo app (ex: btmfood-8f3k-92md-pagamento) na tela, no QR Code e no Copia e Cola. O email do administrador fica oculto somente neste painel interno.
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        Chave Aleatória Padrão do App *
-                      </label>
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <input
-                          type="text"
-                          required
-                          value={pixChaveInput}
-                          onChange={(e) => setPixChaveInput(e.target.value)}
-                          placeholder="Ex: btmfood-8f3k-92md-pagamento"
-                          className="flex-1 h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono-num focus:outline-none focus:border-[#FF6A00]"
-                        />
+                      <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
                         <button
                           type="button"
-                          onClick={() => setPixChaveInput(generateRandomBtmPixKey())}
-                          className="h-9 px-3 rounded-lg bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold shrink-0"
+                          disabled={mpSaving || mpLoading}
+                          onClick={() => void handleSaveMercadoPago({ mode: 'TESTE' })}
+                          className={`h-9 px-3.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
+                            (mpConfig?.mode ?? 'TESTE') === 'TESTE'
+                              ? 'bg-[#FF6A00] text-white shadow-xs'
+                              : 'text-slate-600 hover:bg-white'
+                          }`}
                         >
-                          Gerar Aleatória
+                          MODO TESTE
+                        </button>
+                        <button
+                          type="button"
+                          disabled={mpSaving || mpLoading}
+                          onClick={() => void handleSaveMercadoPago({ mode: 'REAL' })}
+                          className={`h-9 px-3.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
+                            mpConfig?.mode === 'REAL'
+                              ? 'bg-emerald-600 text-white shadow-xs'
+                              : 'text-slate-600 hover:bg-white'
+                          }`}
+                        >
+                          MODO REAL
                         </button>
                       </div>
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        Nome do Recebedor PIX *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={pixRecebedorInput}
-                        onChange={(e) => setPixRecebedorInput(e.target.value)}
-                        placeholder="BTMFood Delivery"
-                        className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-[#FF6A00]"
-                      />
+                    {mpLoading && !mpConfig ? (
+                      <p className="text-xs text-slate-500">Carregando configuração do Mercado Pago...</p>
+                    ) : (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void handleSaveMercadoPago();
+                        }}
+                        className="space-y-4"
+                      >
+                        <div
+                          className={`rounded-xl px-3.5 py-2.5 text-xs font-bold flex flex-wrap items-center justify-between gap-2 border ${
+                            (mpConfig?.mode ?? 'TESTE') === 'TESTE'
+                              ? 'bg-amber-50 border-amber-200 text-amber-900'
+                              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          }`}
+                        >
+                          <span>
+                            Ambiente selecionado:{' '}
+                            <strong>
+                              {(mpConfig?.mode ?? 'TESTE') === 'TESTE'
+                                ? 'MODO TESTE (usa SOMENTE token TEST-)'
+                                : 'MODO REAL (usa SOMENTE token APP_USR-)'}
+                            </strong>
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold ${
+                              mpConfig?.activeTokenReady
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-red-600 text-white'
+                            }`}
+                          >
+                            {mpConfig?.activeTokenReady ? 'Token ativo pronto' : 'Token ativo pendente / inválido'}
+                          </span>
+                        </div>
+
+                        {mpDuplicateInputError && (
+                          <div className="rounded-xl bg-red-50 border border-red-300 px-3.5 py-2 text-xs font-bold text-red-700 flex items-center gap-2">
+                            <AlertTriangle className="w-4 h-4 shrink-0" />
+                            <span>{mpDuplicateInputError}</span>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                          <div
+                            className={`rounded-xl border p-3.5 space-y-2 ${
+                              mpProdInputError || (mpConfig?.hasProdToken && !mpConfig?.prodTokenValid)
+                                ? 'border-red-300 bg-red-50/40'
+                                : 'border-emerald-200 bg-emerald-50/40'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="text-xs font-extrabold text-slate-900">
+                                1. Access Token PRODUÇÃO (APP_USR-)
+                              </label>
+                              {(mpConfig?.hasProdToken || mpProdTokenInput) && (
+                                <button
+                                  type="button"
+                                  disabled={mpSaving}
+                                  onClick={() => {
+                                    setMpProdTokenInput('');
+                                    if (mpConfig?.hasProdToken) {
+                                      void handleSaveMercadoPago({ clearProdToken: true });
+                                    }
+                                  }}
+                                  className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700"
+                                >
+                                  Limpar
+                                </button>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type={showMpProdToken ? 'text' : 'password'}
+                                value={mpProdTokenInput}
+                                onChange={(e) => setMpProdTokenInput(e.target.value)}
+                                placeholder={
+                                  mpConfig?.prodTokenValid
+                                    ? 'Cole um novo token APP_USR-... para substituir'
+                                    : 'APP_USR-0000000000000000-...'
+                                }
+                                autoComplete="new-password"
+                                spellCheck={false}
+                                className="flex-1 h-10 px-3 rounded-lg border border-emerald-300 bg-white text-xs font-mono-num"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowMpProdToken((v) => !v)}
+                                className="h-10 w-10 rounded-lg border border-emerald-300 bg-white text-slate-700 flex items-center justify-center shrink-0"
+                              >
+                                {showMpProdToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                              </button>
+                            </div>
+                            {mpProdInputError && (
+                              <p className="text-[11px] font-bold text-red-700">{mpProdInputError}</p>
+                            )}
+                          </div>
+
+                          <div
+                            className={`rounded-xl border p-3.5 space-y-2 ${
+                              mpTestInputError || (mpConfig?.hasTestToken && !mpConfig?.testTokenValid)
+                                ? 'border-red-300 bg-red-50/40'
+                                : 'border-amber-200 bg-amber-50/40'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="text-xs font-extrabold text-slate-900">
+                                2. Access Token TESTE (TEST-)
+                              </label>
+                              {(mpConfig?.hasTestToken || mpTestTokenInput) && (
+                                <button
+                                  type="button"
+                                  disabled={mpSaving}
+                                  onClick={() => {
+                                    setMpTestTokenInput('');
+                                    if (mpConfig?.hasTestToken) {
+                                      void handleSaveMercadoPago({ clearTestToken: true });
+                                    }
+                                  }}
+                                  className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700"
+                                >
+                                  Limpar
+                                </button>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type={showMpTestToken ? 'text' : 'password'}
+                                value={mpTestTokenInput}
+                                onChange={(e) => setMpTestTokenInput(e.target.value)}
+                                placeholder={
+                                  mpConfig?.testTokenValid
+                                    ? 'Cole um novo token TEST-... para substituir'
+                                    : 'TEST-0000000000000000-...'
+                                }
+                                autoComplete="new-password"
+                                spellCheck={false}
+                                className="flex-1 h-10 px-3 rounded-lg border border-amber-300 bg-white text-xs font-mono-num"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowMpTestToken((v) => !v)}
+                                className="h-10 w-10 rounded-lg border border-amber-300 bg-white text-slate-700 flex items-center justify-center shrink-0"
+                              >
+                                {showMpTestToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                              </button>
+                            </div>
+                            {mpTestInputError && (
+                              <p className="text-[11px] font-bold text-red-700">{mpTestInputError}</p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                          <div className="rounded-xl border border-amber-200 bg-amber-50/30 p-3.5 space-y-2">
+                            <label className="text-xs font-extrabold text-slate-900">
+                              Public Key TESTE (Cartão em Teste)
+                            </label>
+                            <input
+                              type="text"
+                              value={mpTestPublicKeyInput}
+                              onChange={(e) => setMpTestPublicKeyInput(e.target.value)}
+                              placeholder="TEST-xxxxxxxx-xxxx-xxxx-..."
+                              className="w-full h-10 px-3 rounded-lg border border-amber-300 bg-white text-xs font-mono-num"
+                            />
+                            {mpTestPubKeyInputError && (
+                              <p className="text-[11px] font-bold text-red-700">{mpTestPubKeyInputError}</p>
+                            )}
+                          </div>
+                          <div className="rounded-xl border border-emerald-200 bg-emerald-50/30 p-3.5 space-y-2">
+                            <label className="text-xs font-extrabold text-slate-900">
+                              Public Key PRODUÇÃO (Cartão Real)
+                            </label>
+                            <input
+                              type="text"
+                              value={mpProdPublicKeyInput}
+                              onChange={(e) => setMpProdPublicKeyInput(e.target.value)}
+                              placeholder="APP_USR-xxxxxxxx-xxxx-xxxx-..."
+                              className="w-full h-10 px-3 rounded-lg border border-emerald-300 bg-white text-xs font-mono-num"
+                            />
+                            {mpProdPubKeyInputError && (
+                              <p className="text-[11px] font-bold text-red-700">{mpProdPubKeyInputError}</p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={mpTestPixValor}
+                              onChange={(e) => setMpTestPixValor(e.target.value)}
+                              className="w-20 h-9 px-2.5 rounded-lg border border-orange-200 text-xs font-mono-num font-bold"
+                              aria-label="Valor PIX teste"
+                            />
+                            <button
+                              type="button"
+                              disabled={mpTestPixBusy || !mpConfig?.activeTokenReady}
+                              onClick={() => void handleGenerateTestPix()}
+                              className="h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                              {mpTestPixBusy ? 'Gerando...' : 'Testar PIX'}
+                            </button>
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={
+                              mpSaving ||
+                              Boolean(mpTestInputError) ||
+                              Boolean(mpProdInputError) ||
+                              Boolean(mpTestPubKeyInputError) ||
+                              Boolean(mpProdPubKeyInputError) ||
+                              Boolean(mpDuplicateInputError)
+                            }
+                            className="h-10 px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold shadow-xs disabled:opacity-50 cursor-pointer"
+                          >
+                            {mpSaving ? 'Salvando...' : 'Salvar Mercado Pago'}
+                          </button>
+                        </div>
+
+                        {mpTestPixError && (
+                          <p className="text-xs font-bold text-red-700">{mpTestPixError}</p>
+                        )}
+
+                        {mpTestPixResult && (
+                          <div className="rounded-xl bg-white border border-emerald-200 p-4 flex flex-col sm:flex-row items-center gap-4">
+                            <div className="p-2 bg-white border border-slate-200 rounded-xl shrink-0">
+                              {mpTestPixResult.qrCodeBase64 ? (
+                                <img
+                                  src={`data:image/png;base64,${mpTestPixResult.qrCodeBase64}`}
+                                  alt="QR Code PIX Mercado Pago"
+                                  className="w-36 h-36 object-contain"
+                                />
+                              ) : mpTestPixResult.qrCode ? (
+                                <QRCodeSVG value={mpTestPixResult.qrCode} size={144} />
+                              ) : null}
+                            </div>
+                            <div className="flex-1 min-w-0 space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-extrabold text-emerald-700">
+                                  PIX #{mpTestPixResult.mpPaymentId} · {formatBRL(mpTestPixResult.amount)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setMpTestPixResult(null)}
+                                  className="text-xs font-bold text-slate-500"
+                                >
+                                  Fechar
+                                </button>
+                              </div>
+                              {mpTestPixResult.qrCode && (
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    readOnly
+                                    value={mpTestPixResult.qrCode}
+                                    className="flex-1 h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-mono-num"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void navigator.clipboard?.writeText(mpTestPixResult.qrCode);
+                                      onNotify('ok', 'Código PIX copiado!');
+                                    }}
+                                    className="h-9 px-3 rounded-lg bg-[#FF6A00] text-white text-xs font-extrabold inline-flex items-center gap-1"
+                                  >
+                                    <Copy className="w-3.5 h-3.5" />
+                                    Copiar
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </form>
+                    )}
+                  </div>
+
+                  {/* Senha Master do ADM */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    <div className="bg-white border border-[#FFD6BA] rounded-xl p-5 space-y-3 shadow-xs">
+                      <div className="flex items-center gap-2 border-b border-orange-100 pb-2.5">
+                        <KeyRound className="w-4 h-4 text-[#FF6A00]" />
+                        <h2 className="text-sm font-extrabold text-slate-900">
+                          Senha Atual do ADM ({admPasswordEmail})
+                        </h2>
+                      </div>
+                      {admPasswordLoading ? (
+                        <p className="text-xs text-slate-500">Carregando...</p>
+                      ) : (
+                        <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-3 flex items-center justify-between gap-2">
+                          <span className="text-base font-extrabold font-mono-num text-slate-900 break-all">
+                            {admPasswordValue
+                              ? showAdmPassword
+                                ? admPasswordValue
+                                : '•'.repeat(Math.max(8, admPasswordValue.length))
+                              : admPasswordConfigured
+                              ? 'Configurada'
+                              : 'Não configurada'}
+                          </span>
+                          {admPasswordValue && (
+                            <button
+                              type="button"
+                              onClick={() => setShowAdmPassword((v) => !v)}
+                              className="h-8 px-3 rounded-lg bg-[#FF6A00] text-white text-xs font-extrabold shrink-0"
+                            >
+                              {showAdmPassword ? 'Ocultar' : 'Ver'}
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
 
-                    <button
-                      type="submit"
-                      disabled={isWorking}
-                      className="h-10 px-5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold"
-                    >
-                      Salvar Chave PIX
-                    </button>
-                  </form>
-
-                  {/* Taxas do App (editável pelo ADM) */}
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      const entPct = Number(
-                        taxaEntregadorPctInput.replace(',', '.').trim()
-                      );
-                      const lojaPct = Number(
-                        taxaLojaPctInput.replace(',', '.').trim()
-                      );
-                      if (!Number.isFinite(entPct) || entPct < 0 || entPct > 100) {
-                        onNotify(
-                          'err',
-                          'Informe um percentual válido entre 0 e 100 para o entregador.'
-                        );
-                        return;
-                      }
-                      if (!Number.isFinite(lojaPct) || lojaPct < 0 || lojaPct > 100) {
-                        onNotify(
-                          'err',
-                          'Informe um percentual válido entre 0 e 100 para a loja.'
-                        );
-                        return;
-                      }
-                      const entRounded = Math.round(entPct * 100) / 100;
-                      const lojaRounded = Math.round(lojaPct * 100) / 100;
-                      await runAdmCall(
-                        () =>
-                          apiFetch('/api/configuracoes', {
-                            method: 'POST',
-                            body: JSON.stringify({
-                              items: [
-                                {
-                                  chave: 'taxa_entregador_app_pct',
-                                  valor: String(entRounded),
-                                },
-                                {
-                                  chave: 'taxa_loja_app_pct',
-                                  valor: String(lojaRounded),
-                                },
-                              ],
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const cfgPwdErr = validateStrongPassword(configNewAdmPwd);
+                        if (cfgPwdErr) {
+                          onNotify('err', cfgPwdErr);
+                          return;
+                        }
+                        if (configNewAdmPwd !== configConfirmAdmPwd) {
+                          onNotify('err', 'A confirmação da senha não confere.');
+                          return;
+                        }
+                        const ok = await runAdmCall(
+                          () =>
+                            apiFetch('/api/adm/set-master-password', {
+                              method: 'POST',
+                              body: JSON.stringify({ newPassword: configNewAdmPwd }),
                             }),
-                          }),
-                        'Taxas do App atualizadas! Já valendo para os próximos pedidos.'
-                      );
-                    }}
-                    className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3.5 shadow-xs"
-                  >
-                    <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
-                      <DollarSign className="w-4 h-4 text-[#FF6A00]" />
-                      <h2 className="text-sm font-extrabold text-slate-900">
-                        Taxas do App
-                      </h2>
-                    </div>
-
-                    <p className="text-[11px] text-slate-600 leading-snug">
-                      Defina a porcentagem cobrada de entregadores e lojas. Ao salvar, os novos valores passam a valer imediatamente para os próximos pedidos.
-                    </p>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                          % do entregador para o app *
-                        </label>
-                        <div className="relative">
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            required
-                            value={taxaEntregadorPctInput}
-                            onChange={(e) =>
-                              setTaxaEntregadorPctInput(
-                                e.target.value.replace(/[^0-9.,]/g, '')
-                              )
-                            }
-                            placeholder="25"
-                            className="w-full h-9 pl-3 pr-8 rounded-lg border border-slate-200 text-xs font-mono-num font-bold focus:outline-none focus:border-[#FF6A00]"
-                          />
-                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-extrabold text-slate-500">
-                            %
-                          </span>
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                          % da loja para o app *
-                        </label>
-                        <div className="relative">
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            required
-                            value={taxaLojaPctInput}
-                            onChange={(e) =>
-                              setTaxaLojaPctInput(
-                                e.target.value.replace(/[^0-9.,]/g, '')
-                              )
-                            }
-                            placeholder="4,7"
-                            className="w-full h-9 pl-3 pr-8 rounded-lg border border-slate-200 text-xs font-mono-num font-bold focus:outline-none focus:border-[#FF6A00]"
-                          />
-                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-extrabold text-slate-500">
-                            %
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {(() => {
-                      const entregaAppCents = Math.round(
-                        (1000 * parsedTaxaEntregadorPreview) / 100
-                      );
-                      const entregaDriverCents = Math.max(0, 1000 - entregaAppCents);
-                      const pedidoAppCents = Math.round(
-                        (10000 * parsedTaxaLojaPreview) / 100
-                      );
-                      const pedidoLojaCents = Math.max(0, 10000 - pedidoAppCents);
-                      return (
-                        <div className="rounded-lg bg-[#FFF8F3] border border-[#FFD6BA] p-3 space-y-1.5 text-[11px] text-slate-800">
-                          <p className="font-extrabold text-[#FF6A00] uppercase tracking-wide text-[10px]">
-                            Prévia do cálculo
-                          </p>
-                          <p>
-                            Se a entrega for <strong>R$ 10,00</strong>, o app ganha{' '}
-                            <strong className="font-mono-num text-[#FF6A00]">
-                              {formatBRL(entregaAppCents / 100)}
-                            </strong>{' '}
-                            e o entregador fica com{' '}
-                            <strong className="font-mono-num text-emerald-700">
-                              {formatBRL(entregaDriverCents / 100)}
-                            </strong>
-                            .
-                          </p>
-                          <p>
-                            Se o pedido for <strong>R$ 100,00</strong>, o app ganha{' '}
-                            <strong className="font-mono-num text-[#FF6A00]">
-                              {formatBRL(pedidoAppCents / 100)}
-                            </strong>{' '}
-                            e a loja fica com{' '}
-                            <strong className="font-mono-num text-emerald-700">
-                              {formatBRL(pedidoLojaCents / 100)}
-                            </strong>
-                            .
-                          </p>
-                        </div>
-                      );
-                    })()}
-
-                    <button
-                      type="submit"
-                      disabled={isWorking}
-                      className="h-10 px-5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold"
+                          'Senha do ADM atualizada com sucesso!'
+                        );
+                        if (ok) {
+                          setConfigNewAdmPwd('');
+                          setConfigConfirmAdmPwd('');
+                          setAdmPasswordConfigured(true);
+                          void loadAdmPasswordConfig();
+                        }
+                      }}
+                      className="bg-white border border-[#FFD6BA] rounded-xl p-5 space-y-3 shadow-xs"
                     >
-                      Salvar Taxas do App
-                    </button>
-                  </form>
-                </div>
+                      <div className="flex items-center gap-2 border-b border-orange-100 pb-2.5">
+                        <ShieldCheck className="w-4 h-4 text-[#FF6A00]" />
+                        <h2 className="text-sm font-extrabold text-slate-900">
+                          Alterar Senha do ADM
+                        </h2>
+                      </div>
+                      <PasswordInput
+                        required
+                        minLength={8}
+                        value={configNewAdmPwd}
+                        onChange={(e) => setConfigNewAdmPwd(e.target.value)}
+                        placeholder="Nova senha (mín. 8 caracteres, letras e números)"
+                        className="w-full h-9 px-3 rounded-lg border border-orange-200 text-xs"
+                      />
+                      <PasswordInput
+                        required
+                        minLength={8}
+                        value={configConfirmAdmPwd}
+                        onChange={(e) => setConfigConfirmAdmPwd(e.target.value)}
+                        placeholder="Confirmar nova senha"
+                        className="w-full h-9 px-3 rounded-lg border border-orange-200 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        disabled={isWorking}
+                        className="h-9 px-4 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer"
+                      >
+                        Salvar nova senha
+                      </button>
+                    </form>
+                  </div>
 
-                {/* Extrato Financeiro — Lojas e Entregadores */}
-                <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4 shadow-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                    <div>
-                      <h2 className="text-sm font-extrabold text-slate-900">
-                        Extrato Financeiro — Lojas &amp; Entregadores
+                  <AdmEditableTermsSection
+                    configuracoes={data.configuracoes}
+                    apiFetch={apiFetch}
+                    onRefresh={onRefresh}
+                    onNotify={onNotify}
+                  />
+
+                  <div className="bg-white border-2 border-red-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+                    <div className="space-y-0.5">
+                      <h2 className="text-sm font-extrabold text-red-700 flex items-center gap-1.5">
+                        <Trash2 className="w-4 h-4" />
+                        Limpar todos os usuários e CPFs (manter apenas o ADM)
                       </h2>
-                      <p className="text-[11px] text-slate-500">
-                        Valor total, Taxa do App e Valor líquido recebido por loja e entregador em cada pedido.
+                      <p className="text-xs text-slate-600">
+                        Apaga definitivamente clientes, entregadores, lojas, colaboradores, sócios e pedidos antigos.
                       </p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPurgeUsersConfirmText('');
+                        setPurgeUsersError(null);
+                        setPurgeUsersResult(null);
+                        setPurgeUsersModalOpen(true);
+                      }}
+                      className="h-10 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Limpar usuários e CPFs
+                    </button>
                   </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                    <div className="rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] p-3.5 space-y-1.5">
-                      <p className="text-[11px] font-extrabold uppercase text-[#FF6A00]">
-                        Resumo Lojas ({formatPctLabel(admPlatformRules.taxaLojaAppPct)}% para o app)
-                      </p>
-                      <div className="flex justify-between">
-                        <span className="text-slate-600">Valor total dos pedidos</span>
-                        <strong className="font-mono-num text-slate-900">
-                          {formatBRL(financeSummary.totalPedidosValorCents / 100)}
-                        </strong>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-600">Taxa do App</span>
-                        <strong className="font-mono-num text-[#FF6A00]">
-                          - {formatBRL(financeSummary.taxaLojaCents / 100)}
-                        </strong>
-                      </div>
-                      <div className="flex justify-between border-t border-[#FFD6BA] pt-1.5">
-                        <span className="font-bold text-slate-800">Valor que as lojas recebem</span>
-                        <strong className="font-mono-num text-emerald-700">
-                          {formatBRL(financeSummary.totalRepasseLojasCents / 100)}
-                        </strong>
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
-                      <p className="text-[11px] font-extrabold uppercase text-slate-700">
-                        Resumo Entregadores ({formatPctLabel(admPlatformRules.taxaEntregadorAppPct)}% para o app)
-                      </p>
-                      <div className="flex justify-between">
-                        <span className="text-slate-600">Valor total das entregas</span>
-                        <strong className="font-mono-num text-slate-900">
-                          {formatBRL(financeSummary.totalEntregasValorCents / 100)}
-                        </strong>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-600">Taxa do App</span>
-                        <strong className="font-mono-num text-[#FF6A00]">
-                          - {formatBRL(financeSummary.taxaEntregaAppCents / 100)}
-                        </strong>
-                      </div>
-                      <div className="flex justify-between border-t border-slate-200 pt-1.5">
-                        <span className="font-bold text-slate-800">Valor que os entregadores recebem</span>
-                        <strong className="font-mono-num text-emerald-700">
-                          {formatBRL(financeSummary.totalRepasseEntregadoresCents / 100)}
-                        </strong>
-                      </div>
-                    </div>
-                  </div>
-
-                  {(() => {
-                    const extratoRows = data.pedidos
-                      .filter(
-                        (p) =>
-                          p.status !== 'CANCELADO' &&
-                          p.status !== 'DEVOLVIDO' &&
-                          p.status !== 'NAO_DEVOLVIDO'
-                      )
-                      .slice(0, 20);
-                    if (extratoRows.length === 0) {
-                      return (
-                        <p className="text-xs text-slate-500 py-4 text-center">
-                          Nenhum pedido ativo/concluído para exibir no extrato ainda.
-                        </p>
-                      );
-                    }
-                    return (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left text-xs">
-                          <thead className="bg-slate-50 text-slate-600 border-y border-slate-200">
-                            <tr>
-                              <th className="py-2 px-2.5 font-bold">Pedido</th>
-                              <th className="py-2 px-2.5 font-bold text-right">Valor pedido</th>
-                              <th className="py-2 px-2.5 font-bold text-right">Taxa App (Loja)</th>
-                              <th className="py-2 px-2.5 font-bold text-right">Loja recebe</th>
-                              <th className="py-2 px-2.5 font-bold text-right">Taxa entrega</th>
-                              <th className="py-2 px-2.5 font-bold text-right">Taxa App (Entr.)</th>
-                              <th className="py-2 px-2.5 font-bold text-right">Entregador recebe</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100 font-mono-num">
-                            {extratoRows.map((p) => {
-                              const tLojaCents = toCents(p.taxaLoja);
-                              const vLojaCents = toCents(p.valorLoja);
-                              const subtotalPedidoCents = Math.max(0, vLojaCents + tLojaCents);
-                              const taxaEntregaCents = toCents(p.taxaEntrega);
-                              const vEntregadorCents = toCents(p.valorEntregador);
-                              const taxaAppEntCents = Math.max(
-                                0,
-                                toCents(p.valorApp) - tLojaCents
-                              );
-                              const lojaNome =
-                                data.lojas.find((l) => l.id === p.lojaId)?.nome ||
-                                `Loja #${p.lojaId}`;
-                              return (
-                                <tr key={p.id} className="hover:bg-slate-50/70">
-                                  <td className="py-2 px-2.5 font-sans">
-                                    <strong className="text-slate-900">#{p.id}</strong>{' '}
-                                    <span className="text-slate-500">{lojaNome}</span>
-                                  </td>
-                                  <td className="py-2 px-2.5 text-right text-slate-900">
-                                    {formatBRL(subtotalPedidoCents / 100)}
-                                  </td>
-                                  <td className="py-2 px-2.5 text-right text-[#FF6A00] font-bold">
-                                    {formatBRL(tLojaCents / 100)}
-                                  </td>
-                                  <td className="py-2 px-2.5 text-right text-emerald-700 font-bold">
-                                    {formatBRL(vLojaCents / 100)}
-                                  </td>
-                                  <td className="py-2 px-2.5 text-right text-slate-900">
-                                    {formatBRL(taxaEntregaCents / 100)}
-                                  </td>
-                                  <td className="py-2 px-2.5 text-right text-[#FF6A00] font-bold">
-                                    {formatBRL(taxaAppEntCents / 100)}
-                                  </td>
-                                  <td className="py-2 px-2.5 text-right text-emerald-700 font-bold">
-                                    {formatBRL(vEntregadorCents / 100)}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    );
-                  })()}
                 </div>
-              </>
-            )}
-          </div>
+              }
+            />
+          )
         )}
 
         {/* ======================= TAB 10: REGISTROS ======================= */}
@@ -5844,1041 +5814,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                 </tbody>
               </table>
             </div>
-          </div>
-        )}
-        {/* ==================== TAB 11: CONFIGURAÇÕES ==================== */}
-        {activeTab === 'Configurações' && isMainAdmin && (
-          <div className="space-y-5">
-            {!configTabUnlocked ? (
-              <div className="max-w-md mx-auto mt-6 bg-white border-2 border-[#FFD6BA] rounded-2xl p-6 shadow-sm space-y-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-xl bg-[#FFF4EC] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
-                    <Lock className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h1 className="text-base font-extrabold text-slate-900 leading-snug">
-                      {configForgotOpen
-                        ? 'Criar nova senha do ADM'
-                        : 'Digite a senha do ADM para entrar em Configurações'}
-                    </h1>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {configForgotOpen
-                        ? 'Defina uma nova senha administrativa para liberar o acesso.'
-                        : 'Área protegida. A senha não será pedida novamente até você sair do App.'}
-                    </p>
-                  </div>
-                </div>
-
-                {!configForgotOpen ? (
-                  <form onSubmit={handleUnlockConfigTab} className="space-y-3.5">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Senha do ADM *
-                      </label>
-                      <PasswordInput
-                        required
-                        autoFocus
-                        value={configUnlockPassword}
-                        onChange={(e) => {
-                          setConfigUnlockPassword(e.target.value);
-                          if (configUnlockError) setConfigUnlockError(null);
-                        }}
-                        placeholder="Digite a senha do ADM"
-                        className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3]/60 text-sm focus:outline-none focus:border-[#FF6A00]"
-                      />
-                    </div>
-
-                    {configUnlockInfo && (
-                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
-                        {configUnlockInfo}
-                      </div>
-                    )}
-
-                    {configUnlockError && (
-                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-extrabold text-red-700">
-                        {configUnlockError}
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={configUnlockBusy || !configUnlockPassword}
-                      className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
-                    >
-                      <Unlock className="w-4 h-4" />
-                      {configUnlockBusy ? 'Verificando...' : 'Entrar'}
-                    </button>
-
-                    <div className="text-center pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setConfigForgotOpen(true);
-                          setConfigForgotStep('request');
-                          setConfigForgotEmail('');
-                          setConfigForgotCode('');
-                          setConfigForgotInfo(null);
-                          setConfigForgotNewPwd('');
-                          setConfigForgotConfirmPwd('');
-                          setConfigForgotError(null);
-                          setConfigUnlockError(null);
-                        }}
-                        className="text-xs font-extrabold text-[#FF6A00] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        Esqueci minha senha
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  <form
-                    onSubmit={handleConfigForgotRequest}
-                    className="space-y-3.5"
-                  >
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        E-mail do ADM cadastrado *
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        autoFocus
-                        value={configForgotEmail}
-                        onChange={(e) => setConfigForgotEmail(e.target.value)}
-                        placeholder="beto.maced@gmail.com"
-                        className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3]/60 text-sm focus:outline-none focus:border-[#FF6A00]"
-                      />
-                    </div>
-
-                    {configForgotInfo && (
-                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
-                        {configForgotInfo}
-                      </div>
-                    )}
-
-                    {configForgotError && (
-                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
-                        {configForgotError}
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={configForgotBusy}
-                      className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50 cursor-pointer"
-                    >
-                      {configForgotBusy
-                        ? 'Enviando link...'
-                        : 'Enviar link de recuperação por e-mail'}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConfigForgotOpen(false);
-                        setConfigForgotStep('request');
-                        setConfigForgotCode('');
-                        setConfigForgotInfo(null);
-                        setConfigForgotError(null);
-                      }}
-                      className="w-full h-10 rounded-xl bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold cursor-pointer"
-                    >
-                      {isAiStudioEditMode()
-                        ? 'Voltar para digitar a senha'
-                        : 'Digitar a senha'}
-                    </button>
-                  </form>
-                )}
-              </div>
-            ) : (
-              <>
-            <div>
-              <h1 className="text-lg font-extrabold text-slate-900">Configurações</h1>
-              <p className="text-xs text-slate-600">
-                Configure o Mercado Pago (Modo Teste / Modo Real) e gerencie a senha do ADM.
-              </p>
-            </div>
-
-            {/* Integração Mercado Pago (PIX Sandbox & Produção) */}
-            <div className="bg-white border-2 border-[#FF6A00] rounded-2xl p-5 space-y-4 shadow-xs">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-orange-100 pb-3.5">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-[#FFF4EC] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
-                    <Wallet className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
-                      Mercado Pago — PIX Automático
-                    </h2>
-                    <p className="text-[11px] text-slate-500">
-                      Gera QR Code PIX oficial do Mercado Pago e credita o Saldo BTM automaticamente após aprovação.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
-                  <button
-                    type="button"
-                    disabled={mpSaving || mpLoading}
-                    onClick={() => void handleSaveMercadoPago({ mode: 'TESTE' })}
-                    className={`h-9 px-3.5 rounded-lg text-xs font-extrabold transition-colors ${
-                      (mpConfig?.mode ?? 'TESTE') === 'TESTE'
-                        ? 'bg-[#FF6A00] text-white shadow-xs'
-                        : 'text-slate-600 hover:bg-white'
-                    }`}
-                  >
-                    MODO TESTE
-                  </button>
-                  <button
-                    type="button"
-                    disabled={mpSaving || mpLoading}
-                    onClick={() => void handleSaveMercadoPago({ mode: 'REAL' })}
-                    className={`h-9 px-3.5 rounded-lg text-xs font-extrabold transition-colors ${
-                      mpConfig?.mode === 'REAL'
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:bg-white'
-                    }`}
-                  >
-                    MODO REAL
-                  </button>
-                </div>
-              </div>
-
-              {mpLoading && !mpConfig ? (
-                <p className="text-xs text-slate-500">Carregando configuração do Mercado Pago...</p>
-              ) : (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void handleSaveMercadoPago();
-                  }}
-                  className="space-y-4"
-                >
-                  <div
-                    className={`rounded-xl px-3.5 py-2.5 text-xs font-bold flex flex-wrap items-center justify-between gap-2 border ${
-                      (mpConfig?.mode ?? 'TESTE') === 'TESTE'
-                        ? 'bg-amber-50 border-amber-200 text-amber-900'
-                        : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                    }`}
-                  >
-                    <span>
-                      Ambiente selecionado:{' '}
-                      <strong>
-                        {(mpConfig?.mode ?? 'TESTE') === 'TESTE'
-                          ? 'MODO TESTE (usa SOMENTE token TEST-)'
-                          : 'MODO REAL (usa SOMENTE token APP_USR-)'}
-                      </strong>
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold ${
-                        mpConfig?.activeTokenReady
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-red-600 text-white'
-                      }`}
-                    >
-                      {mpConfig?.activeTokenReady ? 'Token ativo pronto' : 'Token ativo pendente / inválido'}
-                    </span>
-                  </div>
-
-                  {mpConfig?.tokensDuplicated && (
-                    <div className="rounded-xl bg-red-50 border-2 border-red-300 px-3.5 py-2.5 text-xs font-bold text-red-800 flex items-start gap-2">
-                      <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                      <span>
-                        Atenção: o mesmo token estava salvo nos dois campos ({mpConfig.testTokenMasked}).
-                        Não é permitido usar o mesmo token em TESTE e PRODUÇÃO. Clique em <strong>Limpar</strong> no campo errado e cole o token correto (<strong>TEST-</strong> em TESTE e <strong>APP_USR-</strong> em PRODUÇÃO).
-                      </span>
-                    </div>
-                  )}
-
-                  {mpDuplicateInputError && (
-                    <div className="rounded-xl bg-red-50 border border-red-300 px-3.5 py-2 text-xs font-bold text-red-700 flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4 shrink-0" />
-                      <span>{mpDuplicateInputError}</span>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    {/* 1. Access Token PRODUÇÃO */}
-                    <div
-                      className={`rounded-xl border p-3.5 space-y-2 ${
-                        mpProdInputError || (mpConfig?.hasProdToken && !mpConfig?.prodTokenValid)
-                          ? 'border-red-300 bg-red-50/40'
-                          : 'border-emerald-200 bg-emerald-50/40'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className="text-xs font-extrabold text-slate-900">
-                          1. Access Token PRODUÇÃO (começa com APP_USR-)
-                        </label>
-                        <div className="flex items-center gap-1.5">
-                          {mpConfig?.hasProdToken ? (
-                            <span
-                              className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md font-mono-num ${
-                                mpConfig.prodTokenValid
-                                  ? 'text-emerald-700 bg-emerald-100'
-                                  : 'text-red-700 bg-red-100'
-                              }`}
-                            >
-                              {mpConfig.prodTokenValid ? 'Salvo' : 'Inválido'}: {mpConfig.prodTokenMasked}
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-extrabold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
-                              Não configurado
-                            </span>
-                          )}
-                          {(mpConfig?.hasProdToken || mpProdTokenInput) && (
-                            <button
-                              type="button"
-                              disabled={mpSaving}
-                              onClick={() => {
-                                setMpProdTokenInput('');
-                                if (mpConfig?.hasProdToken) {
-                                  void handleSaveMercadoPago({ clearProdToken: true });
-                                }
-                              }}
-                              className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700"
-                              title="Remover token de PRODUÇÃO salvo"
-                            >
-                              Limpar
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type={showMpProdToken ? 'text' : 'password'}
-                          name="mp_prod_access_token_field"
-                          value={mpProdTokenInput}
-                          onChange={(e) => setMpProdTokenInput(e.target.value)}
-                          placeholder={
-                            mpConfig?.prodTokenValid
-                              ? 'Cole um novo token APP_USR-... para substituir'
-                              : 'Cole aqui: APP_USR-0000000000000000-...'
-                          }
-                          autoComplete="new-password"
-                          spellCheck={false}
-                          className={`flex-1 h-10 px-3 rounded-lg border bg-white text-xs font-mono-num ${
-                            mpProdInputError ? 'border-red-400 text-red-900' : 'border-emerald-300'
-                          }`}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowMpProdToken((v) => !v)}
-                          className="h-10 w-10 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-50 text-slate-700 flex items-center justify-center shrink-0"
-                          title={showMpProdToken ? 'Ocultar' : 'Mostrar'}
-                        >
-                          {showMpProdToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
-                      {mpProdInputError && (
-                        <p className="text-[11px] font-extrabold text-red-700 bg-red-100/80 border border-red-200 rounded-lg px-2.5 py-1.5">
-                          {mpProdInputError}
-                        </p>
-                      )}
-                      {!mpProdInputError && mpConfig?.prodTokenError && (
-                        <p className="text-[11px] font-bold text-red-700 bg-red-100/70 border border-red-200 rounded-lg px-2.5 py-1.5">
-                          {mpConfig.prodTokenError}
-                        </p>
-                      )}
-                      <p className="text-[11px] text-slate-500">
-                        Aceita somente token que começa com <code className="font-mono-num font-bold text-slate-700">APP_USR-</code>. Usado exclusivamente no <strong>MODO REAL</strong>.
-                      </p>
-                    </div>
-
-                    {/* 2. Access Token TESTE */}
-                    <div
-                      className={`rounded-xl border p-3.5 space-y-2 ${
-                        mpTestInputError || (mpConfig?.hasTestToken && !mpConfig?.testTokenValid)
-                          ? 'border-red-300 bg-red-50/40'
-                          : 'border-amber-200 bg-amber-50/40'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className="text-xs font-extrabold text-slate-900">
-                          2. Access Token TESTE (começa com TEST-)
-                        </label>
-                        <div className="flex items-center gap-1.5">
-                          {mpConfig?.hasTestToken ? (
-                            <span
-                              className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md font-mono-num ${
-                                mpConfig.testTokenValid
-                                  ? 'text-emerald-700 bg-emerald-100'
-                                  : 'text-red-700 bg-red-100'
-                              }`}
-                            >
-                              {mpConfig.testTokenValid ? 'Salvo' : 'Inválido'}: {mpConfig.testTokenMasked}
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-extrabold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-md">
-                              Não configurado
-                            </span>
-                          )}
-                          {(mpConfig?.hasTestToken || mpTestTokenInput) && (
-                            <button
-                              type="button"
-                              disabled={mpSaving}
-                              onClick={() => {
-                                setMpTestTokenInput('');
-                                if (mpConfig?.hasTestToken) {
-                                  void handleSaveMercadoPago({ clearTestToken: true });
-                                }
-                              }}
-                              className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700"
-                              title="Remover token de TESTE salvo"
-                            >
-                              Limpar
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type={showMpTestToken ? 'text' : 'password'}
-                          name="mp_test_access_token_field"
-                          value={mpTestTokenInput}
-                          onChange={(e) => setMpTestTokenInput(e.target.value)}
-                          placeholder={
-                            mpConfig?.testTokenValid
-                              ? 'Cole um novo token TEST-... para substituir'
-                              : 'Cole aqui: TEST-0000000000000000-...'
-                          }
-                          autoComplete="new-password"
-                          spellCheck={false}
-                          className={`flex-1 h-10 px-3 rounded-lg border bg-white text-xs font-mono-num ${
-                            mpTestInputError ? 'border-red-400 text-red-900' : 'border-amber-300'
-                          }`}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowMpTestToken((v) => !v)}
-                          className="h-10 w-10 rounded-lg border border-amber-300 bg-white hover:bg-amber-50 text-slate-700 flex items-center justify-center shrink-0"
-                          title={showMpTestToken ? 'Ocultar' : 'Mostrar'}
-                        >
-                          {showMpTestToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
-                      {mpTestInputError && (
-                        <p className="text-[11px] font-extrabold text-red-700 bg-red-100/80 border border-red-200 rounded-lg px-2.5 py-1.5">
-                          {mpTestInputError}
-                        </p>
-                      )}
-                      {!mpTestInputError && mpConfig?.testTokenError && (
-                        <p className="text-[11px] font-bold text-red-700 bg-red-100/70 border border-red-200 rounded-lg px-2.5 py-1.5">
-                          {mpConfig.testTokenError}
-                        </p>
-                      )}
-                      <p className="text-[11px] text-slate-500">
-                        Aceita somente token que começa com <code className="font-mono-num font-bold text-slate-700">TEST-</code>. Usado exclusivamente no <strong>MODO TESTE</strong>.
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Public Keys (para pagamento com Cartão dentro do app via SDK Mercado Pago) */}
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    {/* Public Key TESTE */}
-                    <div
-                      className={`rounded-xl border p-3.5 space-y-2 ${
-                        mpTestPubKeyInputError || (mpConfig?.hasTestPublicKey && !mpConfig?.testPublicKeyValid)
-                          ? 'border-red-300 bg-red-50/40'
-                          : 'border-amber-200 bg-amber-50/30'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className="text-xs font-extrabold text-slate-900">
-                          Public Key TESTE (para Cartão em Teste)
-                        </label>
-                        <div className="flex items-center gap-1.5">
-                          {mpConfig?.hasTestPublicKey ? (
-                            <span
-                              className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md font-mono-num ${
-                                mpConfig.testPublicKeyValid
-                                  ? 'text-emerald-700 bg-emerald-100'
-                                  : 'text-red-700 bg-red-100'
-                              }`}
-                            >
-                              {mpConfig.testPublicKeyValid ? 'Salva' : 'Inválida'}: {mpConfig.testPublicKeyMasked}
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-extrabold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-md">
-                              Não configurada
-                            </span>
-                          )}
-                          {mpConfig?.hasTestPublicKey && (
-                            <button
-                              type="button"
-                              disabled={mpSaving}
-                              onClick={() => void handleSaveMercadoPago({ clearTestPublicKey: true })}
-                              className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700"
-                            >
-                              Limpar
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <input
-                        type="text"
-                        value={mpTestPublicKeyInput}
-                        onChange={(e) => setMpTestPublicKeyInput(e.target.value)}
-                        placeholder={
-                          mpConfig?.testPublicKeyValid
-                            ? 'Cole uma nova Public Key TEST-... para substituir'
-                            : 'Cole aqui: TEST-xxxxxxxx-xxxx-xxxx-...'
-                        }
-                        autoComplete="off"
-                        className={`w-full h-10 px-3 rounded-lg border bg-white text-xs font-mono-num ${
-                          mpTestPubKeyInputError ? 'border-red-400 text-red-900' : 'border-amber-300'
-                        }`}
-                      />
-                      {mpTestPubKeyInputError && (
-                        <p className="text-[11px] font-extrabold text-red-700 bg-red-100/80 border border-red-200 rounded-lg px-2.5 py-1.5">
-                          {mpTestPubKeyInputError}
-                        </p>
-                      )}
-                      {!mpTestPubKeyInputError && mpConfig?.testPublicKeyError && (
-                        <p className="text-[11px] font-bold text-red-700 bg-red-100/70 border border-red-200 rounded-lg px-2.5 py-1.5">
-                          {mpConfig.testPublicKeyError}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Public Key PRODUÇÃO */}
-                    <div
-                      className={`rounded-xl border p-3.5 space-y-2 ${
-                        mpProdPubKeyInputError || (mpConfig?.hasProdPublicKey && !mpConfig?.prodPublicKeyValid)
-                          ? 'border-red-300 bg-red-50/40'
-                          : 'border-emerald-200 bg-emerald-50/30'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className="text-xs font-extrabold text-slate-900">
-                          Public Key PRODUÇÃO (para Cartão Real)
-                        </label>
-                        <div className="flex items-center gap-1.5">
-                          {mpConfig?.hasProdPublicKey ? (
-                            <span
-                              className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md font-mono-num ${
-                                mpConfig.prodPublicKeyValid
-                                  ? 'text-emerald-700 bg-emerald-100'
-                                  : 'text-red-700 bg-red-100'
-                              }`}
-                            >
-                              {mpConfig.prodPublicKeyValid ? 'Salva' : 'Inválida'}: {mpConfig.prodPublicKeyMasked}
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-extrabold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
-                              Não configurada
-                            </span>
-                          )}
-                          {mpConfig?.hasProdPublicKey && (
-                            <button
-                              type="button"
-                              disabled={mpSaving}
-                              onClick={() => void handleSaveMercadoPago({ clearProdPublicKey: true })}
-                              className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700"
-                            >
-                              Limpar
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <input
-                        type="text"
-                        value={mpProdPublicKeyInput}
-                        onChange={(e) => setMpProdPublicKeyInput(e.target.value)}
-                        placeholder={
-                          mpConfig?.prodPublicKeyValid
-                            ? 'Cole uma nova Public Key APP_USR-... para substituir'
-                            : 'Cole aqui: APP_USR-xxxxxxxx-xxxx-xxxx-...'
-                        }
-                        autoComplete="off"
-                        className={`w-full h-10 px-3 rounded-lg border bg-white text-xs font-mono-num ${
-                          mpProdPubKeyInputError ? 'border-red-400 text-red-900' : 'border-emerald-300'
-                        }`}
-                      />
-                      {mpProdPubKeyInputError && (
-                        <p className="text-[11px] font-extrabold text-red-700 bg-red-100/80 border border-red-200 rounded-lg px-2.5 py-1.5">
-                          {mpProdPubKeyInputError}
-                        </p>
-                      )}
-                      {!mpProdPubKeyInputError && mpConfig?.prodPublicKeyError && (
-                        <p className="text-[11px] font-bold text-red-700 bg-red-100/70 border border-red-200 rounded-lg px-2.5 py-1.5">
-                          {mpConfig.prodPublicKeyError}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {mpConfig?.webhookUrl && (
-                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2">
-                      {isAiStudioEditMode() ? (
-                        <>
-                          <div className="min-w-0">
-                            <p className="text-[10px] font-extrabold uppercase text-slate-500">
-                              URL do Webhook Mercado Pago (visível apenas no modo edição)
-                            </p>
-                            <code className="text-[11px] font-mono-num font-bold text-slate-800 break-all allow-text-select">
-                              {mpConfig.webhookUrl}
-                            </code>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void navigator.clipboard?.writeText(mpConfig.webhookUrl);
-                              onNotify('ok', 'URL do Webhook copiada!');
-                            }}
-                            className="h-8 px-3 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-1 shrink-0"
-                          >
-                            <Copy className="w-3.5 h-3.5 text-[#FF6A00]" />
-                            Copiar URL
-                          </button>
-                        </>
-                      ) : (
-                        <div className="min-w-0">
-                          <p className="text-[10px] font-extrabold uppercase text-emerald-700">
-                            Webhook Mercado Pago Automático
-                          </p>
-                          <p className="text-xs font-bold text-slate-700">
-                            Ativo e configurado internamente em todos os pagamentos PIX e Cartão.
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[11px] text-slate-500">
-                      Access Tokens ficam criptografados no servidor; apenas a Public Key ativa é usada no navegador para tokenizar cartões.
-                    </p>
-                    <button
-                      type="submit"
-                      disabled={
-                        mpSaving ||
-                        Boolean(mpTestInputError) ||
-                        Boolean(mpProdInputError) ||
-                        Boolean(mpTestPubKeyInputError) ||
-                        Boolean(mpProdPubKeyInputError) ||
-                        Boolean(mpDuplicateInputError)
-                      }
-                      className="h-10 px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold shadow-xs disabled:opacity-50"
-                    >
-                      {mpSaving ? 'Salvando...' : 'Salvar Configuração Mercado Pago'}
-                    </button>
-                  </div>
-
-                  {/* Testar geração de PIX com o token ATIVO agora (PRODUÇÃO ou TESTE) e mostrar QR Code */}
-                  <div className="rounded-xl border border-orange-200 bg-[#FFF9F4] p-4 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <QrCode className="w-4 h-4 text-[#FF6A00]" />
-                        <div>
-                          <h3 className="text-xs font-extrabold text-slate-900">
-                            Testar geração de PIX ({mpConfig?.mode === 'REAL' ? 'MODO REAL · PRODUÇÃO' : 'MODO TESTE'})
-                          </h3>
-                          <p className="text-[11px] text-slate-500">
-                            Gera um QR Code PIX usando o token ativo agora:{' '}
-                            <strong className="text-slate-800">
-                              {mpConfig?.activeEnvironmentLabel || 'TESTE'}
-                            </strong>
-                            {mpConfig?.activeTokenMasked ? (
-                              <>
-                                {' '}
-                                (<code className="font-mono-num font-bold">{mpConfig.activeTokenMasked}</code>)
-                              </>
-                            ) : null}
-                            .
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <div className="flex items-center gap-1 bg-white border border-orange-200 rounded-lg px-2 h-9">
-                          <span className="text-[11px] font-bold text-slate-500">R$</span>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            value={mpTestPixValor}
-                            onChange={(e) => setMpTestPixValor(e.target.value)}
-                            className="w-16 text-xs font-extrabold font-mono-num text-slate-900 focus:outline-none"
-                            aria-label="Valor do PIX de teste"
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          disabled={mpTestPixBusy || !mpConfig?.activeTokenReady}
-                          onClick={() => void handleGenerateTestPix()}
-                          className="h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
-                        >
-                          <QrCode className="w-3.5 h-3.5" />
-                          {mpTestPixBusy ? 'Gerando PIX...' : 'Testar PIX e gerar QR Code'}
-                        </button>
-                      </div>
-                    </div>
-
-                    {!mpConfig?.activeTokenReady && (
-                      <p className="text-[11px] font-bold text-amber-800">
-                        {mpConfig?.mode === 'REAL'
-                          ? 'Salve um Access Token PRODUÇÃO válido (começando com APP_USR-) para gerar PIX em MODO REAL.'
-                          : 'Salve um Access Token TESTE válido (começando com TEST-) para gerar PIX em MODO TESTE.'}
-                      </p>
-                    )}
-
-                    {mpTestPixError && (
-                      <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs font-bold text-red-700">
-                        {mpTestPixError}
-                      </div>
-                    )}
-
-                    {mpTestPixResult && (
-                      <div className="rounded-xl bg-white border border-emerald-200 p-4 flex flex-col sm:flex-row items-center gap-4">
-                        <div className="p-2.5 bg-white border border-slate-200 rounded-xl shrink-0">
-                          {mpTestPixResult.qrCodeBase64 ? (
-                            <img
-                              src={`data:image/png;base64,${mpTestPixResult.qrCodeBase64}`}
-                              alt="QR Code PIX Mercado Pago"
-                              className="w-40 h-40 object-contain"
-                            />
-                          ) : mpTestPixResult.qrCode ? (
-                            <QRCodeSVG value={mpTestPixResult.qrCode} size={160} />
-                          ) : null}
-                        </div>
-                        <div className="flex-1 min-w-0 w-full space-y-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-xs font-extrabold text-emerald-700">
-                              PIX gerado com sucesso ({mpTestPixResult.mode === 'REAL' ? 'PRODUÇÃO' : 'TESTE'})!
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setMpTestPixResult(null)}
-                              className="text-[11px] font-bold text-slate-500 hover:text-slate-800"
-                            >
-                              Fechar
-                            </button>
-                          </div>
-                          <div className="flex flex-wrap gap-2 text-[11px] font-bold text-slate-700">
-                            <span className="bg-slate-100 px-2 py-0.5 rounded-md font-mono-num">
-                              ID MP: #{mpTestPixResult.mpPaymentId}
-                            </span>
-                            <span className="bg-amber-100 text-amber-900 px-2 py-0.5 rounded-md">
-                              Valor: {formatBRL(mpTestPixResult.amount)}
-                            </span>
-                            <span className="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md">
-                              Status: {mpTestPixResult.status}
-                            </span>
-                            <span className="bg-slate-100 px-2 py-0.5 rounded-md font-mono-num">
-                              Token ({mpTestPixResult.mode === 'REAL' ? 'PRODUÇÃO' : 'TESTE'}): {mpTestPixResult.tokenMasked}
-                            </span>
-                          </div>
-                          {mpTestPixResult.qrCode && (
-                            <div className="space-y-1.5">
-                              <p className="text-[10px] font-extrabold uppercase text-slate-500">
-                                PIX Copia e Cola ({mpTestPixResult.mode === 'REAL' ? 'Produção' : 'Teste'})
-                              </p>
-                              <div className="flex items-center gap-1.5">
-                                <input
-                                  type="text"
-                                  readOnly
-                                  value={mpTestPixResult.qrCode}
-                                  className="flex-1 h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-mono-num text-slate-700"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    void navigator.clipboard?.writeText(mpTestPixResult.qrCode);
-                                    onNotify('ok', 'Código PIX de teste copiado!');
-                                  }}
-                                  className="h-9 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1 shrink-0"
-                                >
-                                  <Copy className="w-3.5 h-3.5" />
-                                  Copiar PIX
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Rodapé claro: qual token está ativo de verdade agora */}
-                  <div
-                    className={`rounded-xl px-4 py-3 border-2 flex flex-wrap items-center justify-between gap-2 ${
-                      (mpConfig?.mode ?? 'TESTE') === 'REAL'
-                        ? 'bg-emerald-50 border-emerald-400 text-emerald-950'
-                        : 'bg-amber-50 border-amber-400 text-amber-950'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                          mpConfig?.activeTokenReady
-                            ? (mpConfig?.mode ?? 'TESTE') === 'REAL'
-                              ? 'bg-emerald-500'
-                              : 'bg-amber-500'
-                            : 'bg-red-500'
-                        }`}
-                      />
-                      <span className="text-sm font-black tracking-tight">
-                        Ativo agora:{' '}
-                        {(mpConfig?.mode ?? 'TESTE') === 'REAL' ? 'PRODUÇÃO' : 'TESTE'}
-                      </span>
-                    </div>
-                    <span className="text-xs font-extrabold font-mono-num">
-                      {mpConfig?.activeTokenReady
-                        ? `Token em uso: ${mpConfig.activeTokenMasked}`
-                        : (mpConfig?.mode ?? 'TESTE') === 'REAL'
-                        ? 'Nenhum token APP_USR- válido ativo'
-                        : 'Nenhum token TEST- válido ativo'}
-                    </span>
-                  </div>
-                </form>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              {/* Visualizar Senha ADM Salva */}
-              <div className="bg-white border border-[#FFD6BA] rounded-xl p-5 space-y-4 shadow-xs">
-                <div className="flex items-center gap-2.5 border-b border-orange-100 pb-3">
-                  <div className="w-9 h-9 rounded-lg bg-[#FFF4EC] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
-                    <KeyRound className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h2 className="text-sm font-extrabold text-slate-900">
-                      Senha Atual do ADM
-                    </h2>
-                    <p className="text-[11px] text-slate-500">
-                      Login principal: {admPasswordEmail}
-                    </p>
-                  </div>
-                </div>
-
-                {admPasswordLoading ? (
-                  <p className="text-xs text-slate-500">Carregando senha salva...</p>
-                ) : (
-                  <div className="space-y-3">
-                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-3.5 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-[11px] font-bold text-slate-600 uppercase">
-                          Senha salva do ADM
-                        </p>
-                        <p className="text-lg font-extrabold font-mono-num text-slate-900 tracking-wider mt-0.5 break-all">
-                          {admPasswordValue
-                            ? showAdmPassword
-                              ? admPasswordValue
-                              : '•'.repeat(Math.max(8, admPasswordValue.length))
-                            : admPasswordConfigured
-                            ? 'Configurada (redefina ao lado)'
-                            : 'Não configurada'}
-                        </p>
-                      </div>
-                      {admPasswordValue && (
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => setShowAdmPassword((v) => !v)}
-                            className="h-9 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5"
-                          >
-                            {showAdmPassword ? (
-                              <>
-                                <EyeOff className="w-3.5 h-3.5" />
-                                Ocultar
-                              </>
-                            ) : (
-                              <>
-                                <Eye className="w-3.5 h-3.5" />
-                                Ver senha
-                              </>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (navigator.clipboard && admPasswordValue) {
-                                void navigator.clipboard.writeText(admPasswordValue);
-                                onNotify('ok', 'Senha do ADM copiada!');
-                              }
-                            }}
-                            className="h-9 px-3 rounded-lg border border-orange-200 bg-white hover:bg-orange-50 text-slate-800 text-xs font-bold inline-flex items-center gap-1"
-                          >
-                            <Copy className="w-3.5 h-3.5 text-[#FF6A00]" />
-                            Copiar
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-slate-500">
-                      Esta senha funciona tanto para entrar no painel do ADM quanto para
-                      liberar Financeiro, Pagar e Receber e exclusão de sócios.
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* Trocar Senha ADM (salva direto no Firestore + opção de link Firebase) */}
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const cfgPwdErr = validateStrongPassword(configNewAdmPwd);
-                  if (cfgPwdErr) {
-                    onNotify('err', cfgPwdErr);
-                    return;
-                  }
-                  if (configNewAdmPwd !== configConfirmAdmPwd) {
-                    onNotify('err', 'A confirmação da senha não confere.');
-                    return;
-                  }
-                  const ok = await runAdmCall(
-                    () =>
-                      apiFetch('/api/adm/set-master-password', {
-                        method: 'POST',
-                        body: JSON.stringify({
-                          newPassword: configNewAdmPwd,
-                        }),
-                      }),
-                    'Senha do ADM atualizada com sucesso!'
-                  );
-                  if (ok) {
-                    setConfigChangeEmailCode('');
-                    setConfigChangeCodeSentMsg(null);
-                    setConfigNewAdmPwd('');
-                    setConfigConfirmAdmPwd('');
-                    setAdmPasswordConfigured(true);
-                    void loadAdmPasswordConfig();
-                  }
-                }}
-                className="bg-white border border-[#FFD6BA] rounded-xl p-5 space-y-3.5 shadow-xs"
-              >
-                <div className="flex items-center gap-2.5 border-b border-orange-100 pb-3">
-                  <div className="w-9 h-9 rounded-lg bg-[#FFF4EC] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
-                    <ShieldCheck className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h2 className="text-sm font-extrabold text-slate-900">
-                      Trocar Senha do ADM
-                    </h2>
-                    <p className="text-[11px] text-slate-500">
-                      Salva a nova senha master do Financeiro e Configurações direto no Firestore, ou envie o link de redefinição do login pelo Firebase.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <button
-                    type="button"
-                    disabled={configChangeSendingCode}
-                    onClick={async () => {
-                      const targetEmail = (admPasswordEmail || 'beto.maced@gmail.com')
-                        .trim()
-                        .toLowerCase();
-                      setConfigChangeSendingCode(true);
-                      setConfigChangeCodeSentMsg(null);
-                      try {
-                        const { exists } = await checkRegisteredAccountForPasswordReset(
-                          targetEmail,
-                          'ADM'
-                        );
-                        if (!exists) {
-                          onNotify('err', ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
-                          return;
-                        }
-                        await sendPasswordResetEmail(auth, targetEmail);
-                        setConfigChangeCodeSentMsg(
-                          `Link para redefinir senha enviado para ${targetEmail}. Abra o link recebido no seu e-mail (ou spam) para criar uma nova senha.`
-                        );
-                      } catch {
-                        onNotify(
-                          'err',
-                          'Não foi possível enviar o link de redefinição de senha pelo Firebase.'
-                        );
-                      } finally {
-                        setConfigChangeSendingCode(false);
-                      }
-                    }}
-                    className="w-full h-9 rounded-lg border border-[#FFD6BA] bg-[#FFF4EC] hover:bg-[#FFE8D6] text-[#FF6A00] text-xs font-extrabold disabled:opacity-50"
-                  >
-                    {configChangeSendingCode
-                      ? 'Enviando link...'
-                      : 'Enviar link de redefinição de senha (Firebase)'}
-                  </button>
-                  {configChangeCodeSentMsg && (
-                    <p className="text-[11px] font-bold text-emerald-700">
-                      {configChangeCodeSentMsg}
-                    </p>
-                  )}
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Nova Senha do ADM (mín. 8 caracteres, letras e números) *
-                  </label>
-                  <PasswordInput
-                    required
-                    minLength={8}
-                    value={configNewAdmPwd}
-                    onChange={(e) => setConfigNewAdmPwd(e.target.value)}
-                    placeholder="Mín. 8 caracteres com letras e números"
-                    className="w-full h-9 px-3 rounded-lg border border-orange-200 text-xs focus:outline-none focus:border-[#FF6A00]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Confirmar Nova Senha *
-                  </label>
-                  <PasswordInput
-                    required
-                    minLength={8}
-                    value={configConfirmAdmPwd}
-                    onChange={(e) => setConfigConfirmAdmPwd(e.target.value)}
-                    placeholder="Repita a nova senha..."
-                    className="w-full h-9 px-3 rounded-lg border border-orange-200 text-xs focus:outline-none focus:border-[#FF6A00]"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isWorking}
-                  className="w-full h-10 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold disabled:opacity-50"
-                >
-                  Salvar nova senha
-                </button>
-              </form>
-            </div>
-
-            <AdmEditableTermsSection
-              configuracoes={data.configuracoes}
-              apiFetch={apiFetch}
-              onRefresh={onRefresh}
-              onNotify={onNotify}
-            />
-
-            {/* Limpeza geral de usuários e CPFs (manter apenas ADM) */}
-            <div className="bg-white border-2 border-red-200 rounded-2xl p-5 space-y-3 shadow-xs">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <h2 className="text-sm font-extrabold text-red-700 flex items-center gap-1.5">
-                    <Trash2 className="w-4 h-4" />
-                    Limpar todos os usuários e CPFs (manter apenas o ADM)
-                  </h2>
-                  <p className="text-xs text-slate-600">
-                    Apaga definitivamente do Firestore todos os Clientes, Entregadores, Lojas, Colaboradores, Sócios, pedidos antigos e CPFs cadastrados, mantendo apenas a conta do ADM e as configurações do sistema.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPurgeUsersConfirmText('');
-                    setPurgeUsersError(null);
-                    setPurgeUsersResult(null);
-                    setPurgeUsersModalOpen(true);
-                  }}
-                  className="h-10 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs shrink-0 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Limpar usuários e CPFs agora
-                </button>
-              </div>
-            </div>
-              </>
-            )}
           </div>
         )}
       </section>
@@ -7282,33 +6217,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      openAdmPwdPrompt({
-                        title: `Pagar e Receber — ${activeGearLoja.nome}`,
-                        subtitle:
-                          'Informe a senha do ADM para abrir os valores a pagar e receber.',
-                        confirmLabel: 'Abrir Financeiro da Loja',
-                        onConfirm: async (pwd) => {
-                          await apiFetch('/api/adm/verify-password', {
-                            method: 'POST',
-                            body: JSON.stringify({ password: pwd }),
-                          });
-                          setLojaFinanceUnlockedPwd(pwd);
-                          setLojaGearMode('FINANCEIRO');
-                        },
-                      });
-                    }}
-                    className="w-full h-10 px-3.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-left text-xs font-bold text-slate-800 flex items-center justify-between"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Lock className="w-4 h-4 text-[#FF6A00]" />
-                      Pagar e Receber
-                    </span>
-                    <span className="text-[11px] text-slate-500">Exige senha ADM</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
                       setNotifyTargetModal({
                         open: true,
                         portal: 'LOJA',
@@ -7545,111 +6453,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     </button>
                   </div>
                 </form>
-              )}
-
-              {lojaGearMode === 'FINANCEIRO' && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
-                      <p className="text-[11px] font-bold text-emerald-800">
-                        Tem para receber
-                      </p>
-                      <p className="text-lg font-extrabold font-mono-num text-emerald-900 mt-0.5">
-                        {formatBRL(activeGearLoja.saldoReceber)}
-                      </p>
-                    </div>
-                    <div className="bg-red-50 border border-red-200 rounded-xl p-3">
-                      <p className="text-[11px] font-bold text-red-800">
-                        Deve ao BTMFood
-                      </p>
-                      <p className="text-lg font-extrabold font-mono-num text-red-900 mt-0.5">
-                        {formatBRL(activeGearLoja.saldoDevedor ?? '0')}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Valor específico (opcional — deixe vazio para liquidar tudo)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={lojaSettleAmount}
-                      onChange={(e) => setLojaSettleAmount(e.target.value)}
-                      placeholder="Ex: 50.00"
-                      className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono-num"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={
-                        isWorking || toCents(activeGearLoja.saldoReceber) <= 0
-                      }
-                      onClick={() =>
-                        void runAdmCall(
-                          () =>
-                            apiFetch('/api/adm/finance/settle', {
-                              method: 'POST',
-                              body: JSON.stringify({
-                                tipo: 'LOJA',
-                                id: activeGearLoja.id,
-                                action: 'PAGAR',
-                                amount: lojaSettleAmount
-                                  ? Number(lojaSettleAmount)
-                                  : undefined,
-                                admPassword: lojaFinanceUnlockedPwd,
-                              }),
-                            }),
-                          `Repasse pago para ${activeGearLoja.nome}!`
-                        )
-                      }
-                      className="h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold disabled:opacity-40"
-                    >
-                      Pagar Loja
-                    </button>
-                    <button
-                      type="button"
-                      disabled={
-                        isWorking || toCents(activeGearLoja.saldoDevedor ?? '0') <= 0
-                      }
-                      onClick={() =>
-                        void runAdmCall(
-                          () =>
-                            apiFetch('/api/adm/finance/settle', {
-                              method: 'POST',
-                              body: JSON.stringify({
-                                tipo: 'LOJA',
-                                id: activeGearLoja.id,
-                                action: 'RECEBER',
-                                amount: lojaSettleAmount
-                                  ? Number(lojaSettleAmount)
-                                  : undefined,
-                                admPassword: lojaFinanceUnlockedPwd,
-                              }),
-                            }),
-                          `Recebimento de ${activeGearLoja.nome} baixado!`
-                        )
-                      }
-                      className="h-9 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold disabled:opacity-40"
-                    >
-                      Receber da Loja
-                    </button>
-                  </div>
-
-                  {isAiStudioEditMode() && (
-                    <button
-                      type="button"
-                      onClick={() => setLojaGearMode('MENU')}
-                      className="w-full h-9 rounded-lg border border-slate-200 text-xs font-bold text-slate-700"
-                    >
-                      Voltar
-                    </button>
-                  )}
-                </div>
               )}
             </div>
           </div>
@@ -8111,53 +6914,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      openAdmPwdPrompt({
-                        title: `Pagar e Receber — ${activeGearDriver.nome}`,
-                        subtitle:
-                          'Informe a senha do ADM para abrir os valores a pagar e receber.',
-                        confirmLabel: 'Abrir Financeiro do Entregador',
-                        onConfirm: async (pwd) => {
-                          await apiFetch('/api/adm/verify-password', {
-                            method: 'POST',
-                            body: JSON.stringify({ password: pwd }),
-                          });
-                          setDriverFinanceUnlockedPwd(pwd);
-                          setDriverGearMode('FINANCEIRO');
-                        },
-                      });
-                    }}
-                    className="w-full h-10 px-3.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-left text-xs font-bold text-slate-800 flex items-center justify-between"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Lock className="w-4 h-4 text-[#FF6A00]" />
-                      Pagar e Receber
-                    </span>
-                    <span className="text-[11px] text-slate-500">Exige senha ADM</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditDriverSaldoReceber(
-                        Number(activeGearDriver.saldoReceber || 0).toFixed(2)
-                      );
-                      setEditDriverLiberadoReceber(
-                        Number(activeGearDriver.totalPago || 0).toFixed(2)
-                      );
-                      setDriverGearMode('SALDO');
-                    }}
-                    className="w-full h-10 px-3.5 rounded-lg border border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFEEE0] text-left text-xs font-extrabold text-[#B84700] flex items-center justify-between"
-                  >
-                    <span className="flex items-center gap-2">
-                      <DollarSign className="w-4 h-4 text-[#FF6A00]" />
-                      Editar saldo
-                    </span>
-                    <span className="text-[11px] text-[#FF6A00]">Sempre exige senha ADM</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
                       setNotifyTargetModal({
                         open: true,
                         portal: 'ENTREGADOR',
@@ -8373,252 +7129,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                       className="flex-1 h-9 rounded-lg bg-[#FF6A00] text-white text-xs font-extrabold"
                     >
                       Salvar Alterações
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {driverGearMode === 'FINANCEIRO' && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
-                      <p className="text-[11px] font-bold text-emerald-800">
-                        Saldo a receber
-                      </p>
-                      <p className="text-lg font-extrabold font-mono-num text-emerald-900 mt-0.5">
-                        {formatBRL(activeGearDriver.saldoReceber)}
-                      </p>
-                    </div>
-                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-3">
-                      <p className="text-[11px] font-bold text-[#B84700]">
-                        Liberado para receber
-                      </p>
-                      <p className="text-lg font-extrabold font-mono-num text-[#FF6A00] mt-0.5">
-                        {formatBRL(activeGearDriver.totalPago)}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="bg-red-50 border border-red-200 rounded-xl p-3 flex items-center justify-between gap-2">
-                    <div>
-                      <p className="text-[11px] font-bold text-red-800">
-                        Deve ao BTMFood
-                      </p>
-                      <p className="text-base font-extrabold font-mono-num text-red-900">
-                        {formatBRL(activeGearDriver.saldoDevedor ?? '0')}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditDriverSaldoReceber(
-                          Number(activeGearDriver.saldoReceber || 0).toFixed(2)
-                        );
-                        setEditDriverLiberadoReceber(
-                          Number(activeGearDriver.totalPago || 0).toFixed(2)
-                        );
-                        setDriverGearMode('SALDO');
-                      }}
-                      className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0"
-                    >
-                      <Lock className="w-3 h-3" />
-                      Editar saldo
-                    </button>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Valor específico (opcional — deixe vazio para liquidar tudo)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={driverSettleAmount}
-                      onChange={(e) => setDriverSettleAmount(e.target.value)}
-                      placeholder="Ex: 40.00"
-                      className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono-num"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={
-                        isWorking || toCents(activeGearDriver.saldoReceber) <= 0
-                      }
-                      onClick={() =>
-                        void runAdmCall(
-                          () =>
-                            apiFetch('/api/adm/finance/settle', {
-                              method: 'POST',
-                              body: JSON.stringify({
-                                tipo: 'ENTREGADOR',
-                                id: activeGearDriver.id,
-                                action: 'PAGAR',
-                                amount: driverSettleAmount
-                                  ? Number(driverSettleAmount)
-                                  : undefined,
-                                admPassword: driverFinanceUnlockedPwd,
-                              }),
-                            }),
-                          `Repasse pago para ${activeGearDriver.nome}!`
-                        )
-                      }
-                      className="h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold disabled:opacity-40"
-                    >
-                      Pagar Entregador
-                    </button>
-                    <button
-                      type="button"
-                      disabled={
-                        isWorking ||
-                        toCents(activeGearDriver.saldoDevedor ?? '0') <= 0
-                      }
-                      onClick={() =>
-                        void runAdmCall(
-                          () =>
-                            apiFetch('/api/adm/finance/settle', {
-                              method: 'POST',
-                              body: JSON.stringify({
-                                tipo: 'ENTREGADOR',
-                                id: activeGearDriver.id,
-                                action: 'RECEBER',
-                                amount: driverSettleAmount
-                                  ? Number(driverSettleAmount)
-                                  : undefined,
-                                admPassword: driverFinanceUnlockedPwd,
-                              }),
-                            }),
-                          `Recebimento de ${activeGearDriver.nome} baixado!`
-                        )
-                      }
-                      className="h-9 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold disabled:opacity-40"
-                    >
-                      Receber Dele
-                    </button>
-                  </div>
-
-                  {isAiStudioEditMode() && (
-                    <button
-                      type="button"
-                      onClick={() => setDriverGearMode('MENU')}
-                      className="w-full h-9 rounded-lg border border-slate-200 text-xs font-bold text-slate-700"
-                    >
-                      Voltar
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {driverGearMode === 'SALDO' && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const parsedSaldo = Number(
-                      editDriverSaldoReceber.replace(',', '.')
-                    );
-                    const parsedLiberado = Number(
-                      editDriverLiberadoReceber.replace(',', '.')
-                    );
-                    if (
-                      !Number.isFinite(parsedSaldo) ||
-                      parsedSaldo < 0 ||
-                      !Number.isFinite(parsedLiberado) ||
-                      parsedLiberado < 0
-                    ) {
-                      onNotify(
-                        'err',
-                        'Informe valores numéricos válidos (maiores ou iguais a zero).'
-                      );
-                      return;
-                    }
-                    openAdmPwdPrompt({
-                      title: `Confirmar edição de saldo — ${activeGearDriver.nome}`,
-                      subtitle: `Saldo a receber: ${formatBRL(parsedSaldo)} · Liberado para receber: ${formatBRL(parsedLiberado)}. Digite a senha do ADM para confirmar.`,
-                      confirmLabel: 'Confirmar alteração de saldo',
-                      onConfirm: async (admPassword) => {
-                        await apiFetch(
-                          `/api/adm/entregadores/${activeGearDriver.id}/saldo`,
-                          {
-                            method: 'POST',
-                            body: JSON.stringify({
-                              saldoReceber: parsedSaldo,
-                              liberadoReceber: parsedLiberado,
-                              admPassword,
-                            }),
-                          }
-                        );
-                        await onRefresh();
-                        onNotify(
-                          'ok',
-                          `Saldo de ${activeGearDriver.nome} atualizado com sucesso!`
-                        );
-                        setDriverGearMode('MENU');
-                      },
-                    });
-                  }}
-                  className="space-y-3"
-                >
-                  <div className="rounded-xl bg-[#FFF8F3] border border-[#FFD6BA] p-3 text-[11px] text-[#7A2E00] flex items-start gap-2">
-                    <Lock className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
-                    <span>
-                      Por segurança, <strong>toda alteração de saldo</strong> solicita a senha do ADM antes de salvar.
-                    </span>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Saldo a receber (R$)
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      required
-                      value={editDriverSaldoReceber}
-                      onChange={(e) =>
-                        setEditDriverSaldoReceber(
-                          e.target.value.replace(/[^0-9.,]/g, '')
-                        )
-                      }
-                      placeholder="0.00"
-                      className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-bold focus:outline-none focus:border-[#FF6A00]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Liberado para receber (R$)
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      required
-                      value={editDriverLiberadoReceber}
-                      onChange={(e) =>
-                        setEditDriverLiberadoReceber(
-                          e.target.value.replace(/[^0-9.,]/g, '')
-                        )
-                      }
-                      placeholder="0.00"
-                      className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-bold focus:outline-none focus:border-[#FF6A00]"
-                    />
-                  </div>
-
-                  <div className="flex gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setDriverGearMode('MENU')}
-                      className="h-10 px-4 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
-                    >
-                      Voltar
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={isWorking}
-                      className="flex-1 h-10 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      <Lock className="w-3.5 h-3.5" />
-                      Salvar saldo (pede senha ADM)
                     </button>
                   </div>
                 </form>
@@ -8924,7 +7434,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             </div>
             <div className="p-5 space-y-3">
               <div className="grid grid-cols-2 gap-2">
-                {ADM_SIDEBAR_TABS.filter((tab) => tab !== 'Configurações').map((tab) => (
+                {ADM_SIDEBAR_TABS.filter((tab) => tab !== 'Caixa').map((tab) => (
                   <label
                     key={tab}
                     className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-bold cursor-pointer"
@@ -9091,7 +7601,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               {admPasswordConfigured === false ? (
                 <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
                   Você ainda não criou a senha master do ADM. Abra a aba{' '}
-                  <strong>Financeiro</strong> primeiro para criar sua senha.
+                  <strong>Caixa</strong> primeiro para criar sua senha.
                 </div>
               ) : (
                 <>

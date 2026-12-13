@@ -14,6 +14,7 @@ export const BTMFOOD_PROMO_PIZZA_URL =
 
 export const ADM_SIDEBAR_TABS = [
   'Meu Painel',
+  'Caixa',
   'Loja',
   'Entregador',
   'Cliente',
@@ -24,9 +25,7 @@ export const ADM_SIDEBAR_TABS = [
   'Cartões Presente BTM',
   'Sócios',
   'Colaboradores',
-  'Financeiro',
   'Registros',
-  'Configurações',
 ] as const;
 
 export const SOCIO_PERMISSION_TABS = [
@@ -37,7 +36,6 @@ export const SOCIO_PERMISSION_TABS = [
   'Pedidos',
   'Cupom e Avisos',
   'Cupom Especial',
-  'Financeiro',
 ] as const;
 
 export type AdmSidebarTab = (typeof ADM_SIDEBAR_TABS)[number];
@@ -684,7 +682,11 @@ export interface Pedido {
   codigoEntrega: string;
   codigoDevolucaoLoja?: string;
   clienteConfirmouRecebimento?: boolean;
+  confirmadoAutomaticamenteApp?: boolean;
+  entregueEm?: string | null;
   avaliacaoEntregador?: number | null;
+  avaliacaoLoja?: number | null;
+  avaliadoEm?: string | null;
   gorjetaEntregador?: string;
   gorjetaForma?: string;
   taxaServicoLojaProprio?: string;
@@ -2869,5 +2871,208 @@ export const DRIVER_SIGNUP_VEHICLE_OPTIONS: Array<{
   { id: 'BIKE_ELETRICA', label: 'Bike elétrica', defaultMaxKm: 4 },
   { id: 'MOTO', label: 'Moto', defaultMaxKm: 7 },
 ];
+
+export const DELIVERY_AUTO_CONFIRM_MS = 3 * 60 * 60 * 1000; // 3 horas
+
+export function getPedidoDeliveredAtMs(
+  pedido: Pick<Pedido, 'status' | 'entregueEm' | 'updatedAt'>
+): number | null {
+  if (pedido.status !== 'ENTREGUE') return null;
+  const raw = pedido.entregueEm || pedido.updatedAt;
+  if (!raw) return null;
+  const ms = Date.parse(String(raw));
+  return Number.isFinite(ms) ? ms : null;
+}
+
+export function isDeliveryAutoConfirmedByApp(
+  pedido: Pick<
+    Pedido,
+    | 'status'
+    | 'clienteConfirmouRecebimento'
+    | 'confirmadoAutomaticamenteApp'
+    | 'entregueEm'
+    | 'updatedAt'
+  >,
+  nowMs: number = Date.now()
+): boolean {
+  if (pedido.status !== 'ENTREGUE') return false;
+  if (pedido.confirmadoAutomaticamenteApp) return true;
+  if (pedido.clienteConfirmouRecebimento) return false;
+  const deliveredMs = getPedidoDeliveredAtMs(pedido);
+  if (deliveredMs === null) return false;
+  return nowMs - deliveredMs >= DELIVERY_AUTO_CONFIRM_MS;
+}
+
+export function getDeliveryAutoConfirmRemainingMs(
+  pedido: Pick<
+    Pedido,
+    | 'status'
+    | 'clienteConfirmouRecebimento'
+    | 'confirmadoAutomaticamenteApp'
+    | 'entregueEm'
+    | 'updatedAt'
+  >,
+  nowMs: number = Date.now()
+): number {
+  if (
+    pedido.status !== 'ENTREGUE' ||
+    pedido.clienteConfirmouRecebimento ||
+    pedido.confirmadoAutomaticamenteApp
+  ) {
+    return 0;
+  }
+  const deliveredMs = getPedidoDeliveredAtMs(pedido);
+  if (deliveredMs === null) return DELIVERY_AUTO_CONFIRM_MS;
+  return Math.max(0, DELIVERY_AUTO_CONFIRM_MS - (nowMs - deliveredMs));
+}
+
+export function isOrderRatedByCustomer(
+  pedido: Pick<
+    Pedido,
+    'status' | 'tipoEntrega' | 'avaliacaoLoja' | 'avaliacaoEntregador'
+  >
+): boolean {
+  if (pedido.status !== 'ENTREGUE') return false;
+  const storeStars = Number(pedido.avaliacaoLoja ?? 0);
+  if (!Number.isFinite(storeStars) || storeStars < 1) return false;
+  if (pedido.tipoEntrega === 'RETIRADA') return true;
+  const driverStars = Number(pedido.avaliacaoEntregador ?? 0);
+  return Number.isFinite(driverStars) && driverStars >= 1;
+}
+
+export function isOrderEligibleForLoyaltyPoints(
+  pedido: Pick<
+    Pedido,
+    'status' | 'valorTotal' | 'tipoEntrega' | 'avaliacaoLoja' | 'avaliacaoEntregador'
+  >
+): boolean {
+  return Number(pedido.valorTotal || 0) > 0 && isOrderRatedByCustomer(pedido);
+}
+
+// =========================================================================
+// CAIXA DO ADM (MOVIMENTAÇÕES, PAGAMENTOS, DEVOLUÇÕES & AJUSTE FINANCEIRO)
+// =========================================================================
+
+export const CAIXA_MOVIMENTACOES_CONFIG_KEY = 'btm_caixa_movimentacoes_v1';
+export const CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY = 'btm_caixa_ajuste_financeiro_v1';
+
+export type CaixaMovimentacaoTipo =
+  | 'PAGAMENTO_LOJA'
+  | 'PAGAMENTO_ENTREGADOR'
+  | 'DEVOLUCAO_CLIENTE'
+  | 'RECEBIMENTO_LOJA'
+  | 'RECEBIMENTO_ENTREGADOR';
+
+export type CaixaFormaPagamento =
+  | 'Pix'
+  | 'Dinheiro'
+  | 'Transferência'
+  | 'Estorno'
+  | 'Crédito no App';
+
+export interface CaixaMovimentacao {
+  id: string;
+  tipo: CaixaMovimentacaoTipo;
+  direcao: 'ENTRADA' | 'SAIDA' | 'DEVOLUCAO';
+  valor: string;
+  dataHora: string;
+  quemFez: string;
+  paraQuem: string;
+  motivo: string;
+  formaPagamento: CaixaFormaPagamento;
+  status: 'PAGO' | 'DEVOLVIDO' | 'RECEBIDO';
+  alvoId?: number | null;
+  alvoTipo?: 'LOJA' | 'ENTREGADOR' | 'CLIENTE' | null;
+  pedidoId?: number | null;
+  lojaId?: number | null;
+  lojaNome?: string;
+  cidade?: string;
+  descontoLojista?: string;
+}
+
+export interface CaixaAjusteFinanceiroConfig {
+  taxaEntregaPadrao: number;
+  valorMinimoPedido: number;
+  taxaCancelamento: number;
+  formasPagamentoAceitas: {
+    pix: boolean;
+    cartao: boolean;
+    dinheiro: boolean;
+    saldo: boolean;
+  };
+  repasseModo: 'MANUAL' | 'AUTOMATICO';
+  repassePrazoDias: number;
+}
+
+export const DEFAULT_CAIXA_AJUSTE_FINANCEIRO: CaixaAjusteFinanceiroConfig = {
+  taxaEntregaPadrao: 5,
+  valorMinimoPedido: 15,
+  taxaCancelamento: 0,
+  formasPagamentoAceitas: {
+    pix: true,
+    cartao: true,
+    dinheiro: true,
+    saldo: true,
+  },
+  repasseModo: 'MANUAL',
+  repassePrazoDias: 7,
+};
+
+export function parseCaixaMovimentacoes(
+  configs: Array<{ chave: string; valor: string }> | undefined | null
+): CaixaMovimentacao[] {
+  const row = (Array.isArray(configs) ? configs : []).find(
+    (c) => c.chave === CAIXA_MOVIMENTACOES_CONFIG_KEY
+  );
+  if (!row?.valor) return [];
+  try {
+    const parsed = JSON.parse(row.valor);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is CaixaMovimentacao => Boolean(item && typeof item === 'object' && item.id))
+      .sort((a, b) => Date.parse(b.dataHora || '') - Date.parse(a.dataHora || ''));
+  } catch {
+    return [];
+  }
+}
+
+export function parseCaixaAjusteFinanceiro(
+  configs: Array<{ chave: string; valor: string }> | undefined | null
+): CaixaAjusteFinanceiroConfig {
+  const row = (Array.isArray(configs) ? configs : []).find(
+    (c) => c.chave === CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY
+  );
+  if (!row?.valor) return { ...DEFAULT_CAIXA_AJUSTE_FINANCEIRO };
+  try {
+    const parsed = JSON.parse(row.valor) as Partial<CaixaAjusteFinanceiroConfig>;
+    return {
+      taxaEntregaPadrao: Math.max(
+        0,
+        Number(parsed.taxaEntregaPadrao ?? DEFAULT_CAIXA_AJUSTE_FINANCEIRO.taxaEntregaPadrao) || 0
+      ),
+      valorMinimoPedido: Math.max(
+        0,
+        Number(parsed.valorMinimoPedido ?? DEFAULT_CAIXA_AJUSTE_FINANCEIRO.valorMinimoPedido) || 0
+      ),
+      taxaCancelamento: Math.max(
+        0,
+        Number(parsed.taxaCancelamento ?? DEFAULT_CAIXA_AJUSTE_FINANCEIRO.taxaCancelamento) || 0
+      ),
+      formasPagamentoAceitas: {
+        pix: parsed.formasPagamentoAceitas?.pix !== false,
+        cartao: parsed.formasPagamentoAceitas?.cartao !== false,
+        dinheiro: parsed.formasPagamentoAceitas?.dinheiro !== false,
+        saldo: parsed.formasPagamentoAceitas?.saldo !== false,
+      },
+      repasseModo: parsed.repasseModo === 'AUTOMATICO' ? 'AUTOMATICO' : 'MANUAL',
+      repassePrazoDias: Math.max(
+        1,
+        Math.min(60, Math.round(Number(parsed.repassePrazoDias ?? 7) || 7))
+      ),
+    };
+  } catch {
+    return { ...DEFAULT_CAIXA_AJUSTE_FINANCEIRO };
+  }
+}
 
 

@@ -49,6 +49,7 @@ import {
   BTMFOOD_TERMO_CLIENTE,
   BTMFOOD_TERMO_ENTREGADOR,
   BTMFOOD_TERMO_LOJA,
+  CAIXA_MOVIMENTACOES_CONFIG_KEY,
   DRIVER_VEHICLE_REQUESTS_CONFIG_KEY,
   GIFT_CARDS_CONFIG_KEY,
   ORDER_MP_PAYMENTS_CONFIG_KEY,
@@ -56,6 +57,9 @@ import {
   TERMS_CONFIG_KEY_ENTREGADOR,
   TERMS_CONFIG_KEY_LOJA,
   WALLET_TOPUPS_CONFIG_KEY,
+  type CaixaFormaPagamento,
+  type CaixaMovimentacao,
+  parseCaixaMovimentacoes,
   areSameCity,
   calculateOrderPricing,
   getLojaFreteProprio,
@@ -1345,6 +1349,207 @@ export async function executeFirestoreApi<T = unknown>(
       );
     }
     return { ok: true } as T;
+  }
+
+  if (pathname === '/api/adm/caixa/pagar' && method === 'POST') {
+    const tipo = String(body.tipo ?? '').toUpperCase();
+    const id = Number(body.id);
+    if (!['LOJA', 'ENTREGADOR'].includes(tipo) || !Number.isInteger(id) || id <= 0) {
+      throw new Error('Dados inválidos para pagamento no Caixa.');
+    }
+    const formaRaw = String(body.formaPagamento ?? 'Pix').trim();
+    const formaPagamento: CaixaFormaPagamento =
+      formaRaw === 'Dinheiro' || formaRaw === 'Transferência' ? formaRaw : 'Pix';
+    const admNome = String(
+      body.admNome || auth.currentUser?.displayName || auth.currentUser?.email || 'ADM'
+    ).trim();
+
+    const colName = tipo === 'LOJA' ? 'lojas' : 'entregadores';
+    const found = await findDocById<{
+      id: number;
+      nome: string;
+      cidade?: string;
+      saldoReceber?: string;
+      totalPago?: string;
+    }>(colName, id);
+    if (!found) {
+      throw new Error(`${tipo === 'LOJA' ? 'Loja' : 'Entregador'} não encontrado.`);
+    }
+
+    const curReceberCents = Math.max(0, toCents(found.data.saldoReceber));
+    const curTotalPagoCents = Math.max(0, toCents(found.data.totalPago));
+    const requestedValor =
+      body.valor !== undefined && body.valor !== null && body.valor !== ''
+        ? Number(String(body.valor).replace(',', '.'))
+        : undefined;
+    const payCents =
+      requestedValor !== undefined && Number.isFinite(requestedValor) && requestedValor > 0
+        ? Math.min(curReceberCents, toCents(requestedValor))
+        : curReceberCents;
+    if (payCents <= 0) {
+      throw new Error('Não há saldo a pagar para este cadastro.');
+    }
+
+    const valorStr = fromCents(payCents).toFixed(2);
+    const motivo =
+      String(body.motivo ?? '').trim() ||
+      (tipo === 'LOJA'
+        ? `Pagamento de repasse ao lojista (${formaPagamento})`
+        : `Pagamento de repasse ao entregador (${formaPagamento})`);
+
+    await putDoc(colName, found.docId, {
+      saldoReceber: fromCents(Math.max(0, curReceberCents - payCents)).toFixed(2),
+      totalPago: fromCents(curTotalPagoCents + payCents).toFixed(2),
+    });
+
+    const mov: CaixaMovimentacao = {
+      id: `cx-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
+      tipo: tipo === 'LOJA' ? 'PAGAMENTO_LOJA' : 'PAGAMENTO_ENTREGADOR',
+      direcao: 'SAIDA',
+      valor: valorStr,
+      dataHora: nowIso(),
+      quemFez: admNome,
+      paraQuem: found.data.nome,
+      motivo,
+      formaPagamento,
+      status: 'PAGO',
+      alvoId: found.data.id,
+      alvoTipo: tipo === 'LOJA' ? 'LOJA' : 'ENTREGADOR',
+      cidade: found.data.cidade || '',
+    };
+
+    const cfgs = await getConfiguracoesFirestore();
+    const existing = parseCaixaMovimentacoes(cfgs);
+    const nextList = [mov, ...existing].slice(0, 500);
+    await upsertConfiguracoesFirestore([
+      { chave: CAIXA_MOVIMENTACOES_CONFIG_KEY, valor: JSON.stringify(nextList) },
+    ]);
+
+    await appendRegistro(
+      tipo === 'LOJA' ? 'CAIXA_PAGAMENTO_LOJA' : 'CAIXA_PAGAMENTO_ENTREGADOR',
+      `${admNome} pagou R$ ${valorStr} para ${found.data.nome} via ${formaPagamento}. Motivo: ${motivo}`,
+      valorStr
+    );
+    return { ok: true, movimentacao: mov } as T;
+  }
+
+  if (pathname === '/api/adm/caixa/devolver-cliente' && method === 'POST') {
+    const pedidoId = Number(body.pedidoId);
+    const rawValor = Number(String(body.valor ?? '').replace(',', '.'));
+    const motivo = String(body.motivo ?? '').trim();
+    const formaRaw = String(body.formaDevolucao ?? 'Pix').trim();
+    const formaPagamento: CaixaFormaPagamento =
+      formaRaw === 'Estorno' || formaRaw === 'Crédito no App' ? formaRaw : 'Pix';
+    const admNome = String(
+      body.admNome || auth.currentUser?.displayName || auth.currentUser?.email || 'ADM'
+    ).trim();
+
+    if (!Number.isInteger(pedidoId) || pedidoId <= 0) {
+      throw new Error('Pedido inválido para devolução.');
+    }
+    if (!motivo || motivo.length < 3) {
+      throw new Error('Informe o motivo da devolução/reembolso.');
+    }
+    if (!Number.isFinite(rawValor) || rawValor <= 0) {
+      throw new Error('Informe um valor válido maior que zero para devolução.');
+    }
+
+    const foundPedido = await findDocById<Pedido>('pedidos', pedidoId);
+    if (!foundPedido) {
+      throw new Error('Pedido não encontrado.');
+    }
+    const pedido = foundPedido.data;
+    const totalPedidoCents = Math.max(0, toCents(pedido.valorTotal));
+    const valorDevolucaoCents = Math.min(
+      totalPedidoCents > 0 ? totalPedidoCents : toCents(rawValor),
+      toCents(rawValor)
+    );
+    if (valorDevolucaoCents <= 0) {
+      throw new Error('Valor de devolução inválido.');
+    }
+
+    const cfgs = await getConfiguracoesFirestore();
+    const existing = parseCaixaMovimentacoes(cfgs);
+    if (
+      existing.some(
+        (m) => m.tipo === 'DEVOLUCAO_CLIENTE' && Number(m.pedidoId) === pedido.id
+      )
+    ) {
+      throw new Error(`O Pedido #${pedido.id} já foi devolvido/reembolsado.`);
+    }
+
+    const valorStr = fromCents(valorDevolucaoCents).toFixed(2);
+    const lojaFound = await findDocById<Loja>('lojas', pedido.lojaId);
+    const pedidoValorLojaCents = Math.max(0, toCents(pedido.valorLoja));
+    const descontoLojistaCents =
+      pedidoValorLojaCents > 0
+        ? Math.min(valorDevolucaoCents, pedidoValorLojaCents)
+        : valorDevolucaoCents;
+
+    // Desconta automaticamente do repasse do lojista
+    if (lojaFound && descontoLojistaCents > 0) {
+      const curLojaSaldo = Math.max(0, toCents(lojaFound.data.saldoReceber));
+      const curLojaDevedor = Math.max(0, toCents(lojaFound.data.saldoDevedor));
+      const deductedFromSaldo = Math.min(curLojaSaldo, descontoLojistaCents);
+      const remainingDebit = Math.max(0, descontoLojistaCents - deductedFromSaldo);
+      await putDoc('lojas', lojaFound.docId, {
+        saldoReceber: fromCents(Math.max(0, curLojaSaldo - deductedFromSaldo)).toFixed(2),
+        ...(remainingDebit > 0
+          ? { saldoDevedor: fromCents(curLojaDevedor + remainingDebit).toFixed(2) }
+          : {}),
+      });
+    }
+
+    // Se devolução for em Crédito no App, credita imediatamente o saldo do cliente
+    if (formaPagamento === 'Crédito no App' && pedido.clienteId) {
+      const cliFound = await findDocById<Cliente>('clientes', pedido.clienteId);
+      if (cliFound) {
+        const curCred = Math.max(0, toCents(cliFound.data.saldoCreditos));
+        await putDoc('clientes', cliFound.docId, {
+          saldoCreditos: fromCents(curCred + valorDevolucaoCents).toFixed(2),
+        });
+      }
+    }
+
+    await putDoc('pedidos', foundPedido.docId, {
+      status: pedido.status === 'CANCELADO' ? 'CANCELADO' : 'DEVOLVIDO',
+      devolucaoStatus: 'DEVOLVIDO',
+      devolucaoResolvidaEm: nowIso(),
+      devolucaoValorAjuste: valorStr,
+      updatedAt: nowIso(),
+    });
+
+    const mov: CaixaMovimentacao = {
+      id: `cx-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
+      tipo: 'DEVOLUCAO_CLIENTE',
+      direcao: 'DEVOLUCAO',
+      valor: valorStr,
+      dataHora: nowIso(),
+      quemFez: admNome,
+      paraQuem: pedido.clienteNome || `Cliente #${pedido.clienteId ?? ''}`,
+      motivo,
+      formaPagamento,
+      status: 'DEVOLVIDO',
+      alvoId: pedido.clienteId ?? null,
+      alvoTipo: 'CLIENTE',
+      pedidoId: pedido.id,
+      lojaId: pedido.lojaId,
+      lojaNome: lojaFound?.data.nome || `Loja #${pedido.lojaId}`,
+      cidade: lojaFound?.data.cidade || '',
+      descontoLojista: fromCents(descontoLojistaCents).toFixed(2),
+    };
+
+    const nextList = [mov, ...existing].slice(0, 500);
+    await upsertConfiguracoesFirestore([
+      { chave: CAIXA_MOVIMENTACOES_CONFIG_KEY, valor: JSON.stringify(nextList) },
+    ]);
+
+    await appendRegistro(
+      'CAIXA_DEVOLUCAO_CLIENTE',
+      `${admNome} devolveu R$ ${valorStr} ao cliente ${mov.paraQuem} (Pedido #${pedido.id}) via ${formaPagamento}. Desconto no lojista: R$ ${mov.descontoLojista}. Motivo: ${motivo}`,
+      valorStr
+    );
+    return { ok: true, movimentacao: mov } as T;
   }
 
   const saldoEntMatch = pathname.match(/^\/api\/adm\/entregadores\/(\d+)\/saldo$/);
@@ -3303,13 +3508,25 @@ export async function executeFirestoreApi<T = unknown>(
         }
       }
       if (nextStatus === 'ENTREGUE') {
+        const providedCode = String(
+          body.codigoConfirmacao ?? body.codigoEntrega ?? ''
+        ).trim();
+        const mustValidateCode =
+          Boolean(body.validarCodigo) || providedCode.length > 0;
         if (
-          body.codigoEntrega &&
+          mustValidateCode &&
           pedido.codigoEntrega &&
-          String(body.codigoEntrega).trim() !== String(pedido.codigoEntrega).trim()
+          providedCode !== String(pedido.codigoEntrega).trim()
         ) {
           throw new Error('Código de entrega de 4 dígitos incorreto.');
         }
+        patch.entregueEm = pedido.entregueEm || nowIso();
+        patch.clienteConfirmouRecebimento = Boolean(
+          pedido.clienteConfirmouRecebimento
+        );
+        patch.confirmadoAutomaticamenteApp = Boolean(
+          pedido.confirmadoAutomaticamenteApp
+        );
         // Credita repasses para loja e entregador se ainda não creditados
         if (!pedido.pagoLoja) {
           const loja = await findDocById<Loja>('lojas', pedido.lojaId);
@@ -3471,19 +3688,104 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     if (action === 'receber-avaliar-gorjeta' && method === 'POST') {
-      await putDoc('pedidos', found.docId, {
+      const isRetirada = pedido.tipoEntrega === 'RETIRADA';
+      const rawStore = body.avaliacaoLoja;
+      const storeStars =
+        rawStore !== undefined && rawStore !== null
+          ? Math.round(Number(rawStore))
+          : pedido.avaliacaoLoja ?? null;
+      if (storeStars === null || !Number.isFinite(storeStars) || storeStars < 1 || storeStars > 5) {
+        throw new Error('Dê de 1 a 5 estrelas para a loja para concluir a avaliação.');
+      }
+
+      const rawDriver = body.avaliacaoEntregador ?? body.avaliacao;
+      let driverStars: number | null = isRetirada
+        ? null
+        : pedido.avaliacaoEntregador ?? null;
+      if (!isRetirada) {
+        if (rawDriver !== undefined && rawDriver !== null) {
+          const n = Math.round(Number(rawDriver));
+          if (!Number.isFinite(n) || n < 1 || n > 5) {
+            throw new Error('Dê de 1 a 5 estrelas para o entregador.');
+          }
+          driverStars = n;
+        } else if (driverStars === null || driverStars < 1) {
+          throw new Error('Dê de 1 a 5 estrelas para o entregador.');
+        }
+      }
+
+      const rawTip = Number(body.gorjetaValor ?? body.gorjeta ?? 0);
+      const tipCents = Number.isFinite(rawTip) && rawTip > 0 ? toCents(rawTip) : 0;
+      const gorjetaForma = String(body.gorjetaForma ?? '').trim();
+
+      if (tipCents > 0 && gorjetaForma === 'SALDO') {
+        const cliId = Number(body.clienteId ?? pedido.clienteId ?? 0);
+        if (!cliId) {
+          throw new Error('Cliente não identificado para descontar gorjeta do saldo.');
+        }
+        const cli = await findDocById<Cliente>('clientes', cliId);
+        if (!cli) throw new Error('Cliente não encontrado.');
+        const saldoCents = toCents(cli.data.saldoCreditos);
+        if (saldoCents < tipCents) {
+          throw new Error('Saldo na conta insuficiente para esta gorjeta.');
+        }
+        await putDoc('clientes', cli.docId, {
+          saldoCreditos: fromCents(saldoCents - tipCents).toFixed(2),
+        });
+      }
+
+      if (tipCents > 0 && pedido.entregadorId) {
+        const ent = await findDocById<Entregador>('entregadores', pedido.entregadorId);
+        if (ent) {
+          await putDoc('entregadores', ent.docId, {
+            saldoReceber: fromCents(
+              toCents(ent.data.saldoReceber) + tipCents
+            ).toFixed(2),
+          });
+        }
+      }
+
+      const prevTipCents = toCents(pedido.gorjetaEntregador);
+      const patch = {
         clienteConfirmouRecebimento: true,
-        avaliacaoEntregador: body.avaliacao ? Number(body.avaliacao) : null,
-        gorjetaEntregador: toFixedMoney(Number(body.gorjeta ?? 0)),
-        gorjetaForma: String(body.gorjetaForma ?? ''),
+        confirmadoAutomaticamenteApp: false,
+        avaliacaoLoja: storeStars,
+        avaliacaoEntregador: driverStars,
+        avaliadoEm: nowIso(),
+        gorjetaEntregador: toFixedMoney(fromCents(prevTipCents + tipCents)),
+        gorjetaForma: gorjetaForma || pedido.gorjetaForma || '',
         updatedAt: nowIso(),
-      });
-      return { ok: true } as T;
+      };
+      await putDoc('pedidos', found.docId, patch);
+      return { ...pedido, ...patch } as T;
+    }
+
+    if (action === 'auto-confirmar-entrega' && method === 'POST') {
+      if (pedido.status !== 'ENTREGUE') {
+        return pedido as T;
+      }
+      if (pedido.clienteConfirmouRecebimento) {
+        return pedido as T;
+      }
+      const refIso = pedido.entregueEm || pedido.updatedAt;
+      const refMs = refIso ? Date.parse(String(refIso)) : NaN;
+      const elapsed = Number.isFinite(refMs) ? Date.now() - refMs : 0;
+      if (elapsed < 3 * 60 * 60 * 1000) {
+        return pedido as T;
+      }
+      const patch = {
+        clienteConfirmouRecebimento: true,
+        confirmadoAutomaticamenteApp: true,
+        updatedAt: nowIso(),
+      };
+      await putDoc('pedidos', found.docId, patch);
+      return { ...pedido, ...patch } as T;
     }
 
     if (action === 'adm-finalizar' && method === 'POST') {
       await putDoc('pedidos', found.docId, {
         status: 'ENTREGUE',
+        entregueEm: pedido.entregueEm || nowIso(),
         updatedAt: nowIso(),
       });
       if (pedido.entregadorId) {

@@ -1,0 +1,2130 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDownLeft,
+  ArrowLeft,
+  ArrowUpRight,
+  CheckCircle2,
+  CreditCard,
+  DollarSign,
+  FileText,
+  Filter,
+  Lock,
+  Motorbike,
+  RotateCcw,
+  Search,
+  Settings,
+  Store,
+  TrendingUp,
+  Wallet,
+  X,
+} from 'lucide-react';
+import {
+  BootstrapData,
+  CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY,
+  CaixaAjusteFinanceiroConfig,
+  CaixaFormaPagamento,
+  CaixaMovimentacao,
+  Entregador,
+  GfoodPlatformRules,
+  Loja,
+  Pedido,
+  formatBRL,
+  formatDateTime,
+  formatOrderStatusLabel,
+  generateRandomBtmPixKey,
+  isEmailLikePixKey,
+  parseCaixaAjusteFinanceiro,
+  parseCaixaMovimentacoes,
+  toCents,
+} from '../types/btm.ts';
+
+type CaixaSubTab = 'RESUMO' | 'LOJISTAS' | 'ENTREGADORES' | 'DEVOLUCOES' | 'EXTRATO';
+type PeriodFilter = 'TODOS' | 'HOJE' | '7D' | '30D';
+type StatusPayFilter = 'TODOS' | 'A_PAGAR' | 'PAGOS';
+type DevolucaoTabFilter = 'PENDENTES' | 'TODOS' | 'DEVOLVIDOS';
+type ExtratoDirFilter = 'TODOS' | 'ENTRADA' | 'SAIDA' | 'DEVOLUCAO';
+
+export interface AdmCaixaTabProps {
+  data: BootstrapData;
+  admNome: string;
+  isWorking: boolean;
+  isMainAdmin: boolean;
+  apiFetch: <T>(url: string, options?: RequestInit) => Promise<T>;
+  runAdmCall: <T>(fn: () => Promise<T>, okMsg?: string) => Promise<T | null>;
+  onNotify: (type: 'ok' | 'err', text: string) => void;
+  pixChaveInput: string;
+  setPixChaveInput: (value: string) => void;
+  pixRecebedorInput: string;
+  setPixRecebedorInput: (value: string) => void;
+  taxaEntregadorPctInput: string;
+  setTaxaEntregadorPctInput: (value: string) => void;
+  taxaLojaPctInput: string;
+  setTaxaLojaPctInput: (value: string) => void;
+  parsedTaxaEntregadorPreview: number;
+  parsedTaxaLojaPreview: number;
+  admPlatformRules: GfoodPlatformRules;
+  mercadoPagoAndSecuritySlot: React.ReactNode;
+  onLockCaixa: () => void;
+}
+
+function normStr(v: string | null | undefined): string {
+  return String(v ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+function formatPctLabel(value: number): string {
+  return Number.isInteger(value)
+    ? String(value)
+    : value.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+}
+
+function isInPeriod(iso: string | null | undefined, period: PeriodFilter, nowMs: number): boolean {
+  if (period === 'TODOS') return true;
+  if (!iso) return false;
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return false;
+  const now = new Date(nowMs);
+  if (period === 'HOJE') {
+    const d = new Date(t);
+    return (
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate()
+    );
+  }
+  if (period === '7D') {
+    return nowMs - t <= 7 * 24 * 60 * 60 * 1000;
+  }
+  if (period === '30D') {
+    return nowMs - t <= 30 * 24 * 60 * 60 * 1000;
+  }
+  return true;
+}
+
+function isSameCalendarMonth(iso: string | null | undefined, now: Date): boolean {
+  if (!iso) return false;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return false;
+  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+}
+
+interface UnifiedExtratoRow {
+  id: string;
+  dataHora: string;
+  tipoLabel: string;
+  direcao: 'ENTRADA' | 'SAIDA' | 'DEVOLUCAO';
+  quemFez: string;
+  paraQuem: string;
+  formaPagamento: string;
+  motivo: string;
+  valorCents: number;
+}
+
+export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
+  data,
+  admNome,
+  isWorking,
+  isMainAdmin,
+  apiFetch,
+  runAdmCall,
+  onNotify,
+  pixChaveInput,
+  setPixChaveInput,
+  pixRecebedorInput,
+  setPixRecebedorInput,
+  taxaEntregadorPctInput,
+  setTaxaEntregadorPctInput,
+  taxaLojaPctInput,
+  setTaxaLojaPctInput,
+  parsedTaxaEntregadorPreview,
+  parsedTaxaLojaPreview,
+  admPlatformRules,
+  mercadoPagoAndSecuritySlot,
+  onLockCaixa,
+}) => {
+  const [subTab, setSubTab] = useState<CaixaSubTab>('RESUMO');
+  const [ajusteOpen, setAjusteOpen] = useState(false);
+
+  // Filters - Lojistas
+  const [lojaStatusFilter, setLojaStatusFilter] = useState<StatusPayFilter>('TODOS');
+  const [lojaSearch, setLojaSearch] = useState('');
+  const [lojaCityFilter, setLojaCityFilter] = useState('TODAS');
+  const [lojaPeriodFilter, setLojaPeriodFilter] = useState<PeriodFilter>('TODOS');
+
+  // Filters - Entregadores
+  const [driverStatusFilter, setDriverStatusFilter] = useState<StatusPayFilter>('TODOS');
+  const [driverSearch, setDriverSearch] = useState('');
+  const [driverPeriodFilter, setDriverPeriodFilter] = useState<PeriodFilter>('TODOS');
+
+  // Filters - Devoluções
+  const [devolucaoFilter, setDevolucaoFilter] = useState<DevolucaoTabFilter>('PENDENTES');
+  const [devolucaoSearch, setDevolucaoSearch] = useState('');
+
+  // Filters - Extrato
+  const [extratoDirFilter, setExtratoDirFilter] = useState<ExtratoDirFilter>('TODOS');
+  const [extratoPeriodFilter, setExtratoPeriodFilter] = useState<PeriodFilter>('TODOS');
+  const [extratoSearch, setExtratoSearch] = useState('');
+
+  // Modal: Pagar Lojista / Entregador
+  const [payModal, setPayModal] = useState<{
+    tipo: 'LOJA' | 'ENTREGADOR';
+    id: number;
+    nome: string;
+    cidade?: string;
+    chavePix?: string;
+    saldoReceberCents: number;
+  } | null>(null);
+  const [payValorInput, setPayValorInput] = useState('');
+  const [payForma, setPayForma] = useState<'Pix' | 'Dinheiro' | 'Transferência'>('Pix');
+  const [payMotivo, setPayMotivo] = useState('');
+
+  // Modal: Devolver para Cliente
+  const [refundModalPedido, setRefundModalPedido] = useState<Pedido | null>(null);
+  const [refundValorInput, setRefundValorInput] = useState('');
+  const [refundForma, setRefundForma] = useState<'Pix' | 'Estorno' | 'Crédito no App'>('Pix');
+  const [refundMotivo, setRefundMotivo] = useState('');
+
+  // Ajuste Financeiro config state
+  const savedAjuste = useMemo(
+    () => parseCaixaAjusteFinanceiro(data.configuracoes),
+    [data.configuracoes]
+  );
+  const [ajusteForm, setAjusteForm] = useState<CaixaAjusteFinanceiroConfig>(savedAjuste);
+
+  useEffect(() => {
+    setAjusteForm(savedAjuste);
+  }, [savedAjuste]);
+
+  const movimentacoes = useMemo(
+    () => parseCaixaMovimentacoes(data.configuracoes),
+    [data.configuracoes]
+  );
+
+  const lojasById = useMemo(() => {
+    const map = new Map<number, Loja>();
+    for (const l of data.lojas) map.set(l.id, l);
+    return map;
+  }, [data.lojas]);
+
+  const refundedPedidoIds = useMemo(() => {
+    const set = new Set<number>();
+    for (const m of movimentacoes) {
+      if (m.tipo === 'DEVOLUCAO_CLIENTE' && m.pedidoId) {
+        set.add(m.pedidoId);
+      }
+    }
+    return set;
+  }, [movimentacoes]);
+
+  // =========================================================================
+  // CONTABILIDADE DO CAIXA (Entradas − Saídas − Devoluções = Saldo em Caixa)
+  // =========================================================================
+  const metrics = useMemo(() => {
+    const now = new Date();
+    const nowMs = now.getTime();
+
+    let totalVendidoBrutoCents = 0;
+    let totalTaxaAppCents = 0;
+    let lucroHojeCents = 0;
+    let lucroSemanaCents = 0;
+    let lucroMesCents = 0;
+
+    for (const p of data.pedidos) {
+      if (p.status === 'CANCELADO') continue;
+      const brutoCents = Math.max(0, toCents(p.valorTotal));
+      totalVendidoBrutoCents += brutoCents;
+
+      const isRefunded = p.status === 'DEVOLVIDO' || refundedPedidoIds.has(p.id);
+      if (p.status !== 'NAO_DEVOLVIDO' && !isRefunded) {
+        const appCents = Math.max(0, toCents(p.valorApp));
+        totalTaxaAppCents += appCents;
+        if (isInPeriod(p.createdAt, 'HOJE', nowMs)) {
+          lucroHojeCents += appCents;
+        }
+        if (isInPeriod(p.createdAt, '7D', nowMs)) {
+          lucroSemanaCents += appCents;
+        }
+        if (isSameCalendarMonth(p.createdAt, now)) {
+          lucroMesCents += appCents;
+        }
+      }
+    }
+
+    let saidasPagamentosCents = 0;
+    let devolucoesCents = 0;
+    let recebimentosExtrasCents = 0;
+
+    for (const m of movimentacoes) {
+      const valCents = Math.max(0, toCents(m.valor));
+      if (m.direcao === 'ENTRADA') {
+        recebimentosExtrasCents += valCents;
+      } else if (m.direcao === 'SAIDA') {
+        saidasPagamentosCents += valCents;
+      } else if (m.direcao === 'DEVOLUCAO') {
+        devolucoesCents += valCents;
+        // Desconta devolução do lucro nos respectivos períodos
+        if (isInPeriod(m.dataHora, 'HOJE', nowMs)) {
+          lucroHojeCents -= valCents;
+        }
+        if (isInPeriod(m.dataHora, '7D', nowMs)) {
+          lucroSemanaCents -= valCents;
+        }
+        if (isSameCalendarMonth(m.dataHora, now)) {
+          lucroMesCents -= valCents;
+        }
+      }
+    }
+
+    const totalPagarLojistasCents = data.lojas.reduce(
+      (sum, l) => sum + Math.max(0, toCents(l.saldoReceber)),
+      0
+    );
+    const totalPagarEntregadoresCents = data.entregadores.reduce(
+      (sum, e) => sum + Math.max(0, toCents(e.saldoReceber)),
+      0
+    );
+
+    const entradasCents = totalVendidoBrutoCents + recebimentosExtrasCents;
+    const saldoEmCaixaCents = entradasCents - saidasPagamentosCents - devolucoesCents;
+
+    return {
+      lucroHojeCents,
+      lucroSemanaCents,
+      lucroMesCents,
+      totalVendidoBrutoCents,
+      totalTaxaAppCents,
+      totalPagarLojistasCents,
+      totalPagarEntregadoresCents,
+      totalDevolucoesCents: devolucoesCents,
+      entradasCents,
+      saidasCents: saidasPagamentosCents,
+      saldoEmCaixaCents,
+    };
+  }, [data.pedidos, data.lojas, data.entregadores, movimentacoes, refundedPedidoIds]);
+
+  // Last payment lookup per target
+  const lastPayByLojaId = useMemo(() => {
+    const map = new Map<number, CaixaMovimentacao>();
+    for (const m of movimentacoes) {
+      if (m.tipo === 'PAGAMENTO_LOJA' && m.alvoId && !map.has(m.alvoId)) {
+        map.set(m.alvoId, m);
+      }
+    }
+    return map;
+  }, [movimentacoes]);
+
+  const lastPayByDriverId = useMemo(() => {
+    const map = new Map<number, CaixaMovimentacao>();
+    for (const m of movimentacoes) {
+      if (m.tipo === 'PAGAMENTO_ENTREGADOR' && m.alvoId && !map.has(m.alvoId)) {
+        map.set(m.alvoId, m);
+      }
+    }
+    return map;
+  }, [movimentacoes]);
+
+  // Driver deliveries + gorjetas summary
+  const driverEarningsBreakdown = useMemo(() => {
+    const map = new Map<number, { corridas: number; entregasCents: number; gorjetasCents: number }>();
+    for (const p of data.pedidos) {
+      if (!p.entregadorId || p.status === 'CANCELADO') continue;
+      const cur = map.get(p.entregadorId) ?? { corridas: 0, entregasCents: 0, gorjetasCents: 0 };
+      cur.corridas += 1;
+      cur.entregasCents += Math.max(0, toCents(p.valorEntregador));
+      cur.gorjetasCents += Math.max(0, toCents(p.gorjetaEntregador));
+      map.set(p.entregadorId, cur);
+    }
+    return map;
+  }, [data.pedidos]);
+
+  // Cities available for Lojistas filter
+  const cidadesLojas = useMemo(() => {
+    const set = new Set<string>();
+    for (const l of data.lojas) {
+      const c = String(l.cidade ?? '').trim();
+      if (c) set.add(c);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [data.lojas]);
+
+  const filteredLojistas = useMemo(() => {
+    const q = normStr(lojaSearch);
+    const nowMs = Date.now();
+    return data.lojas
+      .filter((l) => {
+        const aReceberCents = Math.max(0, toCents(l.saldoReceber));
+        const pagoCents = Math.max(0, toCents(l.totalPago));
+        if (lojaStatusFilter === 'A_PAGAR' && aReceberCents <= 0) return false;
+        if (lojaStatusFilter === 'PAGOS' && pagoCents <= 0 && !lastPayByLojaId.has(l.id)) {
+          return false;
+        }
+        if (lojaCityFilter !== 'TODAS' && normStr(l.cidade) !== normStr(lojaCityFilter)) {
+          return false;
+        }
+        if (q) {
+          const hay = normStr(`${l.nome} ${l.cidade} ${l.email} ${l.chavePix}`);
+          if (!hay.includes(q)) return false;
+        }
+        if (lojaPeriodFilter !== 'TODOS') {
+          const lastPay = lastPayByLojaId.get(l.id);
+          const hasPedidoInPeriod = data.pedidos.some(
+            (p) => p.lojaId === l.id && isInPeriod(p.createdAt, lojaPeriodFilter, nowMs)
+          );
+          const hasPayInPeriod = Boolean(
+            lastPay && isInPeriod(lastPay.dataHora, lojaPeriodFilter, nowMs)
+          );
+          if (!hasPedidoInPeriod && !hasPayInPeriod) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => toCents(b.saldoReceber) - toCents(a.saldoReceber));
+  }, [
+    data.lojas,
+    data.pedidos,
+    lojaSearch,
+    lojaStatusFilter,
+    lojaCityFilter,
+    lojaPeriodFilter,
+    lastPayByLojaId,
+  ]);
+
+  const filteredLojistaPagamentos = useMemo(() => {
+    const q = normStr(lojaSearch);
+    const nowMs = Date.now();
+    return movimentacoes.filter((m) => {
+      if (m.tipo !== 'PAGAMENTO_LOJA') return false;
+      if (lojaCityFilter !== 'TODAS' && normStr(m.cidade) !== normStr(lojaCityFilter)) {
+        return false;
+      }
+      if (!isInPeriod(m.dataHora, lojaPeriodFilter, nowMs)) return false;
+      if (q) {
+        const hay = normStr(`${m.paraQuem} ${m.cidade} ${m.motivo} ${m.formaPagamento}`);
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [movimentacoes, lojaSearch, lojaCityFilter, lojaPeriodFilter]);
+
+  const filteredEntregadores = useMemo(() => {
+    const q = normStr(driverSearch);
+    const nowMs = Date.now();
+    return data.entregadores
+      .filter((e) => {
+        const aReceberCents = Math.max(0, toCents(e.saldoReceber));
+        const pagoCents = Math.max(0, toCents(e.totalPago));
+        if (driverStatusFilter === 'A_PAGAR' && aReceberCents <= 0) return false;
+        if (driverStatusFilter === 'PAGOS' && pagoCents <= 0 && !lastPayByDriverId.has(e.id)) {
+          return false;
+        }
+        if (q) {
+          const hay = normStr(`${e.nome} ${e.cidade} ${e.email} ${e.pix} ${e.telefone}`);
+          if (!hay.includes(q)) return false;
+        }
+        if (driverPeriodFilter !== 'TODOS') {
+          const lastPay = lastPayByDriverId.get(e.id);
+          const hasPedidoInPeriod = data.pedidos.some(
+            (p) => p.entregadorId === e.id && isInPeriod(p.createdAt, driverPeriodFilter, nowMs)
+          );
+          const hasPayInPeriod = Boolean(
+            lastPay && isInPeriod(lastPay.dataHora, driverPeriodFilter, nowMs)
+          );
+          if (!hasPedidoInPeriod && !hasPayInPeriod) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => toCents(b.saldoReceber) - toCents(a.saldoReceber));
+  }, [
+    data.entregadores,
+    data.pedidos,
+    driverSearch,
+    driverStatusFilter,
+    driverPeriodFilter,
+    lastPayByDriverId,
+  ]);
+
+  const filteredDriverPagamentos = useMemo(() => {
+    const q = normStr(driverSearch);
+    const nowMs = Date.now();
+    return movimentacoes.filter((m) => {
+      if (m.tipo !== 'PAGAMENTO_ENTREGADOR') return false;
+      if (!isInPeriod(m.dataHora, driverPeriodFilter, nowMs)) return false;
+      if (q) {
+        const hay = normStr(`${m.paraQuem} ${m.motivo} ${m.formaPagamento}`);
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [movimentacoes, driverSearch, driverPeriodFilter]);
+
+  // Devoluções list
+  const pedidosDevolucao = useMemo(() => {
+    const q = normStr(devolucaoSearch);
+    return data.pedidos.filter((p) => {
+      const alreadyRefunded = p.status === 'DEVOLVIDO' || refundedPedidoIds.has(p.id);
+      const isPending =
+        !alreadyRefunded &&
+        (p.devolucaoStatus === 'AGUARDANDO_DEVOLUCAO' ||
+          p.status === 'NAO_DEVOLVIDO' ||
+          p.status === 'CANCELADO');
+      if (devolucaoFilter === 'PENDENTES' && !isPending) return false;
+      if (devolucaoFilter === 'DEVOLVIDOS' && !alreadyRefunded) return false;
+      if (q) {
+        const lojaNome = lojasById.get(p.lojaId)?.nome ?? '';
+        const hay = normStr(`#${p.id} ${p.clienteNome} ${lojaNome} ${p.status}`);
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [data.pedidos, devolucaoFilter, devolucaoSearch, refundedPedidoIds, lojasById]);
+
+  const pendingDevolucoesCount = useMemo(
+    () =>
+      data.pedidos.filter((p) => {
+        const alreadyRefunded = p.status === 'DEVOLVIDO' || refundedPedidoIds.has(p.id);
+        return (
+          !alreadyRefunded &&
+          (p.devolucaoStatus === 'AGUARDANDO_DEVOLUCAO' ||
+            p.status === 'NAO_DEVOLVIDO' ||
+            p.status === 'CANCELADO')
+        );
+      }).length,
+    [data.pedidos, refundedPedidoIds]
+  );
+
+  // Unified Extrato (Entradas de pedidos + Movimentações do Caixa)
+  const extratoRows = useMemo<UnifiedExtratoRow[]>(() => {
+    const rows: UnifiedExtratoRow[] = [];
+
+    for (const p of data.pedidos) {
+      if (p.status === 'CANCELADO') continue;
+      const brutoCents = Math.max(0, toCents(p.valorTotal));
+      if (brutoCents <= 0) continue;
+      const lojaNome = lojasById.get(p.lojaId)?.nome || `Loja #${p.lojaId}`;
+      rows.push({
+        id: `pedido-${p.id}`,
+        dataHora: p.createdAt,
+        tipoLabel: 'Entrada (Pedido)',
+        direcao: 'ENTRADA',
+        quemFez: p.clienteNome || 'Cliente',
+        paraQuem: `BTMFood / ${lojaNome}`,
+        formaPagamento: p.formaPagamento,
+        motivo: `Pedido #${p.id} · ${formatOrderStatusLabel(p.status)}`,
+        valorCents: brutoCents,
+      });
+    }
+
+    for (const m of movimentacoes) {
+      const tipoLabel =
+        m.tipo === 'PAGAMENTO_LOJA'
+          ? 'Pagamento Lojista'
+          : m.tipo === 'PAGAMENTO_ENTREGADOR'
+          ? 'Pagamento Entregador'
+          : m.tipo === 'DEVOLUCAO_CLIENTE'
+          ? 'Devolução Cliente'
+          : 'Recebimento';
+      rows.push({
+        id: m.id,
+        dataHora: m.dataHora,
+        tipoLabel,
+        direcao: m.direcao,
+        quemFez: m.quemFez || 'ADM',
+        paraQuem: m.paraQuem,
+        formaPagamento: m.formaPagamento,
+        motivo: m.motivo,
+        valorCents: Math.max(0, toCents(m.valor)),
+      });
+    }
+
+    rows.sort((a, b) => Date.parse(b.dataHora || '') - Date.parse(a.dataHora || ''));
+
+    const q = normStr(extratoSearch);
+    const nowMs = Date.now();
+    return rows.filter((r) => {
+      if (extratoDirFilter !== 'TODOS' && r.direcao !== extratoDirFilter) return false;
+      if (!isInPeriod(r.dataHora, extratoPeriodFilter, nowMs)) return false;
+      if (q) {
+        const hay = normStr(
+          `${r.tipoLabel} ${r.quemFez} ${r.paraQuem} ${r.formaPagamento} ${r.motivo}`
+        );
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [
+    data.pedidos,
+    movimentacoes,
+    lojasById,
+    extratoDirFilter,
+    extratoPeriodFilter,
+    extratoSearch,
+  ]);
+
+  const openPayModal = (
+    tipo: 'LOJA' | 'ENTREGADOR',
+    target: {
+      id: number;
+      nome: string;
+      cidade?: string;
+      chavePix?: string;
+      pix?: string;
+      saldoReceber: string;
+    }
+  ) => {
+    const saldoCents = Math.max(0, toCents(target.saldoReceber));
+    setPayModal({
+      tipo,
+      id: target.id,
+      nome: target.nome,
+      cidade: target.cidade,
+      chavePix: target.chavePix ?? target.pix ?? '',
+      saldoReceberCents: saldoCents,
+    });
+    setPayValorInput((saldoCents / 100).toFixed(2).replace('.', ','));
+    setPayForma('Pix');
+    setPayMotivo(
+      tipo === 'LOJA'
+        ? `Repasse semanal/período para ${target.nome}`
+        : `Repasse de entregas e gorjetas para ${target.nome}`
+    );
+  };
+
+  const handleConfirmPay = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payModal) return;
+    const parsedValor = Number(payValorInput.replace(/\./g, '').replace(',', '.').trim());
+    if (!Number.isFinite(parsedValor) || parsedValor <= 0) {
+      onNotify('err', 'Informe um valor válido maior que zero.');
+      return;
+    }
+    const ok = await runAdmCall(
+      () =>
+        apiFetch('/api/adm/caixa/pagar', {
+          method: 'POST',
+          body: JSON.stringify({
+            tipo: payModal.tipo,
+            id: payModal.id,
+            valor: parsedValor,
+            formaPagamento: payForma,
+            motivo: payMotivo.trim(),
+            admNome,
+          }),
+        }),
+      `Pagamento de ${formatBRL(parsedValor)} via ${payForma} registrado como PAGO!`
+    );
+    if (ok) {
+      setPayModal(null);
+    }
+  };
+
+  const openRefundModal = (pedido: Pedido) => {
+    setRefundModalPedido(pedido);
+    const totalCents = Math.max(0, toCents(pedido.valorTotal));
+    setRefundValorInput((totalCents / 100).toFixed(2).replace('.', ','));
+    setRefundForma('Pix');
+    setRefundMotivo('');
+  };
+
+  const handleConfirmRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundModalPedido) return;
+    const parsedValor = Number(refundValorInput.replace(/\./g, '').replace(',', '.').trim());
+    if (!Number.isFinite(parsedValor) || parsedValor <= 0) {
+      onNotify('err', 'Informe um valor de devolução maior que zero.');
+      return;
+    }
+    if (refundMotivo.trim().length < 3) {
+      onNotify('err', 'Informe o motivo da devolução para o cliente.');
+      return;
+    }
+    const ok = await runAdmCall(
+      () =>
+        apiFetch('/api/adm/caixa/devolver-cliente', {
+          method: 'POST',
+          body: JSON.stringify({
+            pedidoId: refundModalPedido.id,
+            valor: parsedValor,
+            formaDevolucao: refundForma,
+            motivo: refundMotivo.trim(),
+            admNome,
+          }),
+        }),
+      `Devolução de ${formatBRL(parsedValor)} (${refundForma}) registrada e descontada do lojista!`
+    );
+    if (ok) {
+      setRefundModalPedido(null);
+    }
+  };
+
+  const handleSaveAjusteGeral = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanConfig: CaixaAjusteFinanceiroConfig = {
+      taxaEntregaPadrao: Math.max(0, Math.round(ajusteForm.taxaEntregaPadrao * 100) / 100),
+      valorMinimoPedido: Math.max(0, Math.round(ajusteForm.valorMinimoPedido * 100) / 100),
+      taxaCancelamento: Math.max(0, Math.round(ajusteForm.taxaCancelamento * 100) / 100),
+      formasPagamentoAceitas: {
+        pix: Boolean(ajusteForm.formasPagamentoAceitas.pix),
+        cartao: Boolean(ajusteForm.formasPagamentoAceitas.cartao),
+        dinheiro: Boolean(ajusteForm.formasPagamentoAceitas.dinheiro),
+        saldo: Boolean(ajusteForm.formasPagamentoAceitas.saldo),
+      },
+      repasseModo: ajusteForm.repasseModo === 'AUTOMATICO' ? 'AUTOMATICO' : 'MANUAL',
+      repassePrazoDias: Math.max(1, Math.min(60, Math.round(ajusteForm.repassePrazoDias || 7))),
+    };
+    await runAdmCall(
+      () =>
+        apiFetch('/api/configuracoes', {
+          method: 'POST',
+          body: JSON.stringify({
+            items: [
+              {
+                chave: CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY,
+                valor: JSON.stringify(cleanConfig),
+              },
+              {
+                chave: 'taxa_minima_cliente',
+                valor: cleanConfig.taxaEntregaPadrao.toFixed(2),
+              },
+            ],
+          }),
+        }),
+      'Ajustes financeiros salvos com sucesso!'
+    );
+  };
+
+  if (!isMainAdmin) return null;
+
+  // =========================================================================
+  // VIEW: AJUSTE FINANCEIRO (ENGREANGEM NO CANTO SUPERIOR DIREITO DO CAIXA)
+  // =========================================================================
+  if (ajusteOpen) {
+    const entregaAppCents = Math.round((1000 * parsedTaxaEntregadorPreview) / 100);
+    const entregaDriverCents = Math.max(0, 1000 - entregaAppCents);
+    const pedidoAppCents = Math.round((10000 * parsedTaxaLojaPreview) / 100);
+    const pedidoLojaCents = Math.max(0, 10000 - pedidoAppCents);
+
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-orange-200">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setAjusteOpen(false)}
+              className="h-9 px-3 rounded-lg bg-[#FFF4EC] hover:bg-[#FFE6D4] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Voltar ao Caixa
+            </button>
+            <div>
+              <h1 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                <Settings className="w-4 h-4 text-[#FF6A00]" />
+                Ajuste Financeiro
+              </h1>
+              <p className="text-xs text-slate-500">
+                Taxas da BTM, frete padrão, valor mínimo, Pix, formas de pagamento, repasses e Mercado Pago.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onLockCaixa}
+            className="h-9 px-3.5 rounded-lg border border-orange-200 bg-white hover:bg-orange-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5 text-[#FF6A00]" />
+            Bloquear Caixa
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* 1. Taxa do App / % da BTM por pedido */}
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const entPct = Number(taxaEntregadorPctInput.replace(',', '.').trim());
+              const lojaPct = Number(taxaLojaPctInput.replace(',', '.').trim());
+              if (!Number.isFinite(entPct) || entPct < 0 || entPct > 100) {
+                onNotify('err', 'Informe um percentual válido entre 0 e 100 para o entregador.');
+                return;
+              }
+              if (!Number.isFinite(lojaPct) || lojaPct < 0 || lojaPct > 100) {
+                onNotify('err', 'Informe um percentual válido entre 0 e 100 para a loja.');
+                return;
+              }
+              await runAdmCall(
+                () =>
+                  apiFetch('/api/configuracoes', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      items: [
+                        {
+                          chave: 'taxa_entregador_app_pct',
+                          valor: String(Math.round(entPct * 100) / 100),
+                        },
+                        {
+                          chave: 'taxa_loja_app_pct',
+                          valor: String(Math.round(lojaPct * 100) / 100),
+                        },
+                      ],
+                    }),
+                  }),
+                'Taxas do App atualizadas! Já valendo para os próximos pedidos.'
+              );
+            }}
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-3.5 shadow-xs"
+          >
+            <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
+              <DollarSign className="w-4 h-4 text-[#FF6A00]" />
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Taxa do App (% da BTM por pedido)
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  % da loja para o app *
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    required
+                    value={taxaLojaPctInput}
+                    onChange={(e) => setTaxaLojaPctInput(e.target.value.replace(/[^0-9.,]/g, ''))}
+                    className="w-full h-9 pl-3 pr-8 rounded-lg border border-slate-200 text-xs font-mono-num font-bold focus:outline-none focus:border-[#FF6A00]"
+                  />
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-extrabold text-slate-500">
+                    %
+                  </span>
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  % do entregador para o app *
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    required
+                    value={taxaEntregadorPctInput}
+                    onChange={(e) =>
+                      setTaxaEntregadorPctInput(e.target.value.replace(/[^0-9.,]/g, ''))
+                    }
+                    className="w-full h-9 pl-3 pr-8 rounded-lg border border-slate-200 text-xs font-mono-num font-bold focus:outline-none focus:border-[#FF6A00]"
+                  />
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-extrabold text-slate-500">
+                    %
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-lg bg-[#FFF8F3] border border-[#FFD6BA] p-3 space-y-1 text-[11px] text-slate-800">
+              <p className="font-extrabold text-[#FF6A00] uppercase tracking-wide text-[10px]">
+                Prévia em tempo real
+              </p>
+              <p>
+                Pedido de <strong>R$ 100,00</strong>: BTM ganha{' '}
+                <strong className="font-mono-num text-[#FF6A00]">
+                  {formatBRL(pedidoAppCents / 100)}
+                </strong>{' '}
+                · Loja recebe{' '}
+                <strong className="font-mono-num text-emerald-700">
+                  {formatBRL(pedidoLojaCents / 100)}
+                </strong>
+                .
+              </p>
+              <p>
+                Entrega de <strong>R$ 10,00</strong>: BTM ganha{' '}
+                <strong className="font-mono-num text-[#FF6A00]">
+                  {formatBRL(entregaAppCents / 100)}
+                </strong>{' '}
+                · Entregador recebe{' '}
+                <strong className="font-mono-num text-emerald-700">
+                  {formatBRL(entregaDriverCents / 100)}
+                </strong>
+                .
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isWorking}
+              className="h-10 px-5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+            >
+              Salvar Taxas do App
+            </button>
+          </form>
+
+          {/* 2. Chave PIX da BTM */}
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const nextKey = pixChaveInput.trim();
+              const nextReceiver = pixRecebedorInput.trim();
+              if (isEmailLikePixKey(nextKey)) {
+                onNotify('err', 'Não use e-mail como Chave PIX. Gere uma chave aleatória do app.');
+                return;
+              }
+              if (isEmailLikePixKey(nextReceiver)) {
+                onNotify('err', 'Não use e-mail no nome do recebedor PIX.');
+                return;
+              }
+              await runAdmCall(
+                () =>
+                  apiFetch('/api/configuracoes', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      items: [
+                        {
+                          chave: 'chave_pix_plataforma',
+                          valor: nextKey || generateRandomBtmPixKey(),
+                        },
+                        {
+                          chave: 'nome_recebedor_pix',
+                          valor: nextReceiver || 'BTMFood Delivery',
+                        },
+                      ],
+                    }),
+                  }),
+                'Chave PIX da BTM atualizada!'
+              );
+            }}
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-3.5 shadow-xs"
+          >
+            <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
+              <Wallet className="w-4 h-4 text-[#FF6A00]" />
+              <h2 className="text-sm font-extrabold text-slate-900">Configurar Pix da BTM</h2>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                Chave Pix da BTM *
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  required
+                  value={pixChaveInput}
+                  onChange={(e) => setPixChaveInput(e.target.value)}
+                  placeholder="Ex: btmfood-8f3k-92md-pagamento"
+                  className="flex-1 h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono-num focus:outline-none focus:border-[#FF6A00]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setPixChaveInput(generateRandomBtmPixKey())}
+                  className="h-9 px-3 rounded-lg bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Gerar Aleatória
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                Nome do Recebedor PIX *
+              </label>
+              <input
+                type="text"
+                required
+                value={pixRecebedorInput}
+                onChange={(e) => setPixRecebedorInput(e.target.value)}
+                placeholder="BTMFood Delivery"
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-[#FF6A00]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isWorking}
+              className="h-10 px-5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+            >
+              Salvar Pix da BTM
+            </button>
+          </form>
+        </div>
+
+        {/* 3. Regras Financeiras: Frete, Mínimo, Cancelamento, Formas Aceitas e Repasse */}
+        <form
+          onSubmit={handleSaveAjusteGeral}
+          className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-xs"
+        >
+          <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
+            <CreditCard className="w-4 h-4 text-[#FF6A00]" />
+            <h2 className="text-sm font-extrabold text-slate-900">
+              Frete Padrão, Regras de Pedido, Formas de Pagamento e Repasse
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                Taxa de Entrega / Frete Padrão (R$)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={ajusteForm.taxaEntregaPadrao}
+                onChange={(e) =>
+                  setAjusteForm((prev) => ({
+                    ...prev,
+                    taxaEntregaPadrao: Number(e.target.value) || 0,
+                  }))
+                }
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono-num font-bold focus:outline-none focus:border-[#FF6A00]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                Valor Mínimo de Pedido (R$)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={ajusteForm.valorMinimoPedido}
+                onChange={(e) =>
+                  setAjusteForm((prev) => ({
+                    ...prev,
+                    valorMinimoPedido: Number(e.target.value) || 0,
+                  }))
+                }
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono-num font-bold focus:outline-none focus:border-[#FF6A00]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                Taxa de Cancelamento (R$)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={ajusteForm.taxaCancelamento}
+                onChange={(e) =>
+                  setAjusteForm((prev) => ({
+                    ...prev,
+                    taxaCancelamento: Number(e.target.value) || 0,
+                  }))
+                }
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono-num font-bold focus:outline-none focus:border-[#FF6A00]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+            {/* Formas de pagamento aceitas */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+              <p className="text-[11px] font-extrabold uppercase text-slate-700">
+                Formas de Pagamento Aceitas no App
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { key: 'pix', label: 'Pix' },
+                    { key: 'cartao', label: 'Cartão' },
+                    { key: 'dinheiro', label: 'Dinheiro' },
+                    { key: 'saldo', label: 'Saldo BTM' },
+                  ] as const
+                ).map((item) => (
+                  <label
+                    key={item.key}
+                    className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold text-slate-800 cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={ajusteForm.formasPagamentoAceitas[item.key]}
+                      onChange={(e) =>
+                        setAjusteForm((prev) => ({
+                          ...prev,
+                          formasPagamentoAceitas: {
+                            ...prev.formasPagamentoAceitas,
+                            [item.key]: e.target.checked,
+                          },
+                        }))
+                      }
+                      className="accent-[#FF6A00] w-4 h-4"
+                    />
+                    {item.label}
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Repasse automático ou manual + prazo */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+              <p className="text-[11px] font-extrabold uppercase text-slate-700">
+                Regra e Prazo de Repasse (Lojistas e Entregadores)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Modo de Repasse
+                  </label>
+                  <select
+                    value={ajusteForm.repasseModo}
+                    onChange={(e) =>
+                      setAjusteForm((prev) => ({
+                        ...prev,
+                        repasseModo: e.target.value === 'AUTOMATICO' ? 'AUTOMATICO' : 'MANUAL',
+                      }))
+                    }
+                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-800 focus:outline-none focus:border-[#FF6A00]"
+                  >
+                    <option value="MANUAL">Manual (ADM paga no Caixa)</option>
+                    <option value="AUTOMATICO">Automático (programado)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Prazo de Repasse (dias)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="60"
+                    value={ajusteForm.repassePrazoDias}
+                    onChange={(e) =>
+                      setAjusteForm((prev) => ({
+                        ...prev,
+                        repassePrazoDias: Math.max(1, Math.min(60, Number(e.target.value) || 1)),
+                      }))
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-mono-num font-bold focus:outline-none focus:border-[#FF6A00]"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={isWorking}
+            className="h-10 px-5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+          >
+            Salvar Regras Financeiras
+          </button>
+        </form>
+
+        {/* 4. Mercado Pago + Senha ADM + Termos + Limpeza (migrados da antiga Configurações) */}
+        {mercadoPagoAndSecuritySlot}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // VIEW PRINCIPAL: ABA CAIXA
+  // =========================================================================
+  return (
+    <div className="space-y-5">
+      {/* Header da aba Caixa com engrenagem "Ajuste Financeiro" no canto superior direito */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+            <Wallet className="w-5 h-5 text-[#FF6A00]" />
+            Caixa
+          </h1>
+          <p className="text-xs text-slate-500">
+            Central única de lucros, pagamentos a lojistas e entregadores, devoluções e extrato.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setAjusteOpen(true)}
+            className="h-9 px-3.5 rounded-lg bg-[#FFF4EC] hover:bg-[#FFE6D4] border border-[#FF6A00]/40 text-xs font-extrabold text-[#FF6A00] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Settings className="w-4 h-4" />
+            Ajuste Financeiro
+          </button>
+
+          <button
+            type="button"
+            onClick={onLockCaixa}
+            className="h-9 px-3.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-xs font-bold text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            Bloquear
+          </button>
+        </div>
+      </div>
+
+      {/* Sub-abas do Caixa */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-orange-200">
+        {(
+          [
+            { id: 'RESUMO', label: 'Resumo & Lucros', icon: <TrendingUp className="w-3.5 h-3.5" /> },
+            { id: 'LOJISTAS', label: 'Pagar Lojista', icon: <Store className="w-3.5 h-3.5" /> },
+            { id: 'ENTREGADORES', label: 'Pagar Entregador', icon: <Motorbike className="w-3.5 h-3.5" /> },
+            {
+              id: 'DEVOLUCOES',
+              label:
+                pendingDevolucoesCount > 0
+                  ? `Devoluções (${pendingDevolucoesCount})`
+                  : 'Devoluções',
+              icon: <RotateCcw className="w-3.5 h-3.5" />,
+            },
+            { id: 'EXTRATO', label: 'Extrato', icon: <FileText className="w-3.5 h-3.5" /> },
+          ] as Array<{ id: CaixaSubTab; label: string; icon: React.ReactNode }>
+        ).map((tab) => {
+          const active = subTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSubTab(tab.id)}
+              className={`h-9 px-3.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                active
+                  ? 'bg-[#FF6A00] text-white shadow-xs'
+                  : 'bg-white text-slate-700 border border-orange-200 hover:bg-[#FFF4EC] hover:text-[#FF6A00]'
+              }`}
+            >
+              {tab.icon}
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ==================== A) RESUMO DO CAIXA / LUCROS ==================== */}
+      {subTab === 'RESUMO' && (
+        <div className="space-y-4">
+          {/* Barra principal de conciliação contábil */}
+          <div className="rounded-2xl bg-gradient-to-r from-[#FF6A00] to-[#EA580C] text-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-orange-100">
+                  Saldo em Caixa
+                </p>
+                <p className="text-3xl font-black font-mono-num tabular-nums mt-0.5">
+                  {formatBRL(metrics.saldoEmCaixaCents / 100)}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 sm:gap-5 text-xs">
+                <div>
+                  <p className="text-orange-100 text-[10px] font-bold uppercase">Entradas</p>
+                  <p className="font-mono-num tabular-nums font-extrabold text-sm">
+                    + {formatBRL(metrics.entradasCents / 100)}
+                  </p>
+                </div>
+                <span className="text-orange-200 font-bold">−</span>
+                <div>
+                  <p className="text-orange-100 text-[10px] font-bold uppercase">Saídas (Pagos)</p>
+                  <p className="font-mono-num tabular-nums font-extrabold text-sm">
+                    {formatBRL(metrics.saidasCents / 100)}
+                  </p>
+                </div>
+                <span className="text-orange-200 font-bold">−</span>
+                <div>
+                  <p className="text-orange-100 text-[10px] font-bold uppercase">Devoluções</p>
+                  <p className="font-mono-num tabular-nums font-extrabold text-sm">
+                    {formatBRL(metrics.totalDevolucoesCents / 100)}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Lucro por período: Hoje / Semana / Mês */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+              <p className="text-[11px] font-bold uppercase text-slate-500">Lucro Total Hoje</p>
+              <p
+                className={`text-2xl font-extrabold font-mono-num tabular-nums mt-1 ${
+                  metrics.lucroHojeCents >= 0 ? 'text-emerald-700' : 'text-red-600'
+                }`}
+              >
+                {formatBRL(metrics.lucroHojeCents / 100)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Taxa BTM do dia descontando devoluções
+              </p>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+              <p className="text-[11px] font-bold uppercase text-slate-500">
+                Lucro Total na Semana
+              </p>
+              <p
+                className={`text-2xl font-extrabold font-mono-num tabular-nums mt-1 ${
+                  metrics.lucroSemanaCents >= 0 ? 'text-emerald-700' : 'text-red-600'
+                }`}
+              >
+                {formatBRL(metrics.lucroSemanaCents / 100)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">Últimos 7 dias</p>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+              <p className="text-[11px] font-bold uppercase text-slate-500">Lucro Total no Mês</p>
+              <p
+                className={`text-2xl font-extrabold font-mono-num tabular-nums mt-1 ${
+                  metrics.lucroMesCents >= 0 ? 'text-emerald-700' : 'text-red-600'
+                }`}
+              >
+                {formatBRL(metrics.lucroMesCents / 100)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">Mês atual</p>
+            </div>
+          </div>
+
+          {/* 5 indicadores operacionais do Caixa */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+              <p className="text-[11px] font-bold uppercase text-slate-500">
+                Total Vendido (Bruto)
+              </p>
+              <p className="text-xl font-extrabold font-mono-num tabular-nums text-slate-900 mt-1">
+                {formatBRL(metrics.totalVendidoBrutoCents / 100)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">Soma dos pedidos válidos</p>
+            </div>
+
+            <div className="bg-white border border-[#FFD6BA] rounded-xl p-4 shadow-xs">
+              <p className="text-[11px] font-bold uppercase text-[#FF6A00]">
+                Total de Taxa do App
+              </p>
+              <p className="text-xl font-extrabold font-mono-num tabular-nums text-[#FF6A00] mt-1">
+                {formatBRL(metrics.totalTaxaAppCents / 100)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Loja {formatPctLabel(admPlatformRules.taxaLojaAppPct)}% · Entrega{' '}
+                {formatPctLabel(admPlatformRules.taxaEntregadorAppPct)}%
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setLojaStatusFilter('A_PAGAR');
+                setSubTab('LOJISTAS');
+              }}
+              className="text-left bg-white hover:bg-[#FFF9F4] border border-slate-200 hover:border-[#FF6A00] rounded-xl p-4 shadow-xs transition-colors cursor-pointer"
+            >
+              <p className="text-[11px] font-bold uppercase text-slate-500">
+                A Pagar para Lojistas
+              </p>
+              <p className="text-xl font-extrabold font-mono-num tabular-nums text-slate-900 mt-1">
+                {formatBRL(metrics.totalPagarLojistasCents / 100)}
+              </p>
+              <p className="text-[11px] text-[#FF6A00] font-bold mt-1">Abrir lista de pagamentos →</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDriverStatusFilter('A_PAGAR');
+                setSubTab('ENTREGADORES');
+              }}
+              className="text-left bg-white hover:bg-[#FFF9F4] border border-slate-200 hover:border-[#FF6A00] rounded-xl p-4 shadow-xs transition-colors cursor-pointer"
+            >
+              <p className="text-[11px] font-bold uppercase text-slate-500">
+                A Pagar para Entregadores
+              </p>
+              <p className="text-xl font-extrabold font-mono-num tabular-nums text-slate-900 mt-1">
+                {formatBRL(metrics.totalPagarEntregadoresCents / 100)}
+              </p>
+              <p className="text-[11px] text-[#FF6A00] font-bold mt-1">Abrir lista de pagamentos →</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSubTab('DEVOLUCOES')}
+              className="text-left bg-white hover:bg-red-50/40 border border-slate-200 hover:border-red-300 rounded-xl p-4 shadow-xs transition-colors cursor-pointer"
+            >
+              <p className="text-[11px] font-bold uppercase text-slate-500">
+                Devoluções / Reembolsos
+              </p>
+              <p className="text-xl font-extrabold font-mono-num tabular-nums text-red-600 mt-1">
+                {formatBRL(metrics.totalDevolucoesCents / 100)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                {pendingDevolucoesCount} pendente(s)
+              </p>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== B) PAGAMENTOS — PAGAR LOJISTA ==================== */}
+      {subTab === 'LOJISTAS' && (
+        <div className="space-y-4">
+          {/* Filtros */}
+          <div className="bg-white border border-orange-200 rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#FF6A00] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={lojaSearch}
+                onChange={(e) => setLojaSearch(e.target.value)}
+                placeholder="Filtrar por loja ou chave Pix..."
+                className="w-full h-9 pl-9 pr-3 rounded-lg border border-orange-200 text-xs focus:outline-none focus:border-[#FF6A00]"
+              />
+            </div>
+
+            <select
+              value={lojaStatusFilter}
+              onChange={(e) => setLojaStatusFilter(e.target.value as StatusPayFilter)}
+              className="h-9 px-2.5 rounded-lg border border-orange-200 bg-white text-xs font-bold text-slate-700 focus:outline-none focus:border-[#FF6A00]"
+            >
+              <option value="TODOS">Status: Todos</option>
+              <option value="A_PAGAR">A pagar (com saldo)</option>
+              <option value="PAGOS">Pagos</option>
+            </select>
+
+            <select
+              value={lojaCityFilter}
+              onChange={(e) => setLojaCityFilter(e.target.value)}
+              className="h-9 px-2.5 rounded-lg border border-orange-200 bg-white text-xs font-bold text-slate-700 focus:outline-none focus:border-[#FF6A00]"
+            >
+              <option value="TODAS">Cidade: Todas</option>
+              {cidadesLojas.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={lojaPeriodFilter}
+              onChange={(e) => setLojaPeriodFilter(e.target.value as PeriodFilter)}
+              className="h-9 px-2.5 rounded-lg border border-orange-200 bg-white text-xs font-bold text-slate-700 focus:outline-none focus:border-[#FF6A00]"
+            >
+              <option value="TODOS">Período: Todo o histórico</option>
+              <option value="HOJE">Hoje</option>
+              <option value="7D">Últimos 7 dias</option>
+              <option value="30D">Últimos 30 dias</option>
+            </select>
+          </div>
+
+          {/* Tabela de Lojistas */}
+          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#FF6A00] text-white text-[11px] font-bold uppercase">
+                  <th className="py-2.5 px-3">Lojista</th>
+                  <th className="py-2.5 px-3">Cidade</th>
+                  <th className="py-2.5 px-3">Chave Pix</th>
+                  <th className="py-2.5 px-3 text-right">A Receber</th>
+                  <th className="py-2.5 px-3 text-right">Já Pago</th>
+                  <th className="py-2.5 px-3">Último Pagamento</th>
+                  <th className="py-2.5 px-3 text-right">Ação</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredLojistas.map((l) => {
+                  const saldoCents = Math.max(0, toCents(l.saldoReceber));
+                  const lastPay = lastPayByLojaId.get(l.id);
+                  return (
+                    <tr key={l.id} className="hover:bg-orange-50/30">
+                      <td className="py-2.5 px-3 font-extrabold text-slate-900">{l.nome}</td>
+                      <td className="py-2.5 px-3 text-slate-600">{l.cidade || '-'}</td>
+                      <td className="py-2.5 px-3 font-mono-num text-[11px] text-slate-600">
+                        {l.chavePix || 'Não cadastrada'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-num tabular-nums font-extrabold text-[#FF6A00]">
+                        {formatBRL(saldoCents / 100)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-num tabular-nums font-bold text-emerald-700">
+                        {formatBRL(l.totalPago)}
+                      </td>
+                      <td className="py-2.5 px-3 text-[11px] text-slate-600">
+                        {lastPay ? (
+                          <span>
+                            <strong className="text-emerald-700">Pago</strong> ·{' '}
+                            {lastPay.formaPagamento} · {formatDateTime(lastPay.dataHora)}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">Nenhum registrado</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <button
+                          type="button"
+                          disabled={isWorking || saldoCents <= 0}
+                          onClick={() => openPayModal('LOJA', l)}
+                          className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          {saldoCents > 0 ? 'Pagar' : 'Quitado'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {filteredLojistas.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-500">
+                      Nenhum lojista encontrado com os filtros selecionados.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagamentos já realizados para Lojistas */}
+          {filteredLojistaPagamentos.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5 shadow-xs">
+              <h3 className="text-xs font-extrabold uppercase text-slate-700">
+                Pagamentos Efetuados para Lojistas ({filteredLojistaPagamentos.length})
+              </h3>
+              <div className="divide-y divide-slate-100 text-xs">
+                {filteredLojistaPagamentos.slice(0, 20).map((m) => (
+                  <div
+                    key={m.id}
+                    className="py-2 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="font-extrabold text-slate-900">{m.paraQuem}</span>
+                      {m.cidade ? <span className="text-slate-500"> · {m.cidade}</span> : null}
+                      <span className="text-slate-500"> · {m.formaPagamento}</span>
+                      <p className="text-[11px] text-slate-500">
+                        {formatDateTime(m.dataHora)} · Pago por {m.quemFez} · {m.motivo}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <span className="font-mono-num tabular-nums font-extrabold text-emerald-700">
+                        {formatBRL(m.valor)}
+                      </span>
+                      <p className="text-[10px] font-bold uppercase text-emerald-700">Pago</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== C) PAGAMENTOS — PAGAR ENTREGADOR ==================== */}
+      {subTab === 'ENTREGADORES' && (
+        <div className="space-y-4">
+          {/* Filtros */}
+          <div className="bg-white border border-orange-200 rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#FF6A00] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={driverSearch}
+                onChange={(e) => setDriverSearch(e.target.value)}
+                placeholder="Filtrar por entregador ou chave Pix..."
+                className="w-full h-9 pl-9 pr-3 rounded-lg border border-orange-200 text-xs focus:outline-none focus:border-[#FF6A00]"
+              />
+            </div>
+
+            <select
+              value={driverStatusFilter}
+              onChange={(e) => setDriverStatusFilter(e.target.value as StatusPayFilter)}
+              className="h-9 px-2.5 rounded-lg border border-orange-200 bg-white text-xs font-bold text-slate-700 focus:outline-none focus:border-[#FF6A00]"
+            >
+              <option value="TODOS">Status: Todos</option>
+              <option value="A_PAGAR">A pagar (com saldo)</option>
+              <option value="PAGOS">Pagos</option>
+            </select>
+
+            <select
+              value={driverPeriodFilter}
+              onChange={(e) => setDriverPeriodFilter(e.target.value as PeriodFilter)}
+              className="h-9 px-2.5 rounded-lg border border-orange-200 bg-white text-xs font-bold text-slate-700 focus:outline-none focus:border-[#FF6A00]"
+            >
+              <option value="TODOS">Período: Todo o histórico</option>
+              <option value="HOJE">Hoje</option>
+              <option value="7D">Últimos 7 dias</option>
+              <option value="30D">Últimos 30 dias</option>
+            </select>
+          </div>
+
+          {/* Tabela de Entregadores */}
+          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#FF6A00] text-white text-[11px] font-bold uppercase">
+                  <th className="py-2.5 px-3">Entregador</th>
+                  <th className="py-2.5 px-3">Chave Pix</th>
+                  <th className="py-2.5 px-3 text-right">Entregas + Gorjetas</th>
+                  <th className="py-2.5 px-3 text-right">A Receber</th>
+                  <th className="py-2.5 px-3 text-right">Já Pago</th>
+                  <th className="py-2.5 px-3">Último Pagamento</th>
+                  <th className="py-2.5 px-3 text-right">Ação</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredEntregadores.map((e) => {
+                  const saldoCents = Math.max(0, toCents(e.saldoReceber));
+                  const lastPay = lastPayByDriverId.get(e.id);
+                  const brk = driverEarningsBreakdown.get(e.id) ?? {
+                    corridas: 0,
+                    entregasCents: 0,
+                    gorjetasCents: 0,
+                  };
+                  return (
+                    <tr key={e.id} className="hover:bg-orange-50/30">
+                      <td className="py-2.5 px-3">
+                        <p className="font-extrabold text-slate-900">{e.nome}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {e.cidade || '-'} · {brk.corridas} corrida(s)
+                        </p>
+                      </td>
+                      <td className="py-2.5 px-3 font-mono-num text-[11px] text-slate-600">
+                        {e.pix || 'Não cadastrada'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-num tabular-nums text-[11px] text-slate-700">
+                        <div>Entregas: {formatBRL(brk.entregasCents / 100)}</div>
+                        <div className="text-emerald-700 font-bold">
+                          Gorjetas: {formatBRL(brk.gorjetasCents / 100)}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-num tabular-nums font-extrabold text-[#FF6A00]">
+                        {formatBRL(saldoCents / 100)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-num tabular-nums font-bold text-emerald-700">
+                        {formatBRL(e.totalPago)}
+                      </td>
+                      <td className="py-2.5 px-3 text-[11px] text-slate-600">
+                        {lastPay ? (
+                          <span>
+                            <strong className="text-emerald-700">Pago</strong> ·{' '}
+                            {lastPay.formaPagamento} · {formatDateTime(lastPay.dataHora)}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">Nenhum registrado</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <button
+                          type="button"
+                          disabled={isWorking || saldoCents <= 0}
+                          onClick={() => openPayModal('ENTREGADOR', e)}
+                          className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          {saldoCents > 0 ? 'Pagar' : 'Quitado'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {filteredEntregadores.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-500">
+                      Nenhum entregador encontrado com os filtros selecionados.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagamentos já realizados para Entregadores */}
+          {filteredDriverPagamentos.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5 shadow-xs">
+              <h3 className="text-xs font-extrabold uppercase text-slate-700">
+                Pagamentos Efetuados para Entregadores ({filteredDriverPagamentos.length})
+              </h3>
+              <div className="divide-y divide-slate-100 text-xs">
+                {filteredDriverPagamentos.slice(0, 20).map((m) => (
+                  <div
+                    key={m.id}
+                    className="py-2 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="font-extrabold text-slate-900">{m.paraQuem}</span>
+                      <span className="text-slate-500"> · {m.formaPagamento}</span>
+                      <p className="text-[11px] text-slate-500">
+                        {formatDateTime(m.dataHora)} · Pago por {m.quemFez} · {m.motivo}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <span className="font-mono-num tabular-nums font-extrabold text-emerald-700">
+                        {formatBRL(m.valor)}
+                      </span>
+                      <p className="text-[10px] font-bold uppercase text-emerald-700">Pago</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== D) DEVOLUÇÃO / REEMBOLSO PARA CLIENTE ==================== */}
+      {subTab === 'DEVOLUCOES' && (
+        <div className="space-y-4">
+          <div className="bg-white border border-orange-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5">
+              {(
+                [
+                  { id: 'PENDENTES', label: `Pendentes (${pendingDevolucoesCount})` },
+                  { id: 'TODOS', label: 'Todos os Pedidos' },
+                  { id: 'DEVOLVIDOS', label: 'Já Devolvidos' },
+                ] as Array<{ id: DevolucaoTabFilter; label: string }>
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setDevolucaoFilter(f.id)}
+                  className={`h-8 px-3 rounded-lg text-xs font-extrabold whitespace-nowrap cursor-pointer ${
+                    devolucaoFilter === f.id
+                      ? 'bg-[#FF6A00] text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-orange-50'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative flex-1 min-w-[220px] max-w-sm">
+              <Search className="w-4 h-4 text-[#FF6A00] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={devolucaoSearch}
+                onChange={(e) => setDevolucaoSearch(e.target.value)}
+                placeholder="Buscar pedido #, cliente ou loja..."
+                className="w-full h-9 pl-9 pr-3 rounded-lg border border-orange-200 text-xs focus:outline-none focus:border-[#FF6A00]"
+              />
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#FF6A00] text-white text-[11px] font-bold uppercase">
+                  <th className="py-2.5 px-3">Pedido</th>
+                  <th className="py-2.5 px-3">Cliente</th>
+                  <th className="py-2.5 px-3">Loja</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-right">Valor</th>
+                  <th className="py-2.5 px-3">Data</th>
+                  <th className="py-2.5 px-3 text-right">Ação</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {pedidosDevolucao.slice(0, 60).map((p) => {
+                  const loja = lojasById.get(p.lojaId);
+                  const mov = movimentacoes.find(
+                    (m) => m.tipo === 'DEVOLUCAO_CLIENTE' && m.pedidoId === p.id
+                  );
+                  const isRefunded = p.status === 'DEVOLVIDO' || Boolean(mov);
+                  return (
+                    <tr key={p.id} className="hover:bg-orange-50/30">
+                      <td className="py-2.5 px-3 font-mono-num font-extrabold text-slate-900">
+                        #{p.id}
+                      </td>
+                      <td className="py-2.5 px-3 font-bold text-slate-800">{p.clienteNome}</td>
+                      <td className="py-2.5 px-3 text-slate-600">
+                        {loja?.nome || `Loja #${p.lojaId}`}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        {isRefunded ? (
+                          <span className="text-emerald-700 font-extrabold">
+                            Devolvido{mov ? ` (${mov.formaPagamento})` : ''}
+                          </span>
+                        ) : (
+                          <span className="text-slate-700 font-bold">
+                            {formatOrderStatusLabel(p.status)}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-num tabular-nums font-extrabold text-slate-900">
+                        {formatBRL(p.valorTotal)}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono-num text-[11px] text-slate-500 whitespace-nowrap">
+                        {mov ? formatDateTime(mov.dataHora) : formatDateTime(p.createdAt)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        {isRefunded ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-700">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Concluído
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isWorking}
+                            onClick={() => openRefundModal(p)}
+                            className="h-8 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40"
+                          >
+                            Devolver para Cliente
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {pedidosDevolucao.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-500">
+                      Nenhum pedido encontrado nesta aba de devoluções.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== E) HISTÓRICO / EXTRATO COMPLETO ==================== */}
+      {subTab === 'EXTRATO' && (
+        <div className="space-y-4">
+          {/* Barra de conferência contábil */}
+          <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <span>
+                Entradas:{' '}
+                <strong className="font-mono-num tabular-nums text-emerald-700">
+                  + {formatBRL(metrics.entradasCents / 100)}
+                </strong>
+              </span>
+              <span className="text-slate-400">−</span>
+              <span>
+                Saídas:{' '}
+                <strong className="font-mono-num tabular-nums text-slate-900">
+                  {formatBRL(metrics.saidasCents / 100)}
+                </strong>
+              </span>
+              <span className="text-slate-400">−</span>
+              <span>
+                Devoluções:{' '}
+                <strong className="font-mono-num tabular-nums text-red-600">
+                  {formatBRL(metrics.totalDevolucoesCents / 100)}
+                </strong>
+              </span>
+              <span className="text-slate-400">=</span>
+              <span>
+                Saldo em Caixa:{' '}
+                <strong className="font-mono-num tabular-nums text-[#FF6A00] text-sm">
+                  {formatBRL(metrics.saldoEmCaixaCents / 100)}
+                </strong>
+              </span>
+            </div>
+            <span className="text-[11px] font-bold text-slate-500">
+              {extratoRows.length} lançamento(s)
+            </span>
+          </div>
+
+          {/* Filtros do Extrato */}
+          <div className="bg-white border border-orange-200 rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#FF6A00] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={extratoSearch}
+                onChange={(e) => setExtratoSearch(e.target.value)}
+                placeholder="Buscar por nome, motivo, forma..."
+                className="w-full h-9 pl-9 pr-3 rounded-lg border border-orange-200 text-xs focus:outline-none focus:border-[#FF6A00]"
+              />
+            </div>
+
+            <div className="relative flex items-center">
+              <Filter className="w-3.5 h-3.5 text-[#FF6A00] absolute left-3 pointer-events-none" />
+              <select
+                value={extratoDirFilter}
+                onChange={(e) => setExtratoDirFilter(e.target.value as ExtratoDirFilter)}
+                className="w-full h-9 pl-8 pr-2.5 rounded-lg border border-orange-200 bg-white text-xs font-bold text-slate-700 focus:outline-none focus:border-[#FF6A00]"
+              >
+                <option value="TODOS">Tipo: Todas movimentações</option>
+                <option value="ENTRADA">Somente Entradas</option>
+                <option value="SAIDA">Somente Saídas (Pagamentos)</option>
+                <option value="DEVOLUCAO">Somente Devoluções</option>
+              </select>
+            </div>
+
+            <select
+              value={extratoPeriodFilter}
+              onChange={(e) => setExtratoPeriodFilter(e.target.value as PeriodFilter)}
+              className="h-9 px-2.5 rounded-lg border border-orange-200 bg-white text-xs font-bold text-slate-700 focus:outline-none focus:border-[#FF6A00]"
+            >
+              <option value="TODOS">Período: Todo o histórico</option>
+              <option value="HOJE">Hoje</option>
+              <option value="7D">Últimos 7 dias</option>
+              <option value="30D">Últimos 30 dias</option>
+            </select>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#FF6A00] text-white text-[11px] font-bold uppercase">
+                  <th className="py-2.5 px-3">Data / Hora</th>
+                  <th className="py-2.5 px-3">Tipo</th>
+                  <th className="py-2.5 px-3">Quem fez → Para quem</th>
+                  <th className="py-2.5 px-3">Forma</th>
+                  <th className="py-2.5 px-3">Motivo / Descrição</th>
+                  <th className="py-2.5 px-3 text-right">Valor</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {extratoRows.slice(0, 100).map((row) => {
+                  const isIn = row.direcao === 'ENTRADA';
+                  const isDev = row.direcao === 'DEVOLUCAO';
+                  return (
+                    <tr key={row.id} className="hover:bg-slate-50/80">
+                      <td className="py-2.5 px-3 font-mono-num text-[11px] text-slate-500 whitespace-nowrap">
+                        {formatDateTime(row.dataHora)}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1 font-extrabold ${
+                            isIn
+                              ? 'text-emerald-700'
+                              : isDev
+                              ? 'text-red-600'
+                              : 'text-[#FF6A00]'
+                          }`}
+                        >
+                          {isIn ? (
+                            <ArrowDownLeft className="w-3.5 h-3.5" />
+                          ) : (
+                            <ArrowUpRight className="w-3.5 h-3.5" />
+                          )}
+                          {row.tipoLabel}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span className="font-bold text-slate-800">{row.quemFez}</span>
+                        <span className="text-slate-400"> → </span>
+                        <span className="font-bold text-slate-900">{row.paraQuem}</span>
+                      </td>
+                      <td className="py-2.5 px-3 font-bold text-slate-700 whitespace-nowrap">
+                        {row.formaPagamento}
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-600">{row.motivo}</td>
+                      <td
+                        className={`py-2.5 px-3 text-right font-mono-num tabular-nums font-extrabold whitespace-nowrap ${
+                          isIn ? 'text-emerald-700' : isDev ? 'text-red-600' : 'text-slate-900'
+                        }`}
+                      >
+                        {isIn ? '+ ' : '− '}
+                        {formatBRL(row.valorCents / 100)}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {extratoRows.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-slate-500">
+                      Nenhuma movimentação encontrada para os filtros escolhidos.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL: PAGAR LOJISTA / ENTREGADOR ==================== */}
+      {payModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-orange-200 overflow-hidden shadow-2xl">
+            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between">
+              <span className="text-sm font-extrabold">
+                {payModal.tipo === 'LOJA' ? 'Pagar Lojista' : 'Pagar Entregador'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPayModal(null)}
+                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmPay} className="p-5 space-y-3.5">
+              <div className="rounded-xl bg-[#FFF8F3] border border-[#FFD6BA] p-3 text-xs space-y-1">
+                <p className="font-extrabold text-slate-900">{payModal.nome}</p>
+                {payModal.cidade && <p className="text-slate-600">Cidade: {payModal.cidade}</p>}
+                <p className="text-slate-600 font-mono-num">
+                  Pix: {payModal.chavePix || 'Não cadastrada'}
+                </p>
+                <p className="font-bold text-[#FF6A00]">
+                  Saldo a pagar: {formatBRL(payModal.saldoReceberCents / 100)}
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Valor a pagar (R$) *
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  required
+                  value={payValorInput}
+                  onChange={(e) => setPayValorInput(e.target.value.replace(/[^0-9.,]/g, ''))}
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Forma de pagamento *
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['Pix', 'Dinheiro', 'Transferência'] as const).map((forma) => (
+                    <button
+                      key={forma}
+                      type="button"
+                      onClick={() => setPayForma(forma)}
+                      className={`h-9 rounded-lg text-xs font-extrabold border transition-colors cursor-pointer ${
+                        payForma === forma
+                          ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-orange-50'
+                      }`}
+                    >
+                      {forma}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Observação / Motivo
+                </label>
+                <input
+                  type="text"
+                  value={payMotivo}
+                  onChange={(e) => setPayMotivo(e.target.value)}
+                  placeholder="Ex: Repasse semanal via Pix"
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-[#FF6A00]"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPayModal(null)}
+                  className="h-10 px-4 rounded-lg border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isWorking}
+                  className="h-10 px-5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  Confirmar Pagamento
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL: DEVOLVER PARA CLIENTE ==================== */}
+      {refundModalPedido && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-red-200 overflow-hidden shadow-2xl">
+            <div className="bg-red-600 text-white px-5 py-3.5 flex items-center justify-between">
+              <span className="text-sm font-extrabold">
+                Devolver para Cliente — Pedido #{refundModalPedido.id}
+              </span>
+              <button
+                type="button"
+                onClick={() => setRefundModalPedido(null)}
+                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmRefund} className="p-5 space-y-3.5">
+              <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs space-y-1">
+                <p className="font-extrabold text-slate-900">
+                  Cliente: {refundModalPedido.clienteNome}
+                </p>
+                <p className="text-slate-700">
+                  Loja: {lojasById.get(refundModalPedido.lojaId)?.nome || `#${refundModalPedido.lojaId}`}
+                </p>
+                <p className="font-bold text-red-700">
+                  Valor do pedido: {formatBRL(refundModalPedido.valorTotal)}
+                </p>
+                <p className="text-[11px] text-red-800 pt-1">
+                  Ao confirmar, o valor devolvido será descontado automaticamente do lucro do Caixa e do repasse do lojista.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Valor a devolver (R$) *
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  required
+                  value={refundValorInput}
+                  onChange={(e) => setRefundValorInput(e.target.value.replace(/[^0-9.,]/g, ''))}
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold focus:outline-none focus:border-red-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Forma de devolução *
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['Pix', 'Estorno', 'Crédito no App'] as const).map((forma) => (
+                    <button
+                      key={forma}
+                      type="button"
+                      onClick={() => setRefundForma(forma)}
+                      className={`h-9 rounded-lg text-xs font-extrabold border transition-colors cursor-pointer ${
+                        refundForma === forma
+                          ? 'bg-red-600 text-white border-red-600'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-red-50'
+                      }`}
+                    >
+                      {forma}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Motivo da devolução *
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  value={refundMotivo}
+                  onChange={(e) => setRefundMotivo(e.target.value)}
+                  placeholder="Ex: Pedido veio errado / cliente não recebeu..."
+                  className="w-full p-2.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-red-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setRefundModalPedido(null)}
+                  className="h-10 px-4 rounded-lg border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isWorking}
+                  className="h-10 px-5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  Confirmar Devolução
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

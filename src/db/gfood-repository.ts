@@ -62,6 +62,10 @@ import {
 import {
   AGUA_E_GAS_COMMISSION_PCT,
   ADM_SIDEBAR_TABS,
+  CAIXA_MOVIMENTACOES_CONFIG_KEY,
+  type CaixaFormaPagamento,
+  type CaixaMovimentacao,
+  parseCaixaMovimentacoes,
   type AppMode,
   DRIVER_SIGNUP_VEHICLE_OPTIONS,
   DRIVER_VEHICLE_OPTIONS,
@@ -3762,9 +3766,74 @@ export async function addPedidoMensagem(input: {
   return created;
 }
 
+export const PEDIDO_DELIVERY_META_CONFIG_KEY = 'pedido_delivery_meta_v1';
+
+export interface PedidoDeliveryMetaEntry {
+  entregueEm?: string | null;
+  avaliacaoLoja?: number | null;
+  avaliadoEm?: string | null;
+  confirmadoAutomaticamenteApp?: boolean;
+}
+
+export function parsePedidoDeliveryMetaMap(
+  allConfigs: Array<{ chave: string; valor: string }>
+): Record<string, PedidoDeliveryMetaEntry> {
+  const row = allConfigs.find((c) => c.chave === PEDIDO_DELIVERY_META_CONFIG_KEY);
+  if (!row?.valor) return {};
+  try {
+    const parsed = JSON.parse(row.valor);
+    return parsed && typeof parsed === 'object'
+      ? (parsed as Record<string, PedidoDeliveryMetaEntry>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function upsertPedidoDeliveryMeta(
+  pedidoId: number,
+  patch: Partial<PedidoDeliveryMetaEntry>
+): Promise<PedidoDeliveryMetaEntry> {
+  const [row] = await db
+    .select()
+    .from(configuracoes)
+    .where(eq(configuracoes.chave, PEDIDO_DELIVERY_META_CONFIG_KEY))
+    .limit(1);
+  let map: Record<string, PedidoDeliveryMetaEntry> = {};
+  if (row?.valor) {
+    try {
+      const parsed = JSON.parse(row.valor);
+      if (parsed && typeof parsed === 'object') {
+        map = parsed as Record<string, PedidoDeliveryMetaEntry>;
+      }
+    } catch {
+      map = {};
+    }
+  }
+  const key = String(pedidoId);
+  const nextEntry: PedidoDeliveryMetaEntry = {
+    ...(map[key] ?? {}),
+    ...patch,
+  };
+  map[key] = nextEntry;
+  const serialized = JSON.stringify(map);
+  await db
+    .insert(configuracoes)
+    .values({
+      chave: PEDIDO_DELIVERY_META_CONFIG_KEY,
+      valor: serialized,
+    })
+    .onConflictDoUpdate({
+      target: configuracoes.chave,
+      set: { valor: serialized },
+    });
+  return nextEntry;
+}
+
 export async function confirmarRecebimentoAvaliarGorjeta(input: {
   pedidoId: number;
   clienteId?: number | null;
+  avaliacaoLoja?: number | null;
   avaliacaoEntregador?: number | null;
   gorjetaValor?: number;
   gorjetaForma?: 'SALDO' | 'CARTAO' | '';
@@ -3776,13 +3845,30 @@ export async function confirmarRecebimentoAvaliarGorjeta(input: {
     .limit(1);
   if (!pedido) return null;
 
-  let rating: number | null = pedido.avaliacaoEntregador ?? null;
-  if (input.avaliacaoEntregador !== undefined && input.avaliacaoEntregador !== null) {
-    const num = Math.round(Number(input.avaliacaoEntregador));
-    if (!Number.isFinite(num) || num < 0 || num > 5) {
-      throw new ValidationError('A nota do entregador deve ser entre 0 e 5 estrelas.');
+  const isRetirada = pedido.tipoEntrega === 'RETIRADA';
+
+  let storeRating: number | null = null;
+  if (input.avaliacaoLoja !== undefined && input.avaliacaoLoja !== null) {
+    const num = Math.round(Number(input.avaliacaoLoja));
+    if (!Number.isFinite(num) || num < 1 || num > 5) {
+      throw new ValidationError('Dê de 1 a 5 estrelas para a loja.');
     }
-    rating = num;
+    storeRating = num;
+  } else {
+    throw new ValidationError('Dê de 1 a 5 estrelas para a loja para concluir a avaliação.');
+  }
+
+  let rating: number | null = isRetirada ? null : pedido.avaliacaoEntregador ?? null;
+  if (!isRetirada) {
+    if (input.avaliacaoEntregador !== undefined && input.avaliacaoEntregador !== null) {
+      const num = Math.round(Number(input.avaliacaoEntregador));
+      if (!Number.isFinite(num) || num < 1 || num > 5) {
+        throw new ValidationError('Dê de 1 a 5 estrelas para o entregador.');
+      }
+      rating = num;
+    } else if (rating === null || rating < 1) {
+      throw new ValidationError('Dê de 1 a 5 estrelas para o entregador.');
+    }
   }
 
   let tipCents = 0;
@@ -3834,15 +3920,74 @@ export async function confirmarRecebimentoAvaliarGorjeta(input: {
     .where(eq(pedidos.id, input.pedidoId))
     .returning();
 
-  if (rating !== null) {
-    await logRegistro(
-      'AVALIACAO_ENTREGADOR',
-      `Cliente confirmou recebimento do Pedido #${pedido.id} (Avaliação ADM: ${rating}/5${
-        tipCents > 0 ? ` · Gorjeta: R$ ${fromCents(tipCents).toFixed(2)}` : ''
-      }).`
-    );
+  const avaliadoEm = new Date().toISOString();
+  const meta = await upsertPedidoDeliveryMeta(pedido.id, {
+    avaliacaoLoja: storeRating,
+    avaliadoEm,
+    confirmadoAutomaticamenteApp: false,
+  });
+
+  await logRegistro(
+    'AVALIACAO_ENTREGADOR',
+    `Cliente confirmou recebimento do Pedido #${pedido.id} (Loja: ${storeRating}/5${
+      rating !== null ? ` · Entregador: ${rating}/5` : ''
+    }${tipCents > 0 ? ` · Gorjeta: R$ ${fromCents(tipCents).toFixed(2)}` : ''}).`
+  );
+  return {
+    ...updated,
+    avaliacaoLoja: meta.avaliacaoLoja ?? storeRating,
+    avaliadoEm: meta.avaliadoEm ?? avaliadoEm,
+    entregueEm: meta.entregueEm ?? null,
+    confirmadoAutomaticamenteApp: false,
+  };
+}
+
+export async function autoConfirmarEntregaPedido(pedidoId: number) {
+  const [pedido] = await db
+    .select()
+    .from(pedidos)
+    .where(eq(pedidos.id, pedidoId))
+    .limit(1);
+  if (!pedido) return null;
+  if (pedido.status !== 'ENTREGUE' || pedido.clienteConfirmouRecebimento) {
+    return pedido;
   }
-  return updated;
+
+  const allConfigs = await db
+    .select()
+    .from(configuracoes)
+    .where(eq(configuracoes.chave, PEDIDO_DELIVERY_META_CONFIG_KEY));
+  const metaMap = parsePedidoDeliveryMetaMap(allConfigs);
+  const meta = metaMap[String(pedido.id)];
+  const refMs = meta?.entregueEm
+    ? Date.parse(meta.entregueEm)
+    : pedido.updatedAt instanceof Date
+    ? pedido.updatedAt.getTime()
+    : Date.parse(String(pedido.updatedAt));
+  if (!Number.isFinite(refMs) || Date.now() - refMs < 3 * 60 * 60 * 1000) {
+    return pedido;
+  }
+
+  const [updated] = await db
+    .update(pedidos)
+    .set({
+      clienteConfirmouRecebimento: true,
+      updatedAt: new Date(),
+    })
+    .where(eq(pedidos.id, pedidoId))
+    .returning();
+
+  const nextMeta = await upsertPedidoDeliveryMeta(pedido.id, {
+    confirmadoAutomaticamenteApp: true,
+  });
+
+  return {
+    ...updated,
+    entregueEm: nextMeta.entregueEm ?? null,
+    avaliacaoLoja: nextMeta.avaliacaoLoja ?? null,
+    avaliadoEm: nextMeta.avaliadoEm ?? null,
+    confirmadoAutomaticamenteApp: true,
+  };
 }
 
 export async function createCupom(input: {
@@ -4801,6 +4946,287 @@ export async function settleEntityFinance(input: {
   );
   const { senhaHash: _s, codigoSemCameraHash: _c, ...safe } = updated;
   return safe;
+}
+
+async function appendCaixaMovimentacaoDb(mov: CaixaMovimentacao): Promise<void> {
+  const [row] = await db
+    .select()
+    .from(configuracoes)
+    .where(eq(configuracoes.chave, CAIXA_MOVIMENTACOES_CONFIG_KEY))
+    .limit(1);
+  const current = parseCaixaMovimentacoes(row ? [row] : []);
+  const nextList = [mov, ...current].slice(0, 500);
+  const serialized = JSON.stringify(nextList);
+  await db
+    .insert(configuracoes)
+    .values({
+      chave: CAIXA_MOVIMENTACOES_CONFIG_KEY,
+      valor: serialized,
+    })
+    .onConflictDoUpdate({
+      target: configuracoes.chave,
+      set: { valor: serialized },
+    });
+}
+
+export async function registrarPagamentoCaixa(input: {
+  tipo: 'LOJA' | 'ENTREGADOR';
+  id: number;
+  valor?: number;
+  formaPagamento: string;
+  motivo?: string;
+  admNome?: string;
+}) {
+  const formaPagamento: CaixaFormaPagamento =
+    input.formaPagamento === 'Dinheiro' || input.formaPagamento === 'Transferência'
+      ? input.formaPagamento
+      : 'Pix';
+  const admNome = String(input.admNome || 'ADM').trim();
+
+  if (input.tipo === 'LOJA') {
+    const [loja] = await db.select().from(lojas).where(eq(lojas.id, input.id)).limit(1);
+    if (!loja) throw new ValidationError('Loja não encontrada.');
+    const curReceberCents = Math.max(0, toCents(loja.saldoReceber));
+    const payCents =
+      typeof input.valor === 'number' && Number.isFinite(input.valor) && input.valor > 0
+        ? Math.min(curReceberCents, toCents(input.valor))
+        : curReceberCents;
+    if (payCents <= 0) {
+      throw new ValidationError('Esta loja não possui saldo pendente para pagamento.');
+    }
+    const nextReceberCents = Math.max(0, curReceberCents - payCents);
+    const nextTotalPagoCents = Math.max(0, toCents(loja.totalPago)) + payCents;
+    await db
+      .update(lojas)
+      .set({
+        saldoReceber: toMoneyString(fromCents(nextReceberCents)),
+        totalPago: toMoneyString(fromCents(nextTotalPagoCents)),
+      })
+      .where(eq(lojas.id, loja.id));
+    if (nextReceberCents <= 0) {
+      await db
+        .update(pedidos)
+        .set({ pagoLoja: true, updatedAt: new Date() })
+        .where(and(eq(pedidos.lojaId, loja.id), eq(pedidos.pagoLoja, false)));
+    }
+    const valorStr = fromCents(payCents).toFixed(2);
+    const motivo =
+      String(input.motivo ?? '').trim() ||
+      `Pagamento de repasse ao lojista (${formaPagamento})`;
+    const mov: CaixaMovimentacao = {
+      id: `cx-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
+      tipo: 'PAGAMENTO_LOJA',
+      direcao: 'SAIDA',
+      valor: valorStr,
+      dataHora: new Date().toISOString(),
+      quemFez: admNome,
+      paraQuem: loja.nome,
+      motivo,
+      formaPagamento,
+      status: 'PAGO',
+      alvoId: loja.id,
+      alvoTipo: 'LOJA',
+      cidade: loja.cidade || '',
+    };
+    await appendCaixaMovimentacaoDb(mov);
+    await logRegistro(
+      'CAIXA_PAGAMENTO_LOJA',
+      `${admNome} pagou R$ ${valorStr} para a loja ${loja.nome} via ${formaPagamento}. Motivo: ${motivo}`,
+      fromCents(payCents),
+      admNome
+    );
+    return { ok: true, movimentacao: mov };
+  }
+
+  const [ent] = await db
+    .select()
+    .from(entregadores)
+    .where(eq(entregadores.id, input.id))
+    .limit(1);
+  if (!ent) throw new ValidationError('Entregador não encontrado.');
+  const curReceberCents = Math.max(0, toCents(ent.saldoReceber));
+  const payCents =
+    typeof input.valor === 'number' && Number.isFinite(input.valor) && input.valor > 0
+      ? Math.min(curReceberCents, toCents(input.valor))
+      : curReceberCents;
+  if (payCents <= 0) {
+    throw new ValidationError('Este entregador não possui saldo pendente para pagamento.');
+  }
+  const nextReceberCents = Math.max(0, curReceberCents - payCents);
+  const nextTotalPagoCents = Math.max(0, toCents(ent.totalPago)) + payCents;
+  await db
+    .update(entregadores)
+    .set({
+      saldoReceber: toMoneyString(fromCents(nextReceberCents)),
+      totalPago: toMoneyString(fromCents(nextTotalPagoCents)),
+    })
+    .where(eq(entregadores.id, ent.id));
+  if (nextReceberCents <= 0) {
+    await db
+      .update(pedidos)
+      .set({ pagoEntregador: true, updatedAt: new Date() })
+      .where(and(eq(pedidos.entregadorId, ent.id), eq(pedidos.pagoEntregador, false)));
+  }
+  const valorStr = fromCents(payCents).toFixed(2);
+  const motivo =
+    String(input.motivo ?? '').trim() ||
+    `Pagamento de repasse ao entregador (${formaPagamento})`;
+  const mov: CaixaMovimentacao = {
+    id: `cx-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
+    tipo: 'PAGAMENTO_ENTREGADOR',
+    direcao: 'SAIDA',
+    valor: valorStr,
+    dataHora: new Date().toISOString(),
+    quemFez: admNome,
+    paraQuem: ent.nome,
+    motivo,
+    formaPagamento,
+    status: 'PAGO',
+    alvoId: ent.id,
+    alvoTipo: 'ENTREGADOR',
+    cidade: ent.cidade || '',
+  };
+  await appendCaixaMovimentacaoDb(mov);
+  await logRegistro(
+    'CAIXA_PAGAMENTO_ENTREGADOR',
+    `${admNome} pagou R$ ${valorStr} para o entregador ${ent.nome} via ${formaPagamento}. Motivo: ${motivo}`,
+    fromCents(payCents),
+    admNome
+  );
+  return { ok: true, movimentacao: mov };
+}
+
+export async function registrarDevolucaoClienteCaixa(input: {
+  pedidoId: number;
+  valor: number;
+  motivo: string;
+  formaDevolucao: string;
+  admNome?: string;
+}) {
+  const motivo = String(input.motivo ?? '').trim();
+  if (!motivo || motivo.length < 3) {
+    throw new ValidationError('Informe o motivo da devolução/reembolso.');
+  }
+  if (!Number.isFinite(input.valor) || input.valor <= 0) {
+    throw new ValidationError('Informe um valor válido maior que zero.');
+  }
+  const formaPagamento: CaixaFormaPagamento =
+    input.formaDevolucao === 'Estorno' || input.formaDevolucao === 'Crédito no App'
+      ? input.formaDevolucao
+      : 'Pix';
+  const admNome = String(input.admNome || 'ADM').trim();
+
+  const [pedido] = await db
+    .select()
+    .from(pedidos)
+    .where(eq(pedidos.id, input.pedidoId))
+    .limit(1);
+  if (!pedido) throw new ValidationError('Pedido não encontrado.');
+
+  const [cfgRow] = await db
+    .select()
+    .from(configuracoes)
+    .where(eq(configuracoes.chave, CAIXA_MOVIMENTACOES_CONFIG_KEY))
+    .limit(1);
+  const existing = parseCaixaMovimentacoes(cfgRow ? [cfgRow] : []);
+  if (
+    existing.some(
+      (m) => m.tipo === 'DEVOLUCAO_CLIENTE' && Number(m.pedidoId) === pedido.id
+    )
+  ) {
+    throw new ValidationError(`O Pedido #${pedido.id} já foi devolvido/reembolsado.`);
+  }
+
+  const totalPedidoCents = Math.max(0, toCents(pedido.valorTotal));
+  const valorDevolucaoCents = Math.min(
+    totalPedidoCents > 0 ? totalPedidoCents : toCents(input.valor),
+    toCents(input.valor)
+  );
+  if (valorDevolucaoCents <= 0) {
+    throw new ValidationError('Valor de devolução inválido.');
+  }
+  const valorStr = fromCents(valorDevolucaoCents).toFixed(2);
+
+  const [loja] = await db
+    .select()
+    .from(lojas)
+    .where(eq(lojas.id, pedido.lojaId))
+    .limit(1);
+  const pedidoValorLojaCents = Math.max(0, toCents(pedido.valorLoja));
+  const descontoLojistaCents =
+    pedidoValorLojaCents > 0
+      ? Math.min(valorDevolucaoCents, pedidoValorLojaCents)
+      : valorDevolucaoCents;
+
+  if (loja && descontoLojistaCents > 0) {
+    const curLojaSaldo = Math.max(0, toCents(loja.saldoReceber));
+    const curLojaDevedor = Math.max(0, toCents(loja.saldoDevedor));
+    const deductedFromSaldo = Math.min(curLojaSaldo, descontoLojistaCents);
+    const remainingDebit = Math.max(0, descontoLojistaCents - deductedFromSaldo);
+    await db
+      .update(lojas)
+      .set({
+        saldoReceber: toMoneyString(fromCents(Math.max(0, curLojaSaldo - deductedFromSaldo))),
+        ...(remainingDebit > 0
+          ? { saldoDevedor: toMoneyString(fromCents(curLojaDevedor + remainingDebit)) }
+          : {}),
+      })
+      .where(eq(lojas.id, loja.id));
+  }
+
+  if (formaPagamento === 'Crédito no App' && pedido.clienteId) {
+    const [cli] = await db
+      .select()
+      .from(clientes)
+      .where(eq(clientes.id, pedido.clienteId))
+      .limit(1);
+    if (cli) {
+      const nextCred = Math.max(0, toCents(cli.saldoCreditos)) + valorDevolucaoCents;
+      await db
+        .update(clientes)
+        .set({ saldoCreditos: toMoneyString(fromCents(nextCred)) })
+        .where(eq(clientes.id, cli.id));
+    }
+  }
+
+  await db
+    .update(pedidos)
+    .set({
+      status: pedido.status === 'CANCELADO' ? 'CANCELADO' : 'DEVOLVIDO',
+      devolucaoStatus: 'DEVOLVIDO',
+      devolucaoResolvidaEm: new Date(),
+      devolucaoValorAjuste: valorStr,
+      updatedAt: new Date(),
+    })
+    .where(eq(pedidos.id, pedido.id));
+
+  const mov: CaixaMovimentacao = {
+    id: `cx-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
+    tipo: 'DEVOLUCAO_CLIENTE',
+    direcao: 'DEVOLUCAO',
+    valor: valorStr,
+    dataHora: new Date().toISOString(),
+    quemFez: admNome,
+    paraQuem: pedido.clienteNome || `Cliente #${pedido.clienteId ?? ''}`,
+    motivo,
+    formaPagamento,
+    status: 'DEVOLVIDO',
+    alvoId: pedido.clienteId ?? null,
+    alvoTipo: 'CLIENTE',
+    pedidoId: pedido.id,
+    lojaId: pedido.lojaId,
+    lojaNome: loja?.nome || `Loja #${pedido.lojaId}`,
+    cidade: loja?.cidade || '',
+    descontoLojista: fromCents(descontoLojistaCents).toFixed(2),
+  };
+  await appendCaixaMovimentacaoDb(mov);
+  await logRegistro(
+    'CAIXA_DEVOLUCAO_CLIENTE',
+    `${admNome} devolveu R$ ${valorStr} ao cliente ${mov.paraQuem} (Pedido #${pedido.id}) via ${formaPagamento}. Desconto lojista: R$ ${mov.descontoLojista}. Motivo: ${motivo}`,
+    fromCents(valorDevolucaoCents),
+    admNome
+  );
+  return { ok: true, movimentacao: mov };
 }
 
 export async function updateEntregadorBalancesByAdm(input: {

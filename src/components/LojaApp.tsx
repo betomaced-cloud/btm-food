@@ -369,9 +369,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     [data.configuracoes]
   );
 
-  const [acceptChoicePedidoId, setAcceptChoicePedidoId] = useState<
-    number | null
-  >(null);
   const [openStoreWeatherModal, setOpenStoreWeatherModal] = useState(false);
   const [selectedStoreClima, setSelectedStoreClima] = useState<
     '' | 'TEMPO_BOM' | 'MAU_TEMPO'
@@ -2199,13 +2196,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </div>
 
-              {/* Resumo Rápido de Saldos e Fila (clicável para abrir a página correspondente) */}
+              {/* Resumo Rápido de Saldos e Fila */}
               <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-3 border-t border-white/20">
-                <button
-                  type="button"
-                  onClick={() => navigateToSection('taxas')}
-                  className="text-left bg-white rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 text-neutral-800 shadow-xs hover:bg-[#FFF8F3] transition-colors min-w-0 cursor-pointer"
-                >
+                <div className="text-left bg-white rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 text-neutral-800 shadow-xs min-w-0">
                   <div className="flex items-center justify-between gap-1 text-[10px] sm:text-xs text-neutral-500 font-bold">
                     <span className="truncate">A receber</span>
                     <Wallet className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
@@ -2213,20 +2206,16 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   <p className="text-sm sm:text-lg font-extrabold text-[#FF6A00] font-mono-num tabular-nums truncate mt-0.5 leading-snug">
                     {formatBRL(loja.saldoReceber)}
                   </p>
-                </button>
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() => navigateToSection('taxas')}
-                  className="text-left bg-white/15 hover:bg-white/20 backdrop-blur-xs border border-white/20 rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 text-white transition-colors min-w-0 cursor-pointer"
-                >
+                <div className="text-left bg-white/15 backdrop-blur-xs border border-white/20 rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 text-white min-w-0">
                   <p className="text-[10px] sm:text-xs text-white/85 font-semibold truncate">
                     Já recebido
                   </p>
                   <p className="text-sm sm:text-lg font-extrabold text-white font-mono-num tabular-nums truncate mt-0.5 leading-snug">
                     {formatBRL(loja.totalPago)}
                   </p>
-                </button>
+                </div>
 
                 <button
                   type="button"
@@ -2425,32 +2414,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </button>
 
-              {/* 4. Financeiro */}
-              <button
-                type="button"
-                onClick={() => navigateToSection('taxas')}
-                className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
-                    <Wallet className="w-5 h-5" />
-                  </div>
-                  <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform shrink-0 mt-1" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
-                    Financeiro
-                  </p>
-                  <p className="text-xs text-neutral-500 mt-1 leading-snug truncate">
-                    A receber{' '}
-                    <strong className="text-[#FF6A00] font-mono-num tabular-nums">
-                      {formatBRL(loja.saldoReceber)}
-                    </strong>
-                  </p>
-                </div>
-              </button>
-
-              {/* 5. Clima Sincronizado */}
+              {/* 4. Clima Sincronizado */}
               <button
                 type="button"
                 onClick={() => navigateToSection('clima')}
@@ -5329,7 +5293,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                   onUpdatePedidoStatus(
                                     p.id,
                                     'ACEITO',
-                                    lojaUsesCustomOwnDelivery ? 'PROPRIO' : 'APP'
+                                    lojaUsesCustomOwnDelivery || Boolean(loja.usaEntregadorProprio)
+                                      ? 'PROPRIO'
+                                      : 'APP'
                                   )
                               )
                             }
@@ -5379,7 +5345,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     </button>
                   )}
                   <span className="text-xs text-neutral-500">
-                    Aceite e escolha entre Entregador do app ou Já tenho o meu
+                    Modo de entrega definido previamente em Entrega e Frete
                   </span>
                 </div>
               </div>
@@ -5392,7 +5358,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {pedidosNovos.map((p) => {
                     const isRetirada = p.tipoEntrega === 'RETIRADA';
-                    const showingChoice = acceptChoicePedidoId === p.id;
+                    const storeConfiguredOwnDriver =
+                      lojaUsesCustomOwnDelivery || Boolean(loja.usaEntregadorProprio);
                     return (
                       <div
                         key={p.id}
@@ -5524,89 +5491,29 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               Rejeitar Pedido
                             </button>
                           </div>
-                        ) : showingChoice ? (
-                          <div className="bg-[#FFF8F3] border-2 border-[#FF6A00] rounded-2xl p-3.5 space-y-2.5">
-                            <p className="text-xs font-extrabold text-[#FF6A00]">
-                              Como será feita a entrega do Pedido #{p.id}?
-                            </p>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              <button
-                                type="button"
-                                disabled={Boolean(orderBusyById[p.id])}
-                                onClick={() => {
-                                  setAcceptChoicePedidoId(null);
-                                  void runOrderAction(
-                                    p.id,
-                                    'Aceitar (Entregador do App)',
-                                    () =>
-                                      onUpdatePedidoStatus(
-                                        p.id,
-                                        'ACEITO',
-                                        'APP'
-                                      )
-                                  );
-                                }}
-                                className="min-h-[44px] py-2 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold leading-tight transition-colors disabled:opacity-50"
-                              >
-                                Desejo um entregador
-                              </button>
-                              <button
-                                type="button"
-                                disabled={Boolean(orderBusyById[p.id])}
-                                onClick={() => {
-                                  setAcceptChoicePedidoId(null);
-                                  void runOrderAction(
-                                    p.id,
-                                    'Aceitar (Entregador Próprio)',
-                                    () =>
-                                      onUpdatePedidoStatus(
-                                        p.id,
-                                        'ACEITO',
-                                        'PROPRIO'
-                                      )
-                                  );
-                                }}
-                                className="min-h-[44px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold leading-tight transition-colors disabled:opacity-50"
-                              >
-                                Já tenho o meu
-                              </button>
-                            </div>
-                            <p className="text-[11px] text-neutral-700 bg-white border border-[#FFD6BA] rounded-lg px-2.5 py-2 leading-relaxed">
-                              Ao clicar em <strong>Já tenho o meu</strong>, será cobrada uma taxa de serviço de{' '}
-                              <strong className="text-[#FF6A00]">
-                                {formatBRL(ownDriverFeeReais)}
-                              </strong>
-                              . Se o cliente pagar para o app, o valor da entrega será repassado à loja de acordo com a tabela do entregador do app que o entregador receberia, e{' '}
-                              <strong>não precisa</strong> do código de 4 dígitos para finalizar.
-                            </p>
-                          </div>
                         ) : (
                           <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                             <button
                               type="button"
                               disabled={Boolean(orderBusyById[p.id])}
-                              onClick={() => {
-                                if (lojaUsesCustomOwnDelivery) {
-                                  void runOrderAction(
-                                    p.id,
-                                    'Aceitar pedido',
-                                    () =>
-                                      onUpdatePedidoStatus(
-                                        p.id,
-                                        'ACEITO',
-                                        'PROPRIO'
-                                      )
-                                  );
-                                } else {
-                                  setAcceptChoicePedidoId(p.id);
-                                }
-                              }}
+                              onClick={() =>
+                                void runOrderAction(
+                                  p.id,
+                                  'Aceitar pedido',
+                                  () =>
+                                    onUpdatePedidoStatus(
+                                      p.id,
+                                      'ACEITO',
+                                      storeConfiguredOwnDriver ? 'PROPRIO' : 'APP'
+                                    )
+                                )
+                              }
                               className="w-full sm:flex-1 h-11 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors shadow-sm disabled:opacity-50"
                             >
                               <Check className="w-4 h-4 shrink-0" />
                               {orderBusyById[p.id]
                                 ? 'Aceitando...'
-                                : lojaUsesCustomOwnDelivery
+                                : storeConfiguredOwnDriver
                                 ? 'ACEITAR PEDIDO (ENTREGA PRÓPRIA)'
                                 : 'ACEITAR PEDIDO'}
                             </button>
@@ -6009,36 +5916,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           {effectiveStatus === 'PRONTO' &&
                             !isRetirada &&
                             !isProprio && (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={Boolean(orderBusyById[p.id])}
-                                  onClick={() => void handleChamarEntregadorClick(p)}
-                                  className="h-9 px-3.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.98] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs transition-all disabled:opacity-50"
-                                >
-                                  <Bike className="w-3.5 h-3.5 shrink-0" />
-                                  Chamar Entregador
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={Boolean(orderBusyById[p.id])}
-                                  onClick={() =>
-                                    void runOrderAction(
-                                      p.id,
-                                      'Entregar com Meu Entregador',
-                                      () =>
-                                        onUpdatePedidoStatus(
-                                          p.id,
-                                          'EM_ENTREGA',
-                                          'PROPRIO'
-                                        )
-                                    )
-                                  }
-                                  className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
-                                >
-                                  Usar Meu Entregador
-                                </button>
-                              </>
+                              <button
+                                type="button"
+                                disabled={Boolean(orderBusyById[p.id])}
+                                onClick={() => void handleChamarEntregadorClick(p)}
+                                className="h-9 px-3.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.98] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs transition-all disabled:opacity-50"
+                              >
+                                <Bike className="w-3.5 h-3.5 shrink-0" />
+                                Chamar Entregador
+                              </button>
                             )}
 
                           {isAwaitingDriver && (
@@ -6075,25 +5961,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               >
                                 <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                                 Cancelar Chamada
-                              </button>
-                              <button
-                                type="button"
-                                disabled={Boolean(orderBusyById[p.id])}
-                                onClick={() =>
-                                  void runOrderAction(
-                                    p.id,
-                                    'Usar Meu Entregador',
-                                    () =>
-                                      onUpdatePedidoStatus(
-                                        p.id,
-                                        'EM_ENTREGA',
-                                        'PROPRIO'
-                                      )
-                                  )
-                                }
-                                className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold disabled:opacity-50"
-                              >
-                                Meu Entregador
                               </button>
                             </>
                           )}
