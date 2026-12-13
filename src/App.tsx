@@ -7873,6 +7873,7 @@ const BtmfoodWorkspace: React.FC = () => {
         portal={enteredPortal}
         targetId={customSession?.targetId ?? null}
         email={activeUserEmail}
+        apiFetch={apiFetch}
         onClose={() => setChangePasswordOpen(false)}
         onSubmit={async (payload) => {
           await apiFetch('/api/auth/change-password', {

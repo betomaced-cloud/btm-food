@@ -1039,6 +1039,110 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   // ------------------------------------------
+  // 1B. PIN DE 4 DÍGITOS DO DONO PARA TROCAR DE LOJA
+  // ------------------------------------------
+  if (pathname === '/api/loja/pin-status' && method === 'GET') {
+    const fbUser = auth.currentUser;
+    if (!fbUser) {
+      return { hasPin: false } as T;
+    }
+    const snap = await getDoc(doc(db, 'users', fbUser.uid));
+    const data = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+    const hasPin = Boolean(
+      data &&
+        typeof data.switchStorePinHash === 'string' &&
+        data.switchStorePinHash.trim().length > 0
+    );
+    return { hasPin } as T;
+  }
+
+  if (pathname === '/api/loja/pin' && method === 'POST') {
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.email) {
+      throw new Error('Faça login novamente para salvar seu PIN.');
+    }
+    const pin = String(body.pin ?? '').replace(/\D/g, '').trim();
+    if (!/^\d{4}$/.test(pin)) {
+      throw new Error('Informe um PIN válido de exatamente 4 números.');
+    }
+    const emailNorm = fbUser.email.trim().toLowerCase();
+    const userDocRef = doc(db, 'users', fbUser.uid);
+    const snap = await getDoc(userDocRef);
+    const existingData = snap.exists()
+      ? (snap.data() as Record<string, unknown>)
+      : null;
+    const alreadyHasPin = Boolean(
+      existingData &&
+        typeof existingData.switchStorePinHash === 'string' &&
+        existingData.switchStorePinHash.trim().length > 0
+    );
+    const currentPassword = String(body.currentPassword ?? '');
+    if (alreadyHasPin) {
+      if (!currentPassword.trim()) {
+        throw new Error(
+          'Informe sua senha de login para alterar o PIN de 4 dígitos.'
+        );
+      }
+      try {
+        const cred = EmailAuthProvider.credential(emailNorm, currentPassword);
+        await reauthenticateWithCredential(fbUser, cred);
+      } catch {
+        throw new Error(
+          'Senha de login incorreta. Informe sua senha de login para alterar o PIN.'
+        );
+      }
+    }
+    const pinHash = await hashPasswordForHistory(
+      `store-switch-pin:${fbUser.uid}`,
+      pin
+    );
+    await setDoc(
+      userDocRef,
+      {
+        email: emailNorm,
+        switchStorePinHash: pinHash,
+        hasSwitchStorePin: true,
+        switchStorePinUpdatedAt: nowIso(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return { ok: true, hasPin: true } as T;
+  }
+
+  if (pathname === '/api/loja/pin/verify' && method === 'POST') {
+    const fbUser = auth.currentUser;
+    if (!fbUser) {
+      throw new Error('Sessão expirada. Faça login novamente.');
+    }
+    const pin = String(body.pin ?? '').replace(/\D/g, '').trim();
+    const snap = await getDoc(doc(db, 'users', fbUser.uid));
+    const data = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+    const storedHash =
+      data && typeof data.switchStorePinHash === 'string'
+        ? data.switchStorePinHash.trim()
+        : '';
+    if (!storedHash) {
+      return { ok: true, hasPin: false } as T;
+    }
+    if (!/^\d{4}$/.test(pin)) {
+      throw new Error(
+        'PIN incorreto, tente novamente, ou trocar em configurações com senha de login'
+      );
+    }
+    const attemptHash = await hashPasswordForHistory(
+      `store-switch-pin:${fbUser.uid}`,
+      pin
+    );
+    if (attemptHash !== storedHash) {
+      throw new Error(
+        'PIN incorreto, tente novamente, ou trocar em configurações com senha de login'
+      );
+    }
+    return { ok: true, verified: true, hasPin: true } as T;
+  }
+
+  // ------------------------------------------
   // 2. CONFIGURAÇÕES & TERMOS
   // ------------------------------------------
   if (pathname === '/api/public/termos' && method === 'GET') {

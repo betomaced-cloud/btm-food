@@ -106,6 +106,7 @@ import {
   completePasswordResetByLink,
   getAdmPasswordConfig,
   getFirstAdmSetupStatus,
+  getLojaOwnerPinStatus,
   getMercadoPagoConfigSummary,
   getMercadoPagoPublicConfig,
   getPasswordResetLinkInfo,
@@ -113,6 +114,8 @@ import {
   isAdmMasterPasswordConfigured,
   isPortalEmailVerifiedInDb,
   issuePortalEmailOtp,
+  saveLojaOwnerPin,
+  verifyLojaOwnerPin,
   listGiftCardsBtm,
   markNotificacoesLidas,
   pagarSocio,
@@ -1901,6 +1904,78 @@ app.post('/api/auth/change-password', requireAuth, async (req: AuthRequest, res)
     const status = error instanceof ValidationError ? 400 : 500;
     const message =
       error instanceof Error ? error.message : 'Erro ao trocar senha.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.get('/api/loja/pin-status', requireAuth, async (req: AuthRequest, res) => {
+  const session = req.customSession;
+  const email = String(session?.email || req.user?.email || '')
+    .trim()
+    .toLowerCase();
+  if (!email) {
+    res.json({ hasPin: false });
+    return;
+  }
+  try {
+    const status = await getLojaOwnerPinStatus(email);
+    res.json(status);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao consultar PIN da loja.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/loja/pin', requireAuth, async (req: AuthRequest, res) => {
+  const session = req.customSession;
+  const email = String(session?.email || req.user?.email || '')
+    .trim()
+    .toLowerCase();
+  if (!email) {
+    res.status(401).json({ error: 'Sessão inválida. Faça login novamente.' });
+    return;
+  }
+  try {
+    const { pin, currentPassword } = req.body ?? {};
+    const result = await saveLojaOwnerPin({
+      email,
+      targetId: session?.targetId ?? null,
+      pin: String(pin ?? ''),
+      currentPassword:
+        typeof currentPassword === 'string' ? currentPassword : undefined,
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao salvar PIN da loja.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/loja/pin/verify', requireAuth, async (req: AuthRequest, res) => {
+  const session = req.customSession;
+  const email = String(session?.email || req.user?.email || '')
+    .trim()
+    .toLowerCase();
+  if (!email) {
+    res.status(401).json({ error: 'Sessão inválida. Faça login novamente.' });
+    return;
+  }
+  try {
+    const { pin } = req.body ?? {};
+    const result = await verifyLojaOwnerPin({
+      email,
+      pin: String(pin ?? ''),
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'PIN incorreto, tente novamente, ou trocar em configurações com senha de login';
     res.status(status).json({ error: message });
   }
 });

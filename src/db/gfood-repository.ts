@@ -2566,6 +2566,113 @@ export async function changePortalPassword(input: {
   throw new ValidationError('Portal inválido.');
 }
 
+const LOJA_OWNER_PIN_CONFIG_PREFIX = 'loja_owner_pin_hash:';
+
+function getLojaOwnerPinConfigKey(email: string): string {
+  return `${LOJA_OWNER_PIN_CONFIG_PREFIX}${String(email ?? '').trim().toLowerCase()}`;
+}
+
+export async function getLojaOwnerPinStatus(email: string): Promise<{ hasPin: boolean }> {
+  const cleanEmail = String(email ?? '').trim().toLowerCase();
+  if (!cleanEmail) return { hasPin: false };
+  const [row] = await db
+    .select()
+    .from(configuracoes)
+    .where(eq(configuracoes.chave, getLojaOwnerPinConfigKey(cleanEmail)))
+    .limit(1);
+  return {
+    hasPin: Boolean(row?.valor && row.valor.trim().length > 0),
+  };
+}
+
+export async function saveLojaOwnerPin(input: {
+  email: string;
+  targetId?: number | null;
+  pin: string;
+  currentPassword?: string;
+}): Promise<{ ok: true; hasPin: true }> {
+  const emailNorm = String(input.email ?? '').trim().toLowerCase();
+  if (!emailNorm) {
+    throw new ValidationError('Faça login novamente para salvar seu PIN.');
+  }
+  const cleanPin = String(input.pin ?? '').replace(/\D/g, '').trim();
+  if (!/^\d{4}$/.test(cleanPin)) {
+    throw new ValidationError('Informe um PIN válido de exatamente 4 números.');
+  }
+  const key = getLojaOwnerPinConfigKey(emailNorm);
+  const [existingPinRow] = await db
+    .select()
+    .from(configuracoes)
+    .where(eq(configuracoes.chave, key))
+    .limit(1);
+  const alreadyHasPin = Boolean(
+    existingPinRow?.valor && existingPinRow.valor.trim().length > 0
+  );
+
+  if (alreadyHasPin) {
+    const pwd = String(input.currentPassword ?? '');
+    if (!pwd.trim()) {
+      throw new ValidationError(
+        'Informe sua senha de login para alterar o PIN de 4 dígitos.'
+      );
+    }
+    const whereClause = input.targetId
+      ? eq(lojas.id, input.targetId)
+      : eq(lojas.email, emailNorm);
+    const [lojaRow] = await db.select().from(lojas).where(whereClause).limit(1);
+    if (
+      lojaRow?.senhaHash &&
+      !verifyPasswordScrypt(pwd, lojaRow.senhaHash)
+    ) {
+      throw new ValidationError(
+        'Senha de login incorreta. Informe sua senha de login para alterar o PIN.',
+        'WRONG_PASSWORD'
+      );
+    }
+  }
+
+  const pinHash = hashPasswordScrypt(cleanPin);
+  await db
+    .insert(configuracoes)
+    .values({
+      chave: key,
+      valor: pinHash,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: configuracoes.chave,
+      set: {
+        valor: pinHash,
+        updatedAt: new Date(),
+      },
+    });
+
+  return { ok: true, hasPin: true };
+}
+
+export async function verifyLojaOwnerPin(input: {
+  email: string;
+  pin: string;
+}): Promise<{ ok: true; verified?: boolean; hasPin: boolean }> {
+  const emailNorm = String(input.email ?? '').trim().toLowerCase();
+  const cleanPin = String(input.pin ?? '').replace(/\D/g, '').trim();
+  const [row] = await db
+    .select()
+    .from(configuracoes)
+    .where(eq(configuracoes.chave, getLojaOwnerPinConfigKey(emailNorm)))
+    .limit(1);
+  const storedHash = row?.valor?.trim() || '';
+  if (!storedHash) {
+    return { ok: true, hasPin: false };
+  }
+  if (!/^\d{4}$/.test(cleanPin) || !verifyPasswordScrypt(cleanPin, storedHash)) {
+    throw new ValidationError(
+      'PIN incorreto, tente novamente, ou trocar em configurações com senha de login'
+    );
+  }
+  return { ok: true, verified: true, hasPin: true };
+}
+
 export async function changeColaboradorSixDigitPin(input: {
   colaboradorId: number;
   currentPassword?: string;
