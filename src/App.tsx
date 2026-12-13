@@ -76,7 +76,6 @@ import {
   FakeGpsModal,
 } from './components/DeviceSecurityOverlays.tsx';
 import { WeatherResponsibilityWarningBox } from './components/WeatherAccountabilityBanner.tsx';
-import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { CepAddressInput } from './components/CepAddressFields.tsx';
 import { AddressPinMap, PinCoords } from './components/AddressPinMap.tsx';
@@ -4096,7 +4095,6 @@ const BtmfoodWorkspace: React.FC = () => {
                 <ArrowLeft className="w-4 h-4 shrink-0" />
                 Voltar ao BTM Food
               </a>
-              <PWAInstallButton />
             </div>
 
             <div className="flex flex-col items-center text-center max-w-2xl mx-auto">
@@ -4421,7 +4419,6 @@ const BtmfoodWorkspace: React.FC = () => {
               ) : (
                 <span />
               )}
-              {activePortalMeta.id !== 'LOJA' && <PWAInstallButton />}
             </div>
 
             {isUnifiedLoginPortal ? (
@@ -6287,7 +6284,6 @@ const BtmfoodWorkspace: React.FC = () => {
 
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 {renderEditAppSwitcher()}
-                <PWAInstallButton />
 
                 <button
                   type="button"
@@ -6626,7 +6622,7 @@ const BtmfoodWorkspace: React.FC = () => {
 
             <div className="flex items-center gap-1.5 shrink-0">
               {renderEditAppSwitcher()}
-              {enteredPortal === 'LOJA' ? (
+              {enteredPortal === 'LOJA' && (
                 <button
                   type="button"
                   aria-label="Voltar para o início da loja"
@@ -6639,8 +6635,6 @@ const BtmfoodWorkspace: React.FC = () => {
                 >
                   <Home className="w-5 h-5 text-white" />
                 </button>
-              ) : (
-                <PWAInstallButton />
               )}
               {(enteredPortal === 'CLIENTE' ||
                 enteredPortal === 'LOJA' ||
