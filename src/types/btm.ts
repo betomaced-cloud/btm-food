@@ -417,6 +417,8 @@ export interface Loja {
   taxaEntregaValor?: number;
   valor_inicial?: number;
   valor_por_km?: number;
+  freteGratisAcima?: number | null;
+  somenteRetirada?: boolean;
   comissaoPct: string;
   saldoReceber: string;
   saldoDevedor?: string;
@@ -1955,6 +1957,132 @@ export function calculateOrderPricing(params: {
     valorLoja: fromCents(valorLojaCents),
     ganhoAppEntrega: fromCents(ganhoAppEntregaCents),
     ganhoAppTotal: fromCents(ganhoAppTotalCents),
+  };
+}
+
+export interface CustomerStoreFreightInfo {
+  valorFrete: number;
+  isGratis: boolean;
+  isRetirada: boolean;
+  foraAreaEntrega: boolean;
+  distanciaKm: number;
+  freteGratisAcimaDe: number | null;
+  freteGratisAcimaLabel: string | null;
+  labelCurta: string;
+  labelLinha: string;
+}
+
+/**
+ * Calcula o frete real de uma loja para o endereço atual do cliente usando
+ * exatamente a configuração de Entrega e Frete da loja e as regras da plataforma.
+ */
+export function calculateCustomerStoreFreight(params: {
+  loja: Loja | null | undefined;
+  distanciaKm: number;
+  rules: DeliveryPricingRules;
+  platformRules?: GfoodPlatformRules;
+  tipoEntrega?: TipoEntrega;
+  subtotal?: number;
+}): CustomerStoreFreightInfo {
+  const {
+    loja,
+    distanciaKm,
+    rules,
+    platformRules,
+    tipoEntrega = 'ENTREGA',
+    subtotal = 0,
+  } = params;
+  const safeDist = Number.isFinite(distanciaKm)
+    ? Math.max(0, roundMoney(distanciaKm))
+    : 0;
+  const isRetirada = tipoEntrega === 'RETIRADA' || Boolean(loja?.somenteRetirada);
+
+  const rawFreteGratisAcima =
+    loja?.freteGratisAcima !== undefined &&
+    loja?.freteGratisAcima !== null &&
+    Number.isFinite(Number(loja.freteGratisAcima)) &&
+    Number(loja.freteGratisAcima) > 0
+      ? roundMoney(Number(loja.freteGratisAcima))
+      : null;
+
+  if (!loja) {
+    return {
+      valorFrete: 0,
+      isGratis: true,
+      isRetirada,
+      foraAreaEntrega: false,
+      distanciaKm: safeDist,
+      freteGratisAcimaDe: null,
+      freteGratisAcimaLabel: null,
+      labelCurta: isRetirada ? 'Retirada: Grátis' : 'Frete Grátis',
+      labelLinha: isRetirada ? 'Retirada: Grátis' : 'Frete: GRÁTIS',
+    };
+  }
+
+  if (isRetirada) {
+    return {
+      valorFrete: 0,
+      isGratis: true,
+      isRetirada: true,
+      foraAreaEntrega: false,
+      distanciaKm: safeDist,
+      freteGratisAcimaDe: null,
+      freteGratisAcimaLabel: null,
+      labelCurta: 'Retirada: Grátis',
+      labelLinha: 'Retirada: Grátis',
+    };
+  }
+
+  const isAguaGas = isAguaEGasCategory(loja.categoria);
+  const isOwnDriver = Boolean(loja.usaEntregadorProprio);
+  const freteProprio = getLojaFreteProprio(loja);
+  const pricing = calculateOrderPricing({
+    subtotal: Math.max(0, Number(subtotal) || 0),
+    distanciaKm: safeDist,
+    rules,
+    platformRules,
+    tipoEntrega: 'ENTREGA',
+    entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
+    mensalista: Boolean(loja.planoMensalista),
+    isAguaEGas: isAguaGas,
+    isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja.categoria),
+    valorInicialFrete: freteProprio.valor_inicial,
+    valorPorKmFrete: freteProprio.valor_por_km,
+  });
+
+  const qualifiesForFreeShipping = Boolean(
+    rawFreteGratisAcima && subtotal >= rawFreteGratisAcima
+  );
+  const valorFrete = qualifiesForFreeShipping
+    ? 0
+    : Math.max(0, roundMoney(pricing.taxaEntregaCliente));
+  const isGratis = !pricing.foraAreaEntrega && valorFrete <= 0;
+  const freteGratisAcimaLabel =
+    rawFreteGratisAcima && !qualifiesForFreeShipping
+      ? `Frete Grátis acima de ${formatBRL(rawFreteGratisAcima)}`
+      : null;
+
+  const labelCurta = pricing.foraAreaEntrega
+    ? 'Fora da área · Retirada: Grátis'
+    : isGratis
+    ? 'Frete Grátis'
+    : `Frete ${formatBRL(valorFrete)}`;
+  const labelLinha = pricing.foraAreaEntrega
+    ? 'Fora da área de entrega'
+    : isGratis
+    ? 'Frete: GRÁTIS'
+    : `Frete: ${formatBRL(valorFrete)}`;
+
+  return {
+    valorFrete,
+    isGratis,
+    isRetirada: false,
+    foraAreaEntrega: pricing.foraAreaEntrega,
+    distanciaKm: safeDist,
+    freteGratisAcimaDe: rawFreteGratisAcima,
+    freteGratisAcimaLabel,
+    labelCurta,
+    labelLinha,
   };
 }
 

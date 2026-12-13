@@ -75,6 +75,8 @@ import {
   TipoEntrega,
   WalletTopUpPayment,
   areSameCity,
+  calculateCustomerStoreFreight,
+  CustomerStoreFreightInfo,
   evaluateOrderWeightRules,
   formatBRL,
   formatCentsBRL,
@@ -92,6 +94,7 @@ import {
   isValidCpf,
   isValidEmail,
   maskCpf,
+  parseDeliveryPricingRules,
   parseGfoodPlatformRules,
   stripDocumentDigits,
 } from '../types/btm.ts';
@@ -775,6 +778,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const platformRules = useMemo(
     () => parseGfoodPlatformRules(data.configuracoes),
+    [data.configuracoes]
+  );
+
+  const deliveryRules = useMemo(
+    () => parseDeliveryPricingRules(data.configuracoes),
     [data.configuracoes]
   );
 
@@ -2189,7 +2197,39 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       currentLoja.lat,
       currentLoja.lng
     );
-  }, [currentLoja, clientGpsCoords]);
+  }, [currentLoja, destinoCoords.lat, destinoCoords.lng]);
+
+  const getStoreFreightInfo = useCallback(
+    (
+      targetLoja: Loja | null | undefined,
+      options?: {
+        distKm?: number;
+        tipo?: TipoEntrega;
+        subtotal?: number;
+      }
+    ): CustomerStoreFreightInfo => {
+      const resolvedDist =
+        options?.distKm !== undefined && Number.isFinite(options.distKm)
+          ? options.distKm
+          : targetLoja
+          ? haversineKm(
+              destinoCoords.lat,
+              destinoCoords.lng,
+              targetLoja.lat,
+              targetLoja.lng
+            )
+          : 0;
+      return calculateCustomerStoreFreight({
+        loja: targetLoja,
+        distanciaKm: resolvedDist,
+        rules: deliveryRules,
+        platformRules,
+        tipoEntrega: options?.tipo ?? 'ENTREGA',
+        subtotal: options?.subtotal ?? 0,
+      });
+    },
+    [destinoCoords.lat, destinoCoords.lng, deliveryRules, platformRules]
+  );
 
   const cartKey = useMemo(() => JSON.stringify(cartEntries), [cartEntries]);
 
@@ -2351,15 +2391,65 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const pesoModo = serverQuote?.pesoModo ?? localWeightEval.modoPeso;
   const pesoMensagem = serverQuote?.pesoMensagem ?? localWeightEval.mensagem;
 
-  const subtotal = serverQuote?.subtotal ?? 0;
-  const taxaEntrega = serverQuote?.taxaEntrega ?? 0;
-  const descontoCupom = serverQuote?.descontoCupom ?? 0;
-  const total = serverQuote?.valorTotal ?? 0;
+  const localCartSubtotal = useMemo(
+    () =>
+      Math.round(
+        cartEntries.reduce(
+          (acc, entry) => acc + entry.precoUnitario * entry.qtd,
+          0
+        ) * 100
+      ) / 100,
+    [cartEntries]
+  );
+
+  const localCurrentLojaFreight = useMemo(
+    () =>
+      getStoreFreightInfo(currentLoja, {
+        distKm: currentLojaDistKm,
+        tipo: tipoEntrega,
+        subtotal: localCartSubtotal,
+      }),
+    [
+      getStoreFreightInfo,
+      currentLoja,
+      currentLojaDistKm,
+      tipoEntrega,
+      localCartSubtotal,
+    ]
+  );
+
+  const serverQuoteMatchesCurrent = Boolean(
+    serverQuote && serverQuote.tipoEntrega === tipoEntrega
+  );
+  const subtotal =
+    serverQuoteMatchesCurrent && (serverQuote?.subtotal ?? 0) > 0
+      ? serverQuote!.subtotal
+      : localCartSubtotal;
+  const taxaEntrega =
+    tipoEntrega === 'RETIRADA'
+      ? 0
+      : serverQuoteMatchesCurrent && serverQuote
+      ? serverQuote.taxaEntrega
+      : localCurrentLojaFreight.valorFrete;
+  const descontoCupom = serverQuoteMatchesCurrent
+    ? serverQuote?.descontoCupom ?? 0
+    : 0;
+  const total =
+    cartEntries.length === 0
+      ? 0
+      : Math.max(
+          0,
+          Math.round((subtotal + taxaEntrega - descontoCupom) * 100) / 100
+        );
   const creditoAplicado = serverQuote?.creditoAplicado ?? 0;
-  const valorPagarFinal = serverQuote?.valorPagarFinal ?? 0;
-  const distanciaKm = serverQuote?.distanciaKm ?? 0;
+  const valorPagarFinal = serverQuote?.valorPagarFinal ?? total;
+  const distanciaKm =
+    serverQuoteMatchesCurrent && serverQuote && serverQuote.distanciaKm > 0
+      ? serverQuote.distanciaKm
+      : currentLojaDistKm;
   const foraAreaEntrega =
     Boolean(serverQuote?.foraAreaEntrega) ||
+    localCurrentLojaFreight.foraAreaEntrega ||
     (tipoEntrega === 'ENTREGA' && distanciaKm > 15);
   const bloqueadoClimaEstradaChao =
     tipoEntrega === 'ENTREGA' &&
@@ -2485,17 +2575,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     [cartEntries]
   );
 
-  const localCartSubtotal = useMemo(
-    () =>
-      Math.round(
-        cartEntries.reduce(
-          (acc, entry) => acc + entry.precoUnitario * entry.qtd,
-          0
-        ) * 100
-      ) / 100,
-    [cartEntries]
-  );
-
   const detectedCityLabel = useMemo(() => {
     const fromAddr = extractCityFromAddressText(
       customEndereco || activeCliente?.enderecoPadrao || '',
@@ -2514,16 +2593,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     lojasBaseDentroRaio,
   ]);
 
-  const subtotalEfetivo =
-    serverQuote && serverQuote.subtotal > 0
-      ? serverQuote.subtotal
-      : localCartSubtotal;
+  const subtotalEfetivo = subtotal;
   const totalBaseEfetivo =
     cartEntries.length === 0
       ? 0
-      : serverQuote && serverQuote.valorTotal > 0
-      ? serverQuote.valorTotal
-      : Math.max(0, Math.round((subtotalEfetivo + taxaEntrega - descontoCupom) * 100) / 100);
+      : Math.max(
+          0,
+          Math.round((subtotalEfetivo + taxaEntrega - descontoCupom) * 100) / 100
+        );
 
   const jurosCartao =
     formaPagamento === 'CARTAO' && cardMode === 'CREDITO' && parcelasCartao > 1
@@ -2543,9 +2620,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const bagDisplayTotal =
     cartItemCount === 0
       ? 0
-      : totalExibidoCheckout > 0
-      ? totalExibidoCheckout
-      : localCartSubtotal;
+      : totalExibidoCheckout;
 
   useEffect(() => {
     onCartSummaryChange?.({
@@ -4959,11 +5034,16 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 <ShoppingBag className="w-4 h-4 shrink-0" />
                 <span className="truncate">
                   Sacola em {currentLoja.nome} ·{' '}
-                  {cartEntries.reduce((a, b) => a + b.qtd, 0)} item(ns)
+                  {cartEntries.reduce((a, b) => a + b.qtd, 0)} item(ns) ·{' '}
+                  {tipoEntrega === 'RETIRADA'
+                    ? 'Retirada: Grátis'
+                    : taxaEntrega <= 0
+                    ? 'Frete Grátis'
+                    : `Frete ${formatBRL(taxaEntrega)}`}
                 </span>
               </span>
               <span className="text-xs sm:text-sm font-extrabold font-mono-num shrink-0 flex items-center gap-1.5">
-                {formatBRL(bagDisplayTotal)} · CLIQUE PARA VER
+                {formatBRL(bagDisplayTotal)} · VER
               </span>
             </button>
           )}
@@ -5070,54 +5150,73 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
                 {featuredProducts.length > 0 && (
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
-                    {featuredProducts.map(({ loja, item, precoAntigo, precoNovo }) => (
-                      <button
-                        key={`destaque-prod-${loja.id}-${item.id}`}
-                        type="button"
-                        onClick={() =>
-                          setSelectedProductModal({ loja, item, precoAntigo })
-                        }
-                        className="group cursor-pointer text-left w-full min-w-0 bg-white rounded-2xl sm:rounded-3xl overflow-hidden border-2 border-[#FFD6BA] hover:border-[#FF6A00] hover:translate-y-0.5 active:scale-[0.98] hover:shadow-lg transition-all flex flex-col shadow-xs relative"
-                      >
-                        <span className="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-lg bg-[#FF6A00] text-white text-[9px] sm:text-[10px] font-extrabold tracking-wide shadow-sm">
-                          OFERTA
-                        </span>
-                        <span className="absolute top-2 right-2 z-10 px-2 py-0.5 rounded-lg bg-black/70 text-white text-[9px] font-extrabold opacity-0 group-hover:opacity-100 transition-opacity">
-                          CLIQUE PARA VER
-                        </span>
-                        <div className="w-full aspect-square bg-[#FFF0E6] overflow-hidden">
-                          <img
-                            src={item.imagemUrl || loja.imagemUrl || BTMFOOD_LOGO_URL}
-                            alt={item.nome}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          />
-                        </div>
-                        <div className="flex-1 p-2.5 sm:p-3 bg-gradient-to-b from-white to-[#FFF8F3] flex flex-col justify-between gap-1.5">
-                          <div className="min-w-0">
-                            <p className="text-[10px] font-bold text-[#FF6A00] truncate">
-                              {loja.nome}
-                            </p>
-                            <h3 className="font-extrabold text-xs sm:text-sm text-neutral-900 line-clamp-2 leading-tight mt-0.5">
-                              {item.nome}
-                            </h3>
+                    {featuredProducts.map(({ loja, item, precoAntigo, precoNovo }) => {
+                      const prodFrete = getStoreFreightInfo(loja, {
+                        subtotal: precoNovo,
+                      });
+                      return (
+                        <button
+                          key={`destaque-prod-${loja.id}-${item.id}`}
+                          type="button"
+                          onClick={() =>
+                            setSelectedProductModal({ loja, item, precoAntigo })
+                          }
+                          className="group cursor-pointer text-left w-full min-w-0 bg-white rounded-2xl sm:rounded-3xl overflow-hidden border-2 border-[#FFD6BA] hover:border-[#FF6A00] hover:translate-y-0.5 active:scale-[0.98] hover:shadow-lg transition-all flex flex-col shadow-xs relative"
+                        >
+                          <span className="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-lg bg-[#FF6A00] text-white text-[9px] sm:text-[10px] font-extrabold tracking-wide shadow-sm">
+                            OFERTA
+                          </span>
+                          <span className="absolute top-2 right-2 z-10 px-2 py-0.5 rounded-lg bg-black/70 text-white text-[9px] font-extrabold opacity-0 group-hover:opacity-100 transition-opacity">
+                            CLIQUE PARA VER
+                          </span>
+                          <div className="w-full aspect-square bg-[#FFF0E6] overflow-hidden">
+                            <img
+                              src={item.imagemUrl || loja.imagemUrl || BTMFOOD_LOGO_URL}
+                              alt={item.nome}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
                           </div>
-                          <div className="pt-1 border-t border-[#FFE5D4] flex items-baseline justify-between gap-1">
-                            <span className="text-[10px] text-neutral-400 line-through font-mono-num">
-                              {formatBRL(precoAntigo)}
-                            </span>
-                            <span className="text-sm font-black text-[#FF6A00] font-mono-num">
-                              {formatBRL(precoNovo)}
-                            </span>
+                          <div className="flex-1 p-2.5 sm:p-3 bg-gradient-to-b from-white to-[#FFF8F3] flex flex-col justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <p className="text-[10px] font-bold text-[#FF6A00] truncate">
+                                {loja.nome}
+                              </p>
+                              <h3 className="font-extrabold text-xs sm:text-sm text-neutral-900 line-clamp-2 leading-tight mt-0.5">
+                                {item.nome}
+                              </h3>
+                            </div>
+                            <div className="pt-1 border-t border-[#FFE5D4] space-y-0.5">
+                              <div className="flex items-baseline justify-between gap-1">
+                                <span className="text-[10px] text-neutral-400 line-through font-mono-num">
+                                  {formatBRL(precoAntigo)}
+                                </span>
+                                <span className="text-sm font-black text-[#FF6A00] font-mono-num">
+                                  {formatBRL(precoNovo)}
+                                </span>
+                              </div>
+                              <p
+                                className={`text-[10px] font-extrabold truncate ${
+                                  prodFrete.isGratis
+                                    ? 'text-emerald-600'
+                                    : prodFrete.foraAreaEntrega
+                                    ? 'text-red-600'
+                                    : 'text-neutral-600'
+                                }`}
+                              >
+                                {prodFrete.labelCurta}
+                              </p>
+                            </div>
                           </div>
-                        </div>
-                      </button>
-                    ))}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
                   {lojasDestaques.map(({ loja: l, distKm }) => {
                     const rating = getStoreRating(l.id);
+                    const storeFrete = getStoreFreightInfo(l, { distKm });
                     return (
                       <button
                         key={`destaque-${l.id}`}
@@ -5148,6 +5247,22 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             <p className="text-[11px] text-neutral-500 truncate mt-0.5">
                               {l.categoria}
                             </p>
+                            <p
+                              className={`text-[11px] font-extrabold truncate mt-0.5 ${
+                                storeFrete.isGratis
+                                  ? 'text-emerald-600'
+                                  : storeFrete.foraAreaEntrega
+                                  ? 'text-red-600'
+                                  : 'text-[#FF6A00]'
+                              }`}
+                            >
+                              {storeFrete.labelCurta}
+                            </p>
+                            {storeFrete.freteGratisAcimaLabel && (
+                              <p className="text-[10px] font-bold text-emerald-700 truncate">
+                                {storeFrete.freteGratisAcimaLabel}
+                              </p>
+                            )}
                           </div>
 
                           <div className="pt-1.5 border-t border-[#FF6A00]/15 flex flex-wrap items-center justify-between gap-1 text-[10px] sm:text-[11px] font-bold">
@@ -5217,6 +5332,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   <div className="flex flex-col gap-3">
                     {lojasDentroRaio.map(({ loja: l, distKm }) => {
                       const rating = getStoreRating(l.id);
+                      const storeFrete = getStoreFreightInfo(l, { distKm });
                       return (
                         <button
                           key={`lista-${l.id}`}
@@ -5246,12 +5362,32 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             </span>
                           </div>
 
-                          {/* Direita: Nome, categorias abaixo do nome, estrelas, tempo e distância */}
+                          {/* Direita: Nome, frete, categoria, estrelas, tempo e distância */}
                           <div className="flex-1 min-w-0 space-y-1">
                             <div className="flex items-center justify-between gap-2">
                               <h3 className="font-extrabold text-sm sm:text-base md:text-lg text-neutral-900 truncate">
                                 {l.nome}
                               </h3>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span
+                                className={`inline-flex items-center gap-1 text-xs font-extrabold ${
+                                  storeFrete.isGratis
+                                    ? 'text-emerald-600'
+                                    : storeFrete.foraAreaEntrega
+                                    ? 'text-red-600'
+                                    : 'text-[#FF6A00]'
+                                }`}
+                              >
+                                <Bike className="w-3.5 h-3.5 shrink-0" />
+                                {storeFrete.labelCurta}
+                              </span>
+                              {storeFrete.freteGratisAcimaLabel && (
+                                <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md">
+                                  {storeFrete.freteGratisAcimaLabel}
+                                </span>
+                              )}
                             </div>
 
                             <p className="text-xs sm:text-sm font-medium text-neutral-600 truncate">
@@ -5357,19 +5493,31 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           <Clock className="w-3.5 h-3.5 text-emerald-600" />
                           {currentLoja.tempoEntrega}
                         </span>
-                        {(isAguaEGasCategory(currentLoja.categoria) ||
-                          (isDeliveryCategory(currentLoja.categoria) &&
-                            Boolean(currentLoja.usaEntregadorProprio))) && (
-                          <>
-                            <span className="text-neutral-300">·</span>
+                        <span className="text-neutral-300">·</span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-extrabold ${
+                            tipoEntrega === 'RETIRADA' || taxaEntrega <= 0
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                              : foraAreaEntrega
+                              ? 'bg-red-50 border-red-200 text-red-700'
+                              : 'bg-[#FFF0E6] border-[#FFD6BA] text-[#FF6A00]'
+                          }`}
+                        >
+                          <Bike className="w-3 h-3 shrink-0" />
+                          {tipoEntrega === 'RETIRADA'
+                            ? 'Retirada: Grátis'
+                            : foraAreaEntrega
+                            ? 'Fora da área de entrega'
+                            : taxaEntrega <= 0
+                            ? 'Frete: GRÁTIS'
+                            : `Frete: ${formatBRL(taxaEntrega)}`}
+                        </span>
+                        {localCurrentLojaFreight.freteGratisAcimaLabel &&
+                          tipoEntrega !== 'RETIRADA' && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-extrabold bg-emerald-50 border-emerald-200 text-emerald-700">
-                              {(() => {
-                                const frete = getLojaFreteProprio(currentLoja);
-                                return `Entrega própria · Frete ${formatBRL(frete.valor_inicial)} inicial + ${formatBRL(frete.valor_por_km)}/km`;
-                              })()}
+                              {localCurrentLojaFreight.freteGratisAcimaLabel}
                             </span>
-                          </>
-                        )}
+                          )}
                         {isFarmaciaCategory(currentLoja.categoria) && (
                           <>
                             <span className="text-neutral-300">·</span>
@@ -5503,9 +5651,28 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             </div>
 
                             <div className="flex items-center justify-between gap-2 pt-1">
-                              <p className="font-mono-num font-bold text-sm text-[#FF6A00]">
-                                {formatBRL(item.preco)}
-                              </p>
+                              <div className="min-w-0">
+                                <p className="font-mono-num font-bold text-sm text-[#FF6A00]">
+                                  {formatBRL(item.preco)}
+                                </p>
+                                <p
+                                  className={`text-[10px] font-extrabold truncate ${
+                                    tipoEntrega === 'RETIRADA' || taxaEntrega <= 0
+                                      ? 'text-emerald-600'
+                                      : foraAreaEntrega
+                                      ? 'text-red-600'
+                                      : 'text-neutral-600'
+                                  }`}
+                                >
+                                  {tipoEntrega === 'RETIRADA'
+                                    ? 'Retirada: Grátis'
+                                    : foraAreaEntrega
+                                    ? 'Fora da área'
+                                    : taxaEntrega <= 0
+                                    ? 'Frete: GRÁTIS'
+                                    : `Frete: ${formatBRL(taxaEntrega)}`}
+                                </p>
+                              </div>
 
                               {qtd > 0 ? (
                                 <div className="flex items-center gap-1.5 bg-[#FFF0E6] rounded-xl p-1 shrink-0">
@@ -6271,15 +6438,29 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
               {cartEntries.length === 0 ? (
                 <div className="text-xs text-neutral-600 py-3 px-3 bg-[#FFF0E6]/60 border border-[#FFD6BA] rounded-xl space-y-1">
-                  <p className="font-bold text-[#FF6A00]">
+                  <p
+                    className={`font-extrabold ${
+                      tipoEntrega === 'RETIRADA' || taxaEntrega <= 0
+                        ? 'text-emerald-600'
+                        : foraAreaEntrega
+                        ? 'text-red-600'
+                        : 'text-[#FF6A00]'
+                    }`}
+                  >
                     {tipoEntrega === 'RETIRADA'
-                      ? 'Retirar no local: FRETE GRÁTIS (R$ 0,00)'
-                      : `Taxa de Entrega (${distanciaKm.toFixed(2)} km): ${
-                          quoteLoading && !serverQuote
-                            ? 'Calculando...'
-                            : formatBRL(taxaEntrega)
-                        }`}
+                      ? 'Retirada: Grátis'
+                      : foraAreaEntrega
+                      ? `Fora da área de entrega (${distanciaKm.toFixed(2)} km)`
+                      : taxaEntrega <= 0
+                      ? `Frete: GRÁTIS (${distanciaKm.toFixed(2)} km)`
+                      : `Frete: ${formatBRL(taxaEntrega)} (${distanciaKm.toFixed(2)} km)`}
                   </p>
+                  {localCurrentLojaFreight.freteGratisAcimaLabel &&
+                    tipoEntrega !== 'RETIRADA' && (
+                      <p className="text-[11px] font-bold text-emerald-700">
+                        {localCurrentLojaFreight.freteGratisAcimaLabel}
+                      </p>
+                    )}
                   <p>Escolha os itens do cardápio para calcular seu pedido.</p>
                 </div>
               ) : (
@@ -6385,33 +6566,39 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   <div className="flex justify-between text-xs text-neutral-700 pt-2 border-t border-[#FFF0E6]">
                     <span>Subtotal</span>
                     <span className="font-mono-num font-semibold">
-                      {quoteLoading && !serverQuote
-                        ? '...'
-                        : formatBRL(subtotal)}
+                      {formatBRL(subtotalEfetivo)}
                     </span>
                   </div>
-                  <div className="flex justify-between text-xs text-neutral-600">
+                  <div className="flex justify-between text-xs text-neutral-700">
                     <span>
                       {tipoEntrega === 'RETIRADA'
-                        ? 'Retirar no local'
-                        : `Taxa de Entrega (${distanciaKm.toFixed(2)} km)`}
+                        ? 'Retirada no local'
+                        : `Frete (${distanciaKm.toFixed(2)} km)`}
                     </span>
                     <span
-                      className={`font-mono-num font-bold ${
+                      className={`font-mono-num font-extrabold ${
                         foraAreaEntrega && tipoEntrega === 'ENTREGA'
                           ? 'text-red-600'
-                          : 'text-emerald-700'
+                          : tipoEntrega === 'RETIRADA' || taxaEntrega <= 0
+                          ? 'text-emerald-600'
+                          : 'text-neutral-900'
                       }`}
                     >
                       {tipoEntrega === 'RETIRADA'
-                        ? 'FRETE GRÁTIS'
+                        ? 'Retirada: Grátis'
                         : foraAreaEntrega
                         ? 'Fora da área de entrega'
-                        : taxaEntrega === 0
-                        ? 'FRETE GRÁTIS'
+                        : taxaEntrega <= 0
+                        ? 'GRÁTIS'
                         : formatBRL(taxaEntrega)}
                     </span>
                   </div>
+                  {localCurrentLojaFreight.freteGratisAcimaLabel &&
+                    tipoEntrega !== 'RETIRADA' && (
+                      <div className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1">
+                        {localCurrentLojaFreight.freteGratisAcimaLabel}
+                      </div>
+                    )}
                   {descontoCupom > 0 && (
                     <div className="flex justify-between text-xs font-bold text-emerald-700">
                       <span>Desconto do Cupom ({appliedCupom})</span>
@@ -6428,8 +6615,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       </span>
                     </div>
                   )}
-                  <div className="flex justify-between text-base font-extrabold text-[#FF6A00] pt-1 border-t border-[#FFF0E6]">
-                    <span>TOTAL</span>
+                  <div className="flex justify-between text-base font-extrabold text-[#FF6A00] pt-1.5 border-t border-[#FFF0E6]">
+                    <span>TOTAL A PAGAR</span>
                     <span className="font-mono-num text-[#FF6A00]">
                       {formatBRL(totalExibidoCheckout)}
                     </span>
@@ -7154,10 +7341,46 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 />
               </div>
 
+              <div className="rounded-xl bg-[#FFF8F3] border border-[#FFD6BA] px-3.5 py-2.5 space-y-1 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-neutral-600">Produto</span>
+                  <span className="font-mono-num font-bold text-neutral-900">
+                    {formatBRL(
+                      (Number(customizingItem.preco) || 0) +
+                        (customizingItem.opcoesMontagem ?? [])
+                          .filter((o) => selectedOptionIds.includes(o.id))
+                          .reduce((s, o) => s + (Number(o.precoAdicional) || 0), 0)
+                    )}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-neutral-600">
+                    {tipoEntrega === 'RETIRADA' ? 'Retirada' : 'Frete'}
+                  </span>
+                  <span
+                    className={`font-mono-num font-extrabold ${
+                      tipoEntrega === 'RETIRADA' || taxaEntrega <= 0
+                        ? 'text-emerald-600'
+                        : foraAreaEntrega
+                        ? 'text-red-600'
+                        : 'text-neutral-900'
+                    }`}
+                  >
+                    {tipoEntrega === 'RETIRADA'
+                      ? 'Retirada: Grátis'
+                      : foraAreaEntrega
+                      ? 'Fora da área'
+                      : taxaEntrega <= 0
+                      ? 'GRÁTIS'
+                      : formatBRL(taxaEntrega)}
+                  </span>
+                </div>
+              </div>
+
               <button
                 type="button"
                 onClick={handleConfirmCustomize}
-                className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold"
+                className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer"
               >
                 Adicionar ao Carrinho ·{' '}
                 {formatBRL(
@@ -9242,13 +9465,57 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     ))}
                   </div>
 
-                  <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl px-4 py-3 flex items-center justify-between">
-                    <span className="text-sm font-extrabold text-neutral-800">
-                      Total
-                    </span>
-                    <span className="text-lg font-black font-mono-num text-[#FF6A00]">
-                      {formatBRL(bagDisplayTotal)}
-                    </span>
+                  <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl px-4 py-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs text-neutral-700">
+                      <span className="font-semibold">Subtotal</span>
+                      <span className="font-mono-num font-bold text-neutral-900">
+                        {formatBRL(subtotalEfetivo)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-neutral-700">
+                      <span className="font-semibold">
+                        {tipoEntrega === 'RETIRADA' ? 'Retirada' : 'Frete'}
+                      </span>
+                      <span
+                        className={`font-mono-num font-extrabold ${
+                          foraAreaEntrega && tipoEntrega === 'ENTREGA'
+                            ? 'text-red-600'
+                            : tipoEntrega === 'RETIRADA' || taxaEntrega <= 0
+                            ? 'text-emerald-600'
+                            : 'text-neutral-900'
+                        }`}
+                      >
+                        {tipoEntrega === 'RETIRADA'
+                          ? 'Retirada: Grátis'
+                          : foraAreaEntrega
+                          ? 'Fora da área de entrega'
+                          : taxaEntrega <= 0
+                          ? 'GRÁTIS'
+                          : formatBRL(taxaEntrega)}
+                      </span>
+                    </div>
+                    {localCurrentLojaFreight.freteGratisAcimaLabel &&
+                      tipoEntrega !== 'RETIRADA' && (
+                        <p className="text-[11px] font-bold text-emerald-700">
+                          {localCurrentLojaFreight.freteGratisAcimaLabel}
+                        </p>
+                      )}
+                    {descontoCupom > 0 && (
+                      <div className="flex items-center justify-between text-xs font-bold text-emerald-700">
+                        <span>Desconto do Cupom</span>
+                        <span className="font-mono-num">
+                          -{formatBRL(descontoCupom)}
+                        </span>
+                      </div>
+                    )}
+                    <div className="pt-2 border-t border-[#FFE2CC] flex items-center justify-between">
+                      <span className="text-sm font-black text-neutral-900">
+                        TOTAL A PAGAR
+                      </span>
+                      <span className="text-lg font-black font-mono-num text-[#FF6A00]">
+                        {formatBRL(bagDisplayTotal)}
+                      </span>
+                    </div>
                   </div>
 
                   <button
@@ -9317,47 +9584,63 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {visiblePromoItems.map(({ loja, item, precoAntigo, precoNovo }) => (
-                    <div
-                      key={`promo-${loja.id}-${item.id}`}
-                      className="bg-[#FFF8F3] border-2 border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-3 flex flex-col justify-between gap-3 transition-all"
-                    >
-                      <div className="flex gap-3">
-                        <img
-                          src={item.imagemUrl || loja.imagemUrl || BTMFOOD_LOGO_URL}
-                          alt={item.nome}
-                          className="w-20 h-20 rounded-xl object-cover bg-white border border-[#FFD6BA] shrink-0"
-                        />
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <span className="inline-block px-2 py-0.5 rounded-md bg-[#FF6A00] text-white text-[10px] font-black">
-                            PROMOÇÃO HOJE
-                          </span>
-                          <h4 className="text-sm font-extrabold text-neutral-900 leading-tight line-clamp-2">
-                            {item.nome}
-                          </h4>
-                          <p className="text-[11px] font-semibold text-neutral-500 truncate">
-                            {loja.nome}
-                          </p>
-                          <div className="flex items-baseline gap-2 pt-0.5">
-                            <span className="text-xs text-neutral-400 line-through font-mono-num">
-                              {formatBRL(precoAntigo)}
+                  {visiblePromoItems.map(({ loja, item, precoAntigo, precoNovo }) => {
+                    const promoFrete = getStoreFreightInfo(loja, {
+                      subtotal: precoNovo,
+                    });
+                    return (
+                      <div
+                        key={`promo-${loja.id}-${item.id}`}
+                        className="bg-[#FFF8F3] border-2 border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-3 flex flex-col justify-between gap-3 transition-all"
+                      >
+                        <div className="flex gap-3">
+                          <img
+                            src={item.imagemUrl || loja.imagemUrl || BTMFOOD_LOGO_URL}
+                            alt={item.nome}
+                            className="w-20 h-20 rounded-xl object-cover bg-white border border-[#FFD6BA] shrink-0"
+                          />
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <span className="inline-block px-2 py-0.5 rounded-md bg-[#FF6A00] text-white text-[10px] font-black">
+                              PROMOÇÃO HOJE
                             </span>
-                            <span className="text-base font-black text-[#FF6A00] font-mono-num">
-                              {formatBRL(precoNovo)}
-                            </span>
+                            <h4 className="text-sm font-extrabold text-neutral-900 leading-tight line-clamp-2">
+                              {item.nome}
+                            </h4>
+                            <p className="text-[11px] font-semibold text-neutral-500 truncate">
+                              {loja.nome}
+                            </p>
+                            <div className="flex items-baseline gap-2 pt-0.5">
+                              <span className="text-xs text-neutral-400 line-through font-mono-num">
+                                {formatBRL(precoAntigo)}
+                              </span>
+                              <span className="text-base font-black text-[#FF6A00] font-mono-num">
+                                {formatBRL(precoNovo)}
+                              </span>
+                            </div>
+                            <p
+                              className={`text-[11px] font-extrabold ${
+                                promoFrete.isGratis
+                                  ? 'text-emerald-600'
+                                  : promoFrete.foraAreaEntrega
+                                  ? 'text-red-600'
+                                  : 'text-neutral-700'
+                              }`}
+                            >
+                              {promoFrete.labelLinha}
+                            </p>
                           </div>
                         </div>
-                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleAddItemFromStore(loja, item, true)}
-                        className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.98] text-white text-xs font-black tracking-wide transition-all cursor-pointer"
-                      >
-                        PEDIR AGORA
-                      </button>
-                    </div>
-                  ))}
+                        <button
+                          type="button"
+                          onClick={() => handleAddItemFromStore(loja, item, true)}
+                          className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.98] text-white text-xs font-black tracking-wide transition-all cursor-pointer"
+                        >
+                          PEDIR AGORA
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -9409,23 +9692,83 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 </p>
               </div>
 
-              <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl px-4 py-3 flex items-baseline justify-between">
-                <span className="text-xs font-bold text-neutral-600">
-                  Preço
-                </span>
-                <div className="flex items-baseline gap-2">
-                  {selectedProductModal.precoAntigo &&
-                    selectedProductModal.precoAntigo >
-                      Number(selectedProductModal.item.preco) && (
-                      <span className="text-xs text-neutral-400 line-through font-mono-num">
-                        {formatBRL(selectedProductModal.precoAntigo)}
+              {(() => {
+                const productPrice = Number(selectedProductModal.item.preco) || 0;
+                const modalTipo: TipoEntrega =
+                  currentLoja?.id === selectedProductModal.loja.id
+                    ? tipoEntrega
+                    : 'ENTREGA';
+                const productFrete = getStoreFreightInfo(
+                  selectedProductModal.loja,
+                  {
+                    tipo: modalTipo,
+                    subtotal: productPrice,
+                  }
+                );
+                const totalComFrete =
+                  Math.round((productPrice + productFrete.valorFrete) * 100) / 100;
+                return (
+                  <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl px-4 py-3 space-y-2">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-xs font-bold text-neutral-600">
+                        Preço
                       </span>
+                      <div className="flex items-baseline gap-2">
+                        {selectedProductModal.precoAntigo &&
+                          selectedProductModal.precoAntigo > productPrice && (
+                            <span className="text-xs text-neutral-400 line-through font-mono-num">
+                              {formatBRL(selectedProductModal.precoAntigo)}
+                            </span>
+                          )}
+                        <span className="text-xl font-black text-[#FF6A00] font-mono-num">
+                          {formatBRL(productPrice)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-[#FFE2CC] flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-neutral-600 inline-flex items-center gap-1.5">
+                        <Bike className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
+                        {productFrete.isRetirada ? 'Retirada' : 'Frete'}
+                      </span>
+                      <span
+                        className={`font-mono-num font-extrabold ${
+                          productFrete.isGratis
+                            ? 'text-emerald-600'
+                            : productFrete.foraAreaEntrega
+                            ? 'text-red-600'
+                            : 'text-neutral-900'
+                        }`}
+                      >
+                        {productFrete.isRetirada
+                          ? 'Retirada: Grátis'
+                          : productFrete.foraAreaEntrega
+                          ? 'Fora da área de entrega'
+                          : productFrete.isGratis
+                          ? 'GRÁTIS'
+                          : formatBRL(productFrete.valorFrete)}
+                      </span>
+                    </div>
+
+                    {productFrete.freteGratisAcimaLabel && (
+                      <p className="text-[11px] font-bold text-emerald-700">
+                        {productFrete.freteGratisAcimaLabel}
+                      </p>
                     )}
-                  <span className="text-xl font-black text-[#FF6A00] font-mono-num">
-                    {formatBRL(Number(selectedProductModal.item.preco) || 0)}
-                  </span>
-                </div>
-              </div>
+
+                    {!productFrete.foraAreaEntrega && (
+                      <div className="pt-2 border-t border-[#FFE2CC] flex items-center justify-between gap-2 text-xs">
+                        <span className="font-extrabold text-neutral-800">
+                          Total com frete
+                        </span>
+                        <span className="text-sm font-black font-mono-num text-[#FF6A00]">
+                          {formatBRL(totalComFrete)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <button
                 type="button"
