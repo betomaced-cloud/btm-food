@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   BellRing,
   Bike,
   Camera,
   Check,
   ChefHat,
   ChevronDown,
+  ChevronRight,
   Clock,
   CloudRain,
   Headphones,
@@ -23,10 +25,10 @@ import {
   RotateCcw,
   Scale,
   ShieldCheck,
+  ShoppingBag,
   Store,
   Sun,
   Trash2,
-  User,
   UtensilsCrossed,
   Wallet,
   Wrench,
@@ -269,8 +271,27 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   }, [data.lojas, customSessionTargetId, emailMatchedLoja]);
 
   const [activeSection, setActiveSection] = useState<
-    'pedidos' | 'cardapio' | 'perfil' | 'taxas'
-  >('pedidos');
+    'home' | 'pedidos' | 'cardapio' | 'entrega' | 'taxas' | 'clima' | 'perfil'
+  >('home');
+  const [pedidosViewTab, setPedidosViewTab] = useState<'ativos' | 'historico'>(
+    'ativos'
+  );
+
+  const navigateToSection = (
+    next:
+      | 'home'
+      | 'pedidos'
+      | 'cardapio'
+      | 'entrega'
+      | 'taxas'
+      | 'clima'
+      | 'perfil'
+  ) => {
+    setActiveSection(next);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   const lastProcessedMenuTickRef = useRef<number | null>(null);
   const storeAddressSectionRef = useRef<HTMLDivElement | null>(null);
@@ -280,9 +301,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     if (lastProcessedMenuTickRef.current === menuSignal.tick) return;
     lastProcessedMenuTickRef.current = menuSignal.tick;
     if (menuSignal.type === 'PEDIDOS') {
-      setActiveSection('pedidos');
+      navigateToSection('pedidos');
     } else if (menuSignal.type === 'PERFIL' || menuSignal.type === 'ENDERECO') {
-      setActiveSection('perfil');
+      navigateToSection('perfil');
       if (menuSignal.type === 'ENDERECO') {
         window.setTimeout(() => {
           storeAddressSectionRef.current?.scrollIntoView({
@@ -380,7 +401,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [deliverySwitchNotice, setDeliverySwitchNotice] = useState<string | null>(
     null
   );
-  const [quickFeeEditorOpen, setQuickFeeEditorOpen] = useState(false);
   const [logoDraft, setLogoDraft] = useState<string>('');
   const [logoSaving, setLogoSaving] = useState(false);
   const [logoFeedback, setLogoFeedback] = useState<{
@@ -1171,12 +1191,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       });
       setConfigProprio(nextOwnDriver);
       const okMsg = nextOwnDriver
-        ? 'Modo alterado para Entrega PRÓPRIA! Configure sua taxa de entrega (R$ ou %). Você poderá trocar novamente amanhã.'
+        ? 'Modo alterado para Entrega PRÓPRIA! Configure seu Frete inicial (R$) e Valor por Km (R$). Você poderá trocar novamente amanhã.'
         : 'Modo alterado para Entrega do APP! Você poderá trocar novamente amanhã.';
       setDeliverySwitchNotice(okMsg);
-      if (nextOwnDriver) {
-        setQuickFeeEditorOpen(true);
-      }
     } catch (err: unknown) {
       const errMsg =
         err instanceof Error
@@ -1212,7 +1229,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       taxaEntregaValor: valorInicial,
     });
     setDeliverySwitchNotice('Frete de entrega própria atualizado com sucesso!');
-    setQuickFeeEditorOpen(false);
   };
 
   const handleSaveLojaPesoConfig = async (e: React.FormEvent) => {
@@ -1633,465 +1649,774 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     );
   }
 
+  const pedidosAtivosOutros = pedidosProntosOuHistorico.filter(
+    (p) =>
+      p.status === 'PRONTO' ||
+      p.status === 'AGUARDANDO_ENTREGADOR' ||
+      p.status === 'EM_ENTREGA'
+  );
+  const pedidosHistoricoFinalizados = pedidosProntosOuHistorico.filter(
+    (p) =>
+      p.status !== 'PRONTO' &&
+      p.status !== 'AGUARDANDO_ENTREGADOR' &&
+      p.status !== 'EM_ENTREGA'
+  );
+  const totalPedidosAtivos =
+    pedidosAguardandoPix.length +
+    pedidosNovos.length +
+    pedidosAceitos.length +
+    pedidosAtivosOutros.length;
+  const totalPedidosAcaoUrgente =
+    pedidosAguardandoPix.length + pedidosNovos.length;
+
+  const currentPageMeta: Record<
+    Exclude<typeof activeSection, 'home'>,
+    { title: string; subtitle: string }
+  > = {
+    pedidos: {
+      title: `Pedidos (${lojaPedidos.length})`,
+      subtitle:
+        totalPedidosAtivos > 0
+          ? `${totalPedidosAtivos} em andamento · Atualização em tempo real`
+          : 'Acompanhe e gerencie os pedidos da loja',
+    },
+    cardapio: {
+      title: `Cardápio (${cardapioDraft.length})`,
+      subtitle: 'Adicione, edite preços e organize seus produtos',
+    },
+    entrega: {
+      title: 'Entrega e Frete',
+      subtitle: loja.usaEntregadorProprio
+        ? 'Entrega PRÓPRIA ativa · Configure valor inicial e por km'
+        : 'Entrega do APP ativa · Alterne o modo de entrega',
+    },
+    taxas: {
+      title: 'Financeiro',
+      subtitle: `A receber ${formatBRL(loja.saldoReceber)} · Extrato e repasses`,
+    },
+    clima: {
+      title: 'Clima Sincronizado',
+      subtitle: 'Condição climática sincronizada na região da loja',
+    },
+    perfil: {
+      title: 'Perfil da Loja',
+      subtitle: `${loja.nome} · Endereço, categoria, PIX e dados`,
+    },
+  };
+
+  const freteAtualHome = getLojaFreteProprio(loja);
+
   return (
-    <div className="pb-4">
-      {/* Cabeçalho Parceiro contínuo com o topo laranja */}
-      <div className="bg-gradient-to-b from-[#FF6A00] to-[#F25C00] text-white pt-2 pb-4 sm:pb-5 px-3.5 sm:px-6 rounded-b-2xl sm:rounded-b-3xl shadow-md shadow-[#FF6A00]/15">
-        <div className="max-w-5xl mx-auto space-y-3 sm:space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
-            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-              <img
-                src={BTMFOOD_ICON_LOJA_URL}
-                alt="BTM Para seus Negócios"
-                className="w-11 h-11 sm:w-14 sm:h-14 object-contain drop-shadow-sm shrink-0"
-              />
-              <div className="min-w-0">
-                <p className="text-[11px] sm:text-xs text-white/85 font-semibold truncate">
-                  BTM Para seus Negócios
-                  {loja.documento ? ` · ${loja.documento}` : ''}
-                </p>
-                <h1 className="text-base sm:text-xl font-extrabold text-white truncate leading-tight">
-                  {loja.nome}
-                </h1>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:items-end gap-1.5 w-full sm:w-auto">
-              <div className="flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    if (loja.ativa) {
-                      void onToggleLoja(loja.id, false);
-                    } else {
-                      setSelectedStoreClima('');
-                      setOpenStoreWeatherModal(true);
-                    }
-                  }}
-                  className={`flex-1 sm:flex-none min-h-[40px] sm:min-h-[42px] py-1.5 px-3 sm:px-4 rounded-xl text-xs font-extrabold leading-tight text-center transition-colors cursor-pointer ${
-                    loja.ativa
-                      ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
-                      : 'bg-white text-[#FF6A00] hover:bg-[#FFF0E6] shadow-xs'
-                  }`}
-                >
-                  {loja.ativa ? 'Aberta · Fechar' : 'Fechada · Abrir'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={async () => {
-                    unlockLojaBellAudio();
-                    if (notifPerm === 'default') {
-                      const perm = await requestLojaNotificationPermission();
-                      setNotifPerm(perm);
-                      if (perm === 'granted') {
-                        onNotify?.(
-                          'ok',
-                          'Notificações em segundo plano ativadas! Campainha pronta.'
-                        );
-                      }
-                    }
-                    await playLojaRestaurantBellTest();
-                  }}
-                  title="Ativar notificações em segundo plano e testar campainha de 3 sininhos"
-                  className="h-10 sm:h-[42px] px-2.5 sm:px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/15 text-white text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
-                >
-                  <BellRing className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white shrink-0" />
-                  <span>{notifPerm === 'default' ? 'Ativar' : 'Campainha'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onOpenSupport(loja.nome)}
-                  className="h-10 sm:h-[42px] px-2.5 sm:px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/15 text-white text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
-                >
-                  <Headphones className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white shrink-0" />
-                  <span className="hidden xs:inline sm:inline">Suporte</span>
-                </button>
-              </div>
-              <p className="text-[10px] sm:text-[11px] font-medium text-white/85 sm:text-right leading-tight">
-                {loja.ativa
-                  ? 'Online · Funciona em segundo plano com campainha · Só fecha ao sair'
-                  : 'Fechada · Abra a loja para receber pedidos'}
-              </p>
-            </div>
-          </div>
-
-          {/* Barra compacta de Saldos e Fila (otimizada para celular e desktop) */}
-          <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-2.5 border-t border-white/20">
-            <div className="bg-white rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 text-neutral-800 shadow-xs min-w-0">
-              <div className="flex items-center justify-between gap-1 text-[10px] sm:text-[11px] text-neutral-500 font-bold">
-                <span className="truncate">A receber</span>
-                <Wallet className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#FF6A00] shrink-0" />
-              </div>
-              <p className="text-sm sm:text-lg font-extrabold text-[#FF6A00] font-mono-num tabular-nums truncate mt-0.5 leading-snug">
-                {formatBRL(loja.saldoReceber)}
-              </p>
-            </div>
-
-            <div className="bg-white/14 backdrop-blur-xs border border-white/20 rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 text-white min-w-0">
-              <p className="text-[10px] sm:text-[11px] text-white/85 font-semibold truncate">
-                Já recebido
-              </p>
-              <p className="text-sm sm:text-lg font-extrabold text-white font-mono-num tabular-nums truncate mt-0.5 leading-snug">
-                {formatBRL(loja.totalPago)}
-              </p>
-            </div>
-
-            <div className="bg-white/14 backdrop-blur-xs border border-white/20 rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 text-white min-w-0">
-              <div className="flex items-center justify-between gap-1 text-[10px] sm:text-[11px] text-white/85 font-semibold">
-                <span className="truncate">Na fila</span>
-                {pedidosNovos.length + pedidosAceitos.length > 0 && (
-                  <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse shrink-0" />
-                )}
-              </div>
-              <p className="text-sm sm:text-lg font-extrabold text-white font-mono-num tabular-nums mt-0.5 leading-snug">
-                {pedidosNovos.length + pedidosAceitos.length}
-                <span className="text-[10px] sm:text-xs font-semibold text-white/80 ml-1">
-                  {pedidosNovos.length + pedidosAceitos.length === 1 ? 'pedido' : 'pedidos'}
-                </span>
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-5xl mx-auto px-3 sm:px-6 pt-4 sm:pt-5 space-y-5 sm:space-y-6 w-full overflow-x-clip">
-        {/* Clima Sincronizado da Região (Loja + Entregadores) */}
-        <div
-          className={`rounded-2xl p-3.5 sm:p-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-            loja.climaDeclarado === 'MAU_TEMPO' ||
-            regionalWeather.totalMauTempoDrivers > 0
-              ? 'bg-red-50 border-red-300'
-              : 'bg-emerald-50/70 border-emerald-200'
-          }`}
-        >
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              {loja.climaDeclarado === 'MAU_TEMPO' ||
-              regionalWeather.totalMauTempoDrivers > 0 ? (
-                <CloudRain className="w-4 h-4 text-red-700 shrink-0" />
-              ) : (
-                <Sun className="w-4 h-4 text-emerald-700 shrink-0" />
-              )}
-              <span className="text-xs font-extrabold uppercase tracking-wide text-neutral-900">
-                Clima Sincronizado na Região da Loja
-              </span>
-              {loja.climaDeclarado && (
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
-                    loja.climaDeclarado === 'MAU_TEMPO'
-                      ? 'bg-red-600 text-white'
-                      : 'bg-emerald-600 text-white'
-                  }`}
-                >
-                  Loja marcou:{' '}
-                  {formatClimaDeclaracaoLabel(loja.climaDeclarado)}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-neutral-700">
-              Entregadores na região:{' '}
-              <strong className="text-red-700">
-                {regionalWeather.totalMauTempoDrivers} Mau tempo
-              </strong>{' '}
-              ·{' '}
-              <strong className="text-emerald-700">
-                {regionalWeather.totalTempoBomDrivers} Tempo bom
-              </strong>{' '}
-              · Lojas:{' '}
-              <strong>{regionalWeather.totalMauTempoLojas}</strong> Mau tempo /{' '}
-              <strong>{regionalWeather.totalTempoBomLojas}</strong> Tempo bom.
-            </p>
-          </div>
-          {loja.ativa && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setSelectedStoreClima('');
-                setOpenStoreWeatherModal(true);
-              }}
-              className="w-full sm:w-auto min-h-[38px] py-1.5 px-3.5 rounded-xl bg-white border border-neutral-300 hover:border-[#FF6A00] text-xs font-extrabold text-neutral-800 shrink-0"
-            >
-              Atualizar Clima da Loja
-            </button>
-          )}
-        </div>
-
-        {/* Abas: Pedidos | Cardápio | Perfil | Financeiro & Taxas */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-          <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-1 gap-1">
-            <button
-              type="button"
-              onClick={() => setActiveSection('pedidos')}
-              className={`min-h-[44px] py-1.5 px-2.5 sm:px-4 rounded-xl text-xs font-extrabold leading-tight text-center transition-colors whitespace-nowrap cursor-pointer ${
-                activeSection === 'pedidos'
-                  ? 'bg-[#FF6A00] text-white shadow-xs'
-                  : 'text-[#FF6A00] hover:bg-white/60'
-              }`}
-            >
-              Pedidos ({lojaPedidos.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSection('cardapio')}
-              className={`min-h-[44px] py-1.5 px-2.5 sm:px-4 rounded-xl text-xs font-extrabold leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors whitespace-nowrap cursor-pointer ${
-                activeSection === 'cardapio'
-                  ? 'bg-[#FF6A00] text-white shadow-xs'
-                  : 'text-[#FF6A00] hover:bg-white/60'
-              }`}
-            >
-              <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" />
-              <span>Cardápio ({cardapioDraft.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSection('perfil')}
-              className={`min-h-[44px] py-1.5 px-2.5 sm:px-4 rounded-xl text-xs font-extrabold leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors whitespace-nowrap cursor-pointer ${
-                activeSection === 'perfil'
-                  ? 'bg-[#FF6A00] text-white shadow-xs'
-                  : 'text-[#FF6A00] hover:bg-white/60'
-              }`}
-            >
-              <User className="w-3.5 h-3.5 shrink-0" />
-              <span>Perfil</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSection('taxas')}
-              className={`min-h-[44px] py-1.5 px-2.5 sm:px-4 rounded-xl text-xs font-extrabold leading-tight inline-flex items-center justify-center gap-1.5 text-center transition-colors whitespace-nowrap cursor-pointer ${
-                activeSection === 'taxas'
-                  ? 'bg-[#FF6A00] text-white shadow-xs'
-                  : 'text-[#FF6A00] hover:bg-white/60'
-              }`}
-            >
-              <Wallet className="w-3.5 h-3.5 shrink-0" />
-              <span>Financeiro</span>
-            </button>
-          </div>
-
-          <div className="flex flex-col items-stretch sm:items-end gap-1.5">
-            {lojaIsDelivery && onUpdateLojaConfig ? (
-              <div className="flex flex-col items-stretch sm:items-end gap-1">
-                <div className="inline-flex items-center p-1 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] shadow-2xs">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleQuickToggleDeliveryMode(false)}
-                    className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-extrabold transition-colors whitespace-nowrap cursor-pointer ${
-                      !loja.usaEntregadorProprio
-                        ? 'bg-[#FF6A00] text-white shadow-xs'
-                        : 'text-neutral-700 hover:bg-white/70'
-                    }`}
-                  >
-                    Entrega do APP
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleQuickToggleDeliveryMode(true)}
-                    className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-extrabold transition-colors whitespace-nowrap cursor-pointer ${
-                      loja.usaEntregadorProprio
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'text-neutral-700 hover:bg-white/70'
-                    }`}
-                  >
-                    Entrega PRÓPRIA
-                  </button>
-                </div>
-                <span className="text-[10px] font-bold text-neutral-500 text-right px-1">
-                  {!podeTrocarEntregaHoje
-                    ? `Troca 1x/dia usada · Próxima: ${proximaTrocaEntregaTexto}`
-                    : loja.usaEntregadorProprio
-                    ? 'Entrega PRÓPRIA ativa · Troca 1x/dia'
-                    : availableDrivers.length > 0
-                    ? `${availableDrivers.length} entregador(es) online · Troca 1x/dia`
-                    : '0 entregadores online · Troca 1x/dia'}
-                </span>
-              </div>
-            ) : (
-              <span
-                className={`text-xs font-bold px-3 py-1.5 rounded-xl border ${
-                  lojaIsAguaGas ||
-                  loja.usaEntregadorProprio ||
-                  availableDrivers.length > 0
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                    : 'bg-amber-50 border-amber-300 text-amber-900'
-                }`}
-              >
-                {lojaIsAguaGas
-                  ? 'Água e Gás · Entrega Própria Obrigatória'
-                  : loja.usaEntregadorProprio
-                  ? 'Entregador Próprio da Loja ativo'
-                  : availableDrivers.length > 0
-                  ? `${availableDrivers.length} entregador(es) online no raio`
-                  : '0 entregadores online no momento'}
-              </span>
-            )}
-          </div>
-        </div>
-
-        {deliverySwitchNotice && (
-          <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs font-bold text-amber-950">
-            <span>{deliverySwitchNotice}</span>
-            <button
-              type="button"
-              onClick={() => setDeliverySwitchNotice(null)}
-              className="text-amber-800 hover:text-amber-950 font-extrabold px-2 py-0.5 rounded-lg bg-amber-100 shrink-0"
-            >
-              OK
-            </button>
-          </div>
-        )}
-
-        {lojaIsDeliveryOwnDriver && activeSection !== 'cardapio' && (() => {
-          const freteAtual = getLojaFreteProprio(loja);
-          const previewInicial = parseDecimalBr(configValorInicial);
-          const previewKm = parseDecimalBr(configValorPorKm);
-          const preview4Km =
-            Number.isFinite(previewInicial) &&
-            previewInicial >= 0 &&
-            Number.isFinite(previewKm) &&
-            previewKm >= 0
-              ? previewInicial + 4 * previewKm
-              : null;
-          return (
-            <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-3.5 sm:p-4 space-y-3 text-xs text-emerald-950">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="space-y-0.5">
-                  <p className="font-extrabold text-emerald-900">
-                    Entrega PRÓPRIA ativa
-                  </p>
-                  <p className="text-xs font-bold text-emerald-800 font-mono-num">
-                    Frete: {formatBRL(freteAtual.valor_inicial)} inicial +{' '}
-                    {formatBRL(freteAtual.valor_por_km)} por km
-                  </p>
-                </div>
-                {onUpdateLojaConfig && (
-                  <button
-                    type="button"
-                    onClick={() => setQuickFeeEditorOpen((v) => !v)}
-                    className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors shrink-0 cursor-pointer"
-                  >
-                    {quickFeeEditorOpen ? 'Fechar' : 'Alterar Frete'}
-                  </button>
-                )}
-              </div>
-
-              {quickFeeEditorOpen && onUpdateLojaConfig && (
-                <form
-                  noValidate
-                  onSubmit={(e) => void handleSaveQuickOwnDeliveryFee(e)}
-                  className="bg-white border border-emerald-200 rounded-xl p-3 space-y-2.5"
-                >
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
-                    <div>
-                      <label className="block text-[11px] font-bold text-emerald-900 mb-1">
-                        Frete inicial (R$)
-                      </label>
-                      <input
-                        type="text"
-                        name="valor_inicial"
-                        inputMode="decimal"
-                        placeholder="Ex: 3,00"
-                        value={configValorInicial}
-                        onChange={(e) => setConfigValorInicial(e.target.value)}
-                        className="w-full h-10 px-3 rounded-lg border border-emerald-300 text-xs font-mono-num text-neutral-900 focus:outline-none focus:border-emerald-600"
+    <div className="pb-8 bg-[#FFF9F5] min-h-[calc(100vh-56px)]">
+      {activeSection === 'home' ? (
+        <>
+          {/* Cabeçalho Principal Laranja Profissional */}
+          <div className="bg-gradient-to-br from-[#FF6A00] via-[#FF5C00] to-[#E64D00] text-white pt-3 pb-5 sm:pb-6 px-3.5 sm:px-6 rounded-b-3xl shadow-lg shadow-[#FF6A00]/20">
+            <div className="max-w-5xl mx-auto space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/15 border border-white/25 p-1.5 flex items-center justify-center shrink-0 overflow-hidden">
+                    {isSafeImageSrc(loja.imagemUrl) ? (
+                      <img
+                        src={loja.imagemUrl}
+                        alt={loja.nome}
+                        className="w-full h-full object-cover rounded-xl"
                       />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-emerald-900 mb-1">
-                        Valor por Km (R$)
-                      </label>
-                      <input
-                        type="text"
-                        name="valor_por_km"
-                        inputMode="decimal"
-                        placeholder="Ex: 1,50"
-                        value={configValorPorKm}
-                        onChange={(e) => setConfigValorPorKm(e.target.value)}
-                        className="w-full h-10 px-3 rounded-lg border border-emerald-300 text-xs font-mono-num text-neutral-900 focus:outline-none focus:border-emerald-600"
+                    ) : (
+                      <img
+                        src={BTMFOOD_ICON_LOJA_URL}
+                        alt="BTM Para seus Negócios"
+                        className="w-full h-full object-contain drop-shadow-sm"
                       />
-                    </div>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] sm:text-xs text-white/85 font-semibold truncate">
+                      Painel Parceiro
+                      {loja.documento ? ` · ${loja.documento}` : ''}
+                    </p>
+                    <h1 className="text-lg sm:text-2xl font-extrabold text-white truncate leading-tight">
+                      {loja.nome}
+                    </h1>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:items-end gap-1.5 w-full sm:w-auto">
+                  <div className="flex items-center gap-2 w-full sm:w-auto">
                     <button
-                      type="submit"
+                      type="button"
                       disabled={busy}
-                      className="h-10 px-4 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer"
+                      onClick={() => {
+                        if (loja.ativa) {
+                          void onToggleLoja(loja.id, false);
+                        } else {
+                          setSelectedStoreClima('');
+                          setOpenStoreWeatherModal(true);
+                        }
+                      }}
+                      className={`flex-1 sm:flex-none min-h-[44px] py-2 px-4 rounded-xl text-xs font-extrabold leading-tight text-center transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap ${
+                        loja.ativa
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm'
+                          : 'bg-white text-[#FF6A00] hover:bg-[#FFF0E6] shadow-sm'
+                      }`}
                     >
-                      Salvar Frete
+                      {loja.ativa ? 'Aberta · Fechar' : 'Fechada · Abrir'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        unlockLojaBellAudio();
+                        if (notifPerm === 'default') {
+                          const perm = await requestLojaNotificationPermission();
+                          setNotifPerm(perm);
+                          if (perm === 'granted') {
+                            onNotify?.(
+                              'ok',
+                              'Notificações em segundo plano ativadas! Campainha pronta.'
+                            );
+                          }
+                        }
+                        await playLojaRestaurantBellTest();
+                      }}
+                      title="Ativar notificações em segundo plano e testar campainha de 3 sininhos"
+                      className="h-11 px-3 sm:px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
+                    >
+                      <BellRing className="w-4 h-4 text-white shrink-0" />
+                      <span>{notifPerm === 'default' ? 'Ativar' : 'Campainha'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenSupport(loja.nome)}
+                      className="h-11 px-3 sm:px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
+                    >
+                      <Headphones className="w-4 h-4 text-white shrink-0" />
+                      <span className="hidden xs:inline sm:inline">Suporte</span>
                     </button>
                   </div>
-                  {preview4Km !== null && (
-                    <p className="text-[11px] text-emerald-800 font-semibold">
-                      Exemplo para 4 km:{' '}
-                      <strong className="font-mono-num">
-                        {formatBRL(preview4Km)}
-                      </strong>
-                    </p>
-                  )}
-                </form>
-              )}
-            </div>
-          );
-        })()}
+                  <p className="text-[11px] font-medium text-white/85 sm:text-right leading-tight">
+                    {loja.ativa
+                      ? 'Loja online em segundo plano · Campainha ativa'
+                      : 'Loja fechada · Toque em Abrir para receber pedidos'}
+                  </p>
+                </div>
+              </div>
 
-        {/* Banner Categoria aguardando aprovação */}
-        {loja.aprovadoAdm === false && (
-          <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 flex items-start gap-3 text-xs text-amber-950">
-            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-extrabold text-amber-900">
-                Loja aguardando aprovação do ADM
-              </p>
-              <p className="mt-0.5">
-                Categoria informada:{' '}
-                <strong>
-                  {loja.categoriaOutro || loja.categoria || 'Delivery'}
-                </strong>
-                . Assim que o setor Administrativo do BTMFood aprovar, sua loja
-                aparecerá automaticamente no app dos clientes.
-              </p>
+              {/* Resumo Rápido de Saldos e Fila (clicável para abrir a página correspondente) */}
+              <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-3 border-t border-white/20">
+                <button
+                  type="button"
+                  onClick={() => navigateToSection('taxas')}
+                  className="text-left bg-white rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 text-neutral-800 shadow-xs hover:bg-[#FFF8F3] transition-colors min-w-0 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-1 text-[10px] sm:text-xs text-neutral-500 font-bold">
+                    <span className="truncate">A receber</span>
+                    <Wallet className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
+                  </div>
+                  <p className="text-sm sm:text-lg font-extrabold text-[#FF6A00] font-mono-num tabular-nums truncate mt-0.5 leading-snug">
+                    {formatBRL(loja.saldoReceber)}
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => navigateToSection('taxas')}
+                  className="text-left bg-white/15 hover:bg-white/20 backdrop-blur-xs border border-white/20 rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 text-white transition-colors min-w-0 cursor-pointer"
+                >
+                  <p className="text-[10px] sm:text-xs text-white/85 font-semibold truncate">
+                    Já recebido
+                  </p>
+                  <p className="text-sm sm:text-lg font-extrabold text-white font-mono-num tabular-nums truncate mt-0.5 leading-snug">
+                    {formatBRL(loja.totalPago)}
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => navigateToSection('pedidos')}
+                  className="text-left bg-white/15 hover:bg-white/20 backdrop-blur-xs border border-white/20 rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 text-white transition-colors min-w-0 cursor-pointer"
+                >
+                  <p className="text-[10px] sm:text-xs text-white/85 font-semibold truncate">
+                    Ativos agora
+                  </p>
+                  <p className="text-sm sm:text-lg font-extrabold text-white font-mono-num tabular-nums mt-0.5 leading-snug">
+                    {totalPedidosAtivos}
+                    <span className="text-[10px] sm:text-xs font-semibold text-white/80 ml-1">
+                      {totalPedidosAtivos === 1 ? 'pedido' : 'pedidos'}
+                    </span>
+                  </p>
+                </button>
+              </div>
             </div>
           </div>
-        )}
 
-        {!loja.emailVerificado && (
-          <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="flex items-start gap-2.5 text-xs text-amber-900">
-              <Mail className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
+          {/* Conteúdo Central da Tela Inicial — Limpo e Organizado em Páginas */}
+          <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-5 space-y-4 w-full overflow-x-clip">
+            {totalPedidosAcaoUrgente > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPedidosViewTab('ativos');
+                  navigateToSection('pedidos');
+                }}
+                className="w-full bg-gradient-to-r from-[#FF6A00] to-[#F25C00] hover:from-[#F25C00] hover:to-[#E05000] text-white rounded-2xl p-4 shadow-md shadow-[#FF6A00]/20 flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                    <BellRing className="w-5 h-5 text-white" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm sm:text-base font-extrabold leading-tight">
+                      {totalPedidosAcaoUrgente === 1
+                        ? '1 pedido aguardando sua ação'
+                        : `${totalPedidosAcaoUrgente} pedidos aguardando sua ação`}
+                    </p>
+                    <p className="text-xs text-white/90 mt-0.5">
+                      Toque aqui para abrir Pedidos e aceitar agora
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-5 h-5 text-white shrink-0" />
+              </button>
+            )}
+
+            {loja.aprovadoAdm === false && (
+              <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex items-start gap-3 text-xs text-amber-950">
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-extrabold text-amber-900">
+                    Loja aguardando aprovação do ADM
+                  </p>
+                  <p className="mt-0.5">
+                    Categoria informada:{' '}
+                    <strong>
+                      {loja.categoriaOutro || loja.categoria || 'Delivery'}
+                    </strong>
+                    . Assim que aprovada, sua loja aparecerá automaticamente para os clientes.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {!loja.emailVerificado && (
+              <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex items-start gap-2.5 text-xs text-amber-900">
+                  <Mail className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-extrabold text-[#FF6A00]">
+                      Verifique seu email e clique no link para confirmar
+                    </p>
+                    <p className="mt-0.5">
+                      E-mail da loja:{' '}
+                      <strong>{loja.email || 'Não informado'}</strong>. A loja
+                      permanece pausada até confirmar o e-mail.
+                    </p>
+                  </div>
+                </div>
+                {loja.email && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPendingVerify({
+                        email: loja.email,
+                        tipo: 'LOJA',
+                        targetId: loja.id,
+                        nome: loja.nome,
+                      })
+                    }
+                    className="h-10 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Confirmar E-mail
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between pt-1">
               <div>
-                <p className="font-extrabold text-[#FF6A00]">
-                  Verifique seu email e clique no link para confirmar
-                </p>
-                <p className="mt-0.5">
-                  E-mail da loja:{' '}
-                  <strong>{loja.email || 'Não informado'}</strong>. A loja
-                  permanece pausada até confirmar o e-mail.
+                <h2 className="text-base sm:text-lg font-extrabold text-neutral-900">
+                  Menu da Loja
+                </h2>
+                <p className="text-xs text-neutral-500">
+                  Escolha uma opção para abrir em tela dedicada
                 </p>
               </div>
             </div>
-            {loja.email && (
+
+            {/* Grade de Páginas Separadas — Bem Laranja e Profissional */}
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+              {/* 1. Pedidos */}
               <button
                 type="button"
-                onClick={() =>
-                  setPendingVerify({
-                    email: loja.email,
-                    tipo: 'LOJA',
-                    targetId: loja.id,
-                    nome: loja.nome,
-                  })
-                }
-                className="h-9 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold whitespace-nowrap shrink-0"
+                onClick={() => {
+                  setPedidosViewTab('ativos');
+                  navigateToSection('pedidos');
+                }}
+                className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
               >
-                Confirmar E-mail
+                <div className="flex items-start justify-between gap-2">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
+                    <ShoppingBag className="w-5 h-5" />
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform shrink-0 mt-1" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
+                    Pedidos
+                  </p>
+                  <p className="text-xs text-neutral-500 mt-1 leading-snug">
+                    <strong className="text-[#FF6A00] font-mono-num tabular-nums">
+                      {totalPedidosAtivos}
+                    </strong>{' '}
+                    ativos ·{' '}
+                    <span className="font-mono-num tabular-nums">
+                      {lojaPedidos.length}
+                    </span>{' '}
+                    no total
+                  </p>
+                </div>
               </button>
-            )}
-          </div>
-        )}
 
-        {activeSection === 'perfil' ? (
+              {/* 2. Cardápio */}
+              <button
+                type="button"
+                onClick={() => navigateToSection('cardapio')}
+                className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
+                    <UtensilsCrossed className="w-5 h-5" />
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform shrink-0 mt-1" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
+                    Cardápio
+                  </p>
+                  <p className="text-xs text-neutral-500 mt-1 leading-snug">
+                    <strong className="text-[#FF6A00] font-mono-num tabular-nums">
+                      {cardapioDraft.length}
+                    </strong>{' '}
+                    {cardapioDraft.length === 1 ? 'produto' : 'produtos'} · Adicionar e editar
+                  </p>
+                </div>
+              </button>
+
+              {/* 3. Entrega e Frete */}
+              <button
+                type="button"
+                onClick={() => navigateToSection('entrega')}
+                className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
+                    <Bike className="w-5 h-5" />
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform shrink-0 mt-1" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
+                    Entrega e Frete
+                  </p>
+                  <p className="text-xs text-neutral-500 mt-1 leading-snug truncate">
+                    {lojaIsDeliveryOwnDriver
+                      ? `Própria · ${formatBRL(freteAtualHome.valor_inicial)} + ${formatBRL(freteAtualHome.valor_por_km)}/km`
+                      : lojaIsAguaGas
+                      ? 'Entrega Própria · Água e Gás'
+                      : 'Entrega do APP ativa'}
+                  </p>
+                </div>
+              </button>
+
+              {/* 4. Financeiro */}
+              <button
+                type="button"
+                onClick={() => navigateToSection('taxas')}
+                className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
+                    <Wallet className="w-5 h-5" />
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform shrink-0 mt-1" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
+                    Financeiro
+                  </p>
+                  <p className="text-xs text-neutral-500 mt-1 leading-snug truncate">
+                    A receber{' '}
+                    <strong className="text-[#FF6A00] font-mono-num tabular-nums">
+                      {formatBRL(loja.saldoReceber)}
+                    </strong>
+                  </p>
+                </div>
+              </button>
+
+              {/* 5. Clima Sincronizado */}
+              <button
+                type="button"
+                onClick={() => navigateToSection('clima')}
+                className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
+                    {loja.climaDeclarado === 'MAU_TEMPO' ||
+                    regionalWeather.totalMauTempoDrivers > 0 ? (
+                      <CloudRain className="w-5 h-5" />
+                    ) : (
+                      <Sun className="w-5 h-5" />
+                    )}
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform shrink-0 mt-1" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
+                    Clima Sincronizado
+                  </p>
+                  <p className="text-xs text-neutral-500 mt-1 leading-snug truncate">
+                    {loja.climaDeclarado
+                      ? formatClimaDeclaracaoLabel(loja.climaDeclarado)
+                      : 'Região sincronizada'}
+                  </p>
+                </div>
+              </button>
+
+              {/* 6. Perfil da Loja */}
+              <button
+                type="button"
+                onClick={() => navigateToSection('perfil')}
+                className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
+                    <Store className="w-5 h-5" />
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform shrink-0 mt-1" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
+                    Perfil da Loja
+                  </p>
+                  <p className="text-xs text-neutral-500 mt-1 leading-snug truncate">
+                    Endereço, logo, categoria e PIX
+                  </p>
+                </div>
+              </button>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          {/* Barra Superior de Página Interna com Setinha Laranja para Voltar */}
+          <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#FFD6BA] shadow-2xs">
+            <div className="max-w-5xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => navigateToSection('home')}
+                  aria-label="Voltar para o início da loja"
+                  className="h-11 px-3 sm:px-3.5 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-95 text-white font-extrabold text-xs inline-flex items-center justify-center gap-1.5 shadow-sm shadow-[#FF6A00]/25 transition-all shrink-0 cursor-pointer"
+                >
+                  <ArrowLeft className="w-5 h-5 shrink-0" />
+                  <span>Voltar</span>
+                </button>
+                <div className="min-w-0">
+                  <h1 className="text-sm sm:text-base font-extrabold text-neutral-900 truncate leading-tight">
+                    {currentPageMeta[activeSection].title}
+                  </h1>
+                  <p className="text-[11px] sm:text-xs text-neutral-500 truncate leading-tight mt-0.5">
+                    {currentPageMeta[activeSection].subtitle}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (loja.ativa) {
+                    void onToggleLoja(loja.id, false);
+                  } else {
+                    setSelectedStoreClima('');
+                    setOpenStoreWeatherModal(true);
+                  }
+                }}
+                className={`h-10 px-3 rounded-xl text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  loja.ativa
+                    ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                    : 'bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] hover:bg-[#FFE3D1]'
+                }`}
+              >
+                {loja.ativa ? 'Aberta' : 'Fechada'}
+              </button>
+            </div>
+          </div>
+
+          <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-5 space-y-5 w-full overflow-x-clip">
+            {activeSection === 'entrega' ? (
+              <div className="space-y-4">
+                <div className="bg-white border border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xs">
+                  <div className="flex items-start gap-3">
+                    <div className="w-11 h-11 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
+                      <Bike className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base sm:text-lg font-extrabold text-neutral-900">
+                        Modo de Entrega da Loja
+                      </h2>
+                      <p className="text-xs text-neutral-500 mt-0.5">
+                        Escolha se deseja usar entregadores do aplicativo ou entregador próprio da loja.
+                      </p>
+                    </div>
+                  </div>
+
+                  {lojaIsDelivery && onUpdateLojaConfig ? (
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-2 p-1.5 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] gap-1.5">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleQuickToggleDeliveryMode(false)}
+                          className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold transition-all whitespace-nowrap cursor-pointer ${
+                            !loja.usaEntregadorProprio
+                              ? 'bg-[#FF6A00] text-white shadow-sm'
+                              : 'text-neutral-700 hover:bg-white/70'
+                          }`}
+                        >
+                          Entrega do APP
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleQuickToggleDeliveryMode(true)}
+                          className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold transition-all whitespace-nowrap cursor-pointer ${
+                            loja.usaEntregadorProprio
+                              ? 'bg-[#FF6A00] text-white shadow-sm'
+                              : 'text-neutral-700 hover:bg-white/70'
+                          }`}
+                        >
+                          Entrega PRÓPRIA
+                        </button>
+                      </div>
+                      <p className="text-xs font-semibold text-neutral-600 px-1">
+                        {!podeTrocarEntregaHoje
+                          ? `Troca 1x/dia usada · Próxima alteração: ${proximaTrocaEntregaTexto}`
+                          : loja.usaEntregadorProprio
+                          ? 'Entrega PRÓPRIA ativa · Troca permitida 1x/dia'
+                          : availableDrivers.length > 0
+                          ? `${availableDrivers.length} entregador(es) online no raio · Troca permitida 1x/dia`
+                          : 'Entrega do APP ativa · Troca permitida 1x/dia'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl px-4 py-3 text-xs font-bold text-[#FF6A00]">
+                      {lojaIsAguaGas
+                        ? 'Água e Gás · Entrega Própria Obrigatória'
+                        : loja.usaEntregadorProprio
+                        ? 'Entregador Próprio da Loja ativo'
+                        : 'Entrega do APP ativa'}
+                    </div>
+                  )}
+
+                  {deliverySwitchNotice && (
+                    <div className="bg-amber-50 border border-amber-300 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs font-bold text-amber-950">
+                      <span>{deliverySwitchNotice}</span>
+                      <button
+                        type="button"
+                        onClick={() => setDeliverySwitchNotice(null)}
+                        className="text-amber-800 hover:text-amber-950 font-extrabold px-2.5 py-1 rounded-lg bg-amber-100 shrink-0 cursor-pointer"
+                      >
+                        OK
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {lojaIsDeliveryOwnDriver && (() => {
+                  const freteAtual = getLojaFreteProprio(loja);
+                  const previewInicial = parseDecimalBr(configValorInicial);
+                  const previewKm = parseDecimalBr(configValorPorKm);
+                  const preview4Km =
+                    Number.isFinite(previewInicial) &&
+                    previewInicial >= 0 &&
+                    Number.isFinite(previewKm) &&
+                    previewKm >= 0
+                      ? previewInicial + 4 * previewKm
+                      : null;
+                  return (
+                    <div className="bg-white border border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#FFF0E6]">
+                        <div className="space-y-0.5">
+                          <p className="text-sm font-extrabold text-[#FF6A00]">
+                            Entrega PRÓPRIA ativa
+                          </p>
+                          <p className="text-xs font-bold text-neutral-700 font-mono-num tabular-nums">
+                            Frete: {formatBRL(freteAtual.valor_inicial)} inicial +{' '}
+                            {formatBRL(freteAtual.valor_por_km)} por km
+                          </p>
+                        </div>
+                      </div>
+
+                      {onUpdateLojaConfig && (
+                        <form
+                          noValidate
+                          onSubmit={(e) => void handleSaveQuickOwnDeliveryFee(e)}
+                          className="space-y-4"
+                        >
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-xs font-bold text-neutral-700 mb-1.5">
+                                Frete inicial (R$)
+                              </label>
+                              <input
+                                type="text"
+                                name="valor_inicial"
+                                inputMode="decimal"
+                                placeholder="Ex: 3,00"
+                                value={configValorInicial}
+                                onChange={(e) =>
+                                  setConfigValorInicial(e.target.value)
+                                }
+                                className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFFDFB] text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-bold text-neutral-700 mb-1.5">
+                                Valor por Km (R$)
+                              </label>
+                              <input
+                                type="text"
+                                name="valor_por_km"
+                                inputMode="decimal"
+                                placeholder="Ex: 1,50"
+                                value={configValorPorKm}
+                                onChange={(e) =>
+                                  setConfigValorPorKm(e.target.value)
+                                }
+                                className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFFDFB] text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                              />
+                            </div>
+                          </div>
+
+                          {preview4Km !== null && (
+                            <div className="bg-[#FFF5EE] border border-[#FFD6BA] rounded-2xl px-4 py-3 text-xs text-neutral-800 flex items-center justify-between gap-2">
+                              <span className="font-semibold">
+                                Simulação para cliente a 4 km:
+                              </span>
+                              <strong className="text-sm font-mono-num tabular-nums text-[#FF6A00]">
+                                {formatBRL(preview4Km)}
+                              </strong>
+                            </div>
+                          )}
+
+                          <button
+                            type="submit"
+                            disabled={busy}
+                            className="w-full sm:w-auto min-h-[44px] px-6 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold shadow-sm shadow-[#FF6A00]/20 cursor-pointer disabled:opacity-50"
+                          >
+                            Salvar Frete
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            ) : activeSection === 'clima' ? (
+              <div className="space-y-4">
+                <div
+                  className={`rounded-3xl p-5 sm:p-6 border space-y-4 shadow-2xs ${
+                    loja.climaDeclarado === 'MAU_TEMPO' ||
+                    regionalWeather.totalMauTempoDrivers > 0
+                      ? 'bg-red-50 border-red-300'
+                      : 'bg-white border-[#FFD6BA]'
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <div
+                      className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
+                        loja.climaDeclarado === 'MAU_TEMPO' ||
+                        regionalWeather.totalMauTempoDrivers > 0
+                          ? 'bg-red-600 text-white'
+                          : 'bg-[#FF6A00] text-white'
+                      }`}
+                    >
+                      {loja.climaDeclarado === 'MAU_TEMPO' ||
+                      regionalWeather.totalMauTempoDrivers > 0 ? (
+                        <CloudRain className="w-6 h-6" />
+                      ) : (
+                        <Sun className="w-6 h-6" />
+                      )}
+                    </div>
+                    <div className="space-y-1">
+                      <h2 className="text-base sm:text-lg font-extrabold text-neutral-900">
+                        Clima Sincronizado na Região da Loja
+                      </h2>
+                      <p className="text-xs text-neutral-600">
+                        {loja.climaDeclarado
+                          ? `Marcação atual da loja: ${formatClimaDeclaracaoLabel(loja.climaDeclarado)}`
+                          : 'Nenhuma marcação de clima registrada no momento.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5">
+                      <p className="text-[11px] text-neutral-500 font-semibold">
+                        Entregadores · Mau tempo
+                      </p>
+                      <p className="text-xl font-extrabold text-red-700 font-mono-num tabular-nums mt-1">
+                        {regionalWeather.totalMauTempoDrivers}
+                      </p>
+                    </div>
+                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5">
+                      <p className="text-[11px] text-neutral-500 font-semibold">
+                        Entregadores · Tempo bom
+                      </p>
+                      <p className="text-xl font-extrabold text-emerald-700 font-mono-num tabular-nums mt-1">
+                        {regionalWeather.totalTempoBomDrivers}
+                      </p>
+                    </div>
+                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5">
+                      <p className="text-[11px] text-neutral-500 font-semibold">
+                        Lojas · Mau tempo
+                      </p>
+                      <p className="text-xl font-extrabold text-neutral-900 font-mono-num tabular-nums mt-1">
+                        {regionalWeather.totalMauTempoLojas}
+                      </p>
+                    </div>
+                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5">
+                      <p className="text-[11px] text-neutral-500 font-semibold">
+                        Lojas · Tempo bom
+                      </p>
+                      <p className="text-xl font-extrabold text-neutral-900 font-mono-num tabular-nums mt-1">
+                        {regionalWeather.totalTempoBomLojas}
+                      </p>
+                    </div>
+                  </div>
+
+                  {loja.ativa ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setSelectedStoreClima('');
+                        setOpenStoreWeatherModal(true);
+                      }}
+                      className="w-full sm:w-auto min-h-[44px] py-2 px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold shadow-sm shadow-[#FF6A00]/20 cursor-pointer"
+                    >
+                      Atualizar Clima da Loja
+                    </button>
+                  ) : (
+                    <p className="text-xs text-neutral-600 bg-[#FFF5EE] border border-[#FFD6BA] rounded-xl px-3.5 py-2.5">
+                      Abra a loja para atualizar a marcação de clima sincronizado da região.
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : activeSection === 'perfil' ? (
           <div className="space-y-6">
             <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#FFF0E6] pb-4">
@@ -3771,8 +4096,56 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           </div>
         ) : (
           <>
+            {/* Filtro interno de Pedidos: Ativos vs Histórico */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white border border-[#FFD6BA] rounded-2xl p-2 shadow-2xs">
+              <div className="grid grid-cols-2 flex-1 sm:flex-none sm:inline-flex gap-1 bg-[#FFF0E6] rounded-xl p-1">
+                <button
+                  type="button"
+                  onClick={() => setPedidosViewTab('ativos')}
+                  className={`min-h-[40px] px-4 rounded-lg text-xs font-extrabold transition-all whitespace-nowrap cursor-pointer ${
+                    pedidosViewTab === 'ativos'
+                      ? 'bg-[#FF6A00] text-white shadow-xs'
+                      : 'text-[#FF6A00] hover:bg-white/70'
+                  }`}
+                >
+                  Ativos ({totalPedidosAtivos})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPedidosViewTab('historico')}
+                  className={`min-h-[40px] px-4 rounded-lg text-xs font-extrabold transition-all whitespace-nowrap cursor-pointer ${
+                    pedidosViewTab === 'historico'
+                      ? 'bg-[#FF6A00] text-white shadow-xs'
+                      : 'text-[#FF6A00] hover:bg-white/70'
+                  }`}
+                >
+                  Histórico ({pedidosHistoricoFinalizados.length})
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={manualRefreshingPedidos}
+                onClick={async () => {
+                  setManualRefreshingPedidos(true);
+                  try {
+                    await onRefresh();
+                  } finally {
+                    setManualRefreshingPedidos(false);
+                  }
+                }}
+                className="h-10 px-3.5 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${
+                    manualRefreshingPedidos ? 'animate-spin' : ''
+                  }`}
+                />
+                {manualRefreshingPedidos ? 'Atualizando...' : 'Atualizar'}
+              </button>
+            </div>
+
             {driverAcceptedBanner && (
-              <div className="bg-emerald-600 text-white rounded-2xl p-4 shadow-md flex items-center justify-between gap-3 animate-pulse">
+              <div className="bg-emerald-600 text-white rounded-2xl p-4 shadow-md flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <BellRing className="w-5 h-5 shrink-0" />
                   <p className="text-sm font-extrabold leading-snug">
@@ -3791,7 +4164,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             )}
 
             {/* Pedidos aguardando confirmação de pagamento (destrava pedidos PIX/Cartão pendentes) */}
-            {pedidosAguardandoPix.length > 0 && (
+            {pedidosViewTab === 'ativos' && pedidosAguardandoPix.length > 0 && (
               <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-lg font-bold text-amber-700 inline-flex items-center gap-2">
@@ -3928,32 +4301,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             )}
 
             {/* Pedidos Novos (apenas pedidos com pagamento aprovado pelo Mercado Pago ou Retirada em Dinheiro) */}
+            {pedidosViewTab === 'ativos' && (
+            <>
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-bold text-[#FF6A00]">
                   Pedidos Novos ({pedidosNovos.length})
                 </h2>
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={manualRefreshingPedidos}
-                    onClick={async () => {
-                      setManualRefreshingPedidos(true);
-                      try {
-                        await onRefresh();
-                      } finally {
-                        setManualRefreshingPedidos(false);
-                      }
-                    }}
-                    className="h-8 px-3 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${
-                        manualRefreshingPedidos ? 'animate-spin' : ''
-                      }`}
-                    />
-                    {manualRefreshingPedidos ? 'Atualizando...' : 'Atualizar lista'}
-                  </button>
                   {pedidosNovos.length > 0 && (
                     <button
                       type="button"
@@ -4440,15 +4795,21 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               )}
             </section>
+            </>
+            )}
 
-            {/* Prontos / Em Rota / Entregues */}
+            {/* Prontos / Em Rota (Ativos) ou Histórico */}
             <section className="space-y-3">
               <h2 className="text-lg font-bold text-[#FF6A00]">
-                Prontos, Em Rota &amp; Histórico (
-                {pedidosProntosOuHistorico.length})
+                {pedidosViewTab === 'ativos'
+                  ? `Prontos & Em Rota (${pedidosAtivosOutros.length})`
+                  : `Histórico de Pedidos (${pedidosHistoricoFinalizados.length})`}
               </h2>
               <div className="bg-white border border-[#FFD6BA] rounded-2xl divide-y divide-[#FFF0E6]">
-                {pedidosProntosOuHistorico.map((p) => {
+                {(pedidosViewTab === 'ativos'
+                  ? pedidosAtivosOutros
+                  : pedidosHistoricoFinalizados
+                ).map((p) => {
                   const ent = p.entregadorId
                     ? entregadorById[p.entregadorId]
                     : null;
@@ -4974,15 +5335,23 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     </div>
                   );
                 })}
-                {pedidosProntosOuHistorico.length === 0 && (
+                {(pedidosViewTab === 'ativos'
+                  ? pedidosAtivosOutros
+                  : pedidosHistoricoFinalizados
+                ).length === 0 && (
                   <div className="p-6 text-center text-sm text-neutral-500">
-                    Sem pedidos prontos ou entregues ainda.
+                    {pedidosViewTab === 'ativos'
+                      ? 'Nenhum pedido pronto ou em rota no momento.'
+                      : 'Nenhum pedido finalizado no histórico ainda.'}
                   </div>
                 )}
               </div>
             </section>
           </>
         )}
+          </div>
+        </>
+      )}
 
         {/* Modal Obrigatório: Clima na Região ao Abrir Loja */}
         {openStoreWeatherModal && loja && (
@@ -5249,7 +5618,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           onVerifyCode={onVerifyEmailCode}
           onResendCode={onResendEmailCode}
         />
-      </div>
     </div>
   );
 };
