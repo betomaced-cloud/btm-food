@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  BellOff,
   BellRing,
   Bike,
   Camera,
@@ -10,7 +11,13 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Cloud,
+  CloudDrizzle,
+  CloudFog,
+  CloudLightning,
   CloudRain,
+  CloudSun,
+  Droplets,
   Headphones,
   Image as ImageIcon,
   KeyRound,
@@ -28,9 +35,12 @@ import {
   ShoppingBag,
   Store,
   Sun,
+  Thermometer,
   Trash2,
   UtensilsCrossed,
   Wallet,
+  WifiOff,
+  Wind,
   Wrench,
   X,
 } from 'lucide-react';
@@ -40,11 +50,21 @@ import {
 } from '../lib/native-camera.ts';
 import {
   getLojaNotificationPermission,
+  isLojaBellEnabled,
   playLojaRestaurantBellTest,
   requestLojaNotificationPermission,
+  setLojaBellEnabled,
   stopLojaOrderBellAlert,
+  subscribeLojaBellEnabled,
   unlockLojaBellAudio,
 } from '../lib/lojaOrderBellAudio.ts';
+import {
+  REAL_WEATHER_REFRESH_MS,
+  RealWeatherIconKind,
+  RealWeatherSnapshot,
+  fetchRealWeatherForLoja,
+  readCachedRealWeather,
+} from '../lib/real-weather.ts';
 import {
   ALEGRE_ES_CENTER,
   BTMFOOD_ICON_LOJA_URL,
@@ -96,7 +116,7 @@ import { CepAddressInput } from './CepAddressFields.tsx';
 import { AddressPinMap, PinCoords } from './AddressPinMap.tsx';
 
 export interface LojaMenuSignal {
-  type: 'PERFIL' | 'PEDIDOS' | 'ENDERECO';
+  type: 'LOJA_HOME' | 'PERFIL' | 'PEDIDOS' | 'ENDERECO';
   tick: number;
 }
 
@@ -300,7 +320,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     if (!menuSignal) return;
     if (lastProcessedMenuTickRef.current === menuSignal.tick) return;
     lastProcessedMenuTickRef.current = menuSignal.tick;
-    if (menuSignal.type === 'PEDIDOS') {
+    if (menuSignal.type === 'LOJA_HOME') {
+      navigateToSection('home');
+    } else if (menuSignal.type === 'PEDIDOS') {
       navigateToSection('pedidos');
     } else if (menuSignal.type === 'PERFIL' || menuSignal.type === 'ENDERECO') {
       navigateToSection('perfil');
@@ -340,6 +362,117 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [notifPerm, setNotifPerm] = useState<
     'granted' | 'denied' | 'default' | 'unsupported'
   >(() => getLojaNotificationPermission());
+  const [bellEnabled, setBellEnabled] = useState<boolean>(() =>
+    isLojaBellEnabled()
+  );
+
+  useEffect(() => {
+    return subscribeLojaBellEnabled((enabled) => {
+      setBellEnabled(enabled);
+    });
+  }, []);
+
+  const [realWeather, setRealWeather] = useState<RealWeatherSnapshot | null>(
+    null
+  );
+  const [realWeatherLoading, setRealWeatherLoading] = useState(false);
+  const [realWeatherOffline, setRealWeatherOffline] = useState(false);
+  const [realWeatherError, setRealWeatherError] = useState<string | null>(null);
+
+  const loadRealWeather = useCallback(
+    async (notifyUser = false) => {
+      if (!loja) return;
+      setRealWeatherLoading(true);
+      try {
+        const fresh = await fetchRealWeatherForLoja({
+          lojaId: loja.id,
+          lat: loja.lat,
+          lng: loja.lng,
+          endereco: loja.endereco,
+        });
+        setRealWeather(fresh);
+        setRealWeatherOffline(false);
+        setRealWeatherError(null);
+        if (notifyUser) {
+          onNotify?.('ok', `Previsão atualizada para ${fresh.cityLabel}.`);
+        }
+      } catch (err: unknown) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível consultar a previsão do tempo.';
+        setRealWeatherOffline(true);
+        setRealWeatherError(msg);
+        if (notifyUser) {
+          onNotify?.('err', 'Sem conexão com o serviço de clima no momento.');
+        }
+      } finally {
+        setRealWeatherLoading(false);
+      }
+    },
+    [loja?.id, loja?.lat, loja?.lng, loja?.endereco, onNotify]
+  );
+
+  useEffect(() => {
+    if (!loja) {
+      setRealWeather(null);
+      return;
+    }
+    const cached = readCachedRealWeather(loja.id);
+    if (cached) {
+      setRealWeather(cached);
+    }
+    void loadRealWeather(false);
+
+    const intervalId = window.setInterval(() => {
+      void loadRealWeather(false);
+    }, REAL_WEATHER_REFRESH_MS);
+
+    const handleOnline = () => {
+      void loadRealWeather(false);
+    };
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [loja?.id, loadRealWeather]);
+
+  useEffect(() => {
+    if (activeSection !== 'clima' || !loja) return;
+    const fetchedMs = realWeather?.fetchedAtIso
+      ? Date.parse(realWeather.fetchedAtIso)
+      : 0;
+    const isStale = !fetchedMs || Date.now() - fetchedMs > 5 * 60 * 1000;
+    if (isStale && !realWeatherLoading) {
+      void loadRealWeather(false);
+    }
+  }, [activeSection, loja?.id, realWeather?.fetchedAtIso, loadRealWeather]);
+
+  const renderRealWeatherIcon = (
+    kind: RealWeatherIconKind,
+    className = 'w-6 h-6'
+  ) => {
+    switch (kind) {
+      case 'sun':
+        return <Sun className={className} />;
+      case 'partly-cloudy':
+        return <CloudSun className={className} />;
+      case 'cloudy':
+        return <Cloud className={className} />;
+      case 'fog':
+        return <CloudFog className={className} />;
+      case 'drizzle':
+        return <CloudDrizzle className={className} />;
+      case 'rain':
+        return <CloudRain className={className} />;
+      case 'storm':
+        return <CloudLightning className={className} />;
+      default:
+        return <CloudSun className={className} />;
+    }
+  };
 
   const [configCategoria, setConfigCategoria] = useState('Delivery');
   const [configCategoriaOutro, setConfigCategoriaOutro] = useState('');
@@ -1766,24 +1899,48 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     <button
                       type="button"
                       onClick={async () => {
+                        const nextEnabled = !bellEnabled;
+                        setLojaBellEnabled(nextEnabled);
+                        setBellEnabled(nextEnabled);
+                        if (!nextEnabled) {
+                          stopLojaOrderBellAlert();
+                          onNotify?.('ok', 'Campainha desativada.');
+                          return;
+                        }
                         unlockLojaBellAudio();
                         if (notifPerm === 'default') {
-                          const perm = await requestLojaNotificationPermission();
-                          setNotifPerm(perm);
-                          if (perm === 'granted') {
-                            onNotify?.(
-                              'ok',
-                              'Notificações em segundo plano ativadas! Campainha pronta.'
-                            );
-                          }
+                          void requestLojaNotificationPermission().then(
+                            (perm) => {
+                              setNotifPerm(perm);
+                            }
+                          );
                         }
                         await playLojaRestaurantBellTest();
+                        onNotify?.(
+                          'ok',
+                          'Campainha ativada! Som de pedido pronto.'
+                        );
                       }}
-                      title="Ativar notificações em segundo plano e testar campainha de 3 sininhos"
-                      className="h-11 px-3 sm:px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
+                      aria-pressed={bellEnabled}
+                      title={
+                        bellEnabled
+                          ? 'Clique para desativar a campainha de pedidos'
+                          : 'Clique para ativar a campainha de pedidos com som'
+                      }
+                      className={`h-11 px-3 sm:px-3.5 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap transition-all active:scale-[0.98] ${
+                        bellEnabled
+                          ? 'bg-emerald-500/25 hover:bg-emerald-500/35 border-emerald-200/70 text-white shadow-xs'
+                          : 'bg-black/25 hover:bg-black/35 border-white/25 text-white/80'
+                      }`}
                     >
-                      <BellRing className="w-4 h-4 text-white shrink-0" />
-                      <span>{notifPerm === 'default' ? 'Ativar' : 'Campainha'}</span>
+                      {bellEnabled ? (
+                        <BellRing className="w-4 h-4 text-white shrink-0" />
+                      ) : (
+                        <BellOff className="w-4 h-4 text-white/80 shrink-0" />
+                      )}
+                      <span>
+                        {bellEnabled ? 'Campainha ON' : 'Campainha OFF'}
+                      </span>
                     </button>
 
                     <button
@@ -1795,10 +1952,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       <span className="hidden xs:inline sm:inline">Suporte</span>
                     </button>
                   </div>
-                  <p className="text-[11px] font-medium text-white/85 sm:text-right leading-tight">
-                    {loja.ativa
-                      ? 'Loja online em segundo plano · Campainha ativa'
-                      : 'Loja fechada · Toque em Abrir para receber pedidos'}
+                  <p className="text-[11px] font-medium text-white/90 sm:text-right leading-tight">
+                    {!bellEnabled
+                      ? loja.ativa
+                        ? 'Campainha desativada'
+                        : 'Loja fechada · Campainha desativada'
+                      : loja.ativa
+                        ? 'Loja online em segundo plano · Campainha ativa'
+                        : 'Loja fechada · Toque em Abrir para receber pedidos'}
                   </p>
                 </div>
               </div>
@@ -2062,8 +2223,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
-                    {loja.climaDeclarado === 'MAU_TEMPO' ||
-                    regionalWeather.totalMauTempoDrivers > 0 ? (
+                    {realWeather ? (
+                      renderRealWeatherIcon(realWeather.current.icon, 'w-5 h-5')
+                    ) : loja.climaDeclarado === 'MAU_TEMPO' ||
+                      regionalWeather.totalMauTempoDrivers > 0 ? (
                       <CloudRain className="w-5 h-5" />
                     ) : (
                       <Sun className="w-5 h-5" />
@@ -2076,9 +2239,18 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     Clima Sincronizado
                   </p>
                   <p className="text-xs text-neutral-500 mt-1 leading-snug truncate">
-                    {loja.climaDeclarado
-                      ? formatClimaDeclaracaoLabel(loja.climaDeclarado)
-                      : 'Região sincronizada'}
+                    {realWeather ? (
+                      <>
+                        <strong className="text-[#FF6A00] font-mono-num tabular-nums">
+                          {realWeather.current.tempC}°C
+                        </strong>{' '}
+                        · {realWeather.current.conditionLabel}
+                      </>
+                    ) : loja.climaDeclarado ? (
+                      formatClimaDeclaracaoLabel(loja.climaDeclarado)
+                    ) : (
+                      'Ver previsão real'
+                    )}
                   </p>
                 </div>
               </button>
@@ -2326,6 +2498,238 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
             ) : activeSection === 'clima' ? (
               <div className="space-y-4">
+                {/* 1. Previsão Real da Cidade da Loja (Open-Meteo ao vivo, atualiza a cada 30 min) */}
+                <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#FF6A00]">
+                        Previsão real · Ao vivo
+                      </p>
+                      <h2 className="text-base sm:text-lg font-extrabold text-neutral-900 flex items-center gap-1.5 mt-0.5 truncate">
+                        <MapPin className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                        <span className="truncate">
+                          {realWeather?.cityLabel || 'Localização da loja'}
+                        </span>
+                      </h2>
+                      {realWeather?.fetchedAtIso && (
+                        <p className="text-[11px] text-neutral-500 mt-0.5">
+                          Atualizado em {formatDateTime(realWeather.fetchedAtIso)} ·
+                          Atualiza automaticamente a cada 30 min
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={realWeatherLoading}
+                      onClick={() => void loadRealWeather(true)}
+                      className="min-h-[40px] px-3.5 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE2CC] border border-[#FFBE8F] text-[#CC4E00] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${
+                          realWeatherLoading ? 'animate-spin' : ''
+                        }`}
+                      />
+                      {realWeatherLoading ? 'Atualizando...' : 'Atualizar'}
+                    </button>
+                  </div>
+
+                  {realWeatherOffline && (
+                    <div className="flex items-start gap-2.5 rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3 text-amber-900">
+                      <WifiOff className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                      <div className="text-xs leading-snug">
+                        <p className="font-extrabold">
+                          Sem conexão — mostrando última atualização
+                        </p>
+                        {realWeatherError && (
+                          <p className="text-amber-800/90 mt-0.5">
+                            {realWeatherError}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {!realWeather && realWeatherLoading ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 animate-pulse">
+                      <div className="h-28 rounded-2xl bg-[#FFF5EE]" />
+                      <div className="h-28 rounded-2xl bg-[#FFF5EE]" />
+                      <div className="h-28 rounded-2xl bg-[#FFF5EE]" />
+                    </div>
+                  ) : !realWeather ? (
+                    <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-5 text-center space-y-3">
+                      <WifiOff className="w-7 h-7 text-[#FF6A00] mx-auto" />
+                      <p className="text-sm font-extrabold text-neutral-900">
+                        Não foi possível carregar a previsão agora
+                      </p>
+                      <p className="text-xs text-neutral-600">
+                        Verifique sua internet e toque em tentar novamente. A tela continua operando normalmente.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void loadRealWeather(true)}
+                        className="min-h-[42px] px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer"
+                      >
+                        Tentar novamente
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Temperatura atual + condição + indicadores reais */}
+                      <div className="rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white p-5 shadow-md shadow-[#FF6A00]/20">
+                        <div className="flex items-center justify-between gap-4">
+                          <div>
+                            <p className="text-xs font-bold text-white/85">
+                              Agora em {realWeather.cityLabel}
+                            </p>
+                            <div className="flex items-baseline gap-2 mt-1">
+                              <span className="text-4xl sm:text-5xl font-black font-mono-num tabular-nums leading-none">
+                                {realWeather.current.tempC}°C
+                              </span>
+                              <span className="text-xs sm:text-sm font-bold text-white/90">
+                                Sensação {realWeather.current.feelsLikeC}°C
+                              </span>
+                            </div>
+                            <p className="text-sm font-extrabold text-white mt-1.5">
+                              {realWeather.current.conditionLabel}
+                            </p>
+                          </div>
+                          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                            {renderRealWeatherIcon(
+                              realWeather.current.icon,
+                              'w-9 h-9 sm:w-11 sm:h-11 text-white'
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 sm:gap-3 mt-4 pt-4 border-t border-white/20">
+                          <div className="bg-white/15 rounded-xl px-3 py-2.5">
+                            <div className="flex items-center gap-1 text-[11px] font-semibold text-white/85">
+                              <Droplets className="w-3.5 h-3.5 shrink-0" />
+                              <span>Umidade</span>
+                            </div>
+                            <p className="text-base sm:text-lg font-extrabold font-mono-num tabular-nums mt-0.5">
+                              {realWeather.current.humidityPct}%
+                            </p>
+                          </div>
+
+                          <div className="bg-white/15 rounded-xl px-3 py-2.5">
+                            <div className="flex items-center gap-1 text-[11px] font-semibold text-white/85">
+                              <Wind className="w-3.5 h-3.5 shrink-0" />
+                              <span>Vento</span>
+                            </div>
+                            <p className="text-base sm:text-lg font-extrabold font-mono-num tabular-nums mt-0.5">
+                              {realWeather.current.windKmh} km/h
+                            </p>
+                          </div>
+
+                          <div className="bg-white/15 rounded-xl px-3 py-2.5">
+                            <div className="flex items-center gap-1 text-[11px] font-semibold text-white/85">
+                              <CloudRain className="w-3.5 h-3.5 shrink-0" />
+                              <span>Chuva hoje</span>
+                            </div>
+                            <p className="text-base sm:text-lg font-extrabold font-mono-num tabular-nums mt-0.5">
+                              {realWeather.rainOutlook.maxProbNext12hPct}%
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Alerta direto: Vai chover ou não hoje? */}
+                      <div
+                        className={`rounded-2xl p-4 border flex items-start gap-3 ${
+                          realWeather.rainOutlook.severity === 'storm'
+                            ? 'bg-red-50 border-red-300 text-red-900'
+                            : realWeather.rainOutlook.severity === 'rain'
+                              ? 'bg-amber-50 border-amber-300 text-amber-950'
+                              : realWeather.rainOutlook.severity === 'low'
+                                ? 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-900'
+                                : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                        }`}
+                      >
+                        <div
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                            realWeather.rainOutlook.severity === 'storm'
+                              ? 'bg-red-600 text-white'
+                              : realWeather.rainOutlook.severity === 'rain'
+                                ? 'bg-amber-500 text-white'
+                                : realWeather.rainOutlook.severity === 'low'
+                                  ? 'bg-[#FF6A00] text-white'
+                                  : 'bg-emerald-600 text-white'
+                          }`}
+                        >
+                          {realWeather.rainOutlook.willRainToday ? (
+                            <CloudRain className="w-5 h-5" />
+                          ) : (
+                            <Thermometer className="w-5 h-5" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-extrabold leading-snug">
+                            {realWeather.rainOutlook.headline}
+                          </p>
+                          <p className="text-xs opacity-90 mt-1 leading-relaxed">
+                            {realWeather.rainOutlook.advice}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Previsão de hoje e próximos dias */}
+                      <div className="space-y-2.5">
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-neutral-600">
+                          Previsão de hoje e próximos dias
+                        </h3>
+                        <div className="divide-y divide-[#FFE7D4] rounded-2xl border border-[#FFD6BA] bg-[#FFFDFB] overflow-hidden">
+                          {realWeather.daily.map((day, idx) => (
+                            <div
+                              key={day.dateIso}
+                              className={`flex items-center justify-between gap-3 px-4 py-3 ${
+                                idx === 0 ? 'bg-[#FFF5EE]' : ''
+                              }`}
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-9 h-9 rounded-xl bg-white border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
+                                  {renderRealWeatherIcon(day.icon, 'w-5 h-5')}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-xs sm:text-sm font-extrabold text-neutral-900 leading-tight">
+                                    {day.dayLabel}
+                                  </p>
+                                  <p className="text-[11px] text-neutral-600 truncate">
+                                    {day.conditionLabel}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+                                <span
+                                  className={`inline-flex items-center gap-1 text-xs font-bold font-mono-num tabular-nums ${
+                                    day.rainProbabilityPct >= 45
+                                      ? 'text-blue-700'
+                                      : 'text-neutral-500'
+                                  }`}
+                                >
+                                  <Droplets className="w-3.5 h-3.5" />
+                                  {day.rainProbabilityPct}%
+                                </span>
+                                <div className="text-right font-mono-num tabular-nums text-xs sm:text-sm min-w-[66px]">
+                                  <span className="font-extrabold text-[#FF6A00]">
+                                    {day.tempMaxC}°
+                                  </span>
+                                  <span className="text-neutral-400 mx-1">/</span>
+                                  <span className="font-semibold text-neutral-600">
+                                    {day.tempMinC}°
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* 2. Clima Sincronizado na Região da Loja (marcações dos entregadores e lojas) */}
                 <div
                   className={`rounded-3xl p-5 sm:p-6 border space-y-4 shadow-2xs ${
                     loja.climaDeclarado === 'MAU_TEMPO' ||

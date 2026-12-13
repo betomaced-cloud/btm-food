@@ -137,6 +137,7 @@ import {
   subscribeLojasRealtime,
 } from './lib/loja-presence.ts';
 import {
+  isLojaBellEnabled,
   startLojaNewOrderBellAlert,
   stopLojaOrderBellAlert,
   unlockLojaBellAudio,
@@ -213,6 +214,7 @@ import {
 
 export type PortalMenuSignalType =
   | 'ADM_HOME'
+  | 'LOJA_HOME'
   | 'PERFIL'
   | 'PEDIDOS'
   | 'ENDERECO'
@@ -2443,10 +2445,12 @@ const BtmfoodWorkspace: React.FC = () => {
           brandNew.forEach((p) => seenLojaNewOrderIdsRef.current.add(p.id));
           const newest = brandNew[0];
           const subtitle = `Pedido #${newest.id} de ${newest.clienteNome || 'Cliente'} (${formatBRL(newest.valorTotal)}) aguardando aceite.`;
-          void startLojaNewOrderBellAlert({
-            subtitle,
-            pedidoId: newest.id,
-          });
+          if (isLojaBellEnabled()) {
+            void startLojaNewOrderBellAlert({
+              subtitle,
+              pedidoId: newest.id,
+            });
+          }
           notify('ok', `Novo pedido #${newest.id} chegou!`);
         }
       }
@@ -4339,7 +4343,7 @@ const BtmfoodWorkspace: React.FC = () => {
               ) : (
                 <span />
               )}
-              <PWAInstallButton />
+              {activePortalMeta.id !== 'LOJA' && <PWAInstallButton />}
             </div>
 
             {isUnifiedLoginPortal ? (
@@ -6544,7 +6548,22 @@ const BtmfoodWorkspace: React.FC = () => {
 
             <div className="flex items-center gap-1.5 shrink-0">
               {renderEditAppSwitcher()}
-              <PWAInstallButton />
+              {enteredPortal === 'LOJA' ? (
+                <button
+                  type="button"
+                  aria-label="Voltar para o início da loja"
+                  title="Início da Loja"
+                  onClick={() => {
+                    setMenuSignal({ type: 'LOJA_HOME', tick: Date.now() });
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 text-white flex items-center justify-center transition-all shrink-0 cursor-pointer"
+                >
+                  <Home className="w-5 h-5 text-white" />
+                </button>
+              ) : (
+                <PWAInstallButton />
+              )}
               {(enteredPortal === 'CLIENTE' ||
                 enteredPortal === 'LOJA' ||
                 enteredPortal === 'ENTREGADOR') && (() => {
@@ -6933,7 +6952,8 @@ const BtmfoodWorkspace: React.FC = () => {
                   apiFetch={apiFetch}
                   menuSignal={
                     menuSignal &&
-                    (menuSignal.type === 'PERFIL' ||
+                    (menuSignal.type === 'LOJA_HOME' ||
+                      menuSignal.type === 'PERFIL' ||
                       menuSignal.type === 'PEDIDOS' ||
                       menuSignal.type === 'ENDERECO')
                       ? { type: menuSignal.type, tick: menuSignal.tick }
