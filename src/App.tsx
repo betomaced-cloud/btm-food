@@ -2407,7 +2407,9 @@ const BtmfoodWorkspace: React.FC = () => {
       (lojaPedidosLive) => {
         setData((prev) => {
           if (!prev) return prev;
-          const otherPedidos = prev.pedidos.filter((p) => p.lojaId !== lojaId);
+          const otherPedidos = prev.pedidos.filter(
+            (p) => Number(p.lojaId) !== Number(lojaId)
+          );
           const merged = [...lojaPedidosLive, ...otherPedidos].sort((a, b) => {
             const ta = Date.parse(a.createdAt || '') || 0;
             const tb = Date.parse(b.createdAt || '') || 0;
@@ -6924,125 +6926,222 @@ const BtmfoodWorkspace: React.FC = () => {
                   customTermsText={editableTerms.loja}
                 />
               ) : (
-                <>
-                  <div className="max-w-5xl mx-auto px-3 sm:px-6 pt-3">
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-extrabold">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Pronto para uso · Assinatura aprovada
-                    </div>
-                  </div>
-                  <LojaApp
-                    data={data}
-                    busy={busy || fetching}
-                    userEmail={activeUserEmail}
-                    apiFetch={apiFetch}
-                    menuSignal={
-                      menuSignal &&
-                      (menuSignal.type === 'PERFIL' ||
-                        menuSignal.type === 'PEDIDOS' ||
-                        menuSignal.type === 'ENDERECO')
-                        ? { type: menuSignal.type, tick: menuSignal.tick }
-                        : null
-                    }
-                    customSessionTargetId={customSession?.portal === 'LOJA' ? customSession.targetId : null}
-                    onRefresh={refreshAll}
-                    onNotify={notify}
-                onConfirmPix={async (id) => {
-                  await runAction(
-                    () =>
-                      apiFetch(`/api/pedidos/${id}/confirmar-pix`, {
-                        method: 'POST',
-                      }),
-                    `PIX do Pedido #${id} confirmado!`
-                  );
-                }}
-                onUpdatePedidoStatus={async (
-                  id,
-                  status,
-                  entregadorOrigem?: EntregadorOrigem
-                ) => {
-                  await runAction(
-                    () =>
-                      apiFetch(`/api/pedidos/${id}/status`, {
-                        method: 'PATCH',
-                        body: JSON.stringify({ status, entregadorOrigem }),
-                      }),
-                    `Pedido #${id} atualizado!`
-                  );
-                }}
-                onChamarEntregador={async (id) => {
-                  try {
-                    const updated = await apiFetch<Pedido>(
-                      `/api/pedidos/${id}/chamar-entregador`,
-                      {
-                        method: 'POST',
-                        body: JSON.stringify({}),
-                      }
-                    );
-                    setData((prev) => {
-                      if (!prev) return prev;
-                      const nextData: BootstrapData = {
-                        ...prev,
-                        pedidos: prev.pedidos.map((p) =>
-                          p.id === updated.id ? { ...p, ...updated } : p
-                        ),
-                      };
-                      latestDataRef.current = nextData;
-                      return nextData;
-                    });
-                    notify('ok', 'Entregador chamado! Aguardando ele aceitar.');
-                    void silentRefresh();
-                  } catch (err: unknown) {
-                    notify(
-                      'err',
-                      err instanceof Error
-                        ? err.message
-                        : 'Erro ao chamar entregador.'
-                    );
-                    throw err;
+                <LojaApp
+                  data={data}
+                  busy={busy || fetching}
+                  userEmail={activeUserEmail}
+                  apiFetch={apiFetch}
+                  menuSignal={
+                    menuSignal &&
+                    (menuSignal.type === 'PERFIL' ||
+                      menuSignal.type === 'PEDIDOS' ||
+                      menuSignal.type === 'ENDERECO')
+                      ? { type: menuSignal.type, tick: menuSignal.tick }
+                      : null
                   }
-                }}
-                onExpirarChamadaEntregador={async (id) => {
-                  try {
-                    const updated = await apiFetch<Pedido>(
-                      `/api/pedidos/${id}/expirar-chamada`,
-                      {
-                        method: 'POST',
-                        body: JSON.stringify({}),
+                  customSessionTargetId={
+                    customSession?.portal === 'LOJA'
+                      ? customSession.targetId
+                      : null
+                  }
+                  onRefresh={refreshAll}
+                  onNotify={notify}
+                  onConfirmPix={async (id) => {
+                    try {
+                      const updated = await apiFetch<Pedido>(
+                        `/api/pedidos/${id}/confirmar-pix`,
+                        {
+                          method: 'POST',
+                        }
+                      );
+                      if (updated && typeof updated === 'object' && 'id' in updated) {
+                        setData((prev) => {
+                          if (!prev) return prev;
+                          const nextData: BootstrapData = {
+                            ...prev,
+                            pedidos: prev.pedidos.map((p) =>
+                              Number(p.id) === Number(id) ? { ...p, ...updated } : p
+                            ),
+                          };
+                          latestDataRef.current = nextData;
+                          return nextData;
+                        });
                       }
-                    );
-                    setData((prev) => {
-                      if (!prev) return prev;
-                      const nextData: BootstrapData = {
-                        ...prev,
-                        pedidos: prev.pedidos.map((p) =>
-                          p.id === updated.id ? { ...p, ...updated } : p
-                        ),
-                      };
-                      latestDataRef.current = nextData;
-                      return nextData;
-                    });
-                    if (updated.status === 'PRONTO') {
+                      notify('ok', `Pagamento do Pedido #${id} confirmado!`);
+                      void silentRefresh();
+                    } catch (err: unknown) {
+                      const msg =
+                        err instanceof Error
+                          ? err.message
+                          : 'Erro ao confirmar pagamento do pedido.';
+                      notify('err', msg);
+                      throw err;
+                    }
+                  }}
+                  onUpdatePedidoStatus={async (
+                    id,
+                    status,
+                    entregadorOrigem?: EntregadorOrigem
+                  ) => {
+                    try {
+                      const updated = await apiFetch<Pedido>(
+                        `/api/pedidos/${id}/status`,
+                        {
+                          method: 'PATCH',
+                          body: JSON.stringify({ status, entregadorOrigem }),
+                        }
+                      );
+                      if (updated && typeof updated === 'object' && 'id' in updated) {
+                        setData((prev) => {
+                          if (!prev) return prev;
+                          const nextData: BootstrapData = {
+                            ...prev,
+                            pedidos: prev.pedidos.map((p) =>
+                              Number(p.id) === Number(id) ? { ...p, ...updated } : p
+                            ),
+                          };
+                          latestDataRef.current = nextData;
+                          return nextData;
+                        });
+                      }
+                      notify('ok', `Pedido #${id} atualizado!`);
+                      void silentRefresh();
+                    } catch (err: unknown) {
+                      const msg =
+                        err instanceof Error
+                          ? err.message
+                          : 'Erro ao atualizar status do pedido.';
+                      notify('err', msg);
+                      throw err;
+                    }
+                  }}
+                  onChamarEntregador={async (id) => {
+                    try {
+                      const updated = await apiFetch<Pedido>(
+                        `/api/pedidos/${id}/chamar-entregador`,
+                        {
+                          method: 'POST',
+                          body: JSON.stringify({}),
+                        }
+                      );
+                      setData((prev) => {
+                        if (!prev) return prev;
+                        const nextData: BootstrapData = {
+                          ...prev,
+                          pedidos: prev.pedidos.map((p) =>
+                            Number(p.id) === Number(id)
+                              ? {
+                                  ...p,
+                                  ...(updated && typeof updated === 'object'
+                                    ? updated
+                                    : {}),
+                                  status: 'AGUARDANDO_ENTREGADOR',
+                                }
+                              : p
+                          ),
+                        };
+                        latestDataRef.current = nextData;
+                        return nextData;
+                      });
+                      notify('ok', 'Entregador chamado! Aguardando ele aceitar.');
+                      void silentRefresh();
+                    } catch (err: unknown) {
                       notify(
                         'err',
-                        `Nenhum entregador aceitou o Pedido #${id} em 2 minutos. Você pode chamar novamente.`
+                        err instanceof Error
+                          ? err.message
+                          : 'Erro ao chamar entregador.'
                       );
+                      throw err;
                     }
-                    void silentRefresh();
-                  } catch {
-                    void silentRefresh();
-                  }
-                }}
-                onConfirmPickup={async (id) => {
-                  await runAction(
-                    () =>
-                      apiFetch(`/api/pedidos/${id}/coletado`, {
-                        method: 'POST',
-                        body: JSON.stringify({}),
-                      }),
-                    `Retirada do Pedido #${id} confirmada pela loja!`
-                  );
-                }}
+                  }}
+                  onExpirarChamadaEntregador={async (id, force = false) => {
+                    try {
+                      const updated = await apiFetch<Pedido>(
+                        `/api/pedidos/${id}/expirar-chamada`,
+                        {
+                          method: 'POST',
+                          body: JSON.stringify({ force }),
+                        }
+                      );
+                      setData((prev) => {
+                        if (!prev) return prev;
+                        const nextData: BootstrapData = {
+                          ...prev,
+                          pedidos: prev.pedidos.map((p) =>
+                            Number(p.id) === Number(id)
+                              ? {
+                                  ...p,
+                                  ...(updated && typeof updated === 'object'
+                                    ? updated
+                                    : {}),
+                                }
+                              : p
+                          ),
+                        };
+                        latestDataRef.current = nextData;
+                        return nextData;
+                      });
+                      if (updated?.status === 'PRONTO') {
+                        notify(
+                          force ? 'ok' : 'err',
+                          force
+                            ? `Chamada do Pedido #${id} cancelada. Pronto para tentar novamente.`
+                            : `Nenhum entregador aceitou o Pedido #${id} em 2 minutos. Você pode chamar novamente.`
+                        );
+                      }
+                      void silentRefresh();
+                    } catch (err: unknown) {
+                      void silentRefresh();
+                      if (force) {
+                        const msg =
+                          err instanceof Error
+                            ? err.message
+                            : 'Erro ao destravar chamada do entregador.';
+                        notify('err', msg);
+                        throw err;
+                      }
+                    }
+                  }}
+                  onConfirmPickup={async (id) => {
+                    try {
+                      const updated = await apiFetch<Pedido>(
+                        `/api/pedidos/${id}/coletado`,
+                        {
+                          method: 'POST',
+                          body: JSON.stringify({}),
+                        }
+                      );
+                      setData((prev) => {
+                        if (!prev) return prev;
+                        const nextData: BootstrapData = {
+                          ...prev,
+                          pedidos: prev.pedidos.map((p) =>
+                            Number(p.id) === Number(id)
+                              ? {
+                                  ...p,
+                                  ...(updated && typeof updated === 'object'
+                                    ? updated
+                                    : {}),
+                                  status: 'EM_ENTREGA',
+                                }
+                              : p
+                          ),
+                        };
+                        latestDataRef.current = nextData;
+                        return nextData;
+                      });
+                      notify('ok', `Retirada do Pedido #${id} confirmada pela loja!`);
+                      void silentRefresh();
+                    } catch (err: unknown) {
+                      const msg =
+                        err instanceof Error
+                          ? err.message
+                          : 'Erro ao confirmar retirada do pedido.';
+                      notify('err', msg);
+                      throw err;
+                    }
+                  }}
                 onResolveOrderReturn={async (pedidoId, resultado) => {
                   await runAction(
                     () =>
@@ -7094,7 +7193,6 @@ const BtmfoodWorkspace: React.FC = () => {
                   setSupportModal({ open: true, origem: 'LOJA', nome })
                 }
               />
-                </>
               ))}
 
             {enteredPortal === 'CLIENTE' && customSession?.portal === 'CLIENTE' && (

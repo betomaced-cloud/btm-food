@@ -5120,7 +5120,8 @@ app.post('/api/pedidos/:id/expirar-chamada', requireAuth, requireVerifiedEmail, 
       res.status(400).json({ error: 'ID de pedido inválido.' });
       return;
     }
-    const updated = await reverterChamadaEntregadorSeExpirada(id);
+    const force = Boolean(req.body?.force);
+    const updated = await reverterChamadaEntregadorSeExpirada(id, force);
     if (!updated) {
       res.status(404).json({ error: 'Pedido não encontrado.' });
       return;

@@ -114,7 +114,7 @@ interface LojaAppProps {
     entregadorOrigem?: EntregadorOrigem
   ) => Promise<void>;
   onChamarEntregador?: (id: number) => Promise<void>;
-  onExpirarChamadaEntregador?: (id: number) => Promise<void>;
+  onExpirarChamadaEntregador?: (id: number, force?: boolean) => Promise<void>;
   onConfirmPickup?: (id: number) => Promise<void>;
   onResolveOrderReturn?: (
     pedidoId: number,
@@ -610,7 +610,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const lojaPedidos = useMemo(() => {
     if (!loja) return [];
-    return data.pedidos.filter((p) => p.lojaId === loja.id);
+    const targetLojaId = Number(loja.id);
+    return data.pedidos.filter((p) => Number(p.lojaId) === targetLojaId);
   }, [data.pedidos, loja]);
 
   const entregadorById = useMemo(() => {
@@ -788,11 +789,16 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       p.status !== 'ACEITO'
   );
 
-  // Estado otimista imediato (<50ms) para "Chamar Entregador", aviso de aceite e confirmação de exclusão
+  // Estado otimista imediato (<50ms) para "Chamar Entregador", aviso de aceite, erros por pedido e trava de segurança
   const [callingDriverMap, setCallingDriverMap] = useState<Record<number, number>>({});
   const [driverCallNoticeByPedido, setDriverCallNoticeByPedido] = useState<
     Record<number, string>
   >({});
+  const [orderBusyById, setOrderBusyById] = useState<Record<number, boolean>>({});
+  const [orderErrorById, setOrderErrorById] = useState<
+    Record<number, { message: string; retryLabel?: string; retry?: () => Promise<void> }>
+  >({});
+  const [manualRefreshingPedidos, setManualRefreshingPedidos] = useState(false);
   const [driverAcceptedBanner, setDriverAcceptedBanner] = useState<{
     pedidoId: number;
     message: string;
@@ -800,11 +806,95 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [deleteConfirmPedido, setDeleteConfirmPedido] = useState<Pedido | null>(null);
   const [deletingPedidoId, setDeletingPedidoId] = useState<number | null>(null);
   const [dispatchNowMs, setDispatchNowMs] = useState<number>(() => Date.now());
-  const expiredCallTriggeredRef = useRef<Set<string>>(new Set());
+  const expiredCallCooldownRef = useRef<Map<number, number>>(new Map());
+  const lastStaleSyncRef = useRef<number>(0);
   const prevLojaOrdersRef = useRef<
     Map<number, { status: PedidoStatus; entregadorId: number | null }>
   >(new Map());
   const initializedOrdersWatchRef = useRef(false);
+
+  const runOrderAction = async (
+    pedidoId: number,
+    retryLabel: string,
+    fn: () => Promise<void>
+  ) => {
+    if (orderBusyById[pedidoId]) return;
+    setOrderBusyById((prev) => ({ ...prev, [pedidoId]: true }));
+    setOrderErrorById((prev) => {
+      if (!prev[pedidoId]) return prev;
+      const next = { ...prev };
+      delete next[pedidoId];
+      return next;
+    });
+    try {
+      await fn();
+    } catch (err: unknown) {
+      const realMessage =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Não foi possível atualizar o pedido. Tente novamente.';
+      setOrderErrorById((prev) => ({
+        ...prev,
+        [pedidoId]: {
+          message: realMessage,
+          retryLabel,
+          retry: () => runOrderAction(pedidoId, retryLabel, fn),
+        },
+      }));
+    } finally {
+      setOrderBusyById((prev) => {
+        const next = { ...prev };
+        delete next[pedidoId];
+        return next;
+      });
+    }
+  };
+
+  const renderOrderActionError = (pedidoId: number) => {
+    const errInfo = orderErrorById[pedidoId];
+    if (!errInfo) return null;
+    const isBusy = Boolean(orderBusyById[pedidoId]);
+    return (
+      <div className="bg-red-50 border border-red-300 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-red-900">
+        <div className="flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-extrabold text-red-800">
+              Erro ao processar pedido #{pedidoId}
+            </p>
+            <p className="mt-0.5 text-red-700 break-words">{errInfo.message}</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {errInfo.retry && (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => void errInfo.retry?.()}
+              className="h-8 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`} />
+              {errInfo.retryLabel || 'Tentar novamente'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() =>
+              setOrderErrorById((prev) => {
+                const next = { ...prev };
+                delete next[pedidoId];
+                return next;
+              })
+            }
+            aria-label="Fechar erro"
+            className="w-8 h-8 rounded-lg bg-red-100 hover:bg-red-200 text-red-700 inline-flex items-center justify-center"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   const hasAwaitingDriverOrders = useMemo(
     () =>
@@ -813,6 +903,18 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           p.status === 'AGUARDANDO_ENTREGADOR' || Boolean(callingDriverMap[p.id])
       ),
     [lojaPedidos, callingDriverMap]
+  );
+
+  const hasActiveOrders = useMemo(
+    () =>
+      lojaPedidos.some(
+        (p) =>
+          p.status !== 'ENTREGUE' &&
+          p.status !== 'CANCELADO' &&
+          p.status !== 'DEVOLVIDO' &&
+          p.status !== 'NAO_DEVOLVIDO'
+      ),
+    [lojaPedidos]
   );
 
   useEffect(() => {
@@ -844,7 +946,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       const next: Record<number, number> = { ...prev };
       for (const k of keys) {
         const pid = Number(k);
-        const found = lojaPedidos.find((p) => p.id === pid);
+        const found = lojaPedidos.find((p) => Number(p.id) === pid);
         if (
           !found ||
           found.status === 'AGUARDANDO_ENTREGADOR' ||
@@ -914,9 +1016,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     prevLojaOrdersRef.current = nextMap;
   }, [lojaPedidos, entregadorById, onNotify]);
 
-  // Se nenhum entregador aceitar em 2 minutos, reverte automaticamente para liberar o botão "Chamar Entregador"
+  // Trava de segurança 1: se nenhum entregador aceitar em 2 minutos, reverte automaticamente para PRONTO (com retry automático a cada 45s se falhar)
   useEffect(() => {
     if (!hasAwaitingDriverOrders) return;
+    const now = Date.now();
     for (const p of lojaPedidos) {
       if (p.status !== 'AGUARDANDO_ENTREGADOR' || p.entregadorId !== null) {
         continue;
@@ -925,11 +1028,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       const startedMs = new Date(startedIso).getTime();
       if (!Number.isFinite(startedMs)) continue;
       if (dispatchNowMs - startedMs >= DRIVER_CALL_TIMEOUT_MS) {
-        const key = `${p.id}:${startedIso}`;
-        if (!expiredCallTriggeredRef.current.has(key)) {
-          expiredCallTriggeredRef.current.add(key);
+        const lastTryMs = expiredCallCooldownRef.current.get(p.id) ?? 0;
+        if (now - lastTryMs >= 45_000) {
+          expiredCallCooldownRef.current.set(p.id, now);
           if (onExpirarChamadaEntregador) {
-            void onExpirarChamadaEntregador(p.id);
+            void onExpirarChamadaEntregador(p.id, false);
           } else {
             void onRefresh();
           }
@@ -944,10 +1047,40 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     onRefresh,
   ]);
 
+  // Trava de segurança 2: se qualquer pedido ativo ficar > 3 minutos sem atualizar status, sincroniza automaticamente em segundo plano
+  useEffect(() => {
+    if (!hasActiveOrders) return;
+    const STALE_ORDER_MS = 3 * 60 * 1000;
+    const checkStaleOrders = () => {
+      const now = Date.now();
+      if (now - lastStaleSyncRef.current < 60_000) return;
+      const hasStale = lojaPedidos.some((p) => {
+        if (
+          p.status === 'ENTREGUE' ||
+          p.status === 'CANCELADO' ||
+          p.status === 'DEVOLVIDO' ||
+          p.status === 'NAO_DEVOLVIDO'
+        ) {
+          return false;
+        }
+        const refIso = p.updatedAt || p.createdAt;
+        const refMs = Date.parse(refIso || '');
+        return Number.isFinite(refMs) && now - refMs >= STALE_ORDER_MS;
+      });
+      if (hasStale) {
+        lastStaleSyncRef.current = now;
+        void onRefresh().catch(() => {});
+      }
+    };
+    const intervalId = window.setInterval(checkStaleOrders, 30_000);
+    return () => window.clearInterval(intervalId);
+  }, [hasActiveOrders, lojaPedidos, onRefresh]);
+
   const handleChamarEntregadorClick = async (pedido: Pedido) => {
     if (
       pedido.status === 'AGUARDANDO_ENTREGADOR' ||
-      Boolean(callingDriverMap[pedido.id])
+      Boolean(callingDriverMap[pedido.id]) ||
+      Boolean(orderBusyById[pedido.id])
     ) {
       return;
     }
@@ -958,25 +1091,28 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       [pedido.id]: 'Entregador chamado! Aguardando ele aceitar.',
     }));
     setDispatchNowMs(clickTs);
-    try {
-      if (onChamarEntregador) {
-        await onChamarEntregador(pedido.id);
-      } else {
-        await onUpdatePedidoStatus(pedido.id, 'AGUARDANDO_ENTREGADOR');
-        onNotify?.('ok', 'Entregador chamado! Aguardando ele aceitar.');
+    await runOrderAction(pedido.id, 'Chamar novamente', async () => {
+      try {
+        if (onChamarEntregador) {
+          await onChamarEntregador(pedido.id);
+        } else {
+          await onUpdatePedidoStatus(pedido.id, 'AGUARDANDO_ENTREGADOR');
+          onNotify?.('ok', 'Entregador chamado! Aguardando ele aceitar.');
+        }
+      } catch (err) {
+        setCallingDriverMap((prev) => {
+          const next = { ...prev };
+          delete next[pedido.id];
+          return next;
+        });
+        setDriverCallNoticeByPedido((prev) => {
+          const next = { ...prev };
+          delete next[pedido.id];
+          return next;
+        });
+        throw err;
       }
-    } catch {
-      setCallingDriverMap((prev) => {
-        const next = { ...prev };
-        delete next[pedido.id];
-        return next;
-      });
-      setDriverCallNoticeByPedido((prev) => {
-        const next = { ...prev };
-        delete next[pedido.id];
-        return next;
-      });
-    }
+    });
   };
 
   const handleConfirmDeletePedido = async () => {
@@ -1916,23 +2052,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </strong>
                 . Assim que o setor Administrativo do BTMFood aprovar, sua loja
                 aparecerá automaticamente no app dos clientes.
-              </p>
-            </div>
-          </div>
-        )}
-
-        {!lojaIsAguaGas && !loja.usaEntregadorProprio && availableDrivers.length === 0 && (
-          <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 flex items-start gap-3 text-xs text-amber-950">
-            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-extrabold">
-                Sem entregadores online na região no momento
-              </p>
-              <p className="mt-0.5 text-amber-900">
-                Enquanto não houver entregador online, você recebe pedidos para{' '}
-                <strong>Retirar no local</strong> (com{' '}
-                <strong>taxa R$ 0,00 para a loja</strong>) ou pode optar por
-                entregador próprio.
               </p>
             </div>
           </div>
@@ -3671,13 +3790,170 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
             )}
 
+            {/* Pedidos aguardando confirmação de pagamento (destrava pedidos PIX/Cartão pendentes) */}
+            {pedidosAguardandoPix.length > 0 && (
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-bold text-amber-700 inline-flex items-center gap-2">
+                    <Clock className="w-5 h-5 text-amber-600 shrink-0" />
+                    Aguardando Confirmação de Pagamento ({pedidosAguardandoPix.length})
+                  </h2>
+                  <span className="text-xs text-amber-800 font-semibold">
+                    Confirme o pagamento para liberar, aceite direto ou recuse
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {pedidosAguardandoPix.map((p) => {
+                    const isRetirada = p.tipoEntrega === 'RETIRADA';
+                    const isOrderBusy = Boolean(orderBusyById[p.id]);
+                    return (
+                      <div
+                        key={p.id}
+                        className="bg-amber-50/60 border-2 border-amber-400 rounded-2xl p-5 space-y-4 shadow-xs"
+                      >
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono-num font-bold text-base text-[#FF6A00]">
+                                Pedido #{p.id}
+                              </span>
+                              <span className="text-neutral-300">·</span>
+                              <span className="text-xs font-extrabold text-amber-900 bg-amber-200/80 border border-amber-300 px-2 py-0.5 rounded-md">
+                                AGUARDANDO PAGAMENTO
+                              </span>
+                              {isRetirada && (
+                                <span className="text-xs font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
+                                  RETIRAR NA LOJA · TAXA R$ 0,00
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-neutral-600 mt-0.5">
+                              {p.clienteNome} · {formatDateTime(p.createdAt)}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <p className="font-mono-num font-bold text-base text-[#FF6A00]">
+                              {formatBRL(p.valorLoja)}
+                            </p>
+                            <p className="text-[11px] text-neutral-600">
+                              {p.formaPagamento}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="border-t border-b border-amber-200 py-3 space-y-1">
+                          {p.itens.map((it, idx) => (
+                            <div
+                              key={idx}
+                              className="flex justify-between text-sm text-neutral-800 gap-2"
+                            >
+                              <span>
+                                <strong className="font-mono-num text-[#FF6A00]">
+                                  {it.qtd}x
+                                </strong>{' '}
+                                {it.nome}
+                                {it.montagemEscolha ? ` (${it.montagemEscolha})` : ''}
+                              </span>
+                              <span className="font-mono-num shrink-0">
+                                {formatBRL(it.preco * it.qtd)}
+                              </span>
+                            </div>
+                          ))}
+                          <p className="text-xs text-neutral-600 pt-1">
+                            {isRetirada
+                              ? 'Retirada no balcão (sem entrega)'
+                              : `Entrega (${Number(p.distanciaKm ?? 0).toFixed(1)} km): ${p.enderecoEntrega}`}
+                          </p>
+                        </div>
+
+                        {renderOrderActionError(p.id)}
+
+                        <div className="flex flex-col sm:flex-row flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={isOrderBusy}
+                            onClick={() =>
+                              void runOrderAction(
+                                p.id,
+                                'Confirmar pagamento',
+                                () => onConfirmPix(p.id)
+                              )
+                            }
+                            className="w-full sm:flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                          >
+                            <Check className="w-4 h-4 shrink-0" />
+                            {isOrderBusy
+                              ? 'Processando...'
+                              : 'Confirmar Pagamento e Liberar'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isOrderBusy}
+                            onClick={() =>
+                              void runOrderAction(
+                                p.id,
+                                'Aceitar pedido',
+                                () =>
+                                  onUpdatePedidoStatus(
+                                    p.id,
+                                    'ACEITO',
+                                    lojaUsesCustomOwnDelivery ? 'PROPRIO' : 'APP'
+                                  )
+                              )
+                            }
+                            className="w-full sm:w-auto min-h-[42px] py-2 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                          >
+                            Aceitar Direto
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isOrderBusy}
+                            onClick={() =>
+                              void runOrderAction(
+                                p.id,
+                                'Recusar pedido',
+                                () => onUpdatePedidoStatus(p.id, 'CANCELADO')
+                              )
+                            }
+                            className="w-full sm:w-auto min-h-[42px] py-2 px-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                          >
+                            Recusar / Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
             {/* Pedidos Novos (apenas pedidos com pagamento aprovado pelo Mercado Pago ou Retirada em Dinheiro) */}
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-bold text-[#FF6A00]">
                   Pedidos Novos ({pedidosNovos.length})
                 </h2>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={manualRefreshingPedidos}
+                    onClick={async () => {
+                      setManualRefreshingPedidos(true);
+                      try {
+                        await onRefresh();
+                      } finally {
+                        setManualRefreshingPedidos(false);
+                      }
+                    }}
+                    className="h-8 px-3 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        manualRefreshingPedidos ? 'animate-spin' : ''
+                      }`}
+                    />
+                    {manualRefreshingPedidos ? 'Atualizando...' : 'Atualizar lista'}
+                  </button>
                   {pedidosNovos.length > 0 && (
                     <button
                       type="button"
@@ -3801,27 +4077,35 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           </div>
                         </div>
 
+                        {renderOrderActionError(p.id)}
+
                         {isRetirada ? (
                           <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                             <button
                               type="button"
-                              disabled={busy}
+                              disabled={Boolean(orderBusyById[p.id])}
                               onClick={() =>
-                                onUpdatePedidoStatus(p.id, 'ACEITO', 'APP')
+                                void runOrderAction(p.id, 'Aceitar pedido', () =>
+                                  onUpdatePedidoStatus(p.id, 'ACEITO', 'APP')
+                                )
                               }
-                              className="w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors"
+                              className="w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50"
                             >
                               <Check className="w-4 h-4 shrink-0" />
-                              ACEITAR PEDIDO (RETIRADA - SEM TAXA)
+                              {orderBusyById[p.id]
+                                ? 'Aceitando...'
+                                : 'ACEITAR PEDIDO (RETIRADA - SEM TAXA)'}
                             </button>
 
                             <button
                               type="button"
-                              disabled={busy}
+                              disabled={Boolean(orderBusyById[p.id])}
                               onClick={() =>
-                                onUpdatePedidoStatus(p.id, 'CANCELADO')
+                                void runOrderAction(p.id, 'Rejeitar pedido', () =>
+                                  onUpdatePedidoStatus(p.id, 'CANCELADO')
+                                )
                               }
-                              className="w-full sm:w-auto h-11 px-4 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                              className="w-full sm:w-auto h-11 px-4 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
                             >
                               Rejeitar Pedido
                             </button>
@@ -3834,31 +4118,41 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                               <button
                                 type="button"
-                                disabled={busy}
+                                disabled={Boolean(orderBusyById[p.id])}
                                 onClick={() => {
                                   setAcceptChoicePedidoId(null);
-                                  void onUpdatePedidoStatus(
+                                  void runOrderAction(
                                     p.id,
-                                    'ACEITO',
-                                    'APP'
+                                    'Aceitar (Entregador do App)',
+                                    () =>
+                                      onUpdatePedidoStatus(
+                                        p.id,
+                                        'ACEITO',
+                                        'APP'
+                                      )
                                   );
                                 }}
-                                className="min-h-[44px] py-2 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold leading-tight transition-colors"
+                                className="min-h-[44px] py-2 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold leading-tight transition-colors disabled:opacity-50"
                               >
                                 Desejo um entregador
                               </button>
                               <button
                                 type="button"
-                                disabled={busy}
+                                disabled={Boolean(orderBusyById[p.id])}
                                 onClick={() => {
                                   setAcceptChoicePedidoId(null);
-                                  void onUpdatePedidoStatus(
+                                  void runOrderAction(
                                     p.id,
-                                    'ACEITO',
-                                    'PROPRIO'
+                                    'Aceitar (Entregador Próprio)',
+                                    () =>
+                                      onUpdatePedidoStatus(
+                                        p.id,
+                                        'ACEITO',
+                                        'PROPRIO'
+                                      )
                                   );
                                 }}
-                                className="min-h-[44px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold leading-tight transition-colors"
+                                className="min-h-[44px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold leading-tight transition-colors disabled:opacity-50"
                               >
                                 Já tenho o meu
                               </button>
@@ -3876,33 +4170,42 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                             <button
                               type="button"
-                              disabled={busy}
+                              disabled={Boolean(orderBusyById[p.id])}
                               onClick={() => {
                                 if (lojaUsesCustomOwnDelivery) {
-                                  void onUpdatePedidoStatus(
+                                  void runOrderAction(
                                     p.id,
-                                    'ACEITO',
-                                    'PROPRIO'
+                                    'Aceitar pedido',
+                                    () =>
+                                      onUpdatePedidoStatus(
+                                        p.id,
+                                        'ACEITO',
+                                        'PROPRIO'
+                                      )
                                   );
                                 } else {
                                   setAcceptChoicePedidoId(p.id);
                                 }
                               }}
-                              className="w-full sm:flex-1 h-11 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors shadow-sm"
+                              className="w-full sm:flex-1 h-11 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors shadow-sm disabled:opacity-50"
                             >
                               <Check className="w-4 h-4 shrink-0" />
-                              {lojaUsesCustomOwnDelivery
+                              {orderBusyById[p.id]
+                                ? 'Aceitando...'
+                                : lojaUsesCustomOwnDelivery
                                 ? 'ACEITAR PEDIDO (ENTREGA PRÓPRIA)'
                                 : 'ACEITAR PEDIDO'}
                             </button>
 
                             <button
                               type="button"
-                              disabled={busy}
+                              disabled={Boolean(orderBusyById[p.id])}
                               onClick={() =>
-                                onUpdatePedidoStatus(p.id, 'CANCELADO')
+                                void runOrderAction(p.id, 'Rejeitar pedido', () =>
+                                  onUpdatePedidoStatus(p.id, 'CANCELADO')
+                                )
                               }
-                              className="w-full sm:w-auto h-11 px-4 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                              className="w-full sm:w-auto h-11 px-4 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
                             >
                               Rejeitar Pedido
                             </button>
@@ -4046,33 +4349,49 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           climaRegistro={p.climaRegistro}
                         />
 
-                        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                        {renderOrderActionError(p.id)}
+
+                        <div className="flex flex-col sm:flex-row sm:items-center flex-wrap gap-2">
                           {isProprio && !isRetirada ? (
                             <button
                               type="button"
-                              disabled={busy}
+                              disabled={Boolean(orderBusyById[p.id])}
                               onClick={() =>
-                                onUpdatePedidoStatus(p.id, 'EM_ENTREGA', 'PROPRIO')
+                                void runOrderAction(
+                                  p.id,
+                                  'Enviar para entrega',
+                                  () =>
+                                    onUpdatePedidoStatus(
+                                      p.id,
+                                      'EM_ENTREGA',
+                                      'PROPRIO'
+                                    )
+                                )
                               }
-                              className="w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors"
+                              className="w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50"
                             >
                               <Bike className="w-4 h-4 text-white shrink-0" />
-                              Saiu para entrega (Meu Entregador)
+                              {orderBusyById[p.id]
+                                ? 'Atualizando...'
+                                : 'Saiu para entrega (Meu Entregador)'}
                             </button>
                           ) : (
                             <button
                               type="button"
                               disabled={
-                                isRetirada
-                                  ? busy
-                                  : Boolean(callingDriverMap[p.id])
+                                Boolean(orderBusyById[p.id]) ||
+                                (!isRetirada && Boolean(callingDriverMap[p.id]))
                               }
                               onClick={() =>
                                 isRetirada
-                                  ? void onUpdatePedidoStatus(p.id, 'PRONTO')
+                                  ? void runOrderAction(
+                                      p.id,
+                                      'Marcar pronto',
+                                      () => onUpdatePedidoStatus(p.id, 'PRONTO')
+                                    )
                                   : void handleChamarEntregadorClick(p)
                               }
-                              className={`w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors ${
+                              className={`w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50 ${
                                 !isRetirada && Boolean(callingDriverMap[p.id])
                                   ? 'bg-neutral-200 border border-neutral-300 text-neutral-500 cursor-not-allowed'
                                   : 'bg-[#FF6A00] hover:bg-[#E55F00] text-white'
@@ -4095,9 +4414,21 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           )}
                           <button
                             type="button"
-                            disabled={busy}
+                            disabled={Boolean(orderBusyById[p.id])}
+                            onClick={() =>
+                              void runOrderAction(p.id, 'Cancelar pedido', () =>
+                                onUpdatePedidoStatus(p.id, 'CANCELADO')
+                              )
+                            }
+                            className="w-full sm:w-auto h-11 px-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(orderBusyById[p.id])}
                             onClick={() => setDeleteConfirmPedido(p)}
-                            className="w-full sm:w-auto h-11 px-4 rounded-xl bg-[#FFF0E6] border border-[#FF6A00]/30 text-[#FF6A00] hover:bg-[#FFE3D1] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0"
+                            className="w-full sm:w-auto h-11 px-4 rounded-xl bg-[#FFF0E6] border border-[#FF6A00]/30 text-[#FF6A00] hover:bg-[#FFE3D1] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
                           >
                             <Trash2 className="w-4 h-4 shrink-0" />
                             Excluir
@@ -4239,38 +4570,112 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           {p.status === 'PRONTO' && isRetirada && (
                             <button
                               type="button"
-                              disabled={busy}
+                              disabled={Boolean(orderBusyById[p.id])}
                               onClick={() =>
-                                onUpdatePedidoStatus(p.id, 'ENTREGUE')
+                                void runOrderAction(
+                                  p.id,
+                                  'Confirmar retirada',
+                                  () => onUpdatePedidoStatus(p.id, 'ENTREGUE')
+                                )
                               }
-                              className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                              className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
                             >
-                              Confirmar Retirada
+                              {orderBusyById[p.id]
+                                ? 'Finalizando...'
+                                : 'Confirmar Retirada'}
                             </button>
                           )}
 
                           {effectiveStatus === 'PRONTO' &&
                             !isRetirada &&
                             !isProprio && (
-                              <button
-                                type="button"
-                                onClick={() => void handleChamarEntregadorClick(p)}
-                                className="h-9 px-3.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.98] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs transition-all"
-                              >
-                                <Bike className="w-3.5 h-3.5 shrink-0" />
-                                Chamar Entregador
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(orderBusyById[p.id])}
+                                  onClick={() => void handleChamarEntregadorClick(p)}
+                                  className="h-9 px-3.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.98] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs transition-all disabled:opacity-50"
+                                >
+                                  <Bike className="w-3.5 h-3.5 shrink-0" />
+                                  Chamar Entregador
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(orderBusyById[p.id])}
+                                  onClick={() =>
+                                    void runOrderAction(
+                                      p.id,
+                                      'Entregar com Meu Entregador',
+                                      () =>
+                                        onUpdatePedidoStatus(
+                                          p.id,
+                                          'EM_ENTREGA',
+                                          'PROPRIO'
+                                        )
+                                    )
+                                  }
+                                  className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
+                                >
+                                  Usar Meu Entregador
+                                </button>
+                              </>
                             )}
 
                           {isAwaitingDriver && (
-                            <button
-                              type="button"
-                              disabled
-                              className="h-9 px-3.5 rounded-lg bg-neutral-200 border border-neutral-300 text-neutral-500 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-not-allowed"
-                            >
-                              <Clock className="w-3.5 h-3.5 shrink-0" />
-                              Aguardando Entregador... ({remMin}:{remSec})
-                            </button>
+                            <>
+                              <span className="h-9 px-3 rounded-lg bg-amber-100 border border-amber-300 text-amber-900 text-xs font-extrabold inline-flex items-center gap-1.5">
+                                <Clock className="w-3.5 h-3.5 shrink-0" />
+                                Aguardando ({remMin}:{remSec})
+                              </span>
+                              <button
+                                type="button"
+                                disabled={Boolean(orderBusyById[p.id])}
+                                onClick={() =>
+                                  void runOrderAction(
+                                    p.id,
+                                    'Destravar chamada',
+                                    async () => {
+                                      setCallingDriverMap((prev) => {
+                                        const next = { ...prev };
+                                        delete next[p.id];
+                                        return next;
+                                      });
+                                      if (onExpirarChamadaEntregador) {
+                                        await onExpirarChamadaEntregador(
+                                          p.id,
+                                          true
+                                        );
+                                      } else {
+                                        await onUpdatePedidoStatus(p.id, 'PRONTO');
+                                      }
+                                    }
+                                  )
+                                }
+                                className="h-9 px-3 rounded-lg bg-white hover:bg-[#FFF0E6] border border-[#FF6A00]/40 text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                                Cancelar Chamada
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(orderBusyById[p.id])}
+                                onClick={() =>
+                                  void runOrderAction(
+                                    p.id,
+                                    'Usar Meu Entregador',
+                                    () =>
+                                      onUpdatePedidoStatus(
+                                        p.id,
+                                        'EM_ENTREGA',
+                                        'PROPRIO'
+                                      )
+                                  )
+                                }
+                                className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold disabled:opacity-50"
+                              >
+                                Meu Entregador
+                              </button>
+                            </>
                           )}
 
                           {p.status === 'PRONTO' &&
@@ -4278,11 +4683,20 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             !isRetirada && (
                               <button
                                 type="button"
-                                disabled={busy}
+                                disabled={Boolean(orderBusyById[p.id])}
                                 onClick={() =>
-                                  onUpdatePedidoStatus(p.id, 'EM_ENTREGA', 'PROPRIO')
+                                  void runOrderAction(
+                                    p.id,
+                                    'Saiu para entrega',
+                                    () =>
+                                      onUpdatePedidoStatus(
+                                        p.id,
+                                        'EM_ENTREGA',
+                                        'PROPRIO'
+                                      )
+                                  )
                                 }
-                                className="min-h-[36px] py-1.5 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-bold"
+                                className="min-h-[36px] py-1.5 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-bold disabled:opacity-50"
                               >
                                 Saiu para entrega
                               </button>
@@ -4293,42 +4707,94 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             !isRetirada && (
                               <button
                                 type="button"
-                                disabled={busy}
+                                disabled={Boolean(orderBusyById[p.id])}
                                 onClick={() =>
-                                  onUpdatePedidoStatus(p.id, 'ENTREGUE', 'PROPRIO')
+                                  void runOrderAction(
+                                    p.id,
+                                    'Finalizar entrega',
+                                    () =>
+                                      onUpdatePedidoStatus(
+                                        p.id,
+                                        'ENTREGUE',
+                                        'PROPRIO'
+                                      )
+                                  )
                                 }
-                                className="min-h-[36px] py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
+                                className="min-h-[36px] py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold disabled:opacity-50"
                               >
-                                Finalizar Entrega (Sem Senha)
+                                {orderBusyById[p.id]
+                                  ? 'Finalizando...'
+                                  : 'Finalizar Entrega (Sem Senha)'}
                               </button>
                             )}
 
                           {p.status === 'EM_ENTREGA' &&
                             !isProprio &&
-                            !isRetirada &&
-                            !p.coletadoLojaEm &&
-                            onConfirmPickup && (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => onConfirmPickup(p.id)}
-                                className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
-                              >
-                                Entregador Retirou
-                              </button>
+                            !isRetirada && (
+                              <>
+                                {!p.coletadoLojaEm && onConfirmPickup && (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(orderBusyById[p.id])}
+                                    onClick={() =>
+                                      void runOrderAction(
+                                        p.id,
+                                        'Confirmar retirada',
+                                        () => onConfirmPickup(p.id)
+                                      )
+                                    }
+                                    className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
+                                  >
+                                    Entregador Retirou
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={Boolean(orderBusyById[p.id])}
+                                  onClick={() =>
+                                    void runOrderAction(
+                                      p.id,
+                                      'Finalizar entrega',
+                                      () => onUpdatePedidoStatus(p.id, 'ENTREGUE')
+                                    )
+                                  }
+                                  className="h-9 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold disabled:opacity-50"
+                                >
+                                  Finalizar Entrega
+                                </button>
+                              </>
                             )}
+
+                          {(p.status === 'PRONTO' ||
+                            p.status === 'AGUARDANDO_ENTREGADOR' ||
+                            p.status === 'EM_ENTREGA') && (
+                            <button
+                              type="button"
+                              disabled={Boolean(orderBusyById[p.id])}
+                              onClick={() =>
+                                void runOrderAction(p.id, 'Cancelar pedido', () =>
+                                  onUpdatePedidoStatus(p.id, 'CANCELADO')
+                                )
+                              }
+                              className="h-9 px-3 rounded-lg bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold disabled:opacity-50"
+                            >
+                              Cancelar
+                            </button>
+                          )}
 
                           <button
                             type="button"
-                            disabled={busy}
+                            disabled={Boolean(orderBusyById[p.id])}
                             onClick={() => setDeleteConfirmPedido(p)}
-                            className="h-9 px-3 rounded-lg bg-[#FFF0E6] border border-[#FF6A00]/30 text-[#FF6A00] hover:bg-[#FFE3D1] text-xs font-bold inline-flex items-center gap-1"
+                            className="h-9 px-3 rounded-lg bg-[#FFF0E6] border border-[#FF6A00]/30 text-[#FF6A00] hover:bg-[#FFE3D1] text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             Excluir
                           </button>
                         </div>
                       </div>
+
+                      {renderOrderActionError(p.id)}
 
                       {isAwaitingDriver && (
                         <div className="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs text-amber-950 space-y-1">

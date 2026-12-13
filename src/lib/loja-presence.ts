@@ -7,7 +7,6 @@ import {
   onSnapshot,
   query,
   setDoc,
-  where,
 } from 'firebase/firestore';
 import {
   auth,
@@ -225,14 +224,11 @@ export function subscribeLojaPedidosRealtime(
   lojaId: number,
   onPedidosUpdate: (pedidos: Pedido[]) => void
 ): () => void {
-  if (!auth.currentUser || !Number.isInteger(lojaId) || lojaId <= 0) {
+  const targetLojaId = Number(lojaId);
+  if (!auth.currentUser || !Number.isInteger(targetLojaId) || targetLojaId <= 0) {
     return () => {};
   }
-  const q = query(
-    collection(db, 'pedidos'),
-    where('lojaId', '==', lojaId),
-    limit(150)
-  );
+  const q = query(collection(db, 'pedidos'), limit(200));
   return onSnapshot(
     q,
     (snap) => {
@@ -241,10 +237,21 @@ export function subscribeLojaPedidosRealtime(
         if (d.id === SENTINEL_DOC_ID) continue;
         const raw = d.data();
         if (raw?._initialized === true && Object.keys(raw).length <= 2) continue;
+        const rawLojaId = Number(raw?.lojaId);
+        if (!Number.isFinite(rawLojaId) || rawLojaId !== targetLojaId) continue;
         const numericId = Number(raw?.id ?? d.id);
+        const rawEntregadorId =
+          raw?.entregadorId !== null && raw?.entregadorId !== undefined
+            ? Number(raw.entregadorId)
+            : null;
         nextPedidos.push({
           ...raw,
           id: Number.isFinite(numericId) ? numericId : d.id,
+          lojaId: rawLojaId,
+          entregadorId:
+            rawEntregadorId !== null && Number.isFinite(rawEntregadorId)
+              ? rawEntregadorId
+              : null,
         } as Pedido);
       }
       nextPedidos.sort((a, b) => {

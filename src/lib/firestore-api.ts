@@ -3105,12 +3105,13 @@ export async function executeFirestoreApi<T = unknown>(
     if (action === 'confirmar-pix' && method === 'POST') {
       const nextStatus =
         pedido.status === 'AGUARDANDO_CONFIRMACAO' ? 'NOVO' : pedido.status;
-      await putDoc('pedidos', found.docId, {
+      const patch = {
         pixConfirmado: true,
         status: nextStatus,
         updatedAt: nowIso(),
-      });
-      return { ...pedido, pixConfirmado: true, status: nextStatus } as T;
+      };
+      await putDoc('pedidos', found.docId, patch);
+      return { ...pedido, ...patch } as T;
     }
 
     if (action === 'status' && method === 'PATCH') {
@@ -3119,8 +3120,40 @@ export async function executeFirestoreApi<T = unknown>(
         status: nextStatus,
         updatedAt: nowIso(),
       };
+      if (body.entregadorOrigem === 'APP' || body.entregadorOrigem === 'PROPRIO') {
+        patch.entregadorOrigem = body.entregadorOrigem;
+      }
       if (body.entregadorId !== undefined) {
         patch.entregadorId = body.entregadorId ? Number(body.entregadorId) : null;
+      }
+      // Se a loja aceitou diretamente um pedido que estava preso em AGUARDANDO_CONFIRMACAO, libera o pixConfirmado
+      if (
+        pedido.status === 'AGUARDANDO_CONFIRMACAO' &&
+        nextStatus !== 'AGUARDANDO_CONFIRMACAO' &&
+        nextStatus !== 'CANCELADO'
+      ) {
+        patch.pixConfirmado = true;
+      }
+      // Se mudou para PROPRIO ou saiu de AGUARDANDO_ENTREGADOR, limpa a chamada pendente de entregador
+      if (
+        body.entregadorOrigem === 'PROPRIO' ||
+        nextStatus === 'PRONTO' ||
+        nextStatus === 'ACEITO' ||
+        nextStatus === 'EM_ENTREGA' ||
+        nextStatus === 'ENTREGUE' ||
+        nextStatus === 'CANCELADO'
+      ) {
+        patch.chamadaEntregadorId = null;
+        patch.chamadaIniciadaEm = null;
+      }
+      if (body.entregadorOrigem === 'PROPRIO') {
+        patch.entregadorId = null;
+      }
+      if (nextStatus === 'CANCELADO' && pedido.entregadorId) {
+        const ent = await findDocById<Entregador>('entregadores', pedido.entregadorId);
+        if (ent && ent.data.status === 'EM_ROTA') {
+          await putDoc('entregadores', ent.docId, { status: 'ONLINE' });
+        }
       }
       if (nextStatus === 'EM_ENTREGA' && body.entregadorId) {
         patch.aceitoEntregadorEm = pedido.aceitoEntregadorEm || nowIso();
@@ -3147,6 +3180,7 @@ export async function executeFirestoreApi<T = unknown>(
               ).toFixed(2),
             });
           }
+          patch.pagoLoja = true;
         }
         if (pedido.entregadorId && !pedido.pagoEntregador) {
           const ent = await findDocById<Entregador>('entregadores', pedido.entregadorId);
@@ -3158,6 +3192,7 @@ export async function executeFirestoreApi<T = unknown>(
               ).toFixed(2),
             });
           }
+          patch.pagoEntregador = true;
         }
       }
       await putDoc('pedidos', found.docId, patch);
@@ -3175,13 +3210,15 @@ export async function executeFirestoreApi<T = unknown>(
       const nextDriverId = body.entregadorId
         ? Number(body.entregadorId)
         : avail[0]?.entregador.id ?? null;
-      await putDoc('pedidos', found.docId, {
-        status: 'AGUARDANDO_ENTREGADOR',
+      const patch = {
+        status: 'AGUARDANDO_ENTREGADOR' as const,
+        entregadorOrigem: 'APP' as const,
         chamadaEntregadorId: nextDriverId,
         chamadaIniciadaEm: nowIso(),
         updatedAt: nowIso(),
-      });
-      return { ok: true, chamadaEntregadorId: nextDriverId } as T;
+      };
+      await putDoc('pedidos', found.docId, patch);
+      return { ...pedido, ...patch } as T;
     }
 
     if (
@@ -3191,25 +3228,33 @@ export async function executeFirestoreApi<T = unknown>(
       method === 'POST'
     ) {
       const driverId = Number(body.entregadorId ?? pedido.chamadaEntregadorId ?? 0);
-      const recusados = driverId
-        ? Array.from(new Set([...(pedido.recusadoPorIds || []), driverId]))
-        : pedido.recusadoPorIds || [];
-      await putDoc('pedidos', found.docId, {
+      const recusados =
+        action === 'expirar-chamada'
+          ? []
+          : driverId
+          ? Array.from(new Set([...(pedido.recusadoPorIds || []), driverId]))
+          : pedido.recusadoPorIds || [];
+      const shouldRevertToPronto =
+        pedido.status === 'AGUARDANDO_ENTREGADOR' && !pedido.entregadorId;
+      const patch = {
+        ...(shouldRevertToPronto ? { status: 'PRONTO' as const } : {}),
         recusadoPorIds: recusados,
         chamadaEntregadorId: null,
         chamadaIniciadaEm: null,
         updatedAt: nowIso(),
-      });
-      return { ok: true } as T;
+      };
+      await putDoc('pedidos', found.docId, patch);
+      return { ...pedido, ...patch } as T;
     }
 
     if (action === 'coletado' && method === 'POST') {
-      await putDoc('pedidos', found.docId, {
-        status: 'EM_ENTREGA',
+      const patch = {
+        status: 'EM_ENTREGA' as const,
         coletadoLojaEm: nowIso(),
         updatedAt: nowIso(),
-      });
-      return { ok: true } as T;
+      };
+      await putDoc('pedidos', found.docId, patch);
+      return { ...pedido, ...patch } as T;
     }
 
     if (action === 'cheguei-loja' && method === 'POST') {

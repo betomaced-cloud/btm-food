@@ -5017,7 +5017,10 @@ export async function chamarEntregadorPedido(id: number) {
   }
 }
 
-export async function reverterChamadaEntregadorSeExpirada(id: number) {
+export async function reverterChamadaEntregadorSeExpirada(
+  id: number,
+  force = false
+) {
   try {
     const [pedido] = await db
       .select()
@@ -5034,8 +5037,12 @@ export async function reverterChamadaEntregadorSeExpirada(id: number) {
 
     const now = new Date();
     const startedMs = pedido.chamadaIniciadaEm?.getTime() ?? 0;
-    // Tolerância de 2s para diferença de relógio do cliente
-    if (startedMs > 0 && now.getTime() - startedMs < DRIVER_CALL_TIMEOUT_MS - 2000) {
+    // Tolerância de 2s para diferença de relógio do cliente (ignora espera se force=true)
+    if (
+      !force &&
+      startedMs > 0 &&
+      now.getTime() - startedMs < DRIVER_CALL_TIMEOUT_MS - 2000
+    ) {
       return pedido;
     }
 
