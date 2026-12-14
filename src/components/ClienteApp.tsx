@@ -173,6 +173,7 @@ interface SavedPaymentCard {
   expiry: string;
 }
 
+// Taxas de parcelamento do cartão (1x sem juros; 2x a 12x com juros embutidos no total)
 const CARD_INSTALLMENT_RATES: ReadonlyArray<{ parcelas: number; rate: number }> = [
   { parcelas: 1, rate: 0 },
   { parcelas: 2, rate: 0.05 },
@@ -180,7 +181,21 @@ const CARD_INSTALLMENT_RATES: ReadonlyArray<{ parcelas: number; rate: number }> 
   { parcelas: 4, rate: 0.0871 },
   { parcelas: 5, rate: 0.1057 },
   { parcelas: 6, rate: 0.1237 },
+  { parcelas: 7, rate: 0.1419 },
+  { parcelas: 8, rate: 0.1597 },
+  { parcelas: 9, rate: 0.1774 },
+  { parcelas: 10, rate: 0.195 },
+  { parcelas: 11, rate: 0.2123 },
+  { parcelas: 12, rate: 0.2295 },
 ];
+
+function getMaxCardInstallmentsForAmount(amount: number): number {
+  const safeAmount = Math.max(0, Number(amount) || 0);
+  if (safeAmount < 50) return 1;
+  if (safeAmount <= 200) return 3;
+  if (safeAmount <= 400) return 4;
+  return CARD_INSTALLMENT_RATES[CARD_INSTALLMENT_RATES.length - 1]?.parcelas ?? 12;
+}
 
 function getSavedCardsStorageKey(clienteId?: number | null): string {
   return `btmfood_saved_cards_v1_${clienteId ?? 'guest'}`;
@@ -208,8 +223,10 @@ function formatCardExpiryInput(value: string): string {
 
 function computeCardInstallmentDetails(baseTotal: number, parcelas: number) {
   const safeBase = Math.max(0, Number(baseTotal) || 0);
+  const maxAllowed = getMaxCardInstallmentsForAmount(safeBase);
+  const clampedParcelas = Math.max(1, Math.min(maxAllowed, Math.floor(Number(parcelas) || 1)));
   const entry =
-    CARD_INSTALLMENT_RATES.find((item) => item.parcelas === parcelas) ??
+    CARD_INSTALLMENT_RATES.find((item) => item.parcelas === clampedParcelas) ??
     CARD_INSTALLMENT_RATES[0];
   if (entry.parcelas <= 1 || safeBase <= 0) {
     return {
@@ -2669,27 +2686,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     [savedCards, selectedCardId]
   );
 
-  useEffect(() => {
-    if (cardMode === 'DEBITO' && parcelasCartao !== 1) {
-      setParcelasCartao(1);
-    }
-  }, [cardMode, parcelasCartao]);
-
-  const cardInstallmentOptions = useMemo(
-    () =>
-      CARD_INSTALLMENT_RATES.map((item) =>
-        computeCardInstallmentDetails(total, item.parcelas)
-      ),
-    [total]
-  );
-
-  const selectedCardInstallment = useMemo(() => {
-    if (formaPagamento !== 'CARTAO' || cardMode === 'DEBITO') {
-      return computeCardInstallmentDetails(total, 1);
-    }
-    return computeCardInstallmentDetails(total, parcelasCartao);
-  }, [formaPagamento, cardMode, total, parcelasCartao]);
-
   const cartItemCount = useMemo(
     () => cartEntries.reduce((acc, entry) => acc + entry.qtd, 0),
     [cartEntries]
@@ -2735,6 +2731,37 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const saldoRestanteAposPedido = fromCents(
     Math.max(0, toCents(clienteSaldoCreditos) - toCents(creditoAplicadoEfetivo))
   );
+
+  const cardChargeBase = usarCreditos ? valorRestantePagar : totalExibidoCheckout;
+  const maxCardInstallments = useMemo(
+    () => getMaxCardInstallmentsForAmount(cardChargeBase),
+    [cardChargeBase]
+  );
+
+  useEffect(() => {
+    if (cardMode === 'DEBITO' && parcelasCartao !== 1) {
+      setParcelasCartao(1);
+      return;
+    }
+    if (parcelasCartao > maxCardInstallments) {
+      setParcelasCartao(maxCardInstallments);
+    }
+  }, [cardMode, parcelasCartao, maxCardInstallments]);
+
+  const cardInstallmentOptions = useMemo(
+    () =>
+      CARD_INSTALLMENT_RATES.filter((item) => item.parcelas <= maxCardInstallments).map(
+        (item) => computeCardInstallmentDetails(cardChargeBase, item.parcelas)
+      ),
+    [cardChargeBase, maxCardInstallments]
+  );
+
+  const selectedCardInstallment = useMemo(() => {
+    if (formaPagamento !== 'CARTAO' || cardMode === 'DEBITO') {
+      return computeCardInstallmentDetails(cardChargeBase, 1);
+    }
+    return computeCardInstallmentDetails(cardChargeBase, parcelasCartao);
+  }, [formaPagamento, cardMode, cardChargeBase, parcelasCartao]);
 
   const bagDisplayTotal =
     cartItemCount === 0
@@ -2970,7 +2997,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         const msg =
           err instanceof Error
             ? err.message
-            : 'Não foi possível gerar o PIX no Mercado Pago.';
+            : 'Não foi possível gerar o código PIX agora.';
         setOrderPaymentModal((prev) =>
           prev && prev.pedidoId === pedidoId
             ? { ...prev, loading: false, error: msg }
@@ -3071,7 +3098,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 payment: res.payment ?? prev.payment,
                 loading: false,
                 error: manual
-                  ? 'Aguardando confirmação do Mercado Pago. Assim que o pagamento for concluído, o pedido é aprovado automaticamente.'
+                  ? 'Aguardando confirmação do pagamento. Assim que for concluído, o pedido é aprovado automaticamente.'
                   : prev.error,
               }
             : prev
@@ -3130,13 +3157,15 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         cvv: '',
         cpf: activeCliente?.cpf ? maskCpf(activeCliente.cpf) : '',
       });
+      const valorModal = restante > 0 ? restante : Number(pedido.valorTotal);
+      const maxModalParcelas = getMaxCardInstallmentsForAmount(valorModal);
       setOrderPaymentModal({
         pedidoId: pedido.id,
         lojaNome: lojaObj?.nome || `Loja #${pedido.lojaId}`,
-        valor: restante > 0 ? restante : Number(pedido.valorTotal),
+        valor: valorModal,
         tab,
         cardMode: 'CREDITO',
-        parcelas: Math.max(1, Number(pedido.parcelasCartao || 1)),
+        parcelas: Math.max(1, Math.min(maxModalParcelas, Number(pedido.parcelasCartao || 1))),
         payment: null,
         loading: true,
         approved: false,
@@ -3247,7 +3276,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       const cfg = (await loadMpPublicConfig()) ?? mpPublicConfig;
       if (!cfg?.publicKey) {
         throw new Error(
-          'Pagamento com cartão indisponível: configure a Public Key do Mercado Pago no painel ADM.'
+          'Pagamento com cartão temporariamente indisponível. Tente novamente ou pague com PIX.'
         );
       }
 
@@ -3716,7 +3745,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     const cardModeSelecionado = cardMode;
     const parcelasSelecionadas =
       formaPagamento === 'CARTAO' && cardMode === 'CREDITO'
-        ? parcelasCartao
+        ? Math.max(1, Math.min(maxCardInstallments, parcelasCartao))
         : 1;
 
     const resolvedCustomerCity =
@@ -4021,7 +4050,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       setTopUpStep('PIX');
     } catch (err: unknown) {
       setTopUpError(
-        err instanceof Error ? err.message : 'Erro ao gerar PIX no Mercado Pago.'
+        err instanceof Error ? err.message : 'Erro ao gerar código PIX.'
       );
     } finally {
       setAddBalanceBusy(false);
@@ -4050,7 +4079,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           await onRefresh();
           onNotify?.(
             'ok',
-            `Pagamento PIX aprovado no Mercado Pago! +${formatBRL(
+            `Pagamento PIX aprovado! +${formatBRL(
               res.payment.valor
             )} adicionados automaticamente ao seu Saldo BTM.`
           );
@@ -4060,11 +4089,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         }
         if (res.payment.status === 'RECUSADO' || res.payment.status === 'CANCELADO') {
           setPendingTopUpPix(res.payment);
-          setTopUpError('Este pagamento PIX foi cancelado ou recusado pelo Mercado Pago.');
+          setTopUpError('Este pagamento PIX foi cancelado ou recusado.');
           return;
         }
         if (manual) {
-          setTopUpError('Pagamento ainda pendente no Mercado Pago. Assim que pagar, o saldo entra sozinho.');
+          setTopUpError('Pagamento ainda pendente. Assim que pagar, o saldo entra sozinho.');
         }
       } catch (err: unknown) {
         if (manual) {
@@ -4107,7 +4136,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       const cfg = (await loadMpPublicConfig()) ?? mpPublicConfig;
       if (!cfg?.publicKey) {
         throw new Error(
-          'Pagamento com cartão indisponível: configure a Public Key do Mercado Pago no painel ADM.'
+          'Pagamento com cartão temporariamente indisponível. Tente novamente ou pague com PIX.'
         );
       }
 
@@ -4162,7 +4191,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       if (res.payment.status === 'PENDENTE') {
         onNotify?.(
           'ok',
-          'Pagamento em processamento no Mercado Pago. Assim que for aprovado, seu saldo será creditado automaticamente.'
+          'Pagamento em processamento. Assim que for aprovado, seu saldo será creditado automaticamente.'
         );
         resetAddBalanceModal();
         setAddBalanceOpen(false);
@@ -4170,7 +4199,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       }
 
       setTopUpError(
-        'Pagamento recusado pelo Mercado Pago. Confira os dados do cartão e tente novamente.'
+        'Pagamento recusado. Confira os dados do cartão e tente novamente.'
       );
     } catch (err: unknown) {
       setTopUpCardForm((prev) => ({ ...prev, cvv: '' }));
@@ -5098,7 +5127,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     <div className="bg-[#FFF0E6] border border-[#FF6A00]/35 rounded-xl p-3.5 space-y-2 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-extrabold text-[#FF6A00]">
-                          Aguardando pagamento no Mercado Pago
+                          Aguardando confirmação do pagamento
                         </span>
                         <button
                           type="button"
@@ -5118,7 +5147,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         <strong className="text-neutral-900 font-mono-num">
                           {formatBRL(restantePix > 0 ? restantePix : Number(p.valorTotal))}
                         </strong>{' '}
-                        for confirmado pelo Mercado Pago, o pedido muda sozinho para{' '}
+                        for confirmado, o pedido muda sozinho para{' '}
                         <strong className="text-emerald-700">Pagamento Aprovado</strong>{' '}
                         e vai direto para a loja.
                       </p>
@@ -6804,7 +6833,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     </button>
                   </div>
 
-                  {/* Opções de parcelas conforme DÉBITO ou CRÉDITO */}
+                  {/* Opções de parcelas conforme DÉBITO ou CRÉDITO (única escolha de parcelas, taxa embutida e oculta) */}
                   {cardMode === 'DEBITO' ? (
                     <div className="bg-white border-2 border-[#FF6A00] rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
                       <div>
@@ -6812,11 +6841,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           1x à vista no débito
                         </p>
                         <p className="text-[11px] font-mono-num text-neutral-600">
-                          1x de {formatBRL(total)} · Total {formatBRL(total)}
+                          1x de {formatBRL(cardChargeBase)}
                         </p>
                       </div>
                       <span className="text-[11px] font-extrabold text-emerald-700 shrink-0">
-                        SEM JUROS
+                        À vista
                       </span>
                     </div>
                   ) : (
@@ -6828,36 +6857,26 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             key={opt.parcelas}
                             type="button"
                             onClick={() => setParcelasCartao(opt.parcelas)}
-                            className={`w-full rounded-xl border-2 px-3 py-2.5 text-left flex items-center justify-between gap-2 transition-all ${
+                            className={`w-full rounded-xl border-2 px-3 py-2.5 text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
                               isSelected
                                 ? 'bg-[#FFF0E6] border-[#FF6A00]'
                                 : 'bg-white border-[#FFD6BA] hover:border-[#FF6A00]/60'
                             }`}
                           >
                             <div className="min-w-0">
-                              <p className="text-xs font-extrabold text-neutral-900">
+                              <p className="text-xs font-extrabold text-neutral-900 font-mono-num">
                                 {opt.parcelas === 1
-                                  ? '1x à vista no cartão'
-                                  : `${opt.parcelas}x com juros do cartão`}
-                              </p>
-                              <p className="text-[11px] font-mono-num text-neutral-700 mt-0.5">
-                                <strong>
-                                  {opt.parcelas}x de {formatBRL(opt.valorParcela)}
-                                </strong>{' '}
-                                · Total {formatBRL(opt.totalComJuros)}
+                                  ? `1x de ${formatBRL(opt.valorParcela)}`
+                                  : `${opt.parcelas}x de ${formatBRL(
+                                      opt.valorParcela
+                                    )} - Total ${formatBRL(opt.totalComJuros)}`}
                               </p>
                             </div>
-                            <div className="text-right shrink-0">
-                              {opt.juros <= 0 ? (
-                                <span className="text-[11px] font-extrabold text-emerald-700">
-                                  SEM JUROS
-                                </span>
-                              ) : (
-                                <span className="text-[11px] font-extrabold text-red-600 font-mono-num">
-                                  Juros {formatBRL(opt.juros)}
-                                </span>
-                              )}
-                            </div>
+                            {opt.parcelas === 1 && (
+                              <span className="text-[11px] font-extrabold text-emerald-700 shrink-0">
+                                À vista
+                              </span>
+                            )}
                           </button>
                         );
                       })}
@@ -7046,21 +7065,15 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       </span>
                     </div>
                   )}
-                  {formaPagamento === 'CARTAO' &&
-                    cardMode === 'CREDITO' &&
-                    parcelasCartao > 1 &&
-                    selectedCardInstallment.juros > 0 && (
-                      <div className="flex justify-between text-[11px] font-semibold text-neutral-500">
-                        <span>Encargo estimado da operadora ({parcelasCartao}x)</span>
-                        <span className="font-mono-num">
-                          +{formatBRL(selectedCardInstallment.juros)}
-                        </span>
-                      </div>
-                    )}
                   <div className="flex justify-between text-base font-extrabold text-[#FF6A00] pt-1.5 border-t border-[#FFF0E6]">
                     <span>TOTAL A PAGAR</span>
                     <span className="font-mono-num text-[#FF6A00]">
-                      {formatBRL(totalExibidoCheckout)}
+                      {formaPagamento === 'CARTAO' &&
+                      cardMode === 'CREDITO' &&
+                      parcelasCartao > 1 &&
+                      !usarCreditos
+                        ? formatBRL(selectedCardInstallment.totalComJuros)
+                        : formatBRL(totalExibidoCheckout)}
                     </span>
                   </div>
 
@@ -7137,27 +7150,47 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           </span>
                         </div>
                         <div
-                          className={`flex justify-between items-center rounded-lg px-2.5 py-1.5 font-extrabold text-xs ${
+                          className={`rounded-lg px-2.5 py-1.5 font-extrabold text-xs ${
                             valorRestantePagar <= 0
                               ? 'bg-emerald-50 border border-emerald-200 text-emerald-700'
                               : 'bg-white border border-[#FFD6BA] text-[#FF6A00]'
                           }`}
                         >
-                          <span>
-                            Resta a pagar em{' '}
-                            {formaPagamento === 'PIX'
-                              ? 'Pix'
-                              : formaPagamento === 'CARTAO'
-                              ? 'Cartão'
-                              : 'Dinheiro'}
-                          </span>
-                          <span className="font-mono-num">
-                            {formatBRL(valorRestantePagar)}
-                          </span>
+                          {valorRestantePagar <= 0
+                            ? 'Resta R$ 0,00 para pagar'
+                            : `Faltam ${formatBRL(
+                                formaPagamento === 'CARTAO' &&
+                                  cardMode === 'CREDITO' &&
+                                  parcelasCartao > 1
+                                  ? selectedCardInstallment.totalComJuros
+                                  : valorRestantePagar
+                              )} - Pagar com ${
+                                formaPagamento === 'PIX'
+                                  ? 'Pix'
+                                  : formaPagamento === 'CARTAO'
+                                  ? 'Cartão'
+                                  : 'Dinheiro'
+                              }`}
                         </div>
                       </div>
                     )}
                   </div>
+
+                  {creditoAplicadoEfetivo > 0 && (
+                    <div className="flex justify-between text-base font-extrabold text-[#FF6A00] pt-1">
+                      <span>Valor a pagar agora</span>
+                      <span className="font-mono-num text-[#FF6A00]">
+                        {formatBRL(
+                          formaPagamento === 'CARTAO' &&
+                            cardMode === 'CREDITO' &&
+                            parcelasCartao > 1 &&
+                            valorRestantePagar > 0
+                            ? selectedCardInstallment.totalComJuros
+                            : valorRestantePagar
+                        )}
+                      </span>
+                    </div>
+                  )}
                 </>
               )}
             </div>
@@ -7223,15 +7256,27 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   : usarCreditos &&
                     creditoAplicadoEfetivo > 0 &&
                     valorRestantePagar <= 0
-                  ? `FINALIZAR COM SALDO - ${formatBRL(totalExibidoCheckout)}`
+                  ? 'FINALIZAR PEDIDO'
                   : usarCreditos &&
                     creditoAplicadoEfetivo > 0 &&
                     valorRestantePagar > 0
-                  ? `FINALIZAR PEDIDO - ${formatBRL(valorRestantePagar)}`
+                  ? formaPagamento === 'PIX'
+                    ? `PAGAR ${formatBRL(valorRestantePagar)} COM PIX`
+                    : formaPagamento === 'CARTAO'
+                    ? `PAGAR ${formatBRL(
+                        cardMode === 'CREDITO' && parcelasCartao > 1
+                          ? selectedCardInstallment.totalComJuros
+                          : valorRestantePagar
+                      )} COM CARTÃO`
+                    : `FINALIZAR PEDIDO - ${formatBRL(valorRestantePagar)}`
                   : formaPagamento === 'PIX'
                   ? `PAGAR ${formatBRL(totalExibidoCheckout)} COM PIX`
                   : formaPagamento === 'CARTAO'
-                  ? `PAGAR ${formatBRL(totalExibidoCheckout)} COM CARTÃO`
+                  ? `PAGAR ${formatBRL(
+                      cardMode === 'CREDITO' && parcelasCartao > 1
+                        ? selectedCardInstallment.totalComJuros
+                        : totalExibidoCheckout
+                    )} COM CARTÃO`
                   : `FINALIZAR PEDIDO - ${formatBRL(totalExibidoCheckout)}`}
               </button>
               {usarCreditos && creditoAplicadoEfetivo > 0 && (
@@ -7255,8 +7300,23 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         </div>
       )}
 
-      {/* Modal de Pagamento REAL no Mercado Pago (PIX Automático e Cartão dentro do app) */}
-      {orderPaymentModal && (
+      {/* Modal de Pagamento Seguro (PIX Automático e Cartão dentro do app) */}
+      {orderPaymentModal && (() => {
+        const modalCardInstallment =
+          orderPaymentModal.cardMode === 'CREDITO'
+            ? computeCardInstallmentDetails(
+                orderPaymentModal.valor,
+                orderPaymentModal.parcelas
+              )
+            : computeCardInstallmentDetails(orderPaymentModal.valor, 1);
+        const modalDisplayValor =
+          orderPaymentModal.tab === 'CARTAO' &&
+          orderPaymentModal.cardMode === 'CREDITO' &&
+          modalCardInstallment.parcelas > 1
+            ? modalCardInstallment.totalComJuros
+            : orderPaymentModal.valor;
+
+        return (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4">
           <div className="bg-white border-2 border-[#FF6A00] rounded-3xl max-w-md w-full shadow-2xl apk-modal-card">
             <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 shrink-0">
@@ -7272,7 +7332,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               )}
               <div className="text-center min-w-0">
                 <h3 className="text-sm font-extrabold leading-tight truncate">
-                  Pagamento Mercado Pago
+                  Pagamento Seguro
                 </h3>
                 <p className="text-[11px] text-white/85 truncate">
                   Pedido #{orderPaymentModal.pedidoId} · {orderPaymentModal.lojaNome}
@@ -7299,9 +7359,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       Pagamento Aprovado!
                     </p>
                     <p className="text-xs text-neutral-600">
-                      O Mercado Pago confirmou seu pagamento de{' '}
+                      Confirmamos seu pagamento de{' '}
                       <strong className="font-mono-num text-neutral-900">
-                        {formatBRL(orderPaymentModal.valor)}
+                        {formatBRL(modalDisplayValor)}
                       </strong>
                       . Seu pedido #{orderPaymentModal.pedidoId} já foi enviado para{' '}
                       <strong>{orderPaymentModal.lojaNome}</strong>.
@@ -7322,24 +7382,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       Valor do pedido #{orderPaymentModal.pedidoId}
                     </p>
                     <p className="text-3xl font-extrabold font-mono-num text-[#FF6A00]">
-                      {formatBRL(orderPaymentModal.valor)}
+                      {formatBRL(modalDisplayValor)}
                     </p>
-                    {mpPublicConfig && (
-                      <p className="text-[11px] font-bold text-neutral-500">
-                        Mercado Pago ·{' '}
-                        <span
-                          className={
-                            mpPublicConfig.mode === 'REAL'
-                              ? 'text-emerald-700'
-                              : 'text-amber-700'
-                          }
-                        >
-                          {mpPublicConfig.mode === 'REAL'
-                            ? 'MODO REAL'
-                            : 'MODO TESTE'}
-                        </span>
-                      </p>
-                    )}
                   </div>
 
                   {/* Troca rápida entre PIX Automático e Cartão dentro do app */}
@@ -7412,7 +7456,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-8 flex flex-col items-center gap-3 text-center">
                           <Loader2 className="w-8 h-8 text-[#FF6A00] animate-spin" />
                           <p className="text-xs font-bold text-[#FF6A00]">
-                            Gerando QR Code PIX oficial no Mercado Pago...
+                            Gerando QR Code PIX...
                           </p>
                         </div>
                       ) : orderPaymentModal.payment &&
@@ -7425,7 +7469,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                               {orderPaymentModal.payment.qrCodeBase64 ? (
                                 <img
                                   src={`data:image/png;base64,${orderPaymentModal.payment.qrCodeBase64}`}
-                                  alt="QR Code PIX Mercado Pago"
+                                  alt="QR Code PIX"
                                   className="w-48 h-48 object-contain"
                                 />
                               ) : (
@@ -7439,7 +7483,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                               )}
                             </div>
                             <p className="text-[11px] font-semibold text-neutral-700 text-center">
-                              Escaneie o QR Code ou copie o código abaixo no app do seu banco. Assim que o Mercado Pago confirmar, o pedido muda sozinho para{' '}
+                              Escaneie o QR Code ou copie o código abaixo no app do seu banco. Assim que o pagamento for confirmado, o pedido muda sozinho para{' '}
                               <strong className="text-emerald-700">
                                 Pagamento Aprovado
                               </strong>
@@ -7450,7 +7494,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           {orderPaymentModal.payment.qrCode && (
                             <div className="space-y-1.5">
                               <label className="text-xs font-extrabold text-[#FF6A00] block">
-                                PIX Copia e Cola (Mercado Pago)
+                                PIX Copia e Cola
                               </label>
                               <code className="block text-[10px] font-mono-num text-neutral-700 break-all bg-neutral-50 border border-[#FFD6BA] p-2.5 rounded-xl max-h-20 overflow-y-auto">
                                 {orderPaymentModal.payment.qrCode}
@@ -7492,7 +7536,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             <div className="flex items-center justify-center gap-2 text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
                               <Clock className="w-4 h-4 shrink-0 animate-pulse" />
                               <span>
-                                Aguardando pagamento no Mercado Pago...
+                                Aguardando confirmação do pagamento...
                               </span>
                             </div>
                           )}
@@ -7512,7 +7556,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                                   className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold uppercase tracking-wide disabled:opacity-50 cursor-pointer"
                                 >
                                   {orderPaymentModal.loading
-                                    ? 'Consultando Mercado Pago...'
+                                    ? 'Verificando pagamento...'
                                     : 'Verificar pagamento agora'}
                                 </button>
                               )}
@@ -7564,7 +7608,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2 text-xs text-amber-900">
                             <p className="font-extrabold flex items-center gap-1.5">
                               <Clock className="w-4 h-4 shrink-0 animate-pulse" />
-                              Pagamento em análise no Mercado Pago...
+                              Pagamento em análise...
                             </p>
                             <button
                               type="button"
@@ -7582,61 +7626,21 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           </div>
                         )}
 
-                      <div className="grid grid-cols-2 gap-2">
-                        {(['CREDITO', 'DEBITO'] as const).map((modeOpt) => (
-                          <button
-                            key={modeOpt}
-                            type="button"
-                            onClick={() =>
-                              setOrderPaymentModal((prev) =>
-                                prev
-                                  ? {
-                                      ...prev,
-                                      cardMode: modeOpt,
-                                      parcelas:
-                                        modeOpt === 'DEBITO'
-                                          ? 1
-                                          : prev.parcelas,
-                                    }
-                                  : prev
-                              )
-                            }
-                            className={`h-9 rounded-xl border text-xs font-extrabold cursor-pointer ${
-                              orderPaymentModal.cardMode === modeOpt
-                                ? 'bg-[#FFF0E6] border-[#FF6A00] text-[#FF6A00]'
-                                : 'bg-white border-[#FFD6BA] text-neutral-600'
-                            }`}
-                          >
-                            {modeOpt === 'CREDITO' ? 'Crédito' : 'Débito'}
-                          </button>
-                        ))}
+                      {/* Resumo fixo da modalidade e parcela já escolhida na sacola (sem segunda lista de parcelas) */}
+                      <div className="rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
+                        <span className="font-extrabold text-[#FF6A00]">
+                          {orderPaymentModal.cardMode === 'DEBITO'
+                            ? 'Cartão de Débito'
+                            : 'Cartão de Crédito'}
+                        </span>
+                        <span className="font-extrabold text-neutral-900 font-mono-num">
+                          {modalCardInstallment.parcelas <= 1
+                            ? `1x de ${formatBRL(modalCardInstallment.valorParcela)}`
+                            : `${modalCardInstallment.parcelas}x de ${formatBRL(
+                                modalCardInstallment.valorParcela
+                              )} - Total ${formatBRL(modalCardInstallment.totalComJuros)}`}
+                        </span>
                       </div>
-
-                      {orderPaymentModal.cardMode === 'CREDITO' && (
-                        <div>
-                          <label className="text-[11px] font-extrabold text-neutral-700 block mb-1">
-                            Parcelas
-                          </label>
-                          <select
-                            value={orderPaymentModal.parcelas}
-                            onChange={(e) =>
-                              setOrderPaymentModal((prev) =>
-                                prev
-                                  ? { ...prev, parcelas: Number(e.target.value) }
-                                  : prev
-                              )
-                            }
-                            className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-bold text-neutral-800"
-                          >
-                            {[1, 2, 3, 4, 5, 6].map((n) => (
-                              <option key={n} value={n}>
-                                {n}x de{' '}
-                                {formatBRL(orderPaymentModal.valor / n)}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
 
                       <div className="space-y-2.5">
                         <input
@@ -7720,18 +7724,18 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         {orderPaymentModal.loading ? (
                           <>
                             <Loader2 className="w-4 h-4 animate-spin" />
-                            Processando no Mercado Pago...
+                            Processando pagamento...
                           </>
                         ) : (
                           <>
                             <Lock className="w-4 h-4 shrink-0" />
-                            PAGAR {formatBRL(orderPaymentModal.valor)} NO CARTÃO
+                            PAGAR {formatBRL(modalDisplayValor)} NO CARTÃO
                           </>
                         )}
                       </button>
 
                       <p className="text-[10px] text-neutral-500 text-center">
-                        Pagamento criptografado direto com o Mercado Pago dentro do app.
+                        Pagamento criptografado e seguro dentro do app.
                       </p>
                     </form>
                   )}
@@ -7740,7 +7744,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Modal "Cliente Monta" */}
       {customizingItem && (

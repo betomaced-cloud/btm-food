@@ -115,6 +115,11 @@ import {
 import { PasswordInput } from './PortalChrome.tsx';
 import { CepAddressInput, geocodeBrazilianAddressClient } from './CepAddressFields.tsx';
 import { AddressPinMap, PinCoords } from './AddressPinMap.tsx';
+import {
+  LojaPinModal,
+  LojaPinModalMode,
+  LojaPinStatusResponse,
+} from './LojaPinModal.tsx';
 
 export interface LojaMenuSignal {
   type: 'LOJA_HOME' | 'PERFIL' | 'PEDIDOS' | 'ENDERECO';
@@ -316,7 +321,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     return loja ? [loja] : [];
   }, [ownerLojas, loja]);
 
-  const [activeSection, setActiveSection] = useState<
+  type LojaSectionKey =
     | 'home'
     | 'pedidos'
     | 'cardapio'
@@ -324,28 +329,95 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     | 'taxas'
     | 'clima'
     | 'perfil'
-    | 'minhas_lojas'
-  >('home');
+    | 'minhas_lojas';
+
+  const [activeSection, setActiveSection] = useState<LojaSectionKey>('home');
   const [pedidosViewTab, setPedidosViewTab] = useState<'ativos' | 'historico'>(
     'ativos'
   );
 
-  const navigateToSection = (
-    next:
-      | 'home'
-      | 'pedidos'
-      | 'cardapio'
-      | 'entrega'
-      | 'taxas'
-      | 'clima'
-      | 'perfil'
-      | 'minhas_lojas'
-  ) => {
+  const navigateToSection = useCallback((next: LojaSectionKey) => {
     setActiveSection(next);
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+  }, []);
+
+  // PIN de 4 dígitos por loja para proteger funções (exceto Pedidos)
+  const [hasStorePanelPin, setHasStorePanelPin] = useState<boolean>(
+    Boolean(loja?.hasLojaPin)
+  );
+  const [storePanelPinLockedUntil, setStorePanelPinLockedUntil] = useState<
+    string | null
+  >(null);
+  const [pinGateModal, setPinGateModal] = useState<{
+    mode: LojaPinModalMode;
+    targetSection?: LojaSectionKey;
+    targetLabel?: string;
+    afterUnlock?: () => void;
+  } | null>(null);
+
+  const loadStorePanelPinStatus = useCallback(
+    async (targetLojaId: number): Promise<LojaPinStatusResponse> => {
+      try {
+        const res = await apiFetch<LojaPinStatusResponse>(
+          `/api/lojas/${targetLojaId}/pin-status`
+        );
+        setHasStorePanelPin(Boolean(res.hasPin));
+        setStorePanelPinLockedUntil(res.locked ? res.lockedUntil ?? null : null);
+        return res;
+      } catch {
+        const fallbackHasPin = Boolean(loja?.hasLojaPin);
+        setHasStorePanelPin(fallbackHasPin);
+        return { hasPin: fallbackHasPin, locked: false, lockedUntil: null };
+      }
+    },
+    [apiFetch, loja?.hasLojaPin]
+  );
+
+  useEffect(() => {
+    if (!loja?.id) return;
+    setHasStorePanelPin(Boolean(loja.hasLojaPin));
+    setStorePanelPinLockedUntil(null);
+    void loadStorePanelPinStatus(loja.id);
+  }, [loja?.id, loja?.hasLojaPin, loadStorePanelPinStatus]);
+
+  const SECTION_PIN_LABELS: Partial<Record<LojaSectionKey, string>> = {
+    cardapio: 'Cardápio',
+    entrega: 'Entrega e Frete',
+    clima: 'Clima Sincronizado',
+    perfil: 'Perfil da Loja',
+    minhas_lojas: 'Minhas Lojas',
+    taxas: 'Financeiro',
   };
+
+  const requestProtectedSection = useCallback(
+    async (next: LojaSectionKey, afterUnlock?: () => void) => {
+      // Pedidos e Home nunca pedem PIN
+      if (next === 'home' || next === 'pedidos' || !loja?.id) {
+        navigateToSection(next);
+        afterUnlock?.();
+        return;
+      }
+      const status = await loadStorePanelPinStatus(loja.id);
+      setPinGateModal({
+        mode: status.hasPin ? 'verify' : 'create',
+        targetSection: next,
+        targetLabel: SECTION_PIN_LABELS[next] || 'Função protegida',
+        afterUnlock,
+      });
+    },
+    [loadStorePanelPinStatus, loja?.id, navigateToSection]
+  );
+
+  const handleOpenChangeStorePinModal = useCallback(async () => {
+    if (!loja?.id) return;
+    const status = await loadStorePanelPinStatus(loja.id);
+    setPinGateModal({
+      mode: status.hasPin ? 'change' : 'create',
+      targetLabel: 'Perfil da Loja',
+    });
+  }, [loadStorePanelPinStatus, loja?.id]);
 
   const lastProcessedMenuTickRef = useRef<number | null>(null);
   const storeAddressSectionRef = useRef<HTMLDivElement | null>(null);
@@ -360,17 +432,18 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     } else if (menuSignal.type === 'PEDIDOS') {
       navigateToSection('pedidos');
     } else if (menuSignal.type === 'PERFIL' || menuSignal.type === 'ENDERECO') {
-      navigateToSection('perfil');
-      if (menuSignal.type === 'ENDERECO') {
-        window.setTimeout(() => {
-          storeAddressSectionRef.current?.scrollIntoView({
-            behavior: 'smooth',
-            block: 'start',
-          });
-        }, 120);
-      }
+      void requestProtectedSection('perfil', () => {
+        if (menuSignal.type === 'ENDERECO') {
+          window.setTimeout(() => {
+            storeAddressSectionRef.current?.scrollIntoView({
+              behavior: 'smooth',
+              block: 'start',
+            });
+          }, 120);
+        }
+      });
     }
-  }, [menuSignal?.type, menuSignal?.tick]);
+  }, [menuSignal?.type, menuSignal?.tick, navigateToSection, requestProtectedSection]);
 
   const platformRules = useMemo(
     () => parseGfoodPlatformRules(data.configuracoes),
@@ -2386,38 +2459,29 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </div>
 
-              {/* Resumo Rápido de Saldos e Fila */}
-              <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-3 border-t border-white/20">
-                <div className="text-left bg-white rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 text-neutral-800 shadow-xs min-w-0">
-                  <div className="flex items-center justify-between gap-1 text-[10px] sm:text-xs text-neutral-500 font-bold">
+              {/* Resumo Rápido de Saldos e Fila (2 cards lado a lado) */}
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3 pt-3 border-t border-white/20">
+                <div className="text-left bg-white rounded-2xl px-3.5 py-3 sm:px-4 sm:py-3.5 text-neutral-800 shadow-xs min-w-0 flex flex-col justify-between h-full">
+                  <div className="flex items-center justify-between gap-1.5 text-[11px] sm:text-xs text-neutral-500 font-bold">
                     <span className="truncate">A receber</span>
                     <Wallet className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
                   </div>
-                  <p className="text-sm sm:text-lg font-extrabold text-[#FF6A00] font-mono-num tabular-nums truncate mt-0.5 leading-snug">
+                  <p className="text-base sm:text-lg font-extrabold text-[#FF6A00] font-mono-num tabular-nums truncate mt-1 leading-snug">
                     {formatBRL(loja.saldoReceber)}
-                  </p>
-                </div>
-
-                <div className="text-left bg-white/15 backdrop-blur-xs border border-white/20 rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 text-white min-w-0">
-                  <p className="text-[10px] sm:text-xs text-white/85 font-semibold truncate">
-                    Já recebido
-                  </p>
-                  <p className="text-sm sm:text-lg font-extrabold text-white font-mono-num tabular-nums truncate mt-0.5 leading-snug">
-                    {formatBRL(loja.totalPago)}
                   </p>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => navigateToSection('pedidos')}
-                  className="text-left bg-white/15 hover:bg-white/20 backdrop-blur-xs border border-white/20 rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 text-white transition-colors min-w-0 cursor-pointer"
+                  className="text-left bg-white/15 hover:bg-white/20 backdrop-blur-xs border border-white/20 rounded-2xl px-3.5 py-3 sm:px-4 sm:py-3.5 text-white transition-colors min-w-0 flex flex-col justify-between h-full cursor-pointer"
                 >
-                  <p className="text-[10px] sm:text-xs text-white/85 font-semibold truncate">
+                  <p className="text-[11px] sm:text-xs text-white/85 font-semibold truncate">
                     Ativos agora
                   </p>
-                  <p className="text-sm sm:text-lg font-extrabold text-white font-mono-num tabular-nums mt-0.5 leading-snug">
+                  <p className="text-base sm:text-lg font-extrabold text-white font-mono-num tabular-nums mt-1 leading-snug">
                     {totalPedidosAtivos}
-                    <span className="text-[10px] sm:text-xs font-semibold text-white/80 ml-1">
+                    <span className="text-[11px] sm:text-xs font-semibold text-white/80 ml-1">
                       {totalPedidosAtivos === 1 ? 'pedido' : 'pedidos'}
                     </span>
                   </p>
@@ -2519,9 +2583,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
             </div>
 
-            {/* Grade de Páginas Separadas — Bem Laranja e Profissional */}
-            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-              {/* 1. Pedidos */}
+            {/* Grade de Páginas Separadas — Grid uniforme de 2 colunas */}
+            <div className="grid grid-cols-2 gap-3 sm:gap-4">
+              {/* 1. Pedidos (SEM PIN) */}
               <button
                 type="button"
                 onClick={() => {
@@ -2553,17 +2617,20 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </button>
 
-              {/* 2. Cardápio */}
+              {/* 2. Cardápio (COM PIN) */}
               <button
                 type="button"
-                onClick={() => navigateToSection('cardapio')}
+                onClick={() => void requestProtectedSection('cardapio')}
                 className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
                     <UtensilsCrossed className="w-5 h-5" />
                   </div>
-                  <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform shrink-0 mt-1" />
+                  <div className="flex items-center gap-1 mt-1 shrink-0">
+                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/70" />
+                    <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform" />
+                  </div>
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
@@ -2578,17 +2645,20 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </button>
 
-              {/* 3. Entrega e Frete */}
+              {/* 3. Entrega e Frete (COM PIN) */}
               <button
                 type="button"
-                onClick={() => navigateToSection('entrega')}
+                onClick={() => void requestProtectedSection('entrega')}
                 className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
                     <Bike className="w-5 h-5" />
                   </div>
-                  <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform shrink-0 mt-1" />
+                  <div className="flex items-center gap-1 mt-1 shrink-0">
+                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/70" />
+                    <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform" />
+                  </div>
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
@@ -2604,10 +2674,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </button>
 
-              {/* 4. Clima Sincronizado */}
+              {/* 4. Clima Sincronizado (COM PIN) */}
               <button
                 type="button"
-                onClick={() => navigateToSection('clima')}
+                onClick={() => void requestProtectedSection('clima')}
                 className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2">
@@ -2621,7 +2691,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       <Sun className="w-5 h-5" />
                     )}
                   </div>
-                  <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform shrink-0 mt-1" />
+                  <div className="flex items-center gap-1 mt-1 shrink-0">
+                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/70" />
+                    <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform" />
+                  </div>
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
@@ -2644,17 +2717,20 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </button>
 
-              {/* 6. Perfil da Loja */}
+              {/* 5. Perfil da Loja (COM PIN) */}
               <button
                 type="button"
-                onClick={() => navigateToSection('perfil')}
+                onClick={() => void requestProtectedSection('perfil')}
                 className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
                     <Store className="w-5 h-5" />
                   </div>
-                  <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform shrink-0 mt-1" />
+                  <div className="flex items-center gap-1 mt-1 shrink-0">
+                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/70" />
+                    <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform" />
+                  </div>
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
@@ -2666,32 +2742,35 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </button>
 
-              {/* 7. Minhas Lojas / Adicionar outra loja em outra cidade */}
+              {/* 6. Minhas Lojas (MESMO TAMANHO/FORMATO/BORDA/SOMBRA, NO GRID 2 COLUNAS, COM PIN) */}
               <button
                 type="button"
-                onClick={() => navigateToSection('minhas_lojas')}
-                className="col-span-2 lg:col-span-3 group bg-gradient-to-r from-[#FFF5EE] via-white to-[#FFF5EE] hover:from-[#FFEAD9] hover:to-[#FFEAD9] border-2 border-[#FFBE8F] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.99] flex items-center justify-between gap-4 cursor-pointer"
+                onClick={() => void requestProtectedSection('minhas_lojas')}
+                className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
               >
-                <div className="flex items-center gap-3.5 min-w-0">
+                <div className="flex items-start justify-between gap-2">
                   <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
                     <Building2 className="w-5 h-5" />
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
-                      Minhas Lojas · Adicionar outra loja
-                    </p>
-                    <p className="text-xs text-neutral-600 mt-0.5 leading-snug">
-                      <strong className="text-[#FF6A00] font-mono-num tabular-nums">
-                        {myOwnerLojas.length}
-                      </strong>{' '}
-                      {myOwnerLojas.length === 1
-                        ? 'loja cadastrada'
-                        : 'lojas cadastradas'}{' '}
-                      · Cadastre filiais em outras cidades com cardápio e pedidos separados
-                    </p>
+                  <div className="flex items-center gap-1 mt-1 shrink-0">
+                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/70" />
+                    <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform" />
                   </div>
                 </div>
-                <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
+                    Minhas Lojas
+                  </p>
+                  <p className="text-xs text-neutral-500 mt-1 leading-snug">
+                    <strong className="text-[#FF6A00] font-mono-num tabular-nums">
+                      {myOwnerLojas.length}
+                    </strong>{' '}
+                    {myOwnerLojas.length === 1
+                      ? 'loja cadastrada'
+                      : 'lojas cadastradas'}{' '}
+                    - Adicionar outra
+                  </p>
+                </div>
               </button>
             </div>
           </div>
@@ -4242,6 +4321,50 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   {pwdSaving ? 'Atualizando senha...' : 'Atualizar Senha'}
                 </button>
               </form>
+            </div>
+
+            {/* PIN de 4 dígitos da Loja (proteção de Cardápio, Entrega e Frete, Clima, Perfil e Minhas Lojas) */}
+            <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#FFF0E6] pb-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
+                    <Lock className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base font-extrabold text-neutral-900">
+                      PIN de Proteção da Loja ({loja.nome})
+                    </h3>
+                    <p className="text-xs text-neutral-500">
+                      Protege Cardápio, Entrega e Frete, Clima Sincronizado, Perfil da Loja e Minhas Lojas. A aba Pedidos permanece sempre liberada.
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold shrink-0 ${
+                    hasStorePanelPin
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {hasStorePanelPin ? 'PIN ativo nesta loja' : 'PIN ainda não criado'}
+                </span>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs text-neutral-600 leading-relaxed">
+                  {hasStorePanelPin
+                    ? 'Para trocar o PIN desta loja, será solicitado o PIN atual de 4 dígitos antes de definir o novo. Após 3 erros seguidos, o acesso bloqueia por 5 minutos.'
+                    : 'Crie agora o PIN de 4 dígitos desta loja para proteger as configurações administrativas.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleOpenChangeStorePinModal()}
+                  className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-xs shrink-0 cursor-pointer transition-colors"
+                >
+                  <KeyRound className="w-4 h-4 shrink-0" />
+                  {hasStorePanelPin ? 'Trocar PIN da Loja' : 'Criar PIN da Loja'}
+                </button>
+              </div>
             </div>
 
             {/* PIN de 4 dígitos para trocar de loja */}
@@ -7217,6 +7340,40 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
             </form>
           </div>
+        )}
+
+        {pinGateModal && loja && (
+          <LojaPinModal
+            open={Boolean(pinGateModal)}
+            mode={pinGateModal.mode}
+            lojaId={loja.id}
+            lojaNome={loja.nome}
+            targetLabel={pinGateModal.targetLabel}
+            initialLockedUntil={storePanelPinLockedUntil}
+            apiFetch={apiFetch}
+            onClose={() => setPinGateModal(null)}
+            onSuccess={({ mode }) => {
+              const modalData = pinGateModal;
+              setPinGateModal(null);
+              setHasStorePanelPin(true);
+              setStorePanelPinLockedUntil(null);
+              if (mode === 'create') {
+                onNotify?.(
+                  'ok',
+                  `PIN de 4 dígitos da loja ${loja.nome} criado com sucesso!`
+                );
+              } else if (mode === 'change') {
+                onNotify?.(
+                  'ok',
+                  `PIN da loja ${loja.nome} alterado com sucesso!`
+                );
+              }
+              if (modalData.targetSection) {
+                navigateToSection(modalData.targetSection);
+                modalData.afterUnlock?.();
+              }
+            }}
+          />
         )}
 
         <EmailVerificationModal

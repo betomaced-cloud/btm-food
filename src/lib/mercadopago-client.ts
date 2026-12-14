@@ -34,7 +34,7 @@ let sdkLoadPromise: Promise<void> | null = null;
 
 function ensureMercadoPagoSdkLoaded(): Promise<void> {
   if (typeof window === 'undefined') {
-    return Promise.reject(new Error('SDK do Mercado Pago disponível apenas no navegador.'));
+    return Promise.reject(new Error('Pagamento com cartão disponível apenas no navegador.'));
   }
   if (typeof window.MercadoPago === 'function') {
     return Promise.resolve();
@@ -49,7 +49,7 @@ function ensureMercadoPagoSdkLoaded(): Promise<void> {
       existing.addEventListener('load', () => resolve(), { once: true });
       existing.addEventListener(
         'error',
-        () => reject(new Error('Não foi possível carregar o SDK do Mercado Pago.')),
+        () => reject(new Error('Não foi possível inicializar o pagamento seguro com cartão.')),
         { once: true }
       );
       return;
@@ -64,12 +64,12 @@ function ensureMercadoPagoSdkLoaded(): Promise<void> {
         resolve();
       } else {
         sdkLoadPromise = null;
-        reject(new Error('SDK do Mercado Pago carregou sem inicializar.'));
+        reject(new Error('O módulo de pagamento com cartão não inicializou.'));
       }
     };
     script.onerror = () => {
       sdkLoadPromise = null;
-      reject(new Error('Falha ao conectar com o SDK seguro do Mercado Pago.'));
+      reject(new Error('Falha ao conectar com o módulo seguro de cartão.'));
     };
     document.head.appendChild(script);
   });
@@ -109,7 +109,7 @@ export async function tokenizeCardWithMercadoPago(input: {
   const publicKey = String(input.publicKey || '').trim();
   if (!publicKey) {
     throw new Error(
-      'Public Key do Mercado Pago não configurada no ADM. Peça ao administrador para configurar.'
+      'Pagamento com cartão temporariamente indisponível. Tente novamente ou pague com PIX.'
     );
   }
 
@@ -143,7 +143,7 @@ export async function tokenizeCardWithMercadoPago(input: {
 
   await ensureMercadoPagoSdkLoaded();
   if (!window.MercadoPago) {
-    throw new Error('SDK do Mercado Pago indisponível no momento.');
+    throw new Error('Pagamento com cartão indisponível no momento.');
   }
 
   const mp = new window.MercadoPago(publicKey, { locale: 'pt-BR' });
@@ -188,13 +188,13 @@ export async function tokenizeCardWithMercadoPago(input: {
     throw new Error(
       detail
         ? `Dados do cartão recusados na validação (${detail}). Confira número, validade, CVV e CPF.`
-        : 'Não foi possível validar o cartão no Mercado Pago. Confira número, validade, CVV e CPF.'
+        : 'Não foi possível validar o cartão. Confira número, validade, CVV e CPF.'
     );
   }
 
   const cardToken = String(tokenRes?.id || '').trim();
   if (!cardToken) {
-    throw new Error('Mercado Pago não gerou o token do cartão. Confira os dados e tente novamente.');
+    throw new Error('Não foi possível validar os dados do cartão. Confira e tente novamente.');
   }
 
   return {

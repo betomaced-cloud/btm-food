@@ -1415,6 +1415,278 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   // ------------------------------------------
+  // 1C. PIN DE 4 DÍGITOS POR LOJA (PROTEÇÃO DE FUNÇÕES DA LOJA)
+  // ------------------------------------------
+  const lojaPinStatusMatch = pathname.match(/^\/api\/lojas\/([^/]+)\/pin-status$/);
+  if (lojaPinStatusMatch && method === 'GET') {
+    const lojaIdStr = decodeURIComponent(lojaPinStatusMatch[1]).trim();
+    const lojaIdNum = Number(lojaIdStr);
+    const lojaFound = Number.isFinite(lojaIdNum)
+      ? await findDocById<Loja>('lojas', lojaIdNum)
+      : null;
+    const pinDocId = lojaFound ? String(lojaFound.data.id) : lojaIdStr;
+    const pinSnap = await getDoc(doc(db, 'loja_pins', pinDocId));
+    const pinData = pinSnap.exists()
+      ? (pinSnap.data() as {
+          pinHash?: string;
+          failedAttempts?: number;
+          lockedUntil?: string | null;
+        })
+      : null;
+    const hasPin = Boolean(pinData?.pinHash && String(pinData.pinHash).trim().length > 0);
+    const nowMs = Date.now();
+    const lockedUntilIso = pinData?.lockedUntil ? String(pinData.lockedUntil) : null;
+    const lockedUntilMs = lockedUntilIso ? Date.parse(lockedUntilIso) : NaN;
+    const isLocked = Number.isFinite(lockedUntilMs) && lockedUntilMs > nowMs;
+    const remainingLockMs = isLocked ? Math.max(0, lockedUntilMs - nowMs) : 0;
+    const failedAttempts = isLocked
+      ? Math.max(3, Number(pinData?.failedAttempts ?? 3))
+      : lockedUntilIso && Number.isFinite(lockedUntilMs) && lockedUntilMs <= nowMs
+      ? 0
+      : Math.max(0, Number(pinData?.failedAttempts ?? 0));
+    return {
+      hasPin,
+      failedAttempts,
+      locked: isLocked,
+      lockedUntil: isLocked ? lockedUntilIso : null,
+      remainingLockMs,
+    } as T;
+  }
+
+  const lojaPinCreateMatch = pathname.match(/^\/api\/lojas\/([^/]+)\/pin\/create$/);
+  if (lojaPinCreateMatch && method === 'POST') {
+    const lojaIdStr = decodeURIComponent(lojaPinCreateMatch[1]).trim();
+    const lojaIdNum = Number(lojaIdStr);
+    const lojaFound = Number.isFinite(lojaIdNum)
+      ? await findDocById<Loja>('lojas', lojaIdNum)
+      : null;
+    if (!lojaFound) {
+      throw new Error('Loja não encontrada.');
+    }
+    const pin = String(body.pin ?? '').replace(/\D/g, '').trim();
+    if (!/^\d{4}$/.test(pin)) {
+      throw new Error('Informe um PIN válido de exatamente 4 números.');
+    }
+    const pinDocId = String(lojaFound.data.id);
+    const pinRef = doc(db, 'loja_pins', pinDocId);
+    const existingSnap = await getDoc(pinRef);
+    const existingHash = existingSnap.exists()
+      ? String((existingSnap.data() as { pinHash?: string }).pinHash ?? '').trim()
+      : '';
+    if (existingHash) {
+      throw new Error('Esta loja já possui um PIN cadastrado. Use "Trocar PIN da Loja" no Perfil.');
+    }
+    const pinHash = await hashPasswordForHistory(`loja-panel-pin:${pinDocId}`, pin);
+    const ts = nowIso();
+    await setDoc(
+      pinRef,
+      {
+        lojaId: lojaFound.data.id,
+        pinHash,
+        failedAttempts: 0,
+        lockedUntil: null,
+        createdAt: ts,
+        updatedAt: ts,
+      },
+      { merge: true }
+    );
+    await putDoc('lojas', lojaFound.docId, {
+      hasLojaPin: true,
+      lojaPinUpdatedAt: ts,
+    });
+    return { ok: true, hasPin: true } as T;
+  }
+
+  const lojaPinVerifyMatch = pathname.match(/^\/api\/lojas\/([^/]+)\/pin\/verify$/);
+  if (lojaPinVerifyMatch && method === 'POST') {
+    const lojaIdStr = decodeURIComponent(lojaPinVerifyMatch[1]).trim();
+    const lojaIdNum = Number(lojaIdStr);
+    const lojaFound = Number.isFinite(lojaIdNum)
+      ? await findDocById<Loja>('lojas', lojaIdNum)
+      : null;
+    if (!lojaFound) {
+      throw new Error('Loja não encontrada.');
+    }
+    const pinDocId = String(lojaFound.data.id);
+    const pinRef = doc(db, 'loja_pins', pinDocId);
+    const pinSnap = await getDoc(pinRef);
+    const pinData = pinSnap.exists()
+      ? (pinSnap.data() as {
+          pinHash?: string;
+          failedAttempts?: number;
+          lockedUntil?: string | null;
+        })
+      : null;
+    const storedHash = pinData?.pinHash ? String(pinData.pinHash).trim() : '';
+    if (!storedHash) {
+      return { ok: false, verified: false, hasPin: false, needsSetup: true } as T;
+    }
+
+    const nowMs = Date.now();
+    const prevLockedUntilIso = pinData?.lockedUntil ? String(pinData.lockedUntil) : null;
+    const prevLockedUntilMs = prevLockedUntilIso ? Date.parse(prevLockedUntilIso) : NaN;
+    if (Number.isFinite(prevLockedUntilMs) && prevLockedUntilMs > nowMs) {
+      return {
+        ok: false,
+        verified: false,
+        locked: true,
+        lockedUntil: prevLockedUntilIso,
+        remainingLockMs: Math.max(0, prevLockedUntilMs - nowMs),
+        attemptsLeft: 0,
+        error: 'PIN incorreto, tente novamente',
+      } as T;
+    }
+
+    const pin = String(body.pin ?? '').replace(/\D/g, '').trim();
+    const candidateHash = /^\d{4}$/.test(pin)
+      ? await hashPasswordForHistory(`loja-panel-pin:${pinDocId}`, pin)
+      : '';
+
+    if (candidateHash && candidateHash === storedHash) {
+      await setDoc(
+        pinRef,
+        {
+          failedAttempts: 0,
+          lockedUntil: null,
+          lastVerifiedAt: nowIso(),
+        },
+        { merge: true }
+      );
+      return {
+        ok: true,
+        verified: true,
+        locked: false,
+        lockedUntil: null,
+        remainingLockMs: 0,
+        attemptsLeft: 3,
+      } as T;
+    }
+
+    const baseAttempts =
+      prevLockedUntilIso && Number.isFinite(prevLockedUntilMs) && prevLockedUntilMs <= nowMs
+        ? 0
+        : Math.max(0, Number(pinData?.failedAttempts ?? 0));
+    const nextAttempts = baseAttempts + 1;
+    const LOCKOUT_MS = 5 * 60 * 1000;
+    const lockedNow = nextAttempts >= 3;
+    const nextLockedUntil = lockedNow ? new Date(nowMs + LOCKOUT_MS).toISOString() : null;
+
+    await setDoc(
+      pinRef,
+      {
+        failedAttempts: nextAttempts,
+        lockedUntil: nextLockedUntil,
+        updatedAt: nowIso(),
+      },
+      { merge: true }
+    );
+
+    return {
+      ok: false,
+      verified: false,
+      locked: lockedNow,
+      lockedUntil: nextLockedUntil,
+      remainingLockMs: lockedNow ? LOCKOUT_MS : 0,
+      attemptsLeft: Math.max(0, 3 - nextAttempts),
+      error: 'PIN incorreto, tente novamente',
+    } as T;
+  }
+
+  const lojaPinChangeMatch = pathname.match(/^\/api\/lojas\/([^/]+)\/pin\/change$/);
+  if (lojaPinChangeMatch && method === 'POST') {
+    const lojaIdStr = decodeURIComponent(lojaPinChangeMatch[1]).trim();
+    const lojaIdNum = Number(lojaIdStr);
+    const lojaFound = Number.isFinite(lojaIdNum)
+      ? await findDocById<Loja>('lojas', lojaIdNum)
+      : null;
+    if (!lojaFound) {
+      throw new Error('Loja não encontrada.');
+    }
+    const currentPin = String(body.currentPin ?? '').replace(/\D/g, '').trim();
+    const newPin = String(body.newPin ?? '').replace(/\D/g, '').trim();
+    if (!/^\d{4}$/.test(newPin)) {
+      throw new Error('O novo PIN deve ter exatamente 4 números.');
+    }
+    const pinDocId = String(lojaFound.data.id);
+    const pinRef = doc(db, 'loja_pins', pinDocId);
+    const pinSnap = await getDoc(pinRef);
+    const pinData = pinSnap.exists()
+      ? (pinSnap.data() as {
+          pinHash?: string;
+          failedAttempts?: number;
+          lockedUntil?: string | null;
+        })
+      : null;
+    const storedHash = pinData?.pinHash ? String(pinData.pinHash).trim() : '';
+    const nowMs = Date.now();
+    const prevLockedUntilIso = pinData?.lockedUntil ? String(pinData.lockedUntil) : null;
+    const prevLockedUntilMs = prevLockedUntilIso ? Date.parse(prevLockedUntilIso) : NaN;
+
+    if (Number.isFinite(prevLockedUntilMs) && prevLockedUntilMs > nowMs) {
+      return {
+        ok: false,
+        locked: true,
+        lockedUntil: prevLockedUntilIso,
+        remainingLockMs: Math.max(0, prevLockedUntilMs - nowMs),
+        attemptsLeft: 0,
+        error: 'PIN incorreto, tente novamente',
+      } as T;
+    }
+
+    if (storedHash) {
+      const currentHash = /^\d{4}$/.test(currentPin)
+        ? await hashPasswordForHistory(`loja-panel-pin:${pinDocId}`, currentPin)
+        : '';
+      if (!currentHash || currentHash !== storedHash) {
+        const baseAttempts =
+          prevLockedUntilIso && Number.isFinite(prevLockedUntilMs) && prevLockedUntilMs <= nowMs
+            ? 0
+            : Math.max(0, Number(pinData?.failedAttempts ?? 0));
+        const nextAttempts = baseAttempts + 1;
+        const LOCKOUT_MS = 5 * 60 * 1000;
+        const lockedNow = nextAttempts >= 3;
+        const nextLockedUntil = lockedNow ? new Date(nowMs + LOCKOUT_MS).toISOString() : null;
+        await setDoc(
+          pinRef,
+          {
+            failedAttempts: nextAttempts,
+            lockedUntil: nextLockedUntil,
+            updatedAt: nowIso(),
+          },
+          { merge: true }
+        );
+        return {
+          ok: false,
+          locked: lockedNow,
+          lockedUntil: nextLockedUntil,
+          remainingLockMs: lockedNow ? LOCKOUT_MS : 0,
+          attemptsLeft: Math.max(0, 3 - nextAttempts),
+          error: 'PIN incorreto, tente novamente',
+        } as T;
+      }
+    }
+
+    const nextHash = await hashPasswordForHistory(`loja-panel-pin:${pinDocId}`, newPin);
+    const ts = nowIso();
+    await setDoc(
+      pinRef,
+      {
+        lojaId: lojaFound.data.id,
+        pinHash: nextHash,
+        failedAttempts: 0,
+        lockedUntil: null,
+        updatedAt: ts,
+      },
+      { merge: true }
+    );
+    await putDoc('lojas', lojaFound.docId, {
+      hasLojaPin: true,
+      lojaPinUpdatedAt: ts,
+    });
+    return { ok: true, hasPin: true } as T;
+  }
+
+  // ------------------------------------------
   // 2. CONFIGURAÇÕES & TERMOS
   // ------------------------------------------
   if (pathname === '/api/public/termos' && method === 'GET') {

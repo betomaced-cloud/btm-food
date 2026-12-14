@@ -7215,7 +7215,7 @@ async function approveOrderPaymentInternal(input: {
       titulo: `Pagamento Aprovado · Pedido #${txResult.pedido.id}`,
       mensagem: `O pagamento de ${txResult.pedido.clienteNome} (R$ ${paidVal.toFixed(
         2
-      )} via ${input.metodo}) foi confirmado pelo Mercado Pago. Pedido liberado para preparo!`,
+      )} via ${input.metodo}) foi confirmado. Pedido liberado para preparo!`,
     }).catch(() => {});
     if (txResult.pedido.clienteId) {
       await createNotificacao({
@@ -7224,7 +7224,7 @@ async function approveOrderPaymentInternal(input: {
         titulo: `Pagamento Aprovado · Pedido #${txResult.pedido.id}`,
         mensagem: `Seu pagamento de R$ ${paidVal.toFixed(
           2
-        )} foi aprovado pelo Mercado Pago e seu pedido já foi enviado para a loja!`,
+        )} foi aprovado e seu pedido já foi enviado para a loja!`,
       }).catch(() => {});
     }
   }
@@ -7706,7 +7706,7 @@ export async function handleMercadoPagoWebhookPayment(
           targetId: pedidoRow.clienteId,
           titulo: `Pagamento recusado · Pedido #${matchedPedidoId}`,
           mensagem:
-            'Seu pagamento foi recusado ou expirado no Mercado Pago. Abra o pedido para tentar novamente.',
+            'Seu pagamento foi recusado ou expirado. Abra o pedido para tentar novamente.',
         }).catch(() => {});
       }
       return { matched: true, creditedNow: false, status: mp.status };

@@ -440,6 +440,8 @@ export interface Loja {
   emailVerificado: boolean;
   chavePix: string;
   cardapio: MenuItem[];
+  hasLojaPin?: boolean;
+  lojaPinUpdatedAt?: string | null;
   createdAt: string;
 }
 
