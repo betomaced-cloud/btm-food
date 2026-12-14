@@ -7059,7 +7059,10 @@ const BtmfoodWorkspace: React.FC = () => {
                         uid: ownerUid,
                         aprovadoAdm: true,
                         documento: activeLojaForPresence?.documento || '',
-                        chavePix: activeLojaForPresence?.chavePix || '',
+                        chavePix:
+                          payload.chavePix?.trim() ||
+                          activeLojaForPresence?.chavePix ||
+                          '',
                       }),
                     });
                     if (created && typeof created.id === 'number') {

@@ -8,6 +8,7 @@ import {
   Building2,
   Camera,
   Check,
+  CheckCircle2,
   ChefHat,
   ChevronDown,
   ChevronRight,
@@ -22,6 +23,7 @@ import {
   Headphones,
   Image as ImageIcon,
   KeyRound,
+  Loader2,
   Lock,
   Mail,
   MapPin,
@@ -33,6 +35,7 @@ import {
   RefreshCw,
   RotateCcw,
   Scale,
+  Search,
   ShieldCheck,
   ShoppingBag,
   Store,
@@ -110,7 +113,7 @@ import {
   WeatherResponsibilityWarningBox,
 } from './WeatherAccountabilityBanner.tsx';
 import { PasswordInput } from './PortalChrome.tsx';
-import { CepAddressInput } from './CepAddressFields.tsx';
+import { CepAddressInput, geocodeBrazilianAddressClient } from './CepAddressFields.tsx';
 import { AddressPinMap, PinCoords } from './AddressPinMap.tsx';
 
 export interface LojaMenuSignal {
@@ -134,6 +137,11 @@ interface LojaAppProps {
     endereco: string;
     telefone: string;
     categoria: string;
+    categoriaOutro?: string;
+    imagemUrl?: string;
+    chavePix?: string;
+    tempoEntrega?: string;
+    usaEntregadorProprio?: boolean;
     lat?: number;
     lng?: number;
   }) => Promise<Loja | void>;
@@ -389,7 +397,18 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const [addBranchOpen, setAddBranchOpen] = useState(false);
   const [branchSaving, setBranchSaving] = useState(false);
+  const [branchGeoBusy, setBranchGeoBusy] = useState(false);
+  const [branchLogoBusy, setBranchLogoBusy] = useState(false);
   const [branchError, setBranchError] = useState<string | null>(null);
+  const [branchGeoHint, setBranchGeoHint] = useState<string | null>(null);
+  const [branchPinCoords, setBranchPinCoords] = useState<PinCoords>({
+    lat: ALEGRE_ES_CENTER.lat,
+    lng: ALEGRE_ES_CENTER.lng,
+  });
+  const [branchPinConfirmed, setBranchPinConfirmed] = useState(false);
+  const [branchPinSource, setBranchPinSource] = useState<
+    'gps' | 'cep' | 'address' | 'pin' | null
+  >(null);
   const [branchForm, setBranchForm] = useState({
     nome: '',
     cidade: '',
@@ -397,33 +416,89 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     endereco: '',
     telefone: '',
     categoria: 'Delivery',
+    categoriaOutro: '',
+    tempoEntrega: '30-45 min',
+    chavePix: '',
+    imagemUrl: '',
+    usaEntregadorProprio: false,
   });
 
-  const handleCreateNewBranch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!onCreateBranchLoja) return;
+  const handleOpenAddBranchForm = () => {
     setBranchError(null);
-    const nome = branchForm.nome.trim();
+    setBranchGeoHint(null);
+    setAddBranchOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        const baseLat =
+          loja && isValidNonZeroCoords(loja.lat, loja.lng)
+            ? loja.lat
+            : ALEGRE_ES_CENTER.lat;
+        const baseLng =
+          loja && isValidNonZeroCoords(loja.lat, loja.lng)
+            ? loja.lng
+            : ALEGRE_ES_CENTER.lng;
+        setBranchPinCoords({ lat: baseLat, lng: baseLng });
+        setBranchPinConfirmed(false);
+        setBranchPinSource(null);
+        setBranchForm((f) => ({
+          ...f,
+          chavePix: f.chavePix || loja?.chavePix || '',
+          telefone: f.telefone || loja?.telefone || '',
+        }));
+      }
+      return next;
+    });
+  };
+
+  const handleBranchLogoUpload = async (file: File | null | undefined) => {
+    if (!file) return;
+    setBranchLogoBusy(true);
+    setBranchError(null);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setBranchForm((f) => ({ ...f, imagemUrl: dataUrl }));
+    } catch (err: unknown) {
+      setBranchError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível processar a imagem da loja.'
+      );
+    } finally {
+      setBranchLogoBusy(false);
+    }
+  };
+
+  const handleLocateBranchOnMap = async () => {
     const cidade = branchForm.cidade.trim();
     const estado = branchForm.estado.trim().toUpperCase() || 'ES';
     const endereco = branchForm.endereco.trim();
-    const telefone = branchForm.telefone.trim();
-    const categoria = branchForm.categoria.trim() || 'Delivery';
-
-    if (!nome || !cidade || !endereco || !telefone) {
-      setBranchError(
-        'Preencha nome da loja, cidade, endereço completo e telefone/WhatsApp.'
-      );
+    if (!cidade && !endereco) {
+      setBranchError('Informe o endereço ou a cidade antes de localizar no mapa.');
       return;
     }
-
-    setBranchSaving(true);
+    setBranchError(null);
+    setBranchGeoHint(null);
+    setBranchGeoBusy(true);
     try {
-      let resolvedLat: number = ALEGRE_ES_CENTER.lat;
-      let resolvedLng: number = ALEGRE_ES_CENTER.lng;
-      try {
+      const geo = await geocodeBrazilianAddressClient({
+        endereco,
+        cidade,
+        estado,
+      });
+      if (geo && isValidNonZeroCoords(geo.lat, geo.lng)) {
+        setBranchPinCoords({ lat: geo.lat, lng: geo.lng });
+        setBranchPinConfirmed(true);
+        setBranchPinSource('address');
+        setBranchGeoHint(
+          'Localização encontrada! Arraste o alfinete no mapa se precisar ajustar até a porta exata da loja.'
+        );
+        return;
+      }
+      if (cidade) {
         const geoResp = await fetch(
-          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cidade)}&count=3&language=pt&format=json`
+          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+            cidade
+          )}&count=5&language=pt&format=json`
         );
         if (geoResp.ok) {
           const geoJson = (await geoResp.json()) as {
@@ -439,16 +514,116 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           if (
             best &&
             typeof best.latitude === 'number' &&
-            typeof best.longitude === 'number'
+            typeof best.longitude === 'number' &&
+            isValidNonZeroCoords(best.latitude, best.longitude)
           ) {
-            resolvedLat = best.latitude;
-            resolvedLng = best.longitude;
+            setBranchPinCoords({ lat: best.latitude, lng: best.longitude });
+            setBranchPinConfirmed(true);
+            setBranchPinSource('address');
+            setBranchGeoHint(
+              `Mapa centralizado em ${cidade}. Toque ou arraste o alfinete até o ponto exato da loja.`
+            );
+            return;
           }
         }
-      } catch {
-        // usa coordenadas padrão se geocodificação falhar
+      }
+      setBranchError(
+        'Não encontramos esse endereço automaticamente. Toque diretamente no mapa ou arraste o alfinete para marcar o ponto exato.'
+      );
+    } catch {
+      setBranchError(
+        'Erro ao consultar o mapa. Você pode usar o botão de GPS ou arrastar o alfinete manualmente.'
+      );
+    } finally {
+      setBranchGeoBusy(false);
+    }
+  };
+
+  const handleCreateNewBranch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onCreateBranchLoja) return;
+    setBranchError(null);
+    const nome = branchForm.nome.trim();
+    const cidade = branchForm.cidade.trim();
+    const estado = branchForm.estado.trim().toUpperCase() || 'ES';
+    const endereco = branchForm.endereco.trim();
+    const telefone = branchForm.telefone.trim();
+    const categoria = branchForm.categoria.trim() || 'Delivery';
+    const categoriaOutro =
+      categoria === 'Outro' ? branchForm.categoriaOutro.trim() : '';
+
+    if (!nome || !cidade || !endereco || !telefone) {
+      setBranchError(
+        'Preencha nome da loja, cidade, endereço completo e telefone/WhatsApp.'
+      );
+      return;
+    }
+    if (categoria === 'Outro' && !categoriaOutro) {
+      setBranchError('Informe o ramo da loja quando a categoria for "Outro".');
+      return;
+    }
+
+    setBranchSaving(true);
+    try {
+      let resolvedLat: number = branchPinCoords.lat;
+      let resolvedLng: number = branchPinCoords.lng;
+      let hasConfirmedCoords =
+        branchPinConfirmed && isValidNonZeroCoords(resolvedLat, resolvedLng);
+
+      if (!hasConfirmedCoords) {
+        const directGeo = await geocodeBrazilianAddressClient({
+          endereco,
+          cidade,
+          estado,
+        });
+        if (directGeo && isValidNonZeroCoords(directGeo.lat, directGeo.lng)) {
+          resolvedLat = directGeo.lat;
+          resolvedLng = directGeo.lng;
+          hasConfirmedCoords = true;
+        } else {
+          try {
+            const geoResp = await fetch(
+              `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+                cidade
+              )}&count=3&language=pt&format=json`
+            );
+            if (geoResp.ok) {
+              const geoJson = (await geoResp.json()) as {
+                results?: Array<{
+                  latitude?: number;
+                  longitude?: number;
+                  country_code?: string;
+                }>;
+              };
+              const best =
+                geoJson.results?.find((r) => r.country_code === 'BR') ??
+                geoJson.results?.[0];
+              if (
+                best &&
+                typeof best.latitude === 'number' &&
+                typeof best.longitude === 'number' &&
+                isValidNonZeroCoords(best.latitude, best.longitude)
+              ) {
+                resolvedLat = best.latitude;
+                resolvedLng = best.longitude;
+                hasConfirmedCoords = true;
+              }
+            }
+          } catch {
+            // fallback handled below
+          }
+        }
       }
 
+      if (!hasConfirmedCoords) {
+        setBranchError(
+          'Marque a localização exata da loja no mapa (use o CEP, o botão Localizar no Mapa, o GPS ou arraste o alfinete).'
+        );
+        setBranchSaving(false);
+        return;
+      }
+
+      const isAguaGasCat = isAguaEGasCategory(categoria);
       await onCreateBranchLoja({
         nome,
         cidade,
@@ -456,6 +631,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         endereco,
         telefone,
         categoria,
+        categoriaOutro: categoriaOutro || undefined,
+        imagemUrl: branchForm.imagemUrl.trim() || undefined,
+        chavePix: branchForm.chavePix.trim() || undefined,
+        tempoEntrega: branchForm.tempoEntrega.trim() || '30-45 min',
+        usaEntregadorProprio: isAguaGasCat
+          ? true
+          : branchForm.usaEntregadorProprio,
         lat: resolvedLat,
         lng: resolvedLng,
       });
@@ -467,7 +649,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         endereco: '',
         telefone: '',
         categoria: 'Delivery',
+        categoriaOutro: '',
+        tempoEntrega: '30-45 min',
+        chavePix: '',
+        imagemUrl: '',
+        usaEntregadorProprio: false,
       });
+      setBranchPinConfirmed(false);
+      setBranchPinSource(null);
+      setBranchGeoHint(null);
       setAddBranchOpen(false);
       navigateToSection('home');
     } catch (err: unknown) {
@@ -3064,175 +3254,524 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        setBranchError(null);
-                        setAddBranchOpen((prev) => !prev);
-                      }}
-                      className="min-h-[44px] px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm shadow-[#FF6A00]/20 cursor-pointer"
+                      onClick={handleOpenAddBranchForm}
+                      className="min-h-[44px] px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm shadow-[#FF6A00]/20 cursor-pointer transition-colors"
                     >
                       <Plus className="w-4 h-4 shrink-0" />
-                      {addBranchOpen ? 'Fechar formulário' : 'Adicionar outra loja'}
+                      {addBranchOpen ? 'Fechar formulário' : 'Adicionar nova loja'}
                     </button>
                   </div>
 
                   {addBranchOpen && (
                     <form
                       onSubmit={(e) => void handleCreateNewBranch(e)}
-                      className="rounded-2xl bg-[#FFFDFB] border-2 border-[#FFBE8F] p-4 sm:p-5 space-y-3.5"
+                      className="rounded-3xl bg-white border-2 border-[#FFBE8F] overflow-hidden shadow-md"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-sm font-extrabold text-neutral-900">
-                          Cadastrar nova loja em outra cidade
-                        </h3>
+                      {/* Cabeçalho profissional da Nova Loja */}
+                      <div className="bg-gradient-to-r from-[#FF6A00] to-[#FF8533] px-5 py-4 flex items-center justify-between gap-3 text-white">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center shrink-0">
+                            <Store className="w-5 h-5 text-white" />
+                          </div>
+                          <div className="min-w-0">
+                            <h3 className="text-sm sm:text-base font-extrabold leading-tight">
+                              Cadastrar Nova Loja
+                            </h3>
+                            <p className="text-[11px] sm:text-xs text-white/90 truncate">
+                              Preencha os dados, marque o alfinete exato no mapa e comece a vender.
+                            </p>
+                          </div>
+                        </div>
                         <button
                           type="button"
                           onClick={() => setAddBranchOpen(false)}
-                          className="w-8 h-8 rounded-lg bg-[#FFF0E6] text-[#FF6A00] flex items-center justify-center cursor-pointer"
+                          aria-label="Fechar cadastro de nova loja"
+                          className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                         >
                           <X className="w-4 h-4" />
                         </button>
                       </div>
 
-                      {branchError && (
-                        <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-bold text-red-700">
-                          {branchError}
-                        </div>
-                      )}
+                      <div className="p-4 sm:p-6 space-y-6 bg-[#FFFDFB]">
+                        {branchError && (
+                          <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-bold text-red-700 flex items-start gap-2">
+                            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                            <span>{branchError}</span>
+                          </div>
+                        )}
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-extrabold text-neutral-700 mb-1">
-                            Nome da nova loja *
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={branchForm.nome}
-                            onChange={(e) =>
-                              setBranchForm((f) => ({ ...f, nome: e.target.value }))
-                            }
-                            placeholder="Ex: Pizzaria do Beto - Ibatiba"
-                            className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FFD6BA] focus:border-[#FF6A00] focus:outline-none text-xs sm:text-sm font-medium"
-                          />
+                        {/* ETAPA 1: Identidade e Contato */}
+                        <div className="space-y-4">
+                          <div className="flex items-center gap-2.5 pb-2 border-b border-[#FFE5D4]">
+                            <span className="w-6 h-6 rounded-full bg-[#FF6A00] text-white text-xs font-black flex items-center justify-center shrink-0">
+                              1
+                            </span>
+                            <div>
+                              <h4 className="text-xs sm:text-sm font-extrabold text-neutral-900">
+                                Identidade e Dados da Loja
+                              </h4>
+                              <p className="text-[11px] text-neutral-500">
+                                Nome comercial, logo opcional, categoria e contato da nova unidade.
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Upload opcional da logo da nova loja */}
+                          <div className="flex flex-wrap items-center gap-4 p-3.5 rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA]">
+                            <div className="w-16 h-16 rounded-2xl bg-white border-2 border-[#FFD6BA] overflow-hidden flex items-center justify-center shrink-0 shadow-2xs">
+                              {isSafeImageSrc(branchForm.imagemUrl) ? (
+                                <img
+                                  src={branchForm.imagemUrl}
+                                  alt="Prévia da logo"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <Store className="w-7 h-7 text-[#FF6A00]/60" />
+                              )}
+                            </div>
+                            <div className="flex-1 min-w-[180px] space-y-1.5">
+                              <p className="text-xs font-extrabold text-neutral-900">
+                                Logo ou foto da fachada (opcional)
+                              </p>
+                              <p className="text-[11px] text-neutral-500">
+                                Destaca sua nova loja na vitrine para os clientes da região.
+                              </p>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFBE8F] text-[#FF6A00] text-xs font-extrabold cursor-pointer transition-colors">
+                                  <Camera className="w-3.5 h-3.5" />
+                                  {branchLogoBusy
+                                    ? 'Processando...'
+                                    : branchForm.imagemUrl
+                                    ? 'Trocar logo'
+                                    : 'Enviar logo'}
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    disabled={branchLogoBusy}
+                                    onChange={(e) => {
+                                      void handleBranchLogoUpload(e.target.files?.[0]);
+                                      e.target.value = '';
+                                    }}
+                                    className="hidden"
+                                  />
+                                </label>
+                                {branchForm.imagemUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setBranchForm((f) => ({ ...f, imagemUrl: '' }))
+                                    }
+                                    className="h-9 px-3 rounded-xl text-[11px] font-bold text-neutral-600 hover:text-red-600 hover:bg-red-50 cursor-pointer transition-colors"
+                                  >
+                                    Remover
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div>
+                              <label className="block text-[11px] font-extrabold text-neutral-700 mb-1">
+                                Nome da nova loja *
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={branchForm.nome}
+                                onChange={(e) =>
+                                  setBranchForm((f) => ({ ...f, nome: e.target.value }))
+                                }
+                                placeholder="Ex: Pizzaria do Beto - Ibatiba"
+                                className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FFD6BA] focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 focus:outline-none text-xs sm:text-sm font-semibold text-neutral-900"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-extrabold text-neutral-700 mb-1">
+                                Categoria *
+                              </label>
+                              <select
+                                value={branchForm.categoria}
+                                onChange={(e) => {
+                                  const nextCat = e.target.value;
+                                  setBranchForm((f) => ({
+                                    ...f,
+                                    categoria: nextCat,
+                                    usaEntregadorProprio: isAguaEGasCategory(nextCat)
+                                      ? true
+                                      : f.usaEntregadorProprio,
+                                  }));
+                                }}
+                                className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FFD6BA] focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 focus:outline-none text-xs sm:text-sm font-bold text-neutral-800"
+                              >
+                                {STORE_CATEGORY_PRESETS.map((cat) => (
+                                  <option key={cat} value={cat}>
+                                    {cat}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            {branchForm.categoria === 'Outro' && (
+                              <div className="sm:col-span-2">
+                                <label className="block text-[11px] font-extrabold text-neutral-700 mb-1">
+                                  Qual o segmento da loja? *
+                                </label>
+                                <input
+                                  type="text"
+                                  required
+                                  value={branchForm.categoriaOutro}
+                                  onChange={(e) =>
+                                    setBranchForm((f) => ({
+                                      ...f,
+                                      categoriaOutro: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Ex: Floricultura, Pet Shop, Papelaria..."
+                                  className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FFD6BA] focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 focus:outline-none text-xs sm:text-sm font-medium"
+                                />
+                              </div>
+                            )}
+
+                            <div>
+                              <label className="block text-[11px] font-extrabold text-neutral-700 mb-1">
+                                Telefone / WhatsApp *
+                              </label>
+                              <input
+                                type="tel"
+                                required
+                                value={branchForm.telefone}
+                                onChange={(e) =>
+                                  setBranchForm((f) => ({
+                                    ...f,
+                                    telefone: e.target.value,
+                                  }))
+                                }
+                                placeholder="(28) 99999-0000"
+                                className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FFD6BA] focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 focus:outline-none text-xs sm:text-sm font-medium"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-extrabold text-neutral-700 mb-1">
+                                Tempo médio de preparo/entrega
+                              </label>
+                              <select
+                                value={branchForm.tempoEntrega}
+                                onChange={(e) =>
+                                  setBranchForm((f) => ({
+                                    ...f,
+                                    tempoEntrega: e.target.value,
+                                  }))
+                                }
+                                className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FFD6BA] focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 focus:outline-none text-xs sm:text-sm font-bold text-neutral-800"
+                              >
+                                <option value="15-25 min">15-25 min</option>
+                                <option value="25-35 min">25-35 min</option>
+                                <option value="30-45 min">30-45 min</option>
+                                <option value="45-60 min">45-60 min</option>
+                                <option value="60-80 min">60-80 min</option>
+                              </select>
+                            </div>
+
+                            <div className="sm:col-span-2">
+                              <label className="block text-[11px] font-extrabold text-neutral-700 mb-1">
+                                Chave PIX para repasses desta loja (opcional)
+                              </label>
+                              <input
+                                type="text"
+                                value={branchForm.chavePix}
+                                onChange={(e) =>
+                                  setBranchForm((f) => ({
+                                    ...f,
+                                    chavePix: e.target.value,
+                                  }))
+                                }
+                                placeholder="CPF, CNPJ, telefone, e-mail ou chave aleatória"
+                                className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FFD6BA] focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 focus:outline-none text-xs sm:text-sm font-mono-num"
+                              />
+                            </div>
+                          </div>
                         </div>
 
-                        <div>
-                          <label className="block text-[11px] font-extrabold text-neutral-700 mb-1">
-                            Categoria *
-                          </label>
-                          <select
-                            value={branchForm.categoria}
-                            onChange={(e) =>
-                              setBranchForm((f) => ({
-                                ...f,
-                                categoria: e.target.value,
-                              }))
-                            }
-                            className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FFD6BA] focus:border-[#FF6A00] focus:outline-none text-xs sm:text-sm font-bold text-neutral-800"
-                          >
-                            {STORE_CATEGORY_PRESETS.map((cat) => (
-                              <option key={cat} value={cat}>
-                                {cat}
-                              </option>
-                            ))}
-                          </select>
+                        {/* ETAPA 2: Endereço e Localização Exata com Alfinete no Mapa */}
+                        <div className="space-y-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#FFE5D4]">
+                            <div className="flex items-center gap-2.5">
+                              <span className="w-6 h-6 rounded-full bg-[#FF6A00] text-white text-xs font-black flex items-center justify-center shrink-0">
+                                2
+                              </span>
+                              <div>
+                                <h4 className="text-xs sm:text-sm font-extrabold text-neutral-900">
+                                  Endereço e Localização Exata no Mapa
+                                </h4>
+                                <p className="text-[11px] text-neutral-500">
+                                  Busque pelo CEP ou endereço e posicione o alfinete na porta da nova loja.
+                                </p>
+                              </div>
+                            </div>
+                            {branchPinConfirmed && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-extrabold">
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                Ponto confirmado no mapa
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                            <div className="sm:col-span-6">
+                              <label className="block text-[11px] font-extrabold text-neutral-700 mb-1">
+                                Cidade *
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={branchForm.cidade}
+                                onChange={(e) =>
+                                  setBranchForm((f) => ({
+                                    ...f,
+                                    cidade: e.target.value,
+                                  }))
+                                }
+                                placeholder="Ex: Ibatiba"
+                                className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FFD6BA] focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 focus:outline-none text-xs sm:text-sm font-medium"
+                              />
+                            </div>
+
+                            <div className="sm:col-span-2">
+                              <label className="block text-[11px] font-extrabold text-neutral-700 mb-1">
+                                UF *
+                              </label>
+                              <input
+                                type="text"
+                                maxLength={2}
+                                value={branchForm.estado}
+                                onChange={(e) =>
+                                  setBranchForm((f) => ({
+                                    ...f,
+                                    estado: e.target.value.toUpperCase(),
+                                  }))
+                                }
+                                placeholder="ES"
+                                className="w-full h-11 px-3 rounded-xl bg-white border border-[#FFD6BA] focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 focus:outline-none text-xs sm:text-sm font-bold uppercase text-center"
+                              />
+                            </div>
+
+                            <div className="sm:col-span-4 flex items-end">
+                              <button
+                                type="button"
+                                disabled={branchGeoBusy}
+                                onClick={() => void handleLocateBranchOnMap()}
+                                className="w-full h-11 px-3.5 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFBE8F] text-[#CC4E00] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+                              >
+                                {branchGeoBusy ? (
+                                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                                ) : (
+                                  <Search className="w-4 h-4 shrink-0" />
+                                )}
+                                {branchGeoBusy ? 'Buscando...' : 'Localizar no Mapa'}
+                              </button>
+                            </div>
+
+                            <div className="sm:col-span-12">
+                              <CepAddressInput
+                                label="CEP e endereço completo da loja *"
+                                required
+                                value={branchForm.endereco}
+                                onChange={(val) =>
+                                  setBranchForm((f) => ({ ...f, endereco: val }))
+                                }
+                                onCepResolved={(r) => {
+                                  setBranchForm((f) => ({
+                                    ...f,
+                                    cidade: r.cidade || f.cidade,
+                                    estado: r.uf || f.estado,
+                                  }));
+                                  if (
+                                    typeof r.lat === 'number' &&
+                                    typeof r.lng === 'number' &&
+                                    isValidNonZeroCoords(r.lat, r.lng)
+                                  ) {
+                                    setBranchPinCoords({ lat: r.lat, lng: r.lng });
+                                    setBranchPinConfirmed(true);
+                                    setBranchPinSource('cep');
+                                    setBranchGeoHint(
+                                      'CEP localizado no mapa! Se precisar, arraste o alfinete até o ponto exato da fachada.'
+                                    );
+                                  }
+                                }}
+                                onLocationResolved={({ lat, lng, source }) => {
+                                  if (!isValidNonZeroCoords(lat, lng)) return;
+                                  setBranchPinCoords({ lat, lng });
+                                  setBranchPinConfirmed(true);
+                                  setBranchPinSource(source);
+                                  setBranchError(null);
+                                  setBranchGeoHint(
+                                    'Endereço marcado no mapa! Ajuste o alfinete se necessário.'
+                                  );
+                                }}
+                                placeholder="Rua, número, bairro e cidade"
+                              />
+                            </div>
+                          </div>
+
+                          {branchGeoHint && (
+                            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-[11px] font-bold text-emerald-800 flex items-center gap-2">
+                              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                              <span>{branchGeoHint}</span>
+                            </div>
+                          )}
+
+                          {/* Mapa Interativo com Alfinete Arrastável */}
+                          <div className="rounded-2xl border-2 border-[#FFD6BA] bg-white p-3.5 sm:p-4 shadow-2xs">
+                            <AddressPinMap
+                              value={branchPinCoords}
+                              pinLabel={branchForm.nome.trim() || 'Nova loja aqui'}
+                              title="Marque o local exato da nova loja com o alfinete"
+                              helperText="Digite o CEP, clique em Localizar no Mapa, use o GPS ou toque/arraste o alfinete até a porta exata da loja."
+                              requireRealLocation={true}
+                              realLocationObtained={branchPinConfirmed}
+                              locationSource={branchPinSource}
+                              onRealLocationObtained={(coords) => {
+                                setBranchPinCoords(coords);
+                                setBranchPinConfirmed(true);
+                                setBranchPinSource('gps');
+                                setBranchError(null);
+                                setBranchGeoHint(
+                                  'Localização obtida pelo GPS! Arraste o alfinete se quiser fazer um ajuste fino.'
+                                );
+                              }}
+                              onManualPinChange={(coords) => {
+                                setBranchPinCoords(coords);
+                                setBranchPinConfirmed(true);
+                                setBranchPinSource('pin');
+                                setBranchError(null);
+                                setBranchGeoHint(
+                                  'Alfinete posicionado manualmente no ponto exato da nova loja.'
+                                );
+                              }}
+                              onChange={(coords) => {
+                                setBranchPinCoords(coords);
+                              }}
+                            />
+                          </div>
                         </div>
 
-                        <div>
-                          <label className="block text-[11px] font-extrabold text-neutral-700 mb-1">
-                            Cidade *
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={branchForm.cidade}
-                            onChange={(e) =>
-                              setBranchForm((f) => ({
-                                ...f,
-                                cidade: e.target.value,
-                              }))
-                            }
-                            placeholder="Ex: Ibatiba"
-                            className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FFD6BA] focus:border-[#FF6A00] focus:outline-none text-xs sm:text-sm font-medium"
-                          />
+                        {/* ETAPA 3: Operação e Entrega */}
+                        <div className="space-y-3">
+                          <div className="flex items-center gap-2.5 pb-2 border-b border-[#FFE5D4]">
+                            <span className="w-6 h-6 rounded-full bg-[#FF6A00] text-white text-xs font-black flex items-center justify-center shrink-0">
+                              3
+                            </span>
+                            <div>
+                              <h4 className="text-xs sm:text-sm font-extrabold text-neutral-900">
+                                Operação e Logística de Entrega
+                              </h4>
+                              <p className="text-[11px] text-neutral-500">
+                                Escolha como os pedidos desta nova loja serão entregues (pode ajustar depois).
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <button
+                              type="button"
+                              disabled={isAguaEGasCategory(branchForm.categoria)}
+                              onClick={() =>
+                                setBranchForm((f) => ({
+                                  ...f,
+                                  usaEntregadorProprio: false,
+                                }))
+                              }
+                              className={`text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer disabled:opacity-50 ${
+                                !branchForm.usaEntregadorProprio &&
+                                !isAguaEGasCategory(branchForm.categoria)
+                                  ? 'bg-[#FFF5EE] border-[#FF6A00] shadow-xs'
+                                  : 'bg-white border-[#FFD6BA] hover:bg-[#FFF8F3]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-extrabold text-neutral-900 inline-flex items-center gap-1.5">
+                                  <Bike className="w-4 h-4 text-[#FF6A00]" />
+                                  Entregadores do App
+                                </span>
+                                {!branchForm.usaEntregadorProprio &&
+                                  !isAguaEGasCategory(branchForm.categoria) && (
+                                    <CheckCircle2 className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                                  )}
+                              </div>
+                              <p className="text-[11px] text-neutral-600 mt-1">
+                                Rede de entregadores parceiros disponíveis na cidade da loja.
+                              </p>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setBranchForm((f) => ({
+                                  ...f,
+                                  usaEntregadorProprio: true,
+                                }))
+                              }
+                              className={`text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
+                                branchForm.usaEntregadorProprio ||
+                                isAguaEGasCategory(branchForm.categoria)
+                                  ? 'bg-[#FFF5EE] border-[#FF6A00] shadow-xs'
+                                  : 'bg-white border-[#FFD6BA] hover:bg-[#FFF8F3]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-extrabold text-neutral-900 inline-flex items-center gap-1.5">
+                                  <Store className="w-4 h-4 text-[#FF6A00]" />
+                                  Entregador Próprio
+                                </span>
+                                {(branchForm.usaEntregadorProprio ||
+                                  isAguaEGasCategory(branchForm.categoria)) && (
+                                  <CheckCircle2 className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                                )}
+                              </div>
+                              <p className="text-[11px] text-neutral-600 mt-1">
+                                {isAguaEGasCategory(branchForm.categoria)
+                                  ? 'Obrigatório para Água e Gás — entrega pela sua equipe.'
+                                  : 'Você usa seus próprios entregadores e configura seu frete.'}
+                              </p>
+                            </button>
+                          </div>
                         </div>
 
-                        <div>
-                          <label className="block text-[11px] font-extrabold text-neutral-700 mb-1">
-                            Estado (UF)
-                          </label>
-                          <input
-                            type="text"
-                            maxLength={2}
-                            value={branchForm.estado}
-                            onChange={(e) =>
-                              setBranchForm((f) => ({
-                                ...f,
-                                estado: e.target.value.toUpperCase(),
-                              }))
-                            }
-                            placeholder="ES"
-                            className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FFD6BA] focus:border-[#FF6A00] focus:outline-none text-xs sm:text-sm font-bold uppercase"
-                          />
+                        {/* Rodapé com ações */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#FFE5D4]">
+                          <p className="text-[11px] text-neutral-500">
+                            A nova loja já nasce vinculada à sua conta e pronta para cadastrar cardápio.
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+                            <button
+                              type="button"
+                              onClick={() => setAddBranchOpen(false)}
+                              className="h-11 px-4 rounded-xl border border-[#FFD6BA] bg-white text-xs font-bold text-neutral-700 hover:bg-[#FFF5EE] cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={branchSaving}
+                              className="h-11 px-6 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-md shadow-[#FF6A00]/25 cursor-pointer disabled:opacity-50 transition-all"
+                            >
+                              {branchSaving ? (
+                                <>
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                  Salvando nova loja...
+                                </>
+                              ) : (
+                                <>
+                                  <Check className="w-4 h-4" />
+                                  Salvar Nova Loja
+                                </>
+                              )}
+                            </button>
+                          </div>
                         </div>
-
-                        <div>
-                          <label className="block text-[11px] font-extrabold text-neutral-700 mb-1">
-                            Telefone / WhatsApp *
-                          </label>
-                          <input
-                            type="tel"
-                            required
-                            value={branchForm.telefone}
-                            onChange={(e) =>
-                              setBranchForm((f) => ({
-                                ...f,
-                                telefone: e.target.value,
-                              }))
-                            }
-                            placeholder="(28) 99999-0000"
-                            className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FFD6BA] focus:border-[#FF6A00] focus:outline-none text-xs sm:text-sm font-medium"
-                          />
-                        </div>
-
-                        <div className="sm:col-span-2">
-                          <label className="block text-[11px] font-extrabold text-neutral-700 mb-1">
-                            Endereço completo *
-                          </label>
-                          <CepAddressInput
-                            value={branchForm.endereco}
-                            onChange={(val) =>
-                              setBranchForm((f) => ({ ...f, endereco: val }))
-                            }
-                            onCepResolved={(r) =>
-                              setBranchForm((f) => ({
-                                ...f,
-                                cidade: r.cidade || f.cidade,
-                                estado: r.uf || f.estado,
-                              }))
-                            }
-                            placeholder="Rua, número, bairro e cidade"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setAddBranchOpen(false)}
-                          className="h-11 px-4 rounded-xl border border-[#FFD6BA] text-xs font-bold text-neutral-700 hover:bg-[#FFF5EE] cursor-pointer"
-                        >
-                          Cancelar
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={branchSaving}
-                          className="h-11 px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold shadow-sm shadow-[#FF6A00]/20 cursor-pointer disabled:opacity-50"
-                        >
-                          {branchSaving
-                            ? 'Salvando nova loja...'
-                            : 'Salvar Nova Loja'}
-                        </button>
                       </div>
                     </form>
                   )}
@@ -3244,51 +3783,64 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       return (
                         <div
                           key={item.id}
-                          className={`rounded-2xl p-4 border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                          className={`rounded-2xl p-4 border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
                             isCurrent
                               ? 'bg-[#FFF5EE] border-[#FF6A00]'
-                              : 'bg-white border-[#FFD6BA]'
+                              : 'bg-white border-[#FFD6BA] hover:border-[#FFBE8F]'
                           }`}
                         >
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="text-sm sm:text-base font-extrabold text-neutral-900 truncate">
-                                {item.nome}
-                              </p>
-                              {isCurrent && (
-                                <span className="px-2 py-0.5 rounded-lg bg-[#FF6A00] text-white text-[10px] font-extrabold uppercase">
-                                  Loja atual
-                                </span>
+                          <div className="flex items-start gap-3 min-w-0">
+                            <div className="w-12 h-12 rounded-xl bg-[#FFF8F3] border border-[#FFD6BA] overflow-hidden flex items-center justify-center shrink-0">
+                              {isSafeImageSrc(item.imagemUrl) ? (
+                                <img
+                                  src={item.imagemUrl}
+                                  alt={item.nome}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <Store className="w-5 h-5 text-[#FF6A00]" />
                               )}
-                              <span
-                                className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${
-                                  item.ativa
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-neutral-100 text-neutral-600'
-                                }`}
-                              >
-                                {item.ativa ? 'Aberta' : 'Fechada'}
-                              </span>
                             </div>
-                            <p className="text-xs text-neutral-600 flex flex-wrap items-center gap-x-3 gap-y-1">
-                              <span className="inline-flex items-center gap-1 font-bold text-[#CC4E00]">
-                                <MapPin className="w-3.5 h-3.5 shrink-0" />
-                                {item.cidade || 'Cidade não informada'}
-                                {item.estado ? ` - ${item.estado}` : ''}
-                              </span>
-                              <span>{item.categoria}</span>
-                              {item.telefone && (
-                                <span className="inline-flex items-center gap-1">
-                                  <Phone className="w-3 h-3 shrink-0" />
-                                  {item.telefone}
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="text-sm sm:text-base font-extrabold text-neutral-900 truncate">
+                                  {item.nome}
+                                </p>
+                                {isCurrent && (
+                                  <span className="px-2 py-0.5 rounded-lg bg-[#FF6A00] text-white text-[10px] font-extrabold uppercase">
+                                    Loja atual
+                                  </span>
+                                )}
+                                <span
+                                  className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${
+                                    item.ativa
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-neutral-100 text-neutral-600'
+                                  }`}
+                                >
+                                  {item.ativa ? 'Aberta' : 'Fechada'}
                                 </span>
-                              )}
-                            </p>
-                            {item.endereco && (
-                              <p className="text-[11px] text-neutral-500 truncate">
-                                {item.endereco}
+                              </div>
+                              <p className="text-xs text-neutral-600 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                <span className="inline-flex items-center gap-1 font-bold text-[#CC4E00]">
+                                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                                  {item.cidade || 'Cidade não informada'}
+                                  {item.estado ? ` - ${item.estado}` : ''}
+                                </span>
+                                <span>{item.categoria}</span>
+                                {item.telefone && (
+                                  <span className="inline-flex items-center gap-1">
+                                    <Phone className="w-3 h-3 shrink-0" />
+                                    {item.telefone}
+                                  </span>
+                                )}
                               </p>
-                            )}
+                              {item.endereco && (
+                                <p className="text-[11px] text-neutral-500 truncate">
+                                  {item.endereco}
+                                </p>
+                              )}
+                            </div>
                           </div>
 
                           <div className="shrink-0">

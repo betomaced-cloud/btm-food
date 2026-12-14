@@ -55,6 +55,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { AdmSignatureReviewsPanel } from './SignatureReviewGate.tsx';
 import { CepAddressInput } from './CepAddressFields.tsx';
+import { AddressPinMap, PinCoords } from './AddressPinMap.tsx';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../lib/firebase.ts';
 import {
@@ -67,8 +68,10 @@ import {
   formatGpsElapsed,
   getEffectiveDriverStatus,
   isDriverHeartbeatFresh,
+  isValidNonZeroCoords,
 } from '../lib/geo-validation.ts';
 import {
+  ALEGRE_ES_CENTER,
   ADM_SIDEBAR_TABS,
   AdmSidebarTab,
   BootstrapData,
@@ -1074,6 +1077,14 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     usaEntregadorProprio: false,
     planoMensalista: false,
   });
+  const [newLojaPinCoords, setNewLojaPinCoords] = useState<PinCoords>({
+    lat: ALEGRE_ES_CENTER.lat,
+    lng: ALEGRE_ES_CENTER.lng,
+  });
+  const [newLojaPinConfirmed, setNewLojaPinConfirmed] = useState(false);
+  const [newLojaPinSource, setNewLojaPinSource] = useState<
+    'gps' | 'cep' | 'address' | 'pin' | null
+  >(null);
   const [lojaGearId, setLojaGearId] = useState<number | null>(null);
   const [lojaGearMode, setLojaGearMode] = useState<
     'MENU' | 'TAXAS' | 'TESTES_SONS'
@@ -5893,12 +5904,28 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                             ? true
                             : newLoja.usaEntregadorProprio,
                         planoMensalista: newLoja.planoMensalista,
+                        ...(newLojaPinConfirmed &&
+                        isValidNonZeroCoords(
+                          newLojaPinCoords.lat,
+                          newLojaPinCoords.lng
+                        )
+                          ? {
+                              lat: newLojaPinCoords.lat,
+                              lng: newLojaPinCoords.lng,
+                            }
+                          : {}),
                       }),
                     }),
                   'Loja cadastrada com sucesso! Já liberada para entrar com e-mail e senha.'
                 );
                 if (res) {
                   setAddLojaOpen(false);
+                  setNewLojaPinCoords({
+                    lat: ALEGRE_ES_CENTER.lat,
+                    lng: ALEGRE_ES_CENTER.lng,
+                  });
+                  setNewLojaPinConfirmed(false);
+                  setNewLojaPinSource(null);
                   setNewLoja({
                     nome: '',
                     categoria: 'Delivery',
@@ -6072,9 +6099,28 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     onChange={(nextVal) =>
                       setNewLoja((f) => ({ ...f, endereco: nextVal }))
                     }
-                    onCepResolved={(r) =>
-                      setNewLoja((f) => ({ ...f, cidade: r.cidade || f.cidade }))
-                    }
+                    onCepResolved={(r) => {
+                      setNewLoja((f) => ({
+                        ...f,
+                        cidade: r.cidade || f.cidade,
+                        estado: r.uf || f.estado,
+                      }));
+                      if (
+                        typeof r.lat === 'number' &&
+                        typeof r.lng === 'number' &&
+                        isValidNonZeroCoords(r.lat, r.lng)
+                      ) {
+                        setNewLojaPinCoords({ lat: r.lat, lng: r.lng });
+                        setNewLojaPinConfirmed(true);
+                        setNewLojaPinSource('cep');
+                      }
+                    }}
+                    onLocationResolved={({ lat, lng, source }) => {
+                      if (!isValidNonZeroCoords(lat, lng)) return;
+                      setNewLojaPinCoords({ lat, lng });
+                      setNewLojaPinConfirmed(true);
+                      setNewLojaPinSource(source);
+                    }}
                     placeholder="Rua, número, bairro e cidade"
                   />
                 </div>
@@ -6094,6 +6140,28 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono-num"
                   />
                 </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <AddressPinMap
+                  value={newLojaPinCoords}
+                  pinLabel={newLoja.nome.trim() || 'Nova loja aqui'}
+                  title="Localização exata da loja no mapa (alfinete)"
+                  helperText="Busque pelo CEP acima, use o GPS ou toque/arraste o alfinete no ponto exato da loja."
+                  realLocationObtained={newLojaPinConfirmed}
+                  locationSource={newLojaPinSource}
+                  onRealLocationObtained={(coords) => {
+                    setNewLojaPinCoords(coords);
+                    setNewLojaPinConfirmed(true);
+                    setNewLojaPinSource('gps');
+                  }}
+                  onManualPinChange={(coords) => {
+                    setNewLojaPinCoords(coords);
+                    setNewLojaPinConfirmed(true);
+                    setNewLojaPinSource('pin');
+                  }}
+                  onChange={(coords) => setNewLojaPinCoords(coords)}
+                />
               </div>
 
               <div className="flex flex-wrap gap-4 pt-1 text-xs font-bold text-slate-700">
