@@ -985,6 +985,8 @@ export const DEFAULT_GFOOD_STORE_FEE_TABLE: GfoodStoreFeeRow[] = [
 
 export const DEFAULT_TAXA_ENTREGADOR_APP_PCT = 25;
 export const DEFAULT_TAXA_LOJA_APP_PCT = 4.7;
+export const DEFAULT_ENTREGADOR_APP_TAXA_INICIAL = 3.5;
+export const DEFAULT_ENTREGADOR_APP_VALOR_KM = 1.0;
 
 export const DEFAULT_TRANSITO_MENSAGENS: string[] = [
   'Use sempre o capacete bem afivelado — sua segurança vem em primeiro lugar.',
@@ -998,6 +1000,8 @@ export const DEFAULT_TRANSITO_MENSAGENS: string[] = [
 export interface GfoodPlatformRules {
   taxaEntregadorAppPct: number;
   taxaLojaAppPct: number;
+  entregadorAppTaxaInicial: number;
+  entregadorAppValorKm: number;
   raioClientePadraoKm: number;
   raioClienteCapitalKm: number;
   coberturaEntregaKm: number;
@@ -1081,6 +1085,19 @@ export function parseGfoodPlatformRules(
     taxaLojaAppPct: Math.min(
       100,
       Math.max(0, Math.round(rawLojaPct * 100) / 100)
+    ),
+    entregadorAppTaxaInicial: Math.max(
+      0,
+      Math.round(
+        (numMap.entregador_app_taxa_inicial ??
+          DEFAULT_ENTREGADOR_APP_TAXA_INICIAL) * 100
+      ) / 100
+    ),
+    entregadorAppValorKm: Math.max(
+      0,
+      Math.round(
+        (numMap.entregador_app_valor_km ?? DEFAULT_ENTREGADOR_APP_VALOR_KM) * 100
+      ) / 100
     ),
     raioClientePadraoKm: Math.max(1, numMap.raio_cliente_padrao_km ?? 7),
     raioClienteCapitalKm: Math.max(1, numMap.raio_cliente_capital_km ?? 10),
@@ -1916,15 +1933,39 @@ export function calculateOrderPricing(params: {
 
   const isOwnDriver = entregadorOrigem === 'PROPRIO';
 
-  const feeLookup = isPickup
-    ? {
-        foraAreaEntrega: false,
-        tierLabel: 'Retirada',
-        entregadorCents: 0,
-        appCents: 0,
-        totalCents: 0,
-      }
-    : getDeliveryFeeFromTableCents(safeDist, maxAllowedKm);
+  const effectiveMaxAllowedKm =
+    params.maxAllowedKm !== undefined && Number.isFinite(Number(params.maxAllowedKm))
+      ? Math.max(1, Number(params.maxAllowedKm))
+      : platformRules && Number.isFinite(Number(platformRules.coberturaEntregaKm))
+      ? Math.max(1, Number(platformRules.coberturaEntregaKm))
+      : maxAllowedKm;
+
+  const resolvedAppTaxaInicial =
+    platformRules && Number.isFinite(Number(platformRules.entregadorAppTaxaInicial))
+      ? Math.max(0, Number(platformRules.entregadorAppTaxaInicial))
+      : DEFAULT_ENTREGADOR_APP_TAXA_INICIAL;
+  const resolvedAppValorKm =
+    platformRules && Number.isFinite(Number(platformRules.entregadorAppValorKm))
+      ? Math.max(0, Number(platformRules.entregadorAppValorKm))
+      : DEFAULT_ENTREGADOR_APP_VALOR_KM;
+
+  const isOutOfRange = !isPickup && safeDist > effectiveMaxAllowedKm;
+  const appDeliveryTotalCents =
+    isPickup || isOutOfRange
+      ? 0
+      : Math.max(
+          0,
+          toCents(roundMoney(resolvedAppTaxaInicial + safeDist * resolvedAppValorKm))
+        );
+  const feeLookup = {
+    foraAreaEntrega: isOutOfRange,
+    tierLabel: isPickup
+      ? 'Retirada'
+      : isOutOfRange
+      ? `Acima de ${effectiveMaxAllowedKm}km`
+      : `${safeDist.toFixed(1)}km`,
+    totalCents: appDeliveryTotalCents,
+  };
 
   const taxaEntregaCents = qualifiesFreeShipping ? 0 : feeLookup.totalCents;
   const grossTotalCents = subtotalCents + taxaEntregaCents;

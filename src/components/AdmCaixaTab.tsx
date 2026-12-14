@@ -247,6 +247,26 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     setCoberturaEntregaKmInput(String(admPlatformRules.coberturaEntregaKm));
   }, [admPlatformRules.raioEntregadorKm, admPlatformRules.coberturaEntregaKm]);
 
+  // Taxa do Entregador do App (Taxa inicial + Valor por Km, igual ao app da loja)
+  const [entregadorAppTaxaInicialInput, setEntregadorAppTaxaInicialInput] = useState(
+    admPlatformRules.entregadorAppTaxaInicial.toFixed(2).replace('.', ',')
+  );
+  const [entregadorAppValorKmInput, setEntregadorAppValorKmInput] = useState(
+    admPlatformRules.entregadorAppValorKm.toFixed(2).replace('.', ',')
+  );
+
+  useEffect(() => {
+    setEntregadorAppTaxaInicialInput(
+      admPlatformRules.entregadorAppTaxaInicial.toFixed(2).replace('.', ',')
+    );
+    setEntregadorAppValorKmInput(
+      admPlatformRules.entregadorAppValorKm.toFixed(2).replace('.', ',')
+    );
+  }, [
+    admPlatformRules.entregadorAppTaxaInicial,
+    admPlatformRules.entregadorAppValorKm,
+  ]);
+
   // Ajuste Financeiro config state
   const savedAjuste = useMemo(
     () => parseCaixaAjusteFinanceiro(data.configuracoes),
@@ -1266,6 +1286,187 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             </button>
           </form>
 
+          {/* 1B. Taxa do Entregador do App (Taxa inicial + Valor por Km — igual ao app da loja) */}
+          {(() => {
+            const parsedInicial = Number(
+              entregadorAppTaxaInicialInput.replace(',', '.').trim()
+            );
+            const parsedKm = Number(
+              entregadorAppValorKmInput.replace(',', '.').trim()
+            );
+            const validPreview =
+              Number.isFinite(parsedInicial) &&
+              parsedInicial >= 0 &&
+              Number.isFinite(parsedKm) &&
+              parsedKm >= 0;
+            const simKms = [1, 2, 4];
+            return (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const taxaInicial = Number(
+                    entregadorAppTaxaInicialInput.replace(',', '.').trim()
+                  );
+                  const valorKm = Number(
+                    entregadorAppValorKmInput.replace(',', '.').trim()
+                  );
+                  if (!Number.isFinite(taxaInicial) || taxaInicial < 0) {
+                    onNotify(
+                      'err',
+                      'Informe uma Taxa inicial válida (R$ 0,00 ou maior).'
+                    );
+                    return;
+                  }
+                  if (!Number.isFinite(valorKm) || valorKm < 0) {
+                    onNotify(
+                      'err',
+                      'Informe um Valor por Km válido (R$ 0,00 ou maior).'
+                    );
+                    return;
+                  }
+                  await runAdmCall(
+                    () =>
+                      apiFetch('/api/configuracoes', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          items: [
+                            {
+                              chave: 'entregador_app_taxa_inicial',
+                              valor: String(Math.round(taxaInicial * 100) / 100),
+                            },
+                            {
+                              chave: 'entregador_app_valor_km',
+                              valor: String(Math.round(valorKm * 100) / 100),
+                            },
+                          ],
+                        }),
+                      }),
+                    'Taxa do Entregador do App atualizada! Já valendo para os próximos pedidos.'
+                  );
+                }}
+                className="bg-white border border-slate-200 rounded-xl p-5 space-y-3.5 shadow-xs"
+              >
+                <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                  <div className="space-y-0.5">
+                    <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                      <Motorbike className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                      Taxa do Entregador do App (Taxa Inicial + Km)
+                    </h2>
+                    <p className="text-[11px] text-slate-500">
+                      Mesmo modelo da loja: Taxa inicial + (Km × Valor por Km). Atual:{' '}
+                      <strong className="font-mono-num text-[#FF6A00]">
+                        {formatBRL(admPlatformRules.entregadorAppTaxaInicial)} +{' '}
+                        {formatBRL(admPlatformRules.entregadorAppValorKm)}/km
+                      </strong>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Taxa inicial (R$) *
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-extrabold text-slate-400">
+                        R$
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        required
+                        placeholder="Ex: 3,50"
+                        value={entregadorAppTaxaInicialInput}
+                        onChange={(e) =>
+                          setEntregadorAppTaxaInicialInput(
+                            e.target.value.replace(/[^0-9.,]/g, '')
+                          )
+                        }
+                        className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 text-xs font-mono-num font-bold focus:outline-none focus:border-[#FF6A00]"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Valor por Km (R$) *
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-extrabold text-slate-400">
+                        R$
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        required
+                        placeholder="Ex: 1,50"
+                        value={entregadorAppValorKmInput}
+                        onChange={(e) =>
+                          setEntregadorAppValorKmInput(
+                            e.target.value.replace(/[^0-9.,]/g, '')
+                          )
+                        }
+                        className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 text-xs font-mono-num font-bold focus:outline-none focus:border-[#FF6A00]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {validPreview && (
+                  <div className="rounded-lg bg-[#FFF8F3] border border-[#FFD6BA] p-3 space-y-1.5 text-[11px] text-slate-800">
+                    <p className="font-extrabold text-[#FF6A00] uppercase tracking-wide text-[10px]">
+                      Simulação em tempo real (Frete cliente → BTM / Entregador)
+                    </p>
+                    <div className="space-y-1">
+                      {simKms.map((km) => {
+                        const freteCents = Math.round(
+                          (parsedInicial + km * parsedKm) * 100
+                        );
+                        const appPartCents = Math.round(
+                          (freteCents * parsedTaxaEntregadorPreview) / 100
+                        );
+                        const driverPartCents = Math.max(
+                          0,
+                          freteCents - appPartCents
+                        );
+                        return (
+                          <div
+                            key={km}
+                            className="flex flex-wrap items-center justify-between gap-1.5"
+                          >
+                            <span>
+                              Entrega de <strong>{km} km</strong>:{' '}
+                              <strong className="font-mono-num text-slate-900">
+                                {formatBRL(freteCents / 100)}
+                              </strong>
+                            </span>
+                            <span className="font-mono-num text-[10px] sm:text-[11px]">
+                              BTM{' '}
+                              <strong className="text-[#FF6A00]">
+                                {formatBRL(appPartCents / 100)}
+                              </strong>{' '}
+                              · Entregador{' '}
+                              <strong className="text-emerald-700">
+                                {formatBRL(driverPartCents / 100)}
+                              </strong>
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isWorking}
+                  className="h-10 px-5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  Salvar Taxa do Entregador do App
+                </button>
+              </form>
+            );
+          })()}
+
           {/* 2. Chave PIX da BTM */}
           <form
             onSubmit={async (e) => {
@@ -1300,7 +1501,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 'Chave PIX da BTM atualizada!'
               );
             }}
-            className="bg-white border border-slate-200 rounded-xl p-5 space-y-3.5 shadow-xs"
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-3.5 shadow-xs lg:col-span-2"
           >
             <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
               <Wallet className="w-4 h-4 text-[#FF6A00]" />
@@ -1911,6 +2112,10 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
               <p className="text-[11px] text-slate-500 mt-1">
                 Loja {formatPctLabel(admPlatformRules.taxaLojaAppPct)}% · Entrega{' '}
                 {formatPctLabel(admPlatformRules.taxaEntregadorAppPct)}%
+              </p>
+              <p className="text-[10px] text-slate-500 mt-0.5 font-mono-num">
+                Frete App: {formatBRL(admPlatformRules.entregadorAppTaxaInicial)} +{' '}
+                {formatBRL(admPlatformRules.entregadorAppValorKm)}/km
               </p>
             </div>
 
