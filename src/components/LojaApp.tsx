@@ -4971,7 +4971,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 (p) =>
                   p.status !== 'CANCELADO' &&
                   p.status !== 'DEVOLVIDO' &&
-                  p.status !== 'NAO_DEVOLVIDO'
+                  p.status !== 'NAO_DEVOLVIDO' &&
+                  (p.status !== 'AGUARDANDO_CONFIRMACAO' || Boolean(p.pixConfirmado))
               );
               const totalValorCents = validPedidos.reduce(
                 (acc, p) => acc + Math.max(0, toCents(p.valorLoja) + toCents(p.taxaLoja)),
@@ -4981,6 +4982,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 (acc, p) => acc + toCents(p.taxaLoja),
                 0
               );
+              const saldoAReceberCaixaCents = Math.max(0, toCents(loja?.saldoReceber));
+              const totalJaPagoCaixaCents = Math.max(0, toCents(loja?.totalPago));
               const totalReceberLojaCents = validPedidos.reduce(
                 (acc, p) => acc + toCents(p.valorLoja),
                 0
@@ -4999,17 +5002,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             Extrato Financeiro da Loja
                           </h2>
                           <p className="text-xs text-white/90">
-                            Resumo de vendas e valores a receber da sua loja.
+                            Valores confirmados sincronizados com o Caixa ADM.
                           </p>
                         </div>
                       </div>
                     </div>
 
                     <div className="p-3.5 sm:p-5 space-y-3.5">
-                      <div className="grid grid-cols-3 gap-2 sm:gap-3 text-xs">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 text-xs">
                         <div className="rounded-xl sm:rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] px-2.5 py-2 sm:p-3 min-w-0">
                           <span className="text-[10px] sm:text-[11px] text-neutral-500 font-bold block truncate">
-                            Total pedidos
+                            Vendas pagas
                           </span>
                           <strong className="text-sm sm:text-lg font-extrabold font-mono-num tabular-nums text-neutral-900 mt-0.5 block truncate">
                             {formatCentsBRL(totalValorCents)}
@@ -5025,11 +5028,22 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         </div>
                         <div className="rounded-xl sm:rounded-2xl border border-emerald-200 bg-emerald-50 px-2.5 py-2 sm:p-3 min-w-0">
                           <span className="text-[10px] sm:text-[11px] text-emerald-800 font-bold block truncate">
-                            Loja recebe
+                            A receber (Caixa)
                           </span>
                           <strong className="text-sm sm:text-lg font-extrabold font-mono-num tabular-nums text-emerald-700 mt-0.5 block truncate">
-                            {formatCentsBRL(totalReceberLojaCents)}
+                            {formatCentsBRL(saldoAReceberCaixaCents)}
                           </strong>
+                        </div>
+                        <div className="rounded-xl sm:rounded-2xl border border-neutral-200 bg-neutral-50 px-2.5 py-2 sm:p-3 min-w-0">
+                          <span className="text-[10px] sm:text-[11px] text-neutral-600 font-bold block truncate">
+                            Já pago · Total líq.
+                          </span>
+                          <strong className="text-sm sm:text-lg font-extrabold font-mono-num tabular-nums text-neutral-900 mt-0.5 block truncate">
+                            {formatCentsBRL(totalJaPagoCaixaCents)}
+                          </strong>
+                          <span className="text-[10px] text-neutral-500 font-mono-num block truncate">
+                            Pedidos: {formatCentsBRL(totalReceberLojaCents)}
+                          </span>
                         </div>
                       </div>
 

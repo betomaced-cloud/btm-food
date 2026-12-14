@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -12,11 +12,13 @@ import {
   KeyRound,
   Lock,
   Motorbike,
+  Radar,
   RefreshCw,
   RotateCcw,
   Search,
   Settings,
   Store,
+  Trash2,
   TrendingUp,
   Wallet,
   X,
@@ -40,10 +42,18 @@ import {
   isPedidoConfirmedPaid,
   parseCaixaAjusteFinanceiro,
   parseCaixaMovimentacoes,
+  parseCaixaResetAtIso,
+  parseCaixaResetAtMs,
   toCents,
 } from '../types/btm.ts';
 
-type CaixaSubTab = 'RESUMO' | 'LOJISTAS' | 'ENTREGADORES' | 'DEVOLUCOES' | 'EXTRATO';
+type CaixaSubTab =
+  | 'RESUMO'
+  | 'LOJISTAS'
+  | 'ENTREGADORES'
+  | 'DEVOLUCOES'
+  | 'EXTRATO'
+  | 'ZERAR_SALDOS';
 type PeriodFilter = 'TODOS' | 'HOJE' | '7D' | '30D';
 type StatusPayFilter = 'TODOS' | 'A_PAGAR' | 'PAGOS';
 type DevolucaoTabFilter = 'PENDENTES' | 'TODOS' | 'DEVOLVIDOS';
@@ -219,6 +229,24 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const [pinNovoInput, setPinNovoInput] = useState('');
   const [pinConfirmInput, setPinConfirmInput] = useState('');
 
+  // Exclusivo: Limpar / Zerar Saldos para começar do zero
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resetPinInput, setResetPinInput] = useState('');
+  const [resetZerarClientes, setResetZerarClientes] = useState(false);
+
+  // Distância de cobertura do entregador / loja (sincronizado com a aba Map)
+  const [raioEntregadorKmInput, setRaioEntregadorKmInput] = useState(
+    String(admPlatformRules.raioEntregadorKm)
+  );
+  const [coberturaEntregaKmInput, setCoberturaEntregaKmInput] = useState(
+    String(admPlatformRules.coberturaEntregaKm)
+  );
+
+  useEffect(() => {
+    setRaioEntregadorKmInput(String(admPlatformRules.raioEntregadorKm));
+    setCoberturaEntregaKmInput(String(admPlatformRules.coberturaEntregaKm));
+  }, [admPlatformRules.raioEntregadorKm, admPlatformRules.coberturaEntregaKm]);
+
   // Ajuste Financeiro config state
   const savedAjuste = useMemo(
     () => parseCaixaAjusteFinanceiro(data.configuracoes),
@@ -234,6 +262,23 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     () => parseCaixaMovimentacoes(data.configuracoes),
     [data.configuracoes]
   );
+
+  const caixaResetAtIso = useMemo(
+    () => parseCaixaResetAtIso(data.configuracoes),
+    [data.configuracoes]
+  );
+  const caixaResetAtMs = useMemo(
+    () => parseCaixaResetAtMs(data.configuracoes),
+    [data.configuracoes]
+  );
+
+  const activeCaixaPedidos = useMemo(() => {
+    if (caixaResetAtMs <= 0) return data.pedidos;
+    return data.pedidos.filter((p) => {
+      const pMs = Date.parse(p.createdAt || '');
+      return !Number.isFinite(pMs) || pMs > caixaResetAtMs;
+    });
+  }, [data.pedidos, caixaResetAtMs]);
 
   const lojasById = useMemo(() => {
     const map = new Map<number, Loja>();
@@ -269,14 +314,14 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
   const unmigratedPaidOrdersCount = useMemo(() => {
     let count = 0;
-    for (const p of data.pedidos) {
+    for (const p of activeCaixaPedidos) {
       if (persistedEntradaPedidoIds.has(p.id)) continue;
       if (!isPedidoConfirmedPaid(p)) continue;
       if (getPedidoEffectiveTotalCents(p) <= 0) continue;
       count += 1;
     }
     return count;
-  }, [data.pedidos, persistedEntradaPedidoIds]);
+  }, [activeCaixaPedidos, persistedEntradaPedidoIds]);
 
   const metrics = useMemo(() => {
     const now = new Date();
@@ -293,6 +338,12 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     let recebimentosExtrasCents = 0;
     let saidasPagamentosCents = 0;
     let devolucoesCents = 0;
+    let perdaNaoRecuperadaDevolucaoTotalCents = 0;
+
+    const pedidosById = new Map<number, Pedido>();
+    for (const p of data.pedidos) {
+      pedidosById.set(p.id, p);
+    }
 
     // 1. Contabiliza movimentações persistidas no extrato do Caixa
     for (const m of movimentacoes) {
@@ -309,22 +360,34 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
         saidasPagamentosCents += valCents;
       } else if (m.direcao === 'DEVOLUCAO') {
         devolucoesCents += valCents;
-        // Desconta devolução do lucro nos respectivos períodos
-        if (isInPeriod(m.dataHora, 'HOJE', nowMs)) {
-          lucroHojeCents -= valCents;
-        }
-        if (isInPeriod(m.dataHora, '7D', nowMs)) {
-          lucroSemanaCents -= valCents;
-        }
-        if (isSameCalendarMonth(m.dataHora, now)) {
-          lucroMesCents -= valCents;
+        // O valorApp do pedido devolvido já é excluído abaixo (!isRefunded).
+        // Só abate do lucro eventual prejuízo líquido não recuperado de lojista + entregador.
+        const descLojaCents = Math.max(0, toCents(m.descontoLojista));
+        const descEntCents = Math.max(0, toCents(m.descontoEntregador));
+        const linkedPedido = m.pedidoId ? pedidosById.get(m.pedidoId) : undefined;
+        const pedidoAppCents = linkedPedido ? Math.max(0, toCents(linkedPedido.valorApp)) : 0;
+        const perdaAppExtraCents = Math.max(
+          0,
+          valCents - descLojaCents - descEntCents - pedidoAppCents
+        );
+        perdaNaoRecuperadaDevolucaoTotalCents += perdaAppExtraCents;
+        if (perdaAppExtraCents > 0) {
+          if (isInPeriod(m.dataHora, 'HOJE', nowMs)) {
+            lucroHojeCents -= perdaAppExtraCents;
+          }
+          if (isInPeriod(m.dataHora, '7D', nowMs)) {
+            lucroSemanaCents -= perdaAppExtraCents;
+          }
+          if (isSameCalendarMonth(m.dataHora, now)) {
+            lucroMesCents -= perdaAppExtraCents;
+          }
         }
       }
     }
 
-    // 2. Soma pedidos confirmados/pagos que ainda não foram migrados para o extrato
+    // 2. Soma pedidos confirmados/pagos após a última limpeza que ainda não foram migrados
     //    e calcula o Lucro BTM (soma das Taxas BTM dos pedidos pagos)
-    for (const p of data.pedidos) {
+    for (const p of activeCaixaPedidos) {
       if (!isPedidoConfirmedPaid(p)) continue;
       const brutoCents = getPedidoEffectiveTotalCents(p);
 
@@ -364,7 +427,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
     const entradasCents = entradasPedidosEmCaixaCents + recebimentosExtrasCents;
     const saldoEmCaixaCents = entradasCents - saidasPagamentosCents - devolucoesCents;
-    const lucroLiquidoTotalCents = totalTaxaAppCents - devolucoesCents;
+    const lucroLiquidoTotalCents = totalTaxaAppCents - perdaNaoRecuperadaDevolucaoTotalCents;
 
     return {
       lucroHojeCents,
@@ -382,7 +445,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       saldoEmCaixaCents,
     };
   }, [
-    data.pedidos,
+    activeCaixaPedidos,
     data.lojas,
     data.entregadores,
     movimentacoes,
@@ -406,7 +469,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       recentOrders: [],
     });
 
-    const sortedPedidos = [...data.pedidos].sort(
+    const sortedPedidos = [...activeCaixaPedidos].sort(
       (a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')
     );
 
@@ -458,7 +521,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     }
 
     return { lojaCustomerPayMap: lojaMap, driverCustomerPayMap: driverMap };
-  }, [data.pedidos]);
+  }, [activeCaixaPedidos]);
 
   // Last payment lookup per target
   const lastPayByLojaId = useMemo(() => {
@@ -484,7 +547,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   // Driver deliveries + gorjetas summary
   const driverEarningsBreakdown = useMemo(() => {
     const map = new Map<number, { corridas: number; entregasCents: number; gorjetasCents: number }>();
-    for (const p of data.pedidos) {
+    for (const p of activeCaixaPedidos) {
       if (!p.entregadorId || p.status === 'CANCELADO') continue;
       const cur = map.get(p.entregadorId) ?? { corridas: 0, entregasCents: 0, gorjetasCents: 0 };
       cur.corridas += 1;
@@ -493,7 +556,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       map.set(p.entregadorId, cur);
     }
     return map;
-  }, [data.pedidos]);
+  }, [activeCaixaPedidos]);
 
   // Cities available for Lojistas filter
   const cidadesLojas = useMemo(() => {
@@ -525,7 +588,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
         }
         if (lojaPeriodFilter !== 'TODOS') {
           const lastPay = lastPayByLojaId.get(l.id);
-          const hasPedidoInPeriod = data.pedidos.some(
+          const hasPedidoInPeriod = activeCaixaPedidos.some(
             (p) => p.lojaId === l.id && isInPeriod(p.createdAt, lojaPeriodFilter, nowMs)
           );
           const hasPayInPeriod = Boolean(
@@ -538,7 +601,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       .sort((a, b) => toCents(b.saldoReceber) - toCents(a.saldoReceber));
   }, [
     data.lojas,
-    data.pedidos,
+    activeCaixaPedidos,
     lojaSearch,
     lojaStatusFilter,
     lojaCityFilter,
@@ -580,7 +643,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
         }
         if (driverPeriodFilter !== 'TODOS') {
           const lastPay = lastPayByDriverId.get(e.id);
-          const hasPedidoInPeriod = data.pedidos.some(
+          const hasPedidoInPeriod = activeCaixaPedidos.some(
             (p) => p.entregadorId === e.id && isInPeriod(p.createdAt, driverPeriodFilter, nowMs)
           );
           const hasPayInPeriod = Boolean(
@@ -593,7 +656,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       .sort((a, b) => toCents(b.saldoReceber) - toCents(a.saldoReceber));
   }, [
     data.entregadores,
-    data.pedidos,
+    activeCaixaPedidos,
     driverSearch,
     driverStatusFilter,
     driverPeriodFilter,
@@ -617,7 +680,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   // Devoluções list
   const pedidosDevolucao = useMemo(() => {
     const q = normStr(devolucaoSearch);
-    return data.pedidos.filter((p) => {
+    return activeCaixaPedidos.filter((p) => {
       const alreadyRefunded = p.status === 'DEVOLVIDO' || refundedPedidoIds.has(p.id);
       const isPending =
         !alreadyRefunded &&
@@ -633,11 +696,11 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       }
       return true;
     });
-  }, [data.pedidos, devolucaoFilter, devolucaoSearch, refundedPedidoIds, lojasById]);
+  }, [activeCaixaPedidos, devolucaoFilter, devolucaoSearch, refundedPedidoIds, lojasById]);
 
   const pendingDevolucoesCount = useMemo(
     () =>
-      data.pedidos.filter((p) => {
+      activeCaixaPedidos.filter((p) => {
         const alreadyRefunded = p.status === 'DEVOLVIDO' || refundedPedidoIds.has(p.id);
         return (
           !alreadyRefunded &&
@@ -646,7 +709,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             p.status === 'CANCELADO')
         );
       }).length,
-    [data.pedidos, refundedPedidoIds]
+    [activeCaixaPedidos, refundedPedidoIds]
   );
 
   // Unified Extrato (Entradas de pedidos deduplicadas + Movimentações do Caixa)
@@ -686,8 +749,8 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       });
     }
 
-    // 2. Pedidos pagos antigos ainda não migrados (sem duplicar com movimentacoes)
-    for (const p of data.pedidos) {
+    // 2. Pedidos pagos após a última limpeza ainda não migrados (sem duplicar com movimentacoes)
+    for (const p of activeCaixaPedidos) {
       if (persistedEntradaPedidoIds.has(p.id)) continue;
       if (!isPedidoConfirmedPaid(p)) continue;
       const brutoCents = getPedidoEffectiveTotalCents(p);
@@ -727,7 +790,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       return true;
     });
   }, [
-    data.pedidos,
+    activeCaixaPedidos,
     movimentacoes,
     persistedEntradaPedidoIds,
     lojasById,
@@ -791,9 +854,12 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     setPayPinInput('');
   };
 
+  const payInFlightRef = useRef(false);
+  const refundInFlightRef = useRef(false);
+
   const handleConfirmPay = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!payModal) return;
+    if (!payModal || payInFlightRef.current) return;
     const parsedValor = Number(payValorInput.replace(/\./g, '').replace(',', '.').trim());
     if (!Number.isFinite(parsedValor) || parsedValor <= 0) {
       onNotify('err', 'Informe um valor válido maior que zero.');
@@ -804,25 +870,30 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       onNotify('err', 'Digite o PIN de 4 dígitos para confirmar o pagamento.');
       return;
     }
-    const ok = await runAdmCall(
-      () =>
-        apiFetch('/api/adm/caixa/pagar', {
-          method: 'POST',
-          body: JSON.stringify({
-            tipo: payModal.tipo,
-            id: payModal.id,
-            valor: parsedValor,
-            formaPagamento: payForma,
-            motivo: payMotivo.trim(),
-            admNome,
-            pin: cleanPin,
+    payInFlightRef.current = true;
+    try {
+      const ok = await runAdmCall(
+        () =>
+          apiFetch('/api/adm/caixa/pagar', {
+            method: 'POST',
+            body: JSON.stringify({
+              tipo: payModal.tipo,
+              id: payModal.id,
+              valor: parsedValor,
+              formaPagamento: payForma,
+              motivo: payMotivo.trim(),
+              admNome,
+              pin: cleanPin,
+            }),
           }),
-        }),
-      `Pagamento de ${formatBRL(parsedValor)} via ${payForma} registrado como PAGO!`
-    );
-    if (ok) {
-      setPayPinInput('');
-      setPayModal(null);
+        `Pagamento de ${formatBRL(parsedValor)} via ${payForma} registrado como PAGO!`
+      );
+      if (ok) {
+        setPayPinInput('');
+        setPayModal(null);
+      }
+    } finally {
+      payInFlightRef.current = false;
     }
   };
 
@@ -837,7 +908,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
   const handleConfirmRefund = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!refundModalPedido) return;
+    if (!refundModalPedido || refundInFlightRef.current) return;
     const parsedValor = Number(refundValorInput.replace(/\./g, '').replace(',', '.').trim());
     if (!Number.isFinite(parsedValor) || parsedValor <= 0) {
       onNotify('err', 'Informe um valor de devolução maior que zero.');
@@ -852,24 +923,29 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       onNotify('err', 'Digite o PIN de 4 dígitos para confirmar a devolução.');
       return;
     }
-    const ok = await runAdmCall(
-      () =>
-        apiFetch('/api/adm/caixa/devolver-cliente', {
-          method: 'POST',
-          body: JSON.stringify({
-            pedidoId: refundModalPedido.id,
-            valor: parsedValor,
-            formaDevolucao: refundForma,
-            motivo: refundMotivo.trim(),
-            admNome,
-            pin: cleanPin,
+    refundInFlightRef.current = true;
+    try {
+      const ok = await runAdmCall(
+        () =>
+          apiFetch('/api/adm/caixa/devolver-cliente', {
+            method: 'POST',
+            body: JSON.stringify({
+              pedidoId: refundModalPedido.id,
+              valor: parsedValor,
+              formaDevolucao: refundForma,
+              motivo: refundMotivo.trim(),
+              admNome,
+              pin: cleanPin,
+            }),
           }),
-        }),
-      `Devolução de ${formatBRL(parsedValor)} (${refundForma}) registrada e abatida do lojista e entregador!`
-    );
-    if (ok) {
-      setRefundPinInput('');
-      setRefundModalPedido(null);
+        `Devolução de ${formatBRL(parsedValor)} (${refundForma}) registrada e abatida do lojista e entregador!`
+      );
+      if (ok) {
+        setRefundPinInput('');
+        setRefundModalPedido(null);
+      }
+    } finally {
+      refundInFlightRef.current = false;
     }
   };
 
@@ -945,6 +1021,85 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       'Ajustes financeiros salvos com sucesso!'
     );
   };
+
+  const handleSaveCoverageKm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const entKm = Number(raioEntregadorKmInput.replace(',', '.').trim());
+    const cobKm = Number(coberturaEntregaKmInput.replace(',', '.').trim());
+    if (!Number.isFinite(entKm) || entKm < 1 || entKm > 100) {
+      onNotify('err', 'Informe uma distância válida para o entregador entre 1 e 100 km.');
+      return;
+    }
+    if (!Number.isFinite(cobKm) || cobKm < 1 || cobKm > 100) {
+      onNotify('err', 'Informe uma distância de cobertura válida entre 1 e 100 km.');
+      return;
+    }
+    await runAdmCall(
+      () =>
+        apiFetch('/api/configuracoes', {
+          method: 'POST',
+          body: JSON.stringify({
+            items: [
+              {
+                chave: 'raio_entregador_km',
+                valor: String(Math.round(entKm * 10) / 10),
+              },
+              {
+                chave: 'cobertura_entrega_km',
+                valor: String(Math.round(cobKm * 10) / 10),
+              },
+            ],
+          }),
+        }),
+      `Cobertura atualizada: entregador até ${Math.round(entKm * 10) / 10} km · radar das lojas ${Math.round(cobKm * 10) / 10} km.`
+    );
+  };
+
+  const handleLimparSaldos = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (resetConfirmText.trim().toUpperCase() !== 'ZERAR') {
+      onNotify('err', 'Digite ZERAR no campo de confirmação para limpar os saldos.');
+      return;
+    }
+    const cleanPin = resetPinInput.replace(/\D/g, '').trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      onNotify('err', 'Informe o PIN de 4 dígitos do Caixa para confirmar.');
+      return;
+    }
+    const res = await runAdmCall(
+      () =>
+        apiFetch<{
+          ok: boolean;
+          lojasZeradas: number;
+          entregadoresZerados: number;
+          clientesZerados: number;
+        }>('/api/adm/caixa/limpar-saldos', {
+          method: 'POST',
+          body: JSON.stringify({
+            pin: cleanPin,
+            confirmacao: resetConfirmText.trim().toUpperCase(),
+            zerarClientes: resetZerarClientes,
+            admNome,
+          }),
+        }),
+      'Saldos zerados com sucesso! Tudo pronto para começar do zero.'
+    );
+    if (res) {
+      setResetConfirmText('');
+      setResetPinInput('');
+      setResetZerarClientes(false);
+      setSubTab('RESUMO');
+    }
+  };
+
+  const totalClientesCreditosCents = useMemo(
+    () =>
+      data.clientes.reduce(
+        (sum, c) => sum + Math.max(0, toCents(c.saldoCreditos)),
+        0
+      ),
+    [data.clientes]
+  );
 
   if (!isMainAdmin) return null;
 
@@ -1443,6 +1598,66 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           </button>
         </form>
 
+        {/* 3.6 Distância de Cobertura do Entregador e Radar das Lojas */}
+        <form
+          onSubmit={handleSaveCoverageKm}
+          className="bg-white border border-orange-200 rounded-xl p-5 space-y-3.5 shadow-xs"
+        >
+          <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
+            <Radar className="w-4 h-4 text-[#FF6A00]" />
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Distância de Cobertura do Entregador (km)
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Define até quantos quilômetros o entregador recebe/entrega pedidos e o raio do radar no mapa das lojas.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                Distância máxima que o entregador pode entregar (km) *
+              </label>
+              <input
+                type="number"
+                step="0.5"
+                min="1"
+                max="100"
+                required
+                value={raioEntregadorKmInput}
+                onChange={(e) => setRaioEntregadorKmInput(e.target.value)}
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                Raio de cobertura das lojas no radar do Mapa (km) *
+              </label>
+              <input
+                type="number"
+                step="0.5"
+                min="1"
+                max="100"
+                required
+                value={coberturaEntregaKmInput}
+                onChange={(e) => setCoberturaEntregaKmInput(e.target.value)}
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00]"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={isWorking}
+            className="h-10 px-5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+          >
+            Salvar Distância de Cobertura
+          </button>
+        </form>
+
         {/* 4. Mercado Pago + Senha ADM + Termos + Limpeza (migrados da antiga Configurações) */}
         {mercadoPagoAndSecuritySlot}
       </div>
@@ -1503,6 +1718,11 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
               icon: <RotateCcw className="w-3.5 h-3.5" />,
             },
             { id: 'EXTRATO', label: 'Extrato', icon: <FileText className="w-3.5 h-3.5" /> },
+            {
+              id: 'ZERAR_SALDOS',
+              label: 'Zerar Saldos',
+              icon: <Trash2 className="w-3.5 h-3.5" />,
+            },
           ] as Array<{ id: CaixaSubTab; label: string; icon: React.ReactNode }>
         ).map((tab) => {
           const active = subTab === tab.id;
@@ -2539,6 +2759,158 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* ==================== F) ÁREA EXCLUSIVA: ZERAR / LIMPAR SALDOS ==================== */}
+      {subTab === 'ZERAR_SALDOS' && (
+        <div className="space-y-4">
+          <div className="bg-gradient-to-r from-red-600 to-[#FF6A00] text-white rounded-2xl p-5 shadow-md space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Trash2 className="w-5 h-5" />
+                <h2 className="text-base font-extrabold">
+                  Área Exclusiva · Limpar Saldos e Começar do Zero
+                </h2>
+              </div>
+              {caixaResetAtIso && (
+                <span className="text-[11px] font-bold bg-white/15 px-2.5 py-1 rounded-lg">
+                  Última limpeza: {formatDateTime(caixaResetAtIso)}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-white/90 max-w-3xl leading-relaxed">
+              Use este espaço exclusivo para zerar todos os saldos financeiros acumulados (Caixa,
+              extrato, valores a pagar/pagos de lojistas e entregadores) e iniciar um novo ciclo
+              limpo em <strong>R$ 0,00</strong>.
+            </p>
+          </div>
+
+          {/* Resumo do que será zerado agora */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white border border-orange-200 rounded-xl p-4 shadow-xs">
+              <p className="text-[11px] font-bold uppercase text-slate-500">Saldo atual em Caixa</p>
+              <p className="text-xl font-extrabold font-mono-num tabular-nums text-[#FF6A00] mt-1">
+                {formatBRL(metrics.saldoEmCaixaCents / 100)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                {movimentacoes.length} lançamento(s) no extrato serão limpos
+              </p>
+            </div>
+
+            <div className="bg-white border border-orange-200 rounded-xl p-4 shadow-xs">
+              <p className="text-[11px] font-bold uppercase text-slate-500">Saldos das Lojas</p>
+              <p className="text-xl font-extrabold font-mono-num tabular-nums text-slate-900 mt-1">
+                {formatBRL(metrics.totalPagarLojistasCents / 100)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                {data.lojas.length} loja(s) terão saldo e total pago zerados
+              </p>
+            </div>
+
+            <div className="bg-white border border-orange-200 rounded-xl p-4 shadow-xs">
+              <p className="text-[11px] font-bold uppercase text-slate-500">Saldos dos Entregadores</p>
+              <p className="text-xl font-extrabold font-mono-num tabular-nums text-slate-900 mt-1">
+                {formatBRL(metrics.totalPagarEntregadoresCents / 100)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                {data.entregadores.length} entregador(es) terão saldo e total pago zerados
+              </p>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+              <p className="text-[11px] font-bold uppercase text-slate-500">
+                Créditos dos Clientes (opcional)
+              </p>
+              <p className="text-xl font-extrabold font-mono-num tabular-nums text-blue-700 mt-1">
+                {formatBRL(totalClientesCreditosCents / 100)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                {data.clientes.length} cliente(s) · só zera se você marcar abaixo
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-xs text-emerald-900 flex items-start gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <span>
+              <strong>Seus cadastros continuam intactos:</strong> nenhuma loja, entregador,
+              cliente, cardápio ou conta será apagada. Somente os valores financeiros do Caixa e
+              saldos são zerados para começar do zero.
+            </span>
+          </div>
+
+          <form
+            onSubmit={handleLimparSaldos}
+            className="bg-white border-2 border-red-200 rounded-2xl p-5 space-y-4 shadow-xs"
+          >
+            <div className="flex items-center gap-2 border-b border-red-100 pb-2.5">
+              <AlertTriangle className="w-4 h-4 text-red-600" />
+              <h3 className="text-sm font-extrabold text-red-700">
+                Confirmar Limpeza dos Saldos (Exclusivo ADM)
+              </h3>
+            </div>
+
+            <label className="flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={resetZerarClientes}
+                onChange={(e) => setResetZerarClientes(e.target.checked)}
+                className="w-4 h-4 accent-[#FF6A00]"
+              />
+              <span>
+                Também zerar saldo de créditos/carteira dos clientes (
+                {formatBRL(totalClientesCreditosCents / 100)})
+              </span>
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Digite <span className="text-red-600 font-extrabold">ZERAR</span> para confirmar *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={resetConfirmText}
+                  onChange={(e) => setResetConfirmText(e.target.value)}
+                  placeholder="ZERAR"
+                  className="w-full h-10 px-3 rounded-lg border border-red-200 text-xs font-extrabold uppercase tracking-wider focus:outline-none focus:border-red-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  PIN de 4 dígitos do Caixa *
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  required
+                  value={resetPinInput}
+                  onChange={(e) =>
+                    setResetPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                  }
+                  placeholder="••••"
+                  className="w-full h-10 px-3 rounded-lg border border-red-200 text-sm font-mono-num font-extrabold tracking-widest focus:outline-none focus:border-red-500"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={
+                isWorking ||
+                resetConfirmText.trim().toUpperCase() !== 'ZERAR' ||
+                resetPinInput.length !== 4
+              }
+              className="h-11 px-6 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer disabled:opacity-45"
+            >
+              <Trash2 className="w-4 h-4" />
+              Limpar Saldos e Começar do Zero
+            </button>
+          </form>
         </div>
       )}
 

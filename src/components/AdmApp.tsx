@@ -5763,6 +5763,30 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     )
                   : data.clientes
               }
+              coverageKm={admPlatformRules.coberturaEntregaKm}
+              dispatchRadiusKm={admPlatformRules.raioEntregadorKm}
+              canEditCoverage={isMainAdmin}
+              onSaveCoverageKm={async ({ raioEntregadorKm, coberturaEntregaKm }) => {
+                await runAdmCall(
+                  () =>
+                    apiFetch('/api/configuracoes', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        items: [
+                          {
+                            chave: 'raio_entregador_km',
+                            valor: String(raioEntregadorKm),
+                          },
+                          {
+                            chave: 'cobertura_entrega_km',
+                            valor: String(coberturaEntregaKm),
+                          },
+                        ],
+                      }),
+                    }),
+                  `Distância de cobertura salva: entregador até ${raioEntregadorKm} km · radar das lojas ${coberturaEntregaKm} km.`
+                );
+              }}
               onRefresh={onRefresh}
               onSyncStoreLocations={() =>
                 apiFetch<{

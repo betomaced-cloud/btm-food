@@ -94,8 +94,8 @@ export async function createMercadoPagoPixPayment(
   }
 
   const amount = Math.round(Number(input.amount) * 100) / 100;
-  if (!Number.isFinite(amount) || amount < 1) {
-    throw new Error('Valor inválido para pagamento PIX no Mercado Pago.');
+  if (!Number.isFinite(amount) || amount < 0.01) {
+    throw new Error('Valor inválido para pagamento PIX no Mercado Pago (mínimo R$ 0,01).');
   }
 
   const cpfDigits = String(input.payerCpf ?? '').replace(/\D/g, '');
@@ -267,8 +267,8 @@ export async function createMercadoPagoCardPayment(
   }
 
   const amount = Math.round(Number(input.amount) * 100) / 100;
-  if (!Number.isFinite(amount) || amount < 1) {
-    throw new Error('Valor inválido para pagamento com cartão no Mercado Pago.');
+  if (!Number.isFinite(amount) || amount < 0.5) {
+    throw new Error('Valor inválido para pagamento com cartão no Mercado Pago (mínimo R$ 0,50).');
   }
 
   const installments = Math.max(1, Math.min(12, Math.floor(Number(input.installments) || 1)));

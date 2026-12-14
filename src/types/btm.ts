@@ -1000,6 +1000,8 @@ export interface GfoodPlatformRules {
   taxaLojaAppPct: number;
   raioClientePadraoKm: number;
   raioClienteCapitalKm: number;
+  coberturaEntregaKm: number;
+  raioEntregadorKm: number;
   limitePesoSupermercadoKg: number;
   categoriasLimitePeso: string[];
   taxaServicoEntregadorProprioCents: number;
@@ -1082,6 +1084,20 @@ export function parseGfoodPlatformRules(
     ),
     raioClientePadraoKm: Math.max(1, numMap.raio_cliente_padrao_km ?? 7),
     raioClienteCapitalKm: Math.max(1, numMap.raio_cliente_capital_km ?? 10),
+    coberturaEntregaKm: Math.min(
+      100,
+      Math.max(
+        1,
+        Math.round((numMap.cobertura_entrega_km ?? MAX_DELIVERY_DISTANCE_KM) * 10) / 10
+      )
+    ),
+    raioEntregadorKm: Math.min(
+      100,
+      Math.max(
+        1,
+        Math.round((numMap.raio_entregador_km ?? MAX_DISPATCH_RADIUS_KM) * 10) / 10
+      )
+    ),
     limitePesoSupermercadoKg: Math.max(
       0.5,
       numMap.limite_peso_supermercado_kg ?? 7
@@ -1812,6 +1828,7 @@ export function calculateOrderPricing(params: {
   customDeliveryFeeValue?: number;
   valorInicialFrete?: number;
   valorPorKmFrete?: number;
+  freteGratisAcima?: number | null;
 }): OrderPricingBreakdown {
   const {
     subtotal,
@@ -1828,10 +1845,22 @@ export function calculateOrderPricing(params: {
     customDeliveryFeeValue = 0,
     valorInicialFrete,
     valorPorKmFrete = 0,
+    freteGratisAcima = null,
   } = params;
   const subtotalCents = Math.max(0, toCents(subtotal));
-  const safeDist = Math.max(0, roundMoney(distanciaKm));
+  const safeDist = Number.isFinite(Number(distanciaKm))
+    ? Math.max(0, roundMoney(Number(distanciaKm)))
+    : 0;
   const isPickup = tipoEntrega === 'RETIRADA';
+  const freteGratisAcimaCents =
+    freteGratisAcima !== null &&
+    freteGratisAcima !== undefined &&
+    Number.isFinite(Number(freteGratisAcima)) &&
+    Number(freteGratisAcima) > 0
+      ? toCents(freteGratisAcima)
+      : 0;
+  const qualifiesFreeShipping =
+    !isPickup && freteGratisAcimaCents > 0 && subtotalCents >= freteGratisAcimaCents;
 
   if (isAguaEGas || isDeliveryOwnDriver) {
     const resolvedInicial =
@@ -1845,7 +1874,8 @@ export function calculateOrderPricing(params: {
       ? Math.max(0, Number(valorPorKmFrete))
       : 0;
     const freteTotalReais = roundMoney(resolvedInicial + safeDist * resolvedPorKm);
-    const taxaEntregaCents = isPickup ? 0 : Math.max(0, toCents(freteTotalReais));
+    const taxaEntregaCents =
+      isPickup || qualifiesFreeShipping ? 0 : Math.max(0, toCents(freteTotalReais));
     const grossTotalCents = subtotalCents + taxaEntregaCents;
     const descontoCents = Math.min(
       grossTotalCents,
@@ -1861,11 +1891,12 @@ export function calculateOrderPricing(params: {
     );
     const ganhoAppEntregaCents = 0;
     const valorEntregadorCents = 0;
-    const ganhoAppTotalCents = taxaPedidoLojaCents;
-    const valorLojaCents = Math.max(
+    const cupomAbsorvidoAppCents = Math.min(taxaPedidoLojaCents, descontoCents);
+    const ganhoAppTotalCents = Math.max(
       0,
-      subtotalCents + taxaEntregaCents - taxaPedidoLojaCents
+      taxaPedidoLojaCents - cupomAbsorvidoAppCents
     );
+    const valorLojaCents = Math.max(0, valorTotalCents - ganhoAppTotalCents);
 
     return {
       distanciaKm: safeDist,
@@ -1895,7 +1926,7 @@ export function calculateOrderPricing(params: {
       }
     : getDeliveryFeeFromTableCents(safeDist, maxAllowedKm);
 
-  const taxaEntregaCents = feeLookup.totalCents;
+  const taxaEntregaCents = qualifiesFreeShipping ? 0 : feeLookup.totalCents;
   const grossTotalCents = subtotalCents + taxaEntregaCents;
   const descontoCents = Math.min(grossTotalCents, Math.max(0, toCents(descontoCupom)));
   const valorTotalCents = Math.max(0, subtotalCents + taxaEntregaCents - descontoCents);
@@ -1907,11 +1938,12 @@ export function calculateOrderPricing(params: {
     );
     const ganhoAppEntregaCents = 0;
     const valorEntregadorCents = 0;
-    const ganhoAppTotalCents = taxaPedidoLojaCents;
-    const valorLojaCents = Math.max(
+    const cupomAbsorvidoAppCents = Math.min(taxaPedidoLojaCents, descontoCents);
+    const ganhoAppTotalCents = Math.max(
       0,
-      subtotalCents + taxaEntregaCents - taxaPedidoLojaCents
+      taxaPedidoLojaCents - cupomAbsorvidoAppCents
     );
+    const valorLojaCents = Math.max(0, valorTotalCents - ganhoAppTotalCents);
 
     return {
       distanciaKm: safeDist,
@@ -1960,8 +1992,17 @@ export function calculateOrderPricing(params: {
     valorEntregadorCents = Math.max(0, taxaEntregaCents - ganhoAppEntregaCents);
   }
 
-  const ganhoAppTotalCents = ganhoAppEntregaCents + taxaPedidoLojaCents;
-  const valorLojaCents = Math.max(0, subtotalCents - taxaPedidoLojaCents);
+  // Cupom descontado primeiro do lucro do app; se exceder o lucro bruto, abate do repasse da loja
+  // garantindo que valorLoja + valorEntregador + ganhoAppTotal === valorTotalCliente (Caixa nunca negativo)
+  const ganhoAppBrutoCents = ganhoAppEntregaCents + taxaPedidoLojaCents;
+  const cupomAbsorvidoAppCents = Math.min(ganhoAppBrutoCents, descontoCents);
+  const cupomExcedenteCents = Math.max(0, descontoCents - cupomAbsorvidoAppCents);
+  const ganhoAppTotalCents = Math.max(0, ganhoAppBrutoCents - cupomAbsorvidoAppCents);
+  const valorLojaBrutoCents = Math.max(0, subtotalCents - taxaPedidoLojaCents);
+  let valorLojaCents = Math.max(0, valorLojaBrutoCents - cupomExcedenteCents);
+  if (valorLojaCents + valorEntregadorCents + ganhoAppTotalCents > valorTotalCents) {
+    valorEntregadorCents = Math.max(0, valorTotalCents - valorLojaCents - ganhoAppTotalCents);
+  }
 
   return {
     distanciaKm: safeDist,
@@ -2187,6 +2228,11 @@ export function getAvailableDriversForStore(
   const recusados = new Set(recusadoPorIds);
   const now = Date.now();
 
+  const dispatchRadiusKm = Math.max(
+    1,
+    Number(platformRules?.raioEntregadorKm ?? MAX_DISPATCH_RADIUS_KM) || MAX_DISPATCH_RADIUS_KM
+  );
+
   return entregadores
     .filter((e) => {
       const inativoCooldown =
@@ -2202,14 +2248,14 @@ export function getAvailableDriversForStore(
     })
     .map((e) => {
       const vehicleKm = getVehicleMaxKm(e.tipoVeiculo || e.veiculo, platformRules);
-      const maxKm = Math.min(MAX_DISPATCH_RADIUS_KM, Math.max(vehicleKm, MAX_DISPATCH_RADIUS_KM));
+      const maxKm = Math.min(dispatchRadiusKm, Math.max(vehicleKm, dispatchRadiusKm));
       return {
         entregador: e,
         distanciaKm: haversineKm(loja.lat, loja.lng, e.lat as number, e.lng as number),
         maxKm,
       };
     })
-    .filter((item) => item.distanciaKm <= MAX_DISPATCH_RADIUS_KM)
+    .filter((item) => item.distanciaKm <= dispatchRadiusKm)
     .sort((a, b) => {
       if (a.distanciaKm !== b.distanciaKm) {
         return a.distanciaKm - b.distanciaKm;
@@ -2228,6 +2274,10 @@ export function getProximityDispatchQueue(
   if (pedido.tipoEntrega === 'RETIRADA' || pedido.entregadorOrigem === 'PROPRIO') {
     return [];
   }
+  const dispatchRadiusKm = Math.max(
+    1,
+    Number(platformRules?.raioEntregadorKm ?? MAX_DISPATCH_RADIUS_KM) || MAX_DISPATCH_RADIUS_KM
+  );
   const hasDestino =
     Number.isFinite(pedido.destinoLat) &&
     Number.isFinite(pedido.destinoLng) &&
@@ -2239,7 +2289,7 @@ export function getProximityDispatchQueue(
     pedido.recusadoPorIds ?? [],
     platformRules
   ).filter((item) => {
-    if (item.distanciaKm > MAX_DISPATCH_RADIUS_KM) return false;
+    if (item.distanciaKm > dispatchRadiusKm) return false;
     if (hasDestino && item.entregador.lat !== null && item.entregador.lng !== null) {
       const distCliente = haversineKm(
         pedido.destinoLat,
@@ -2247,7 +2297,7 @@ export function getProximityDispatchQueue(
         item.entregador.lat,
         item.entregador.lng
       );
-      if (distCliente > MAX_DISPATCH_RADIUS_KM) return false;
+      if (distCliente > dispatchRadiusKm) return false;
     }
     return true;
   });
@@ -2973,6 +3023,28 @@ export function isOrderEligibleForLoyaltyPoints(
 export const CAIXA_MOVIMENTACOES_CONFIG_KEY = 'btm_caixa_movimentacoes_v1';
 export const CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY = 'btm_caixa_ajuste_financeiro_v1';
 export const CAIXA_PIN_CONFIG_KEY = 'btm_caixa_pin_v1';
+export const CAIXA_RESET_AT_CONFIG_KEY = 'btm_caixa_reset_at_v1';
+
+export function parseCaixaResetAtIso(
+  configs: Array<{ chave: string; valor: string }> | undefined | null
+): string | null {
+  const row = (Array.isArray(configs) ? configs : []).find(
+    (c) => c.chave === CAIXA_RESET_AT_CONFIG_KEY
+  );
+  const raw = String(row?.valor ?? '').trim();
+  if (!raw) return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? raw : null;
+}
+
+export function parseCaixaResetAtMs(
+  configs: Array<{ chave: string; valor: string }> | undefined | null
+): number {
+  const iso = parseCaixaResetAtIso(configs);
+  if (!iso) return 0;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
+}
 
 export type CaixaMovimentacaoTipo =
   | 'ENTRADA_PEDIDO'
@@ -3037,19 +3109,33 @@ export function getPedidoEffectiveTotalCents(
   >
 ): number {
   const direct = Math.max(0, toCents(pedido.valorTotal));
-  const fromItems = Math.max(
-    0,
-    toCents(pedido.subtotal) +
-      toCents(pedido.taxaEntrega) -
-      Math.max(0, toCents(pedido.descontoCupom))
-  );
+  const subCents = Math.max(0, toCents(pedido.subtotal));
+  const freteCents = Math.max(0, toCents(pedido.taxaEntrega));
+  const descCents = Math.max(0, toCents(pedido.descontoCupom));
+  const fromItems = Math.max(0, subCents + freteCents - descCents);
+  if (direct > 0) return direct;
+  if (subCents > 0 || freteCents > 0) return fromItems;
   const fromSplit = Math.max(
     0,
     toCents(pedido.valorLoja) +
       toCents(pedido.valorEntregador) +
       toCents(pedido.valorApp)
   );
-  return Math.max(direct, fromItems, fromSplit);
+  return fromSplit;
+}
+
+export function canClienteCancelPedido(
+  pedido: Pick<Pedido, 'status' | 'coletadoLojaEm'> | null | undefined
+): boolean {
+  if (!pedido) return false;
+  if (pedido.coletadoLojaEm) return false;
+  return (
+    pedido.status === 'AGUARDANDO_CONFIRMACAO' ||
+    pedido.status === 'NOVO' ||
+    pedido.status === 'ACEITO' ||
+    pedido.status === 'PRONTO' ||
+    pedido.status === 'AGUARDANDO_ENTREGADOR'
+  );
 }
 
 export function isPedidoConfirmedPaid(

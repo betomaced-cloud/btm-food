@@ -17,7 +17,9 @@ import {
   Radar,
   Radio,
   RefreshCw,
+  Save,
   Search,
+  SlidersHorizontal,
   Store,
   Users,
 } from 'lucide-react';
@@ -50,6 +52,13 @@ interface AdmLiveMapProps {
   lojas: Loja[];
   entregadores: Entregador[];
   clientes?: Cliente[];
+  coverageKm?: number;
+  dispatchRadiusKm?: number;
+  canEditCoverage?: boolean;
+  onSaveCoverageKm?: (next: {
+    raioEntregadorKm: number;
+    coberturaEntregaKm: number;
+  }) => Promise<void>;
   onRefresh?: () => Promise<void>;
   onSyncStoreLocations?: () => Promise<{
     syncedCount: number;
@@ -440,6 +449,10 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
   lojas,
   entregadores,
   clientes = [],
+  coverageKm = MAX_DELIVERY_DISTANCE_KM,
+  dispatchRadiusKm = MAX_DISPATCH_RADIUS_KM,
+  canEditCoverage = false,
+  onSaveCoverageKm,
   onRefresh,
   onSyncStoreLocations,
 }) => {
@@ -451,6 +464,14 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
   const [showClientes, setShowClientes] = useState<boolean>(true);
   const [showRadar, setShowRadar] = useState<boolean>(true);
   const [clientSearch, setClientSearch] = useState<string>('');
+  const [driverKmDraft, setDriverKmDraft] = useState<string>(() =>
+    String(dispatchRadiusKm)
+  );
+  const [storeRadarKmDraft, setStoreRadarKmDraft] = useState<string>(() =>
+    String(coverageKm)
+  );
+  const [savingCoverage, setSavingCoverage] = useState(false);
+  const [coverageError, setCoverageError] = useState<string | null>(null);
   const [fitTick, setFitTick] = useState<number>(0);
   const [focusTarget, setFocusTarget] = useState<{
     lat: number;
@@ -476,6 +497,59 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
   const [syncingGeo, setSyncingGeo] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const autoSyncedOnceRef = useRef(false);
+
+  useEffect(() => {
+    setDriverKmDraft(String(dispatchRadiusKm));
+  }, [dispatchRadiusKm]);
+
+  useEffect(() => {
+    setStoreRadarKmDraft(String(coverageKm));
+  }, [coverageKm]);
+
+  const effectiveDispatchKm = useMemo(() => {
+    const parsed = Number(driverKmDraft.replace(',', '.').trim());
+    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 100) {
+      return Math.round(parsed * 10) / 10;
+    }
+    return dispatchRadiusKm;
+  }, [driverKmDraft, dispatchRadiusKm]);
+
+  const effectiveCoverageKm = useMemo(() => {
+    const parsed = Number(storeRadarKmDraft.replace(',', '.').trim());
+    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 100) {
+      return Math.round(parsed * 10) / 10;
+    }
+    return coverageKm;
+  }, [storeRadarKmDraft, coverageKm]);
+
+  const coverageDirty =
+    Math.abs(effectiveDispatchKm - dispatchRadiusKm) > 0.01 ||
+    Math.abs(effectiveCoverageKm - coverageKm) > 0.01;
+
+  const handleSaveCoverageForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveCoverageKm || savingCoverage) return;
+    const entKm = Number(driverKmDraft.replace(',', '.').trim());
+    const cobKm = Number(storeRadarKmDraft.replace(',', '.').trim());
+    if (!Number.isFinite(entKm) || entKm < 1 || entKm > 100) {
+      setCoverageError('Informe uma distância válida para o entregador entre 1 e 100 km.');
+      return;
+    }
+    if (!Number.isFinite(cobKm) || cobKm < 1 || cobKm > 100) {
+      setCoverageError('Informe uma distância de radar válida entre 1 e 100 km.');
+      return;
+    }
+    setCoverageError(null);
+    setSavingCoverage(true);
+    try {
+      await onSaveCoverageKm({
+        raioEntregadorKm: Math.round(entKm * 10) / 10,
+        coberturaEntregaKm: Math.round(cobKm * 10) / 10,
+      });
+    } finally {
+      setSavingCoverage(false);
+    }
+  };
 
   // Atualiza relógio de "há Xs" para telemetria ao vivo
   useEffect(() => {
@@ -665,7 +739,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
         return {
           distKm: d,
           refLojaNome: activeLoja.nome,
-          withinCoverage: d <= MAX_DELIVERY_DISTANCE_KM,
+          withinCoverage: d <= effectiveCoverageKm,
         };
       }
       if (realLojas.length === 0) {
@@ -683,7 +757,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
       return {
         distKm: bestDist,
         refLojaNome: bestLoja.nome,
-        withinCoverage: bestDist <= MAX_DELIVERY_DISTANCE_KM,
+        withinCoverage: bestDist <= effectiveCoverageKm,
       };
     };
 
@@ -779,7 +853,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     });
 
     return { mappedClients: entries, clientsWithoutGeoCount: withoutGeo };
-  }, [clientes, activeLoja, realLojas]);
+  }, [clientes, activeLoja, realLojas, effectiveCoverageKm]);
 
   const filteredClientsList = useMemo(() => {
     const q = clientSearch.trim().toLowerCase();
@@ -805,7 +879,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
           ent.lat,
           ent.lng
         );
-        if (distKm <= MAX_DISPATCH_RADIUS_KM) {
+        if (distKm <= effectiveDispatchKm) {
           within.push({
             entregador: ent,
             distKm,
@@ -854,7 +928,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     });
 
     return { visibleDrivers: allRanked, outsideRadiusCount: 0 };
-  }, [realOnlineDrivers, activeLoja, realLojas]);
+  }, [realOnlineDrivers, activeLoja, realLojas, effectiveDispatchKm]);
 
   // Pontos reais usados para auto-enquadrar o mapa
   const allMapPoints = useMemo(() => {
@@ -921,17 +995,17 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
   const onlineCountNearStore = useCallback(
     (loja: Loja) =>
       realOnlineDrivers.filter(
-        (d) => haversineKm(loja.lat, loja.lng, d.lat, d.lng) <= MAX_DISPATCH_RADIUS_KM
+        (d) => haversineKm(loja.lat, loja.lng, d.lat, d.lng) <= effectiveDispatchKm
       ).length,
-    [realOnlineDrivers]
+    [realOnlineDrivers, effectiveDispatchKm]
   );
 
   const clientsWithinStoreCoverage = useCallback(
     (loja: Loja) =>
       mappedClients.filter(
-        (c) => haversineKm(loja.lat, loja.lng, c.lat, c.lng) <= MAX_DELIVERY_DISTANCE_KM
+        (c) => haversineKm(loja.lat, loja.lng, c.lat, c.lng) <= effectiveCoverageKm
       ).length,
-    [mappedClients]
+    [mappedClients, effectiveCoverageKm]
   );
 
   const initialCenter = useMemo(() => {
@@ -987,8 +1061,8 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
             </div>
             <p className="text-xs text-slate-600 mt-1">
               {activeLoja
-                ? `Foco em ${activeLoja.nome} (${activeLoja.cidade || activeLoja.endereco}) · Radar de cobertura de ${MAX_DELIVERY_DISTANCE_KM} km e chamada de entregadores em ${MAX_DISPATCH_RADIUS_KM} km.`
-                : `${realLojas.length} loja(s) com radar de cobertura (${MAX_DELIVERY_DISTANCE_KM} km) · ${realOnlineDrivers.length} entregador(es) ao vivo · ${mappedClients.length} cliente(s) com localização cadastrada.`}
+                ? `Foco em ${activeLoja.nome} (${activeLoja.cidade || activeLoja.endereco}) · Radar de cobertura de ${effectiveCoverageKm} km e entregadores até ${effectiveDispatchKm} km.`
+                : `${realLojas.length} loja(s) com radar de cobertura (${effectiveCoverageKm} km) · entregadores até ${effectiveDispatchKm} km · ${mappedClients.length} cliente(s) mapeado(s).`}
             </p>
           </div>
 
@@ -1085,10 +1159,10 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                 ? 'bg-[#FFF0E6] text-[#FF6A00] border-[#FF6A00]/60'
                 : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
             }`}
-            title={`Anéis de radar de cobertura (${MAX_DELIVERY_DISTANCE_KM} km) nas lojas`}
+            title={`Anéis de radar de cobertura (${effectiveCoverageKm} km) nas lojas`}
           >
             <Radar className="w-3 h-3" />
-            Radar cobertura ({MAX_DELIVERY_DISTANCE_KM} km)
+            Radar cobertura ({effectiveCoverageKm} km)
           </button>
 
           <button
@@ -1117,6 +1191,111 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
             Clientes ({mappedClients.length})
           </button>
         </div>
+
+        {/* Controle direto de distância de cobertura do entregador e radar das lojas */}
+        {canEditCoverage && onSaveCoverageKm && (
+          <form
+            onSubmit={handleSaveCoverageForm}
+            className="pt-2.5 border-t border-[#FFE6D4] flex flex-col xl:flex-row xl:items-end justify-between gap-3"
+          >
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="flex items-center gap-1.5 self-center text-[#FF6A00] pr-1">
+                <SlidersHorizontal className="w-4 h-4 shrink-0" />
+                <span className="text-xs font-extrabold whitespace-nowrap">
+                  Distância de Cobertura:
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                  Entregador entrega até (km)
+                </label>
+                <div className="flex items-center gap-1">
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    step={0.5}
+                    value={driverKmDraft}
+                    onChange={(e) => {
+                      setDriverKmDraft(e.target.value);
+                      setCoverageError(null);
+                    }}
+                    className="w-24 h-8 px-2.5 rounded-lg border border-[#FFD6BA] bg-white text-xs font-mono-num font-bold text-slate-900 focus:outline-none focus:border-[#FF6A00]"
+                  />
+                  <span className="text-[11px] font-bold text-slate-500">km</span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                  Radar das lojas (km)
+                </label>
+                <div className="flex items-center gap-1">
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    step={0.5}
+                    value={storeRadarKmDraft}
+                    onChange={(e) => {
+                      setStoreRadarKmDraft(e.target.value);
+                      setCoverageError(null);
+                    }}
+                    className="w-24 h-8 px-2.5 rounded-lg border border-[#FFD6BA] bg-white text-xs font-mono-num font-bold text-slate-900 focus:outline-none focus:border-[#FF6A00]"
+                  />
+                  <span className="text-[11px] font-bold text-slate-500">km</span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1">
+                {[5, 10, 12, 15, 20, 30].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      setDriverKmDraft(String(preset));
+                      setStoreRadarKmDraft(String(preset));
+                      setCoverageError(null);
+                    }}
+                    className={`h-8 px-2 rounded-lg text-[11px] font-mono-num font-bold border transition-colors cursor-pointer ${
+                      Math.abs(effectiveDispatchKm - preset) < 0.05 &&
+                      Math.abs(effectiveCoverageKm - preset) < 0.05
+                        ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                        : 'bg-white text-slate-700 border-[#FFD6BA] hover:bg-[#FFF0E6]'
+                    }`}
+                  >
+                    {preset} km
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {coverageError && (
+                <span className="text-[11px] font-bold text-red-600">
+                  {coverageError}
+                </span>
+              )}
+              <button
+                type="submit"
+                disabled={savingCoverage}
+                className={`h-8 px-3.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${
+                  coverageDirty
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                    : 'bg-[#FF6A00] hover:bg-[#E55F00] text-white'
+                }`}
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingCoverage
+                  ? 'Salvando...'
+                  : coverageDirty
+                    ? 'Salvar nova distância'
+                    : 'Salvar cobertura'}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12">
@@ -1142,7 +1321,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
               <StoreRadarOverlay
                 stores={activeLoja ? [activeLoja] : realLojas}
                 focusedStoreId={selectedStoreEntry?.id ?? activeLoja?.id ?? null}
-                coverageKm={MAX_DELIVERY_DISTANCE_KM}
+                coverageKm={effectiveCoverageKm}
                 visible={showLojas && showRadar}
               />
 
@@ -1154,7 +1333,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                     loja={loja}
                     isSelected={selectedStoreEntry?.id === loja.id}
                     showRadar={showRadar}
-                    coverageKm={MAX_DELIVERY_DISTANCE_KM}
+                    coverageKm={effectiveCoverageKm}
                     onSelect={(l, marker) => {
                       setSelectedCourier(null);
                       setSelectedClient(null);
@@ -1229,17 +1408,17 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                     <p className="font-mono-num text-[11px] text-neutral-700">
                       Radar de cobertura:{' '}
                       <strong className="text-[#FF6A00]">
-                        {MAX_DELIVERY_DISTANCE_KM} km
+                        {effectiveCoverageKm} km
                       </strong>
                     </p>
                     <p className="font-mono-num text-[11px] text-neutral-700">
-                      Clientes no raio ({MAX_DELIVERY_DISTANCE_KM} km):{' '}
+                      Clientes no raio ({effectiveCoverageKm} km):{' '}
                       <strong className="text-blue-700">
                         {clientsWithinStoreCoverage(selectedStoreEntry)}
                       </strong>
                     </p>
                     <p className="font-mono-num text-[11px] text-neutral-700">
-                      Entregadores ONLINE até {MAX_DISPATCH_RADIUS_KM} km:{' '}
+                      Entregadores ONLINE até {effectiveDispatchKm} km:{' '}
                       <strong className="text-emerald-700">
                         {onlineCountNearStore(selectedStoreEntry)}
                       </strong>
@@ -1370,7 +1549,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
             <div className="bg-white/92 backdrop-blur-xs border border-[#FFD6BA] rounded-xl px-3 py-1.5 shadow-sm flex flex-wrap items-center gap-3 text-[10px] font-bold text-slate-700">
               <span className="inline-flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded-sm bg-[#FF6A00]" />
-                Loja + Radar {MAX_DELIVERY_DISTANCE_KM} km
+                Loja + Radar {effectiveCoverageKm} km
               </span>
               <span className="inline-flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
@@ -1483,7 +1662,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                             {loja.estado ? `/${loja.estado}` : ''}
                           </p>
                           <p className="text-[10px] text-[#FF6A00] font-semibold mt-0.5 pl-5 font-mono-num">
-                            Radar {MAX_DELIVERY_DISTANCE_KM} km · {nearClients} cliente(s) · {nearDrivers} entreg.
+                            Radar {effectiveCoverageKm} km · {nearClients} cliente(s) · {nearDrivers} entreg.
                           </p>
                         </div>
 
@@ -1519,7 +1698,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                 {activeLoja && outsideRadiusCount > 0 && (
                   <div className="px-4 py-2 bg-amber-50 text-[11px] text-amber-800 font-semibold">
                     {outsideRadiusCount} entregador(es) ONLINE fora do raio de{' '}
-                    {MAX_DISPATCH_RADIUS_KM} km de {activeLoja.nome}.
+                    {effectiveDispatchKm} km de {activeLoja.nome}.
                   </div>
                 )}
 
@@ -1530,7 +1709,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                     </div>
                     <p className="text-xs font-bold text-slate-700">
                       {activeLoja
-                        ? `Nenhum entregador online até ${MAX_DISPATCH_RADIUS_KM} km de ${activeLoja.nome}.`
+                        ? `Nenhum entregador online até ${effectiveDispatchKm} km de ${activeLoja.nome}.`
                         : 'Nenhum entregador online no momento.'}
                     </p>
                     <p className="text-[11px] text-slate-500 leading-relaxed">

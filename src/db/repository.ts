@@ -61,6 +61,7 @@ import {
   CAIXA_MOVIMENTACOES_CONFIG_KEY,
   CAIXA_PIN_CONFIG_KEY,
   calculateOrderPricing,
+  canClienteCancelPedido,
   type ClientPricingQuote,
   DEFAULT_GFOOD_STORE_FEE_TABLE,
   DELIVERY_AUTO_CONFIRM_MS,
@@ -1179,6 +1180,12 @@ async function findEligibleProximityDriversForPedido(params: {
     Number.isFinite(destinoLng) &&
     (destinoLat !== 0 || destinoLng !== 0);
 
+  const dispatchRadiusKm = Math.max(
+    1,
+    Number(params.platformRules?.raioEntregadorKm ?? MAX_DISPATCH_RADIUS_KM) ||
+      MAX_DISPATCH_RADIUS_KM
+  );
+
   const recusados = new Set(recusadoPorIds);
   return entregadoresList
     .filter((e) => {
@@ -1195,7 +1202,7 @@ async function findEligibleProximityDriversForPedido(params: {
     })
     .map((e) => ({
       entregador: e,
-      maxKm: MAX_DISPATCH_RADIUS_KM,
+      maxKm: dispatchRadiusKm,
       distanciaKm: haversineKmServer(
         loja.lat,
         loja.lng,
@@ -1213,8 +1220,8 @@ async function findEligibleProximityDriversForPedido(params: {
     }))
     .filter(
       (item) =>
-        item.distanciaKm <= MAX_DISPATCH_RADIUS_KM &&
-        (!hasValidDestino || item.distanciaClienteKm <= MAX_DISPATCH_RADIUS_KM)
+        item.distanciaKm <= dispatchRadiusKm &&
+        (!hasValidDestino || item.distanciaClienteKm <= dispatchRadiusKm)
     )
     .sort((a, b) => {
       if (a.distanciaKm !== b.distanciaKm) {
@@ -3756,8 +3763,13 @@ function resolveAuthoritativeMenuItems(
 
 export async function countAvailableDriversNearStore(
   loja: { lat: number; lng: number },
-  _platformRules?: GfoodPlatformRules
+  platformRules?: GfoodPlatformRules
 ): Promise<number> {
+  const dispatchRadiusKm = Math.max(
+    1,
+    Number(platformRules?.raioEntregadorKm ?? MAX_DISPATCH_RADIUS_KM) ||
+      MAX_DISPATCH_RADIUS_KM
+  );
   const onlineDrivers = await db
     .select()
     .from(entregadores)
@@ -3768,7 +3780,7 @@ export async function countAvailableDriversNearStore(
     if (e.inativoAte && e.inativoAte.getTime() > now) return false;
     if (!isDriverHeartbeatFresh(e.gpsUpdatedAt, now)) return false;
     if (e.lat === null || e.lng === null) return false;
-    return haversineKmServer(loja.lat, loja.lng, e.lat, e.lng) <= MAX_DISPATCH_RADIUS_KM;
+    return haversineKmServer(loja.lat, loja.lng, e.lat, e.lng) <= dispatchRadiusKm;
   }).length;
 }
 
@@ -3887,6 +3899,7 @@ export async function calculatePedidoQuoteServer(input: {
     isDeliveryOwnDriver: lojaIsDeliveryOwnDriver,
     customDeliveryFeeMode: aguaGasFeeCfg?.modo,
     customDeliveryFeeValue: aguaGasFeeCfg?.valor,
+    freteGratisAcima: (loja as { freteGratisAcima?: number | null }).freteGratisAcima ?? null,
   });
 
   const taxaEntregaCents = toCents(pricing.taxaEntregaCliente);
@@ -4218,6 +4231,7 @@ export async function createPedido(input: {
       isDeliveryOwnDriver: lojaIsDeliveryOwnDriver,
       customDeliveryFeeMode: aguaGasFeeCfg?.modo,
       customDeliveryFeeValue: aguaGasFeeCfg?.valor,
+      freteGratisAcima: (loja as { freteGratisAcima?: number | null }).freteGratisAcima ?? null,
     });
 
     const taxaEntregaCents = toCents(basePricing.taxaEntregaCliente);
@@ -4249,6 +4263,7 @@ export async function createPedido(input: {
       isDeliveryOwnDriver: lojaIsDeliveryOwnDriver,
       customDeliveryFeeMode: aguaGasFeeCfg?.modo,
       customDeliveryFeeValue: aguaGasFeeCfg?.valor,
+      freteGratisAcima: (loja as { freteGratisAcima?: number | null }).freteGratisAcima ?? null,
     });
 
     const totalCents = toCents(finalPricing.valorTotalCliente);
@@ -4404,6 +4419,7 @@ export async function updatePedidoStatus(input: {
   entregadorOrigem?: EntregadorOrigem;
   codigoConfirmacao?: string;
   validarCodigo?: boolean;
+  origem?: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
 }) {
   try {
     const [pedido] = await db.select().from(pedidos).where(eq(pedidos.id, input.id));
@@ -4420,6 +4436,28 @@ export async function updatePedidoStatus(input: {
       throw new ValidationError(
         `Este pedido já foi finalizado (${prevStatus}) e não pode ter o status alterado.`
       );
+    }
+    if (prevStatus === 'CANCELADO' && nextStatus !== 'CANCELADO') {
+      throw new ValidationError(
+        'Este pedido já foi cancelado e não pode ser reaberto.'
+      );
+    }
+    if (nextStatus === 'CANCELADO' && input.origem === 'CLIENTE') {
+      const canCancel = canClienteCancelPedido({
+        status: pedido.status as PedidoStatus,
+        coletadoLojaEm: pedido.coletadoLojaEm
+          ? pedido.coletadoLojaEm instanceof Date
+            ? pedido.coletadoLojaEm.toISOString()
+            : String(pedido.coletadoLojaEm)
+          : null,
+      });
+      if (!canCancel) {
+        throw new ValidationError(
+          pedido.coletadoLojaEm || pedido.status === 'EM_ENTREGA'
+            ? 'Não é possível cancelar: o entregador já pegou o pedido na loja e saiu para entrega.'
+            : 'Este pedido não pode mais ser cancelado neste status.'
+        );
+      }
     }
     const [pedidoLoja] = await db
       .select()
@@ -4547,10 +4585,12 @@ export async function updatePedidoStatus(input: {
         throw new Error('Entregador OFFLINE. Ligue o GPS para ficar ONLINE.');
       }
       if (loja) {
+        const cfgRows = await db.select().from(configuracoes);
+        const dispatchRadiusKm = parseGfoodPlatformRules(cfgRows).raioEntregadorKm;
         const distKm = haversineKmServer(loja.lat, loja.lng, ent.lat, ent.lng);
-        if (distKm > MAX_DISPATCH_RADIUS_KM) {
+        if (distKm > dispatchRadiusKm) {
           throw new Error(
-            `Você está a ${distKm.toFixed(1)} km da loja (fora do raio máximo de ${MAX_DISPATCH_RADIUS_KM} km).`
+            `Você está a ${distKm.toFixed(1)} km da loja (fora do raio máximo de ${dispatchRadiusKm} km).`
           );
         }
         const hasValidDestino =
@@ -4566,9 +4606,9 @@ export async function updatePedidoStatus(input: {
             ent.lat,
             ent.lng
           );
-          if (distClienteKm > MAX_DISPATCH_RADIUS_KM) {
+          if (distClienteKm > dispatchRadiusKm) {
             throw new Error(
-              `Você está a ${distClienteKm.toFixed(1)} km do cliente (fora do raio máximo de ${MAX_DISPATCH_RADIUS_KM} km).`
+              `Você está a ${distClienteKm.toFixed(1)} km do cliente (fora do raio máximo de ${dispatchRadiusKm} km).`
             );
           }
         }
@@ -4652,9 +4692,12 @@ export async function updatePedidoStatus(input: {
 
     // Credita loja quando o pedido passa de AGUARDANDO_CONFIRMACAO/NOVO para ACEITO / PRONTO / EM_ENTREGA / ENTREGUE pela primeira vez
     const preAccepted =
-      prevStatus === 'AGUARDANDO_CONFIRMACAO' ||
-      prevStatus === 'NOVO' ||
-      prevStatus === 'CANCELADO';
+      prevStatus === 'AGUARDANDO_CONFIRMACAO' || prevStatus === 'NOVO';
+    const wasAcceptedBefore =
+      prevStatus === 'ACEITO' ||
+      prevStatus === 'PRONTO' ||
+      prevStatus === 'AGUARDANDO_ENTREGADOR' ||
+      prevStatus === 'EM_ENTREGA';
     const isNowAcceptedOrBeyond =
       nextStatus === 'ACEITO' ||
       nextStatus === 'PRONTO' ||
@@ -4671,7 +4714,7 @@ export async function updatePedidoStatus(input: {
         })
         .where(eq(lojas.id, pedido.lojaId));
     } else if (
-      !preAccepted &&
+      wasAcceptedBefore &&
       isNowAcceptedOrBeyond &&
       !pedido.pagoLoja &&
       nextValorLojaStr !== pedido.valorLoja
@@ -4685,6 +4728,36 @@ export async function updatePedidoStatus(input: {
             saldoReceber: sql`GREATEST(0, ${lojas.saldoReceber} + ${deltaStr}::numeric)`,
           })
           .where(eq(lojas.id, pedido.lojaId));
+      }
+    }
+
+    // Ao cancelar um pedido antes da coleta: estorna Saldo BTM do cliente e reverte crédito antecipado da loja
+    if (nextStatus === 'CANCELADO' && prevStatus !== 'CANCELADO') {
+      const credUsadoCents = Math.max(0, toCents(pedido.creditoUsado));
+      if (credUsadoCents > 0 && pedido.clienteId) {
+        await db
+          .update(clientes)
+          .set({
+            saldoCreditos: sql`${clientes.saldoCreditos} + ${toMoneyString(fromCents(credUsadoCents))}::numeric`,
+          })
+          .where(eq(clientes.id, pedido.clienteId));
+      }
+      if (wasAcceptedBefore && !pedido.pagoLoja) {
+        const prevLojaCents = Math.max(0, toCents(pedido.valorLoja));
+        if (prevLojaCents > 0) {
+          await db
+            .update(lojas)
+            .set({
+              saldoReceber: sql`GREATEST(0, ${lojas.saldoReceber} - ${toMoneyString(fromCents(prevLojaCents))}::numeric)`,
+            })
+            .where(eq(lojas.id, pedido.lojaId));
+        }
+      }
+      if (pedido.entregadorId) {
+        await db
+          .update(entregadores)
+          .set({ status: 'ONLINE' })
+          .where(eq(entregadores.id, pedido.entregadorId));
       }
     }
 

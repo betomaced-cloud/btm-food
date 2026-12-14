@@ -441,6 +441,8 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     [data.configuracoes]
   );
 
+  const dispatchRadiusKm = platformRules.raioEntregadorKm || MAX_DISPATCH_RADIUS_KM;
+
   const activeEntregador = useMemo(
     () =>
       data.entregadores.find((e) => e.id === lockedDriverId) ??
@@ -822,7 +824,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
       const loja = lojaById[pedido.lojaId];
       if (!loja) continue;
 
-      // Regra estrita de raio de 12 km: quem estiver fora de 12 km da loja ou do cliente NÃO vê o pedido
+      // Regra de raio configurável pelo ADM: quem estiver fora da cobertura não vê o pedido
       if (
         !activeEntregador.gpsAtivo ||
         activeEntregador.status !== 'ONLINE' ||
@@ -838,7 +840,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
         activeEntregador.lat,
         activeEntregador.lng
       );
-      if (myDistStore > MAX_DISPATCH_RADIUS_KM) {
+      if (myDistStore > dispatchRadiusKm) {
         continue;
       }
 
@@ -855,7 +857,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           activeEntregador.lat,
           activeEntregador.lng
         );
-        if (myDistCustomer > MAX_DISPATCH_RADIUS_KM) {
+        if (myDistCustomer > dispatchRadiusKm) {
           continue;
         }
       }
@@ -875,7 +877,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                   `${idx + 1}º ${q.entregador.nome.split(' ')[0]} (${q.distanciaKm.toFixed(2)} km)`
               )
               .join(' · ')
-          : `Nenhum entregador ONLINE no raio de ${MAX_DISPATCH_RADIUS_KM} km`;
+          : `Nenhum entregador ONLINE no raio de ${dispatchRadiusKm} km`;
 
       if (first && first.entregador.id === activeEntregador.id) {
         ringingForMe.push({
@@ -885,7 +887,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           queueLength: queue.length,
         });
       } else {
-        let reason = `Aguardando fila no raio de ${MAX_DISPATCH_RADIUS_KM} km.`;
+        let reason = `Aguardando fila no raio de ${dispatchRadiusKm} km.`;
         if (
           activeEntregador.id &&
           Array.isArray(pedido.recusadoPorIds) &&
@@ -901,7 +903,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     }
 
     return { ringingForMe, waitingOtherOrFar };
-  }, [data.pedidos, data.entregadores, lojaById, activeEntregador, platformRules]);
+  }, [data.pedidos, data.entregadores, lojaById, activeEntregador, platformRules, dispatchRadiusKm]);
 
   const dispatchTimeouts = useMemo(
     () => parseDispatchTimeoutRules(data.configuracoes),
@@ -1947,7 +1949,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                       Nenhuma corrida tocando para você neste instante.
                     </p>
                     <p className="text-xs text-neutral-600 max-w-sm mx-auto">
-                      Pedidos novos aparecem apenas no raio de {MAX_DISPATCH_RADIUS_KM} km da loja e do cliente, tocando primeiro para quem está mais perto.
+                      Pedidos novos aparecem apenas no raio de {dispatchRadiusKm} km da loja e do cliente, tocando primeiro para quem está mais perto.
                     </p>
                   </div>
                 ) : (
@@ -2096,7 +2098,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                 {dispatchOverview.waitingOtherOrFar.length > 0 && (
                   <div className="bg-[#FFF0E6]/70 border border-[#FFD6BA] rounded-2xl p-4 space-y-2.5">
                     <p className="text-xs font-bold text-[#FF6A00]">
-                      Outros pedidos prontos no raio de {MAX_DISPATCH_RADIUS_KM} km (tocando para entregador mais próximo):
+                      Outros pedidos prontos no raio de {dispatchRadiusKm} km (tocando para entregador mais próximo):
                     </p>
                     {dispatchOverview.waitingOtherOrFar.map(
                       ({ pedido, loja, reason, queueSummary }) => (

@@ -105,6 +105,7 @@ import {
   ensurePedidoCaixaEntradaDb,
   generateGiftCardsBtm,
   gerarCodigoDevolucaoLoja,
+  limparSaldosCaixa,
   migrarEntradasAntigasCaixa,
   registrarDevolucaoClienteCaixa,
   registrarIncidenteBarroPedido,
@@ -2985,6 +2986,28 @@ app.post('/api/adm/caixa/migrar-entradas', requireAuth, requireVerifiedEmail, as
   }
 });
 
+app.post('/api/adm/caixa/limpar-saldos', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    if (!req.customSession?.isAdmin || req.customSession?.isSocio) {
+      res.status(403).json({ error: 'Acesso restrito ao administrador principal.' });
+      return;
+    }
+    const { pin, confirmacao, zerarClientes } = req.body ?? {};
+    const result = await limparSaldosCaixa({
+      pin: String(pin ?? ''),
+      confirmacao: String(confirmacao ?? ''),
+      zerarClientes: Boolean(zerarClientes),
+      admNome: getAdmActorName(req),
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao limpar saldos do Caixa.';
+    res.status(status).json({ error: message });
+  }
+});
+
 app.post('/api/adm/caixa/pagar', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     if (!assertAdmPortalSession(req, res)) return;
@@ -5223,6 +5246,45 @@ app.post('/api/pedidos/:id/confirmar-pix', requireAuth, requireVerifiedEmail, as
   }
 });
 
+app.post('/api/pedidos/:id/cancelar', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    const [existing] = await db.select().from(pedidos).where(eq(pedidos.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    const isClienteSession = req.customSession?.portal === 'CLIENTE';
+    if (
+      isClienteSession &&
+      req.customSession?.targetId &&
+      existing.clienteId !== req.customSession.targetId
+    ) {
+      res.status(403).json({ error: 'Você só pode cancelar os seus próprios pedidos.' });
+      return;
+    }
+    const updated = await updatePedidoStatus({
+      id,
+      status: 'CANCELADO',
+      origem: 'CLIENTE',
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao cancelar pedido.';
+    res.status(status).json({ error: message });
+  }
+});
+
 app.patch('/api/pedidos/:id/status', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
@@ -5232,6 +5294,7 @@ app.patch('/api/pedidos/:id/status', requireAuth, requireVerifiedEmail, async (r
       entregadorOrigem,
       codigoConfirmacao,
       validarCodigo,
+      origem,
     } = req.body ?? {};
     const validStatuses = [
       'AGUARDANDO_CONFIRMACAO',
@@ -5248,10 +5311,29 @@ app.patch('/api/pedidos/:id/status', requireAuth, requireVerifiedEmail, async (r
       return;
     }
     const [beforePedido] = await db
-      .select({ status: pedidos.status })
+      .select({ status: pedidos.status, clienteId: pedidos.clienteId })
       .from(pedidos)
       .where(eq(pedidos.id, id))
       .limit(1);
+
+    const resolvedOrigem =
+      req.customSession?.portal === 'CLIENTE' || String(origem ?? '').toUpperCase() === 'CLIENTE'
+        ? 'CLIENTE'
+        : req.customSession?.portal === 'LOJA'
+        ? 'LOJA'
+        : req.customSession?.portal === 'ENTREGADOR'
+        ? 'ENTREGADOR'
+        : 'ADM';
+
+    if (
+      resolvedOrigem === 'CLIENTE' &&
+      beforePedido &&
+      req.customSession?.targetId &&
+      beforePedido.clienteId !== req.customSession.targetId
+    ) {
+      res.status(403).json({ error: 'Você só pode alterar o seu próprio pedido.' });
+      return;
+    }
 
     const updated = await updatePedidoStatus({
       id,
@@ -5267,6 +5349,7 @@ app.patch('/api/pedidos/:id/status', requireAuth, requireVerifiedEmail, async (r
       codigoConfirmacao:
         typeof codigoConfirmacao === 'string' ? codigoConfirmacao : undefined,
       validarCodigo: Boolean(validarCodigo),
+      origem: resolvedOrigem,
     });
     if (!updated) {
       res.status(404).json({ error: 'Pedido não encontrado.' });

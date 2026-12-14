@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowLeft,
   Award,
@@ -76,6 +77,7 @@ import {
   WalletTopUpPayment,
   areSameCity,
   calculateCustomerStoreFreight,
+  canClienteCancelPedido,
   CustomerStoreFreightInfo,
   evaluateOrderWeightRules,
   formatBRL,
@@ -578,6 +580,7 @@ interface ClienteAppProps {
     usarCreditos?: boolean;
     pixChaveUsada?: string;
     cidadeCliente?: string;
+    clientRequestId?: string;
   }) => Promise<Pedido | null>;
   onCreateCliente: (payload: {
     nome: string;
@@ -1051,6 +1054,51 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const [tipForma, setTipForma] = useState<'SALDO' | 'CARTAO'>('SALDO');
   const [ratingBusy, setRatingBusy] = useState(false);
   const autoConfirmInFlightRef = useRef<Set<number>>(new Set());
+  const submittingOrderRef = useRef(false);
+  const orderRequestIdRef = useRef<string | null>(null);
+  const [confirmCancelOrderId, setConfirmCancelOrderId] = useState<number | null>(null);
+  const [cancellingOrderId, setCancellingOrderId] = useState<number | null>(null);
+
+  const handleCancelOrderByCliente = useCallback(
+    async (pedido: Pedido) => {
+      if (!canClienteCancelPedido(pedido)) {
+        onNotify?.(
+          'err',
+          pedido.coletadoLojaEm || pedido.status === 'EM_ENTREGA'
+            ? 'Não é possível cancelar: o entregador já pegou o pedido na loja e saiu para entrega.'
+            : 'Este pedido não pode mais ser cancelado.'
+        );
+        setConfirmCancelOrderId(null);
+        return;
+      }
+      if (cancellingOrderId === pedido.id) return;
+      setCancellingOrderId(pedido.id);
+      try {
+        await apiFetch<Pedido>(`/api/pedidos/${pedido.id}/cancelar`, {
+          method: 'POST',
+          body: JSON.stringify({
+            motivo: 'Cancelado pelo cliente antes da retirada pelo entregador',
+          }),
+        });
+        setConfirmCancelOrderId(null);
+        await onRefresh();
+        const usedCred = Number(pedido.creditoUsado || 0);
+        onNotify?.(
+          'ok',
+          usedCred > 0
+            ? `Pedido #${pedido.id} cancelado. O Saldo BTM de ${formatBRL(usedCred)} foi devolvido à sua conta.`
+            : `Pedido #${pedido.id} cancelado com sucesso.`
+        );
+      } catch (err: unknown) {
+        const msg =
+          err instanceof Error ? err.message : 'Não foi possível cancelar este pedido.';
+        onNotify?.('err', msg);
+      } finally {
+        setCancellingOrderId(null);
+      }
+    },
+    [apiFetch, cancellingOrderId, onNotify, onRefresh]
+  );
 
   const openDeliveryRatingModal = useCallback((pedido: Pedido) => {
     setRatingModalOrderId(pedido.id);
@@ -2629,12 +2677,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           Math.round((subtotalEfetivo + taxaEntrega - descontoCupom) * 100) / 100
         );
 
-  const jurosCartao =
-    formaPagamento === 'CARTAO' && cardMode === 'CREDITO' && parcelasCartao > 1
-      ? selectedCardInstallment.juros
-      : 0;
-  const totalExibidoCheckout =
-    Math.round((totalBaseEfetivo + jurosCartao) * 100) / 100;
+  const totalExibidoCheckout = totalBaseEfetivo;
   const creditoAplicadoEfetivo =
     usarCreditos && clienteSaldoCreditos > 0
       ? Math.round(Math.min(clienteSaldoCreditos, totalExibidoCheckout) * 100) / 100
@@ -2839,25 +2882,31 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           method: 'POST',
           body: JSON.stringify({}),
         });
+        const isOrderCancelledOrClosed =
+          res.pedido.status === 'CANCELADO' ||
+          res.pedido.status === 'DEVOLVIDO' ||
+          res.pedido.status === 'NAO_DEVOLVIDO';
         const isApproved =
-          res.payment.status === 'APROVADO' ||
-          res.pedido.pixConfirmado ||
-          res.pedido.status !== 'AGUARDANDO_CONFIRMACAO';
+          !isOrderCancelledOrClosed &&
+          (res.payment?.status === 'APROVADO' ||
+            Boolean(res.pedido.pixConfirmado) ||
+            res.pedido.status !== 'AGUARDANDO_CONFIRMACAO');
         setOrderPaymentModal((prev) =>
           prev && prev.pedidoId === pedidoId
             ? {
                 ...prev,
                 tab: 'PIX',
-                valor: res.payment.valor || prev.valor,
+                valor: res.payment?.valor || prev.valor,
                 payment: res.payment,
                 loading: false,
                 approved: isApproved,
-                error:
-                  res.payment.status === 'RECUSADO' ||
-                  res.payment.status === 'CANCELADO'
-                    ? res.payment.rejectionMessage ||
-                      'Pagamento recusado no Mercado Pago. Tente novamente.'
-                    : null,
+                error: isOrderCancelledOrClosed
+                  ? 'Este pedido foi cancelado.'
+                  : res.payment?.status === 'RECUSADO' ||
+                    res.payment?.status === 'CANCELADO'
+                  ? res.payment.rejectionMessage ||
+                    'Pagamento recusado ou expirado. Gere um novo PIX.'
+                  : null,
               }
             : prev
         );
@@ -2900,10 +2949,31 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         }>(`/api/pedidos/${pedidoId}/pagamento/status`, {
           method: 'GET',
         });
+        const isOrderCancelledOrClosed =
+          res.pedido.status === 'CANCELADO' ||
+          res.pedido.status === 'DEVOLVIDO' ||
+          res.pedido.status === 'NAO_DEVOLVIDO';
         const isApproved =
-          res.payment?.status === 'APROVADO' ||
-          res.pedido.pixConfirmado ||
-          res.pedido.status !== 'AGUARDANDO_CONFIRMACAO';
+          !isOrderCancelledOrClosed &&
+          (res.payment?.status === 'APROVADO' ||
+            Boolean(res.pedido.pixConfirmado) ||
+            res.pedido.status !== 'AGUARDANDO_CONFIRMACAO');
+
+        if (isOrderCancelledOrClosed) {
+          setOrderPaymentModal((prev) =>
+            prev && prev.pedidoId === pedidoId
+              ? {
+                  ...prev,
+                  payment: res.payment ?? prev.payment,
+                  loading: false,
+                  approved: false,
+                  error: 'Este pedido foi cancelado.',
+                }
+              : prev
+          );
+          await onRefresh();
+          return;
+        }
 
         if (isApproved) {
           setOrderPaymentModal((prev) =>
@@ -3033,10 +3103,30 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           method: 'GET',
         });
 
+        const isOrderCancelledOrClosed =
+          res.pedido.status === 'CANCELADO' ||
+          res.pedido.status === 'DEVOLVIDO' ||
+          res.pedido.status === 'NAO_DEVOLVIDO';
         const isApproved =
-          res.payment?.status === 'APROVADO' ||
-          res.pedido.pixConfirmado ||
-          res.pedido.status !== 'AGUARDANDO_CONFIRMACAO';
+          !isOrderCancelledOrClosed &&
+          (res.payment?.status === 'APROVADO' ||
+            Boolean(res.pedido.pixConfirmado) ||
+            res.pedido.status !== 'AGUARDANDO_CONFIRMACAO');
+
+        if (isOrderCancelledOrClosed) {
+          setOrderPaymentModal((prev) =>
+            prev && prev.pedidoId === pedido.id
+              ? {
+                  ...prev,
+                  payment: res.payment,
+                  loading: false,
+                  approved: false,
+                  error: 'Este pedido foi cancelado.',
+                }
+              : prev
+          );
+          return;
+        }
 
         if (isApproved) {
           setOrderPaymentModal((prev) =>
@@ -3145,10 +3235,15 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       // Nunca manter CVV em memória após envio
       setOrderCardForm((prev) => ({ ...prev, cvv: '' }));
 
+      const isOrderCancelledOrClosed =
+        res.pedido.status === 'CANCELADO' ||
+        res.pedido.status === 'DEVOLVIDO' ||
+        res.pedido.status === 'NAO_DEVOLVIDO';
       const isApproved =
-        res.payment.status === 'APROVADO' ||
-        res.pedido.pixConfirmado ||
-        res.pedido.status !== 'AGUARDANDO_CONFIRMACAO';
+        !isOrderCancelledOrClosed &&
+        (res.payment?.status === 'APROVADO' ||
+          Boolean(res.pedido.pixConfirmado) ||
+          res.pedido.status !== 'AGUARDANDO_CONFIRMACAO');
 
       if (isApproved) {
         setOrderPaymentModal((prev) =>
@@ -3502,7 +3597,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   };
 
   const submitOrder = async (orderStatus?: 'AGUARDANDO_CONFIRMACAO' | 'NOVO') => {
-    if (submittingOrder) return;
+    if (submittingOrder || submittingOrderRef.current) return;
     if (!currentLoja || cartEntries.length === 0) {
       onNotify?.('err', 'Adicione pelo menos um item à sacola antes de finalizar.');
       return;
@@ -3608,8 +3703,13 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       return;
     }
 
+    submittingOrderRef.current = true;
     setSubmittingOrder(true);
     setCheckoutCpfError(null);
+    if (!orderRequestIdRef.current) {
+      orderRequestIdRef.current = `req_${activeCliente.id}_${currentLoja.id}_${Date.now()}_${Math.floor(Math.random() * 9000 + 1000)}`;
+    }
+    const currentClientRequestId = orderRequestIdRef.current;
     try {
       const createdPedido = await onCreatePedido({
         lojaId: currentLoja.id,
@@ -3638,13 +3738,18 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         usarCreditos: usarCreditos && clienteSaldoCreditos > 0,
         pixChaveUsada: '',
         cidadeCliente: resolvedCustomerCity,
+        clientRequestId: currentClientRequestId,
       });
 
       if (createdPedido) {
+        orderRequestIdRef.current = null;
         const valorPagarPedido = Math.max(
           0,
-          Number(createdPedido.valorTotal) -
-            Number(createdPedido.creditoUsado || 0)
+          Math.round(
+            (Number(createdPedido.valorTotal || 0) -
+              Number(createdPedido.creditoUsado || 0)) *
+              100
+          ) / 100
         );
         setCartEntries([]);
         setUsarCreditos(false);
@@ -3685,12 +3790,13 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         } else {
           setOrderConfirmedBanner({
             lojaNome: lojaNomeAtual,
-            total: totalAtual,
+            total: Number(createdPedido.valorTotal || totalAtual),
             pagoComSaldo: pagoIntegralComSaldo,
           });
         }
       }
     } finally {
+      submittingOrderRef.current = false;
       setSubmittingOrder(false);
     }
   };
@@ -5073,6 +5179,61 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       </strong>
                     </div>
                   )}
+
+                  {/* Regra de cancelamento: permitido apenas ANTES do entregador pegar na loja */}
+                  {canClienteCancelPedido(p) ? (
+                    confirmCancelOrderId === p.id ? (
+                      <div className="bg-red-50 border border-red-200 rounded-xl p-3 space-y-2 text-xs">
+                        <p className="font-bold text-red-800">
+                          Deseja cancelar o Pedido #{p.id}?
+                          {Number(p.creditoUsado || 0) > 0
+                            ? ` O Saldo BTM de ${formatBRL(p.creditoUsado)} será devolvido automaticamente.`
+                            : ''}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={cancellingOrderId === p.id}
+                            onClick={() => void handleCancelOrderByCliente(p)}
+                            className="h-9 px-3.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-extrabold disabled:opacity-50 cursor-pointer"
+                          >
+                            {cancellingOrderId === p.id
+                              ? 'Cancelando...'
+                              : 'Sim, cancelar pedido'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cancellingOrderId === p.id}
+                            onClick={() => setConfirmCancelOrderId(null)}
+                            className="h-9 px-3.5 rounded-lg bg-white border border-neutral-300 text-neutral-700 font-bold hover:bg-neutral-50 cursor-pointer"
+                          >
+                            Voltar
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmCancelOrderId(p.id)}
+                          className="h-9 px-3.5 rounded-xl border border-red-200 bg-white hover:bg-red-50 text-red-600 text-xs font-extrabold transition-colors cursor-pointer"
+                        >
+                          Cancelar pedido
+                        </button>
+                      </div>
+                    )
+                  ) : (p.status === 'EM_ENTREGA' || Boolean(p.coletadoLojaEm)) &&
+                    p.status !== 'ENTREGUE' &&
+                    p.status !== 'CANCELADO' &&
+                    p.status !== 'DEVOLVIDO' &&
+                    p.status !== 'NAO_DEVOLVIDO' ? (
+                    <div className="flex items-center gap-2 text-[11px] font-semibold text-neutral-600 bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl px-3 py-2">
+                      <AlertCircle className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
+                      <span>
+                        O entregador já pegou o pedido na loja e saiu para entrega — cancelamento indisponível.
+                      </span>
+                    </div>
+                  ) : null}
 
                   {p.status === 'ENTREGUE' && (() => {
                     const autoConfirmed = isDeliveryAutoConfirmedByApp(
@@ -6882,14 +7043,17 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       </span>
                     </div>
                   )}
-                  {jurosCartao > 0 && (
-                    <div className="flex justify-between text-xs font-bold text-red-600">
-                      <span>Juros do cartão ({parcelasCartao}x)</span>
-                      <span className="font-mono-num">
-                        +{formatBRL(jurosCartao)}
-                      </span>
-                    </div>
-                  )}
+                  {formaPagamento === 'CARTAO' &&
+                    cardMode === 'CREDITO' &&
+                    parcelasCartao > 1 &&
+                    selectedCardInstallment.juros > 0 && (
+                      <div className="flex justify-between text-[11px] font-semibold text-neutral-500">
+                        <span>Encargo estimado da operadora ({parcelasCartao}x)</span>
+                        <span className="font-mono-num">
+                          +{formatBRL(selectedCardInstallment.juros)}
+                        </span>
+                      </div>
+                    )}
                   <div className="flex justify-between text-base font-extrabold text-[#FF6A00] pt-1.5 border-t border-[#FFF0E6]">
                     <span>TOTAL A PAGAR</span>
                     <span className="font-mono-num text-[#FF6A00]">
@@ -7292,29 +7456,43 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             </div>
                           )}
 
-                          <div className="flex items-center justify-center gap-2 text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-                            <Clock className="w-4 h-4 shrink-0 animate-pulse" />
-                            <span>
-                              Aguardando pagamento no Mercado Pago...
-                            </span>
-                          </div>
+                          {orderPaymentModal.payment.status === 'RECUSADO' ||
+                          orderPaymentModal.payment.status === 'CANCELADO' ? (
+                            <div className="flex items-center justify-center gap-2 text-xs font-bold text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 text-center">
+                              <AlertCircle className="w-4 h-4 shrink-0" />
+                              <span>
+                                {orderPaymentModal.payment.rejectionMessage ||
+                                  'Este código PIX expirou ou foi cancelado. Gere um novo PIX para pagar.'}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-center gap-2 text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                              <Clock className="w-4 h-4 shrink-0 animate-pulse" />
+                              <span>
+                                Aguardando pagamento no Mercado Pago...
+                              </span>
+                            </div>
+                          )}
 
                           <div className="grid grid-cols-1 gap-2">
-                            <button
-                              type="button"
-                              disabled={orderPaymentModal.loading}
-                              onClick={() =>
-                                void syncOrderPaymentStatus(
-                                  orderPaymentModal.pedidoId,
-                                  true
-                                )
-                              }
-                              className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold uppercase tracking-wide disabled:opacity-50 cursor-pointer"
-                            >
-                              {orderPaymentModal.loading
-                                ? 'Consultando Mercado Pago...'
-                                : 'Verificar pagamento agora'}
-                            </button>
+                            {orderPaymentModal.payment.status !== 'RECUSADO' &&
+                              orderPaymentModal.payment.status !== 'CANCELADO' && (
+                                <button
+                                  type="button"
+                                  disabled={orderPaymentModal.loading}
+                                  onClick={() =>
+                                    void syncOrderPaymentStatus(
+                                      orderPaymentModal.pedidoId,
+                                      true
+                                    )
+                                  }
+                                  className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold uppercase tracking-wide disabled:opacity-50 cursor-pointer"
+                                >
+                                  {orderPaymentModal.loading
+                                    ? 'Consultando Mercado Pago...'
+                                    : 'Verificar pagamento agora'}
+                                </button>
+                              )}
                             {(orderPaymentModal.payment.status === 'RECUSADO' ||
                               orderPaymentModal.payment.status ===
                                 'CANCELADO') && (
@@ -7326,9 +7504,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                                     orderPaymentModal.pedidoId
                                   )
                                 }
-                                className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold uppercase tracking-wide disabled:opacity-50 cursor-pointer"
+                                className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold uppercase tracking-wide disabled:opacity-50 cursor-pointer"
                               >
-                                Gerar novo PIX
+                                {orderPaymentModal.loading
+                                  ? 'Gerando novo PIX...'
+                                  : 'Gerar novo PIX'}
                               </button>
                             )}
                           </div>

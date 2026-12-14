@@ -64,6 +64,7 @@ import {
   ADM_SIDEBAR_TABS,
   CAIXA_MOVIMENTACOES_CONFIG_KEY,
   CAIXA_PIN_CONFIG_KEY,
+  CAIXA_RESET_AT_CONFIG_KEY,
   type CaixaFormaPagamento,
   type CaixaMovimentacao,
   type CaixaPedidoClienteRef,
@@ -72,6 +73,7 @@ import {
   isPedidoCashInDriverHand,
   isPedidoConfirmedPaid,
   parseCaixaMovimentacoes,
+  parseCaixaResetAtMs,
   type AppMode,
   DRIVER_SIGNUP_VEHICLE_OPTIONS,
   DRIVER_VEHICLE_OPTIONS,
@@ -5130,16 +5132,13 @@ export async function migrarEntradasAntigasCaixa(admNome = 'ADM') {
   const [allPedidos, allLojas, cfgRows] = await Promise.all([
     db.select().from(pedidos),
     db.select({ id: lojas.id, nome: lojas.nome, cidade: lojas.cidade }).from(lojas),
-    db
-      .select()
-      .from(configuracoes)
-      .where(eq(configuracoes.chave, CAIXA_MOVIMENTACOES_CONFIG_KEY))
-      .limit(1),
+    db.select().from(configuracoes),
   ]);
   const lojaMap = new Map<number, { nome: string; cidade: string | null }>();
   for (const l of allLojas) lojaMap.set(l.id, l);
 
   const existing = parseCaixaMovimentacoes(cfgRows);
+  const resetAtMs = parseCaixaResetAtMs(cfgRows);
   const existingPedidoIds = new Set<number>();
   for (const m of existing) {
     if (
@@ -5153,6 +5152,10 @@ export async function migrarEntradasAntigasCaixa(admNome = 'ADM') {
   const added: CaixaMovimentacao[] = [];
   let totalMigradoCents = 0;
   for (const p of allPedidos) {
+    if (resetAtMs > 0) {
+      const pMs = new Date(p.createdAt).getTime();
+      if (Number.isFinite(pMs) && pMs <= resetAtMs) continue;
+    }
     if (existingPedidoIds.has(p.id)) continue;
     const mov = buildPedidoCaixaEntradaMovDb(p, lojaMap.get(p.lojaId) ?? null);
     if (!mov) continue;
@@ -5179,9 +5182,82 @@ export async function migrarEntradasAntigasCaixa(admNome = 'ADM') {
   };
 }
 
+export async function limparSaldosCaixa(input: {
+  pin?: string;
+  confirmacao?: string;
+  zerarClientes?: boolean;
+  admNome?: string;
+}) {
+  const pinOk = await verifyCaixaPinDb(input.pin);
+  if (!pinOk) {
+    throw new ValidationError('PIN de pagamento (4 dígitos) incorreto.');
+  }
+  if (String(input.confirmacao ?? '').trim().toUpperCase() !== 'ZERAR') {
+    throw new ValidationError('Digite ZERAR para confirmar a limpeza dos saldos.');
+  }
+
+  const zerarClientes = Boolean(input.zerarClientes);
+  const admNome = String(input.admNome || 'ADM').trim();
+  const resetIso = new Date().toISOString();
+
+  const [allLojas, allEnts, allClientes] = await Promise.all([
+    db.select({ id: lojas.id }).from(lojas),
+    db.select({ id: entregadores.id }).from(entregadores),
+    zerarClientes ? db.select({ id: clientes.id }).from(clientes) : Promise.resolve([]),
+  ]);
+
+  await db.update(lojas).set({
+    saldoReceber: '0.00',
+    saldoDevedor: '0.00',
+    totalPago: '0.00',
+  });
+
+  await db.update(entregadores).set({
+    saldoReceber: '0.00',
+    saldoDevedor: '0.00',
+    totalPago: '0.00',
+  });
+
+  await db.update(pedidos).set({
+    pagoLoja: true,
+    pagoEntregador: true,
+  });
+
+  if (zerarClientes) {
+    await db.update(clientes).set({
+      saldoCreditos: '0.00',
+    });
+  }
+
+  await saveCaixaMovimentacoesListDb([]);
+  await db
+    .insert(configuracoes)
+    .values({ chave: CAIXA_RESET_AT_CONFIG_KEY, valor: resetIso })
+    .onConflictDoUpdate({
+      target: configuracoes.chave,
+      set: { valor: resetIso, updatedAt: new Date() },
+    });
+
+  await logRegistro(
+    'CAIXA_LIMPAR_SALDOS',
+    `${admNome} zerou todos os saldos do Caixa, ${allLojas.length} loja(s), ${allEnts.length} entregador(es)${zerarClientes ? ` e ${allClientes.length} cliente(s)` : ''} para começar do zero.`,
+    0,
+    admNome
+  );
+
+  return {
+    ok: true,
+    resetAt: resetIso,
+    lojasZeradas: allLojas.length,
+    entregadoresZerados: allEnts.length,
+    clientesZerados: zerarClientes ? allClientes.length : 0,
+  };
+}
+
 function computeConfirmedCaixaBalanceDb(
   allPedidos: Array<typeof pedidos.$inferSelect>,
-  movimentacoes: CaixaMovimentacao[]
+  movimentacoes: CaixaMovimentacao[],
+  resetAtMs = 0
 ): number {
   const persistedIds = new Set<number>();
   let entradas = 0;
@@ -5203,6 +5279,10 @@ function computeConfirmedCaixaBalanceDb(
     }
   }
   for (const p of allPedidos) {
+    if (resetAtMs > 0) {
+      const pMs = new Date(p.createdAt).getTime();
+      if (Number.isFinite(pMs) && pMs <= resetAtMs) continue;
+    }
     if (persistedIds.has(p.id)) continue;
     const like = {
       status: p.status as 'NOVO',
@@ -5247,14 +5327,15 @@ export async function registrarPagamentoCaixa(input: {
 
   const [allPedidos, cfgRows] = await Promise.all([
     db.select().from(pedidos),
-    db
-      .select()
-      .from(configuracoes)
-      .where(eq(configuracoes.chave, CAIXA_MOVIMENTACOES_CONFIG_KEY))
-      .limit(1),
+    db.select().from(configuracoes),
   ]);
   const existingMovs = parseCaixaMovimentacoes(cfgRows);
-  const saldoDisponivelCents = computeConfirmedCaixaBalanceDb(allPedidos, existingMovs);
+  const resetAtMs = parseCaixaResetAtMs(cfgRows);
+  const saldoDisponivelCents = computeConfirmedCaixaBalanceDb(
+    allPedidos,
+    existingMovs,
+    resetAtMs
+  );
 
   const linkedPedidos = allPedidos
     .filter((p) => (input.tipo === 'LOJA' ? p.lojaId === input.id : p.entregadorId === input.id))
@@ -5304,40 +5385,44 @@ export async function registrarPagamentoCaixa(input: {
   const totalClientePagoCents = pedidosRef.reduce((sum, ref) => sum + toCents(ref.valorTotal), 0);
 
   if (input.tipo === 'LOJA') {
-    const [loja] = await db.select().from(lojas).where(eq(lojas.id, input.id)).limit(1);
-    if (!loja) throw new ValidationError('Loja não encontrada.');
-    const curReceberCents = Math.max(0, toCents(loja.saldoReceber));
-    const payCents =
-      typeof input.valor === 'number' && Number.isFinite(input.valor) && input.valor > 0
-        ? Math.min(curReceberCents, toCents(input.valor))
-        : curReceberCents;
-    if (payCents <= 0) {
-      throw new ValidationError('Esta loja não possui saldo pendente para pagamento.');
-    }
-    if (saldoDisponivelCents < payCents) {
-      throw new ValidationError(
-        `Pagamento bloqueado: saldo confirmado em Caixa insuficiente (disponível: R$ ${fromCents(
-          saldoDisponivelCents
-        )
-          .toFixed(2)
-          .replace('.', ',')}).`
-      );
-    }
-    const nextReceberCents = Math.max(0, curReceberCents - payCents);
-    const nextTotalPagoCents = Math.max(0, toCents(loja.totalPago)) + payCents;
-    await db
-      .update(lojas)
-      .set({
-        saldoReceber: toMoneyString(fromCents(nextReceberCents)),
-        totalPago: toMoneyString(fromCents(nextTotalPagoCents)),
-      })
-      .where(eq(lojas.id, loja.id));
-    if (nextReceberCents <= 0) {
-      await db
-        .update(pedidos)
-        .set({ pagoLoja: true, updatedAt: new Date() })
-        .where(and(eq(pedidos.lojaId, loja.id), eq(pedidos.pagoLoja, false)));
-    }
+    const txRes = await db.transaction(async (tx) => {
+      const [loja] = await tx.select().from(lojas).where(eq(lojas.id, input.id)).limit(1);
+      if (!loja) throw new ValidationError('Loja não encontrada.');
+      const curReceberCents = Math.max(0, toCents(loja.saldoReceber));
+      const payCents =
+        typeof input.valor === 'number' && Number.isFinite(input.valor) && input.valor > 0
+          ? Math.min(curReceberCents, toCents(input.valor))
+          : curReceberCents;
+      if (payCents <= 0) {
+        throw new ValidationError('Esta loja não possui saldo pendente para pagamento.');
+      }
+      if (saldoDisponivelCents < payCents) {
+        throw new ValidationError(
+          `Pagamento bloqueado: saldo confirmado em Caixa insuficiente (disponível: R$ ${fromCents(
+            saldoDisponivelCents
+          )
+            .toFixed(2)
+            .replace('.', ',')}).`
+        );
+      }
+      const nextReceberCents = Math.max(0, curReceberCents - payCents);
+      const nextTotalPagoCents = Math.max(0, toCents(loja.totalPago)) + payCents;
+      await tx
+        .update(lojas)
+        .set({
+          saldoReceber: toMoneyString(fromCents(nextReceberCents)),
+          totalPago: toMoneyString(fromCents(nextTotalPagoCents)),
+        })
+        .where(eq(lojas.id, loja.id));
+      if (nextReceberCents <= 0) {
+        await tx
+          .update(pedidos)
+          .set({ pagoLoja: true, updatedAt: new Date() })
+          .where(and(eq(pedidos.lojaId, loja.id), eq(pedidos.pagoLoja, false)));
+      }
+      return { loja, payCents };
+    });
+    const { loja, payCents } = txRes;
     const valorStr = fromCents(payCents).toFixed(2);
     const motivo =
       String(input.motivo ?? '').trim() ||
@@ -5375,44 +5460,48 @@ export async function registrarPagamentoCaixa(input: {
     return { ok: true, movimentacao: mov };
   }
 
-  const [ent] = await db
-    .select()
-    .from(entregadores)
-    .where(eq(entregadores.id, input.id))
-    .limit(1);
-  if (!ent) throw new ValidationError('Entregador não encontrado.');
-  const curReceberCents = Math.max(0, toCents(ent.saldoReceber));
-  const payCents =
-    typeof input.valor === 'number' && Number.isFinite(input.valor) && input.valor > 0
-      ? Math.min(curReceberCents, toCents(input.valor))
-      : curReceberCents;
-  if (payCents <= 0) {
-    throw new ValidationError('Este entregador não possui saldo pendente para pagamento.');
-  }
-  if (saldoDisponivelCents < payCents) {
-    throw new ValidationError(
-      `Pagamento bloqueado: saldo confirmado em Caixa insuficiente (disponível: R$ ${fromCents(
-        saldoDisponivelCents
-      )
-        .toFixed(2)
-        .replace('.', ',')}).`
-    );
-  }
-  const nextReceberCents = Math.max(0, curReceberCents - payCents);
-  const nextTotalPagoCents = Math.max(0, toCents(ent.totalPago)) + payCents;
-  await db
-    .update(entregadores)
-    .set({
-      saldoReceber: toMoneyString(fromCents(nextReceberCents)),
-      totalPago: toMoneyString(fromCents(nextTotalPagoCents)),
-    })
-    .where(eq(entregadores.id, ent.id));
-  if (nextReceberCents <= 0) {
-    await db
-      .update(pedidos)
-      .set({ pagoEntregador: true, updatedAt: new Date() })
-      .where(and(eq(pedidos.entregadorId, ent.id), eq(pedidos.pagoEntregador, false)));
-  }
+  const txEntRes = await db.transaction(async (tx) => {
+    const [ent] = await tx
+      .select()
+      .from(entregadores)
+      .where(eq(entregadores.id, input.id))
+      .limit(1);
+    if (!ent) throw new ValidationError('Entregador não encontrado.');
+    const curReceberCents = Math.max(0, toCents(ent.saldoReceber));
+    const payCents =
+      typeof input.valor === 'number' && Number.isFinite(input.valor) && input.valor > 0
+        ? Math.min(curReceberCents, toCents(input.valor))
+        : curReceberCents;
+    if (payCents <= 0) {
+      throw new ValidationError('Este entregador não possui saldo pendente para pagamento.');
+    }
+    if (saldoDisponivelCents < payCents) {
+      throw new ValidationError(
+        `Pagamento bloqueado: saldo confirmado em Caixa insuficiente (disponível: R$ ${fromCents(
+          saldoDisponivelCents
+        )
+          .toFixed(2)
+          .replace('.', ',')}).`
+      );
+    }
+    const nextReceberCents = Math.max(0, curReceberCents - payCents);
+    const nextTotalPagoCents = Math.max(0, toCents(ent.totalPago)) + payCents;
+    await tx
+      .update(entregadores)
+      .set({
+        saldoReceber: toMoneyString(fromCents(nextReceberCents)),
+        totalPago: toMoneyString(fromCents(nextTotalPagoCents)),
+      })
+      .where(eq(entregadores.id, ent.id));
+    if (nextReceberCents <= 0) {
+      await tx
+        .update(pedidos)
+        .set({ pagoEntregador: true, updatedAt: new Date() })
+        .where(and(eq(pedidos.entregadorId, ent.id), eq(pedidos.pagoEntregador, false)));
+    }
+    return { ent, payCents };
+  });
+  const { ent, payCents } = txEntRes;
   const valorStr = fromCents(payCents).toFixed(2);
   const motivo =
     String(input.motivo ?? '').trim() ||
@@ -7480,6 +7569,23 @@ export async function syncOrderMercadoPagoPaymentStatus(input: {
     };
     await upsertOrderMpPaymentRecord(updatedPayment);
     return { pedido, payment: updatedPayment, approvedNow: false };
+  }
+
+  if (
+    latest.expiraEm &&
+    Number.isFinite(Date.parse(latest.expiraEm)) &&
+    Date.now() > Date.parse(latest.expiraEm)
+  ) {
+    const expiredPayment: OrderMercadoPagoPayment = {
+      ...latest,
+      status: 'CANCELADO',
+      mpStatus: 'expired',
+      mpStatusDetail: mp.statusDetail || 'expired',
+      rejectionMessage: 'PIX expirado (prazo de 30 minutos encerrado). Gere um novo PIX para pagar.',
+      atualizadoEm: new Date().toISOString(),
+    };
+    await upsertOrderMpPaymentRecord(expiredPayment);
+    return { pedido, payment: expiredPayment, approvedNow: false };
   }
 
   return {
