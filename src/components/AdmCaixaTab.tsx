@@ -818,6 +818,8 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       const tipoLabel =
         m.tipo === 'ENTRADA_PEDIDO'
           ? 'Entrada (Pedido Pago)'
+          : m.tipo === 'ENTRADA_GORJETA'
+          ? 'Entrada (Gorjeta)'
           : isCashAReceber
           ? 'A receber do entregador'
           : m.tipo === 'PAGAMENTO_LOJA'

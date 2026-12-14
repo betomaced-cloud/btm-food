@@ -1071,8 +1071,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const [storeRatingStars, setStoreRatingStars] = useState<number>(5);
   const [ratingStars, setRatingStars] = useState<number>(5);
   const [tipValue, setTipValue] = useState<string>('0');
-  const [tipForma, setTipForma] = useState<'SALDO' | 'CARTAO'>('SALDO');
   const [ratingBusy, setRatingBusy] = useState(false);
+  const ratingBusyRef = useRef(false);
+  const loyaltyRedeemBusyRef = useRef(false);
   const autoConfirmInFlightRef = useRef<Set<number>>(new Set());
   const submittingOrderRef = useRef(false);
   const orderRequestIdRef = useRef<string | null>(null);
@@ -1131,7 +1132,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         : 5
     );
     setTipValue('0');
-    setTipForma('SALDO');
   }, []);
 
   useEffect(() => {
@@ -4257,7 +4257,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   };
 
   const handleConfirmReceiveOrder = async () => {
-    if (!ratingModalOrderId) return;
+    if (!ratingModalOrderId || ratingBusyRef.current) return;
     const modalOrder =
       data.pedidos.find((p) => p.id === ratingModalOrderId) ?? null;
     const isRetiradaModal = modalOrder?.tipoEntrega === 'RETIRADA';
@@ -4271,31 +4271,67 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       return;
     }
 
+    const gorjetaCents = isRetiradaModal
+      ? 0
+      : Math.max(0, toCents(tipValue.replace(',', '.')));
+    const gorjetaVal = fromCents(gorjetaCents);
+    if (gorjetaCents > 0) {
+      const saldoDispCents = Math.max(0, toCents(clienteSaldoCreditos));
+      if (saldoDispCents < gorjetaCents) {
+        onNotify?.(
+          'err',
+          `Saldo insuficiente na carteira (${formatBRL(
+            clienteSaldoCreditos
+          )}) para enviar gorjeta de ${formatBRL(gorjetaVal)}. Adicione saldo via Pix ou Cartão.`
+        );
+        return;
+      }
+    }
+
+    ratingBusyRef.current = true;
     setRatingBusy(true);
     try {
-      const gorjetaVal = isRetiradaModal
-        ? 0
-        : Math.max(0, Number(tipValue.replace(',', '.')) || 0);
-      await apiFetch(`/api/pedidos/${ratingModalOrderId}/receber-avaliar-gorjeta`, {
-        method: 'POST',
-        body: JSON.stringify({
-          clienteId: activeCliente?.id ?? null,
-          avaliacaoLoja: storeRatingStars,
-          avaliacaoEntregador: isRetiradaModal ? null : ratingStars,
-          gorjetaValor: gorjetaVal,
-          gorjetaForma: gorjetaVal > 0 ? tipForma : '',
-        }),
-      });
+      const updatedOrder = await apiFetch<Pedido>(
+        `/api/pedidos/${ratingModalOrderId}/receber-avaliar-gorjeta`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            clienteId: activeCliente?.id ?? null,
+            avaliacaoLoja: storeRatingStars,
+            avaliacaoEntregador: isRetiradaModal ? null : ratingStars,
+            gorjetaValor: gorjetaVal,
+            gorjetaForma: gorjetaCents > 0 ? 'SALDO' : '',
+          }),
+        }
+      );
+      if (
+        updatedOrder?.saldoDepoisGorjeta !== undefined &&
+        updatedOrder?.saldoDepoisGorjeta !== null &&
+        String(updatedOrder.saldoDepoisGorjeta).trim() !== ''
+      ) {
+        setLiveSaldoCreditos(
+          fromCents(Math.max(0, toCents(updatedOrder.saldoDepoisGorjeta)))
+        );
+      }
+      await refreshLiveClienteSaldo();
       await onRefresh();
       const earnedPts =
         modalOrder && Number(modalOrder.valorTotal || 0) > 0
           ? computeOrderLoyalty(Number(modalOrder.valorTotal || 0)).pontos
           : 0;
+      const tipMsg =
+        gorjetaCents > 0
+          ? ` Gorjeta de ${formatBRL(gorjetaVal)} descontada do saldo e enviada ao entregador${
+              updatedOrder?.saldoDepoisGorjeta
+                ? ` (saldo restante: ${formatBRL(updatedOrder.saldoDepoisGorjeta)})`
+                : ''
+            }.`
+          : '';
       onNotify?.(
         'ok',
         earnedPts > 0
-          ? `Entrega confirmada e avaliada! Você acumulou +${earnedPts.toLocaleString('pt-BR')} pontos no Programa de Fidelidade.`
-          : 'Recebimento confirmado e avaliação enviada! Obrigado pelo seu pedido no BTMFood.'
+          ? `Entrega confirmada e avaliada! Você acumulou +${earnedPts.toLocaleString('pt-BR')} pontos na Fidelidade.${tipMsg}`
+          : `Recebimento confirmado e avaliação enviada!${tipMsg}`
       );
       setRatingModalOrderId(null);
       setStoreRatingStars(5);
@@ -4307,6 +4343,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         err instanceof Error ? err.message : 'Erro ao confirmar recebimento.'
       );
     } finally {
+      ratingBusyRef.current = false;
       setRatingBusy(false);
     }
   };
@@ -4418,7 +4455,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     ).map((p) => {
       const { reais, pontos } = computeOrderLoyalty(Number(p.valorTotal || 0));
       const lojaNome = lojaById[p.lojaId]?.nome ?? 'BTMFood';
-      const redeemed = redeemedSet.has(p.id);
+      const redeemed = Boolean(p.fidelidadeResgatada) || redeemedSet.has(p.id);
       const expiry = computeLoyaltyExpiry(p.createdAt, loyaltyNowMs);
       const expired = !redeemed && expiry.expired;
       const expiringSoon = !redeemed && expiry.expiringSoon;
@@ -4567,27 +4604,51 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   }, [activeCliente, loyaltySummary.history, data.notificacoes, apiFetch, onRefresh]);
 
   const handleRedeemLoyaltyPoints = async () => {
-    if (!activeCliente || !loyaltySummary.canRedeem || loyaltyRedeemBusy) return;
-    const valorResgate = loyaltySummary.saldoParaResgatar;
+    if (
+      !activeCliente ||
+      !loyaltySummary.canRedeem ||
+      loyaltyRedeemBusy ||
+      loyaltyRedeemBusyRef.current
+    ) {
+      return;
+    }
+    loyaltyRedeemBusyRef.current = true;
     setLoyaltyRedeemBusy(true);
     setLoyaltyRedeemMsg(null);
     try {
-      await apiFetch(`/api/clientes/${activeCliente.id}/creditos`, {
+      const res = await apiFetch<{
+        ok: boolean;
+        redeemedOrderIds: number[];
+        pontosResgatados: number;
+        valorResgatado: number;
+        saldoCreditos: string;
+        saldoBTM: number;
+      }>(`/api/clientes/${activeCliente.id}/resgatar-fidelidade`, {
         method: 'POST',
-        body: JSON.stringify({ valor: valorResgate, origem: 'FIDELIDADE' }),
+        body: JSON.stringify({
+          pedidoIds: loyaltySummary.unredeemedOrderIds,
+        }),
       });
+      if (res.saldoCreditos !== undefined) {
+        setLiveSaldoCreditos(fromCents(Math.max(0, toCents(res.saldoCreditos))));
+      }
+      const redeemedIdsFromServer = Array.isArray(res.redeemedOrderIds)
+        ? res.redeemedOrderIds
+        : loyaltySummary.unredeemedOrderIds;
       const mergedIds = Array.from(
-        new Set([
-          ...loyaltyState.redeemedOrderIds,
-          ...loyaltySummary.unredeemedOrderIds,
-        ])
+        new Set([...loyaltyState.redeemedOrderIds, ...redeemedIdsFromServer])
       );
+      const valorResgatadoFinal =
+        typeof res.valorResgatado === 'number' && Number.isFinite(res.valorResgatado)
+          ? res.valorResgatado
+          : loyaltySummary.saldoParaResgatar;
       persistLoyaltyState({
         redeemedOrderIds: mergedIds,
         totalRedeemedReais:
-          Math.round((loyaltyState.totalRedeemedReais + valorResgate) * 100) / 100,
+          Math.round((loyaltyState.totalRedeemedReais + valorResgatadoFinal) * 100) / 100,
         lastRedeemedAt: new Date().toISOString(),
       });
+      await refreshLiveClienteSaldo();
       await onRefresh();
       const msg = 'Parabéns! Seu saldo foi adicionado';
       setLoyaltyRedeemMsg(msg);
@@ -4599,6 +4660,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           : 'Não foi possível resgatar os pontos agora.';
       onNotify?.('err', message);
     } finally {
+      loyaltyRedeemBusyRef.current = false;
       setLoyaltyRedeemBusy(false);
     }
   };
@@ -5224,30 +5286,24 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   {p.status !== 'CANCELADO' &&
                     p.status !== 'NAO_DEVOLVIDO' &&
                     Number(p.valorTotal || 0) > 0 && (() => {
-                      const { pontos, reais } = computeOrderLoyalty(
+                      const { pontos } = computeOrderLoyalty(
                         Number(p.valorTotal || 0)
                       );
                       const ratedForLoyalty = isOrderEligibleForLoyaltyPoints(p);
                       return ratedForLoyalty ? (
-                        <div className="flex items-center justify-between gap-2 text-xs bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl px-3 py-2 font-bold">
+                        <div className="flex items-center gap-2 text-xs bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl px-3 py-2 font-bold">
                           <span className="inline-flex items-center gap-1.5">
                             <Award className="w-4 h-4 shrink-0 text-emerald-600" />
-                            Você acumulou +{pontos.toLocaleString('pt-BR')} pontos na Fidelidade!
-                          </span>
-                          <span className="font-mono-num shrink-0">
-                            +{formatBRL(reais)}
+                            Você acumulou {pontos.toLocaleString('pt-BR')} pontos na Fidelidade
                           </span>
                         </div>
                       ) : (
-                        <div className="flex items-center justify-between gap-2 text-xs bg-[#FFF8F3] border border-[#FFD6BA] text-[#FF6A00] rounded-xl px-3 py-2 font-bold">
+                        <div className="flex items-center gap-2 text-xs bg-[#FFF8F3] border border-[#FFD6BA] text-[#FF6A00] rounded-xl px-3 py-2 font-bold">
                           <span className="inline-flex items-center gap-1.5">
                             <Star className="w-4 h-4 shrink-0" />
                             {p.status === 'ENTREGUE'
                               ? `Dê estrelas para a loja e o entregador para ganhar +${pontos.toLocaleString('pt-BR')} pontos na Fidelidade`
                               : `Avalie com estrelas após a entrega para ganhar +${pontos.toLocaleString('pt-BR')} pontos`}
-                          </span>
-                          <span className="font-mono-num shrink-0 opacity-80">
-                            +{formatBRL(reais)}
                           </span>
                         </div>
                       );
@@ -8412,7 +8468,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       <strong className="font-mono-num">
                         +{modalLoyalty.pontos.toLocaleString('pt-BR')} pontos
                       </strong>{' '}
-                      ({formatBRL(modalLoyalty.reais)}) no Programa de Fidelidade!
+                      na Fidelidade!
                     </span>
                   </div>
                 )}
@@ -8478,74 +8534,108 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   </div>
                 )}
 
-                {!isRetiradaModal && (
-                  <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5 space-y-2.5">
-                    <label className="text-xs font-extrabold text-[#FF6A00] inline-flex items-center gap-1.5">
-                      <Gift className="w-4 h-4" />
-                      Gorjeta opcional para o entregador
-                    </label>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {[
-                        { label: 'Sem', val: '0' },
-                        { label: 'R$ 2', val: '2' },
-                        { label: 'R$ 5', val: '5' },
-                        { label: 'R$ 10', val: '10' },
-                      ].map((opt) => (
-                        <button
-                          key={opt.val}
-                          type="button"
-                          onClick={() => setTipValue(opt.val)}
-                          className={`h-9 rounded-lg border text-xs font-bold cursor-pointer ${
-                            tipValue === opt.val
-                              ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                              : 'bg-white text-neutral-700 border-[#FFD6BA]'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                    <input
-                      type="number"
-                      step="0.50"
-                      min="0"
-                      value={tipValue}
-                      onChange={(e) => setTipValue(e.target.value)}
-                      placeholder="Ou outro valor (R$)"
-                      className="w-full h-9 px-3 rounded-lg border border-[#FFD6BA] bg-white text-xs font-mono-num font-bold"
-                    />
-                    {Number(tipValue.replace(',', '.')) > 0 && (
-                      <div className="grid grid-cols-2 gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setTipForma('SALDO')}
-                          className={`h-9 rounded-lg border text-xs font-bold cursor-pointer ${
-                            tipForma === 'SALDO'
-                              ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                              : 'bg-white text-neutral-700 border-[#FFD6BA]'
-                          }`}
-                        >
-                          Usar Saldo ({formatBRL(clienteSaldoCreditos)})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTipForma('CARTAO')}
-                          className={`h-9 rounded-lg border text-xs font-bold cursor-pointer ${
-                            tipForma === 'CARTAO'
-                              ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                              : 'bg-white text-neutral-700 border-[#FFD6BA]'
-                          }`}
-                        >
-                          Cartão
-                        </button>
+                {!isRetiradaModal && (() => {
+                  const tipCentsModal = Math.max(0, toCents(tipValue.replace(',', '.')));
+                  const saldoAtualCents = Math.max(0, toCents(clienteSaldoCreditos));
+                  const saldoInsuficiente = tipCentsModal > 0 && saldoAtualCents < tipCentsModal;
+                  const saldoRestanteCents = Math.max(0, saldoAtualCents - tipCentsModal);
+                  return (
+                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5 space-y-2.5">
+                      <label className="text-xs font-extrabold text-[#FF6A00] inline-flex items-center gap-1.5">
+                        <Gift className="w-4 h-4" />
+                        Gorjeta opcional para o entregador
+                      </label>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {[
+                          { label: 'Sem', val: '0' },
+                          { label: 'R$ 2', val: '2' },
+                          { label: 'R$ 5', val: '5' },
+                          { label: 'R$ 10', val: '10' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.val}
+                            type="button"
+                            disabled={ratingBusy}
+                            onClick={() => setTipValue(opt.val)}
+                            className={`h-9 rounded-lg border text-xs font-bold cursor-pointer disabled:opacity-50 ${
+                              tipValue === opt.val
+                                ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                                : 'bg-white text-neutral-700 border-[#FFD6BA]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
                       </div>
-                    )}
-                  </div>
-                )}
+                      <input
+                        type="number"
+                        step="0.50"
+                        min="0"
+                        disabled={ratingBusy}
+                        value={tipValue}
+                        onChange={(e) => setTipValue(e.target.value)}
+                        placeholder="Ou outro valor (R$)"
+                        className="w-full h-9 px-3 rounded-lg border border-[#FFD6BA] bg-white text-xs font-mono-num font-bold disabled:opacity-50"
+                      />
+                      {tipCentsModal > 0 && (
+                        <div
+                          className={`rounded-xl border p-2.5 text-xs space-y-1.5 ${
+                            saldoInsuficiente
+                              ? 'bg-red-50 border-red-300 text-red-800'
+                              : 'bg-white border-[#FFD6BA] text-neutral-800'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between font-bold">
+                            <span>Desconto do Saldo BTM:</span>
+                            <span className="font-mono-num text-[#FF6A00]">
+                              -{formatBRL(fromCents(tipCentsModal))}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] font-semibold text-neutral-600">
+                            <span>Saldo atual na carteira:</span>
+                            <span className="font-mono-num font-bold text-neutral-900">
+                              {formatBRL(fromCents(saldoAtualCents))}
+                            </span>
+                          </div>
+                          {!saldoInsuficiente ? (
+                            <div className="flex items-center justify-between text-[11px] font-bold text-emerald-700 pt-1 border-t border-[#FFE4D1]">
+                              <span>Saldo restante após gorjeta:</span>
+                              <span className="font-mono-num">
+                                {formatBRL(fromCents(saldoRestanteCents))}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="pt-1 border-t border-red-200 space-y-2">
+                              <p className="text-[11px] font-bold text-red-700">
+                                Saldo insuficiente para esta gorjeta. Adicione saldo via Pix ou Cartão na carteira para enviar.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRatingModalOrderId(null);
+                                  setAddBalanceOpen(true);
+                                }}
+                                className="w-full h-9 rounded-lg bg-[#FF6A00] hover:bg-[#e55e00] text-white text-xs font-extrabold cursor-pointer"
+                              >
+                                Adicionar saldo (Pix / Cartão)
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <button
                   type="button"
-                  disabled={ratingBusy}
+                  disabled={
+                    ratingBusy ||
+                    (!isRetiradaModal &&
+                      Math.max(0, toCents(tipValue.replace(',', '.'))) > 0 &&
+                      Math.max(0, toCents(clienteSaldoCreditos)) <
+                        Math.max(0, toCents(tipValue.replace(',', '.'))))
+                  }
                   onClick={handleConfirmReceiveOrder}
                   className="w-full h-12 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black disabled:opacity-50 cursor-pointer shadow-sm"
                 >

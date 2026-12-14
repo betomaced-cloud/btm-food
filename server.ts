@@ -82,6 +82,7 @@ import {
   confirmarChegadaEntregadorNaLoja,
   confirmarDevolucaoComCodigoLoja,
   confirmarRecebimentoAvaliarGorjeta,
+  resgatarFidelidadeCliente,
   confirmClienteEmailPasswordReset,
   confirmEmailByToken,
   confirmPasswordRecovery,
@@ -4488,14 +4489,12 @@ app.post('/api/clientes/:id/creditos', requireAuth, requireVerifiedEmail, async 
         });
         return;
       }
-      // Cliente NÃO pode mais adicionar saldo de graça — só resgate de fidelidade autorizado
-      if (origem !== 'FIDELIDADE' || valor < 20) {
-        res.status(403).json({
-          error:
-            'Recarga gratuita desativada. Pague com PIX/Cartão ou resgate um Cartão Presente BTM.',
-        });
-        return;
-      }
+      // Cliente NÃO pode adicionar saldo arbitrário pelo endpoint /creditos — fidelidade deve usar /resgatar-fidelidade
+      res.status(403).json({
+        error:
+          'Recarga gratuita desativada. Use o resgate verificado de fidelidade, Pix/Cartão ou Cartão Presente BTM.',
+      });
+      return;
     }
     if (req.customSession?.isSocio) {
       const [cli] = await db.select().from(clientes).where(eq(clientes.id, id)).limit(1);
@@ -4511,6 +4510,26 @@ app.post('/api/clientes/:id/creditos', requireAuth, requireVerifiedEmail, async 
     const message =
       error instanceof Error ? error.message : 'Erro ao atualizar créditos do cliente.';
     res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/clientes/:id/resgatar-fidelidade', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de cliente inválido.' });
+      return;
+    }
+    const pedidoIds = Array.isArray(req.body?.pedidoIds)
+      ? req.body.pedidoIds.map((v: unknown) => Number(v))
+      : [];
+    const result = await resgatarFidelidadeCliente(id, pedidoIds);
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao resgatar pontos de fidelidade.';
+    res.status(status).json({ error: message });
   }
 });
 

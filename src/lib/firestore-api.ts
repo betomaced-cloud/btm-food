@@ -65,6 +65,7 @@ import {
   formatCaixaFormaFromPedido,
   canClienteCancelPedido,
   getPedidoEffectiveTotalCents,
+  isOrderEligibleForLoyaltyPoints,
   isPedidoCashInDriverHand,
   isPedidoConfirmedPaid,
   parseCaixaMovimentacoes,
@@ -1858,36 +1859,70 @@ export async function executeFirestoreApi<T = unknown>(
       throw new Error(`${tipo === 'LOJA' ? 'Loja' : 'Entregador'} não encontrado.`);
     }
 
-    const curReceberCents = Math.max(0, toCents(found.data.saldoReceber));
-    const curDevedorCents = Math.max(0, toCents(found.data.saldoDevedor));
-    const curTotalPagoCents = Math.max(0, toCents(found.data.totalPago));
+    const targetRef = doc(db, colName, found.docId);
+    const settledCents = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(targetRef);
+      if (!snap.exists()) {
+        throw new Error(`${tipo === 'LOJA' ? 'Loja' : 'Entregador'} não encontrado.`);
+      }
+      const fresh = snap.data() as {
+        saldoReceber?: string;
+        saldoDevedor?: string;
+        totalPago?: string;
+      };
+      const freshReceberCents = Math.max(0, toCents(fresh.saldoReceber));
+      const freshDevedorCents = Math.max(0, toCents(fresh.saldoDevedor));
+      const freshTotalPagoCents = Math.max(0, toCents(fresh.totalPago));
+
+      if (action === 'PAGAR') {
+        const payCents =
+          requestedAmount !== undefined && Number.isFinite(requestedAmount) && requestedAmount > 0
+            ? Math.min(freshReceberCents, toCents(requestedAmount))
+            : freshReceberCents;
+        if (payCents <= 0) {
+          throw new Error('Não há saldo a pagar para este cadastro.');
+        }
+        tx.set(
+          targetRef,
+          {
+            saldoReceber: fromCents(Math.max(0, freshReceberCents - payCents)).toFixed(2),
+            totalPago: fromCents(freshTotalPagoCents + payCents).toFixed(2),
+            updatedAt: nowIso(),
+          },
+          { merge: true }
+        );
+        return payCents;
+      }
+
+      const recvCents =
+        requestedAmount !== undefined && Number.isFinite(requestedAmount) && requestedAmount > 0
+          ? Math.min(freshDevedorCents, toCents(requestedAmount))
+          : freshDevedorCents;
+      if (recvCents <= 0) {
+        throw new Error('Não há saldo devedor para receber deste cadastro.');
+      }
+      tx.set(
+        targetRef,
+        {
+          saldoDevedor: fromCents(Math.max(0, freshDevedorCents - recvCents)).toFixed(2),
+          updatedAt: nowIso(),
+        },
+        { merge: true }
+      );
+      return recvCents;
+    });
 
     if (action === 'PAGAR') {
-      const payCents =
-        requestedAmount !== undefined && Number.isFinite(requestedAmount) && requestedAmount > 0
-          ? Math.min(curReceberCents, toCents(requestedAmount))
-          : curReceberCents;
-      await putDoc(colName, found.docId, {
-        saldoReceber: fromCents(Math.max(0, curReceberCents - payCents)).toFixed(2),
-        totalPago: fromCents(curTotalPagoCents + payCents).toFixed(2),
-      });
       await appendRegistro(
         `REPASSE_${tipo}`,
         `Pagamento de repasse para ${found.data.nome} (${tipo} #${id}).`,
-        fromCents(payCents).toFixed(2)
+        fromCents(settledCents).toFixed(2)
       );
     } else {
-      const recvCents =
-        requestedAmount !== undefined && Number.isFinite(requestedAmount) && requestedAmount > 0
-          ? Math.min(curDevedorCents, toCents(requestedAmount))
-          : curDevedorCents;
-      await putDoc(colName, found.docId, {
-        saldoDevedor: fromCents(Math.max(0, curDevedorCents - recvCents)).toFixed(2),
-      });
       await appendRegistro(
         `RECEBIMENTO_${tipo}`,
         `Recebimento de débito de ${found.data.nome} (${tipo} #${id}).`,
-        fromCents(recvCents).toFixed(2)
+        fromCents(settledCents).toFixed(2)
       );
     }
     return { ok: true } as T;
@@ -2003,7 +2038,7 @@ export async function executeFirestoreApi<T = unknown>(
 
     const commitUpdatesInChunks = async (
       colName: string,
-      items: Array<{ id: number; patch: Record<string, unknown> }>
+      items: Array<{ id: number | string; patch: Record<string, unknown> }>
     ) => {
       for (let i = 0; i < items.length; i += 350) {
         const chunk = items.slice(i, i + 350);
@@ -2046,9 +2081,28 @@ export async function executeFirestoreApi<T = unknown>(
         'clientes',
         clientesList.map((c) => ({
           id: c.id,
-          patch: { saldoCreditos: '0.00' },
+          patch: { saldoCreditos: '0.00', saldoBTM: 0, updatedAt: resetIso },
         }))
       );
+      const userIdsToZero = Array.from(
+        new Set(
+          clientesList
+            .map((c) => {
+              const raw = c as Cliente & { uid?: string; authUid?: string };
+              return String(raw.uid || raw.authUid || '').trim();
+            })
+            .filter(Boolean)
+        )
+      );
+      if (userIdsToZero.length > 0) {
+        await commitUpdatesInChunks(
+          'users',
+          userIdsToZero.map((uid) => ({
+            id: uid,
+            patch: { saldoCreditos: '0.00', saldoBTM: 0, updatedAt: resetIso },
+          }))
+        );
+      }
     }
 
     await upsertConfiguracoesFirestore([
@@ -2289,64 +2343,182 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     const valorStr = fromCents(valorDevolucaoCents).toFixed(2);
-    const lojaFound = await findDocById<Loja>('lojas', pedido.lojaId);
-    const pedidoValorLojaCents = Math.max(0, toCents(pedido.valorLoja));
-    const descontoLojistaCents =
-      pedidoValorLojaCents > 0
-        ? Math.min(valorDevolucaoCents, pedidoValorLojaCents)
-        : valorDevolucaoCents;
+    const [lojaFound, entFound, cliFound] = await Promise.all([
+      findDocById<Loja>('lojas', pedido.lojaId),
+      pedido.entregadorId
+        ? findDocById<Entregador>('entregadores', pedido.entregadorId)
+        : Promise.resolve(null),
+      formaPagamento === 'Crédito no App' && pedido.clienteId
+        ? resolveClienteDocForSaldo(pedido.clienteId)
+        : Promise.resolve(null),
+    ]);
 
-    // Desconta automaticamente do repasse do lojista
-    if (lojaFound && descontoLojistaCents > 0) {
-      const curLojaSaldo = Math.max(0, toCents(lojaFound.data.saldoReceber));
-      const curLojaDevedor = Math.max(0, toCents(lojaFound.data.saldoDevedor));
-      const deductedFromSaldo = Math.min(curLojaSaldo, descontoLojistaCents);
-      const remainingDebit = Math.max(0, descontoLojistaCents - deductedFromSaldo);
-      await putDoc('lojas', lojaFound.docId, {
-        saldoReceber: fromCents(Math.max(0, curLojaSaldo - deductedFromSaldo)).toFixed(2),
-        ...(remainingDebit > 0
-          ? { saldoDevedor: fromCents(curLojaDevedor + remainingDebit).toFixed(2) }
-          : {}),
-      });
-    }
+    const ts = nowIso();
+    const pedidoRef = doc(db, 'pedidos', foundPedido.docId);
+    const lojaRef = lojaFound ? doc(db, 'lojas', lojaFound.docId) : null;
+    const entRef = entFound ? doc(db, 'entregadores', entFound.docId) : null;
+    const cliRef = cliFound ? doc(db, 'clientes', cliFound.docId) : null;
+    const resolvedCliUid = String(
+      cliFound?.data.uid || cliFound?.data.authUid || ''
+    ).trim();
+    const userRef = resolvedCliUid ? doc(db, 'users', resolvedCliUid) : null;
+    const devolucaoLockRef = doc(db, 'transacoesSaldo', `devolucao_${pedido.id}`);
 
-    // Desconta também do entregador se ainda não tiver sido pago
-    let descontoEntregadorCents = 0;
-    const pedidoValorDriverCents = Math.max(0, toCents(pedido.valorEntregador));
-    if (pedido.entregadorId && pedidoValorDriverCents > 0) {
-      const entFound = await findDocById<Entregador>('entregadores', pedido.entregadorId);
-      if (entFound) {
-        const curEntSaldo = Math.max(0, toCents(entFound.data.saldoReceber));
-        descontoEntregadorCents = Math.min(
-          curEntSaldo,
-          Math.min(valorDevolucaoCents, pedidoValorDriverCents)
+    const refundTx = await runTransaction(db, async (tx) => {
+      const [lockSnap, pSnap, lSnap, eSnap, cSnap] = await Promise.all([
+        tx.get(devolucaoLockRef),
+        tx.get(pedidoRef),
+        lojaRef ? tx.get(lojaRef) : Promise.resolve(null),
+        entRef ? tx.get(entRef) : Promise.resolve(null),
+        cliRef ? tx.get(cliRef) : Promise.resolve(null),
+      ]);
+
+      if (lockSnap.exists()) {
+        throw new Error(`O Pedido #${pedido.id} já foi devolvido/reembolsado.`);
+      }
+      if (!pSnap.exists()) {
+        throw new Error('Pedido não encontrado.');
+      }
+      const freshPedido = pSnap.data() as Pedido;
+      if (freshPedido.devolucaoStatus === 'DEVOLVIDO' || freshPedido.status === 'DEVOLVIDO') {
+        throw new Error(`O Pedido #${pedido.id} já foi devolvido/reembolsado.`);
+      }
+
+      let txDescontoLojistaCents = 0;
+      let txDescontoEntregadorCents = 0;
+      const pedidoPatch: Record<string, unknown> = {
+        status: freshPedido.status === 'CANCELADO' ? 'CANCELADO' : 'DEVOLVIDO',
+        devolucaoStatus: 'DEVOLVIDO',
+        devolucaoResolvidaEm: ts,
+        devolucaoValorAjuste: valorStr,
+        updatedAt: ts,
+      };
+
+      // Só desconta do lojista se o pedido JÁ havia sido creditado para a loja (impede descontar de outros pedidos!)
+      const pedidoValorLojaCents = Math.max(0, toCents(freshPedido.valorLoja));
+      if (freshPedido.pagoLoja && lojaRef && lSnap?.exists() && pedidoValorLojaCents > 0) {
+        txDescontoLojistaCents = Math.min(valorDevolucaoCents, pedidoValorLojaCents);
+        const lData = lSnap.data() as Loja;
+        const curLojaSaldo = Math.max(0, toCents(lData.saldoReceber));
+        const curLojaDevedor = Math.max(0, toCents(lData.saldoDevedor));
+        const deductedFromSaldo = Math.min(curLojaSaldo, txDescontoLojistaCents);
+        const remainingDebit = Math.max(0, txDescontoLojistaCents - deductedFromSaldo);
+        tx.set(
+          lojaRef,
+          {
+            saldoReceber: fromCents(Math.max(0, curLojaSaldo - deductedFromSaldo)).toFixed(2),
+            ...(remainingDebit > 0
+              ? { saldoDevedor: fromCents(curLojaDevedor + remainingDebit).toFixed(2) }
+              : {}),
+            updatedAt: ts,
+          },
+          { merge: true }
         );
-        if (descontoEntregadorCents > 0) {
-          await putDoc('entregadores', entFound.docId, {
-            saldoReceber: fromCents(Math.max(0, curEntSaldo - descontoEntregadorCents)).toFixed(2),
-          });
+        pedidoPatch.pagoLoja = false;
+      }
+
+      // Só desconta do entregador se o pedido JÁ havia sido creditado ao entregador
+      const pedidoValorDriverCents = Math.max(0, toCents(freshPedido.valorEntregador));
+      const pedidoTipCents = freshPedido.gorjetaPaga ? Math.max(0, toCents(freshPedido.gorjetaEntregador)) : 0;
+      const totalDriverCreditedCents =
+        (freshPedido.pagoEntregador ? pedidoValorDriverCents : 0) + pedidoTipCents;
+      if (freshPedido.entregadorId && entRef && eSnap?.exists() && totalDriverCreditedCents > 0) {
+        const curEntSaldo = Math.max(0, toCents((eSnap.data() as Entregador).saldoReceber));
+        txDescontoEntregadorCents = Math.min(
+          curEntSaldo,
+          Math.min(valorDevolucaoCents, totalDriverCreditedCents)
+        );
+        if (txDescontoEntregadorCents > 0) {
+          tx.set(
+            entRef,
+            {
+              saldoReceber: fromCents(Math.max(0, curEntSaldo - txDescontoEntregadorCents)).toFixed(2),
+              updatedAt: ts,
+            },
+            { merge: true }
+          );
+        }
+        if (freshPedido.pagoEntregador) {
+          pedidoPatch.pagoEntregador = false;
         }
       }
-    }
 
-    // Se devolução for em Crédito no App, credita imediatamente o saldo do cliente
-    if (formaPagamento === 'Crédito no App' && pedido.clienteId) {
-      const cliFound = await findDocById<Cliente>('clientes', pedido.clienteId);
-      if (cliFound) {
-        const curCred = Math.max(0, toCents(cliFound.data.saldoCreditos));
-        await putDoc('clientes', cliFound.docId, {
-          saldoCreditos: fromCents(curCred + valorDevolucaoCents).toFixed(2),
-        });
+      // Se devolução for em Crédito no App, credita atomicamente em clientes + users + extrato
+      let saldoAntesNum = 0;
+      let saldoDepoisNum = 0;
+      if (formaPagamento === 'Crédito no App' && cliRef && cSnap?.exists()) {
+        const curCredCents = readSaldoCentsFromClienteDoc(
+          cSnap.data() as Partial<Cliente & { saldoBTM?: number | string }>
+        );
+        const nextCredCents = curCredCents + valorDevolucaoCents;
+        saldoAntesNum = fromCents(curCredCents);
+        saldoDepoisNum = fromCents(nextCredCents);
+        const nextCredStr = saldoDepoisNum.toFixed(2);
+        tx.set(
+          cliRef,
+          {
+            saldoCreditos: nextCredStr,
+            saldoBTM: saldoDepoisNum,
+            updatedAt: ts,
+          },
+          { merge: true }
+        );
+        if (userRef) {
+          tx.set(
+            userRef,
+            {
+              saldoCreditos: nextCredStr,
+              saldoBTM: saldoDepoisNum,
+              updatedAt: ts,
+            },
+            { merge: true }
+          );
+        }
       }
-    }
 
-    await putDoc('pedidos', foundPedido.docId, {
-      status: pedido.status === 'CANCELADO' ? 'CANCELADO' : 'DEVOLVIDO',
-      devolucaoStatus: 'DEVOLVIDO',
-      devolucaoResolvidaEm: nowIso(),
-      devolucaoValorAjuste: valorStr,
-      updatedAt: nowIso(),
+      const valorBr = valorStr.replace('.', ',');
+      const saldoDepoisBr = saldoDepoisNum.toFixed(2).replace('.', ',');
+      const ledgerPayload = {
+        id: `devolucao_${pedido.id}`,
+        tipo: 'devolucao_cliente',
+        clienteId: cliFound?.data.id ?? pedido.clienteId ?? null,
+        clienteDocId: cliFound?.docId ?? null,
+        userId: resolvedCliUid || null,
+        pedidoId: pedido.id,
+        valorCreditado: formaPagamento === 'Crédito no App' ? fromCents(valorDevolucaoCents) : 0,
+        valorDevolvido: fromCents(valorDevolucaoCents),
+        formaDevolucao: formaPagamento,
+        saldoAntes: saldoAntesNum,
+        saldoDepois: saldoDepoisNum,
+        descricao:
+          formaPagamento === 'Crédito no App'
+            ? `Reembolso - Pedido #${pedido.id} - +R$ ${valorBr} - Saldo atual R$ ${saldoDepoisBr}`
+            : `Devolução (${formaPagamento}) - Pedido #${pedido.id} - R$ ${valorBr}`,
+        data: ts,
+        createdAt: ts,
+      };
+      tx.set(devolucaoLockRef, ledgerPayload);
+      if (formaPagamento === 'Crédito no App' && resolvedCliUid) {
+        const userExtratoRef = doc(
+          db,
+          'users',
+          resolvedCliUid,
+          'extratoSaldo',
+          `devolucao_${pedido.id}`
+        );
+        tx.set(userExtratoRef, ledgerPayload);
+      }
+
+      tx.set(pedidoRef, pedidoPatch, { merge: true });
+
+      return {
+        descontoLojistaCents: txDescontoLojistaCents,
+        descontoEntregadorCents: txDescontoEntregadorCents,
+      };
     });
+
+    const descontoLojistaCents = refundTx.descontoLojistaCents;
+    const descontoEntregadorCents = refundTx.descontoEntregadorCents;
 
     const mov: CaixaMovimentacao = {
       id: `cx-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
@@ -2689,31 +2861,46 @@ export async function executeFirestoreApi<T = unknown>(
 
   if (pathname === '/api/cartoes-presente/resgatar' && method === 'POST') {
     const codigo = String(body.codigo ?? '').trim().toUpperCase();
-    const clienteId = Number(body.clienteId);
+    const rawClienteId = body.clienteId ?? null;
     if (!codigo) {
       throw new Error('Informe o código do Cartão Presente.');
     }
-    if (!Number.isInteger(clienteId) || clienteId <= 0) {
-      throw new Error('Faça login como cliente para resgatar o Cartão Presente.');
-    }
 
-    const clienteFound = await findDocById<Cliente>('clientes', clienteId);
+    const clienteFound = await resolveClienteDocForSaldo(rawClienteId);
     if (!clienteFound) {
-      throw new Error('Conta de cliente não encontrada para creditar o Cartão Presente.');
+      throw new Error('Faça login como cliente para resgatar o Cartão Presente.');
     }
 
     const giftCfgRef = doc(db, 'configuracoes', GIFT_CARDS_CONFIG_KEY);
     const clienteRef = doc(db, 'clientes', clienteFound.docId);
+    const resolvedUserUid = String(
+      clienteFound.data.uid ||
+        clienteFound.data.authUid ||
+        auth.currentUser?.uid ||
+        ''
+    ).trim();
+    const userRef = resolvedUserUid ? doc(db, 'users', resolvedUserUid) : null;
+    const giftLockRef = doc(
+      db,
+      'transacoesSaldo',
+      `giftcard_${sanitizeConfigDocId(codigo)}`
+    );
 
     const redeemResult = await runTransaction(db, async (tx) => {
-      const [cfgSnap, cliSnap] = await Promise.all([
+      const [cfgSnap, cliSnap, lockSnap] = await Promise.all([
         tx.get(giftCfgRef),
         tx.get(clienteRef),
+        tx.get(giftLockRef),
       ]);
+      if (lockSnap.exists()) {
+        throw new Error('Este cartão presente já foi resgatado.');
+      }
       if (!cliSnap.exists()) {
         throw new Error('Conta de cliente não encontrada.');
       }
-      const rawValor = cfgSnap.exists() ? String((cfgSnap.data() as Configuracao).valor ?? '[]') : '[]';
+      const rawValor = cfgSnap.exists()
+        ? String((cfgSnap.data() as Configuracao).valor ?? '[]')
+        : '[]';
       let existing: GiftCardBtm[] = [];
       try {
         const parsed = JSON.parse(rawValor);
@@ -2721,7 +2908,9 @@ export async function executeFirestoreApi<T = unknown>(
       } catch {
         existing = [];
       }
-      const card = existing.find((c) => String(c.codigo ?? '').trim().toUpperCase() === codigo);
+      const card = existing.find(
+        (c) => String(c.codigo ?? '').trim().toUpperCase() === codigo
+      );
       if (!card) throw new Error('Código de cartão presente inválido.');
       if (!card.ativo) throw new Error('Este cartão presente está desativado.');
       if (card.usado) throw new Error('Este cartão presente já foi resgatado.');
@@ -2731,18 +2920,23 @@ export async function executeFirestoreApi<T = unknown>(
         throw new Error('Cartão presente com valor inválido.');
       }
 
-      const cliData = cliSnap.data() as Cliente;
-      const novoSaldoCents = Math.max(0, toCents(cliData.saldoCreditos)) + cardValorCents;
-      const novoSaldoStr = fromCents(novoSaldoCents).toFixed(2);
+      const cliData = cliSnap.data() as Cliente & { saldoBTM?: number | string };
+      const saldoAntesCents = readSaldoCentsFromClienteDoc(cliData);
+      const novoSaldoCents = saldoAntesCents + cardValorCents;
+      const saldoAntesNum = fromCents(saldoAntesCents);
+      const novoSaldoNum = fromCents(novoSaldoCents);
+      const novoSaldoStr = novoSaldoNum.toFixed(2);
+      const ts = nowIso();
+
       const updatedCards = existing.map((c) =>
         c.id === card.id
           ? {
               ...c,
               usado: true,
-              usadoPorClienteId: cliData.id ?? clienteId,
+              usadoPorClienteId: cliData.id ?? clienteFound.data.id ?? null,
               usadoPorNome:
                 cliData.nome || auth.currentUser?.displayName || 'Cliente',
-              usadoEm: nowIso(),
+              usadoEm: ts,
             }
           : c
       );
@@ -2752,7 +2946,7 @@ export async function executeFirestoreApi<T = unknown>(
         {
           chave: GIFT_CARDS_CONFIG_KEY,
           valor: JSON.stringify(updatedCards),
-          updatedAt: nowIso(),
+          updatedAt: ts,
         },
         { merge: true }
       );
@@ -2760,15 +2954,51 @@ export async function executeFirestoreApi<T = unknown>(
         clienteRef,
         {
           saldoCreditos: novoSaldoStr,
-          saldoBTM: fromCents(novoSaldoCents),
-          updatedAt: nowIso(),
+          saldoBTM: novoSaldoNum,
+          updatedAt: ts,
         },
         { merge: true }
       );
+      if (userRef) {
+        tx.set(
+          userRef,
+          {
+            saldoCreditos: novoSaldoStr,
+            saldoBTM: novoSaldoNum,
+            updatedAt: ts,
+          },
+          { merge: true }
+        );
+      }
+
+      const valorCardNum = fromCents(cardValorCents);
+      const ledgerPayload = {
+        id: giftLockRef.id,
+        tipo: 'cartao_presente',
+        clienteId: cliData.id ?? clienteFound.data.id ?? null,
+        clienteDocId: clienteFound.docId,
+        userId: resolvedUserUid || null,
+        codigoCartao: card.codigo,
+        valorCreditado: valorCardNum,
+        saldoAntes: saldoAntesNum,
+        saldoDepois: novoSaldoNum,
+        descricao: `Cartão Presente ${card.codigo} - +R$ ${valorCardNum
+          .toFixed(2)
+          .replace('.', ',')} - Saldo atual R$ ${novoSaldoStr.replace('.', ',')}`,
+        data: ts,
+        createdAt: ts,
+      };
+      tx.set(giftLockRef, ledgerPayload);
+      if (resolvedUserUid) {
+        tx.set(
+          doc(db, 'users', resolvedUserUid, 'extratoSaldo', giftLockRef.id),
+          ledgerPayload
+        );
+      }
 
       return {
         codigo: card.codigo,
-        valor: fromCents(cardValorCents),
+        valor: valorCardNum,
         novoSaldo: novoSaldoStr,
       };
     });
@@ -3779,20 +4009,258 @@ export async function executeFirestoreApi<T = unknown>(
     return fresh as T;
   }
 
-  const cliCreditsMatch = pathname.match(/^\/api\/clientes\/(\d+)\/creditos$/);
+  // Resgate atômico e verificado de Pontos de Fidelidade (impede resgate infinito limpando localStorage)
+  const cliLoyaltyMatch = pathname.match(/^\/api\/clientes\/([^/]+)\/resgatar-fidelidade$/);
+  if (cliLoyaltyMatch && method === 'POST') {
+    const rawCliId = decodeURIComponent(cliLoyaltyMatch[1]);
+    const found = await resolveClienteDocForSaldo(rawCliId);
+    if (!found) throw new Error('Cliente não encontrado.');
+
+    const requestedIds: number[] = Array.isArray(body.pedidoIds)
+      ? Array.from(
+          new Set(
+            body.pedidoIds
+              .map((v: unknown) => Number(v))
+              .filter((n: number) => Number.isInteger(n) && n > 0)
+          )
+        )
+      : [];
+    if (requestedIds.length === 0) {
+      throw new Error('Nenhum pedido elegível encontrado para resgatar pontos.');
+    }
+
+    const clienteRef = doc(db, 'clientes', found.docId);
+    const resolvedUserUid = String(
+      found.data.uid || found.data.authUid || auth.currentUser?.uid || ''
+    ).trim();
+    const userRef = resolvedUserUid ? doc(db, 'users', resolvedUserUid) : null;
+    const nowMs = Date.now();
+    const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+    const MIN_LOYALTY_REDEEM_CENTS = 2000; // R$ 20,00
+
+    // Resolve os docIds reais dos pedidos antes da transação
+    const foundPedidos = await Promise.all(
+      requestedIds.map((pid) => findDocById<Pedido>('pedidos', pid))
+    );
+    const validPedidoDocs = foundPedidos.filter(
+      (item): item is { docId: string; data: Pedido } => Boolean(item)
+    );
+    if (validPedidoDocs.length === 0) {
+      throw new Error('Pedidos para resgate não encontrados.');
+    }
+
+    const redeemKey = `fidelidade_${found.data.id ?? found.docId}_${Date.now()}`;
+    const ledgerRef = doc(db, 'transacoesSaldo', redeemKey);
+
+    const txRes = await runTransaction(db, async (tx) => {
+      const [cliSnap, ...pedidoSnaps] = await Promise.all([
+        tx.get(clienteRef),
+        ...validPedidoDocs.map((p) => tx.get(doc(db, 'pedidos', p.docId))),
+      ]);
+      if (!cliSnap.exists()) {
+        throw new Error('Cliente não encontrado.');
+      }
+      const cliData = cliSnap.data() as Cliente & { saldoBTM?: number | string };
+      const cliIdNum = Number(cliData.id ?? found.data.id ?? 0);
+      const cliNomeNorm = String(cliData.nome ?? '').trim().toLowerCase();
+
+      const eligibleRefs: Array<{ ref: ReturnType<typeof doc>; pedidoId: number; pontos: number }> = [];
+      let totalPontos = 0;
+
+      for (let i = 0; i < validPedidoDocs.length; i += 1) {
+        const snap = pedidoSnaps[i];
+        if (!snap.exists()) continue;
+        const p = snap.data() as Pedido;
+        if (p.fidelidadeResgatada) continue;
+        const belongsToClient =
+          (cliIdNum > 0 && Number(p.clienteId) === cliIdNum) ||
+          (cliNomeNorm && String(p.clienteNome ?? '').trim().toLowerCase() === cliNomeNorm);
+        if (!belongsToClient) continue;
+        if (!isOrderEligibleForLoyaltyPoints(p)) continue;
+
+        const createdMs = Date.parse(String(p.createdAt || ''));
+        if (Number.isFinite(createdMs) && nowMs - createdMs > ONE_YEAR_MS) continue;
+
+        const valorPedido = Math.max(0, Number(p.valorTotal || 0));
+        const pontos = Math.round(valorPedido * 0.044 * 100);
+        if (pontos <= 0) continue;
+
+        totalPontos += pontos;
+        eligibleRefs.push({
+          ref: doc(db, 'pedidos', validPedidoDocs[i].docId),
+          pedidoId: p.id,
+          pontos,
+        });
+      }
+
+      // 1 ponto = R$ 0,01 (ou seja, totalPontos === totalCents)
+      const valorResgateCents = totalPontos;
+      if (eligibleRefs.length === 0 || valorResgateCents < MIN_LOYALTY_REDEEM_CENTS) {
+        throw new Error(
+          'Você precisa de pelo menos R$ 20,00 em pontos elegíveis e não resgatados para trocar por saldo.'
+        );
+      }
+
+      const ts = nowIso();
+      const saldoAntesCents = readSaldoCentsFromClienteDoc(cliData);
+      const saldoDepoisCents = saldoAntesCents + valorResgateCents;
+      const saldoAntesNum = fromCents(saldoAntesCents);
+      const saldoDepoisNum = fromCents(saldoDepoisCents);
+      const saldoDepoisStr = saldoDepoisNum.toFixed(2);
+      const valorResgateNum = fromCents(valorResgateCents);
+
+      for (const item of eligibleRefs) {
+        tx.set(
+          item.ref,
+          {
+            fidelidadeResgatada: true,
+            fidelidadeResgatadaEm: ts,
+            updatedAt: ts,
+          },
+          { merge: true }
+        );
+      }
+
+      tx.set(
+        clienteRef,
+        {
+          saldoCreditos: saldoDepoisStr,
+          saldoBTM: saldoDepoisNum,
+          updatedAt: ts,
+        },
+        { merge: true }
+      );
+      if (userRef) {
+        tx.set(
+          userRef,
+          {
+            saldoCreditos: saldoDepoisStr,
+            saldoBTM: saldoDepoisNum,
+            updatedAt: ts,
+          },
+          { merge: true }
+        );
+      }
+
+      const ledgerPayload = {
+        id: redeemKey,
+        tipo: 'resgate_fidelidade',
+        clienteId: cliData.id ?? found.data.id ?? null,
+        clienteDocId: found.docId,
+        userId: resolvedUserUid || null,
+        pedidoIds: eligibleRefs.map((e) => e.pedidoId),
+        pontosResgatados: totalPontos,
+        valorCreditado: valorResgateNum,
+        saldoAntes: saldoAntesNum,
+        saldoDepois: saldoDepoisNum,
+        descricao: `Resgate Fidelidade (${totalPontos} pontos) - +R$ ${valorResgateNum
+          .toFixed(2)
+          .replace('.', ',')} - Saldo atual R$ ${saldoDepoisStr.replace('.', ',')}`,
+        data: ts,
+        createdAt: ts,
+      };
+      tx.set(ledgerRef, ledgerPayload);
+      if (resolvedUserUid) {
+        tx.set(
+          doc(db, 'users', resolvedUserUid, 'extratoSaldo', redeemKey),
+          ledgerPayload
+        );
+      }
+
+      return {
+        redeemedOrderIds: eligibleRefs.map((e) => e.pedidoId),
+        pontosResgatados: totalPontos,
+        valorResgatado: valorResgateNum,
+        saldoCreditos: saldoDepoisStr,
+        saldoBTM: saldoDepoisNum,
+      };
+    });
+
+    return { ok: true, ...txRes } as T;
+  }
+
+  const cliCreditsMatch = pathname.match(/^\/api\/clientes\/([^/]+)\/creditos$/);
   if (cliCreditsMatch && method === 'POST') {
-    const id = Number(cliCreditsMatch[1]);
-    const found = await findDocById<Cliente>('clientes', id);
+    const rawId = decodeURIComponent(cliCreditsMatch[1]);
+    const origem = String(body.origem ?? '').trim().toUpperCase();
+    if (origem === 'FIDELIDADE') {
+      throw new Error(
+        'Use o resgate verificado de fidelidade para converter pontos em saldo.'
+      );
+    }
+    const found = await resolveClienteDocForSaldo(rawId);
     if (!found) throw new Error('Cliente não encontrado.');
     const deltaCents = toCents(Number(body.valor ?? 0));
-    const nextCents = Math.max(0, readSaldoCentsFromClienteDoc(found.data) + deltaCents);
-    const nextStr = fromCents(nextCents).toFixed(2);
-    await putDoc('clientes', found.docId, {
-      saldoCreditos: nextStr,
-      saldoBTM: fromCents(nextCents),
-      updatedAt: nowIso(),
+    if (!Number.isFinite(deltaCents) || deltaCents === 0) {
+      throw new Error('Informe um valor válido diferente de zero.');
+    }
+
+    const clienteRef = doc(db, 'clientes', found.docId);
+    const resolvedUserUid = String(
+      found.data.uid || found.data.authUid || ''
+    ).trim();
+    const userRef = resolvedUserUid ? doc(db, 'users', resolvedUserUid) : null;
+    const adjKey = `ajuste_credito_${found.data.id ?? found.docId}_${Date.now()}`;
+    const ledgerRef = doc(db, 'transacoesSaldo', adjKey);
+
+    const txOut = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(clienteRef);
+      if (!snap.exists()) throw new Error('Cliente não encontrado.');
+      const curCents = readSaldoCentsFromClienteDoc(
+        snap.data() as Partial<Cliente & { saldoBTM?: number | string }>
+      );
+      const nextCents = Math.max(0, curCents + deltaCents);
+      const nextNum = fromCents(nextCents);
+      const nextStr = nextNum.toFixed(2);
+      const ts = nowIso();
+
+      tx.set(
+        clienteRef,
+        {
+          saldoCreditos: nextStr,
+          saldoBTM: nextNum,
+          updatedAt: ts,
+        },
+        { merge: true }
+      );
+      if (userRef) {
+        tx.set(
+          userRef,
+          {
+            saldoCreditos: nextStr,
+            saldoBTM: nextNum,
+            updatedAt: ts,
+          },
+          { merge: true }
+        );
+      }
+      const deltaNum = fromCents(deltaCents);
+      const ledgerPayload = {
+        id: adjKey,
+        tipo: deltaCents > 0 ? 'credito_manual' : 'debito_manual',
+        clienteId: found.data.id ?? null,
+        clienteDocId: found.docId,
+        userId: resolvedUserUid || null,
+        valorDelta: deltaNum,
+        saldoAntes: fromCents(curCents),
+        saldoDepois: nextNum,
+        descricao: `Ajuste de saldo (${deltaCents > 0 ? '+' : '-'}R$ ${Math.abs(deltaNum)
+          .toFixed(2)
+          .replace('.', ',')}) - Saldo atual R$ ${nextStr.replace('.', ',')}`,
+        data: ts,
+        createdAt: ts,
+      };
+      tx.set(ledgerRef, ledgerPayload);
+      if (resolvedUserUid) {
+        tx.set(
+          doc(db, 'users', resolvedUserUid, 'extratoSaldo', adjKey),
+          ledgerPayload
+        );
+      }
+      return { saldoCreditos: nextStr, saldoBTM: nextNum };
     });
-    return { ok: true, saldoCreditos: nextStr, saldoBTM: fromCents(nextCents) } as T;
+
+    return { ok: true, ...txOut } as T;
   }
 
   // Auditoria e correção retroativa de pedidos que usaram Saldo BTM sem baixar no banco
@@ -4503,57 +4971,21 @@ export async function executeFirestoreApi<T = unknown>(
       .trim()
       .toLowerCase();
 
-    // Resgate atômico do cupom (garante uso único real para Cupom Especial e registra o nome de quem usou)
+    // Localiza o documento do cupom antes da transação (o consumo acontece DENTRO da transação única!)
+    let targetCupomRef: ReturnType<typeof doc> | null = null;
     if (quote.cupomValido && quote.cupomCodigo) {
       const allCupons = await listCollection<Cupom>('cupons', 300);
       const targetCupom = allCupons.find(
         (c) => c.codigo.trim().toUpperCase() === quote.cupomCodigo.toUpperCase()
       );
       if (targetCupom) {
-        const cupomRef = doc(db, 'cupons', String(targetCupom.id));
-        await runTransaction(db, async (tx) => {
-          const snap = await tx.get(cupomRef);
-          if (!snap.exists()) {
-            throw new Error('Cupom não encontrado.');
-          }
-          const fresh = snap.data() as Cupom;
-          const currentUsos = Number(fresh.usos || 0);
-          if (fresh.especial && (currentUsos >= 1 || Boolean(fresh.usadoPorNome))) {
-            throw new Error(
-              'Este cupom especial de uso único já foi utilizado.'
-            );
-          }
-          if (!fresh.ativo) {
-            throw new Error('Este cupom foi pausado ou encerrado.');
-          }
-          if (fresh.maxUsos && currentUsos >= fresh.maxUsos) {
-            throw new Error('Este cupom atingiu o limite de usos.');
-          }
-
-          const nextUsos = currentUsos + 1;
-          const reachedLimit = Boolean(
-            fresh.especial || (fresh.maxUsos && nextUsos >= fresh.maxUsos)
-          );
-          tx.set(
-            cupomRef,
-            {
-              usos: nextUsos,
-              ativo: reachedLimit ? false : fresh.ativo,
-              usadoPorClienteId: clienteId ?? null,
-              usadoPorNome: resolvedBuyerName,
-              usadoPorEmail: resolvedBuyerEmail || null,
-              usadoEm: ts,
-              usadoPedidoId: id,
-            },
-            { merge: true }
-          );
-        });
+        targetCupomRef = doc(db, 'cupons', String(targetCupom.id));
       }
     }
 
     // TRANSAÇÃO ATÔMICA ÚNICA:
-    // Lê saldo real no Firestore, bloqueia uso duplicado, debita saldoCreditos/saldoBTM,
-    // grava transacoesSaldo + extratoSaldo e cria o pedido juntos (tudo ou nada).
+    // Lê saldo real no Firestore + cupom, bloqueia uso duplicado, consome cupom,
+    // debita saldoCreditos/saldoBTM, grava transacoesSaldo + extratoSaldo e cria o pedido juntos (tudo ou nada).
     const pedidoRef = doc(db, 'pedidos', String(id));
     const cliRef = clienteRec ? doc(db, 'clientes', clienteRec.docId) : null;
     const resolvedUserUid = String(
@@ -4582,12 +5014,14 @@ export async function executeFirestoreApi<T = unknown>(
         existingReqLockSnap,
         cliSnap,
         userSnap,
+        cupomSnap,
       ] = await Promise.all([
         tx.get(pedidoRef),
         tx.get(saldoTxRef),
         reqLockRef ? tx.get(reqLockRef) : Promise.resolve(null),
         cliRef ? tx.get(cliRef) : Promise.resolve(null),
         userRef ? tx.get(userRef) : Promise.resolve(null),
+        targetCupomRef ? tx.get(targetCupomRef) : Promise.resolve(null),
       ]);
 
       // 2. Bloqueio contra uso duplicado / clique duplo
@@ -4603,6 +5037,38 @@ export async function executeFirestoreApi<T = unknown>(
         throw new Error(
           'Este pedido já utilizou Saldo BTM ou já foi finalizado. Atualize a tela.'
         );
+      }
+
+      // 2b. Validação atômica do cupom dentro da transação do pedido
+      let cupomWritePatch: Record<string, unknown> | null = null;
+      if (targetCupomRef) {
+        if (!cupomSnap?.exists()) {
+          throw new Error('Cupom não encontrado.');
+        }
+        const freshCupom = cupomSnap.data() as Cupom;
+        const currentUsos = Number(freshCupom.usos || 0);
+        if (freshCupom.especial && (currentUsos >= 1 || Boolean(freshCupom.usadoPorNome))) {
+          throw new Error('Este cupom especial de uso único já foi utilizado.');
+        }
+        if (!freshCupom.ativo) {
+          throw new Error('Este cupom foi pausado ou encerrado.');
+        }
+        if (freshCupom.maxUsos && currentUsos >= freshCupom.maxUsos) {
+          throw new Error('Este cupom atingiu o limite de usos.');
+        }
+        const nextUsos = currentUsos + 1;
+        const reachedLimit = Boolean(
+          freshCupom.especial || (freshCupom.maxUsos && nextUsos >= freshCupom.maxUsos)
+        );
+        cupomWritePatch = {
+          usos: nextUsos,
+          ativo: reachedLimit ? false : freshCupom.ativo,
+          usadoPorClienteId: clienteId ?? null,
+          usadoPorNome: resolvedBuyerName,
+          usadoPorEmail: resolvedBuyerEmail || null,
+          usadoEm: ts,
+          usadoPedidoId: id,
+        };
       }
 
       // 3. Cálculo do desconto sobre o saldo real lido do banco na transação
@@ -4657,6 +5123,10 @@ export async function executeFirestoreApi<T = unknown>(
       };
 
       // 4. Todas as escritas na MESMA transação atômica
+      if (targetCupomRef && cupomWritePatch) {
+        tx.set(targetCupomRef, cupomWritePatch, { merge: true });
+      }
+
       if (valorUsadoCents > 0 && cliRef) {
         tx.set(
           cliRef,
@@ -4689,6 +5159,9 @@ export async function executeFirestoreApi<T = unknown>(
           valorUsado: valorUsadoNum,
           saldoAntes: saldoAntesNum,
           saldoDepois: saldoDepoisNum,
+          descricao: `Pedido #${id} - -R$ ${valorUsadoNum
+            .toFixed(2)
+            .replace('.', ',')} - Saldo restante R$ ${saldoDepoisStr.replace('.', ',')}`,
           data: ts,
           createdAt: ts,
         };
@@ -4984,57 +5457,149 @@ export async function executeFirestoreApi<T = unknown>(
         patch.entregadorId = null;
       }
       if (nextStatus === 'CANCELADO' && pedido.status !== 'CANCELADO') {
-        if (pedido.entregadorId) {
-          const ent = await findDocById<Entregador>('entregadores', pedido.entregadorId);
-          if (ent && ent.data.status === 'EM_ROTA') {
-            await putDoc('entregadores', ent.docId, { status: 'ONLINE' });
-          }
-        }
-        // Estorna Saldo BTM usado no pedido de forma atômica
-        const credCents = Math.max(0, toCents(pedido.creditoUsado));
-        if (credCents > 0 && pedido.clienteId) {
-          const cli = await findDocById<Cliente>('clientes', pedido.clienteId);
-          if (cli) {
-            const cliRef = doc(db, 'clientes', cli.docId);
-            await runTransaction(db, async (tx) => {
-              const snap = await tx.get(cliRef);
-              if (!snap.exists()) return;
-              const cur = Math.max(0, toCents((snap.data() as Cliente).saldoCreditos));
-              const nextRefundCents = cur + credCents;
+        const [entFound, cliFound, lojaFound] = await Promise.all([
+          pedido.entregadorId
+            ? findDocById<Entregador>('entregadores', pedido.entregadorId)
+            : Promise.resolve(null),
+          pedido.clienteId
+            ? resolveClienteDocForSaldo(pedido.clienteId)
+            : Promise.resolve(null),
+          findDocById<Loja>('lojas', pedido.lojaId),
+        ]);
+
+        const pedidoRef = doc(db, 'pedidos', found.docId);
+        const estornoLockRef = doc(db, 'transacoesSaldo', `estorno_pedido_${pedido.id}`);
+        const cliRef = cliFound ? doc(db, 'clientes', cliFound.docId) : null;
+        const resolvedCliUid = String(
+          cliFound?.data.uid || cliFound?.data.authUid || ''
+        ).trim();
+        const userRef = resolvedCliUid ? doc(db, 'users', resolvedCliUid) : null;
+        const lojaRef = lojaFound ? doc(db, 'lojas', lojaFound.docId) : null;
+        const entRef = entFound ? doc(db, 'entregadores', entFound.docId) : null;
+        const tsCancel = nowIso();
+
+        await runTransaction(db, async (tx) => {
+          const [pSnap, lockSnap, cliSnap, lSnap, eSnap] = await Promise.all([
+            tx.get(pedidoRef),
+            tx.get(estornoLockRef),
+            cliRef ? tx.get(cliRef) : Promise.resolve(null),
+            lojaRef ? tx.get(lojaRef) : Promise.resolve(null),
+            entRef ? tx.get(entRef) : Promise.resolve(null),
+          ]);
+          const freshP = (pSnap.exists() ? pSnap.data() : pedido) as Pedido;
+          if (freshP.status === 'CANCELADO') return;
+
+          const txPedidoPatch: Record<string, unknown> = { ...patch, status: 'CANCELADO', updatedAt: tsCancel };
+
+          // Estorna Saldo BTM usado no pedido + eventual gorjeta paga (com lock contra estorno 2x)
+          const credCents = Math.max(0, toCents(freshP.creditoUsado));
+          const tipPaidCents = freshP.gorjetaPaga
+            ? Math.max(0, toCents(freshP.gorjetaEntregador))
+            : 0;
+          const totalRefundClientCents = credCents + tipPaidCents;
+
+          if (!lockSnap.exists() && totalRefundClientCents > 0 && cliRef && cliSnap?.exists()) {
+            const curCents = readSaldoCentsFromClienteDoc(
+              cliSnap.data() as Partial<Cliente & { saldoBTM?: number | string }>
+            );
+            const nextRefundCents = curCents + totalRefundClientCents;
+            const curNum = fromCents(curCents);
+            const nextNum = fromCents(nextRefundCents);
+            const nextStr = nextNum.toFixed(2);
+            const refundNum = fromCents(totalRefundClientCents);
+
+            tx.set(
+              cliRef,
+              {
+                saldoCreditos: nextStr,
+                saldoBTM: nextNum,
+                updatedAt: tsCancel,
+              },
+              { merge: true }
+            );
+            if (userRef) {
               tx.set(
-                cliRef,
+                userRef,
                 {
-                  saldoCreditos: fromCents(nextRefundCents).toFixed(2),
-                  saldoBTM: fromCents(nextRefundCents),
-                  updatedAt: nowIso(),
+                  saldoCreditos: nextStr,
+                  saldoBTM: nextNum,
+                  updatedAt: tsCancel,
                 },
                 { merge: true }
               );
-            });
-          }
-        }
-        // Se a loja já havia sido creditada, estorna saldoReceber da loja
-        if (pedido.pagoLoja && toCents(pedido.valorLoja) > 0) {
-          const lojaDoc = await findDocById<Loja>('lojas', pedido.lojaId);
-          if (lojaDoc) {
-            const lojaRef = doc(db, 'lojas', lojaDoc.docId);
-            await runTransaction(db, async (tx) => {
-              const snap = await tx.get(lojaRef);
-              if (!snap.exists()) return;
-              const cur = Math.max(0, toCents((snap.data() as Loja).saldoReceber));
+            }
+
+            const ledgerPayload = {
+              id: `estorno_pedido_${pedido.id}`,
+              tipo: 'estorno_cancelamento',
+              clienteId: cliFound?.data.id ?? freshP.clienteId ?? null,
+              clienteDocId: cliFound?.docId ?? null,
+              userId: resolvedCliUid || null,
+              pedidoId: pedido.id,
+              valorCreditado: refundNum,
+              saldoAntes: curNum,
+              saldoDepois: nextNum,
+              descricao: `Estorno cancelamento - Pedido #${pedido.id} - +R$ ${refundNum
+                .toFixed(2)
+                .replace('.', ',')} - Saldo atual R$ ${nextStr.replace('.', ',')}`,
+              data: tsCancel,
+              createdAt: tsCancel,
+            };
+            tx.set(estornoLockRef, ledgerPayload);
+            if (resolvedCliUid) {
               tx.set(
-                lojaRef,
-                {
-                  saldoReceber: fromCents(
-                    Math.max(0, cur - toCents(pedido.valorLoja))
-                  ).toFixed(2),
-                },
-                { merge: true }
+                doc(db, 'users', resolvedCliUid, 'extratoSaldo', `estorno_pedido_${pedido.id}`),
+                ledgerPayload
               );
-            });
+            }
           }
-          patch.pagoLoja = false;
-        }
+
+          // Se a loja já havia sido creditada, estorna saldoReceber da loja
+          if (freshP.pagoLoja && toCents(freshP.valorLoja) > 0 && lojaRef && lSnap?.exists()) {
+            const curLoja = Math.max(0, toCents((lSnap.data() as Loja).saldoReceber));
+            tx.set(
+              lojaRef,
+              {
+                saldoReceber: fromCents(
+                  Math.max(0, curLoja - toCents(freshP.valorLoja))
+                ).toFixed(2),
+                updatedAt: tsCancel,
+              },
+              { merge: true }
+            );
+            txPedidoPatch.pagoLoja = false;
+            patch.pagoLoja = false;
+          }
+
+          // Libera entregador e estorna saldoReceber se já havia sido creditado
+          if (entRef && eSnap?.exists()) {
+            const eData = eSnap.data() as Entregador;
+            const entPatch: Record<string, unknown> = {};
+            if (eData.status === 'EM_ROTA') {
+              entPatch.status = 'ONLINE';
+            }
+            const driverReversalCents =
+              (freshP.pagoEntregador ? Math.max(0, toCents(freshP.valorEntregador)) : 0) +
+              tipPaidCents;
+            if (driverReversalCents > 0) {
+              const curEnt = Math.max(0, toCents(eData.saldoReceber));
+              entPatch.saldoReceber = fromCents(
+                Math.max(0, curEnt - driverReversalCents)
+              ).toFixed(2);
+              txPedidoPatch.pagoEntregador = false;
+              patch.pagoEntregador = false;
+            }
+            if (Object.keys(entPatch).length > 0) {
+              entPatch.updatedAt = tsCancel;
+              tx.set(entRef, entPatch, { merge: true });
+            }
+          }
+
+          tx.set(pedidoRef, txPedidoPatch, { merge: true });
+        });
+
+        const updatedCancelPedido = { ...pedido, ...patch } as Pedido;
+        return updatedCancelPedido as T;
       }
       if (nextStatus === 'EM_ENTREGA' && body.entregadorId) {
         patch.aceitoEntregadorEm = pedido.aceitoEntregadorEm || nowIso();
@@ -5278,52 +5843,233 @@ export async function executeFirestoreApi<T = unknown>(
         }
       }
 
-      const rawTip = Number(body.gorjetaValor ?? body.gorjeta ?? 0);
-      const tipCents = Number.isFinite(rawTip) && rawTip > 0 ? toCents(rawTip) : 0;
-      const gorjetaForma = String(body.gorjetaForma ?? '').trim();
+      const rawTip = Number(String(body.gorjetaValor ?? body.gorjeta ?? 0).replace(',', '.'));
+      const tipCents =
+        !isRetirada && Number.isFinite(rawTip) && rawTip > 0 ? toCents(rawTip) : 0;
+      const gorjetaForma = String(body.gorjetaForma ?? '').trim().toUpperCase();
 
-      if (tipCents > 0 && gorjetaForma === 'SALDO') {
-        const cliId = Number(body.clienteId ?? pedido.clienteId ?? 0);
-        if (!cliId) {
-          throw new Error('Cliente não identificado para descontar gorjeta do saldo.');
+      if (tipCents > 0) {
+        if (!pedido.entregadorId) {
+          throw new Error('Este pedido não possui entregador vinculado para receber gorjeta.');
         }
-        const cli = await findDocById<Cliente>('clientes', cliId);
-        if (!cli) throw new Error('Cliente não encontrado.');
-        const saldoCents = toCents(cli.data.saldoCreditos);
-        if (saldoCents < tipCents) {
-          throw new Error('Saldo na conta insuficiente para esta gorjeta.');
-        }
-        const afterTipCents = saldoCents - tipCents;
-        await putDoc('clientes', cli.docId, {
-          saldoCreditos: fromCents(afterTipCents).toFixed(2),
-          saldoBTM: fromCents(afterTipCents),
-        });
-      }
-
-      if (tipCents > 0 && pedido.entregadorId) {
-        const ent = await findDocById<Entregador>('entregadores', pedido.entregadorId);
-        if (ent) {
-          await putDoc('entregadores', ent.docId, {
-            saldoReceber: fromCents(
-              toCents(ent.data.saldoReceber) + tipCents
-            ).toFixed(2),
-          });
+        // Trava de segurança: gorjeta só pode ser enviada se houver débito real do Saldo da Carteira BTM
+        // (nunca credita o entregador de graça sem cobrar do cliente!).
+        if (gorjetaForma !== 'SALDO') {
+          throw new Error(
+            'A gorjeta é descontada do seu Saldo da Carteira BTM. Adicione saldo via Pix ou Cartão na carteira para enviar gorjeta.'
+          );
         }
       }
 
-      const prevTipCents = toCents(pedido.gorjetaEntregador);
-      const patch = {
-        clienteConfirmouRecebimento: true,
-        confirmadoAutomaticamenteApp: false,
-        avaliacaoLoja: storeStars,
-        avaliacaoEntregador: driverStars,
-        avaliadoEm: nowIso(),
-        gorjetaEntregador: toFixedMoney(fromCents(prevTipCents + tipCents)),
-        gorjetaForma: gorjetaForma || pedido.gorjetaForma || '',
-        updatedAt: nowIso(),
-      };
-      await putDoc('pedidos', found.docId, patch);
-      return { ...pedido, ...patch } as T;
+      const [cliFound, entFound] = await Promise.all([
+        tipCents > 0
+          ? resolveClienteDocForSaldo(body.clienteId ?? pedido.clienteId)
+          : Promise.resolve(null),
+        tipCents > 0 && pedido.entregadorId
+          ? findDocById<Entregador>('entregadores', pedido.entregadorId)
+          : Promise.resolve(null),
+      ]);
+
+      if (tipCents > 0 && !cliFound) {
+        throw new Error('Cliente não identificado para descontar gorjeta do saldo.');
+      }
+
+      const pedidoRef = doc(db, 'pedidos', found.docId);
+      const tipLockRef = doc(db, 'transacoesSaldo', `gorjeta_${pedido.id}`);
+      const cliRef = cliFound ? doc(db, 'clientes', cliFound.docId) : null;
+      const resolvedUserUid = String(
+        cliFound?.data.uid ||
+          cliFound?.data.authUid ||
+          auth.currentUser?.uid ||
+          ''
+      ).trim();
+      const userRef = resolvedUserUid ? doc(db, 'users', resolvedUserUid) : null;
+      const entRef = entFound ? doc(db, 'entregadores', entFound.docId) : null;
+      const ts = nowIso();
+
+      const txResult = await runTransaction(db, async (tx) => {
+        const [pSnap, lockSnap, cliSnap, entSnap] = await Promise.all([
+          tx.get(pedidoRef),
+          tx.get(tipLockRef),
+          cliRef ? tx.get(cliRef) : Promise.resolve(null),
+          entRef ? tx.get(entRef) : Promise.resolve(null),
+        ]);
+
+        if (!pSnap.exists()) {
+          throw new Error('Pedido não encontrado.');
+        }
+        const freshP = pSnap.data() as Pedido;
+        const prevTipCents = Math.max(0, toCents(freshP.gorjetaEntregador));
+
+        if (tipCents > 0 && (lockSnap.exists() || freshP.gorjetaPaga || prevTipCents > 0)) {
+          throw new Error(
+            'A gorjeta deste pedido já foi registrada e descontada. Não é possível descontar novamente.'
+          );
+        }
+
+        let saldoAntesNum: number | undefined;
+        let saldoDepoisNum: number | undefined;
+
+        if (tipCents > 0) {
+          if (!cliRef || !cliSnap?.exists()) {
+            throw new Error('Conta de cliente não encontrada para descontar a gorjeta.');
+          }
+          const saldoAntesCents = readSaldoCentsFromClienteDoc(
+            cliSnap.data() as Partial<Cliente & { saldoBTM?: number | string }>
+          );
+          if (saldoAntesCents < tipCents) {
+            throw new Error(
+              `Saldo insuficiente na carteira (disponível: R$ ${fromCents(saldoAntesCents)
+                .toFixed(2)
+                .replace('.', ',')}). Adicione saldo via Pix ou Cartão para deixar gorjeta.`
+            );
+          }
+
+          const saldoDepoisCents = saldoAntesCents - tipCents;
+          saldoAntesNum = fromCents(saldoAntesCents);
+          saldoDepoisNum = fromCents(saldoDepoisCents);
+          const saldoDepoisStr = saldoDepoisNum.toFixed(2);
+          const tipNum = fromCents(tipCents);
+          const tipBr = tipNum.toFixed(2).replace('.', ',');
+          const saldoDepoisBr = saldoDepoisStr.replace('.', ',');
+
+          // 1. Debita saldo do cliente em `clientes/{docId}` e `users/{uid}`
+          tx.set(
+            cliRef,
+            {
+              saldoCreditos: saldoDepoisStr,
+              saldoBTM: saldoDepoisNum,
+              updatedAt: ts,
+            },
+            { merge: true }
+          );
+          if (userRef) {
+            tx.set(
+              userRef,
+              {
+                saldoCreditos: saldoDepoisStr,
+                saldoBTM: saldoDepoisNum,
+                updatedAt: ts,
+              },
+              { merge: true }
+            );
+          }
+
+          // 2. Credita 100% da gorjeta no saldoReceber do entregador
+          if (entRef && entSnap?.exists()) {
+            const curEntCents = Math.max(
+              0,
+              toCents((entSnap.data() as Entregador).saldoReceber)
+            );
+            tx.set(
+              entRef,
+              {
+                saldoReceber: fromCents(curEntCents + tipCents).toFixed(2),
+                updatedAt: ts,
+              },
+              { merge: true }
+            );
+          }
+
+          // 3. Registra no extrato do cliente (transacoesSaldo + users/{uid}/extratoSaldo)
+          const descricaoExtrato = `Gorjeta - Pedido #${pedido.id} - R$ ${tipBr} - Saldo restante R$ ${saldoDepoisBr}`;
+          const ledgerPayload = {
+            id: `gorjeta_${pedido.id}`,
+            tipo: 'gorjeta',
+            clienteId: cliFound!.data.id ?? freshP.clienteId ?? null,
+            clienteDocId: cliFound!.docId,
+            userId: resolvedUserUid || null,
+            pedidoId: pedido.id,
+            entregadorId: freshP.entregadorId ?? null,
+            valorUsado: tipNum,
+            saldoAntes: saldoAntesNum,
+            saldoDepois: saldoDepoisNum,
+            descricao: descricaoExtrato,
+            data: ts,
+            createdAt: ts,
+          };
+          tx.set(tipLockRef, ledgerPayload);
+          if (resolvedUserUid) {
+            tx.set(
+              doc(db, 'users', resolvedUserUid, 'extratoSaldo', `gorjeta_${pedido.id}`),
+              ledgerPayload
+            );
+          }
+        }
+
+        const nextTipStr =
+          tipCents > 0
+            ? toFixedMoney(fromCents(tipCents))
+            : toFixedMoney(fromCents(prevTipCents));
+
+        const patch: Record<string, unknown> = {
+          clienteConfirmouRecebimento: true,
+          confirmadoAutomaticamenteApp: false,
+          avaliacaoLoja: storeStars,
+          avaliacaoEntregador: driverStars,
+          avaliadoEm: ts,
+          gorjetaEntregador: nextTipStr,
+          gorjetaForma: tipCents > 0 ? 'SALDO' : freshP.gorjetaForma || '',
+          ...(tipCents > 0
+            ? {
+                gorjetaPaga: true,
+                saldoAntesGorjeta: saldoAntesNum!.toFixed(2),
+                saldoDepoisGorjeta: saldoDepoisNum!.toFixed(2),
+              }
+            : {}),
+          updatedAt: ts,
+        };
+        tx.set(pedidoRef, patch, { merge: true });
+        return {
+          updatedPedido: { ...freshP, ...patch } as Pedido,
+          saldoAntesNum,
+          saldoDepoisNum,
+        };
+      });
+
+      // Registra a entrada da gorjeta no Caixa ADM para cobrir exatamente o repasse da gorjeta ao entregador
+      if (tipCents > 0) {
+        try {
+          const cfgs = await getConfiguracoesFirestore();
+          const existingMovs = parseCaixaMovimentacoes(cfgs);
+          const gorjetaMovId = `cx-gorjeta-${pedido.id}`;
+          if (!existingMovs.some((m) => m.id === gorjetaMovId)) {
+            const tipStr = fromCents(tipCents).toFixed(2);
+            const tipBr = tipStr.replace('.', ',');
+            const entNome = entFound?.data.nome || `Entregador #${pedido.entregadorId}`;
+            const clienteNome = String(pedido.clienteNome || 'Cliente').trim() || 'Cliente';
+            const movGorjeta: CaixaMovimentacao = {
+              id: gorjetaMovId,
+              tipo: 'ENTRADA_GORJETA',
+              direcao: 'ENTRADA',
+              valor: tipStr,
+              dataHora: ts,
+              quemFez: clienteNome,
+              paraQuem: `Gorjeta → ${entNome}`,
+              motivo: `Gorjeta - Pedido #${pedido.id} - Cliente ${clienteNome} para ${entNome} - R$ ${tipBr}`,
+              formaPagamento: 'Saldo',
+              status: 'RECEBIDO',
+              alvoId: pedido.entregadorId ?? null,
+              alvoTipo: 'ENTREGADOR',
+              pedidoId: pedido.id,
+              lojaId: pedido.lojaId,
+              cidade: entFound?.data.cidade || '',
+              clienteNome,
+              valorClientePago: tipStr,
+            };
+            await upsertConfiguracoesFirestore([
+              {
+                chave: CAIXA_MOVIMENTACOES_CONFIG_KEY,
+                valor: JSON.stringify([movGorjeta, ...existingMovs].slice(0, 1500)),
+              },
+            ]);
+          }
+        } catch {
+          // Não bloqueia a resposta caso o log de caixa secundário falhe
+        }
+      }
+
+      return txResult.updatedPedido as T;
     }
 
     if (action === 'auto-confirmar-entrega' && method === 'POST') {

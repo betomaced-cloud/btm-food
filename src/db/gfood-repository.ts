@@ -3846,14 +3846,14 @@ export async function confirmarRecebimentoAvaliarGorjeta(input: {
   gorjetaValor?: number;
   gorjetaForma?: 'SALDO' | 'CARTAO' | '';
 }) {
-  const [pedido] = await db
+  const [pedidoInitial] = await db
     .select()
     .from(pedidos)
     .where(eq(pedidos.id, input.pedidoId))
     .limit(1);
-  if (!pedido) return null;
+  if (!pedidoInitial) return null;
 
-  const isRetirada = pedido.tipoEntrega === 'RETIRADA';
+  const isRetirada = pedidoInitial.tipoEntrega === 'RETIRADA';
 
   let storeRating: number | null = null;
   if (input.avaliacaoLoja !== undefined && input.avaliacaoLoja !== null) {
@@ -3866,7 +3866,7 @@ export async function confirmarRecebimentoAvaliarGorjeta(input: {
     throw new ValidationError('Dê de 1 a 5 estrelas para a loja para concluir a avaliação.');
   }
 
-  let rating: number | null = isRetirada ? null : pedido.avaliacaoEntregador ?? null;
+  let rating: number | null = isRetirada ? null : pedidoInitial.avaliacaoEntregador ?? null;
   if (!isRetirada) {
     if (input.avaliacaoEntregador !== undefined && input.avaliacaoEntregador !== null) {
       const num = Math.round(Number(input.avaliacaoEntregador));
@@ -3880,64 +3880,114 @@ export async function confirmarRecebimentoAvaliarGorjeta(input: {
   }
 
   let tipCents = 0;
-  const gorjetaForma = input.gorjetaForma || '';
-  if (input.gorjetaValor && Number(input.gorjetaValor) > 0) {
+  const gorjetaForma = String(input.gorjetaForma || '').trim().toUpperCase();
+  if (!isRetirada && input.gorjetaValor && Number(input.gorjetaValor) > 0) {
     tipCents = toCents(Number(input.gorjetaValor));
   }
 
-  if (tipCents > 0 && gorjetaForma === 'SALDO') {
-    const cliId = input.clienteId ?? pedido.clienteId;
-    if (!cliId) {
-      throw new ValidationError('Cliente não identificado para descontar gorjeta do saldo.');
+  if (tipCents > 0) {
+    if (!pedidoInitial.entregadorId) {
+      throw new ValidationError('Este pedido não possui entregador vinculado para receber gorjeta.');
     }
-    const [cli] = await db.select().from(clientes).where(eq(clientes.id, cliId)).limit(1);
-    if (!cli) throw new ValidationError('Cliente não encontrado.');
-    const saldoCents = toCents(cli.saldoCreditos);
-    if (saldoCents < tipCents) {
-      throw new ValidationError('Saldo na conta insuficiente para esta gorjeta.');
+    if (gorjetaForma !== 'SALDO') {
+      throw new ValidationError(
+        'A gorjeta é descontada do seu Saldo da Carteira BTM. Adicione saldo via Pix ou Cartão para deixar gorjeta.'
+      );
     }
-    const novoSaldo = toMoneyString(fromCents(saldoCents - tipCents));
-    await db
-      .update(clientes)
-      .set({ saldoCreditos: novoSaldo })
-      .where(eq(clientes.id, cliId));
   }
 
-  if (tipCents > 0 && pedido.entregadorId) {
-    const tipStr = toMoneyString(fromCents(tipCents));
-    await db
-      .update(entregadores)
+  const txResult = await db.transaction(async (tx) => {
+    const [pedido] = await tx
+      .select()
+      .from(pedidos)
+      .where(eq(pedidos.id, input.pedidoId))
+      .limit(1);
+    if (!pedido) return null;
+
+    const prevTipCents = Math.max(0, toCents(pedido.gorjetaEntregador));
+    if (tipCents > 0 && prevTipCents > 0) {
+      throw new ValidationError(
+        'A gorjeta deste pedido já foi registrada e descontada. Não é possível descontar novamente.'
+      );
+    }
+
+    let saldoAntesStr: string | undefined;
+    let saldoDepoisStr: string | undefined;
+
+    if (tipCents > 0) {
+      const cliId = input.clienteId ?? pedido.clienteId;
+      if (!cliId) {
+        throw new ValidationError('Cliente não identificado para descontar gorjeta do saldo.');
+      }
+      const [cli] = await tx.select().from(clientes).where(eq(clientes.id, cliId)).limit(1);
+      if (!cli) throw new ValidationError('Cliente não encontrado.');
+      const saldoCents = Math.max(0, toCents(cli.saldoCreditos));
+      if (saldoCents < tipCents) {
+        throw new ValidationError(
+          `Saldo na conta insuficiente para esta gorjeta (disponível: R$ ${fromCents(saldoCents)
+            .toFixed(2)
+            .replace('.', ',')}).`
+        );
+      }
+      saldoAntesStr = toMoneyString(fromCents(saldoCents));
+      saldoDepoisStr = toMoneyString(fromCents(saldoCents - tipCents));
+
+      await tx
+        .update(clientes)
+        .set({ saldoCreditos: saldoDepoisStr })
+        .where(eq(clientes.id, cliId));
+
+      if (pedido.entregadorId) {
+        const tipStr = toMoneyString(fromCents(tipCents));
+        await tx
+          .update(entregadores)
+          .set({
+            saldoReceber: sql`${entregadores.saldoReceber} + ${tipStr}::numeric`,
+          })
+          .where(eq(entregadores.id, pedido.entregadorId));
+      }
+    }
+
+    const totalTipStr = toMoneyString(fromCents(tipCents > 0 ? tipCents : prevTipCents));
+
+    const [updated] = await tx
+      .update(pedidos)
       .set({
-        saldoReceber: sql`${entregadores.saldoReceber} + ${tipStr}::numeric`,
+        clienteConfirmouRecebimento: true,
+        avaliacaoEntregador: rating,
+        gorjetaEntregador: totalTipStr,
+        gorjetaForma: tipCents > 0 ? 'SALDO' : pedido.gorjetaForma,
+        updatedAt: new Date(),
       })
-      .where(eq(entregadores.id, pedido.entregadorId));
-  }
+      .where(eq(pedidos.id, input.pedidoId))
+      .returning();
 
-  const prevTipCents = toCents(pedido.gorjetaEntregador);
-  const totalTipStr = toMoneyString(fromCents(prevTipCents + tipCents));
+    return { updated, saldoAntesStr, saldoDepoisStr };
+  });
 
-  const [updated] = await db
-    .update(pedidos)
-    .set({
-      clienteConfirmouRecebimento: true,
-      avaliacaoEntregador: rating,
-      gorjetaEntregador: totalTipStr,
-      gorjetaForma: gorjetaForma || pedido.gorjetaForma,
-      updatedAt: new Date(),
-    })
-    .where(eq(pedidos.id, input.pedidoId))
-    .returning();
+  if (!txResult) return null;
+  const { updated, saldoAntesStr, saldoDepoisStr } = txResult;
 
   const avaliadoEm = new Date().toISOString();
-  const meta = await upsertPedidoDeliveryMeta(pedido.id, {
+  const meta = await upsertPedidoDeliveryMeta(updated.id, {
     avaliacaoLoja: storeRating,
     avaliadoEm,
     confirmadoAutomaticamenteApp: false,
   });
 
+  if (tipCents > 0 && saldoDepoisStr) {
+    const tipBr = fromCents(tipCents).toFixed(2).replace('.', ',');
+    const saldoBr = saldoDepoisStr.replace('.', ',');
+    await logRegistro(
+      'GORJETA_CLIENTE',
+      `Gorjeta - Pedido #${updated.id} - R$ ${tipBr} - Saldo restante R$ ${saldoBr}`,
+      fromCents(tipCents)
+    );
+  }
+
   await logRegistro(
     'AVALIACAO_ENTREGADOR',
-    `Cliente confirmou recebimento do Pedido #${pedido.id} (Loja: ${storeRating}/5${
+    `Cliente confirmou recebimento do Pedido #${updated.id} (Loja: ${storeRating}/5${
       rating !== null ? ` · Entregador: ${rating}/5` : ''
     }${tipCents > 0 ? ` · Gorjeta: R$ ${fromCents(tipCents).toFixed(2)}` : ''}).`
   );
@@ -3947,7 +3997,135 @@ export async function confirmarRecebimentoAvaliarGorjeta(input: {
     avaliadoEm: meta.avaliadoEm ?? avaliadoEm,
     entregueEm: meta.entregueEm ?? null,
     confirmadoAutomaticamenteApp: false,
+    ...(tipCents > 0
+      ? {
+          gorjetaPaga: true,
+          saldoAntesGorjeta: saldoAntesStr,
+          saldoDepoisGorjeta: saldoDepoisStr,
+        }
+      : {}),
   };
+}
+
+const LOYALTY_REDEEMED_ORDERS_CONFIG_KEY = 'btm_fidelidade_resgatados_v1';
+
+export async function resgatarFidelidadeCliente(
+  clienteId: number,
+  requestedPedidoIds: number[]
+) {
+  const uniqueIds = Array.from(
+    new Set(
+      (Array.isArray(requestedPedidoIds) ? requestedPedidoIds : [])
+        .map((n) => Number(n))
+        .filter((n) => Number.isInteger(n) && n > 0)
+    )
+  );
+  if (uniqueIds.length === 0) {
+    throw new ValidationError('Nenhum pedido elegível encontrado para resgatar pontos.');
+  }
+
+  const nowMs = Date.now();
+  const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+  const MIN_REDEEM_CENTS = 2000; // R$ 20,00
+
+  return await db.transaction(async (tx) => {
+    const [cli] = await tx
+      .select()
+      .from(clientes)
+      .where(eq(clientes.id, clienteId))
+      .limit(1);
+    if (!cli) {
+      throw new ValidationError('Cliente não encontrado.');
+    }
+
+    const [cfgRow] = await tx
+      .select()
+      .from(configuracoes)
+      .where(eq(configuracoes.chave, LOYALTY_REDEEMED_ORDERS_CONFIG_KEY))
+      .limit(1);
+
+    let redeemedSet = new Set<number>();
+    try {
+      const parsed = cfgRow?.valor ? JSON.parse(cfgRow.valor) : [];
+      if (Array.isArray(parsed)) {
+        redeemedSet = new Set(parsed.map((v) => Number(v)).filter((n) => Number.isInteger(n)));
+      }
+    } catch {
+      redeemedSet = new Set();
+    }
+
+    const clientPedidos = await tx
+      .select()
+      .from(pedidos)
+      .where(eq(pedidos.clienteId, clienteId));
+
+    const eligibleIds: number[] = [];
+    let totalPontos = 0;
+
+    for (const p of clientPedidos) {
+      if (!uniqueIds.includes(p.id)) continue;
+      if (redeemedSet.has(p.id)) continue;
+      if (p.status !== 'ENTREGUE') continue;
+      const isRetirada = p.tipoEntrega === 'RETIRADA';
+      if (!isRetirada && Number(p.avaliacaoEntregador ?? 0) < 1) continue;
+      const createdMs = p.createdAt ? new Date(p.createdAt).getTime() : NaN;
+      if (Number.isFinite(createdMs) && nowMs - createdMs > ONE_YEAR_MS) continue;
+
+      const valorPedido = Math.max(0, Number(p.valorTotal || 0));
+      const pontos = Math.round(valorPedido * 0.044 * 100);
+      if (pontos <= 0) continue;
+
+      totalPontos += pontos;
+      eligibleIds.push(p.id);
+    }
+
+    if (eligibleIds.length === 0 || totalPontos < MIN_REDEEM_CENTS) {
+      throw new ValidationError(
+        'Você precisa de pelo menos R$ 20,00 em pontos elegíveis e não resgatados para trocar por saldo.'
+      );
+    }
+
+    for (const id of eligibleIds) redeemedSet.add(id);
+    const serialized = JSON.stringify(Array.from(redeemedSet));
+    if (cfgRow) {
+      await tx
+        .update(configuracoes)
+        .set({ valor: serialized })
+        .where(eq(configuracoes.chave, LOYALTY_REDEEMED_ORDERS_CONFIG_KEY));
+    } else {
+      await tx.insert(configuracoes).values({
+        chave: LOYALTY_REDEEMED_ORDERS_CONFIG_KEY,
+        valor: serialized,
+      });
+    }
+
+    const saldoAntesCents = Math.max(0, toCents(cli.saldoCreditos));
+    const saldoDepoisCents = saldoAntesCents + totalPontos;
+    const saldoDepoisStr = toMoneyString(fromCents(saldoDepoisCents));
+
+    await tx
+      .update(clientes)
+      .set({ saldoCreditos: saldoDepoisStr })
+      .where(eq(clientes.id, clienteId));
+
+    const valorResgatado = fromCents(totalPontos);
+    await logRegistro(
+      'RESGATE_FIDELIDADE',
+      `Cliente #${clienteId} resgatou ${totalPontos} pontos (+R$ ${valorResgatado
+        .toFixed(2)
+        .replace('.', ',')}) - Saldo atual R$ ${saldoDepoisStr.replace('.', ',')}`,
+      valorResgatado
+    );
+
+    return {
+      ok: true,
+      redeemedOrderIds: eligibleIds,
+      pontosResgatados: totalPontos,
+      valorResgatado,
+      saldoCreditos: saldoDepoisStr,
+      saldoBTM: fromCents(saldoDepoisCents),
+    };
+  });
 }
 
 export async function autoConfirmarEntregaPedido(pedidoId: number) {

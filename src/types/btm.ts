@@ -698,6 +698,11 @@ export interface Pedido {
   avaliadoEm?: string | null;
   gorjetaEntregador?: string;
   gorjetaForma?: string;
+  gorjetaPaga?: boolean;
+  saldoAntesGorjeta?: string;
+  saldoDepoisGorjeta?: string;
+  fidelidadeResgatada?: boolean;
+  fidelidadeResgatadaEm?: string | null;
   taxaServicoLojaProprio?: string;
   taxaDevolucaoKm?: string;
   pagoLoja: boolean;
@@ -3096,6 +3101,7 @@ export function parseCaixaResetAtMs(
 
 export type CaixaMovimentacaoTipo =
   | 'ENTRADA_PEDIDO'
+  | 'ENTRADA_GORJETA'
   | 'A_RECEBER_ENTREGADOR'
   | 'PAGAMENTO_LOJA'
   | 'PAGAMENTO_ENTREGADOR'
