@@ -1642,7 +1642,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   }, [activeCliente?.id, myCliente?.id, activeCliente?.estradaDeChaoTravada]);
 
   const handleSelectSavedAddress = useCallback(
-    async (addr: SavedClientAddress) => {
+    async (
+      addr: SavedClientAddress,
+      options?: { preserveFreight?: boolean }
+    ) => {
+      const preserveFreight = Boolean(options?.preserveFreight);
       const effectiveEstradaDeChao = isEstradaDeChaoTravada
         ? true
         : Boolean(addr.estradaDeChao);
@@ -1653,11 +1657,15 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       );
       const nextLat = resolved.matched ? resolved.lat : addr.lat;
       const nextLng = resolved.matched ? resolved.lng : addr.lng;
+      const effectiveLat = preserveFreight ? destinoCoords.lat : nextLat;
+      const effectiveLng = preserveFreight ? destinoCoords.lng : nextLng;
 
       setAddressMode('SAVED');
       setSelectedAddressId(addr.id);
       setCustomEndereco(addr.endereco);
-      setDestinoCoords({ lat: nextLat, lng: nextLng });
+      if (!preserveFreight) {
+        setDestinoCoords({ lat: nextLat, lng: nextLng });
+      }
       setEstradaDeChaoDraft(effectiveEstradaDeChao);
       setCidadeCapitalDraft(false);
       setEditingAddressId(addr.id);
@@ -1671,18 +1679,24 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         mode: 'SAVED',
         addressId: addr.id,
         endereco: addr.endereco,
-        lat: nextLat,
-        lng: nextLng,
+        lat: effectiveLat,
+        lng: effectiveLng,
       });
 
-      if (resolved.matched && (addr.lat !== nextLat || addr.lng !== nextLng)) {
+      if (
+        !preserveFreight &&
+        resolved.matched &&
+        (addr.lat !== nextLat || addr.lng !== nextLng)
+      ) {
         const updatedList = savedAddresses.map((item) =>
           item.id === addr.id ? { ...item, lat: nextLat, lng: nextLng } : item
         );
         persistSavedAddresses(updatedList, targetCli?.id);
       }
 
-      setQuoteCheckTick((t) => t + 1);
+      if (!preserveFreight) {
+        setQuoteCheckTick((t) => t + 1);
+      }
       onNotify?.('ok', `Endereço alterado para ${addr.apelido}!`);
 
       if (targetCli) {
@@ -1693,12 +1707,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               estradaDeChao: effectiveEstradaDeChao,
               cidadeCapital: false,
               enderecoPadrao: addr.endereco,
-              lat: nextLat,
-              lng: nextLng,
+              lat: effectiveLat,
+              lng: effectiveLng,
             }),
           });
           await onRefresh();
-          setQuoteCheckTick((t) => t + 1);
+          if (!preserveFreight) {
+            setQuoteCheckTick((t) => t + 1);
+          }
         } catch (err: unknown) {
           onNotify?.(
             'err',
@@ -1716,6 +1732,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       visibleLojas,
       savedAddresses,
       persistSavedAddresses,
+      destinoCoords.lat,
+      destinoCoords.lng,
       apiFetch,
       onRefresh,
       onNotify,
@@ -3445,20 +3463,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     });
   };
 
-  const handleSimulateDistance = (km: number, label: string) => {
-    const baseLat = currentLoja?.lat ?? ALEGRE_ES_CENTER.lat;
-    const baseLng = currentLoja?.lng ?? ALEGRE_ES_CENTER.lng;
-    const degPerKm = 180 / (Math.PI * 6371);
-    setDestinoCoords({
-      lat: baseLat + km * degPerKm,
-      lng: baseLng,
-    });
-    setCustomEndereco(label);
-  };
-
-  const handleUseMyGps = () => {
-    requestClientGps();
-  };
 
   const handleProfileSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -6313,68 +6317,117 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             )}
 
             {tipoEntrega === 'ENTREGA' ? (
-              <div className="space-y-2">
-                <CepAddressInput
-                  label={`Endereço de Entrega (${distanciaKm.toFixed(2)} km da loja)`}
-                  required
-                  value={customEndereco}
-                  onChange={setCustomEndereco}
-                  onLocationResolved={({ lat, lng }) => {
-                    if (isValidNonZeroCoords(lat, lng)) {
-                      setDestinoCoords({ lat, lng });
-                      setQuoteCheckTick((t) => t + 1);
-                    }
-                  }}
-                  placeholder="Rua, número, complemento e bairro"
-                  headerRight={
-                    <button
-                      type="button"
-                      onClick={handleUseMyGps}
-                      className="text-[11px] font-bold text-[#FF6A00] inline-flex items-center gap-1 hover:underline"
-                    >
-                      <LocateFixed className="w-3 h-3" />
-                      Usar GPS
-                    </button>
-                  }
-                />
-                <div className="flex flex-wrap gap-1.5">
+              <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-3 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#FF6A00] inline-flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
+                    Endereço de Entrega:
+                  </span>
                   <button
                     type="button"
-                    onClick={() =>
-                      handleSimulateDistance(
-                        2,
-                        'Região central (2 km da loja)'
-                      )
-                    }
-                    className="px-2.5 py-1 rounded-lg bg-[#FFF0E6] border border-[#FFD6BA] text-[11px] font-semibold text-[#FF6A00] hover:bg-[#FFE3D1]"
+                    onClick={openEnderecosScreen}
+                    className="text-[11px] font-extrabold text-[#FF6A00] underline hover:text-[#E55F00] text-left cursor-pointer"
                   >
-                    Região central (~2 km)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSimulateDistance(
-                        4,
-                        'Bairro próximo (4 km da loja)'
-                      )
-                    }
-                    className="px-2.5 py-1 rounded-lg bg-[#FFF0E6] border border-[#FFD6BA] text-[11px] font-semibold text-[#FF6A00] hover:bg-[#FFE3D1]"
-                  >
-                    Bairro próximo (4 km)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSimulateDistance(
-                        6,
-                        'Região vizinha (6 km da loja)'
-                      )
-                    }
-                    className="px-2.5 py-1 rounded-lg bg-[#FFF0E6] border border-[#FFD6BA] text-[11px] font-semibold text-[#FF6A00] hover:bg-[#FFE3D1]"
-                  >
-                    Região vizinha (6 km)
+                    Trocar / Adicionar endereço
                   </button>
                 </div>
+
+                <div className="bg-white border border-[#FFE5D4] rounded-lg px-3 py-2.5 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-extrabold text-neutral-900">
+                      {activeSavedAddress?.apelido || 'Endereço selecionado'}
+                    </span>
+                    <span className="text-neutral-400 font-bold">-</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold shrink-0 ${
+                        isEstradaDeChaoTravada
+                          ? 'bg-red-100 text-red-900'
+                          : estradaDeChaoDraft
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-emerald-100 text-emerald-800'
+                      }`}
+                    >
+                      {isEstradaDeChaoTravada
+                        ? 'Estrada de chão (TRAVADO)'
+                        : estradaDeChaoDraft
+                        ? 'Estrada de chão'
+                        : 'Estrada pavimentada'}
+                    </span>
+                  </div>
+                  <p className="text-xs font-medium text-neutral-700 leading-snug break-words">
+                    {customEndereco?.trim() ||
+                      activeSavedAddress?.endereco ||
+                      activeCliente?.enderecoPadrao ||
+                      'Nenhum endereço selecionado'}
+                  </p>
+                </div>
+
+                {savedAddresses.length > 1 && (
+                  <div className="space-y-1.5 pt-1 border-t border-[#FFD6BA]/70">
+                    <p className="text-[11px] font-bold text-neutral-600">
+                      Seus endereços salvos (toque para trocar):
+                    </p>
+                    <div className="space-y-1.5">
+                      {savedAddresses.map((addr) => {
+                        const isSel = addr.id === (activeSavedAddress?.id ?? '');
+                        const kind = detectAddressKind(addr);
+                        return (
+                          <button
+                            key={addr.id}
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleSelectSavedAddress(addr, {
+                                preserveFreight: true,
+                              })
+                            }
+                            className={`w-full text-left px-2.5 py-2 rounded-lg border flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                              isSel
+                                ? 'bg-[#FFF0E6] border-[#FF6A00]'
+                                : 'bg-white border-[#FFD6BA] hover:border-[#FF6A00]'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-7 h-7 rounded-lg bg-[#FFF0E6] text-[#FF6A00] flex items-center justify-center shrink-0">
+                                {kind === 'CASA' ? (
+                                  <Home className="w-3.5 h-3.5" />
+                                ) : kind === 'TRABALHO' ? (
+                                  <Briefcase className="w-3.5 h-3.5" />
+                                ) : (
+                                  <MapPin className="w-3.5 h-3.5" />
+                                )}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="font-extrabold text-neutral-900 text-xs truncate">
+                                  {addr.apelido}
+                                </p>
+                                <p className="text-[11px] text-neutral-600 truncate">
+                                  {addr.endereco}
+                                </p>
+                              </div>
+                            </div>
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold shrink-0 ${
+                                addr.estradaDeChao
+                                  ? 'bg-amber-100 text-amber-900'
+                                  : 'bg-emerald-100 text-emerald-800'
+                              }`}
+                            >
+                              {addr.estradaDeChao ? 'Estrada de chão' : 'Pavimentada'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {estradaDeChaoDraft && !bloqueadoClimaEstradaChao && serverQuote?.climaResumo && (
+                  <p className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
+                    <CloudRain className="w-3.5 h-3.5 shrink-0" />
+                    <span>Previsão do tempo: {serverQuote.climaResumo}</span>
+                  </p>
+                )}
               </div>
             ) : (
               <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-900 space-y-1">
@@ -6433,105 +6486,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 </p>
               )}
             </div>
-
-            {/* Endereço selecionado e seu tipo (Estrada de chão ou Estrada pavimentada) */}
-            {tipoEntrega === 'ENTREGA' && (
-              <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-3 space-y-2.5 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <MapPin className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
-                    <span className="font-extrabold text-[#FF6A00] truncate">
-                      {activeSavedAddress?.apelido || 'Endereço selecionado'}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold shrink-0 ${
-                        isEstradaDeChaoTravada
-                          ? 'bg-red-100 text-red-900'
-                          : estradaDeChaoDraft
-                          ? 'bg-amber-100 text-amber-900'
-                          : 'bg-emerald-100 text-emerald-800'
-                      }`}
-                    >
-                      {isEstradaDeChaoTravada
-                        ? 'Estrada de chão (TRAVADO)'
-                        : estradaDeChaoDraft
-                        ? 'Estrada de chão'
-                        : 'Estrada pavimentada'}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={openEnderecosScreen}
-                    className="text-[11px] font-extrabold text-[#FF6A00] underline hover:text-[#E55F00] text-left"
-                  >
-                    Trocar / Adicionar endereço
-                  </button>
-                </div>
-
-                {savedAddresses.length > 1 && (
-                  <div className="space-y-1.5 pt-1 border-t border-[#FFD6BA]/70">
-                    <p className="text-[11px] font-bold text-neutral-600">
-                      Seus endereços salvos (toque para trocar):
-                    </p>
-                    <div className="space-y-1.5">
-                      {savedAddresses.map((addr) => {
-                        const isSel = addr.id === (activeSavedAddress?.id ?? '');
-                        const kind = detectAddressKind(addr);
-                        return (
-                          <button
-                            key={addr.id}
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleSelectSavedAddress(addr)}
-                            className={`w-full text-left px-2.5 py-2 rounded-lg border flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                              isSel
-                                ? 'bg-[#FFF0E6] border-[#FF6A00]'
-                                : 'bg-white border-[#FFD6BA] hover:border-[#FF6A00]'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="w-7 h-7 rounded-lg bg-[#FFF0E6] text-[#FF6A00] flex items-center justify-center shrink-0">
-                                {kind === 'CASA' ? (
-                                  <Home className="w-3.5 h-3.5" />
-                                ) : kind === 'TRABALHO' ? (
-                                  <Briefcase className="w-3.5 h-3.5" />
-                                ) : (
-                                  <MapPin className="w-3.5 h-3.5" />
-                                )}
-                              </span>
-                              <div className="min-w-0">
-                                <p className="font-extrabold text-neutral-900 text-xs truncate">
-                                  {addr.apelido}
-                                </p>
-                                <p className="text-[11px] text-neutral-600 truncate">
-                                  {addr.endereco}
-                                </p>
-                              </div>
-                            </div>
-                            <span
-                              className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold shrink-0 ${
-                                addr.estradaDeChao
-                                  ? 'bg-amber-100 text-amber-900'
-                                  : 'bg-emerald-100 text-emerald-800'
-                              }`}
-                            >
-                              {addr.estradaDeChao ? 'Estrada de chão' : 'Pavimentada'}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {estradaDeChaoDraft && !bloqueadoClimaEstradaChao && serverQuote?.climaResumo && (
-                  <p className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
-                    <CloudRain className="w-3.5 h-3.5 shrink-0" />
-                    <span>Previsão do tempo: {serverQuote.climaResumo}</span>
-                  </p>
-                )}
-              </div>
-            )}
 
             {bloqueadoClimaEstradaChao && (
               <div className="bg-red-50 border-2 border-red-400 rounded-2xl p-4 space-y-2.5">
@@ -6886,10 +6840,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     {tipoEntrega === 'RETIRADA'
                       ? 'Retirada: Grátis'
                       : foraAreaEntrega
-                      ? `Fora da área de entrega (${distanciaKm.toFixed(2)} km)`
+                      ? 'Fora da área de entrega'
                       : taxaEntrega <= 0
-                      ? `Frete: GRÁTIS (${distanciaKm.toFixed(2)} km)`
-                      : `Frete: ${formatBRL(taxaEntrega)} (${distanciaKm.toFixed(2)} km)`}
+                      ? 'Frete: GRÁTIS'
+                      : `Frete: ${formatBRL(taxaEntrega)}`}
                   </p>
                   {localCurrentLojaFreight.freteGratisAcimaLabel &&
                     tipoEntrega !== 'RETIRADA' && (
@@ -7009,7 +6963,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     <span>
                       {tipoEntrega === 'RETIRADA'
                         ? 'Retirada no local'
-                        : `Frete (${distanciaKm.toFixed(2)} km)`}
+                        : 'Frete'}
                     </span>
                     <span
                       className={`font-mono-num font-extrabold ${
