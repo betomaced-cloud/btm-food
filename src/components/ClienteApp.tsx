@@ -85,6 +85,7 @@ import {
   formatDateTime,
   formatOrderStatusLabel,
   formatWeightKg,
+  fromCents,
   getAvailableDriversForStore,
   getDeliveryAutoConfirmRemainingMs,
   getLojaFreteProprio,
@@ -103,7 +104,9 @@ import {
   parseDeliveryPricingRules,
   parseGfoodPlatformRules,
   stripDocumentDigits,
+  toCents,
 } from '../types/btm.ts';
+import { fetchFreshClienteSaldoFromFirestore } from '../lib/firestore-api.ts';
 import { tokenizeCardWithMercadoPago } from '../lib/mercadopago-client.ts';
 import type { PortalMenuSignal } from '../App.tsx';
 import { ClienteTrackingMap } from './ClienteTrackingMap.tsx';
@@ -2066,10 +2069,34 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     }
   }, [activeClienteHasValidCpf, activeClienteHasVerifiedEmail, checkoutCpfError]);
 
-  const clienteSaldoCreditos = useMemo(
-    () => Math.max(0, Number(activeCliente?.saldoCreditos ?? 0) || 0),
-    [activeCliente]
-  );
+  const [liveSaldoCreditos, setLiveSaldoCreditos] = useState<number | null>(null);
+
+  const refreshLiveClienteSaldo = useCallback(async () => {
+    if (!activeCliente?.id) {
+      setLiveSaldoCreditos(null);
+      return;
+    }
+    try {
+      const fresh = await fetchFreshClienteSaldoFromFirestore(activeCliente.id);
+      if (fresh.docId) {
+        setLiveSaldoCreditos(Math.max(0, fresh.saldoBTM));
+      }
+    } catch {
+      // mantém fallback do estado atual se offline
+    }
+  }, [activeCliente?.id]);
+
+  useEffect(() => {
+    void refreshLiveClienteSaldo();
+  }, [refreshLiveClienteSaldo, bagModalOpen, addBalanceOpen, viewMode, activeMenuScreen]);
+
+  const clienteSaldoCreditos = useMemo(() => {
+    if (liveSaldoCreditos !== null) {
+      return Math.max(0, liveSaldoCreditos);
+    }
+    const raw = activeCliente?.saldoCreditos ?? activeCliente?.saldoBTM ?? 0;
+    return fromCents(Math.max(0, toCents(raw)));
+  }, [liveSaldoCreditos, activeCliente?.saldoCreditos, activeCliente?.saldoBTM]);
 
   const pixConfig = useMemo(
     () => getPlatformPixConfig(data.configuracoes),
@@ -2698,11 +2725,15 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const totalExibidoCheckout = totalBaseEfetivo;
   const creditoAplicadoEfetivo =
     usarCreditos && clienteSaldoCreditos > 0
-      ? Math.round(Math.min(clienteSaldoCreditos, totalExibidoCheckout) * 100) / 100
+      ? fromCents(
+          Math.min(toCents(clienteSaldoCreditos), toCents(totalExibidoCheckout))
+        )
       : 0;
-  const valorRestantePagar = Math.max(
-    0,
-    Math.round((totalExibidoCheckout - creditoAplicadoEfetivo) * 100) / 100
+  const valorRestantePagar = fromCents(
+    Math.max(0, toCents(totalExibidoCheckout) - toCents(creditoAplicadoEfetivo))
+  );
+  const saldoRestanteAposPedido = fromCents(
+    Math.max(0, toCents(clienteSaldoCreditos) - toCents(creditoAplicadoEfetivo))
   );
 
   const bagDisplayTotal =
@@ -3747,6 +3778,15 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
       if (createdPedido) {
         orderRequestIdRef.current = null;
+        if (
+          createdPedido.saldoDepoisPedido !== undefined &&
+          createdPedido.saldoDepoisPedido !== null &&
+          String(createdPedido.saldoDepoisPedido).trim() !== ''
+        ) {
+          setLiveSaldoCreditos(
+            fromCents(Math.max(0, toCents(createdPedido.saldoDepoisPedido)))
+          );
+        }
         const valorPagarPedido = Math.max(
           0,
           Math.round(
@@ -3765,6 +3805,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         setCheckoutCpfError(null);
         setViewMode('pedidos');
         window.scrollTo({ top: 0, behavior: 'smooth' });
+        void refreshLiveClienteSaldo();
+        void onRefresh();
 
         if (precisaPagarNoMercadoPago && valorPagarPedido > 0) {
           const tabInicial: 'PIX' | 'CARTAO' =
@@ -3810,7 +3852,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       onRequireLogin?.();
       return;
     }
-    if (submittingOrder) return;
+    if (submittingOrderRef.current || submittingOrder) return;
     if (!currentLoja || cartEntries.length === 0) {
       onNotify?.('err', 'Adicione pelo menos um item à sacola antes de finalizar.');
       return;
@@ -3965,6 +4007,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         }
       );
       if (res.payment.status === 'APROVADO') {
+        await refreshLiveClienteSaldo();
         await onRefresh();
         onNotify?.(
           'ok',
@@ -4003,6 +4046,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           )}/status?clienteId=${activeCliente.id}`
         );
         if (res.payment.status === 'APROVADO') {
+          await refreshLiveClienteSaldo();
           await onRefresh();
           onNotify?.(
             'ok',
@@ -4034,7 +4078,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         }
       }
     },
-    [activeCliente, apiFetch, onNotify, onRefresh, pendingTopUpPix, resetAddBalanceModal]
+    [activeCliente, apiFetch, onNotify, onRefresh, pendingTopUpPix, refreshLiveClienteSaldo, resetAddBalanceModal]
   );
 
   // Polling automático a cada 4 segundos enquanto o QR Code do Mercado Pago estiver aberto
@@ -4104,6 +4148,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       setTopUpCardForm((prev) => ({ ...prev, cvv: '' }));
 
       if (res.payment.status === 'APROVADO') {
+        await refreshLiveClienteSaldo();
         await onRefresh();
         onNotify?.(
           'ok',
@@ -4165,6 +4210,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           }),
         }
       );
+      if (res.novoSaldo !== undefined) {
+        setLiveSaldoCreditos(fromCents(Math.max(0, toCents(res.novoSaldo))));
+      }
+      await refreshLiveClienteSaldo();
       await onRefresh();
       const msg = `Cartão presente ${res.codigo} resgatado! +${formatBRL(res.valor)} adicionados ao seu Saldo BTM.`;
       setGiftCodeInput('');
@@ -7074,42 +7123,41 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       </button>
                     </div>
                     {creditoAplicadoEfetivo > 0 && (
-                      <div className="flex justify-between font-bold text-emerald-700 pt-1 border-t border-[#FFD6BA]/70">
-                        <span>Desconto do saldo BTM</span>
-                        <span className="font-mono-num">
-                          -{formatBRL(creditoAplicadoEfetivo)}
-                        </span>
-                      </div>
-                    )}
-                    {creditoAplicadoEfetivo > 0 && (
-                      <div
-                        className={`rounded-lg px-2.5 py-1.5 font-extrabold text-xs ${
-                          valorRestantePagar <= 0
-                            ? 'bg-emerald-50 border border-emerald-200 text-emerald-700'
-                            : 'bg-white border border-[#FFD6BA] text-[#FF6A00]'
-                        }`}
-                      >
-                        {valorRestantePagar <= 0
-                          ? 'Resta R$ 0,00 para pagar'
-                          : `Faltam ${formatBRL(valorRestantePagar)} - Pagar com ${
-                              formaPagamento === 'PIX'
-                                ? 'Pix'
-                                : formaPagamento === 'CARTAO'
-                                ? 'Cartão'
-                                : 'Dinheiro'
-                            }`}
+                      <div className="space-y-1.5 pt-1.5 border-t border-[#FFD6BA]/70">
+                        <div className="flex justify-between font-semibold text-neutral-700">
+                          <span>Total</span>
+                          <span className="font-mono-num">
+                            {formatBRL(totalExibidoCheckout)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between font-bold text-emerald-700">
+                          <span>Desconto do saldo BTM</span>
+                          <span className="font-mono-num">
+                            -{formatBRL(creditoAplicadoEfetivo)}
+                          </span>
+                        </div>
+                        <div
+                          className={`flex justify-between items-center rounded-lg px-2.5 py-1.5 font-extrabold text-xs ${
+                            valorRestantePagar <= 0
+                              ? 'bg-emerald-50 border border-emerald-200 text-emerald-700'
+                              : 'bg-white border border-[#FFD6BA] text-[#FF6A00]'
+                          }`}
+                        >
+                          <span>
+                            Resta a pagar em{' '}
+                            {formaPagamento === 'PIX'
+                              ? 'Pix'
+                              : formaPagamento === 'CARTAO'
+                              ? 'Cartão'
+                              : 'Dinheiro'}
+                          </span>
+                          <span className="font-mono-num">
+                            {formatBRL(valorRestantePagar)}
+                          </span>
+                        </div>
                       </div>
                     )}
                   </div>
-
-                  {creditoAplicadoEfetivo > 0 && (
-                    <div className="flex justify-between text-base font-extrabold text-[#FF6A00] pt-1">
-                      <span>Valor a pagar agora</span>
-                      <span className="font-mono-num text-[#FF6A00]">
-                        {formatBRL(valorRestantePagar)}
-                      </span>
-                    </div>
-                  )}
                 </>
               )}
             </div>
@@ -7163,23 +7211,44 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               </div>
             )}
 
-            <div className="sticky bottom-2 z-20 pt-1">
+            <div className="sticky bottom-2 z-20 pt-1 space-y-1.5">
               <button
                 type="button"
                 disabled={submittingOrder}
                 onClick={() => void handleCheckout()}
-                className="w-full min-h-[54px] py-3.5 px-4 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.99] text-white text-sm sm:text-base font-extrabold tracking-wide leading-snug shadow-lg shadow-[#FF6A00]/30 transition-all cursor-pointer"
+                className="w-full min-h-[54px] py-3.5 px-4 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm sm:text-base font-extrabold tracking-wide leading-snug shadow-lg shadow-[#FF6A00]/30 transition-all cursor-pointer"
               >
                 {submittingOrder
-                  ? 'Preparando pagamento...'
-                  : usarCreditos && valorRestantePagar <= 0
-                  ? 'FINALIZAR PEDIDO - R$ 0,00'
-                  : formaPagamento === 'PIX' && valorRestantePagar > 0
-                  ? `PAGAR ${formatBRL(valorRestantePagar)} COM PIX`
-                  : formaPagamento === 'CARTAO' && valorRestantePagar > 0
-                  ? `PAGAR ${formatBRL(valorRestantePagar)} COM CARTÃO`
-                  : `FINALIZAR PEDIDO - ${formatBRL(valorRestantePagar)}`}
+                  ? 'Finalizando pedido...'
+                  : usarCreditos &&
+                    creditoAplicadoEfetivo > 0 &&
+                    valorRestantePagar <= 0
+                  ? `FINALIZAR COM SALDO - ${formatBRL(totalExibidoCheckout)}`
+                  : usarCreditos &&
+                    creditoAplicadoEfetivo > 0 &&
+                    valorRestantePagar > 0
+                  ? `FINALIZAR PEDIDO - ${formatBRL(valorRestantePagar)}`
+                  : formaPagamento === 'PIX'
+                  ? `PAGAR ${formatBRL(totalExibidoCheckout)} COM PIX`
+                  : formaPagamento === 'CARTAO'
+                  ? `PAGAR ${formatBRL(totalExibidoCheckout)} COM CARTÃO`
+                  : `FINALIZAR PEDIDO - ${formatBRL(totalExibidoCheckout)}`}
               </button>
+              {usarCreditos && creditoAplicadoEfetivo > 0 && (
+                <p className="text-[11px] leading-snug text-center font-semibold text-neutral-600 px-2">
+                  {valorRestantePagar <= 0
+                    ? `Você vai usar ${formatBRL(
+                        creditoAplicadoEfetivo
+                      )} do seu saldo BTM. Seu saldo ficará ${formatBRL(
+                        saldoRestanteAposPedido
+                      )} após o pedido.`
+                    : `${formatBRL(
+                        creditoAplicadoEfetivo
+                      )} será pago com seu saldo BTM. Seu saldo ficará ${formatBRL(
+                        saldoRestanteAposPedido
+                      )} após o pedido.`}
+                </p>
+              )}
             </div>
           </div>
           </div>
@@ -7839,7 +7908,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       <span className="text-[11px] font-bold text-neutral-500">
                         Saldo atual:{' '}
                         <strong className="text-emerald-700 font-mono-num">
-                          {formatBRL(activeCliente?.saldoCreditos ?? 0)}
+                          {formatBRL(clienteSaldoCreditos)}
                         </strong>
                       </span>
                     </div>

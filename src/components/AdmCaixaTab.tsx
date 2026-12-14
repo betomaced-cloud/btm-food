@@ -267,6 +267,82 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     admPlatformRules.entregadorAppValorKm,
   ]);
 
+  // Auditoria e correção retroativa de Saldo BTM (pedidos antigos sem baixa no banco)
+  const [saldoAuditBusy, setSaldoAuditBusy] = useState(false);
+  const [saldoAuditZerarAbusadores, setSaldoAuditZerarAbusadores] = useState(false);
+  const [saldoAuditResult, setSaldoAuditResult] = useState<{
+    dryRun: boolean;
+    totalClientesAfetados: number;
+    totalPedidosSemBaixa: number;
+    totalValorCorrigido: number;
+    detalhes: Array<{
+      clienteId: number | string;
+      clienteNome: string;
+      saldoAntes: number;
+      totalNaoDescontado: number;
+      saldoDepois: number;
+      valorDescontadoAgora: number;
+      pedidosAfetados: number[];
+    }>;
+  } | null>(null);
+
+  const handleRunSaldoAudit = async (dryRun: boolean) => {
+    if (saldoAuditBusy) return;
+    setSaldoAuditBusy(true);
+    try {
+      const execAudit = () =>
+        apiFetch<{
+          ok: boolean;
+          dryRun: boolean;
+          totalClientesAfetados: number;
+          totalPedidosSemBaixa: number;
+          totalValorCorrigido: number;
+          detalhes: Array<{
+            clienteId: number | string;
+            clienteNome: string;
+            saldoAntes: number;
+            totalNaoDescontado: number;
+            saldoDepois: number;
+            valorDescontadoAgora: number;
+            pedidosAfetados: number[];
+          }>;
+        }>('/api/adm/clientes/auditar-saldo-retroativo', {
+          method: 'POST',
+          body: JSON.stringify({
+            dryRun,
+            zerarAbusadores: saldoAuditZerarAbusadores,
+          }),
+        });
+      const res = dryRun ? await execAudit() : await runAdmCall(execAudit);
+      if (!res) return;
+      setSaldoAuditResult(res);
+      if (!dryRun) {
+        onNotify(
+          'ok',
+          res.totalClientesAfetados > 0
+            ? `Correção aplicada em ${res.totalClientesAfetados} cliente(s): ${formatBRL(res.totalValorCorrigido)} descontados retroativamente.`
+            : 'Nenhum saldo pendente de correção encontrado.'
+        );
+      } else {
+        onNotify(
+          'ok',
+          res.totalClientesAfetados > 0
+            ? `Auditoria encontrou ${res.totalPedidosSemBaixa} pedido(s) sem baixa em ${res.totalClientesAfetados} cliente(s).`
+            : 'Tudo certo! Nenhum pedido antigo sem baixa de saldo foi encontrado.'
+        );
+      }
+    } catch (err: unknown) {
+      onNotify(
+        'err',
+        err instanceof Error
+          ? err.message
+          : 'Erro ao auditar/corrigir saldos retroativos.'
+      );
+    } finally {
+      setSaldoAuditBusy(false);
+    }
+  };
+
   // Ajuste Financeiro config state
   const savedAjuste = useMemo(
     () => parseCaixaAjusteFinanceiro(data.configuracoes),
@@ -1858,6 +1934,100 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             Salvar Distância de Cobertura
           </button>
         </form>
+
+        {/* 3.7 Auditoria e Correção Retroativa de Saldos BTM */}
+        <div className="bg-white border border-orange-200 rounded-xl p-5 space-y-3.5 shadow-xs">
+          <div className="flex items-start gap-2.5 border-b border-slate-100 pb-2.5">
+            <AlertTriangle className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                Auditoria e Correção Retroativa de Saldo BTM
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Verifica pedidos antigos pagos com Saldo BTM que ainda não possuem registro de baixa em{' '}
+                <code className="font-mono-num text-slate-700">transacoesSaldo</code> e desconta retroativamente de forma atômica (sem descontar 2x).
+              </p>
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={saldoAuditZerarAbusadores}
+              onChange={(e) => setSaldoAuditZerarAbusadores(e.target.checked)}
+              className="w-4 h-4 accent-[#FF6A00] cursor-pointer"
+            />
+            <span>
+              Zerar completamente o saldo dos clientes que tiveram pedidos sem baixa
+            </span>
+          </label>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={isWorking || saldoAuditBusy}
+              onClick={() => void handleRunSaldoAudit(true)}
+              className="h-10 px-4 rounded-lg bg-[#FFF4EC] hover:bg-[#FFE6D4] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+            >
+              {saldoAuditBusy ? 'Verificando...' : 'Verificar Pedidos sem Baixa'}
+            </button>
+            <button
+              type="button"
+              disabled={isWorking || saldoAuditBusy}
+              onClick={() => void handleRunSaldoAudit(false)}
+              className="h-10 px-4 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+            >
+              {saldoAuditBusy ? 'Aplicando...' : 'Aplicar Desconto Retroativo'}
+            </button>
+          </div>
+
+          {saldoAuditResult && (
+            <div className="rounded-xl bg-[#FFF8F3] border border-[#FFD6BA] p-3.5 space-y-2 text-xs">
+              <p className="font-extrabold text-[#FF6A00]">
+                {saldoAuditResult.dryRun
+                  ? 'Prévia da Auditoria (nenhum saldo alterado ainda)'
+                  : 'Correção Retroativa Aplicada no Firestore'}
+              </p>
+              <p className="text-slate-700">
+                Clientes afetados: <strong>{saldoAuditResult.totalClientesAfetados}</strong> · Pedidos sem baixa:{' '}
+                <strong>{saldoAuditResult.totalPedidosSemBaixa}</strong> · Total a descontar/descontado:{' '}
+                <strong className="font-mono-num text-[#FF6A00]">
+                  {formatBRL(saldoAuditResult.totalValorCorrigido)}
+                </strong>
+              </p>
+              {saldoAuditResult.detalhes.length > 0 && (
+                <div className="space-y-1.5 max-h-52 overflow-y-auto pt-1">
+                  {saldoAuditResult.detalhes.map((item) => (
+                    <div
+                      key={String(item.clienteId)}
+                      className="bg-white border border-[#FFE5D4] rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                    >
+                      <div>
+                        <p className="font-extrabold text-slate-900">
+                          {item.clienteNome}
+                        </p>
+                        <p className="text-slate-500">
+                          Pedidos: {item.pedidosAfetados.map((pid) => `#${pid}`).join(', ')}
+                        </p>
+                      </div>
+                      <div className="text-right font-mono-num">
+                        <p className="text-slate-700">
+                          Antes: <strong>{formatBRL(item.saldoAntes)}</strong> → Depois:{' '}
+                          <strong className="text-emerald-700">
+                            {formatBRL(item.saldoDepois)}
+                          </strong>
+                        </p>
+                        <p className="text-red-600 font-bold">
+                          Desconto: -{formatBRL(item.valorDescontadoAgora)}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* 4. Mercado Pago + Senha ADM + Termos + Limpeza (migrados da antiga Configurações) */}
         {mercadoPagoAndSecuritySlot}

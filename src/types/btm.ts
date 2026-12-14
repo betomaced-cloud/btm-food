@@ -539,6 +539,7 @@ export interface Cliente {
   lat: number;
   lng: number;
   saldoCreditos: string;
+  saldoBTM?: number;
   createdAt: string;
 }
 
@@ -681,6 +682,10 @@ export interface Pedido {
   pixConfirmado: boolean;
   pixChaveUsada: string;
   creditoUsado: string;
+  valorPagoComSaldo?: number;
+  statusPagamentoSaldo?: string;
+  saldoAntesPedido?: string;
+  saldoDepoisPedido?: string;
   codigoEntrega: string;
   codigoDevolucaoLoja?: string;
   clienteConfirmouRecebimento?: boolean;
