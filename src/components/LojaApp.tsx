@@ -591,10 +591,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             isValidNonZeroCoords(best.latitude, best.longitude)
           ) {
             setBranchPinCoords({ lat: best.latitude, lng: best.longitude });
-            setBranchPinConfirmed(true);
-            setBranchPinSource('address');
+            setBranchPinConfirmed(false);
+            setBranchPinSource(null);
             setBranchGeoHint(
-              `Mapa centralizado em ${cidade}. Toque ou arraste o alfinete até o ponto exato da loja.`
+              `Mapa centralizado em ${cidade}. Toque ou arraste o alfinete até o ponto exato da loja para confirmar a localização.`
             );
             return;
           }
@@ -652,45 +652,39 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         if (directGeo && isValidNonZeroCoords(directGeo.lat, directGeo.lng)) {
           resolvedLat = directGeo.lat;
           resolvedLng = directGeo.lng;
+          setBranchPinCoords({ lat: directGeo.lat, lng: directGeo.lng });
+          setBranchPinConfirmed(true);
           hasConfirmedCoords = true;
-        } else {
-          try {
-            const geoResp = await fetch(
-              `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
-                cidade
-              )}&count=3&language=pt&format=json`
-            );
-            if (geoResp.ok) {
-              const geoJson = (await geoResp.json()) as {
-                results?: Array<{
-                  latitude?: number;
-                  longitude?: number;
-                  country_code?: string;
-                }>;
-              };
-              const best =
-                geoJson.results?.find((r) => r.country_code === 'BR') ??
-                geoJson.results?.[0];
-              if (
-                best &&
-                typeof best.latitude === 'number' &&
-                typeof best.longitude === 'number' &&
-                isValidNonZeroCoords(best.latitude, best.longitude)
-              ) {
-                resolvedLat = best.latitude;
-                resolvedLng = best.longitude;
-                hasConfirmedCoords = true;
-              }
-            }
-          } catch {
-            // fallback handled below
-          }
         }
       }
 
       if (!hasConfirmedCoords) {
         setBranchError(
-          'Marque a localização exata da loja no mapa (use o CEP, o botão Localizar no Mapa, o GPS ou arraste o alfinete).'
+          'Marque a localização exata da nova loja no mapa (use o CEP, o botão Localizar no Mapa, o GPS ou arraste o alfinete até o local da loja).'
+        );
+        setBranchSaving(false);
+        return;
+      }
+
+      // Impede salvar duas lojas com endereços diferentes exatamente na mesma coordenada (ex.: alfinete herdado da loja 1)
+      const normNewAddr = endereco.toLowerCase().replace(/\s+/g, ' ').trim();
+      const existingOwnerStores =
+        ownerLojas && ownerLojas.length > 0 ? ownerLojas : loja ? [loja] : [];
+      const duplicatePinStore = existingOwnerStores.find((other) => {
+        if (!isValidNonZeroCoords(other.lat, other.lng)) return false;
+        const sameSpot =
+          Math.abs(Number(other.lat) - resolvedLat) < 0.00022 &&
+          Math.abs(Number(other.lng) - resolvedLng) < 0.00022;
+        if (!sameSpot) return false;
+        const otherAddr = String(other.endereco || '')
+          .toLowerCase()
+          .replace(/\s+/g, ' ')
+          .trim();
+        return Boolean(otherAddr && otherAddr !== normNewAddr);
+      });
+      if (duplicatePinStore) {
+        setBranchError(
+          `O alfinete está no mesmo ponto da loja "${duplicatePinStore.nome}". Arraste o alfinete no mapa ou clique em "Localizar no Mapa" para marcar o endereço real desta nova loja.`
         );
         setBranchSaving(false);
         return;
@@ -943,6 +937,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [storePinSource, setStorePinSource] = useState<
     'gps' | 'cep' | 'address' | 'pin' | null
   >(null);
+  const [storePinTouchedAfterEdit, setStorePinTouchedAfterEdit] = useState(false);
+  const [storeGeoBusy, setStoreGeoBusy] = useState(false);
   const [storeAddressSaving, setStoreAddressSaving] = useState(false);
   const [storeAddressFeedback, setStoreAddressFeedback] = useState<{
     type: 'ok' | 'err';
@@ -962,8 +958,52 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     );
     setStorePinConfirmed(hasCoords);
     setStorePinSource(hasCoords ? 'address' : null);
+    setStorePinTouchedAfterEdit(false);
     setStoreAddressFeedback(null);
   }, [loja?.id, loja?.imagemUrl, loja?.endereco, loja?.lat, loja?.lng]);
+
+  const handleLocateStoreProfileOnMap = async () => {
+    if (!loja) return;
+    const cleaned = storeAddressDraft.trim();
+    if (!cleaned) {
+      setStoreAddressFeedback({
+        type: 'err',
+        text: 'Informe o endereço completo da loja antes de localizar no mapa.',
+      });
+      return;
+    }
+    setStoreGeoBusy(true);
+    setStoreAddressFeedback(null);
+    try {
+      const geo = await geocodeBrazilianAddressClient({
+        endereco: cleaned,
+        cidade: loja.cidade || undefined,
+        estado: loja.estado || undefined,
+      });
+      if (geo && isValidNonZeroCoords(geo.lat, geo.lng)) {
+        setStorePinCoords({ lat: geo.lat, lng: geo.lng });
+        setStorePinConfirmed(true);
+        setStorePinSource('address');
+        setStorePinTouchedAfterEdit(true);
+        setStoreAddressFeedback({
+          type: 'ok',
+          text: 'Endereço localizado no mapa! Se precisar, ajuste o alfinete e clique em Salvar.',
+        });
+      } else {
+        setStoreAddressFeedback({
+          type: 'err',
+          text: 'Não foi possível localizar esse endereço automaticamente. Toque no mapa ou arraste o alfinete até o local exato.',
+        });
+      }
+    } catch {
+      setStoreAddressFeedback({
+        type: 'err',
+        text: 'Erro ao localizar no mapa. Arraste o alfinete manualmente ou use o GPS.',
+      });
+    } finally {
+      setStoreGeoBusy(false);
+    }
+  };
 
   const handleSaveStoreAddress = async () => {
     if (!loja || !onUpdateLojaConfig) return;
@@ -978,15 +1018,45 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     setStoreAddressSaving(true);
     setStoreAddressFeedback(null);
     try {
+      let finalLat = storePinCoords.lat;
+      let finalLng = storePinCoords.lng;
+      const addressTextChanged =
+        cleaned.toLowerCase() !== String(loja.endereco || '').trim().toLowerCase();
+
+      // Se o lojista alterou o texto do endereço sem mexer no alfinete, geocodifica automaticamente o novo endereço
+      if (addressTextChanged && !storePinTouchedAfterEdit) {
+        const geo = await geocodeBrazilianAddressClient({
+          endereco: cleaned,
+          cidade: loja.cidade || undefined,
+          estado: loja.estado || undefined,
+        });
+        if (geo && isValidNonZeroCoords(geo.lat, geo.lng)) {
+          finalLat = geo.lat;
+          finalLng = geo.lng;
+          setStorePinCoords({ lat: geo.lat, lng: geo.lng });
+          setStorePinSource('address');
+        }
+      }
+
+      if (!isValidNonZeroCoords(finalLat, finalLng)) {
+        setStoreAddressFeedback({
+          type: 'err',
+          text: 'Posição no mapa inválida. Clique em "Localizar no Mapa", use o GPS ou arraste o alfinete.',
+        });
+        setStoreAddressSaving(false);
+        return;
+      }
+
       await onUpdateLojaConfig(loja.id, {
         endereco: cleaned,
-        lat: storePinCoords.lat,
-        lng: storePinCoords.lng,
+        lat: finalLat,
+        lng: finalLng,
       });
       setStorePinConfirmed(true);
+      setStorePinTouchedAfterEdit(false);
       setStoreAddressFeedback({
         type: 'ok',
-        text: 'Endereço e posição exata da loja no mapa salvos com sucesso!',
+        text: `Endereço e coordenadas exatas (${finalLat.toFixed(5)}, ${finalLng.toFixed(5)}) salvos com sucesso!`,
       });
     } catch (err: unknown) {
       setStoreAddressFeedback({
@@ -4069,6 +4139,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 value={storeAddressDraft}
                 onChange={(nextVal) => {
                   setStoreAddressDraft(nextVal);
+                  setStorePinTouchedAfterEdit(false);
                   if (storeAddressFeedback) setStoreAddressFeedback(null);
                 }}
                 onLocationResolved={({ lat, lng, source }) => {
@@ -4076,8 +4147,24 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   setStorePinCoords({ lat, lng });
                   setStorePinConfirmed(true);
                   setStorePinSource(source);
+                  setStorePinTouchedAfterEdit(true);
                   setStoreAddressFeedback(null);
                 }}
+                headerRight={
+                  <button
+                    type="button"
+                    disabled={storeGeoBusy || !storeAddressDraft.trim()}
+                    onClick={() => void handleLocateStoreProfileOnMap()}
+                    className="h-8 px-2.5 rounded-lg bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFBE8F] text-[#CC4E00] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 transition-colors"
+                  >
+                    {storeGeoBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <Search className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    {storeGeoBusy ? 'Localizando...' : 'Localizar no Mapa'}
+                  </button>
+                }
                 placeholder="Rua, número, bairro e cidade"
               />
 
@@ -4092,18 +4179,26 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   setStorePinCoords(coords);
                   setStorePinConfirmed(true);
                   setStorePinSource('gps');
+                  setStorePinTouchedAfterEdit(true);
                   setStoreAddressFeedback(null);
                 }}
                 onManualPinChange={(coords) => {
                   setStorePinCoords(coords);
                   setStorePinConfirmed(true);
                   setStorePinSource('pin');
+                  setStorePinTouchedAfterEdit(true);
                   setStoreAddressFeedback(null);
                 }}
                 onChange={(coords) => {
                   setStorePinCoords(coords);
+                  setStorePinTouchedAfterEdit(true);
                 }}
               />
+
+              <p className="text-[11px] font-semibold text-neutral-500 font-mono-num">
+                Coordenadas da loja usadas na rota de entrega: {storePinCoords.lat.toFixed(5)},{' '}
+                {storePinCoords.lng.toFixed(5)}
+              </p>
 
               {storeAddressFeedback && (
                 <p

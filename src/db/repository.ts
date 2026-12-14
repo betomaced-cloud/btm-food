@@ -32,6 +32,7 @@ import {
   validateSingleFacePhoto,
 } from '../lib/face-recognition.ts';
 import { geocodeBrazilianAddressServer } from '../lib/server-geocoder.ts';
+import { computeSingleRouteDistanceKmServer } from '../lib/server-routes.ts';
 import {
   DRIVER_ONLINE_HEARTBEAT_TTL_MS,
   isDriverHeartbeatFresh,
@@ -72,6 +73,7 @@ import {
   fromCents,
   generateRandomBtmPixKey,
   getBrazilDateKey,
+  getLojaFreteProprio,
   getNextBrazilDayInfo,
   type GfoodPlatformRules,
   getPlatformPixConfig,
@@ -3875,15 +3877,23 @@ export async function calculatePedidoQuoteServer(input: {
       ? 'PROPRIO'
       : 'APP';
 
-  const rawDistanciaKm = haversineKmServer(
-    loja.lat,
-    loja.lng,
-    finalDestinoLat,
-    finalDestinoLng
-  );
+  const routeRes =
+    tipoEntrega === 'ENTREGA'
+      ? await computeSingleRouteDistanceKmServer(
+          { lat: finalDestinoLat, lng: finalDestinoLng },
+          { lat: loja.lat, lng: loja.lng }
+        )
+      : null;
+  if (tipoEntrega === 'ENTREGA' && !routeRes) {
+    throw new ValidationError(
+      'Não foi possível calcular a rota rodoviária até esta loja. Verifique o endereço cadastrado.'
+    );
+  }
+  const rawDistanciaKm = routeRes ? routeRes.distanceKm : 0;
   const maxAllowedRadiusKm = cliCidadeCapital
     ? platformRules.raioClienteCapitalKm
     : platformRules.raioClientePadraoKm;
+  const freteProprioLoja = getLojaFreteProprio(loja as unknown as Parameters<typeof getLojaFreteProprio>[0]);
 
   const pricing = calculateOrderPricing({
     subtotal: fromCents(subtotalCents),
@@ -3899,6 +3909,8 @@ export async function calculatePedidoQuoteServer(input: {
     isDeliveryOwnDriver: lojaIsDeliveryOwnDriver,
     customDeliveryFeeMode: aguaGasFeeCfg?.modo,
     customDeliveryFeeValue: aguaGasFeeCfg?.valor,
+    valorInicialFrete: freteProprioLoja.valor_inicial,
+    valorPorKmFrete: freteProprioLoja.valor_por_km,
     freteGratisAcima: (loja as { freteGratisAcima?: number | null }).freteGratisAcima ?? null,
   });
 
@@ -4200,12 +4212,19 @@ export async function createPedido(input: {
       throw new ValidationError(weightEval.mensagem);
     }
 
-    const rawDistanciaKm = haversineKmServer(
-      loja.lat,
-      loja.lng,
-      finalDestinoLat,
-      finalDestinoLng
-    );
+    const routeResCreate =
+      tipoEntrega === 'ENTREGA'
+        ? await computeSingleRouteDistanceKmServer(
+            { lat: finalDestinoLat, lng: finalDestinoLng },
+            { lat: loja.lat, lng: loja.lng }
+          )
+        : null;
+    if (tipoEntrega === 'ENTREGA' && !routeResCreate) {
+      throw new ValidationError(
+        'Não foi possível calcular a rota rodoviária até esta loja. Verifique o endereço cadastrado.'
+      );
+    }
+    const rawDistanciaKm = routeResCreate ? routeResCreate.distanceKm : 0;
 
     const maxAllowedRadiusKm = clienteRecord.cidadeCapital
       ? platformRules.raioClienteCapitalKm
@@ -4216,6 +4235,10 @@ export async function createPedido(input: {
         `Fora da área de entrega (${rawDistanciaKm.toFixed(1)} km — limite ${maxAllowedRadiusKm} km).`
       );
     }
+
+    const freteProprioCreate = getLojaFreteProprio(
+      loja as unknown as Parameters<typeof getLojaFreteProprio>[0]
+    );
 
     const basePricing = calculateOrderPricing({
       subtotal: fromCents(subtotalCents),
@@ -4231,6 +4254,8 @@ export async function createPedido(input: {
       isDeliveryOwnDriver: lojaIsDeliveryOwnDriver,
       customDeliveryFeeMode: aguaGasFeeCfg?.modo,
       customDeliveryFeeValue: aguaGasFeeCfg?.valor,
+      valorInicialFrete: freteProprioCreate.valor_inicial,
+      valorPorKmFrete: freteProprioCreate.valor_por_km,
       freteGratisAcima: (loja as { freteGratisAcima?: number | null }).freteGratisAcima ?? null,
     });
 
@@ -4263,6 +4288,8 @@ export async function createPedido(input: {
       isDeliveryOwnDriver: lojaIsDeliveryOwnDriver,
       customDeliveryFeeMode: aguaGasFeeCfg?.modo,
       customDeliveryFeeValue: aguaGasFeeCfg?.valor,
+      valorInicialFrete: freteProprioCreate.valor_inicial,
+      valorPorKmFrete: freteProprioCreate.valor_por_km,
       freteGratisAcima: (loja as { freteGratisAcima?: number | null }).freteGratisAcima ?? null,
     });
 

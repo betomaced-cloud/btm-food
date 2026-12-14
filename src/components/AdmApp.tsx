@@ -54,7 +54,10 @@ import {
 } from '../lib/driverAlertAudio.ts';
 import { QRCodeSVG } from 'qrcode.react';
 import { AdmSignatureReviewsPanel } from './SignatureReviewGate.tsx';
-import { CepAddressInput } from './CepAddressFields.tsx';
+import {
+  CepAddressInput,
+  geocodeBrazilianAddressClient,
+} from './CepAddressFields.tsx';
 import { AddressPinMap, PinCoords } from './AddressPinMap.tsx';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../lib/firebase.ts';
@@ -5884,6 +5887,21 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   return;
                 }
                 const cleanDoc = newLoja.documento.trim();
+                let resolvedCoords: { lat: number; lng: number } | null =
+                  newLojaPinConfirmed &&
+                  isValidNonZeroCoords(newLojaPinCoords.lat, newLojaPinCoords.lng)
+                    ? { lat: newLojaPinCoords.lat, lng: newLojaPinCoords.lng }
+                    : null;
+                if (!resolvedCoords && (newLoja.endereco.trim() || newLoja.cidade.trim())) {
+                  const geo = await geocodeBrazilianAddressClient({
+                    endereco: newLoja.endereco.trim(),
+                    cidade: newLoja.cidade.trim(),
+                    estado: newLoja.estado.trim().toUpperCase(),
+                  });
+                  if (geo && isValidNonZeroCoords(geo.lat, geo.lng)) {
+                    resolvedCoords = { lat: geo.lat, lng: geo.lng };
+                  }
+                }
                 const res = await runAdmCall(
                   () =>
                     apiFetch('/api/lojas', {
@@ -5904,14 +5922,10 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                             ? true
                             : newLoja.usaEntregadorProprio,
                         planoMensalista: newLoja.planoMensalista,
-                        ...(newLojaPinConfirmed &&
-                        isValidNonZeroCoords(
-                          newLojaPinCoords.lat,
-                          newLojaPinCoords.lng
-                        )
+                        ...(resolvedCoords
                           ? {
-                              lat: newLojaPinCoords.lat,
-                              lng: newLojaPinCoords.lng,
+                              lat: resolvedCoords.lat,
+                              lng: resolvedCoords.lng,
                             }
                           : {}),
                       }),

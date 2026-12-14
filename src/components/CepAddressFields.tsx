@@ -83,16 +83,52 @@ export async function geocodeBrazilianAddressClient(params: {
   estado?: string;
   cep?: string;
 }): Promise<{ lat: number; lng: number } | null> {
+  const enderecoClean = params.endereco?.trim() || '';
+  const bairroClean = params.bairro?.trim() || '';
+  const cidadeClean = params.cidade?.trim() || '';
+  const estadoClean = params.estado?.trim().toUpperCase() || '';
+  const cepClean = params.cep ? formatCepMask(params.cep) : '';
+
   const queryParts = [
-    params.endereco?.trim(),
-    params.bairro?.trim(),
-    params.cidade?.trim(),
-    params.estado?.trim(),
-    params.cep ? formatCepMask(params.cep) : '',
+    enderecoClean,
+    bairroClean,
+    cidadeClean,
+    estadoClean,
+    cepClean,
     'Brasil',
   ].filter(Boolean);
   if (queryParts.length < 2) return null;
 
+  // 1. Tenta o proxy do servidor (/api/geocode -> Google Maps Geocoding REST API com precisão de rua)
+  try {
+    const qs = new URLSearchParams();
+    if (enderecoClean) qs.set('endereco', enderecoClean);
+    if (bairroClean) qs.set('bairro', bairroClean);
+    if (cidadeClean) qs.set('cidade', cidadeClean);
+    if (estadoClean) qs.set('estado', estadoClean);
+    if (cepClean) qs.set('cep', stripCepDigits(cepClean));
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5500);
+    const serverResp = await fetch(`/api/geocode?${qs.toString()}`, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    window.clearTimeout(timer);
+    const ct = serverResp.headers.get('content-type') || '';
+    if (serverResp.ok && ct.includes('application/json')) {
+      const json = (await serverResp.json()) as { lat?: unknown; lng?: unknown };
+      const lat = parseValidCoord(json?.lat);
+      const lng = parseValidCoord(json?.lng);
+      if (lat !== null && lng !== null) {
+        return { lat, lng };
+      }
+    }
+  } catch {
+    // fallback para Nominatim abaixo
+  }
+
+  // 2. Fallback Nominatim para modo estático/offline sem backend Express
   try {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 4500);

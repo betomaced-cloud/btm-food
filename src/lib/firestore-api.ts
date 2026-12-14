@@ -45,6 +45,10 @@ import {
   recordRegisteredAccountEmail,
 } from './firestore-account-lookup.ts';
 import {
+  fetchSingleRouteDistanceKm,
+  isValidRouteCoord,
+} from './route-distance.ts';
+import {
   ALEGRE_ES_CENTER,
   BTMFOOD_TERMO_CLIENTE,
   BTMFOOD_TERMO_ENTREGADOR,
@@ -79,7 +83,6 @@ import {
   getAvailableDriversForStore,
   getDriverVehicleDisplayLabel,
   getPlatformPixConfig,
-  haversineKm,
   isAguaEGasCategory,
   isDeliveryCategory,
   isMercadoPagoProdToken,
@@ -3332,6 +3335,64 @@ export async function executeFirestoreApi<T = unknown>(
       );
     }
 
+    const estadoClean = String(body.estado ?? '').trim().toUpperCase();
+    let resolvedLat = isValidRouteCoord(body.lat, body.lng) ? Number(body.lat) : NaN;
+    let resolvedLng = isValidRouteCoord(body.lat, body.lng) ? Number(body.lng) : NaN;
+
+    if (!isValidRouteCoord(resolvedLat, resolvedLng) && (enderecoClean || cidadeClean)) {
+      try {
+        const qs = new URLSearchParams();
+        if (enderecoClean) qs.set('endereco', enderecoClean);
+        if (cidadeClean) qs.set('cidade', cidadeClean);
+        if (estadoClean) qs.set('estado', estadoClean);
+        const geoResp = await fetch(`/api/geocode?${qs.toString()}`, {
+          headers: { Accept: 'application/json' },
+        });
+        const ct = geoResp.headers.get('content-type') || '';
+        if (geoResp.ok && ct.includes('application/json')) {
+          const geoJson = (await geoResp.json()) as { lat?: unknown; lng?: unknown };
+          if (isValidRouteCoord(geoJson.lat, geoJson.lng)) {
+            resolvedLat = Number(geoJson.lat);
+            resolvedLng = Number(geoJson.lng);
+          }
+        }
+      } catch {
+        // tenta Nominatim abaixo
+      }
+
+      if (!isValidRouteCoord(resolvedLat, resolvedLng)) {
+        try {
+          const qStr = [enderecoClean, cidadeClean, estadoClean, 'Brasil']
+            .filter(Boolean)
+            .join(', ');
+          if (qStr) {
+            const nomResp = await fetch(
+              `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=${encodeURIComponent(qStr)}`
+            );
+            if (nomResp.ok) {
+              const nomArr = (await nomResp.json()) as Array<{ lat?: string; lon?: string }>;
+              if (isValidRouteCoord(nomArr?.[0]?.lat, nomArr?.[0]?.lon)) {
+                resolvedLat = Number(nomArr[0].lat);
+                resolvedLng = Number(nomArr[0].lon);
+              }
+            }
+          }
+        } catch {
+          // fallback abaixo
+        }
+      }
+    }
+
+    if (!isValidRouteCoord(resolvedLat, resolvedLng)) {
+      if (isAdditionalBranch) {
+        throw new Error(
+          'Não foi possível identificar as coordenadas exatas desta loja. Marque o alfinete no mapa antes de cadastrar.'
+        );
+      }
+      resolvedLat = ALEGRE_ES_CENTER.lat;
+      resolvedLng = ALEGRE_ES_CENTER.lng;
+    }
+
     const id = generateNumericId();
     const loja: Loja = {
       id,
@@ -3343,10 +3404,10 @@ export async function executeFirestoreApi<T = unknown>(
       imagemUrl: String(body.imagemUrl ?? '').trim(),
       endereco: enderecoClean,
       cidade: cidadeClean,
-      estado: String(body.estado ?? '').trim().toUpperCase(),
+      estado: estadoClean,
       telefone: String(body.telefone ?? '').trim(),
-      lat: Number.isFinite(Number(body.lat)) ? Number(body.lat) : ALEGRE_ES_CENTER.lat,
-      lng: Number.isFinite(Number(body.lng)) ? Number(body.lng) : ALEGRE_ES_CENTER.lng,
+      lat: resolvedLat,
+      lng: resolvedLng,
       tempoEntrega: String(body.tempoEntrega ?? '30-45 min'),
       taxaEntrega: toFixedMoney(Number(body.taxaEntrega ?? 5)),
       comissaoPct: String(body.comissaoPct ?? '5'),
@@ -3422,6 +3483,51 @@ export async function executeFirestoreApi<T = unknown>(
       const vKm = Math.max(0, Math.round(Number(patch.valor_por_km) * 100) / 100);
       if (Number.isFinite(vKm)) {
         patch.valor_por_km = vKm;
+      }
+    }
+    if (patch.lat !== undefined || patch.lng !== undefined) {
+      if (isValidRouteCoord(patch.lat, patch.lng)) {
+        patch.lat = Number(patch.lat);
+        patch.lng = Number(patch.lng);
+      } else {
+        delete patch.lat;
+        delete patch.lng;
+      }
+    } else {
+      const nextEnd =
+        typeof patch.endereco === 'string' && patch.endereco.trim()
+          ? patch.endereco.trim()
+          : found.data.endereco;
+      const nextCid =
+        typeof patch.cidade === 'string' ? patch.cidade.trim() : found.data.cidade;
+      const nextEst =
+        typeof patch.estado === 'string'
+          ? patch.estado.trim().toUpperCase()
+          : found.data.estado;
+      const addressChanged =
+        (typeof patch.endereco === 'string' && nextEnd !== found.data.endereco) ||
+        (typeof patch.cidade === 'string' && nextCid !== found.data.cidade) ||
+        (typeof patch.estado === 'string' && nextEst !== found.data.estado);
+      if (addressChanged && (nextEnd || nextCid)) {
+        try {
+          const qs = new URLSearchParams();
+          if (nextEnd) qs.set('endereco', nextEnd);
+          if (nextCid) qs.set('cidade', nextCid);
+          if (nextEst) qs.set('estado', nextEst);
+          const geoResp = await fetch(`/api/geocode?${qs.toString()}`, {
+            headers: { Accept: 'application/json' },
+          });
+          const ct = geoResp.headers.get('content-type') || '';
+          if (geoResp.ok && ct.includes('application/json')) {
+            const geoJson = (await geoResp.json()) as { lat?: unknown; lng?: unknown };
+            if (isValidRouteCoord(geoJson.lat, geoJson.lng)) {
+              patch.lat = Number(geoJson.lat);
+              patch.lng = Number(geoJson.lng);
+            }
+          }
+        } catch {
+          // mantém coordenadas existentes se geocoding offline
+        }
       }
     }
     if (patch.climaDeclarado !== undefined) {
@@ -4671,9 +4777,26 @@ export async function executeFirestoreApi<T = unknown>(
     );
     const destLat = Number(body.destinoLat ?? clienteFound?.data.lat ?? loja?.lat ?? ALEGRE_ES_CENTER.lat);
     const destLng = Number(body.destinoLng ?? clienteFound?.data.lng ?? loja?.lng ?? ALEGRE_ES_CENTER.lng);
-    const distanciaKm = loja
-      ? Math.round(haversineKm(loja.lat, loja.lng, destLat, destLng) * 100) / 100
-      : 1;
+
+    let distanciaKm = 0;
+    if (tipoEntrega === 'ENTREGA' && loja) {
+      if (!isValidRouteCoord(loja.lat, loja.lng)) {
+        throw new Error('Esta loja ainda não possui localização válida cadastrada no mapa.');
+      }
+      if (!isValidRouteCoord(destLat, destLng)) {
+        throw new Error('Endereço de entrega sem coordenadas válidas para calcular a rota.');
+      }
+      const routeInfo = await fetchSingleRouteDistanceKm(
+        { lat: destLat, lng: destLng },
+        { lat: Number(loja.lat), lng: Number(loja.lng) }
+      );
+      if (!routeInfo) {
+        throw new Error(
+          'Não foi possível calcular a rota rodoviária até esta loja no momento. Tente novamente.'
+        );
+      }
+      distanciaKm = routeInfo.distanceKm;
+    }
 
     const rules = parseDeliveryPricingRules(cfgs);
     const platformRules = parseGfoodPlatformRules(cfgs);

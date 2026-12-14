@@ -56,6 +56,10 @@ import {
 } from './src/lib/weather.ts';
 import { geocodeBrazilianAddressServer } from './src/lib/server-geocoder.ts';
 import {
+  computeRouteDistancesMatrixServer,
+  isValidServerRouteCoord,
+} from './src/lib/server-routes.ts';
+import {
   decideSignatureReviewByAdm,
   getSignatureReviewForEntity,
   listAllSignatureReviewsForAdm,
@@ -670,6 +674,48 @@ app.get('/api/geocode', async (req, res) => {
     source: point.source,
     formattedAddress: point.formattedAddress ?? null,
   });
+});
+
+// Cálculo de distância real pela rota rodoviária (Google Maps Platform Routes API computeRouteMatrix + fallback OSRM)
+app.post('/api/rotas/distancias', async (req, res) => {
+  try {
+    const rawOrigin = req.body?.origin;
+    const rawDestinations = req.body?.destinations;
+
+    if (
+      !rawOrigin ||
+      !isValidServerRouteCoord(rawOrigin.lat, rawOrigin.lng)
+    ) {
+      res.status(400).json({ error: 'Coordenadas de origem (cliente) inválidas.' });
+      return;
+    }
+    if (!Array.isArray(rawDestinations) || rawDestinations.length === 0) {
+      res.status(400).json({ error: 'Informe ao menos uma loja de destino.' });
+      return;
+    }
+
+    const sanitizedDestinations = rawDestinations
+      .slice(0, 100)
+      .map((item: { id?: unknown; lat?: unknown; lng?: unknown }) => ({
+        id: Number(item?.id),
+        lat: Number(item?.lat),
+        lng: Number(item?.lng),
+      }))
+      .filter((d) => Number.isFinite(d.id));
+
+    const matrix = await computeRouteDistancesMatrixServer(
+      { lat: Number(rawOrigin.lat), lng: Number(rawOrigin.lng) },
+      sanitizedDestinations
+    );
+
+    res.json(matrix);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Não foi possível calcular as rotas rodoviárias.';
+    res.status(500).json({ error: message });
+  }
 });
 
 function getBaseUrl(req: express.Request): string {

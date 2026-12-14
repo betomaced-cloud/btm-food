@@ -123,6 +123,12 @@ import {
 } from '../lib/geo-validation.ts';
 import { ClientFoodCarousel } from './ClientFoodCarousel.tsx';
 import type { SavedClientAddress } from '../types/btm.ts';
+import {
+  fetchStoreRouteDistances,
+  getCachedStoreRouteDistance,
+  isValidRouteCoord,
+  type StoreRouteDistanceEntry,
+} from '../lib/route-distance.ts';
 
 type ClientAddressKind = 'CASA' | 'TRABALHO' | 'OUTRO';
 
@@ -449,32 +455,26 @@ function extractCityFromAddressText(address: string, lojas: Loja[]): string | nu
 function resolveCoordsForAddressText(
   address: string,
   lojas: Loja[],
-  fallbackCoords: { lat: number; lng: number }
+  fallbackCoords: { lat: number; lng: number },
+  options?: { allowCityFallbackWhenCoordsValid?: boolean }
 ): { lat: number; lng: number; cidade: string | null; matched: boolean } {
   const cityHint = extractCityFromAddressText(address, lojas);
   const cityNorm = normalizeCityText(cityHint || '');
 
-  if (cityNorm) {
-    const matchingLojas = lojas.filter((l) => {
-      const lc = normalizeCityText(l.cidade || '');
-      const le = normalizeCityText(l.endereco || '');
-      return (
-        (lc && (lc === cityNorm || lc.includes(cityNorm) || cityNorm.includes(lc))) ||
-        (!lc && le.includes(cityNorm))
-      );
-    });
-    if (matchingLojas.length > 0) {
-      const avgLat =
-        matchingLojas.reduce((sum, l) => sum + Number(l.lat || 0), 0) /
-        matchingLojas.length;
-      const avgLng =
-        matchingLojas.reduce((sum, l) => sum + Number(l.lng || 0), 0) /
-        matchingLojas.length;
-      if (Number.isFinite(avgLat) && Number.isFinite(avgLng) && avgLat !== 0) {
-        return { lat: avgLat, lng: avgLng, cidade: cityHint, matched: true };
-      }
-    }
+  // Nunca sobrescrever coordenadas reais válidas do cliente pela média das lojas da cidade!
+  if (
+    !options?.allowCityFallbackWhenCoordsValid &&
+    isValidNonZeroCoords(fallbackCoords.lat, fallbackCoords.lng)
+  ) {
+    return {
+      lat: fallbackCoords.lat,
+      lng: fallbackCoords.lng,
+      cidade: cityHint,
+      matched: false,
+    };
+  }
 
+  if (cityNorm) {
     const known = REGIONAL_CITY_COORDS[cityNorm];
     if (known) {
       return { lat: known.lat, lng: known.lng, cidade: known.label, matched: true };
@@ -1027,6 +1027,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   );
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [storeRouteDistances, setStoreRouteDistances] = useState<
+    Record<number, StoreRouteDistanceEntry>
+  >({});
+  const [storeRoutesLoading, setStoreRoutesLoading] = useState(false);
+  const [storeRouteErrors, setStoreRouteErrors] = useState<Record<number, string>>({});
+  const [storeRouteOriginKey, setStoreRouteOriginKey] = useState<string>('');
   const [waitingDriverNotice, setWaitingDriverNotice] = useState(false);
   const [quoteCheckTick, setQuoteCheckTick] = useState(0);
   const [submittingOrder, setSubmittingOrder] = useState(false);
@@ -1670,13 +1676,24 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       const effectiveEstradaDeChao = isEstradaDeChaoTravada
         ? true
         : Boolean(addr.estradaDeChao);
-      const resolved = resolveCoordsForAddressText(
-        addr.endereco,
-        visibleLojas,
-        { lat: addr.lat, lng: addr.lng }
-      );
-      const nextLat = resolved.matched ? resolved.lat : addr.lat;
-      const nextLng = resolved.matched ? resolved.lng : addr.lng;
+      const hasValidSavedCoords = isValidNonZeroCoords(addr.lat, addr.lng);
+      const resolved = hasValidSavedCoords
+        ? { lat: addr.lat, lng: addr.lng, matched: false }
+        : resolveCoordsForAddressText(
+            addr.endereco,
+            visibleLojas,
+            { lat: addr.lat, lng: addr.lng }
+          );
+      const nextLat = hasValidSavedCoords
+        ? addr.lat
+        : resolved.matched
+        ? resolved.lat
+        : addr.lat;
+      const nextLng = hasValidSavedCoords
+        ? addr.lng
+        : resolved.matched
+        ? resolved.lng
+        : addr.lng;
       const effectiveLat = preserveFreight ? destinoCoords.lat : nextLat;
       const effectiveLng = preserveFreight ? destinoCoords.lng : nextLng;
 
@@ -1702,17 +1719,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         lat: effectiveLat,
         lng: effectiveLng,
       });
-
-      if (
-        !preserveFreight &&
-        resolved.matched &&
-        (addr.lat !== nextLat || addr.lng !== nextLng)
-      ) {
-        const updatedList = savedAddresses.map((item) =>
-          item.id === addr.id ? { ...item, lat: nextLat, lng: nextLng } : item
-        );
-        persistSavedAddresses(updatedList, targetCli?.id);
-      }
 
       if (!preserveFreight) {
         setQuoteCheckTick((t) => t + 1);
@@ -2170,7 +2176,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       const resolved = resolveCoordsForAddressText(
         trimmed,
         visibleLojas,
-        destinoCoords
+        destinoCoords,
+        { allowCityFallbackWhenCoordsValid: true }
       );
       if (resolved.matched && isValidNonZeroCoords(resolved.lat, resolved.lng)) {
         setDestinoCoords({ lat: resolved.lat, lng: resolved.lng });
@@ -2226,6 +2233,100 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     myCliente?.cidade,
   ]);
 
+  // Chave estável da origem atual do cliente + coordenadas individuais de cada loja
+  const currentOriginRouteKey = useMemo(() => {
+    if (!isValidRouteCoord(destinoCoords.lat, destinoCoords.lng)) return '';
+    return `${Number(destinoCoords.lat).toFixed(4)},${Number(destinoCoords.lng).toFixed(4)}`;
+  }, [destinoCoords.lat, destinoCoords.lng]);
+
+  const storesRouteCoordSignature = useMemo(() => {
+    return visibleLojas
+      .map(
+        (l) =>
+          `${l.id}:${Number(l.lat || 0).toFixed(5)},${Number(l.lng || 0).toFixed(5)}`
+      )
+      .sort()
+      .join('|');
+  }, [visibleLojas]);
+
+  // Calcula a distância REAL pela rota rodoviária do cliente até CADA loja separadamente (Google Routes API / OSRM)
+  useEffect(() => {
+    if (!currentOriginRouteKey || visibleLojas.length === 0) {
+      setStoreRouteDistances({});
+      setStoreRouteErrors({});
+      setStoreRoutesLoading(false);
+      setStoreRouteOriginKey(currentOriginRouteKey);
+      return;
+    }
+
+    const origin = { lat: Number(destinoCoords.lat), lng: Number(destinoCoords.lng) };
+    const cachedImmediate: Record<number, StoreRouteDistanceEntry> = {};
+    const pendingStores: Array<{ id: number; lat: number; lng: number }> = [];
+    const immediateErrors: Record<number, string> = {};
+
+    for (const l of visibleLojas) {
+      if (!isValidRouteCoord(l.lat, l.lng)) {
+        immediateErrors[l.id] = 'Loja sem localização válida no mapa.';
+        continue;
+      }
+      const cached = getCachedStoreRouteDistance(origin, {
+        lat: Number(l.lat),
+        lng: Number(l.lng),
+      });
+      if (cached) {
+        cachedImmediate[l.id] = cached;
+      } else {
+        pendingStores.push({ id: l.id, lat: Number(l.lat), lng: Number(l.lng) });
+      }
+    }
+
+    // Limpa distâncias antigas da origem anterior imediatamente para não mostrar frete chutado
+    setStoreRouteDistances(cachedImmediate);
+    setStoreRouteErrors(immediateErrors);
+    setStoreRouteOriginKey(currentOriginRouteKey);
+
+    if (pendingStores.length === 0) {
+      setStoreRoutesLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+    setStoreRoutesLoading(true);
+
+    void fetchStoreRouteDistances(origin, pendingStores, controller.signal)
+      .then((res) => {
+        if (cancelled) return;
+        setStoreRouteDistances((prev) => ({ ...prev, ...res.distances }));
+        setStoreRouteErrors((prev) => ({ ...prev, ...res.errors }));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        const errMap: Record<number, string> = {};
+        for (const s of pendingStores) {
+          errMap[s.id] = 'Não foi possível calcular a rota rodoviária.';
+        }
+        setStoreRouteErrors((prev) => ({ ...prev, ...errMap }));
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setStoreRoutesLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [currentOriginRouteKey, storesRouteCoordSignature]);
+
+  const activeRouteDistancesForOrigin = useMemo(() => {
+    if (storeRouteOriginKey !== currentOriginRouteKey) {
+      return {} as Record<number, StoreRouteDistanceEntry>;
+    }
+    return storeRouteDistances;
+  }, [storeRouteOriginKey, currentOriginRouteKey, storeRouteDistances]);
+
   const lojasComDistanciaSemCategoria = useMemo(() => {
     const q = search.trim().toLowerCase();
     return visibleLojas
@@ -2242,23 +2343,43 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           )
         );
       })
-      .map((loja) => ({
-        loja,
-        distKm: haversineKm(
-          destinoCoords.lat,
-          destinoCoords.lng,
-          loja.lat,
-          loja.lng
-        ),
-      }))
+      .map((loja) => {
+        const routeHit = activeRouteDistancesForOrigin[loja.id] ?? null;
+        const routeError =
+          storeRouteOriginKey === currentOriginRouteKey
+            ? storeRouteErrors[loja.id]
+            : undefined;
+        const routeLoading =
+          routeHit === null &&
+          !routeError &&
+          Boolean(currentOriginRouteKey) &&
+          (storeRoutesLoading || storeRouteOriginKey !== currentOriginRouteKey);
+        return {
+          loja,
+          distKm: routeHit ? routeHit.distanceKm : null,
+          routeLoading,
+          routeError,
+        };
+      })
       .sort((a, b) => {
         if (a.loja.ativa !== b.loja.ativa) return a.loja.ativa ? -1 : 1;
-        return a.distKm - b.distKm;
+        const da = a.distKm ?? Number.POSITIVE_INFINITY;
+        const db = b.distKm ?? Number.POSITIVE_INFINITY;
+        if (da !== db) return da - db;
+        return a.loja.id - b.loja.id;
       });
-  }, [visibleLojas, search, destinoCoords]);
+  }, [
+    visibleLojas,
+    search,
+    activeRouteDistancesForOrigin,
+    storeRouteOriginKey,
+    currentOriginRouteKey,
+    storeRouteErrors,
+    storeRoutesLoading,
+  ]);
 
   const matchesUserRegion = useCallback(
-    (item: { loja: Loja; distKm: number }) => {
+    (item: { loja: Loja; distKm: number | null; routeLoading: boolean }) => {
       const storeCityRaw = (item.loja.cidade || '').trim();
       const selectedCityRaw = selectedCityFilter.trim();
       if (selectedCityRaw) {
@@ -2269,6 +2390,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         if (!areSameCity(storeCityRaw, activeAddressCityNorm)) {
           return false;
         }
+      }
+      // Enquanto a rota real ainda está calculando, mantém a loja visível exibindo "Calculando frete..."
+      if (item.distKm === null) {
+        return true;
       }
       return item.distKm <= clientMaxRadiusKm;
     },
@@ -2287,7 +2412,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     () =>
       [...lojasBaseDentroRaio].sort((a, b) => {
         if (a.loja.ativa !== b.loja.ativa) return a.loja.ativa ? -1 : 1;
-        return a.distKm - b.distKm;
+        const da = a.distKm ?? Number.POSITIVE_INFINITY;
+        const db = b.distKm ?? Number.POSITIVE_INFINITY;
+        if (da !== db) return da - db;
+        return a.loja.id - b.loja.id;
       }),
     [lojasBaseDentroRaio]
   );
@@ -2310,8 +2438,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const lojasForaRaioCount = useMemo(
     () =>
-      lojasComDistancia.filter((item) => item.distKm > clientMaxRadiusKm)
-        .length,
+      lojasComDistancia.filter(
+        (item) => item.distKm !== null && item.distKm > clientMaxRadiusKm
+      ).length,
     [lojasComDistancia, clientMaxRadiusKm]
   );
 
@@ -2326,46 +2455,102 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     return lojasBaseDentroRaio[0]?.loja ?? null;
   }, [lojasBaseDentroRaio, selectedLoja]);
 
-  const currentLojaDistKm = useMemo(() => {
-    if (!currentLoja) return 0;
-    return haversineKm(
-      destinoCoords.lat,
-      destinoCoords.lng,
-      currentLoja.lat,
-      currentLoja.lng
-    );
-  }, [currentLoja, destinoCoords.lat, destinoCoords.lng]);
+  const currentLojaDistKm = useMemo<number | null>(() => {
+    if (!currentLoja) return null;
+    const hit = activeRouteDistancesForOrigin[currentLoja.id];
+    return hit ? hit.distanceKm : null;
+  }, [currentLoja, activeRouteDistancesForOrigin]);
+
+  const currentLojaRouteError = useMemo<string | undefined>(() => {
+    if (!currentLoja || storeRouteOriginKey !== currentOriginRouteKey) return undefined;
+    return storeRouteErrors[currentLoja.id];
+  }, [currentLoja, storeRouteOriginKey, currentOriginRouteKey, storeRouteErrors]);
+
+  const currentLojaRouteLoading = useMemo<boolean>(() => {
+    if (!currentLoja || tipoEntrega === 'RETIRADA') return false;
+    if (currentLojaDistKm !== null) return false;
+    if (currentLojaRouteError) return false;
+    return Boolean(currentOriginRouteKey);
+  }, [
+    currentLoja,
+    tipoEntrega,
+    currentLojaDistKm,
+    currentLojaRouteError,
+    currentOriginRouteKey,
+  ]);
 
   const getStoreFreightInfo = useCallback(
     (
       targetLoja: Loja | null | undefined,
       options?: {
-        distKm?: number;
+        distKm?: number | null;
         tipo?: TipoEntrega;
         subtotal?: number;
       }
-    ): CustomerStoreFreightInfo => {
+    ): CustomerStoreFreightInfo & {
+      isCalculating?: boolean;
+      routeUnavailable?: boolean;
+    } => {
+      const tipo = options?.tipo ?? 'ENTREGA';
+      const isRetirada = tipo === 'RETIRADA' || Boolean(targetLoja?.somenteRetirada);
+      if (isRetirada || !targetLoja) {
+        return calculateCustomerStoreFreight({
+          loja: targetLoja,
+          distanciaKm: 0,
+          rules: deliveryRules,
+          platformRules,
+          tipoEntrega: tipo,
+          subtotal: options?.subtotal ?? 0,
+        });
+      }
+
+      const routeEntry = activeRouteDistancesForOrigin[targetLoja.id] ?? null;
       const resolvedDist =
-        options?.distKm !== undefined && Number.isFinite(options.distKm)
+        options?.distKm !== undefined &&
+        options?.distKm !== null &&
+        Number.isFinite(options.distKm)
           ? options.distKm
-          : targetLoja
-          ? haversineKm(
-              destinoCoords.lat,
-              destinoCoords.lng,
-              targetLoja.lat,
-              targetLoja.lng
-            )
-          : 0;
+          : routeEntry
+          ? routeEntry.distanceKm
+          : null;
+
+      if (resolvedDist === null) {
+        const hasErr = Boolean(
+          storeRouteOriginKey === currentOriginRouteKey &&
+            storeRouteErrors[targetLoja.id]
+        );
+        return {
+          valorFrete: 0,
+          isGratis: false,
+          isRetirada: false,
+          foraAreaEntrega: false,
+          distanciaKm: 0,
+          freteGratisAcimaDe: null,
+          freteGratisAcimaLabel: null,
+          labelCurta: hasErr ? 'Rota indisponível' : 'Calculando frete...',
+          labelLinha: hasErr ? 'Rota indisponível' : 'Calculando frete...',
+          isCalculating: !hasErr,
+          routeUnavailable: hasErr,
+        };
+      }
+
       return calculateCustomerStoreFreight({
         loja: targetLoja,
         distanciaKm: resolvedDist,
         rules: deliveryRules,
         platformRules,
-        tipoEntrega: options?.tipo ?? 'ENTREGA',
+        tipoEntrega: tipo,
         subtotal: options?.subtotal ?? 0,
       });
     },
-    [destinoCoords.lat, destinoCoords.lng, deliveryRules, platformRules]
+    [
+      activeRouteDistancesForOrigin,
+      storeRouteOriginKey,
+      currentOriginRouteKey,
+      storeRouteErrors,
+      deliveryRules,
+      platformRules,
+    ]
   );
 
   const cartKey = useMemo(() => JSON.stringify(cartEntries), [cartEntries]);
@@ -2373,6 +2558,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   useEffect(() => {
     if (!currentLoja) {
       setServerQuote(null);
+      return;
+    }
+    if (tipoEntrega === 'ENTREGA' && currentLojaDistKm === null) {
+      setServerQuote(null);
+      setQuoteLoading(currentLojaRouteLoading);
+      setQuoteError(currentLojaRouteError ?? null);
       return;
     }
     let cancelled = false;
@@ -2424,6 +2615,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     };
   }, [
     currentLoja?.id,
+    currentLojaDistKm,
+    currentLojaRouteLoading,
+    currentLojaRouteError,
     cartKey,
     destinoCoords.lat,
     destinoCoords.lng,
@@ -2580,14 +2774,20 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         );
   const creditoAplicado = serverQuote?.creditoAplicado ?? 0;
   const valorPagarFinal = serverQuote?.valorPagarFinal ?? total;
+  const isCurrentFreteCalculating =
+    tipoEntrega === 'ENTREGA' &&
+    (currentLojaRouteLoading ||
+      Boolean(localCurrentLojaFreight.isCalculating) ||
+      (quoteLoading && !serverQuoteMatchesCurrent));
   const distanciaKm =
     serverQuoteMatchesCurrent && serverQuote && serverQuote.distanciaKm > 0
       ? serverQuote.distanciaKm
-      : currentLojaDistKm;
+      : currentLojaDistKm ?? 0;
   const foraAreaEntrega =
-    Boolean(serverQuote?.foraAreaEntrega) ||
-    localCurrentLojaFreight.foraAreaEntrega ||
-    (tipoEntrega === 'ENTREGA' && distanciaKm > 15);
+    !isCurrentFreteCalculating &&
+    (Boolean(serverQuote?.foraAreaEntrega) ||
+      localCurrentLojaFreight.foraAreaEntrega ||
+      (tipoEntrega === 'ENTREGA' && currentLojaDistKm !== null && distanciaKm > clientMaxRadiusKm));
   const bloqueadoClimaEstradaChao =
     tipoEntrega === 'ENTREGA' &&
     estradaDeChaoDraft &&
@@ -3683,8 +3883,19 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       onNotify?.('err', pesoMensagem);
       return;
     }
+    if (tipoEntrega === 'ENTREGA' && isCurrentFreteCalculating) {
+      const msg = 'Aguarde terminar o cálculo do frete pela rota real antes de finalizar.';
+      setCheckoutCpfError(msg);
+      onNotify?.('err', msg);
+      return;
+    }
+    if (tipoEntrega === 'ENTREGA' && currentLojaRouteError) {
+      setCheckoutCpfError(currentLojaRouteError);
+      onNotify?.('err', currentLojaRouteError);
+      return;
+    }
     if (tipoEntrega === 'ENTREGA' && foraAreaEntrega) {
-      const msg = 'Fora da área de entrega (acima de 15 km).';
+      const msg = `Fora da área de entrega (acima de ${clientMaxRadiusKm} km).`;
       setCheckoutCpfError(msg);
       onNotify?.('err', msg);
       return;
@@ -5594,6 +5805,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   {cartEntries.reduce((a, b) => a + b.qtd, 0)} item(ns) ·{' '}
                   {tipoEntrega === 'RETIRADA'
                     ? 'Retirada: Grátis'
+                    : isCurrentFreteCalculating
+                    ? 'Calculando frete...'
                     : taxaEntrega <= 0
                     ? 'Frete Grátis'
                     : `Frete ${formatBRL(taxaEntrega)}`}
@@ -5771,9 +5984,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 )}
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
-                  {lojasDestaques.map(({ loja: l, distKm }) => {
+                  {lojasDestaques.map(({ loja: l, distKm, routeLoading }) => {
                     const rating = getStoreRating(l.id);
                     const storeFrete = getStoreFreightInfo(l, { distKm });
+                    const isCalc = routeLoading || Boolean(storeFrete.isCalculating);
                     return (
                       <button
                         key={`destaque-${l.id}`}
@@ -5806,16 +6020,18 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             </p>
                             <p
                               className={`text-[11px] font-extrabold truncate mt-0.5 ${
-                                storeFrete.isGratis
+                                isCalc
+                                  ? 'text-neutral-500'
+                                  : storeFrete.isGratis
                                   ? 'text-emerald-600'
-                                  : storeFrete.foraAreaEntrega
+                                  : storeFrete.foraAreaEntrega || storeFrete.routeUnavailable
                                   ? 'text-red-600'
                                   : 'text-[#FF6A00]'
                               }`}
                             >
-                              {storeFrete.labelCurta}
+                              {isCalc ? 'Calculando frete...' : storeFrete.labelCurta}
                             </p>
-                            {storeFrete.freteGratisAcimaLabel && (
+                            {!isCalc && storeFrete.freteGratisAcimaLabel && (
                               <p className="text-[10px] font-bold text-emerald-700 truncate">
                                 {storeFrete.freteGratisAcimaLabel}
                               </p>
@@ -5835,7 +6051,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                               </span>
                             </div>
                             <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md font-extrabold shrink-0">
-                              {formatStoreDistanceKm(distKm)}
+                              {distKm !== null
+                                ? formatStoreDistanceKm(distKm)
+                                : isCalc
+                                ? 'Calculando...'
+                                : '-- km'}
                             </span>
                           </div>
                         </div>
@@ -5887,9 +6107,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   </div>
                 ) : (
                   <div className="flex flex-col gap-3">
-                    {lojasDentroRaio.map(({ loja: l, distKm }) => {
+                    {lojasDentroRaio.map(({ loja: l, distKm, routeLoading }) => {
                       const rating = getStoreRating(l.id);
                       const storeFrete = getStoreFreightInfo(l, { distKm });
+                      const isCalc = routeLoading || Boolean(storeFrete.isCalculating);
                       return (
                         <button
                           key={`lista-${l.id}`}
@@ -5930,17 +6151,19 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                               <span
                                 className={`inline-flex items-center gap-1 text-xs font-extrabold ${
-                                  storeFrete.isGratis
+                                  isCalc
+                                    ? 'text-neutral-500'
+                                    : storeFrete.isGratis
                                     ? 'text-emerald-600'
-                                    : storeFrete.foraAreaEntrega
+                                    : storeFrete.foraAreaEntrega || storeFrete.routeUnavailable
                                     ? 'text-red-600'
                                     : 'text-[#FF6A00]'
                                 }`}
                               >
                                 <Bike className="w-3.5 h-3.5 shrink-0" />
-                                {storeFrete.labelCurta}
+                                {isCalc ? 'Calculando frete...' : storeFrete.labelCurta}
                               </span>
-                              {storeFrete.freteGratisAcimaLabel && (
+                              {!isCalc && storeFrete.freteGratisAcimaLabel && (
                                 <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md">
                                   {storeFrete.freteGratisAcimaLabel}
                                 </span>
@@ -5964,7 +6187,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                               <span className="text-neutral-300">·</span>
                               <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
                                 <MapPin className="w-3 h-3 text-emerald-600 shrink-0" />
-                                {formatStoreDistanceKm(distKm)}
+                                {distKm !== null
+                                  ? formatStoreDistanceKm(distKm)
+                                  : isCalc
+                                  ? 'Calculando...'
+                                  : '-- km'}
                               </span>
                             </div>
                           </div>
@@ -6018,7 +6245,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               <span />
             )}
             <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-xl">
-              {formatStoreDistanceKm(currentLojaDistKm)} de você
+              {currentLojaDistKm !== null
+                ? `${formatStoreDistanceKm(currentLojaDistKm)} de você`
+                : isCurrentFreteCalculating
+                ? 'Calculando rota...'
+                : 'Rota indisponível'}
             </span>
           </div>
 
@@ -6053,9 +6284,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         <span className="text-neutral-300">·</span>
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-extrabold ${
-                            tipoEntrega === 'RETIRADA' || taxaEntrega <= 0
+                            isCurrentFreteCalculating
+                              ? 'bg-neutral-50 border-neutral-200 text-neutral-600'
+                              : tipoEntrega === 'RETIRADA' || taxaEntrega <= 0
                               ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                              : foraAreaEntrega
+                              : foraAreaEntrega || currentLojaRouteError
                               ? 'bg-red-50 border-red-200 text-red-700'
                               : 'bg-[#FFF0E6] border-[#FFD6BA] text-[#FF6A00]'
                           }`}
@@ -6063,6 +6296,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           <Bike className="w-3 h-3 shrink-0" />
                           {tipoEntrega === 'RETIRADA'
                             ? 'Retirada: Grátis'
+                            : isCurrentFreteCalculating
+                            ? 'Calculando frete...'
+                            : currentLojaRouteError
+                            ? 'Rota indisponível'
                             : foraAreaEntrega
                             ? 'Fora da área de entrega'
                             : taxaEntrega <= 0
@@ -6231,15 +6468,21 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                                 </p>
                                 <p
                                   className={`text-[10px] font-extrabold truncate ${
-                                    tipoEntrega === 'RETIRADA' || taxaEntrega <= 0
+                                    isCurrentFreteCalculating
+                                      ? 'text-neutral-500'
+                                      : tipoEntrega === 'RETIRADA' || taxaEntrega <= 0
                                       ? 'text-emerald-600'
-                                      : foraAreaEntrega
+                                      : foraAreaEntrega || currentLojaRouteError
                                       ? 'text-red-600'
                                       : 'text-neutral-600'
                                   }`}
                                 >
                                   {tipoEntrega === 'RETIRADA'
                                     ? 'Retirada: Grátis'
+                                    : isCurrentFreteCalculating
+                                    ? 'Calculando frete...'
+                                    : currentLojaRouteError
+                                    ? 'Rota indisponível'
                                     : foraAreaEntrega
                                     ? 'Fora da área'
                                     : taxaEntrega <= 0
@@ -6954,15 +7197,21 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 <div className="text-xs text-neutral-600 py-3 px-3 bg-[#FFF0E6]/60 border border-[#FFD6BA] rounded-xl space-y-1">
                   <p
                     className={`font-extrabold ${
-                      tipoEntrega === 'RETIRADA' || taxaEntrega <= 0
+                      isCurrentFreteCalculating
+                        ? 'text-neutral-500'
+                        : tipoEntrega === 'RETIRADA' || taxaEntrega <= 0
                         ? 'text-emerald-600'
-                        : foraAreaEntrega
+                        : foraAreaEntrega || currentLojaRouteError
                         ? 'text-red-600'
                         : 'text-[#FF6A00]'
                     }`}
                   >
                     {tipoEntrega === 'RETIRADA'
                       ? 'Retirada: Grátis'
+                      : isCurrentFreteCalculating
+                      ? 'Calculando frete...'
+                      : currentLojaRouteError
+                      ? 'Rota indisponível'
                       : foraAreaEntrega
                       ? 'Fora da área de entrega'
                       : taxaEntrega <= 0
@@ -7091,7 +7340,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     </span>
                     <span
                       className={`font-mono-num font-extrabold ${
-                        foraAreaEntrega && tipoEntrega === 'ENTREGA'
+                        isCurrentFreteCalculating
+                          ? 'text-neutral-500'
+                          : (foraAreaEntrega || currentLojaRouteError) &&
+                            tipoEntrega === 'ENTREGA'
                           ? 'text-red-600'
                           : tipoEntrega === 'RETIRADA' || taxaEntrega <= 0
                           ? 'text-emerald-600'
@@ -7100,6 +7352,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     >
                       {tipoEntrega === 'RETIRADA'
                         ? 'Retirada: Grátis'
+                        : isCurrentFreteCalculating
+                        ? 'Calculando frete...'
+                        : currentLojaRouteError
+                        ? 'Rota indisponível'
                         : foraAreaEntrega
                         ? 'Fora da área de entrega'
                         : taxaEntrega <= 0
@@ -7303,12 +7559,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             <div className="sticky bottom-2 z-20 pt-1 space-y-1.5">
               <button
                 type="button"
-                disabled={submittingOrder}
+                disabled={submittingOrder || isCurrentFreteCalculating}
                 onClick={() => void handleCheckout()}
                 className="w-full min-h-[54px] py-3.5 px-4 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm sm:text-base font-extrabold tracking-wide leading-snug shadow-lg shadow-[#FF6A00]/30 transition-all cursor-pointer"
               >
                 {submittingOrder
                   ? 'Finalizando pedido...'
+                  : isCurrentFreteCalculating
+                  ? 'Calculando frete...'
                   : usarCreditos &&
                     creditoAplicadoEfetivo > 0 &&
                     valorRestantePagar <= 0
@@ -10462,15 +10720,21 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       </span>
                       <span
                         className={`font-mono-num text-sm font-extrabold ${
-                          productFrete.isGratis
+                          productFrete.isCalculating
+                            ? 'text-neutral-500'
+                            : productFrete.isGratis
                             ? 'text-emerald-600'
-                            : productFrete.foraAreaEntrega
+                            : productFrete.foraAreaEntrega || productFrete.routeUnavailable
                             ? 'text-red-600'
                             : 'text-neutral-900'
                         }`}
                       >
                         {productFrete.isRetirada
                           ? 'Retirada: Grátis'
+                          : productFrete.isCalculating
+                          ? 'Calculando frete...'
+                          : productFrete.routeUnavailable
+                          ? 'Rota indisponível'
                           : productFrete.foraAreaEntrega
                           ? 'Fora da área de entrega'
                           : productFrete.isGratis
@@ -10479,19 +10743,21 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       </span>
                     </div>
 
-                    {productFrete.freteGratisAcimaLabel && (
+                    {!productFrete.isCalculating && productFrete.freteGratisAcimaLabel && (
                       <p className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-1.5">
                         {productFrete.freteGratisAcimaLabel}
                       </p>
                     )}
 
-                    {!productFrete.foraAreaEntrega && (
+                    {!productFrete.foraAreaEntrega && !productFrete.routeUnavailable && (
                       <div className="pt-2.5 border-t border-[#FFE2CC] flex items-center justify-between gap-2">
                         <span className="text-sm font-extrabold text-neutral-900">
                           Total com frete
                         </span>
                         <span className="text-lg font-black font-mono-num text-[#FF6A00]">
-                          {formatBRL(totalComFrete)}
+                          {productFrete.isCalculating
+                            ? 'Calculando...'
+                            : formatBRL(totalComFrete)}
                         </span>
                       </div>
                     )}
