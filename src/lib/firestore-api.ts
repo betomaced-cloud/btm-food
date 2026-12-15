@@ -39,6 +39,7 @@ import {
 } from './firestore-password-history.ts';
 import { syncDriverGpsToFirestore } from './firestore-gps.ts';
 import { isLojaOnlineAndOpen } from './loja-presence.ts';
+import { isRegisteredAdmInFirestore } from './firestore-adm.ts';
 import {
   clearLocalRegisteredAccountsKeepingAdmin,
   hashAccountEmailKey,
@@ -910,6 +911,25 @@ async function ensurePedidoCaixaEntradaFirestore(
   return true;
 }
 
+async function removePedidoCaixaEntradaFirestore(pedidoId: number): Promise<void> {
+  if (!Number.isFinite(pedidoId) || pedidoId <= 0) return;
+  const cfgs = await getConfiguracoesFirestore();
+  const existing = parseCaixaMovimentacoes(cfgs);
+  const filtered = existing.filter(
+    (m) =>
+      !(
+        m.pedidoId &&
+        Number(m.pedidoId) === pedidoId &&
+        (m.tipo === 'ENTRADA_PEDIDO' || m.tipo === 'A_RECEBER_ENTREGADOR')
+      )
+  );
+  if (filtered.length !== existing.length) {
+    await upsertConfiguracoesFirestore([
+      { chave: CAIXA_MOVIMENTACOES_CONFIG_KEY, valor: JSON.stringify(filtered) },
+    ]);
+  }
+}
+
 function computeConfirmedCaixaBalanceCents(
   allPedidos: Pedido[],
   movimentacoes: CaixaMovimentacao[],
@@ -920,6 +940,10 @@ function computeConfirmedCaixaBalanceCents(
   devolucoesCents: number;
   saldoCents: number;
 } {
+  const pedidosById = new Map<number, Pedido>();
+  for (const p of allPedidos) {
+    pedidosById.set(p.id, p);
+  }
   const persistedEntradaPedidoIds = new Set<number>();
   let entradasCents = 0;
   let saidasCents = 0;
@@ -928,9 +952,13 @@ function computeConfirmedCaixaBalanceCents(
   for (const m of movimentacoes) {
     const valCents = Math.max(0, toCents(m.valor));
     if (m.tipo === 'ENTRADA_PEDIDO') {
+      const linked = m.pedidoId ? pedidosById.get(Number(m.pedidoId)) : undefined;
+      if (linked && linked.status === 'CANCELADO') continue;
       if (m.pedidoId) persistedEntradaPedidoIds.add(Number(m.pedidoId));
       entradasCents += valCents;
     } else if (m.tipo === 'A_RECEBER_ENTREGADOR') {
+      const linked = m.pedidoId ? pedidosById.get(Number(m.pedidoId)) : undefined;
+      if (linked && linked.status === 'CANCELADO') continue;
       if (m.pedidoId) persistedEntradaPedidoIds.add(Number(m.pedidoId));
       // Dinheiro com entregador não entra em saldo disponível em caixa ainda
     } else if (m.direcao === 'ENTRADA') {
@@ -943,6 +971,7 @@ function computeConfirmedCaixaBalanceCents(
   }
 
   for (const p of allPedidos) {
+    if (p.status === 'CANCELADO') continue;
     if (resetAtMs > 0) {
       const pMs = Date.parse(p.createdAt || '');
       if (Number.isFinite(pMs) && pMs <= resetAtMs) continue;
@@ -1209,6 +1238,228 @@ function csvEscape(v: unknown): string {
 }
 
 // ==========================================
+// CALLER AUTHORIZATION & PRICE VERIFICATION
+// ==========================================
+interface CallerAuthContext {
+  authenticated: boolean;
+  uid: string;
+  email: string;
+  isMainAdmin: boolean;
+  isAdm: boolean;
+  ownedLojaIds: Set<number>;
+  ownedEntregadorIds: Set<number>;
+  ownedClienteIds: Set<number>;
+}
+
+let cachedCallerAuth: {
+  key: string;
+  expiresAt: number;
+  ctx: CallerAuthContext;
+} | null = null;
+
+function normAuthEmail(value: unknown): string {
+  return String(value ?? '').trim().toLowerCase();
+}
+
+function matchesCallerIdentity(
+  docData: { email?: string; authEmail?: string; uid?: string; authUid?: string },
+  uid: string,
+  email: string
+): boolean {
+  if (uid && (String(docData.uid || '').trim() === uid || String(docData.authUid || '').trim() === uid)) {
+    return true;
+  }
+  if (email) {
+    const e1 = normAuthEmail(docData.email);
+    const e2 = normAuthEmail(docData.authEmail);
+    if ((e1 && e1 === email) || (e2 && e2 === email)) return true;
+  }
+  return false;
+}
+
+async function resolveCallerAuthContext(forceRefresh = false): Promise<CallerAuthContext> {
+  const fbUser = auth.currentUser;
+  const uid = String(fbUser?.uid || '').trim();
+  const email = normAuthEmail(fbUser?.email);
+
+  if (!uid && !email) {
+    return {
+      authenticated: false,
+      uid: '',
+      email: '',
+      isMainAdmin: false,
+      isAdm: false,
+      ownedLojaIds: new Set<number>(),
+      ownedEntregadorIds: new Set<number>(),
+      ownedClienteIds: new Set<number>(),
+    };
+  }
+
+  const cacheKey = `${uid}:${email}`;
+  if (
+    !forceRefresh &&
+    cachedCallerAuth &&
+    cachedCallerAuth.key === cacheKey &&
+    cachedCallerAuth.expiresAt > Date.now()
+  ) {
+    return cachedCallerAuth.ctx;
+  }
+
+  const [isMainAdmin, socios, colaboradores, lojas, entregadores, clientes] =
+    await Promise.all([
+      isRegisteredAdmInFirestore(uid, email).catch(() => false),
+      listCollection<Socio>('socios', 200).catch(() => [] as Socio[]),
+      listCollection<Colaborador>('colaboradores', 200).catch(() => [] as Colaborador[]),
+      listCollection<Loja & { uid?: string; authUid?: string; authEmail?: string }>('lojas', 300).catch(
+        () => [] as Array<Loja & { uid?: string; authUid?: string; authEmail?: string }>
+      ),
+      listCollection<Entregador & { uid?: string; authUid?: string; authEmail?: string }>(
+        'entregadores',
+        300
+      ).catch(
+        () => [] as Array<Entregador & { uid?: string; authUid?: string; authEmail?: string }>
+      ),
+      listCollection<Cliente & { uid?: string; authUid?: string; authEmail?: string }>(
+        'clientes',
+        500
+      ).catch(
+        () => [] as Array<Cliente & { uid?: string; authUid?: string; authEmail?: string }>
+      ),
+    ]);
+
+  const isSocio = socios.some(
+    (s) => s.ativo !== false && email && normAuthEmail(s.email) === email
+  );
+  const isColaborador = colaboradores.some(
+    (c) => c.ativo !== false && email && normAuthEmail(c.email) === email
+  );
+
+  const ownedLojaIds = new Set<number>();
+  for (const l of lojas) {
+    if (matchesCallerIdentity(l, uid, email)) ownedLojaIds.add(Number(l.id));
+  }
+  const ownedEntregadorIds = new Set<number>();
+  for (const e of entregadores) {
+    if (matchesCallerIdentity(e, uid, email)) ownedEntregadorIds.add(Number(e.id));
+  }
+  const ownedClienteIds = new Set<number>();
+  for (const c of clientes) {
+    if (matchesCallerIdentity(c, uid, email)) ownedClienteIds.add(Number(c.id));
+  }
+
+  const ctx: CallerAuthContext = {
+    authenticated: true,
+    uid,
+    email,
+    isMainAdmin,
+    isAdm: isMainAdmin || isSocio || isColaborador,
+    ownedLojaIds,
+    ownedEntregadorIds,
+    ownedClienteIds,
+  };
+
+  cachedCallerAuth = {
+    key: cacheKey,
+    expiresAt: Date.now() + 8000,
+    ctx,
+  };
+  return ctx;
+}
+
+async function requireAdmCaller(
+  errorMsg = 'Acesso negado: esta operação é exclusiva da equipe ADM.'
+): Promise<CallerAuthContext> {
+  const ctx = await resolveCallerAuthContext();
+  if (!ctx.authenticated || !ctx.isAdm) {
+    throw new Error(errorMsg);
+  }
+  return ctx;
+}
+
+function normalizeMenuItemName(value: unknown): string {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Recalcula e valida preços dos itens do pedido diretamente contra o cardápio oficial da loja no Firestore,
+ * impedindo adulteração de preço ou quantidade negativa pelo navegador.
+ */
+export function reconcileOrderItemsWithStoreMenu(
+  rawItens: OrderItem[],
+  loja: Loja | null | undefined
+): OrderItem[] {
+  const menu = Array.isArray(loja?.cardapio) ? loja.cardapio : [];
+  const sanitized: OrderItem[] = [];
+
+  for (const raw of rawItens) {
+    const qtd = Math.min(99, Math.max(0, Math.floor(Number(raw?.qtd) || 0)));
+    if (qtd <= 0) continue;
+    const rawName = String(raw?.nome ?? '').trim().slice(0, 140);
+    if (!rawName) continue;
+
+    const normRawName = normalizeMenuItemName(rawName);
+    const matched = menu.find((m) => {
+      const normMenu = normalizeMenuItemName(m.nome);
+      if (!normMenu) return false;
+      return (
+        normMenu === normRawName ||
+        normRawName.startsWith(`${normMenu} (`) ||
+        normRawName.startsWith(`${normMenu} -`)
+      );
+    });
+
+    let safePreco = Math.max(0, Number(raw?.preco) || 0);
+    let safePesoKg =
+      raw?.pesoKg !== undefined && Number.isFinite(Number(raw.pesoKg))
+        ? Math.max(0, Number(raw.pesoKg))
+        : undefined;
+
+    if (matched) {
+      const basePreco = Math.max(0, Number(matched.preco) || 0);
+      if (matched.pesoKg !== undefined && Number.isFinite(Number(matched.pesoKg))) {
+        safePesoKg = Math.max(0, Number(matched.pesoKg));
+      }
+      if (
+        matched.modoMontagem === 'CLIENTE_MONTA' &&
+        Array.isArray(matched.opcoesMontagem) &&
+        matched.opcoesMontagem.length > 0
+      ) {
+        const escolhaNorm = normalizeMenuItemName(raw?.montagemEscolha || rawName);
+        let extrasTotal = 0;
+        for (const opt of matched.opcoesMontagem) {
+          const optNameNorm = normalizeMenuItemName(opt.nome);
+          if (optNameNorm && escolhaNorm.includes(optNameNorm)) {
+            extrasTotal += Math.max(0, Number(opt.precoAdicional ?? 0) || 0);
+          }
+        }
+        const computedCustom = Math.round((basePreco + extrasTotal) * 100) / 100;
+        safePreco = Math.max(basePreco, computedCustom);
+      } else {
+        safePreco = Math.round(basePreco * 100) / 100;
+      }
+    } else {
+      safePreco = Math.round(safePreco * 100) / 100;
+    }
+
+    sanitized.push({
+      nome: rawName,
+      qtd,
+      preco: safePreco,
+      ...(safePesoKg !== undefined ? { pesoKg: safePesoKg } : {}),
+      ...(raw?.montagemEscolha
+        ? { montagemEscolha: String(raw.montagemEscolha).trim().slice(0, 260) }
+        : {}),
+    });
+  }
+
+  return sanitized;
+}
+
+// ==========================================
 // MAIN CLIENT-SIDE FIRESTORE ROUTER
 // Zero fetch('/api/*') — 100% browser Firestore + Firebase Auth
 // ==========================================
@@ -1223,6 +1474,16 @@ export async function executeFirestoreApi<T = unknown>(
   );
   const pathname = parsedUrl.pathname.replace(/\/+$/, '');
   const body = parseJsonBody(options.body);
+
+  // Proteção central: rotas administrativas `/api/adm/*` exigem perfil ADM autenticado
+  // (exceto status booleano da senha e extrato do próprio cliente verificado na rota específica)
+  if (
+    pathname.startsWith('/api/adm/') &&
+    pathname !== '/api/adm/password-status' &&
+    !pathname.startsWith('/api/adm/atendimentos/extrato-cliente/')
+  ) {
+    await requireAdmCaller();
+  }
 
   // ------------------------------------------
   // 1. AUTH & VERIFICATION HELPERS
@@ -1711,6 +1972,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/configuracoes' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem alterar configurações da plataforma.');
     const rawItems = Array.isArray(body.items)
       ? (body.items as Array<{ chave: string; valor: string }>)
       : typeof body.chave === 'string'
@@ -2998,6 +3260,10 @@ export async function executeFirestoreApi<T = unknown>(
   );
   if (cliExtratoMatch && method === 'GET') {
     const cliId = Number(cliExtratoMatch[1]);
+    const caller = await resolveCallerAuthContext();
+    if (!caller.authenticated || (!caller.isAdm && !caller.ownedClienteIds.has(cliId))) {
+      throw new Error('Acesso negado: você só pode consultar o seu próprio extrato.');
+    }
     const found = await resolveClienteDocForSaldo(String(cliId));
     const resolvedUid = String(found?.data.uid || found?.data.authUid || '').trim();
     const entriesMap = new Map<
@@ -3326,6 +3592,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/cartoes-presente/gerar' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem gerar cartões-presente.');
     const valor = Math.max(1, Number(body.valor ?? 50));
     const quantidade = Math.min(50, Math.max(1, Math.floor(Number(body.quantidade ?? 1))));
     const cfgs = await getConfiguracoesFirestore();
@@ -3702,6 +3969,7 @@ export async function executeFirestoreApi<T = unknown>(
   // 6. SÓCIOS
   // ------------------------------------------
   if (pathname === '/api/socios' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem cadastrar sócios.');
     const id = generateNumericId();
     const socio: Socio = {
       id,
@@ -3728,6 +3996,7 @@ export async function executeFirestoreApi<T = unknown>(
 
   const socioMatch = pathname.match(/^\/api\/socios\/(\d+)$/);
   if (socioMatch && method === 'PATCH') {
+    await requireAdmCaller('Apenas administradores podem editar sócios.');
     const id = Number(socioMatch[1]);
     const found = await findDocById<Socio>('socios', id);
     if (!found) throw new Error('Sócio não encontrado.');
@@ -3738,6 +4007,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (socioMatch && method === 'DELETE') {
+    await requireAdmCaller('Apenas administradores podem excluir sócios.');
     const id = Number(socioMatch[1]);
     if (body.admPassword) {
       const ok = await verifyAdmMasterPassword(String(body.admPassword));
@@ -3753,6 +4023,7 @@ export async function executeFirestoreApi<T = unknown>(
 
   const socioPayMatch = pathname.match(/^\/api\/socios\/(\d+)\/pagar$/);
   if (socioPayMatch && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem realizar repasse a sócios.');
     const id = Number(socioPayMatch[1]);
     if (body.admPassword) {
       const ok = await verifyAdmMasterPassword(String(body.admPassword));
@@ -3782,6 +4053,7 @@ export async function executeFirestoreApi<T = unknown>(
   // 7. COLABORADORES
   // ------------------------------------------
   if (pathname === '/api/colaboradores' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem cadastrar colaboradores.');
     const id = generateNumericId();
     const colab: Colaborador = {
       id,
@@ -3805,6 +4077,7 @@ export async function executeFirestoreApi<T = unknown>(
 
   const colabMatch = pathname.match(/^\/api\/colaboradores\/(\d+)$/);
   if (colabMatch && method === 'PATCH') {
+    await requireAdmCaller('Apenas administradores podem editar colaboradores.');
     const id = Number(colabMatch[1]);
     const found = await findDocById<Colaborador>('colaboradores', id);
     if (!found) throw new Error('Colaborador não encontrado.');
@@ -3815,6 +4088,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (colabMatch && method === 'DELETE') {
+    await requireAdmCaller('Apenas administradores podem excluir colaboradores.');
     const id = Number(colabMatch[1]);
     const found = await findDocById<Colaborador>('colaboradores', id);
     if (found) await removeDoc('colaboradores', found.docId);
@@ -3970,10 +4244,25 @@ export async function executeFirestoreApi<T = unknown>(
   const lojaMatch = pathname.match(/^\/api\/lojas\/(\d+)$/);
   if (lojaMatch && method === 'PATCH') {
     const id = Number(lojaMatch[1]);
+    const caller = await resolveCallerAuthContext();
+    if (!caller.authenticated || (!caller.isAdm && !caller.ownedLojaIds.has(id))) {
+      throw new Error('Acesso negado: você só pode editar a sua própria loja.');
+    }
     const found = await findDocById<Loja>('lojas', id);
     if (!found) throw new Error('Loja não encontrada.');
     const patch: Record<string, unknown> = stripUndefined({ ...body });
     delete patch.senha;
+    // Campos financeiros e de aprovação só podem ser modificados pelo ADM
+    if (!caller.isAdm) {
+      delete patch.saldoReceber;
+      delete patch.saldoDevedor;
+      delete patch.totalPago;
+      delete patch.comissaoPct;
+      delete patch.aprovadoAdm;
+      delete patch.planoMensalista;
+      delete patch.bloqueado;
+      delete patch.emailVerificado;
+    }
     if (patch.comissaoPct !== undefined) {
       patch.comissaoPct = String(patch.comissaoPct);
     }
@@ -4052,6 +4341,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (lojaMatch && method === 'DELETE') {
+    await requireAdmCaller('Apenas administradores podem excluir lojas.');
     const id = Number(lojaMatch[1]);
     const found = await findDocById<Loja>('lojas', id);
     if (found) {
@@ -4063,6 +4353,7 @@ export async function executeFirestoreApi<T = unknown>(
 
   const lojaApproveMatch = pathname.match(/^\/api\/lojas\/(\d+)\/aprovar-outro$/);
   if (lojaApproveMatch && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem aprovar lojas.');
     const id = Number(lojaApproveMatch[1]);
     const found = await findDocById<Loja>('lojas', id);
     if (!found) throw new Error('Loja não encontrada.');
@@ -4076,6 +4367,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/lojas/pagar-todas' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem pagar repasses em lote.');
     const [lojas, cfgs] = await Promise.all([
       listCollection<Loja>('lojas'),
       getConfiguracoesFirestore(),
@@ -4233,10 +4525,25 @@ export async function executeFirestoreApi<T = unknown>(
   const entMatch = pathname.match(/^\/api\/entregadores\/(\d+)$/);
   if (entMatch && method === 'PATCH') {
     const id = Number(entMatch[1]);
+    const caller = await resolveCallerAuthContext();
+    if (!caller.authenticated || (!caller.isAdm && !caller.ownedEntregadorIds.has(id))) {
+      throw new Error('Acesso negado: você só pode editar seu próprio cadastro de entregador.');
+    }
     const found = await findDocById<Entregador>('entregadores', id);
     if (!found) throw new Error('Entregador não encontrado.');
     const patch: Record<string, unknown> = stripUndefined({ ...body });
     delete patch.senha;
+    if (!caller.isAdm) {
+      delete patch.saldoReceber;
+      delete patch.saldoDevedor;
+      delete patch.totalPago;
+      delete patch.bloqueado;
+      delete patch.dispensaReconhecimentoFacial;
+      delete patch.emailVerificado;
+      if (patch.status === 'RESERVA' || found.data.status === 'RESERVA') {
+        delete patch.status;
+      }
+    }
     if (patch.tipoVeiculo) {
       patch.veiculo = getDriverVehicleDisplayLabel(String(patch.tipoVeiculo));
     }
@@ -4248,6 +4555,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (entMatch && method === 'DELETE') {
+    await requireAdmCaller('Apenas administradores podem excluir entregadores.');
     const id = Number(entMatch[1]);
     const found = await findDocById<Entregador>('entregadores', id);
     if (found) {
@@ -4260,9 +4568,16 @@ export async function executeFirestoreApi<T = unknown>(
   const entStatusMatch = pathname.match(/^\/api\/entregadores\/(\d+)\/status$/);
   if (entStatusMatch && method === 'PATCH') {
     const id = Number(entStatusMatch[1]);
+    const caller = await resolveCallerAuthContext();
+    if (!caller.authenticated || (!caller.isAdm && !caller.ownedEntregadorIds.has(id))) {
+      throw new Error('Acesso negado: você só pode alterar seu próprio status.');
+    }
     const found = await findDocById<Entregador>('entregadores', id);
     if (!found) throw new Error('Entregador não encontrado.');
     const nextStatus = String(body.status || 'OFFLINE');
+    if (!caller.isAdm && (nextStatus === 'RESERVA' || found.data.status === 'RESERVA')) {
+      throw new Error('Apenas administradores podem alterar o status de reserva.');
+    }
     await putDoc('entregadores', found.docId, {
       status: nextStatus,
       gpsAtivo: nextStatus === 'ONLINE' || nextStatus === 'EM_ROTA',
@@ -4274,6 +4589,10 @@ export async function executeFirestoreApi<T = unknown>(
   const entGpsMatch = pathname.match(/^\/api\/entregadores\/(\d+)\/gps$/);
   if (entGpsMatch && method === 'POST') {
     const id = Number(entGpsMatch[1]);
+    const caller = await resolveCallerAuthContext();
+    if (!caller.authenticated || (!caller.isAdm && !caller.ownedEntregadorIds.has(id))) {
+      throw new Error('Acesso negado: apenas o entregador titular pode atualizar seu GPS.');
+    }
     const found = await findDocById<Entregador>('entregadores', id);
     const gpsAtivo = Boolean(body.gpsAtivo);
     const lat = Number.isFinite(Number(body.lat)) ? Number(body.lat) : found?.data.lat ?? null;
@@ -4314,6 +4633,10 @@ export async function executeFirestoreApi<T = unknown>(
   );
   if (entVehReqMatch && method === 'POST') {
     const id = Number(entVehReqMatch[1]);
+    const caller = await resolveCallerAuthContext();
+    if (!caller.authenticated || (!caller.isAdm && !caller.ownedEntregadorIds.has(id))) {
+      throw new Error('Acesso negado: apenas o entregador titular pode solicitar troca de veículo.');
+    }
     const found = await findDocById<Entregador>('entregadores', id);
     if (!found) throw new Error('Entregador não encontrado.');
     const cfgs = await getConfiguracoesFirestore();
@@ -4343,6 +4666,7 @@ export async function executeFirestoreApi<T = unknown>(
     /^\/api\/entregadores\/troca-veiculo-pedidos\/([^/]+)\/decidir$/
   );
   if (entVehDecideMatch && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem aprovar troca de veículo.');
     const requestId = decodeURIComponent(entVehDecideMatch[1]);
     const decision = String(body.decisao ?? body.status ?? 'NEGADO').toUpperCase();
     const approved = decision === 'APROVADO' || decision === 'APROVAR';
@@ -4374,6 +4698,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/entregadores/pagar-todos' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem pagar entregadores em lote.');
     const [ents, cfgs] = await Promise.all([
       listCollection<Entregador>('entregadores'),
       getConfiguracoesFirestore(),
@@ -4618,15 +4943,27 @@ export async function executeFirestoreApi<T = unknown>(
   const cliMatch = pathname.match(/^\/api\/clientes\/(\d+)$/);
   if (cliMatch && method === 'PATCH') {
     const id = Number(cliMatch[1]);
+    const caller = await resolveCallerAuthContext();
+    if (!caller.authenticated || (!caller.isAdm && !caller.ownedClienteIds.has(id))) {
+      throw new Error('Acesso negado: você só pode editar o seu próprio cadastro.');
+    }
     const found = await findDocById<Cliente>('clientes', id);
     if (!found) throw new Error('Cliente não encontrado.');
     const patch = stripUndefined({ ...body });
     delete patch.senha;
+    if (!caller.isAdm) {
+      delete patch.saldoCreditos;
+      delete patch.saldoBTM;
+      delete patch.bloqueado;
+      delete patch.estradaDeChaoTravada;
+      delete patch.emailVerificado;
+    }
     await putDoc('clientes', found.docId, patch);
     return { ...found.data, ...patch } as T;
   }
 
   if (cliMatch && method === 'DELETE') {
+    await requireAdmCaller('Apenas administradores podem excluir clientes.');
     const id = Number(cliMatch[1]);
     if (body.admPassword) {
       const ok = await verifyAdmMasterPassword(String(body.admPassword));
@@ -4642,6 +4979,7 @@ export async function executeFirestoreApi<T = unknown>(
 
   const cliFlagsMatch = pathname.match(/^\/api\/clientes\/(\d+)\/flags$/);
   if (cliFlagsMatch && method === 'PATCH') {
+    await requireAdmCaller('Apenas administradores podem alterar flags de cliente.');
     const id = Number(cliFlagsMatch[1]);
     const found = await findDocById<Cliente>('clientes', id);
     if (found) {
@@ -4652,6 +4990,7 @@ export async function executeFirestoreApi<T = unknown>(
 
   const cliBlockMatch = pathname.match(/^\/api\/clientes\/(\d+)\/bloquear$/);
   if (cliBlockMatch && method === 'PATCH') {
+    await requireAdmCaller('Apenas administradores podem bloquear ou desbloquear clientes.');
     const id = Number(cliBlockMatch[1]);
     const found = await findDocById<Cliente>('clientes', id);
     if (!found) throw new Error('Cliente não encontrado.');
@@ -4664,6 +5003,10 @@ export async function executeFirestoreApi<T = unknown>(
   );
   if (cliFixRoadMatch && method === 'POST') {
     const id = Number(cliFixRoadMatch[1]);
+    const caller = await resolveCallerAuthContext();
+    if (!caller.authenticated || (!caller.isAdm && !caller.ownedClienteIds.has(id))) {
+      throw new Error('Acesso negado.');
+    }
     const found = await findDocById<Cliente>('clientes', id);
     if (found) {
       await putDoc('clientes', found.docId, {
@@ -4678,9 +5021,16 @@ export async function executeFirestoreApi<T = unknown>(
 
   const cliSaldoMatch = pathname.match(/^\/api\/clientes\/([^/]+)\/saldo$/);
   if (cliSaldoMatch && method === 'GET') {
-    const fresh = await fetchFreshClienteSaldoFromFirestore(
-      decodeURIComponent(cliSaldoMatch[1])
-    );
+    const rawKey = decodeURIComponent(cliSaldoMatch[1]);
+    const caller = await resolveCallerAuthContext();
+    const numericKey = Number(rawKey);
+    const ownsNumeric = Number.isInteger(numericKey) && caller.ownedClienteIds.has(numericKey);
+    const ownsUid = Boolean(caller.uid && rawKey === caller.uid);
+    const ownsEmail = Boolean(caller.email && normAuthEmail(rawKey) === caller.email);
+    if (!caller.authenticated || (!caller.isAdm && !ownsNumeric && !ownsUid && !ownsEmail)) {
+      throw new Error('Acesso negado: você só pode consultar seu próprio saldo.');
+    }
+    const fresh = await fetchFreshClienteSaldoFromFirestore(rawKey);
     return fresh as T;
   }
 
@@ -4690,6 +5040,13 @@ export async function executeFirestoreApi<T = unknown>(
     const rawCliId = decodeURIComponent(cliLoyaltyMatch[1]);
     const found = await resolveClienteDocForSaldo(rawCliId);
     if (!found) throw new Error('Cliente não encontrado.');
+    const caller = await resolveCallerAuthContext();
+    if (
+      !caller.authenticated ||
+      (!caller.isAdm && !caller.ownedClienteIds.has(Number(found.data.id)))
+    ) {
+      throw new Error('Acesso negado: você só pode resgatar pontos da sua própria conta.');
+    }
 
     const requestedIds: number[] = Array.isArray(body.pedidoIds)
       ? Array.from(
@@ -5396,7 +5753,8 @@ export async function executeFirestoreApi<T = unknown>(
     const clienteId = clienteFound?.data.id ?? (rawClienteId ? Number(rawClienteId) || null : null);
 
     const loja = lojaFound?.data;
-    const subtotalCents = itens.reduce(
+    const verifiedItens = reconcileOrderItemsWithStoreMenu(itens, loja);
+    const subtotalCents = verifiedItens.reduce(
       (sum, it) => sum + toCents(it.preco) * Math.max(0, Number(it.qtd) || 0),
       0
     );
@@ -5427,7 +5785,7 @@ export async function executeFirestoreApi<T = unknown>(
     const platformRules = parseGfoodPlatformRules(cfgs);
     const weightEval = evaluateOrderWeightRules({
       loja,
-      itens,
+      itens: verifiedItens,
       tipoEntrega,
     });
 
@@ -5665,6 +6023,24 @@ export async function executeFirestoreApi<T = unknown>(
         : 'PIX'
     ) as Pedido['formaPagamento'];
 
+    const callerCreate = await resolveCallerAuthContext();
+    if (
+      clienteId !== null &&
+      callerCreate.authenticated &&
+      !callerCreate.isAdm &&
+      callerCreate.ownedClienteIds.size > 0 &&
+      !callerCreate.ownedClienteIds.has(clienteId)
+    ) {
+      throw new Error('Acesso negado: não é permitido criar pedido em nome de outro cliente.');
+    }
+    const verifiedOrderItens = reconcileOrderItemsWithStoreMenu(
+      Array.isArray(body.itens) ? (body.itens as OrderItem[]) : [],
+      loja
+    );
+    if (verifiedOrderItens.length === 0) {
+      throw new Error('Adicione pelo menos 1 item válido ao pedido.');
+    }
+
     const id = generateNumericId();
     const codigoEntrega = String(Math.floor(1000 + Math.random() * 9000));
     const ts = nowIso();
@@ -5680,7 +6056,7 @@ export async function executeFirestoreApi<T = unknown>(
       destinoLng: Number(body.destinoLng ?? loja?.lng ?? ALEGRE_ES_CENTER.lng),
       distanciaKm: pricing.distanciaKm,
       recusadoPorIds: [],
-      itens: Array.isArray(body.itens) ? (body.itens as OrderItem[]) : [],
+      itens: verifiedOrderItens,
       subtotal: pricing.subtotal.toFixed(2),
       taxaEntrega: pricing.taxaEntregaCliente.toFixed(2),
       valorTotal: pricing.valorTotalCliente.toFixed(2),
@@ -5976,11 +6352,16 @@ export async function executeFirestoreApi<T = unknown>(
     if (!action && method === 'DELETE') {
       const found = await findDocById<Pedido>('pedidos', pedidoId);
       if (found) {
-        const origemDelete = String(body.origem ?? '').toUpperCase();
-        if (origemDelete === 'LOJA' && isPedidoLockedByAppDriver(found.data)) {
+        const callerDel = await resolveCallerAuthContext();
+        const isOwningStore = callerDel.ownedLojaIds.has(Number(found.data.lojaId));
+        if (!callerDel.authenticated || (!callerDel.isAdm && !isOwningStore)) {
+          throw new Error('Acesso negado: apenas o ADM ou a loja titular pode excluir este pedido.');
+        }
+        if (!callerDel.isAdm && isPedidoLockedByAppDriver(found.data)) {
           throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
         }
         await removeDoc('pedidos', found.docId);
+        await removePedidoCaixaEntradaFirestore(found.data.id).catch(() => {});
       }
       return { ok: true } as T;
     }
@@ -6167,6 +6548,14 @@ export async function executeFirestoreApi<T = unknown>(
 
     // Cancelamento pelo cliente (estritamente bloqueado após a loja aceitar, em entrega ou entregue)
     if (action === 'cancelar' && method === 'POST') {
+      const callerCancel = await resolveCallerAuthContext();
+      const ownsOrderAsClient =
+        pedido.clienteId !== null &&
+        pedido.clienteId !== undefined &&
+        callerCancel.ownedClienteIds.has(Number(pedido.clienteId));
+      if (!callerCancel.authenticated || (!callerCancel.isAdm && !ownsOrderAsClient)) {
+        throw new Error('Acesso negado: você só pode cancelar os seus próprios pedidos.');
+      }
       if (pedido.status === 'ENTREGUE') {
         await appendRegistro(
           'CANCELAMENTO_BLOQUEADO',
@@ -6197,9 +6586,57 @@ export async function executeFirestoreApi<T = unknown>(
     if (action === 'status' && method === 'PATCH') {
       const nextStatus = String(body.status ?? pedido.status) as Pedido['status'];
       const origemNorm = String(body.origem ?? body.portal ?? '').toUpperCase();
+      const callerStatus = await resolveCallerAuthContext();
+      if (!callerStatus.authenticated) {
+        throw new Error('Sessão expirada. Faça login novamente.');
+      }
+
+      const isOwningStore = callerStatus.ownedLojaIds.has(Number(pedido.lojaId));
+      const isOwningClient =
+        pedido.clienteId !== null &&
+        pedido.clienteId !== undefined &&
+        callerStatus.ownedClienteIds.has(Number(pedido.clienteId));
+      const isAssignedDriver =
+        pedido.entregadorId !== null &&
+        pedido.entregadorId !== undefined &&
+        callerStatus.ownedEntregadorIds.has(Number(pedido.entregadorId));
+      const requestedDriverId = body.entregadorId ? Number(body.entregadorId) : 0;
+      const isAcceptingOwnDriver =
+        nextStatus === 'EM_ENTREGA' &&
+        requestedDriverId > 0 &&
+        callerStatus.ownedEntregadorIds.has(requestedDriverId);
+
+      // Verificação real de papel (não confia apenas em `body.origem` vindo do navegador)
+      if (!callerStatus.isAdm) {
+        if (isOwningStore && origemNorm !== 'ENTREGADOR' && origemNorm !== 'CLIENTE') {
+          if (isPedidoLockedByAppDriver(pedido)) {
+            throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
+          }
+        } else if (isAssignedDriver || isAcceptingOwnDriver) {
+          if (
+            nextStatus !== 'EM_ENTREGA' &&
+            nextStatus !== 'ENTREGUE'
+          ) {
+            throw new Error('Entregador só pode aceitar ou finalizar entregas atribuídas a ele.');
+          }
+          if (nextStatus === 'ENTREGUE' && !isAssignedDriver) {
+            throw new Error('Apenas o entregador designado pode finalizar esta entrega.');
+          }
+        } else if (isOwningClient) {
+          if (nextStatus !== 'CANCELADO') {
+            throw new Error('Acesso negado: cliente não pode alterar o andamento do pedido.');
+          }
+        } else {
+          throw new Error('Acesso negado: você não tem permissão para alterar este pedido.');
+        }
+      }
+
       const isClientCancel =
-        nextStatus === 'CANCELADO' && origemNorm === 'CLIENTE';
-      const isLojaAction = origemNorm === 'LOJA';
+        nextStatus === 'CANCELADO' &&
+        (origemNorm === 'CLIENTE' || (!callerStatus.isAdm && !isOwningStore && isOwningClient));
+      const isLojaAction =
+        origemNorm === 'LOJA' ||
+        (!callerStatus.isAdm && isOwningStore && !isAssignedDriver && !isAcceptingOwnDriver);
 
       // Status finais (ENTREGUE / DEVOLVIDO / NAO_DEVOLVIDO) são imutáveis
       if (
@@ -6232,6 +6669,11 @@ export async function executeFirestoreApi<T = unknown>(
 
       // Loja NÃO pode finalizar ou mudar status depois que o entregador do app assumiu o pedido
       if (isLojaAction && isPedidoLockedByAppDriver(pedido)) {
+        throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
+      }
+
+      // Bloqueia tentativa de trocar para PROPRIO e limpar entregadorId quando entregador do app já assumiu
+      if (body.entregadorOrigem === 'PROPRIO' && isPedidoLockedByAppDriver(pedido)) {
         throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
       }
 
@@ -6441,15 +6883,56 @@ export async function executeFirestoreApi<T = unknown>(
           tx.set(pedidoRef, txPedidoPatch, { merge: true });
         });
 
+        // Remove eventual entrada já gravada no Caixa para o pedido cancelado
+        await removePedidoCaixaEntradaFirestore(pedido.id).catch(() => {});
+
         const updatedCancelPedido = { ...pedido, ...patch } as Pedido;
         return updatedCancelPedido as T;
       }
       if (nextStatus === 'EM_ENTREGA' && body.entregadorId) {
-        patch.aceitoEntregadorEm = pedido.aceitoEntregadorEm || nowIso();
-        const ent = await findDocById<Entregador>('entregadores', Number(body.entregadorId));
-        if (ent) {
-          await putDoc('entregadores', ent.docId, { status: 'EM_ROTA' });
+        const driverId = Number(body.entregadorId);
+        const tsAccept = nowIso();
+        patch.aceitoEntregadorEm = pedido.aceitoEntregadorEm || tsAccept;
+        patch.entregadorOrigem = 'APP';
+        patch.entregadorId = driverId;
+
+        const pedidoRef = doc(db, 'pedidos', found.docId);
+        const ent = await findDocById<Entregador>('entregadores', driverId);
+        const entRef = ent ? doc(db, 'entregadores', ent.docId) : null;
+
+        await runTransaction(db, async (tx) => {
+          const pSnap = await tx.get(pedidoRef);
+          const freshP = (pSnap.exists() ? pSnap.data() : pedido) as Pedido;
+          if (
+            freshP.status === 'CANCELADO' ||
+            freshP.status === 'ENTREGUE' ||
+            freshP.status === 'DEVOLVIDO' ||
+            freshP.status === 'NAO_DEVOLVIDO'
+          ) {
+            throw new Error(
+              `Este pedido não está mais disponível para entrega (${freshP.status}).`
+            );
+          }
+          if (
+            freshP.entregadorId !== null &&
+            freshP.entregadorId !== undefined &&
+            Number(freshP.entregadorId) !== driverId
+          ) {
+            throw new Error(
+              'Este pedido já foi aceito por outro entregador.'
+            );
+          }
+          tx.set(pedidoRef, { ...patch, updatedAt: tsAccept }, { merge: true });
+          if (entRef) {
+            tx.set(entRef, { status: 'EM_ROTA', updatedAt: tsAccept }, { merge: true });
+          }
+        });
+
+        const updatedAcceptPedido = { ...pedido, ...patch } as Pedido;
+        if (isPedidoConfirmedPaid(updatedAcceptPedido)) {
+          await ensurePedidoCaixaEntradaFirestore(updatedAcceptPedido);
         }
+        return updatedAcceptPedido as T;
       }
       if (nextStatus === 'ENTREGUE') {
         const providedCode = String(
@@ -6632,6 +7115,17 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     if (action === 'coletado' && method === 'POST') {
+      const callerCol = await resolveCallerAuthContext();
+      const ownsAssigned =
+        pedido.entregadorId !== null &&
+        pedido.entregadorId !== undefined &&
+        callerCol.ownedEntregadorIds.has(Number(pedido.entregadorId));
+      if (!callerCol.authenticated || (!callerCol.isAdm && !ownsAssigned)) {
+        throw new Error('Acesso negado: apenas o entregador designado pode confirmar a coleta.');
+      }
+      if (pedido.status === 'CANCELADO' || pedido.status === 'ENTREGUE') {
+        throw new Error(`Pedido em status ${pedido.status} não pode ser coletado.`);
+      }
       const patch = {
         status: 'EM_ENTREGA' as const,
         coletadoLojaEm: nowIso(),
@@ -6642,11 +7136,31 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     if (action === 'cheguei-loja' && method === 'POST') {
-      await putDoc('pedidos', found.docId, { updatedAt: nowIso() });
-      return { ok: true, arrived: true } as T;
+      const callerArr = await resolveCallerAuthContext();
+      const ownsAssigned =
+        pedido.entregadorId !== null &&
+        pedido.entregadorId !== undefined &&
+        callerArr.ownedEntregadorIds.has(Number(pedido.entregadorId));
+      if (!callerArr.authenticated || (!callerArr.isAdm && !ownsAssigned)) {
+        throw new Error('Acesso negado: apenas o entregador designado pode informar chegada na loja.');
+      }
+      const tsArr = nowIso();
+      await putDoc('pedidos', found.docId, {
+        chegouLojaEm: pedido.chegouLojaEm || tsArr,
+        updatedAt: tsArr,
+      });
+      return { ok: true, arrived: true, chegouLojaEm: pedido.chegouLojaEm || tsArr } as T;
     }
 
     if (action === 'chegou-cliente' && method === 'POST') {
+      const callerCli = await resolveCallerAuthContext();
+      const ownsAssigned =
+        pedido.entregadorId !== null &&
+        pedido.entregadorId !== undefined &&
+        callerCli.ownedEntregadorIds.has(Number(pedido.entregadorId));
+      if (!callerCli.authenticated || (!callerCli.isAdm && !ownsAssigned)) {
+        throw new Error('Acesso negado: apenas o entregador designado pode informar chegada no cliente.');
+      }
       await putDoc('pedidos', found.docId, {
         chegouClienteEm: nowIso(),
         updatedAt: nowIso(),
@@ -6655,6 +7169,14 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     if (action === 'iniciar-devolucao' && method === 'POST') {
+      const callerDev = await resolveCallerAuthContext();
+      const ownsAssigned =
+        pedido.entregadorId !== null &&
+        pedido.entregadorId !== undefined &&
+        callerDev.ownedEntregadorIds.has(Number(pedido.entregadorId));
+      if (!callerDev.authenticated || (!callerDev.isAdm && !ownsAssigned)) {
+        throw new Error('Acesso negado: apenas o entregador designado pode iniciar devolução.');
+      }
       await putDoc('pedidos', found.docId, {
         devolucaoStatus: 'AGUARDANDO_DEVOLUCAO',
         devolucaoIniciadaEm: nowIso(),

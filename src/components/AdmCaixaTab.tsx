@@ -588,6 +588,14 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   // =========================================================================
   // CONTABILIDADE DO CAIXA (Entradas − Saídas − Devoluções = Saldo em Caixa)
   // =========================================================================
+  const pedidosByIdAll = useMemo(() => {
+    const map = new Map<number, Pedido>();
+    for (const p of data.pedidos) {
+      map.set(p.id, p);
+    }
+    return map;
+  }, [data.pedidos]);
+
   const persistedEntradaPedidoIds = useMemo(() => {
     const set = new Set<number>();
     for (const m of movimentacoes) {
@@ -595,15 +603,18 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
         (m.tipo === 'ENTRADA_PEDIDO' || m.tipo === 'A_RECEBER_ENTREGADOR') &&
         m.pedidoId
       ) {
+        const linked = pedidosByIdAll.get(Number(m.pedidoId));
+        if (linked && linked.status === 'CANCELADO') continue;
         set.add(Number(m.pedidoId));
       }
     }
     return set;
-  }, [movimentacoes]);
+  }, [movimentacoes, pedidosByIdAll]);
 
   const unmigratedPaidOrdersCount = useMemo(() => {
     let count = 0;
     for (const p of activeCaixaPedidos) {
+      if (p.status === 'CANCELADO') continue;
       if (persistedEntradaPedidoIds.has(p.id)) continue;
       if (!isPedidoConfirmedPaid(p)) continue;
       if (getPedidoEffectiveTotalCents(p) <= 0) continue;
@@ -630,18 +641,19 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     let perdaNaoRecuperadaDevolucaoTotalCents = 0;
     let custoFidelidadeResgatesCents = 0;
 
-    const pedidosById = new Map<number, Pedido>();
-    for (const p of data.pedidos) {
-      pedidosById.set(p.id, p);
-    }
+    const pedidosById = pedidosByIdAll;
 
-    // 1. Contabiliza movimentações persistidas no extrato do Caixa
+    // 1. Contabiliza movimentações persistidas no extrato do Caixa (ignorando pedidos CANCELADOS)
     for (const m of movimentacoes) {
       const valCents = Math.max(0, toCents(m.valor));
       if (m.tipo === 'ENTRADA_PEDIDO') {
+        const linkedP = m.pedidoId ? pedidosById.get(Number(m.pedidoId)) : undefined;
+        if (linkedP && linkedP.status === 'CANCELADO') continue;
         entradasPedidosEmCaixaCents += valCents;
         totalVendidoBrutoCents += valCents;
       } else if (m.tipo === 'A_RECEBER_ENTREGADOR') {
+        const linkedP = m.pedidoId ? pedidosById.get(Number(m.pedidoId)) : undefined;
+        if (linkedP && linkedP.status === 'CANCELADO') continue;
         aReceberEntregadorCents += valCents;
         totalVendidoBrutoCents += valCents;
       } else if (m.direcao === 'ENTRADA') {
@@ -688,8 +700,9 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     }
 
     // 2. Soma pedidos confirmados/pagos após a última limpeza que ainda não foram migrados
-    //    e calcula o Lucro BTM (soma das Taxas BTM dos pedidos pagos)
+    //    e calcula o Lucro BTM (soma exata das Taxas BTM: % produtos + % frete dos pedidos pagos e válidos)
     for (const p of activeCaixaPedidos) {
+      if (p.status === 'CANCELADO') continue;
       if (!isPedidoConfirmedPaid(p)) continue;
       const brutoCents = getPedidoEffectiveTotalCents(p);
 
@@ -757,6 +770,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     movimentacoes,
     refundedPedidoIds,
     persistedEntradaPedidoIds,
+    pedidosByIdAll,
   ]);
 
   // Resumo de pagamento do cliente por Loja e por Entregador (para exibir + travar pagamento)

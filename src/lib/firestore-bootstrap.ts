@@ -281,9 +281,294 @@ export async function loadPublicCatalogFromFirestore(): Promise<BootstrapData> {
   }
 }
 
+export type PortalScope = 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
+
+export interface PortalSanitizeIdentity {
+  portal: PortalScope;
+  uid?: string | null;
+  email?: string | null;
+  targetId?: number | null;
+}
+
+const INTERNAL_ADM_CONFIG_KEYS = new Set<string>([
+  'caixa_movimentacoes',
+  'caixa_pin_seguranca',
+  'caixa_reset_at',
+  'atendimento_saldo_movs',
+  'cartoes_presente_btm',
+  'wallet_topups_mp',
+  'order_mp_payments',
+  'driver_vehicle_change_requests',
+]);
+
+function normIdentityEmail(v: unknown): string {
+  return String(v ?? '').trim().toLowerCase();
+}
+
+function recordMatchesIdentity(
+  rec: { id?: number; email?: string; authEmail?: string; uid?: string; authUid?: string },
+  id: PortalSanitizeIdentity
+): boolean {
+  if (id.targetId && Number(rec.id) === Number(id.targetId)) return true;
+  if (id.uid && (String(rec.uid || '') === id.uid || String(rec.authUid || '') === id.uid)) {
+    return true;
+  }
+  const emailNorm = normIdentityEmail(id.email);
+  if (
+    emailNorm &&
+    (normIdentityEmail(rec.email) === emailNorm || normIdentityEmail(rec.authEmail) === emailNorm)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Isolamento estrito de dados por portal (Cliente / Loja / Entregador / ADM):
+ * - ADM: acesso completo.
+ * - Cliente: só vê próprio saldo/pedidos; remove financeiro/Pix/CPF de lojas e entregadores e dados internos do ADM.
+ * - Loja: só vê saldo/pedidos das próprias filiais; remove saldo/Pix/CPF de outras lojas, clientes e entregadores.
+ * - Entregador: só vê próprio saldo/perfil e pedidos atribuídos/disponíveis; remove COMPLETAMENTE
+ *   valorApp, taxaLoja, taxaEntrega e valorLoja para nunca vazar quanto o app ganha nem em memória.
+ */
+export function sanitizeBootstrapForPortal(
+  data: BootstrapData,
+  identity: PortalSanitizeIdentity
+): BootstrapData {
+  if (identity.portal === 'ADM') {
+    return data;
+  }
+
+  const safeConfigs = data.configuracoes.filter(
+    (c) => !INTERNAL_ADM_CONFIG_KEYS.has(String(c.chave || '').trim())
+  );
+
+  if (identity.portal === 'CLIENTE') {
+    const ownedClientes = data.clientes.filter((c) =>
+      recordMatchesIdentity(
+        c as unknown as { id?: number; email?: string; authEmail?: string; uid?: string; authUid?: string },
+        identity
+      )
+    );
+    const ownedCliIds = new Set<number>(ownedClientes.map((c) => Number(c.id)));
+    if (identity.targetId) ownedCliIds.add(Number(identity.targetId));
+
+    const scopedPedidos = data.pedidos
+      .filter((p) => p.clienteId !== null && p.clienteId !== undefined && ownedCliIds.has(Number(p.clienteId)))
+      .map((p) => ({
+        ...p,
+        valorApp: '0.00',
+        taxaLoja: '0.00',
+        valorLoja: '0.00',
+        valorEntregador: '0.00',
+      }));
+    const scopedPedidoIds = new Set<number>(scopedPedidos.map((p) => Number(p.id)));
+
+    const publicLojas = data.lojas.map((l) => ({
+      ...l,
+      saldoReceber: '0.00',
+      saldoDevedor: '0.00',
+      totalPago: '0.00',
+      pix: '',
+      cnpj: '',
+      cpf: '',
+      comissaoPct: '',
+    }));
+
+    const publicEntregadores = data.entregadores.map((e) => ({
+      ...e,
+      cpf: '',
+      telefone: '',
+      email: '',
+      pix: '',
+      cnh: '',
+      crlv: '',
+      fotoRosto: '',
+      dispositivosConfiaveis: [],
+      saldoReceber: '0.00',
+      saldoDevedor: '0.00',
+      totalPago: '0.00',
+    }));
+
+    return {
+      ...data,
+      lojas: publicLojas,
+      entregadores: publicEntregadores,
+      entregadorLogins: [],
+      clientes: ownedClientes,
+      colaboradores: [],
+      pedidos: scopedPedidos,
+      pedidoMensagens: data.pedidoMensagens.filter((m) =>
+        scopedPedidoIds.has(Number(m.pedidoId))
+      ),
+      socios: [],
+      registros: [],
+      configuracoes: safeConfigs,
+    };
+  }
+
+  if (identity.portal === 'LOJA') {
+    const ownedLojaIds = new Set<number>();
+    for (const l of data.lojas) {
+      if (
+        recordMatchesIdentity(
+          l as unknown as { id?: number; email?: string; authEmail?: string; uid?: string; authUid?: string },
+          identity
+        )
+      ) {
+        ownedLojaIds.add(Number(l.id));
+      }
+    }
+    if (identity.targetId) ownedLojaIds.add(Number(identity.targetId));
+
+    const scopedLojas = data.lojas.map((l) => {
+      if (ownedLojaIds.has(Number(l.id))) return l;
+      return {
+        ...l,
+        saldoReceber: '0.00',
+        saldoDevedor: '0.00',
+        totalPago: '0.00',
+        pix: '',
+        cnpj: '',
+        cpf: '',
+        email: '',
+        telefone: '',
+      };
+    });
+
+    const scopedPedidos = data.pedidos.filter((p) => ownedLojaIds.has(Number(p.lojaId)));
+    const scopedPedidoIds = new Set<number>(scopedPedidos.map((p) => Number(p.id)));
+    const relatedClientIds = new Set<number>();
+    for (const p of scopedPedidos) {
+      if (p.clienteId) relatedClientIds.add(Number(p.clienteId));
+    }
+
+    const scopedClientes = data.clientes
+      .filter((c) => relatedClientIds.has(Number(c.id)))
+      .map((c) => ({
+        ...c,
+        cpf: '',
+        saldoCreditos: '0.00',
+      }));
+
+    const scopedEntregadores = data.entregadores.map((e) => ({
+      ...e,
+      cpf: '',
+      pix: '',
+      cnh: '',
+      crlv: '',
+      fotoRosto: '',
+      dispositivosConfiaveis: [],
+      saldoReceber: '0.00',
+      saldoDevedor: '0.00',
+      totalPago: '0.00',
+    }));
+
+    return {
+      ...data,
+      lojas: scopedLojas,
+      entregadores: scopedEntregadores,
+      entregadorLogins: [],
+      clientes: scopedClientes,
+      colaboradores: [],
+      pedidos: scopedPedidos,
+      pedidoMensagens: data.pedidoMensagens.filter((m) =>
+        scopedPedidoIds.has(Number(m.pedidoId))
+      ),
+      socios: [],
+      registros: [],
+      configuracoes: safeConfigs,
+    };
+  }
+
+  // ENTREGADOR: isola perfil próprio e remove completamente qualquer valor de lucro/taxa do app nos pedidos
+  const ownedEntIds = new Set<number>();
+  for (const e of data.entregadores) {
+    if (
+      recordMatchesIdentity(
+        e as unknown as { id?: number; email?: string; authEmail?: string; uid?: string; authUid?: string },
+        identity
+      )
+    ) {
+      ownedEntIds.add(Number(e.id));
+    }
+  }
+  if (identity.targetId) ownedEntIds.add(Number(identity.targetId));
+
+  const scopedEntregadores = data.entregadores.filter((e) => ownedEntIds.has(Number(e.id)));
+
+  const scopedPedidos = data.pedidos
+    .filter((p) => {
+      if (p.entregadorId && ownedEntIds.has(Number(p.entregadorId))) return true;
+      if (p.chamadaEntregadorId && ownedEntIds.has(Number(p.chamadaEntregadorId))) return true;
+      if (
+        p.entregadorOrigem !== 'PROPRIO' &&
+        !p.entregadorId &&
+        (p.status === 'AGUARDANDO_ENTREGADOR' || p.status === 'PRONTO')
+      ) {
+        return true;
+      }
+      return false;
+    })
+    .map((p) => ({
+      ...p,
+      valorApp: '0.00',
+      taxaLoja: '0.00',
+      taxaEntrega: '0.00',
+      valorLoja: '0.00',
+      subtotal: '0.00',
+      valorTotal: p.formaPagamento === 'DINHEIRO' ? p.valorTotal : '0.00',
+    }));
+
+  const scopedPedidoIds = new Set<number>(scopedPedidos.map((p) => Number(p.id)));
+  const relatedClientIds = new Set<number>();
+  for (const p of scopedPedidos) {
+    if (p.clienteId) relatedClientIds.add(Number(p.clienteId));
+  }
+
+  const scopedLojas = data.lojas.map((l) => ({
+    ...l,
+    saldoReceber: '0.00',
+    saldoDevedor: '0.00',
+    totalPago: '0.00',
+    pix: '',
+    cnpj: '',
+    cpf: '',
+    comissaoPct: '',
+    cardapio: [],
+  }));
+
+  const scopedClientes = data.clientes
+    .filter((c) => relatedClientIds.has(Number(c.id)))
+    .map((c) => ({
+      ...c,
+      cpf: '',
+      saldoCreditos: '0.00',
+    }));
+
+  return {
+    ...data,
+    lojas: scopedLojas,
+    entregadores: scopedEntregadores,
+    entregadorLogins: [],
+    clientes: scopedClientes,
+    colaboradores: [],
+    pedidos: scopedPedidos,
+    pedidoMensagens: data.pedidoMensagens.filter((m) =>
+      scopedPedidoIds.has(Number(m.pedidoId))
+    ),
+    socios: [],
+    registros: [],
+    configuracoes: safeConfigs,
+  };
+}
+
 export interface RealtimeOrderSyncHandlers {
   onPedidos?: (pedidos: BootstrapData['pedidos']) => void;
+  onLojas?: (lojas: BootstrapData['lojas']) => void;
   onEntregadores?: (entregadores: BootstrapData['entregadores']) => void;
+  onClientes?: (clientes: BootstrapData['clientes']) => void;
+  onConfiguracoes?: (configuracoes: BootstrapData['configuracoes']) => void;
   onPedidoMensagens?: (mensagens: BootstrapData['pedidoMensagens']) => void;
   onNotificacoes?: (notificacoes: BootstrapData['notificacoes']) => void;
 }
@@ -317,8 +602,8 @@ function normalizeRealtimePedidos(
 
 /**
  * Assina em tempo real (Firestore onSnapshot) as coleções críticas de operação
- * (pedidos, entregadores, pedidoMensagens e notificacoes) para sincronização
- * instantânea (< 1s) entre App Loja, App Entregador, App Cliente e Painel ADM.
+ * (pedidos, lojas, entregadores, clientes, configuracoes, pedidoMensagens e notificacoes)
+ * para sincronização instantânea (< 1s) entre App Loja, App Entregador, App Cliente e Painel ADM.
  */
 export function subscribeRealtimeOrderSync(
   handlers: RealtimeOrderSyncHandlers
@@ -364,6 +649,28 @@ export function subscribeRealtimeOrderSync(
     attachPedidos(true);
   }
 
+  if (handlers.onLojas) {
+    const onLojas = handlers.onLojas;
+    const q = query(collection(db, 'lojas'), limit(250));
+    unsubs.push(
+      onSnapshot(
+        q,
+        (snap) => {
+          if (disposed) return;
+          onLojas(mapCollectionDocs(snap.docs) as unknown as BootstrapData['lojas']);
+        },
+        (err) => {
+          console.warn(
+            'Firestore realtime lojas listener warning:',
+            JSON.stringify(
+              buildFirestoreErrorInfo(err, OperationType.LIST, 'lojas')
+            )
+          );
+        }
+      )
+    );
+  }
+
   if (handlers.onEntregadores) {
     const onEntregadores = handlers.onEntregadores;
     const q = query(collection(db, 'entregadores'), limit(250));
@@ -381,6 +688,54 @@ export function subscribeRealtimeOrderSync(
             'Firestore realtime entregadores listener warning:',
             JSON.stringify(
               buildFirestoreErrorInfo(err, OperationType.LIST, 'entregadores')
+            )
+          );
+        }
+      )
+    );
+  }
+
+  if (handlers.onClientes) {
+    const onClientes = handlers.onClientes;
+    const q = query(collection(db, 'clientes'), limit(COLLECTION_READ_LIMIT));
+    unsubs.push(
+      onSnapshot(
+        q,
+        (snap) => {
+          if (disposed) return;
+          onClientes(
+            mapCollectionDocs(snap.docs) as unknown as BootstrapData['clientes']
+          );
+        },
+        (err) => {
+          console.warn(
+            'Firestore realtime clientes listener warning:',
+            JSON.stringify(
+              buildFirestoreErrorInfo(err, OperationType.LIST, 'clientes')
+            )
+          );
+        }
+      )
+    );
+  }
+
+  if (handlers.onConfiguracoes) {
+    const onConfiguracoes = handlers.onConfiguracoes;
+    const q = query(collection(db, 'configuracoes'), limit(200));
+    unsubs.push(
+      onSnapshot(
+        q,
+        (snap) => {
+          if (disposed) return;
+          onConfiguracoes(
+            mapCollectionDocs(snap.docs) as unknown as BootstrapData['configuracoes']
+          );
+        },
+        (err) => {
+          console.warn(
+            'Firestore realtime configuracoes listener warning:',
+            JSON.stringify(
+              buildFirestoreErrorInfo(err, OperationType.LIST, 'configuracoes')
             )
           );
         }
@@ -451,4 +806,5 @@ export function subscribeRealtimeOrderSync(
     }
   };
 }
+
 

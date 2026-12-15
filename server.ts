@@ -3313,7 +3313,7 @@ app.post('/api/lojas', requireAuth, requireVerifiedEmail, async (req: AuthReques
     const safeImagemUrl =
       typeof imagemUrl === 'string' && isSafeStoreLogoUrl(imagemUrl)
         ? imagemUrl.trim()
-        : '/src/assets/images/store_burger_hero_1795286544284.jpg';
+        : '';
 
     const created = await createLoja({
       nome: nome.trim(),
@@ -3332,7 +3332,7 @@ app.post('/api/lojas', requireAuth, requireVerifiedEmail, async (req: AuthReques
           ? tempoEntrega.trim()
           : '25-35 min',
       taxaEntrega: Number(taxaEntrega) >= 0 ? Number(taxaEntrega) : 5.0,
-      comissaoPct: Number(comissaoPct) >= 0 ? Number(comissaoPct) : 5,
+      comissaoPct: Number(comissaoPct) >= 0 ? Number(comissaoPct) : 4.9,
       documento: typeof documento === 'string' ? documento.trim() : '',
       email: resolvedEmail,
       senha: senhaTrimmed,

@@ -5,12 +5,9 @@ export const BTMFOOD_ICON_CLIENTE_URL = '/assets/aistudio/btm_c_transparent.png?
 export const BTMFOOD_ICON_LOJA_URL = '/assets/aistudio/btm_L_c3ae68a6.png?v=20261206c';
 export const BTMFOOD_ICON_ENTREGADOR_URL = '/assets/aistudio/Btm_entregas_d62a1e12.png?v=20261206b';
 export const BTMFOOD_ICON_ADM_URL = '/assets/aistudio/ADM_a5ef7976.png?v=20261206b';
-export const BTMFOOD_BETO_AVATAR_URL =
-  '/src/assets/images/beto_admin_avatar_1795821056628.jpg';
-export const BTMFOOD_PROMO_COMBO_URL =
-  '/src/assets/images/btmfood_promo_combo_1795731802683.jpg';
-export const BTMFOOD_PROMO_PIZZA_URL =
-  '/src/assets/images/btmfood_promo_pizza_1795731803698.jpg';
+export const BTMFOOD_BETO_AVATAR_URL = '/assets/images/beto_admin_avatar_1795821056628.jpg';
+export const BTMFOOD_PROMO_COMBO_URL = '/assets/images/btmfood_promo_combo_1795731802683.jpg';
+export const BTMFOOD_PROMO_PIZZA_URL = '/assets/images/btmfood_promo_pizza_1795731803698.jpg';
 
 export const ADM_SIDEBAR_TABS = [
   'Meu Painel',
@@ -80,8 +77,8 @@ export const DELIVERY_MENU_CATEGORY_PRESETS = [
   'Outro',
 ] as const;
 
-export const AGUA_E_GAS_COMMISSION_PCT = 4.7;
-export const DELIVERY_OWN_DRIVER_COMMISSION_PCT = 4.7;
+export const AGUA_E_GAS_COMMISSION_PCT = 4.9;
+export const DELIVERY_OWN_DRIVER_COMMISSION_PCT = 4.9;
 export const AGUA_E_GAS_DELIVERY_FEE_CONFIG_KEY = 'loja_agua_gas_entrega_cfg';
 export const LOJA_DELIVERY_MODE_SWITCH_CONFIG_KEY =
   'loja_entrega_modo_troca_v1';
@@ -714,6 +711,7 @@ export interface Pedido {
   chamadaEntregadorId?: number | null;
   chamadaIniciadaEm?: string | null;
   aceitoEntregadorEm?: string | null;
+  chegouLojaEm?: string | null;
   coletadoLojaEm?: string | null;
   chegouClienteEm?: string | null;
   devolucaoStatus?:
@@ -1000,7 +998,7 @@ export const DEFAULT_GFOOD_STORE_FEE_TABLE: GfoodStoreFeeRow[] = [
 ];
 
 export const DEFAULT_TAXA_ENTREGADOR_APP_PCT = 25;
-export const DEFAULT_TAXA_LOJA_APP_PCT = 4.7;
+export const DEFAULT_TAXA_LOJA_APP_PCT = 4.9;
 export const DEFAULT_ENTREGADOR_APP_TAXA_INICIAL = 3.5;
 export const DEFAULT_ENTREGADOR_APP_VALOR_KM = 1.0;
 
@@ -1261,9 +1259,9 @@ export const PRICING_CONFIG_KEYS: Array<{
   },
   {
     chave: 'taxa_loja_app_pct',
-    defaultValor: '4.7',
+    defaultValor: '4.9',
     label: '% da loja para o app',
-    hint: 'Percentual descontado sobre o valor do pedido da loja para o app (padrão 4,7%).',
+    hint: 'Percentual descontado sobre o valor do pedido da loja para o app (padrão 4,9%).',
   },
   {
     chave: 'taxa_servico_entregador_proprio',
@@ -3579,7 +3577,6 @@ export function isPedidoLockedByAppDriver(
 ): boolean {
   if (!pedido) return false;
   if (pedido.tipoEntrega === 'RETIRADA') return false;
-  if (pedido.entregadorOrigem === 'PROPRIO') return false;
   if (
     pedido.status === 'ENTREGUE' ||
     pedido.status === 'CANCELADO' ||
@@ -3588,11 +3585,13 @@ export function isPedidoLockedByAppDriver(
   ) {
     return false;
   }
-  return (
-    pedido.status === 'EM_ENTREGA' ||
-    (pedido.entregadorId !== null && pedido.entregadorId !== undefined) ||
-    Boolean(pedido.coletadoLojaEm)
-  );
+  const hasAppDriverAssigned =
+    pedido.entregadorId !== null && pedido.entregadorId !== undefined;
+  if (hasAppDriverAssigned || Boolean(pedido.coletadoLojaEm)) {
+    return true;
+  }
+  if (pedido.entregadorOrigem === 'PROPRIO') return false;
+  return pedido.status === 'EM_ENTREGA';
 }
 
 export function canClienteCancelPedido(

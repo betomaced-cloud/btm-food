@@ -51,6 +51,10 @@ import { PasswordInput } from './PortalChrome.tsx';
 import { CepAddressInput } from './CepAddressFields.tsx';
 import { isAiStudioEditMode } from '../lib/runtime-mode.ts';
 import {
+  resolveProductImageUrl,
+  resolveStoreImageUrl,
+} from '../lib/smart-food-image.ts';
+import {
   disableClientPushNotifications,
   enableClientPushNotifications,
   fetchServerPushPreference,
@@ -5977,7 +5981,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           </span>
                           <div className="w-full aspect-square bg-[#FFF0E6] overflow-hidden">
                             <img
-                              src={item.imagemUrl || loja.imagemUrl || BTMFOOD_LOGO_URL}
+                              src={resolveProductImageUrl(item, loja)}
                               alt={item.nome}
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
@@ -6042,7 +6046,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           CLIQUE PARA VER
                         </span>
                         <StoreSquarePhoto
-                          src={l.imagemUrl}
+                          src={resolveStoreImageUrl(l)}
                           alt={l.nome}
                           ativa={l.ativa}
                         />
@@ -6161,7 +6165,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           {/* Esquerda: LOGO da loja com borda verde (aberta) ou vermelha (fechada) */}
                           <div className="flex flex-col items-center gap-1 shrink-0">
                             <StoreListLogo
-                              src={l.imagemUrl}
+                              src={resolveStoreImageUrl(l)}
                               alt={l.nome}
                               ativa={l.ativa}
                             />
@@ -6296,7 +6300,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 <div className="flex items-center justify-between gap-3 border-b border-[#FFF0E6] pb-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <StoreListLogo
-                      src={currentLoja.imagemUrl}
+                      src={resolveStoreImageUrl(currentLoja)}
                       alt={currentLoja.nome}
                       ativa={currentLoja.ativa}
                     />
@@ -6444,7 +6448,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         item.modoMontagem === 'CLIENTE_MONTA' &&
                         Array.isArray(item.opcoesMontagem) &&
                         item.opcoesMontagem.length > 0;
-                      const thumbSrc = item.imagemUrl || currentLoja.imagemUrl;
+                      const thumbSrc = resolveProductImageUrl(item, currentLoja);
                       return (
                         <div
                           key={item.id}
@@ -10585,7 +10589,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       >
                         <div className="flex gap-3">
                           <img
-                            src={item.imagemUrl || loja.imagemUrl || BTMFOOD_LOGO_URL}
+                            src={resolveProductImageUrl(item, loja)}
                             alt={item.nome}
                             className="w-20 h-20 rounded-xl object-cover bg-white border border-[#FFD6BA] shrink-0"
                           />
@@ -10690,11 +10694,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               <div className="max-w-xl mx-auto w-full pb-6">
                 <div className="relative w-full h-64 sm:h-80 bg-[#FFF0E6] overflow-hidden sm:rounded-b-3xl">
                   <img
-                    src={
-                      selectedProductModal.item.imagemUrl ||
-                      selectedProductModal.loja.imagemUrl ||
-                      BTMFOOD_LOGO_URL
-                    }
+                    src={resolveProductImageUrl(
+                      selectedProductModal.item,
+                      selectedProductModal.loja
+                    )}
                     alt={selectedProductModal.item.nome}
                     className="w-full h-full object-cover"
                   />

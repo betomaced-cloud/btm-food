@@ -1736,9 +1736,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     }
   };
 
-  const ownDriverFeeReais = fromCents(
-    platformRules.taxaServicoEntregadorProprioCents
-  );
   const maxSupermarketKg = platformRules.limitePesoSupermercadoKg;
   const weightRestrictedCats = platformRules.categoriasLimitePeso;
   const lojaIsAguaGas = isAguaEGasCategory(loja?.categoria);
@@ -6330,7 +6327,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     : null;
                   const isRetirada = p.tipoEntrega === 'RETIRADA';
                   const isProprio =
-                    lojaUsesCustomOwnDelivery || p.entregadorOrigem === 'PROPRIO';
+                    !p.entregadorId &&
+                    (p.entregadorOrigem === 'PROPRIO' ||
+                      (lojaUsesCustomOwnDelivery && p.entregadorOrigem !== 'APP'));
                   const optimisticCallTs = callingDriverMap[p.id];
                   const isAwaitingDriver =
                     !isRetirada &&
@@ -6396,8 +6395,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             )}
                             {isProprio && !isRetirada && (
                               <span className="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md">
-                                JÁ TENHO O MEU · TAXA{' '}
-                                {formatBRL(ownDriverFeeReais)} · SEM CÓDIGO 4
+                                ENTREGA PRÓPRIA · TAXA APP{' '}
+                                {String(activeCommissionPct).replace('.', ',')}% · SEM CÓDIGO 4
                                 DÍGITOS
                               </span>
                             )}
@@ -6540,7 +6539,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                           {p.status === 'EM_ENTREGA' &&
                             isProprio &&
-                            !isRetirada && (
+                            !isRetirada &&
+                            !isPedidoLockedByAppDriver(p) && (
                               <button
                                 type="button"
                                 disabled={Boolean(orderBusyById[p.id])}
@@ -6567,7 +6567,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           {isPedidoLockedByAppDriver(p) && (
                             <span className="h-9 px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold inline-flex items-center gap-1.5">
                               <Bike className="w-3.5 h-3.5 shrink-0" />
-                              Com o entregador
+                              {p.chegouLojaEm && !p.coletadoLojaEm
+                                ? 'Entregador chegou na loja'
+                                : p.coletadoLojaEm
+                                ? 'Saiu para entrega (com entregador)'
+                                : 'Com o entregador'}
                             </span>
                           )}
 
@@ -6758,11 +6762,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         </div>
                       )}
 
-                      {isProprio && !isRetirada && p.status !== 'ENTREGUE' && (
+                      {isProprio && !isRetirada && !isPedidoLockedByAppDriver(p) && p.status !== 'ENTREGUE' && (
                         <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs text-emerald-900">
                           <strong>
-                            Entrega Própria (Taxa {formatBRL(ownDriverFeeReais)}{' '}
-                            · Sem código de 4 dígitos):
+                            Entrega Própria (Taxa App {String(activeCommissionPct).replace('.', ',')}%{' '}
+                            · 100% do frete é da loja · Sem código de 4 dígitos):
                           </strong>{' '}
                           {p.enderecoEntrega} · Pagamento: {p.formaPagamento}
                         </div>

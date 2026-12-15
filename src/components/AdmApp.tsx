@@ -107,6 +107,8 @@ import {
   isSameDay,
   maskCpf,
   maskCpfOrCnpj,
+  parseCaixaMovimentacoes,
+  parseCaixaResetAtMs,
   parseDriverVehicleChangeRequests,
   parseGfoodPlatformRules,
   parseGiftCardsBtm,
@@ -989,32 +991,84 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     return months;
   }, [data.pedidos, ordersChartRange]);
 
+  const caixaMovsForPanel = useMemo(
+    () => parseCaixaMovimentacoes(data.configuracoes),
+    [data.configuracoes]
+  );
+
+  const caixaResetAtMsPanel = useMemo(
+    () => parseCaixaResetAtMs(data.configuracoes),
+    [data.configuracoes]
+  );
+
+  const refundedPedidoIdsPanel = useMemo(() => {
+    const set = new Set<number>();
+    for (const m of caixaMovsForPanel) {
+      if (m.tipo === 'DEVOLUCAO_CLIENTE' && m.pedidoId) {
+        set.add(Number(m.pedidoId));
+      }
+    }
+    return set;
+  }, [caixaMovsForPanel]);
+
+  const validPaidPedidosPanel = useMemo(() => {
+    return data.pedidos.filter((p) => {
+      if (caixaResetAtMsPanel > 0) {
+        const pMs = Date.parse(p.createdAt || '');
+        if (Number.isFinite(pMs) && pMs <= caixaResetAtMsPanel) return false;
+      }
+      if (
+        p.status === 'CANCELADO' ||
+        p.status === 'DEVOLVIDO' ||
+        p.status === 'NAO_DEVOLVIDO'
+      ) {
+        return false;
+      }
+      if (refundedPedidoIdsPanel.has(p.id)) return false;
+      return isPedidoConfirmedPaid(p);
+    });
+  }, [data.pedidos, caixaResetAtMsPanel, refundedPedidoIdsPanel]);
+
   const profitSeries = useMemo(
     () =>
       buildDailySeries(14, (day) => {
-        const dayOrders = data.pedidos.filter(
-          (p) => toLocalDayKey(p.createdAt) === day && p.status !== 'CANCELADO'
+        const dayOrders = validPaidPedidosPanel.filter(
+          (p) => toLocalDayKey(p.createdAt) === day
         );
         const cents = dayOrders.reduce(
-          (acc, p) => acc + toCents(p.valorApp) - toCents(p.devolucaoValorAjuste),
+          (acc, p) => acc + Math.max(0, toCents(p.valorApp)),
           0
         );
-        return Math.max(0, cents / 100);
+        const dayLoyaltyCents = caixaMovsForPanel
+          .filter(
+            (m) =>
+              m.tipo === 'RESGATE_FIDELIDADE' &&
+              toLocalDayKey(m.dataHora) === day
+          )
+          .reduce((acc, m) => acc + Math.max(0, toCents(m.valor)), 0);
+        return Math.max(0, (cents - dayLoyaltyCents) / 100);
       }),
-    [data.pedidos]
+    [validPaidPedidosPanel, caixaMovsForPanel]
   );
 
   const ordersTodayCount = useMemo(
-    () => data.pedidos.filter((p) => isSameDay(p.createdAt)).length,
+    () =>
+      data.pedidos.filter(
+        (p) => isSameDay(p.createdAt) && p.status !== 'CANCELADO'
+      ).length,
     [data.pedidos]
   );
 
   const totalProfitReais = useMemo(() => {
-    const cents = data.pedidos
-      .filter((p) => p.status !== 'CANCELADO')
-      .reduce((acc, p) => acc + toCents(p.valorApp) - toCents(p.devolucaoValorAjuste), 0);
-    return cents / 100;
-  }, [data.pedidos]);
+    const grossAppCents = validPaidPedidosPanel.reduce(
+      (acc, p) => acc + Math.max(0, toCents(p.valorApp)),
+      0
+    );
+    const loyaltyCostCents = caixaMovsForPanel
+      .filter((m) => m.tipo === 'RESGATE_FIDELIDADE')
+      .reduce((acc, m) => acc + Math.max(0, toCents(m.valor)), 0);
+    return (grossAppCents - loyaltyCostCents) / 100;
+  }, [validPaidPedidosPanel, caixaMovsForPanel]);
 
   const emailVerificationEntries = useMemo(() => {
     const list: Array<{
@@ -1066,12 +1120,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   );
 
   // ========================
-  // TAB 2: LOJA STATE
+  // MODAIS DE LOJA (ACIONADOS VIA ATENDIMENTOS)
   // ========================
-  const [lojaFilterNome, setLojaFilterNome] = useState('');
-  const [lojaFilterCidade, setLojaFilterCidade] = useState('');
-  const [lojaFilterEstado, setLojaFilterEstado] = useState('');
-  const [lojaFilterDoc, setLojaFilterDoc] = useState('');
   const [addLojaOpen, setAddLojaOpen] = useState(false);
   const [newLoja, setNewLoja] = useState({
     nome: '',
@@ -1083,7 +1133,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     cidade: '',
     estado: '',
     chavePix: '',
-    comissaoPct: '5',
+    comissaoPct: '4.9',
     usaEntregadorProprio: false,
     planoMensalista: false,
   });
@@ -1110,51 +1160,14 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   const [lojaEstadoInput, setLojaEstadoInput] = useState('');
   const [lojaSettleAmount, setLojaSettleAmount] = useState('');
 
-  const filteredLojas = useMemo(() => {
-    const nNome = normText(lojaFilterNome);
-    const nCid = normText(lojaFilterCidade);
-    const nEst = normText(lojaFilterEstado);
-    const nDoc = onlyDigits(lojaFilterDoc);
-    const rawDoc = normText(lojaFilterDoc);
-
-    return data.lojas.filter((l) => {
-      if (nNome && !normText(l.nome).includes(nNome)) return false;
-      if (
-        nCid &&
-        !normText(l.cidade).includes(nCid) &&
-        !normText(l.endereco).includes(nCid)
-      ) {
-        return false;
-      }
-      if (
-        nEst &&
-        !normText(l.estado).includes(nEst) &&
-        !normText(l.endereco).includes(nEst)
-      ) {
-        return false;
-      }
-      if (nDoc || rawDoc) {
-        const lDigits = onlyDigits(l.documento);
-        const matchDigits = nDoc && lDigits.includes(nDoc);
-        const matchRaw = normText(l.documento).includes(rawDoc);
-        if (!matchDigits && !matchRaw) return false;
-      }
-      return true;
-    });
-  }, [data.lojas, lojaFilterNome, lojaFilterCidade, lojaFilterEstado, lojaFilterDoc]);
-
   const activeGearLoja = useMemo(
     () => data.lojas.find((l) => l.id === lojaGearId) ?? null,
     [data.lojas, lojaGearId]
   );
 
   // ========================
-  // TAB 3: ENTREGADOR STATE
+  // MODAIS DE ENTREGADOR (ACIONADOS VIA ATENDIMENTOS)
   // ========================
-  const [driverFilterNome, setDriverFilterNome] = useState('');
-  const [driverFilterCpf, setDriverFilterCpf] = useState('');
-  const [driverFilterCidade, setDriverFilterCidade] = useState(() => lockedCity || '');
-  const [driverCitySuggestionsOpen, setDriverCitySuggestionsOpen] = useState(false);
   const [unreserveConfirmDriver, setUnreserveConfirmDriver] = useState<Entregador | null>(
     null
   );
@@ -1265,68 +1278,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     }
   };
 
-  const driverCityOptions = useMemo(() => {
-    if (lockedCity) return [lockedCity];
-    const seen = new Map<string, string>();
-    const addCity = (raw: string | null | undefined) => {
-      const c = String(raw ?? '').trim();
-      if (!c) return;
-      const n = normText(c);
-      if (n && !seen.has(n)) {
-        seen.set(n, c);
-      }
-    };
-    data.entregadores.forEach((e) => addCity(e.cidade));
-    data.lojas.forEach((l) => addCity(l.cidade));
-    return Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  }, [data.entregadores, data.lojas, lockedCity]);
-
-  const matchingDriverCities = useMemo(() => {
-    if (lockedCity) return [];
-    const q = normText(driverFilterCidade);
-    if (!q) return [];
-    const startsWith: string[] = [];
-    const includes: string[] = [];
-    for (const city of driverCityOptions) {
-      const n = normText(city);
-      if (n === q) continue;
-      if (n.startsWith(q)) startsWith.push(city);
-      else if (n.includes(q)) includes.push(city);
-    }
-    return [...startsWith, ...includes].slice(0, 6);
-  }, [driverCityOptions, driverFilterCidade, lockedCity]);
-
-  const filteredDrivers = useMemo(() => {
-    const nNome = normText(driverFilterNome);
-    const nCpf = onlyDigits(driverFilterCpf);
-    const nCid = normText(driverFilterCidade);
-
-    return data.entregadores.filter((e) => {
-      if (lockedCity) {
-        const matchesCity =
-          isCityAllowedForSocio(lockedCity, e.cidade) ||
-          isCityAllowedForSocio(lockedCity, e.endereco);
-        if (!matchesCity) return false;
-      }
-      if (nNome && !normText(e.nome).includes(nNome)) return false;
-      if (nCpf && !onlyDigits(e.cpf).includes(nCpf)) return false;
-      if (
-        nCid &&
-        !normText(e.cidade).includes(nCid) &&
-        !normText(e.endereco).includes(nCid)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [
-    data.entregadores,
-    driverFilterNome,
-    driverFilterCpf,
-    driverFilterCidade,
-    lockedCity,
-  ]);
-
   const activeGearDriver = useMemo(
     () => data.entregadores.find((e) => e.id === driverGearId) ?? null,
     [data.entregadores, driverGearId]
@@ -1342,17 +1293,14 @@ export const AdmApp: React.FC<AdmAppProps> = ({
           'PRONTO',
           'AGUARDANDO_ENTREGADOR',
           'EM_ENTREGA',
-        ].includes(
-          p.status
-        )
+        ].includes(p.status)
       ),
     [data.pedidos]
   );
 
   // ========================
-  // TAB 4: CLIENTE STATE
+  // MODAIS DE CLIENTE (ACIONADOS VIA ATENDIMENTOS)
   // ========================
-  const [clientSearch, setClientSearch] = useState('');
   const [clientGearId, setClientGearId] = useState<number | null>(null);
   const [clientGearMode, setClientGearMode] = useState<'MENU' | 'PEDIDOS'>('MENU');
   const [clientCouponTarget, setClientCouponTarget] = useState<Cliente | null>(null);
@@ -1364,61 +1312,10 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     validadeAte: '',
   });
 
-  const filteredClientes = useMemo(() => {
-    const q = normText(clientSearch);
-    const qDigits = onlyDigits(clientSearch);
-    if (!q && !qDigits) return data.clientes;
-    return data.clientes.filter((c) => {
-      if (q && normText(c.nome).includes(q)) return true;
-      if (qDigits && onlyDigits(c.cpf).includes(qDigits)) return true;
-      return false;
-    });
-  }, [data.clientes, clientSearch]);
-
   const activeGearCliente = useMemo(
     () => data.clientes.find((c) => c.id === clientGearId) ?? null,
     [data.clientes, clientGearId]
   );
-
-  // ========================
-  // TAB 5: PEDIDOS STATE
-  // ========================
-  const [orderFilterLojaId, setOrderFilterLojaId] = useState<string>('ALL');
-  const [orderFilterCidade, setOrderFilterCidade] = useState('');
-  const [orderFilterStatus, setOrderFilterStatus] = useState<
-    'TODOS' | 'PREPARANDO' | 'A_CAMINHO' | 'ENTREGUE'
-  >('TODOS');
-
-  const filteredOrders = useMemo(() => {
-    const nCid = normText(orderFilterCidade);
-    return data.pedidos.filter((p) => {
-      const loja = data.lojas.find((l) => l.id === p.lojaId);
-      if (orderFilterLojaId !== 'ALL' && p.lojaId !== Number(orderFilterLojaId)) {
-        return false;
-      }
-      if (nCid) {
-        const cityStr = normText(getPedidoCidade(p, loja));
-        const addrStr = normText(p.enderecoEntrega);
-        if (!cityStr.includes(nCid) && !addrStr.includes(nCid)) return false;
-      }
-      if (orderFilterStatus === 'PREPARANDO') {
-        return [
-          'AGUARDANDO_CONFIRMACAO',
-          'NOVO',
-          'ACEITO',
-          'PRONTO',
-          'AGUARDANDO_ENTREGADOR',
-        ].includes(p.status);
-      }
-      if (orderFilterStatus === 'A_CAMINHO') {
-        return p.status === 'EM_ENTREGA';
-      }
-      if (orderFilterStatus === 'ENTREGUE') {
-        return p.status === 'ENTREGUE';
-      }
-      return true;
-    });
-  }, [data.pedidos, data.lojas, orderFilterLojaId, orderFilterCidade, orderFilterStatus]);
 
   // =============================
   // TAB 6: CUPOM E AVISOS STATE
@@ -1498,9 +1395,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
   useEffect(() => {
     if (!lockedCity) return;
-    setLojaFilterCidade(lockedCity);
-    setDriverFilterCidade(lockedCity);
-    setOrderFilterCidade(lockedCity);
     setCouponScopeMode('CITY');
     setCouponCidade(lockedCity);
     setBellCityScope('SPECIFIC');
@@ -1611,21 +1505,13 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     let totalEntregasValorCents = 0;
     let totalRepasseEntregadoresCents = 0;
 
-    for (const p of data.pedidos) {
-      if (p.status === 'CANCELADO' || p.status === 'DEVOLVIDO' || p.status === 'NAO_DEVOLVIDO') {
-        prejuizosCents += toCents(p.devolucaoValorAjuste) + toCents(p.taxaDevolucaoKm);
-        continue;
-      }
-      // Ignora pedidos ainda aguardando pagamento Pix (não entram como receita nem repasse)
-      if (!isPedidoConfirmedPaid(p)) {
-        continue;
-      }
-      const vApp = toCents(p.valorApp);
-      const tLoja = toCents(p.taxaLoja);
+    for (const p of validPaidPedidosPanel) {
+      const vApp = Math.max(0, toCents(p.valorApp));
+      const tLoja = Math.max(0, toCents(p.taxaLoja));
       const tEntApp = Math.max(0, vApp - tLoja);
-      const vLoja = toCents(p.valorLoja);
-      const tEntrega = toCents(p.taxaEntrega);
-      const vEntregador = toCents(p.valorEntregador);
+      const vLoja = Math.max(0, toCents(p.valorLoja));
+      const tEntrega = Math.max(0, toCents(p.taxaEntrega));
+      const vEntregador = Math.max(0, toCents(p.valorEntregador));
       const subtotalPedidoCents = Math.max(0, vLoja + tLoja);
 
       taxaLojaCents += tLoja;
@@ -1635,8 +1521,12 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       totalEntregasValorCents += tEntrega;
       totalRepasseEntregadoresCents += vEntregador;
       saidaMoedasCuponsCents += toCents(p.creditoUsado) + toCents(p.descontoCupom);
-      const ajuste = toCents(p.devolucaoValorAjuste);
-      if (ajuste > 0) prejuizosCents += ajuste;
+    }
+
+    for (const m of caixaMovsForPanel) {
+      if (m.tipo === 'RESGATE_FIDELIDADE') {
+        prejuizosCents += Math.max(0, toCents(m.valor));
+      }
     }
 
     const totalEntradasCents = taxaLojaCents + taxaEntregaAppCents;
@@ -1652,7 +1542,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       totalEntregasValorCents,
       totalRepasseEntregadoresCents,
     };
-  }, [data.pedidos]);
+  }, [validPaidPedidosPanel, caixaMovsForPanel]);
 
   // ========================
   // TAB 10: REGISTROS STATE
@@ -1766,33 +1656,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
   const isWorking = busy || actionBusy;
 
-  const activeDrivers = useMemo(() => {
-    const rank = (status: string) =>
-      status === 'EM_ROTA' ? 0 : status === 'ONLINE' ? 1 : 2;
-    return filteredDrivers
-      .filter((e) => e.status !== 'RESERVA')
-      .slice()
-      .sort((a, b) => {
-        const ra = rank(getEffectiveDriverStatus(a, presenceNowMs));
-        const rb = rank(getEffectiveDriverStatus(b, presenceNowMs));
-        if (ra !== rb) return ra - rb;
-        return a.nome.localeCompare(b.nome, 'pt-BR');
-      });
-  }, [filteredDrivers, presenceNowMs]);
-
-  const activeDriverStats = useMemo(() => {
-    let online = 0;
-    let inRoute = 0;
-    let offline = 0;
-    for (const ent of activeDrivers) {
-      const effective = getEffectiveDriverStatus(ent, presenceNowMs);
-      if (effective === 'ONLINE') online += 1;
-      else if (effective === 'EM_ROTA') inRoute += 1;
-      else offline += 1;
-    }
-    return { online, inRoute, offline };
-  }, [activeDrivers, presenceNowMs]);
-
   const overviewOnlineDriversCount = useMemo(
     () =>
       data.entregadores.filter((e) => {
@@ -1801,189 +1664,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       }).length,
     [data.entregadores, presenceNowMs]
   );
-
-  const reserveDrivers = useMemo(
-    () => filteredDrivers.filter((e) => e.status === 'RESERVA'),
-    [filteredDrivers]
-  );
-
-  const renderDriverRow = (ent: Entregador) => {
-    const effectiveStatus = getEffectiveDriverStatus(ent, presenceNowMs);
-    const isReserve = effectiveStatus === 'RESERVA';
-    const gpsFresh = Boolean(
-      ent.gpsAtivo && isDriverHeartbeatFresh(ent.gpsUpdatedAt, presenceNowMs)
-    );
-    const gpsElapsed = formatGpsElapsed(ent.gpsUpdatedAt, presenceNowMs);
-
-    return (
-      <div
-        key={ent.id}
-        className="p-3.5 sm:px-4 flex flex-wrap items-center justify-between gap-3 hover:bg-[#FFF8F3] transition-colors"
-      >
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-extrabold text-slate-900">{ent.nome}</span>
-            <span className="text-xs text-slate-500">
-              · {ent.veiculo || ent.tipoVeiculo || 'Moto'}
-            </span>
-            <span
-              className={`inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wide px-2 py-0.5 rounded-md border ${
-                effectiveStatus === 'ONLINE'
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : effectiveStatus === 'EM_ROTA'
-                  ? 'bg-orange-50 text-[#FF6A00] border-orange-200'
-                  : effectiveStatus === 'RESERVA'
-                  ? 'bg-amber-50 text-amber-800 border-amber-200'
-                  : 'bg-slate-100 text-slate-600 border-slate-200'
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  effectiveStatus === 'ONLINE'
-                    ? 'bg-emerald-500'
-                    : effectiveStatus === 'EM_ROTA'
-                    ? 'bg-[#FF6A00]'
-                    : effectiveStatus === 'RESERVA'
-                    ? 'bg-amber-500'
-                    : 'bg-slate-400'
-                }`}
-              />
-              {effectiveStatus === 'EM_ROTA' ? 'EM ROTA' : effectiveStatus}
-            </span>
-            {effectiveStatus === 'ONLINE' && gpsElapsed && (
-              <span className="text-[11px] font-semibold text-emerald-700">
-                GPS ao vivo · {gpsElapsed}
-              </span>
-            )}
-            {effectiveStatus === 'EM_ROTA' && gpsElapsed && (
-              <span
-                className={`text-[11px] font-semibold ${
-                  gpsFresh ? 'text-[#FF6A00]' : 'text-amber-700'
-                }`}
-              >
-                {gpsFresh ? `GPS ao vivo · ${gpsElapsed}` : `Sem sinal GPS · ${gpsElapsed}`}
-              </span>
-            )}
-            {effectiveStatus === 'OFFLINE' && gpsElapsed && (
-              <span className="text-[11px] text-slate-400">
-                Último GPS {gpsElapsed}
-              </span>
-            )}
-            {!ent.emailVerificado && (
-              <span className="text-[11px] font-bold text-amber-700">
-                • E-mail pendente
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-2 py-0.5">
-            <span
-              className={`w-3 h-3 rounded-full shrink-0 ${getCityDotClass(ent.cidade)}`}
-              title={ent.cidade || 'Outra cidade'}
-            />
-            <span className="text-sm font-extrabold uppercase tracking-wide text-slate-900">
-              {ent.cidade
-                ? `${ent.cidade}${ent.estado ? `/${ent.estado}` : ''}`
-                : 'CIDADE NÃO INFORMADA'}
-            </span>
-          </div>
-          <div className="text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5 font-mono-num tabular-nums">
-            <span>CPF: {ent.cpf}</span>
-            <span>Tel: {ent.telefone}</span>
-            <span>Receber: {formatBRL(ent.saldoReceber)}</span>
-            <span>Deve: {formatBRL(ent.saldoDevedor ?? '0')}</span>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            disabled={isWorking || isReserve}
-            onClick={() =>
-              void runAdmCall(
-                () =>
-                  apiFetch(`/api/entregadores/${ent.id}/status`, {
-                    method: 'PATCH',
-                    body: JSON.stringify({ status: 'RESERVA' }),
-                  }),
-                `${ent.nome} colocado na reserva (não receberá pedidos).`
-              )
-            }
-            className="h-9 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold whitespace-nowrap disabled:opacity-40 transition-colors"
-          >
-            Colocar na Reserva
-          </button>
-
-          <button
-            type="button"
-            disabled={isWorking || !isReserve}
-            onClick={() => setUnreserveConfirmDriver(ent)}
-            className="h-9 px-3 rounded-lg bg-[#EA580C] hover:bg-[#D44D06] text-white text-xs font-extrabold whitespace-nowrap disabled:opacity-40 transition-colors"
-          >
-            Tirar da Reserva
-          </button>
-
-          <button
-            type="button"
-            disabled={isWorking}
-            onClick={() =>
-              openAdmPwdPrompt({
-                title: `Excluir Entregador — ${ent.nome}`,
-                subtitle:
-                  'Digite a senha do ADM para confirmar a exclusão deste entregador real. Um backup automático será salvo antes da exclusão.',
-                confirmLabel: 'Confirmar Exclusão',
-                onConfirm: async (admPassword) => {
-                  await apiFetch(`/api/entregadores/${ent.id}`, {
-                    method: 'DELETE',
-                    headers: {
-                      'X-Adm-Password': admPassword,
-                      'X-Confirm-Delete': 'true',
-                    },
-                    body: JSON.stringify({
-                      confirmDelete: true,
-                      admPassword,
-                    }),
-                  });
-                  writePersistentBootstrapCache(null);
-                  await onRefresh();
-                  onNotify('ok', `Entregador ${ent.nome} removido definitivamente.`);
-                },
-              })
-            }
-            className="h-9 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold whitespace-nowrap disabled:opacity-40 transition-colors"
-          >
-            Remover
-          </button>
-
-          <button
-            type="button"
-            aria-label={`Configurações de ${ent.nome}`}
-            onClick={() => {
-              setDriverGearId(ent.id);
-              setDriverGearMode('MENU');
-              setDriverFinanceUnlockedPwd(null);
-              setDriverSettleAmount('');
-              setEditDriverForm({
-                nome: ent.nome,
-                telefone: ent.telefone,
-                cpf: ent.cpf,
-                cidade: ent.cidade || '',
-                estado: ent.estado || '',
-                tipoVeiculo: (ent.tipoVeiculo as DriverVehicleType) || 'MOTO',
-                cnh: ent.cnh || '',
-                crlv: ent.crlv || '',
-                pix: ent.pix || '',
-                status: ent.status,
-              });
-            }}
-            className="w-9 h-9 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white flex items-center justify-center transition-colors shrink-0"
-            title="Engrenagem do Entregador"
-          >
-            <Settings className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-    );
-  };
 
   return (
     <div className="min-h-[calc(100vh-3rem)] bg-[#FFF8F3] text-slate-800 flex items-stretch">
@@ -5248,7 +4928,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                         ...f,
                         categoria: nextCat,
                         ...(nextCat === 'Água e Gás'
-                          ? { usaEntregadorProprio: true, comissaoPct: '4.7' }
+                          ? { usaEntregadorProprio: true, comissaoPct: '4.9' }
                           : {}),
                       }));
                     }}

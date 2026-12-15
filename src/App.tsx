@@ -145,6 +145,7 @@ import {
 import {
   loadBootstrapFromFirestore,
   loadPublicCatalogFromFirestore,
+  sanitizeBootstrapForPortal,
   subscribeRealtimeOrderSync,
 } from './lib/firestore-bootstrap.ts';
 import { checkHasAdmInFirestore } from './lib/firestore-adm.ts';
@@ -1292,10 +1293,31 @@ const BtmfoodWorkspace: React.FC = () => {
   const bootstrapSeqRef = useRef<number>(0);
   const latestRealtimeSlicesRef = useRef<{
     pedidos?: BootstrapData['pedidos'];
+    lojas?: BootstrapData['lojas'];
     entregadores?: BootstrapData['entregadores'];
+    clientes?: BootstrapData['clientes'];
+    configuracoes?: BootstrapData['configuracoes'];
     pedidoMensagens?: BootstrapData['pedidoMensagens'];
     notificacoes?: BootstrapData['notificacoes'];
   }>({});
+
+  const scopeForActivePortal = useCallback(
+    (raw: BootstrapData): BootstrapData =>
+      sanitizeBootstrapForPortal(raw, {
+        portal: enteredPortal ?? resolvedBootstrapPortal,
+        uid: firebaseUid,
+        email: customSession?.email || user?.email || null,
+        targetId: customSession?.targetId ?? null,
+      }),
+    [
+      enteredPortal,
+      resolvedBootstrapPortal,
+      firebaseUid,
+      customSession?.email,
+      customSession?.targetId,
+      user?.email,
+    ]
+  );
 
   const refreshAll = useCallback(async () => {
     if (!isAuthenticated || !isEmailConfirmed) return;
@@ -1310,8 +1332,13 @@ const BtmfoodWorkspace: React.FC = () => {
       const normalized: BootstrapData = {
         ...normalizedBase,
         ...(liveSlices.pedidos ? { pedidos: liveSlices.pedidos } : {}),
+        ...(liveSlices.lojas ? { lojas: liveSlices.lojas } : {}),
         ...(liveSlices.entregadores
           ? { entregadores: liveSlices.entregadores }
+          : {}),
+        ...(liveSlices.clientes ? { clientes: liveSlices.clientes } : {}),
+        ...(liveSlices.configuracoes
+          ? { configuracoes: liveSlices.configuracoes }
           : {}),
         ...(liveSlices.pedidoMensagens
           ? { pedidoMensagens: liveSlices.pedidoMensagens }
@@ -1320,7 +1347,8 @@ const BtmfoodWorkspace: React.FC = () => {
           ? { notificacoes: liveSlices.notificacoes }
           : {}),
       };
-      const merged = applyOfflineQueueToBootstrap(normalized, readOfflineQueue());
+      const scoped = scopeForActivePortal(normalized);
+      const merged = applyOfflineQueueToBootstrap(scoped, readOfflineQueue());
       setData(merged);
       setBootstrapError(null);
       setUsingFallbackData(false);
@@ -1330,7 +1358,10 @@ const BtmfoodWorkspace: React.FC = () => {
       const cached = readPersistentBootstrapCache();
       setData(
         cached
-          ? applyOfflineQueueToBootstrap(cached, readOfflineQueue())
+          ? applyOfflineQueueToBootstrap(
+              scopeForActivePortal(cached),
+              readOfflineQueue()
+            )
           : EMPTY_BOOTSTRAP_FALLBACK
       );
       setBootstrapError(null);
@@ -1338,7 +1369,7 @@ const BtmfoodWorkspace: React.FC = () => {
     } finally {
       setFetching(false);
     }
-  }, [isAuthenticated, isEmailConfirmed]);
+  }, [isAuthenticated, isEmailConfirmed, scopeForActivePortal]);
 
   const reloadDataWithFreshToken = useCallback(async () => {
     await refreshAll();
@@ -1355,7 +1386,8 @@ const BtmfoodWorkspace: React.FC = () => {
       if (reqSeq < bootstrapSeqRef.current) return;
       const normalized =
         normalizeBootstrapData(payload) ?? EMPTY_BOOTSTRAP_FALLBACK;
-      const merged = applyOfflineQueueToBootstrap(normalized, readOfflineQueue());
+      const scoped = scopeForActivePortal(normalized);
+      const merged = applyOfflineQueueToBootstrap(scoped, readOfflineQueue());
       setData(merged);
       setBootstrapError(null);
       setUsingFallbackData(false);
@@ -1365,7 +1397,7 @@ const BtmfoodWorkspace: React.FC = () => {
     } finally {
       silentFetchingRef.current = false;
     }
-  }, [isAuthenticated, isEmailConfirmed]);
+  }, [isAuthenticated, isEmailConfirmed, scopeForActivePortal]);
 
   const handleFlushOfflineQueue = useCallback(async () => {
     if (flushingOfflineRef.current || !isAuthenticated || !isEmailConfirmed)
@@ -2382,10 +2414,10 @@ const BtmfoodWorkspace: React.FC = () => {
 
         setData((prev) => {
           if (!prev) return prev;
-          const nextRaw: BootstrapData = {
+          const nextRaw: BootstrapData = scopeForActivePortal({
             ...prev,
             pedidos: livePedidos,
-          };
+          });
           const merged = applyOfflineQueueToBootstrap(
             nextRaw,
             readOfflineQueue()
@@ -2399,14 +2431,14 @@ const BtmfoodWorkspace: React.FC = () => {
           scheduleSecondarySync();
         }
       },
-      onEntregadores: (liveEntregadores) => {
-        latestRealtimeSlicesRef.current.entregadores = liveEntregadores;
+      onLojas: (liveLojas) => {
+        latestRealtimeSlicesRef.current.lojas = liveLojas;
         setData((prev) => {
           if (!prev) return prev;
-          const nextRaw: BootstrapData = {
+          const nextRaw: BootstrapData = scopeForActivePortal({
             ...prev,
-            entregadores: liveEntregadores,
-          };
+            lojas: liveLojas,
+          });
           const merged = applyOfflineQueueToBootstrap(
             nextRaw,
             readOfflineQueue()
@@ -2416,14 +2448,64 @@ const BtmfoodWorkspace: React.FC = () => {
           return merged;
         });
       },
+      onEntregadores: (liveEntregadores) => {
+        latestRealtimeSlicesRef.current.entregadores = liveEntregadores;
+        setData((prev) => {
+          if (!prev) return prev;
+          const nextRaw: BootstrapData = scopeForActivePortal({
+            ...prev,
+            entregadores: liveEntregadores,
+          });
+          const merged = applyOfflineQueueToBootstrap(
+            nextRaw,
+            readOfflineQueue()
+          );
+          latestDataRef.current = merged;
+          writePersistentBootstrapCache(merged);
+          return merged;
+        });
+      },
+      onClientes: (liveClientes) => {
+        latestRealtimeSlicesRef.current.clientes = liveClientes;
+        setData((prev) => {
+          if (!prev) return prev;
+          const nextRaw: BootstrapData = scopeForActivePortal({
+            ...prev,
+            clientes: liveClientes,
+          });
+          const merged = applyOfflineQueueToBootstrap(
+            nextRaw,
+            readOfflineQueue()
+          );
+          latestDataRef.current = merged;
+          writePersistentBootstrapCache(merged);
+          return merged;
+        });
+      },
+      onConfiguracoes:
+        enteredPortal === 'ADM'
+          ? (liveConfigs) => {
+              latestRealtimeSlicesRef.current.configuracoes = liveConfigs;
+              setData((prev) => {
+                if (!prev) return prev;
+                const next: BootstrapData = {
+                  ...prev,
+                  configuracoes: liveConfigs,
+                };
+                latestDataRef.current = next;
+                writePersistentBootstrapCache(next);
+                return next;
+              });
+            }
+          : undefined,
       onPedidoMensagens: (liveMensagens) => {
         latestRealtimeSlicesRef.current.pedidoMensagens = liveMensagens;
         setData((prev) => {
           if (!prev) return prev;
-          const next: BootstrapData = {
+          const next: BootstrapData = scopeForActivePortal({
             ...prev,
             pedidoMensagens: liveMensagens,
-          };
+          });
           latestDataRef.current = next;
           return next;
         });
@@ -2448,7 +2530,7 @@ const BtmfoodWorkspace: React.FC = () => {
       }
       unsubscribeRealtime();
     };
-  }, [isAuthenticated, isEmailConfirmed, enteredPortal, firebaseUid, silentRefresh]);
+  }, [isAuthenticated, isEmailConfirmed, enteredPortal, firebaseUid, silentRefresh, scopeForActivePortal]);
 
   const [selectedLojaId, setSelectedLojaId] = useState<number | null>(() => {
     if (typeof window === 'undefined') return null;
