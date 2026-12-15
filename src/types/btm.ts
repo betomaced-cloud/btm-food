@@ -14,11 +14,8 @@ export const BTMFOOD_PROMO_PIZZA_URL =
 
 export const ADM_SIDEBAR_TABS = [
   'Meu Painel',
+  'Atendimentos',
   'Caixa',
-  'Loja',
-  'Entregador',
-  'Cliente',
-  'Pedidos',
   'Cupom e Avisos',
   'Cupom Especial',
   'Carrossel Publicidade',
@@ -31,13 +28,17 @@ export const ADM_SIDEBAR_TABS = [
 
 export const SOCIO_PERMISSION_TABS = [
   'Meu Painel',
+  'Atendimentos',
+  'Cupom e Avisos',
+  'Cupom Especial',
+  'Map',
+] as const;
+
+export const LEGACY_ATENDIMENTOS_TABS = [
   'Loja',
   'Entregador',
   'Cliente',
   'Pedidos',
-  'Cupom e Avisos',
-  'Cupom Especial',
-  'Map',
 ] as const;
 
 export type AdmSidebarTab = (typeof ADM_SIDEBAR_TABS)[number];
@@ -424,6 +425,7 @@ export interface Loja {
   saldoDevedor?: string;
   totalPago: string;
   ativa: boolean;
+  bloqueadaAdm?: boolean;
   onlineHeartbeatMs?: number | null;
   bellTestAt?: number | null;
   climaDeclarado?: ClimaDeclaracaoTipo;
@@ -465,6 +467,7 @@ export interface Entregador {
   dispensaReconhecimentoFacial?: boolean;
   dispositivosConfiaveis: string[];
   tentativasFalhasSenha: number;
+  bloqueado?: boolean;
   bloqueadoAte: string | null;
   ultimoLoginEm: string | null;
   ultimoDispositivo: string;
@@ -524,6 +527,7 @@ export interface SavedClientAddress {
 export interface Cliente {
   id: number;
   nome: string;
+  fotoUrl?: string;
   telefone: string;
   cpf: string;
   email: string;
@@ -3725,5 +3729,46 @@ export function parseCaixaAjusteFinanceiro(
     return { ...DEFAULT_CAIXA_AJUSTE_FINANCEIRO };
   }
 }
+
+export const ATENDIMENTO_SALDO_MOVS_CONFIG_KEY = 'btm_atendimento_saldo_movs_v1';
+
+export type AtendimentoAlvoTipo = 'CLIENTE' | 'LOJA' | 'ENTREGADOR';
+export type AtendimentoSaldoOperacao = 'EDITAR' | 'DAR' | 'ZERAR';
+
+export interface AtendimentoSaldoMov {
+  id: string;
+  alvoTipo: AtendimentoAlvoTipo;
+  alvoId: number;
+  alvoNome: string;
+  operacao: AtendimentoSaldoOperacao;
+  valorDelta: string;
+  saldoAntes: string;
+  saldoDepois: string;
+  motivo: string;
+  quemMexeu: string;
+  dataHora: string;
+}
+
+export function parseAtendimentoSaldoMovs(
+  configs: Array<{ chave: string; valor: string }> | undefined | null
+): AtendimentoSaldoMov[] {
+  const row = (Array.isArray(configs) ? configs : []).find(
+    (c) => c.chave === ATENDIMENTO_SALDO_MOVS_CONFIG_KEY
+  );
+  if (!row?.valor) return [];
+  try {
+    const parsed = JSON.parse(row.valor);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is AtendimentoSaldoMov =>
+          Boolean(item && typeof item === 'object' && item.id && item.alvoTipo)
+      )
+      .sort((a, b) => Date.parse(b.dataHora || '') - Date.parse(a.dataHora || ''));
+  } catch {
+    return [];
+  }
+}
+
 
 

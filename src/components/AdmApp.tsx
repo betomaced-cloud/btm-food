@@ -15,6 +15,7 @@ import {
   EyeOff,
   FileText,
   Gift,
+  Headset,
   Images,
   KeyRound,
   Landmark,
@@ -85,6 +86,7 @@ import {
   DriverVehicleType,
   Entregador,
   GiftCardBtm,
+  LEGACY_ATENDIMENTOS_TABS,
   Loja,
   MercadoPagoConfigSummary,
   MercadoPagoMode,
@@ -122,6 +124,7 @@ import { BirthDateAgeFields, PasswordInput } from './PortalChrome.tsx';
 import { AdmEditableTermsSection } from './AdmEditableTermsSection.tsx';
 import { AdmLiveMap } from './AdmLiveMap.tsx';
 import { AdmCaixaTab } from './AdmCaixaTab.tsx';
+import { AdmAtendimentosTab } from './AdmAtendimentosTab.tsx';
 import { writePersistentBootstrapCache } from '../lib/offline-sync.ts';
 
 export interface AdmAppProps {
@@ -142,11 +145,8 @@ export interface AdmAppProps {
 
 const TAB_ICON_MAP: Record<AdmSidebarTab, React.ReactNode> = {
   'Meu Painel': <LayoutDashboard className="w-4 h-4 shrink-0" />,
+  Atendimentos: <Headset className="w-4 h-4 shrink-0" />,
   Caixa: <Wallet className="w-4 h-4 shrink-0" />,
-  Loja: <Store className="w-4 h-4 shrink-0" />,
-  Entregador: <Motorbike className="w-4 h-4 shrink-0" />,
-  Cliente: <Users className="w-4 h-4 shrink-0" />,
-  Pedidos: <ClipboardList className="w-4 h-4 shrink-0" />,
   'Cupom e Avisos': <Tag className="w-4 h-4 shrink-0" />,
   'Cupom Especial': <Sparkles className="w-4 h-4 shrink-0" />,
   'Carrossel Publicidade': <Images className="w-4 h-4 shrink-0" />,
@@ -260,12 +260,17 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     if (isMainAdmin) {
       return [...ADM_SIDEBAR_TABS];
     }
+    const rawPerms = customSession?.permissoes ?? [];
+    const perms = new Set<string>(rawPerms);
+    if (
+      LEGACY_ATENDIMENTOS_TABS.some((legacy) => perms.has(legacy))
+    ) {
+      perms.add('Atendimentos');
+    }
     if (isSocio) {
-      const perms = new Set(customSession?.permissoes ?? []);
       const filtered = SOCIO_PERMISSION_TABS.filter((tab) => perms.has(tab));
       return filtered.length > 0 ? filtered : ['Meu Painel'];
     }
-    const perms = new Set(customSession?.permissoes ?? []);
     const filtered = ADM_SIDEBAR_TABS.filter(
       (tab) => tab !== 'Caixa' && perms.has(tab)
     );
@@ -275,6 +280,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   const [activeTab, setActiveTab] = useState<AdmSidebarTab>(
     () => allowedTabs[0] ?? 'Meu Painel'
   );
+  const [atendimentosResetTick, setAtendimentosResetTick] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(
     () => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : false)
   );
@@ -1470,10 +1476,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   });
   const [socioPerms, setSocioPerms] = useState<AdmSidebarTab[]>([
     'Meu Painel',
-    'Loja',
-    'Entregador',
-    'Cliente',
-    'Pedidos',
+    'Atendimentos',
   ]);
   const [socioCidades, setSocioCidades] = useState<SocioCidadeRegra[]>([
     { cidade: '', pct: 10 },
@@ -1546,7 +1549,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     username: '',
     password: '',
   });
-  const [colabPerms, setColabPerms] = useState<AdmSidebarTab[]>(['Meu Painel', 'Pedidos']);
+  const [colabPerms, setColabPerms] = useState<AdmSidebarTab[]>(['Meu Painel', 'Atendimentos']);
   const [editPermsColab, setEditPermsColab] = useState<Colaborador | null>(null);
   const [editPermsSelection, setEditPermsSelection] = useState<AdmSidebarTab[]>([]);
 
@@ -2024,22 +2027,30 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             >
               {allowedTabs.map((tab) => {
                 const isActive = activeTab === tab;
+                const isAtendimentos = tab === 'Atendimentos';
                 return (
                   <button
                     key={tab}
                     type="button"
                     onClick={() => {
+                      if (isAtendimentos) {
+                        setAtendimentosResetTick((t) => t + 1);
+                      }
                       setActiveTab(tab);
                       setSidebarOpen(false);
                     }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-bold text-left transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-extrabold text-left transition-colors whitespace-nowrap cursor-pointer ${
                       isActive
-                        ? 'bg-[#C24A00] text-white ring-1 ring-white/80 shadow-xs'
+                        ? isAtendimentos
+                          ? 'bg-white text-[#FF6A00] shadow-sm ring-2 ring-white'
+                          : 'bg-[#C24A00] text-white ring-1 ring-white/80 shadow-xs'
+                        : isAtendimentos
+                        ? 'bg-white/20 text-white ring-1 ring-white/70 hover:bg-white hover:text-[#FF6A00]'
                         : 'text-white/95 hover:bg-white/15 hover:text-white'
                     }`}
                   >
                     {TAB_ICON_MAP[tab]}
-                    <span className="truncate">{tab}</span>
+                    <span className="truncate flex-1">{tab}</span>
                   </button>
                 );
               })}
@@ -2381,825 +2392,71 @@ export const AdmApp: React.FC<AdmAppProps> = ({
           </div>
         )}
 
-        {/* ========================= TAB 2: LOJA ========================= */}
-        {activeTab === 'Loja' && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-lg font-extrabold text-slate-900">Lojas</h1>
-                  <span
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-300 text-emerald-800 text-[11px] font-extrabold"
-                    title="Ambiente de produção protegido — apenas lojas reais cadastradas manualmente."
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    Dados Reais - Produção
-                  </span>
-                </div>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Cadastre, filtre e gerencie taxas, senhas e financeiro das lojas reais.
-                </p>
-              </div>
-              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto max-w-full">
-                <button
-                  type="button"
-                  disabled={exportingBackup}
-                  onClick={() => void handleExportLojasBackup()}
-                  className="h-7 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-[10px] sm:text-[11px] font-extrabold inline-flex items-center gap-1 shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5 shrink-0" />
-                  {exportingBackup ? 'Exportando...' : 'Exportar Backup'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAddLojaOpen(true)}
-                  className="h-7 px-2.5 rounded-md bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[10px] sm:text-[11px] font-extrabold inline-flex items-center gap-1 shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 shrink-0" />
-                  Cadastrar Loja
-                </button>
-              </div>
-            </div>
-
-            {/* Análise de Assinatura e Documentos das Lojas */}
-            <AdmSignatureReviewsPanel
-              portalFilter="LOJA"
-              apiFetch={apiFetch}
-              onRefreshBootstrap={onRefresh}
-              onNotify={onNotify}
-            />
-
-            {/* Filters: Cidade, Estado, Nome, CPF ou CNPJ */}
-            <div className="bg-white border border-slate-200 rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  Nome da loja
-                </label>
-                <input
-                  type="text"
-                  value={lojaFilterNome}
-                  onChange={(e) => setLojaFilterNome(e.target.value)}
-                  placeholder="Buscar por nome..."
-                  className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-[#FF6A00]"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  Cidade {lockedCity ? `(Travada: ${lockedCity})` : ''}
-                </label>
-                <input
-                  type="text"
-                  readOnly={Boolean(lockedCity)}
-                  value={lojaFilterCidade}
-                  onChange={(e) => {
-                    if (lockedCity) {
-                      onNotify('err', `Você só tem permissão para ${lockedCity}`);
-                      return;
-                    }
-                    setLojaFilterCidade(e.target.value);
-                  }}
-                  onFocus={() => {
-                    if (lockedCity) {
-                      onNotify('err', `Você só tem permissão para ${lockedCity}`);
-                    }
-                  }}
-                  placeholder="Filtrar por cidade..."
-                  className={`w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-[#FF6A00] ${
-                    lockedCity ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : ''
-                  }`}
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  Estado (UF)
-                </label>
-                <input
-                  type="text"
-                  value={lojaFilterEstado}
-                  onChange={(e) => setLojaFilterEstado(e.target.value)}
-                  placeholder="Ex: ES, MG..."
-                  className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-[#FF6A00]"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  CPF ou CNPJ
-                </label>
-                <input
-                  type="text"
-                  value={lojaFilterDoc}
-                  onChange={(e) => setLojaFilterDoc(e.target.value)}
-                  placeholder="Digite CPF ou CNPJ..."
-                  className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono-num focus:outline-none focus:border-[#FF6A00]"
-                />
-              </div>
-            </div>
-
-            {/* Stores List */}
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs divide-y divide-slate-100">
-              {filteredLojas.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-500">
-                  Nenhuma loja encontrada com os filtros atuais.
-                </div>
-              ) : (
-                filteredLojas.map((l) => (
-                  <div
-                    key={l.id}
-                    className="p-3.5 sm:px-4 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50"
-                  >
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-extrabold text-slate-900">
-                          {l.nome}
-                        </span>
-                        <span className="text-xs text-slate-500">
-                          · {l.categoria === 'Outro' && l.categoriaOutro ? l.categoriaOutro : l.categoria}
-                        </span>
-                        <span
-                          className={`text-[11px] font-bold ${
-                            l.ativa ? 'text-emerald-700' : 'text-red-600'
-                          }`}
-                        >
-                          {l.ativa ? '• Ativa' : '• Pausada'}
-                        </span>
-                        {!l.emailVerificado && (
-                          <span className="text-[11px] font-bold text-amber-700">
-                            • E-mail pendente
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5 font-mono-num">
-                        <span>Doc: {l.documento || '-'}</span>
-                        <span>
-                          {l.cidade || inferCityFromText(l.endereco) || '-'}
-                          {l.estado ? `/${l.estado}` : ''}
-                        </span>
-                        <span>Taxa: {Number(l.comissaoPct || 5)}%</span>
-                        <span>Receber: {formatBRL(l.saldoReceber)}</span>
-                        <span>Deve: {formatBRL(l.saldoDevedor ?? '0')}</span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={isWorking}
-                        onClick={() =>
-                          void runAdmCall(
-                            () =>
-                              apiFetch(`/api/lojas/${l.id}`, {
-                                method: 'PATCH',
-                                body: JSON.stringify({ ativa: !l.ativa }),
-                              }),
-                            l.ativa ? 'Loja pausada.' : 'Loja ativada.'
-                          )
-                        }
-                        className="h-9 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-bold transition-colors"
-                      >
-                        {l.ativa ? 'Pausar' : 'Ativar'}
-                      </button>
-
-                      <button
-                        type="button"
-                        aria-label={`Configurações de ${l.nome}`}
-                        onClick={() => {
-                          setLojaGearId(l.id);
-                          setLojaGearMode('MENU');
-                          setLojaFinanceUnlockedPwd(null);
-                          setLojaTaxInput(String(Number(l.comissaoPct || 5)));
-                          setLojaCidadeInput(l.cidade || '');
-                          setLojaEstadoInput(l.estado || '');
-                          setLojaSettleAmount('');
-                        }}
-                        className="w-9 h-9 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white flex items-center justify-center transition-colors"
-                        title="Engrenagem da Loja"
-                      >
-                        <Settings className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ====================== TAB 3: ENTREGADOR ====================== */}
-        {activeTab === 'Entregador' && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div>
-                <h1 className="text-lg font-extrabold text-slate-900">Entregadores</h1>
-                <p className="text-xs text-slate-600">
-                  Gerencie entregadores ativos, fila de reserva, repasses e destrave pedidos em rota.
-                </p>
-              </div>
-              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto max-w-full">
-                <button
-                  type="button"
-                  onClick={() => setAddDriverOpen(true)}
-                  className="h-7 px-2.5 rounded-md bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[10px] sm:text-[11px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 shrink-0" />
-                  Cadastrar Entregador
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRemoveDriverOpen(true)}
-                  className="h-7 px-2.5 rounded-md bg-red-600 hover:bg-red-700 text-white text-[10px] sm:text-[11px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                  Remover
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFinalizeOrderOpen(true)}
-                  className="h-7 px-2.5 rounded-md bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[10px] sm:text-[11px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
-                  Finalizar ({openDeliverableOrders.length})
-                </button>
-              </div>
-            </div>
-
-            <AdmSignatureReviewsPanel
-              portalFilter="ENTREGADOR"
-              apiFetch={apiFetch}
-              onRefreshBootstrap={onRefresh}
-              onNotify={onNotify}
-            />
-
-            {/* Filters: Nome, CPF, Cidade (pesquisa com autocompletar) */}
-            <div className="bg-white border border-[#FFD6BA] rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Nome do entregador
-                </label>
-                <input
-                  type="text"
-                  value={driverFilterNome}
-                  onChange={(e) => setDriverFilterNome(e.target.value)}
-                  placeholder="Filtrar por nome..."
-                  className="w-full h-9 px-3 rounded-lg border border-orange-200 text-xs focus:outline-none focus:border-[#FF6A00]"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  CPF
-                </label>
-                <input
-                  type="text"
-                  value={driverFilterCpf}
-                  onChange={(e) => setDriverFilterCpf(e.target.value)}
-                  placeholder="Filtrar por CPF..."
-                  className="w-full h-9 px-3 rounded-lg border border-orange-200 text-xs font-mono-num focus:outline-none focus:border-[#FF6A00]"
-                />
-              </div>
-              <div className="relative">
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Cidade {lockedCity ? `(Travada: ${lockedCity})` : ''}
-                </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    readOnly={Boolean(lockedCity)}
-                    value={driverFilterCidade}
-                    onChange={(e) => {
-                      if (lockedCity) {
-                        onNotify('err', `Você só tem permissão para ${lockedCity}`);
-                        return;
-                      }
-                      setDriverFilterCidade(e.target.value);
-                      setDriverCitySuggestionsOpen(true);
-                    }}
-                    onFocus={() => {
-                      if (lockedCity) {
-                        onNotify('err', `Você só tem permissão para ${lockedCity}`);
-                        return;
-                      }
-                      setDriverCitySuggestionsOpen(true);
-                    }}
-                    onBlur={() => {
-                      window.setTimeout(() => setDriverCitySuggestionsOpen(false), 150);
-                    }}
-                    onKeyDown={(e) => {
-                      if (
-                        (e.key === 'Tab' || e.key === 'Enter') &&
-                        matchingDriverCities.length > 0 &&
-                        driverFilterCidade.trim().length > 0
-                      ) {
-                        e.preventDefault();
-                        setDriverFilterCidade(matchingDriverCities[0]);
-                        setDriverCitySuggestionsOpen(false);
-                      }
-                    }}
-                    placeholder="Digite a cidade para pesquisar..."
-                    autoComplete="off"
-                    className={`w-full h-9 pl-3 pr-8 rounded-lg border border-orange-200 text-xs focus:outline-none focus:border-[#FF6A00] ${
-                      lockedCity ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : ''
-                    }`}
-                  />
-                  {!lockedCity && driverFilterCidade && (
-                    <button
-                      type="button"
-                      aria-label="Limpar cidade"
-                      onClick={() => {
-                        setDriverFilterCidade('');
-                        setDriverCitySuggestionsOpen(false);
-                      }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-                {driverCitySuggestionsOpen && matchingDriverCities.length > 0 && (
-                  <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-[#FFD6BA] rounded-xl shadow-lg overflow-hidden divide-y divide-orange-100">
-                    {matchingDriverCities.map((city) => {
-                      const count = data.entregadores.filter(
-                        (e) =>
-                          normText(e.cidade) === normText(city) ||
-                          isCityAllowedForSocio(city, e.cidade)
-                      ).length;
-                      return (
-                        <button
-                          key={city}
-                          type="button"
-                          onMouseDown={(ev) => {
-                            ev.preventDefault();
-                            setDriverFilterCidade(city);
-                            setDriverCitySuggestionsOpen(false);
-                          }}
-                          className="w-full px-3 py-2 text-left text-xs hover:bg-[#FFF4EC] flex items-center justify-between gap-2 transition-colors"
-                        >
-                          <span className="font-bold text-slate-800 inline-flex items-center gap-1.5">
-                            <MapPin className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
-                            {city}
-                          </span>
-                          <span className="text-[11px] font-bold text-slate-500 font-mono-num">
-                            {count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Pedidos pendentes de troca de veículo */}
-            {pendingVehicleChangeRequests.length > 0 && (
-              <div className="bg-amber-50 border-2 border-amber-400 rounded-xl overflow-hidden shadow-xs">
-                <div className="bg-amber-500 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold uppercase tracking-wide">
-                    PEDIDOS DE TROCA DE VEÍCULO ({pendingVehicleChangeRequests.length})
-                  </span>
-                  <span className="text-[11px] text-white/95">
-                    Enquanto pendente, o entregador continua no veículo antigo
-                  </span>
-                </div>
-                <div className="divide-y divide-amber-200 bg-white">
-                  {pendingVehicleChangeRequests.map((req) => {
-                    const currentKm = getVehicleMaxKm(
-                      req.veiculoAtualTipo,
-                      admPlatformRules
-                    );
-                    const nextKm = getVehicleMaxKm(
-                      req.veiculoSolicitadoTipo,
-                      admPlatformRules
-                    );
-                    const isBusyReq = vehicleReqBusyId === req.id;
-                    return (
-                      <div
-                        key={req.id}
-                        className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <div className="space-y-1 text-xs min-w-0">
-                          <p className="font-extrabold text-slate-900">
-                            {req.entregadorNome}
-                            {req.cidade ? ` · ${req.cidade}` : ''}
-                          </p>
-                          <p className="text-slate-700">
-                            Trocar de{' '}
-                            <strong>
-                              {req.veiculoAtualLabel} (até {currentKm} km)
-                            </strong>{' '}
-                            para{' '}
-                            <strong className="text-[#FF6A00]">
-                              {req.veiculoSolicitadoLabel} (até {nextKm} km)
-                            </strong>
-                          </p>
-                          {req.motivo && (
-                            <p className="text-[11px] text-slate-600">
-                              Motivo: {req.motivo}
-                            </p>
-                          )}
-                          <p className="text-[10px] text-slate-400">
-                            Solicitado em {formatDateTime(req.solicitadoEm)}
-                          </p>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            disabled={isBusyReq || busy}
-                            onClick={() =>
-                              void handleDecideVehicleChange(req.id, 'APROVAR')
-                            }
-                            className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold disabled:opacity-50"
-                          >
-                            {isBusyReq ? 'Salvando...' : 'Aprovar'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusyReq || busy}
-                            onClick={() =>
-                              void handleDecideVehicleChange(req.id, 'NEGAR')
-                            }
-                            className="h-9 px-3.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold disabled:opacity-50"
-                          >
-                            Negar
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* List 1: ENTREGADORES ATIVOS */}
-            <div className="bg-white border border-[#FFD6BA] rounded-xl overflow-hidden shadow-xs">
-              <div className="bg-[#FF6A00] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-extrabold uppercase tracking-wide">
-                  ENTREGADORES ATIVOS ({activeDrivers.length})
-                </span>
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-white/95">
-                  <span className="inline-flex items-center gap-1 bg-white/15 px-2 py-0.5 rounded">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
-                    {activeDriverStats.online} online
-                  </span>
-                  {activeDriverStats.inRoute > 0 && (
-                    <span className="inline-flex items-center gap-1 bg-white/15 px-2 py-0.5 rounded">
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-200" />
-                      {activeDriverStats.inRoute} em rota
-                    </span>
-                  )}
-                  <span className="inline-flex items-center gap-1 bg-black/15 px-2 py-0.5 rounded">
-                    {activeDriverStats.offline} offline
-                  </span>
-                </div>
-              </div>
-              <div className="divide-y divide-orange-100">
-                {activeDrivers.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-slate-500">
-                    Nenhum entregador ativo encontrado.
-                  </div>
-                ) : (
-                  activeDrivers.map((ent) => renderDriverRow(ent))
-                )}
-              </div>
-            </div>
-
-            {/* List 2: ENTREGADORES NA RESERVA */}
-            <div className="bg-white border border-[#FFD6BA] rounded-xl overflow-hidden shadow-xs">
-              <div className="bg-[#EA580C] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-extrabold uppercase tracking-wide">
-                  ENTREGADORES NA RESERVA ({reserveDrivers.length})
-                </span>
-                <span className="text-[11px] text-white/90">
-                  Não recebem pedidos enquanto estiverem na reserva
-                </span>
-              </div>
-              <div className="divide-y divide-orange-100">
-                {reserveDrivers.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-slate-500">
-                    Nenhum entregador na reserva no momento.
-                  </div>
-                ) : (
-                  reserveDrivers.map((ent) => renderDriverRow(ent))
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ======================== TAB 4: CLIENTE ======================== */}
-        {activeTab === 'Cliente' && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h1 className="text-lg font-extrabold text-slate-900">Clientes</h1>
-                <p className="text-xs text-slate-500">
-                  Busque por CPF ou nome, envie cupons individuais ou gerencie bloqueios.
-                </p>
-              </div>
-              {isMainAdmin && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPurgeUsersConfirmText('');
-                    setPurgeUsersError(null);
-                    setPurgeUsersResult(null);
-                    setPurgeUsersModalOpen(true);
-                  }}
-                  className="h-9 px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Limpar todos usuários e CPFs
-                </button>
-              )}
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={clientSearch}
-                  onChange={(e) => setClientSearch(e.target.value)}
-                  placeholder="Pesquisar cliente por CPF ou Nome..."
-                  className="w-full h-10 pl-9 pr-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-[#FF6A00]"
-                />
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs divide-y divide-slate-100">
-              {filteredClientes.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-500">
-                  Nenhum cliente encontrado.
-                </div>
-              ) : (
-                filteredClientes.map((cli) => {
-                  const ordersCount = data.pedidos.filter(
-                    (p) => p.clienteId === cli.id
-                  ).length;
-                  return (
-                    <div
-                      key={cli.id}
-                      className="p-3.5 sm:px-4 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50"
-                    >
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-extrabold text-slate-900">
-                            {cli.nome}
-                          </span>
-                          {cli.bloqueado && (
-                            <span className="text-[11px] font-extrabold text-red-600">
-                              • BLOQUEADO
-                            </span>
-                          )}
-                          {!cli.emailVerificado && (
-                            <span className="text-[11px] font-bold text-amber-700">
-                              • E-mail pendente
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5 font-mono-num">
-                          <span>CPF: {cli.cpf}</span>
-                          <span>Tel: {cli.telefone}</span>
-                          <span>{cli.email}</span>
-                          <span>{ordersCount} pedido(s)</span>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setClientCouponTarget(cli);
-                            setClientCouponForm({
-                              codigo: `VIP${cli.id}${Math.floor(10 + Math.random() * 89)}`,
-                              tipo: 'PERCENTUAL',
-                              valor: '15',
-                              minSubtotal: '0',
-                              validadeAte: '',
-                            });
-                          }}
-                          className="h-9 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors"
-                        >
-                          <Award className="w-3.5 h-3.5" />
-                          DAR CUPOM PARA ESSA PESSOA
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDeleteClientTarget(cli);
-                            setDeleteClientPwd('');
-                            setDeleteClientError(null);
-                          }}
-                          className="h-9 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Excluir Cliente
-                        </button>
-
-                        <button
-                          type="button"
-                          aria-label={`Opções de ${cli.nome}`}
-                          onClick={() => {
-                            setClientGearId(cli.id);
-                            setClientGearMode('MENU');
-                          }}
-                          className="w-9 h-9 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white flex items-center justify-center transition-colors"
-                          title="Engrenagem do Cliente"
-                        >
-                          <Settings className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ======================== TAB 5: PEDIDOS ======================== */}
-        {activeTab === 'Pedidos' && (
-          <div className="space-y-4">
-            <div>
-              <h1 className="text-lg font-extrabold text-slate-900">Pedidos</h1>
-              <p className="text-xs text-slate-500">
-                Todos os pedidos com filtros por loja, cidade e status de entrega.
-              </p>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  Filtrar por Loja
-                </label>
-                <select
-                  value={orderFilterLojaId}
-                  onChange={(e) => setOrderFilterLojaId(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs bg-white focus:outline-none focus:border-[#FF6A00]"
-                >
-                  <option value="ALL">Todas as lojas ({data.lojas.length})</option>
-                  {data.lojas.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.nome}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  Filtrar por Cidade {lockedCity ? `(Travada: ${lockedCity})` : ''}
-                </label>
-                <input
-                  type="text"
-                  readOnly={Boolean(lockedCity)}
-                  value={orderFilterCidade}
-                  onChange={(e) => {
-                    if (lockedCity) {
-                      onNotify('err', `Você só tem permissão para ${lockedCity}`);
-                      return;
-                    }
-                    setOrderFilterCidade(e.target.value);
-                  }}
-                  onFocus={() => {
-                    if (lockedCity) {
-                      onNotify('err', `Você só tem permissão para ${lockedCity}`);
-                    }
-                  }}
-                  placeholder="Digite a cidade..."
-                  className={`w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-[#FF6A00] ${
-                    lockedCity ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : ''
-                  }`}
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  Status
-                </label>
-                <select
-                  value={orderFilterStatus}
-                  onChange={(e) =>
-                    setOrderFilterStatus(
-                      e.target.value as
-                        | 'TODOS'
-                        | 'PREPARANDO'
-                        | 'A_CAMINHO'
-                        | 'ENTREGUE'
-                    )
-                  }
-                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs bg-white focus:outline-none focus:border-[#FF6A00]"
-                >
-                  <option value="TODOS">Todos os pedidos ({data.pedidos.length})</option>
-                  <option value="PREPARANDO">Preparando</option>
-                  <option value="A_CAMINHO">A caminho</option>
-                  <option value="ENTREGUE">Entregue</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="bg-white border border-[#FFD6BA] rounded-xl overflow-x-auto shadow-xs">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-[#FF6A00] text-white text-[11px] font-bold uppercase">
-                    <th className="py-2.5 px-3">Pedido</th>
-                    <th className="py-2.5 px-3">Loja / Cidade</th>
-                    <th className="py-2.5 px-3">Cliente</th>
-                    <th className="py-2.5 px-3">Entregador</th>
-                    <th className="py-2.5 px-3">Total / App</th>
-                    <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 px-3">Hora</th>
-                    <th className="py-2.5 px-3 text-right">Ação</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-orange-100">
-                  {filteredOrders.slice(0, 150).map((p) => {
-                    const loja = data.lojas.find((l) => l.id === p.lojaId);
-                    const driver = p.entregadorId
-                      ? data.entregadores.find((e) => e.id === p.entregadorId)
-                      : null;
-                    const canAdmFinish = !['ENTREGUE', 'CANCELADO', 'DEVOLVIDO'].includes(
-                      p.status
-                    );
-                    return (
-                      <tr key={p.id} className="hover:bg-[#FFF8F3]">
-                        <td className="py-2.5 px-3 font-mono-num tabular-nums font-extrabold text-slate-900">
-                          #{p.id}
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <div className="font-bold text-slate-900">
-                            {loja?.nome || `Loja #${p.lojaId}`}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            {getPedidoCidade(p, loja)}
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <div className="font-medium text-slate-800">{p.clienteNome}</div>
-                          <div className="text-[11px] text-slate-500 truncate max-w-[180px]">
-                            {p.enderecoEntrega}
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3 text-slate-700">
-                          {driver ? driver.nome : p.tipoEntrega === 'RETIRADA' ? 'Retirada' : '-'}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono-num tabular-nums">
-                          <div className="font-bold text-slate-900">
-                            {formatBRL(p.valorTotal)}
-                          </div>
-                          <div className="text-[11px] text-[#FF6A00]">
-                            App: {formatBRL(p.valorApp)}
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <span
-                            className={`font-bold ${
-                              p.status === 'ENTREGUE'
-                                ? 'text-emerald-700'
-                                : p.status === 'EM_ENTREGA'
-                                ? 'text-[#FF6A00]'
-                                : p.status === 'CANCELADO'
-                                ? 'text-red-600'
-                                : 'text-amber-700'
-                            }`}
-                          >
-                            {formatOrderStatusLabel(p.status)}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 font-mono-num tabular-nums text-slate-500 whitespace-nowrap">
-                          {formatDateTime(p.createdAt)}
-                        </td>
-                        <td className="py-2.5 px-3 text-right">
-                          {canAdmFinish && (
-                            <button
-                              type="button"
-                              disabled={isWorking}
-                              onClick={() =>
-                                void runAdmCall(
-                                  () =>
-                                    apiFetch(`/api/pedidos/${p.id}/adm-finalizar`, {
-                                      method: 'POST',
-                                    }),
-                                  `Pedido #${p.id} finalizado pelo ADM!`
-                                )
-                              }
-                              className="h-7 px-2.5 rounded-md bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[11px] font-bold"
-                            >
-                              Finalizar
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {filteredOrders.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="py-8 text-center text-slate-500">
-                        Nenhum pedido encontrado para os filtros selecionados.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+        {/* ===================== TAB 2: ATENDIMENTOS ===================== */}
+        {activeTab === 'Atendimentos' && (
+          <AdmAtendimentosTab
+            data={data}
+            admNome={admNome}
+            isMainAdmin={isMainAdmin}
+            isWorking={isWorking}
+            lockedCity={lockedCity}
+            presenceNowMs={presenceNowMs}
+            admPlatformRules={admPlatformRules}
+            apiFetch={apiFetch}
+            runAdmCall={runAdmCall}
+            onRefresh={onRefresh}
+            onNotify={onNotify}
+            onOpenAddLoja={() => setAddLojaOpen(true)}
+            onExportLojasBackup={() => void handleExportLojasBackup()}
+            exportingBackup={exportingBackup}
+            onOpenLojaGear={(l) => {
+              setLojaGearId(l.id);
+              setLojaGearMode('MENU');
+              setLojaFinanceUnlockedPwd(null);
+              setLojaTaxInput(String(Number(l.comissaoPct || 5)));
+              setLojaCidadeInput(l.cidade || '');
+              setLojaEstadoInput(l.estado || '');
+              setLojaSettleAmount('');
+            }}
+            onOpenAddDriver={() => setAddDriverOpen(true)}
+            onOpenRemoveDriver={() => setRemoveDriverOpen(true)}
+            onOpenFinalizeOrder={() => setFinalizeOrderOpen(true)}
+            openDeliverableOrdersCount={openDeliverableOrders.length}
+            onOpenDriverGear={(ent) => {
+              setDriverGearId(ent.id);
+              setDriverGearMode('MENU');
+              setDriverFinanceUnlockedPwd(null);
+              setDriverSettleAmount('');
+            }}
+            onDecideVehicleChange={handleDecideVehicleChange}
+            vehicleReqBusyId={vehicleReqBusyId}
+            onOpenClientCoupon={(cli) => {
+              setClientCouponTarget(cli);
+              setClientCouponForm({
+                codigo: `VIP${cli.id}${Math.floor(10 + Math.random() * 89)}`,
+                tipo: 'PERCENTUAL',
+                valor: '15',
+                minSubtotal: '0',
+                validadeAte: '',
+              });
+            }}
+            onOpenDeleteClient={(cli) => {
+              setDeleteClientTarget(cli);
+              setDeleteClientPwd('');
+              setDeleteClientError(null);
+            }}
+            onOpenClientGear={(cli) => {
+              setClientGearId(cli.id);
+              setClientGearMode('MENU');
+            }}
+            onOpenPurgeUsers={() => {
+              setPurgeUsersConfirmText('');
+              setPurgeUsersError(null);
+              setPurgeUsersResult(null);
+              setPurgeUsersModalOpen(true);
+            }}
+            resetDetailSignal={atendimentosResetTick}
+          />
         )}
 
         {/* ==================== TAB 6: CUPOM E AVISOS ==================== */}
@@ -4412,13 +3669,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     cidadeTravada: '',
                     password: '',
                   });
-                  setSocioPerms([
-                    'Meu Painel',
-                    'Loja',
-                    'Entregador',
-                    'Cliente',
-                    'Pedidos',
-                  ]);
+                  setSocioPerms(['Meu Painel', 'Atendimentos']);
                   setSocioCidades([{ cidade: '', pct: 10 }]);
                 }
               }}
@@ -4855,7 +4106,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     username: '',
                     password: '',
                   });
-                  setColabPerms(['Meu Painel', 'Pedidos']);
+                  setColabPerms(['Meu Painel', 'Atendimentos']);
                 }
               }}
               className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4 shadow-xs"

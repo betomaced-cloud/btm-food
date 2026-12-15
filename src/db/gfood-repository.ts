@@ -4642,7 +4642,7 @@ export async function createSocio(input: {
 
   const permissoes =
     input.permissoes === undefined
-      ? ['Meu Painel', 'Loja', 'Entregador', 'Cliente', 'Pedidos', 'Financeiro']
+      ? ['Meu Painel', 'Atendimentos']
       : sanitizeSocioPermissoes(input.permissoes);
 
   let senhaHash = '';

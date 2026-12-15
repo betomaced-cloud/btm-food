@@ -7,6 +7,8 @@
     <meta http-equiv="Expires" content="0" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>BTMFood</title>
+    <meta name="robots" content="index, follow" />
+    <meta name="googlebot" content="index, follow" />
     <link rel="manifest" href="/manifest-cliente.json" />
     <meta name="theme-color" content="#FF6A00" />
     <meta name="application-name" content="BTMFood" />
@@ -80,6 +82,17 @@
         } catch (_) {}
         try {
           var p = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase();
+          var h = (window.location.hostname || '').toLowerCase();
+          var isOfficialHost = h === 'btmfood.com.br' || h === 'www.btmfood.com.br';
+          var isPrivatePage = p === '/adm' || p === '/admin';
+          if (!isOfficialHost || isPrivatePage) {
+            var privRobots = 'noindex, nofollow, noarchive, nosnippet';
+            document
+              .querySelectorAll('meta[name="robots"], meta[name="googlebot"]')
+              .forEach(function (rm) {
+                rm.setAttribute('content', privRobots);
+              });
+          }
           var m = document.querySelector('link[rel="manifest"]');
           if (m) {
             if (p === '/adm' || p === '/admin') {
@@ -104,27 +117,46 @@
               })
               .catch(function () {});
           }
-          try {
-            window.localStorage.clear();
-          } catch (_) {}
-          window.addEventListener('pagehide', function () {
+          var isNativeGoogleBridge =
+            (window.location.search || '').indexOf('native_google_auth=1') !== -1 ||
+            (function () {
+              try {
+                return window.sessionStorage.getItem('btm_native_google_auth') === '1';
+              } catch (_) {
+                return false;
+              }
+            })();
+          if (isNativeGoogleBridge) {
+            try {
+              window.sessionStorage.setItem('btm_native_google_auth', '1');
+            } catch (_) {}
+          }
+          if (!isNativeGoogleBridge) {
             try {
               window.localStorage.clear();
-              window.sessionStorage.clear();
             } catch (_) {}
-            if ('caches' in window) {
-              window.caches
-                .keys()
-                .then(function (keys) {
-                  return Promise.all(
-                    keys.map(function (k) {
-                      return window.caches.delete(k);
-                    })
-                  );
-                })
-                .catch(function () {});
-            }
-          });
+            window.addEventListener('pagehide', function () {
+              try {
+                if (window.sessionStorage.getItem('btm_native_google_auth') === '1') {
+                  return;
+                }
+                window.localStorage.clear();
+                window.sessionStorage.clear();
+              } catch (_) {}
+              if ('caches' in window) {
+                window.caches
+                  .keys()
+                  .then(function (keys) {
+                    return Promise.all(
+                      keys.map(function (k) {
+                        return window.caches.delete(k);
+                      })
+                    );
+                  })
+                  .catch(function () {});
+              }
+            });
+          }
           if ('serviceWorker' in navigator) {
             var regSw = function () {
               navigator.serviceWorker
@@ -145,9 +177,19 @@
         } catch (_) {}
       })();
     </script>
+    <script type="module" crossorigin src="/assets/vite-entry-_2DZMXNS.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-BtDSRbSq.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-icons-Bg53tMQE.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-maps-Ct5644WU.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-react-xmi9eeYe.js">
+    <link rel="modulepreload" crossorigin href="/assets/preload-helper-BhofnfyO.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-firebase-mI4_row8.js">
+    <link rel="modulepreload" crossorigin href="/assets/firestore-account-lookup-OIQcXeAm.js">
+    <link rel="modulepreload" crossorigin href="/assets/runtime-mode-B3k8Jv5n.js">
+    <link rel="modulepreload" crossorigin href="/assets/btm-Dke47efN.js">
+    <link rel="stylesheet" crossorigin href="/assets/vite-entry-KaFz7APs.css">
   </head>
   <body class="bg-[#FF6A00] text-neutral-900 antialiased">
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

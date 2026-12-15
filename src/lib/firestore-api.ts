@@ -50,6 +50,7 @@ import {
 } from './route-distance.ts';
 import {
   ALEGRE_ES_CENTER,
+  ATENDIMENTO_SALDO_MOVS_CONFIG_KEY,
   BTMFOOD_TERMO_CLIENTE,
   BTMFOOD_TERMO_ENTREGADOR,
   BTMFOOD_TERMO_LOJA,
@@ -63,6 +64,7 @@ import {
   TERMS_CONFIG_KEY_ENTREGADOR,
   TERMS_CONFIG_KEY_LOJA,
   WALLET_TOPUPS_CONFIG_KEY,
+  type AtendimentoSaldoMov,
   type CaixaFormaPagamento,
   type CaixaMovimentacao,
   type CaixaPedidoClienteRef,
@@ -76,6 +78,7 @@ import {
   isPedidoCashInDriverHand,
   isPedidoConfirmedPaid,
   isPedidoLockedByAppDriver,
+  parseAtendimentoSaldoMovs,
   parseCaixaMovimentacoes,
   parseCaixaResetAtMs,
   areSameCity,
@@ -2761,6 +2764,331 @@ export async function executeFirestoreApi<T = unknown>(
       saldoReceber
     );
     return { ok: true, saldoReceber, totalPago } as T;
+  }
+
+  // Central de Atendimentos: Editar / Dar / Zerar saldo com registro de quem mexeu + data e hora
+  if (pathname === '/api/adm/atendimentos/saldo' && method === 'POST') {
+    const alvoTipo = String(body.alvoTipo ?? '').trim().toUpperCase();
+    const alvoId = Number(body.alvoId);
+    const operacao = String(body.operacao ?? '').trim().toUpperCase();
+    const valorNum = Number(body.valor ?? 0);
+    const motivoInput = String(body.motivo ?? '').trim().slice(0, 220);
+    const quemMexeu = String(
+      body.admNome ||
+        auth.currentUser?.displayName ||
+        auth.currentUser?.email ||
+        'ADM'
+    )
+      .trim()
+      .slice(0, 120);
+
+    if (
+      alvoTipo !== 'CLIENTE' &&
+      alvoTipo !== 'LOJA' &&
+      alvoTipo !== 'ENTREGADOR'
+    ) {
+      throw new Error('Tipo de cadastro inválido.');
+    }
+    if (!Number.isInteger(alvoId) || alvoId <= 0) {
+      throw new Error('Cadastro inválido.');
+    }
+    if (operacao !== 'EDITAR' && operacao !== 'DAR' && operacao !== 'ZERAR') {
+      throw new Error('Operação de saldo inválida.');
+    }
+
+    const valorCents = Math.max(0, toCents(valorNum));
+    if (operacao === 'DAR' && valorCents <= 0) {
+      throw new Error('Informe um valor maior que R$ 0,00 para dar saldo.');
+    }
+    if (operacao === 'EDITAR' && (!Number.isFinite(valorNum) || valorNum < 0)) {
+      throw new Error('Informe um valor válido (R$ 0,00 ou maior).');
+    }
+
+    const ts = nowIso();
+    const movId = `atd-saldo-${alvoTipo.toLowerCase()}-${alvoId}-${Date.now()}`;
+    let alvoNome = '';
+    let saldoAntesCents = 0;
+    let saldoDepoisCents = 0;
+    let deltaCents = 0;
+
+    if (alvoTipo === 'CLIENTE') {
+      const found = await resolveClienteDocForSaldo(String(alvoId));
+      if (!found) throw new Error('Cliente não encontrado.');
+      alvoNome = found.data.nome || `Cliente #${alvoId}`;
+      const clienteRef = doc(db, 'clientes', found.docId);
+      const resolvedUserUid = String(
+        found.data.uid || found.data.authUid || ''
+      ).trim();
+      const userRef = resolvedUserUid ? doc(db, 'users', resolvedUserUid) : null;
+      const ledgerRef = doc(db, 'transacoesSaldo', movId);
+
+      const txRes = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(clienteRef);
+        if (!snap.exists()) throw new Error('Cliente não encontrado.');
+        const curCents = readSaldoCentsFromClienteDoc(
+          snap.data() as Partial<Cliente & { saldoBTM?: number | string }>
+        );
+        const nextCents =
+          operacao === 'DAR'
+            ? curCents + valorCents
+            : operacao === 'ZERAR'
+            ? 0
+            : valorCents;
+        const dCents = nextCents - curCents;
+        const nextNum = fromCents(nextCents);
+        const nextStr = nextNum.toFixed(2);
+        const deltaNum = fromCents(dCents);
+
+        tx.set(
+          clienteRef,
+          {
+            saldoCreditos: nextStr,
+            saldoBTM: nextNum,
+            updatedAt: ts,
+          },
+          { merge: true }
+        );
+        if (userRef) {
+          tx.set(
+            userRef,
+            {
+              saldoCreditos: nextStr,
+              saldoBTM: nextNum,
+              updatedAt: ts,
+            },
+            { merge: true }
+          );
+        }
+
+        const opLabel =
+          operacao === 'DAR'
+            ? 'Crédito dado pelo ADM'
+            : operacao === 'ZERAR'
+            ? 'Saldo zerado pelo ADM'
+            : 'Saldo editado pelo ADM';
+        const desc = `${opLabel} (${quemMexeu})${
+          motivoInput ? ` · ${motivoInput}` : ''
+        } — Antes: R$ ${fromCents(curCents).toFixed(2).replace('.', ',')} → Agora: R$ ${nextStr.replace('.', ',')}`;
+
+        const ledgerPayload = {
+          id: movId,
+          tipo:
+            operacao === 'DAR'
+              ? 'credito_manual_adm'
+              : operacao === 'ZERAR'
+              ? 'zerar_saldo_adm'
+              : 'ajuste_saldo_adm',
+          clienteId: found.data.id ?? alvoId,
+          clienteDocId: found.docId,
+          userId: resolvedUserUid || null,
+          valorDelta: deltaNum,
+          saldoAntes: fromCents(curCents),
+          saldoDepois: nextNum,
+          quemMexeu,
+          motivo: motivoInput || opLabel,
+          descricao: desc,
+          data: ts,
+          createdAt: ts,
+        };
+        tx.set(ledgerRef, ledgerPayload);
+        if (resolvedUserUid) {
+          tx.set(
+            doc(db, 'users', resolvedUserUid, 'extratoSaldo', movId),
+            ledgerPayload
+          );
+        }
+        return { curCents, nextCents, dCents };
+      });
+      saldoAntesCents = txRes.curCents;
+      saldoDepoisCents = txRes.nextCents;
+      deltaCents = txRes.dCents;
+    } else {
+      const colName = alvoTipo === 'LOJA' ? 'lojas' : 'entregadores';
+      const found = await findDocById<{
+        id: number;
+        nome: string;
+        saldoReceber?: string;
+      }>(colName, alvoId);
+      if (!found) {
+        throw new Error(
+          alvoTipo === 'LOJA' ? 'Loja não encontrada.' : 'Entregador não encontrado.'
+        );
+      }
+      alvoNome = found.data.nome || `${alvoTipo} #${alvoId}`;
+      const targetRef = doc(db, colName, found.docId);
+
+      const txRes = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(targetRef);
+        if (!snap.exists()) {
+          throw new Error(
+            alvoTipo === 'LOJA' ? 'Loja não encontrada.' : 'Entregador não encontrado.'
+          );
+        }
+        const curCents = Math.max(
+          0,
+          toCents((snap.data() as { saldoReceber?: string }).saldoReceber)
+        );
+        const nextCents =
+          operacao === 'DAR'
+            ? curCents + valorCents
+            : operacao === 'ZERAR'
+            ? 0
+            : valorCents;
+        const dCents = nextCents - curCents;
+        tx.set(
+          targetRef,
+          {
+            saldoReceber: fromCents(nextCents).toFixed(2),
+            updatedAt: ts,
+          },
+          { merge: true }
+        );
+        return { curCents, nextCents, dCents };
+      });
+      saldoAntesCents = txRes.curCents;
+      saldoDepoisCents = txRes.nextCents;
+      deltaCents = txRes.dCents;
+    }
+
+    const opText =
+      operacao === 'DAR'
+        ? `Adicionou R$ ${fromCents(valorCents).toFixed(2).replace('.', ',')}`
+        : operacao === 'ZERAR'
+        ? 'Zerou saldo'
+        : `Editou saldo para R$ ${fromCents(saldoDepoisCents).toFixed(2).replace('.', ',')}`;
+
+    const mov: AtendimentoSaldoMov = {
+      id: movId,
+      alvoTipo: alvoTipo as AtendimentoSaldoMov['alvoTipo'],
+      alvoId,
+      alvoNome,
+      operacao: operacao as AtendimentoSaldoMov['operacao'],
+      valorDelta: fromCents(deltaCents).toFixed(2),
+      saldoAntes: fromCents(saldoAntesCents).toFixed(2),
+      saldoDepois: fromCents(saldoDepoisCents).toFixed(2),
+      motivo: motivoInput || opText,
+      quemMexeu,
+      dataHora: ts,
+    };
+
+    const cfgs = await getConfiguracoesFirestore();
+    const existingMovs = parseAtendimentoSaldoMovs(cfgs);
+    await saveJsonConfigArray(
+      ATENDIMENTO_SALDO_MOVS_CONFIG_KEY,
+      [mov, ...existingMovs].slice(0, 600)
+    );
+    await appendRegistro(
+      `ATENDIMENTO_SALDO_${alvoTipo}`,
+      `[${quemMexeu}] ${opText} de ${alvoNome} (${alvoTipo} #${alvoId}) — Antes: R$ ${mov.saldoAntes.replace('.', ',')} → Agora: R$ ${mov.saldoDepois.replace('.', ',')}${
+        motivoInput ? ` · Motivo: ${motivoInput}` : ''
+      }`,
+      mov.saldoDepois
+    );
+
+    return {
+      ok: true,
+      movimentacao: mov,
+      saldoAntes: mov.saldoAntes,
+      saldoDepois: mov.saldoDepois,
+    } as T;
+  }
+
+  const cliExtratoMatch = pathname.match(
+    /^\/api\/adm\/atendimentos\/extrato-cliente\/(\d+)$/
+  );
+  if (cliExtratoMatch && method === 'GET') {
+    const cliId = Number(cliExtratoMatch[1]);
+    const found = await resolveClienteDocForSaldo(String(cliId));
+    const resolvedUid = String(found?.data.uid || found?.data.authUid || '').trim();
+    const entriesMap = new Map<
+      string,
+      {
+        id: string;
+        tipo: string;
+        valorDelta: number;
+        saldoAntes?: number;
+        saldoDepois?: number;
+        descricao: string;
+        quemMexeu?: string;
+        dataHora: string;
+        pedidoId?: number | null;
+      }
+    >();
+
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'transacoesSaldo'), limit(DEFAULT_READ_LIMIT))
+      );
+      for (const d of snap.docs) {
+        const raw = d.data() as Record<string, unknown>;
+        const matchesCli =
+          Number(raw.clienteId) === cliId ||
+          (found?.docId && String(raw.clienteDocId ?? '') === found.docId) ||
+          (resolvedUid && String(raw.userId ?? '') === resolvedUid);
+        if (!matchesCli) continue;
+        const ts = String(raw.data || raw.createdAt || '');
+        const rawDelta =
+          raw.valorDelta !== undefined
+            ? Number(raw.valorDelta)
+            : raw.valor !== undefined
+            ? Number(raw.valor)
+            : 0;
+        entriesMap.set(d.id, {
+          id: d.id,
+          tipo: String(raw.tipo || 'movimentacao'),
+          valorDelta: Number.isFinite(rawDelta) ? rawDelta : 0,
+          saldoAntes:
+            raw.saldoAntes !== undefined ? Number(raw.saldoAntes) : undefined,
+          saldoDepois:
+            raw.saldoDepois !== undefined ? Number(raw.saldoDepois) : undefined,
+          descricao: String(raw.descricao || raw.motivo || 'Movimentação de saldo'),
+          quemMexeu: raw.quemMexeu ? String(raw.quemMexeu) : undefined,
+          dataHora: ts,
+          pedidoId: raw.pedidoId ? Number(raw.pedidoId) : null,
+        });
+      }
+    } catch {
+      // fallback seguro se coleção ainda não estiver populada
+    }
+
+    if (resolvedUid) {
+      try {
+        const subSnap = await getDocs(
+          query(collection(db, 'users', resolvedUid, 'extratoSaldo'), limit(200))
+        );
+        for (const d of subSnap.docs) {
+          if (entriesMap.has(d.id)) continue;
+          const raw = d.data() as Record<string, unknown>;
+          const ts = String(raw.data || raw.createdAt || '');
+          const rawDelta =
+            raw.valorDelta !== undefined
+              ? Number(raw.valorDelta)
+              : raw.valor !== undefined
+              ? Number(raw.valor)
+              : 0;
+          entriesMap.set(d.id, {
+            id: d.id,
+            tipo: String(raw.tipo || 'movimentacao'),
+            valorDelta: Number.isFinite(rawDelta) ? rawDelta : 0,
+            saldoAntes:
+              raw.saldoAntes !== undefined ? Number(raw.saldoAntes) : undefined,
+            saldoDepois:
+              raw.saldoDepois !== undefined ? Number(raw.saldoDepois) : undefined,
+            descricao: String(raw.descricao || raw.motivo || 'Movimentação de saldo'),
+            quemMexeu: raw.quemMexeu ? String(raw.quemMexeu) : undefined,
+            dataHora: ts,
+            pedidoId: raw.pedidoId ? Number(raw.pedidoId) : null,
+          });
+        }
+      } catch {
+        // subcoleção opcional
+      }
+    }
+
+    const items = Array.from(entriesMap.values()).sort(
+      (a, b) => Date.parse(b.dataHora || '') - Date.parse(a.dataHora || '')
+    );
+    return { items } as T;
   }
 
   if (pathname === '/api/adm/backup-lojas' && method === 'GET') {
