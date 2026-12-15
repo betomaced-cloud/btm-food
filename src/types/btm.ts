@@ -1000,6 +1000,14 @@ export const DEFAULT_TAXA_LOJA_APP_PCT = 4.7;
 export const DEFAULT_ENTREGADOR_APP_TAXA_INICIAL = 3.5;
 export const DEFAULT_ENTREGADOR_APP_VALOR_KM = 1.0;
 
+// Programa de Fidelidade BTMFood — parâmetros sustentáveis (impossível gerar prejuízo ao App)
+export const DEFAULT_FIDELIDADE_ATIVA = true;
+export const DEFAULT_FIDELIDADE_CASHBACK_PCT = 1; // 1% sobre produtos pagos em dinheiro novo (sem frete e sem saldo BTM)
+export const MAX_SAFE_FIDELIDADE_CASHBACK_PCT = 2; // Trava máxima de segurança (2%)
+export const DEFAULT_FIDELIDADE_TETO_LUCRO_APP_PCT = 25; // Cashback nunca consome mais que 25% do valorApp do pedido
+export const MAX_SAFE_FIDELIDADE_TETO_LUCRO_APP_PCT = 40;
+export const DEFAULT_FIDELIDADE_MIN_RESGATE = 20; // R$ 20,00 (2.000 pontos)
+
 export const DEFAULT_TRANSITO_MENSAGENS: string[] = [
   'Use sempre o capacete bem afivelado — sua segurança vem em primeiro lugar.',
   'Respeite o sinal vermelho e a faixa de pedestres em todas as entregas.',
@@ -1034,6 +1042,10 @@ export interface GfoodPlatformRules {
   lojaEntregadorUrl: string;
   transitoMensagensAtivo: boolean;
   transitoMensagens: string[];
+  fidelidadeAtiva: boolean;
+  fidelidadeCashbackPct: number;
+  fidelidadeTetoLucroAppPct: number;
+  fidelidadeMinimoResgate: number;
   tabelaTaxasLoja: GfoodStoreFeeRow[];
 }
 
@@ -1167,6 +1179,35 @@ export function parseGfoodPlatformRules(
         .filter(Boolean);
       return lines.length > 0 ? lines : DEFAULT_TRANSITO_MENSAGENS;
     })(),
+    fidelidadeAtiva:
+      String(strMap.fidelidade_ativa ?? String(DEFAULT_FIDELIDADE_ATIVA)).toLowerCase() !== 'false',
+    fidelidadeCashbackPct: Math.min(
+      MAX_SAFE_FIDELIDADE_CASHBACK_PCT,
+      Math.max(
+        0,
+        Math.round(
+          (numMap.fidelidade_cashback_pct ?? DEFAULT_FIDELIDADE_CASHBACK_PCT) * 100
+        ) / 100
+      )
+    ),
+    fidelidadeTetoLucroAppPct: Math.min(
+      MAX_SAFE_FIDELIDADE_TETO_LUCRO_APP_PCT,
+      Math.max(
+        0,
+        Math.round(
+          (numMap.fidelidade_teto_lucro_app_pct ?? DEFAULT_FIDELIDADE_TETO_LUCRO_APP_PCT) * 100
+        ) / 100
+      )
+    ),
+    fidelidadeMinimoResgate: Math.min(
+      200,
+      Math.max(
+        5,
+        Math.round(
+          (numMap.fidelidade_minimo_resgate ?? DEFAULT_FIDELIDADE_MIN_RESGATE) * 100
+        ) / 100
+      )
+    ),
     tabelaTaxasLoja: parseGfoodStoreFeeTable(Array.isArray(configs) ? configs : []),
   };
 }
@@ -2058,10 +2099,10 @@ export function calculateOrderPricing(params: {
     totalCents: appDeliveryTotalCents,
   };
 
-  const taxaEntregaCents = qualifiesFreeShipping ? 0 : feeLookup.totalCents;
-  const grossTotalCents = subtotalCents + taxaEntregaCents;
-  const descontoCents = Math.min(grossTotalCents, Math.max(0, toCents(descontoCupom)));
-  const valorTotalCents = Math.max(0, subtotalCents + taxaEntregaCents - descontoCents);
+  const freteRealCents =
+    isPickup || feeLookup.foraAreaEntrega ? 0 : feeLookup.totalCents;
+  const taxaEntregaCents = qualifiesFreeShipping ? 0 : freteRealCents;
+  const freteSubsidiadoLojaCents = qualifiesFreeShipping ? freteRealCents : 0;
 
   const taxaEntregadorAppPct = Math.min(
     100,
@@ -2084,26 +2125,83 @@ export function calculateOrderPricing(params: {
     platformRules,
   });
 
-  if (isPickup || feeLookup.foraAreaEntrega || taxaEntregaCents <= 0) {
+  // Mesmo com Frete Grátis promocional da loja, o entregador do app recebe seu frete real
+  // (o subsídio do frete grátis sai da parte da loja que ativou a promoção, nunca zerando o entregador).
+  if (isPickup || feeLookup.foraAreaEntrega || freteRealCents <= 0) {
     valorEntregadorCents = 0;
     ganhoAppEntregaCents = 0;
   } else {
     ganhoAppEntregaCents = Math.round(
-      (taxaEntregaCents * taxaEntregadorAppPct) / 100
+      (freteRealCents * taxaEntregadorAppPct) / 100
     );
-    valorEntregadorCents = Math.max(0, taxaEntregaCents - ganhoAppEntregaCents);
+    valorEntregadorCents = Math.max(0, freteRealCents - ganhoAppEntregaCents);
   }
 
-  // Cupom descontado primeiro do lucro do app; se exceder o lucro bruto, abate do repasse da loja
-  // garantindo que valorLoja + valorEntregador + ganhoAppTotal === valorTotalCliente (Caixa nunca negativo)
-  const ganhoAppBrutoCents = ganhoAppEntregaCents + taxaPedidoLojaCents;
-  const cupomAbsorvidoAppCents = Math.min(ganhoAppBrutoCents, descontoCents);
-  const cupomExcedenteCents = Math.max(0, descontoCents - cupomAbsorvidoAppCents);
-  const ganhoAppTotalCents = Math.max(0, ganhoAppBrutoCents - cupomAbsorvidoAppCents);
+  const grossTotalCents = subtotalCents + taxaEntregaCents;
+  // Proteção contra prejuízo: cupom nunca pode zerar o repasse devido ao entregador do app
+  const maxCouponAllowedCents =
+    valorEntregadorCents > 0
+      ? Math.max(0, grossTotalCents - valorEntregadorCents)
+      : grossTotalCents;
+  const descontoCents = Math.min(
+    maxCouponAllowedCents,
+    Math.max(0, toCents(descontoCupom))
+  );
+  const valorTotalCents = Math.max(0, grossTotalCents - descontoCents);
+
+  // Distribuição contábil exata (Zero Prejuízo):
+  // 1) Subsídio de Frete Grátis sai primeiro do repasse bruto da loja.
+  // 2) Cupom sai primeiro do ganho bruto do app; eventual excedente abate do repasse da loja.
+  // 3) Garante SEMPRE: valorLoja + valorEntregador + ganhoAppTotal === valorTotalCliente (0 centavo de diferença).
   const valorLojaBrutoCents = Math.max(0, subtotalCents - taxaPedidoLojaCents);
-  let valorLojaCents = Math.max(0, valorLojaBrutoCents - cupomExcedenteCents);
-  if (valorLojaCents + valorEntregadorCents + ganhoAppTotalCents > valorTotalCents) {
-    valorEntregadorCents = Math.max(0, valorTotalCents - valorLojaCents - ganhoAppTotalCents);
+  const subsidioCobertoLojaCents = Math.min(
+    valorLojaBrutoCents,
+    freteSubsidiadoLojaCents
+  );
+  const subsidioExcedenteCents = Math.max(
+    0,
+    freteSubsidiadoLojaCents - subsidioCobertoLojaCents
+  );
+  const ganhoAppBrutoCents = ganhoAppEntregaCents + taxaPedidoLojaCents;
+  const deducaoAppCents = Math.min(
+    ganhoAppBrutoCents,
+    descontoCents + subsidioExcedenteCents
+  );
+  const ganhoAppTotalCents = Math.max(0, ganhoAppBrutoCents - deducaoAppCents);
+  const cupomExcedenteCents = Math.max(
+    0,
+    descontoCents + subsidioExcedenteCents - deducaoAppCents
+  );
+  let valorLojaCents = Math.max(
+    0,
+    valorLojaBrutoCents - subsidioCobertoLojaCents - cupomExcedenteCents
+  );
+
+  const somaSplitCents =
+    valorLojaCents + valorEntregadorCents + ganhoAppTotalCents;
+  if (somaSplitCents > valorTotalCents) {
+    const excesso = somaSplitCents - valorTotalCents;
+    const abateLoja = Math.min(valorLojaCents, excesso);
+    valorLojaCents -= abateLoja;
+    const rem1 = excesso - abateLoja;
+    const abateApp = Math.min(ganhoAppTotalCents, rem1);
+    const nextApp = ganhoAppTotalCents - abateApp;
+    const rem2 = rem1 - abateApp;
+    valorEntregadorCents = Math.max(0, valorEntregadorCents - rem2);
+    return {
+      distanciaKm: safeDist,
+      kmExtras: 0,
+      foraAreaEntrega: feeLookup.foraAreaEntrega,
+      subtotal: fromCents(subtotalCents),
+      taxaEntregaCliente: fromCents(taxaEntregaCents),
+      descontoCupom: fromCents(descontoCents),
+      valorTotalCliente: fromCents(valorTotalCents),
+      valorEntregador: fromCents(valorEntregadorCents),
+      taxaPedidoLoja: fromCents(taxaPedidoLojaCents),
+      valorLoja: fromCents(valorLojaCents),
+      ganhoAppEntrega: fromCents(Math.min(ganhoAppEntregaCents, nextApp)),
+      ganhoAppTotal: fromCents(nextApp),
+    };
   }
 
   return {
@@ -2117,7 +2215,7 @@ export function calculateOrderPricing(params: {
     valorEntregador: fromCents(valorEntregadorCents),
     taxaPedidoLoja: fromCents(taxaPedidoLojaCents),
     valorLoja: fromCents(valorLojaCents),
-    ganhoAppEntrega: fromCents(ganhoAppEntregaCents),
+    ganhoAppEntrega: fromCents(Math.min(ganhoAppEntregaCents, ganhoAppTotalCents)),
     ganhoAppTotal: fromCents(ganhoAppTotalCents),
   };
 }
@@ -3109,13 +3207,153 @@ export function isOrderRatedByCustomer(
   return Number.isFinite(driverStars) && driverStars >= 1;
 }
 
+export interface OrderLoyaltyCalculation {
+  pontos: number;
+  reais: number;
+  baseElegivelCents: number;
+  tetoLucroAppCents: number;
+  cappedByProfit: boolean;
+}
+
+/**
+ * Calcula pontos de fidelidade de forma 100% sustentável (Anti-Prejuízo):
+ * 1. Incide apenas sobre o valor de produtos efetivamente pago em dinheiro novo
+ *    (exclui frete, cupons e pagamentos feitos com Saldo BTM, evitando bola de neve).
+ * 2. Aplica teto rígido sobre o lucro real do App (valorApp) no pedido (padrão máx. 25%),
+ *    garantindo que o App nunca pague mais cashback do que lucrou.
+ * 3. Bloqueia pontos em pedidos cancelados, devolvidos, reembolsados ou com valorApp <= 0.
+ * 1 ponto = R$ 0,01.
+ */
+export function calculateOrderLoyaltyPoints(
+  pedido: Partial<
+    Pick<
+      Pedido,
+      | 'status'
+      | 'devolucaoStatus'
+      | 'valorTotal'
+      | 'subtotal'
+      | 'taxaEntrega'
+      | 'descontoCupom'
+      | 'creditoUsado'
+      | 'valorApp'
+    >
+  >,
+  rules?: Partial<
+    Pick<
+      GfoodPlatformRules,
+      'fidelidadeAtiva' | 'fidelidadeCashbackPct' | 'fidelidadeTetoLucroAppPct'
+    >
+  >
+): OrderLoyaltyCalculation {
+  if (rules?.fidelidadeAtiva === false) {
+    return { pontos: 0, reais: 0, baseElegivelCents: 0, tetoLucroAppCents: 0, cappedByProfit: false };
+  }
+  const status = String(pedido.status ?? '');
+  if (
+    status === 'CANCELADO' ||
+    status === 'DEVOLVIDO' ||
+    status === 'NAO_DEVOLVIDO' ||
+    pedido.devolucaoStatus === 'DEVOLVIDO'
+  ) {
+    return { pontos: 0, reais: 0, baseElegivelCents: 0, tetoLucroAppCents: 0, cappedByProfit: false };
+  }
+
+  const totalCents = Math.max(0, toCents(pedido.valorTotal));
+  const freteCents = Math.max(0, toCents(pedido.taxaEntrega));
+  const rawSubCents = Math.max(0, toCents(pedido.subtotal));
+  const subtotalCents = rawSubCents > 0 ? rawSubCents : Math.max(0, totalCents - freteCents);
+  const descontoCents = Math.max(0, toCents(pedido.descontoCupom));
+  const creditoUsadoCents = Math.max(0, toCents(pedido.creditoUsado));
+  const valorAppCents = Math.max(0, toCents(pedido.valorApp));
+
+  if (totalCents <= 0 || valorAppCents <= 0) {
+    return { pontos: 0, reais: 0, baseElegivelCents: 0, tetoLucroAppCents: 0, cappedByProfit: false };
+  }
+
+  // Exclui frete, cupons e parte paga com Saldo BTM (impede loop infinito de pontos sobre pontos)
+  const valorProdutosLiquidoCents = Math.max(0, subtotalCents - descontoCents);
+  const pagoDinheiroNovoCents = Math.max(0, totalCents - creditoUsadoCents);
+  const baseElegivelCents = Math.min(valorProdutosLiquidoCents, pagoDinheiroNovoCents);
+  if (baseElegivelCents <= 0) {
+    return { pontos: 0, reais: 0, baseElegivelCents: 0, tetoLucroAppCents: 0, cappedByProfit: false };
+  }
+
+  const cashbackPct = Math.min(
+    MAX_SAFE_FIDELIDADE_CASHBACK_PCT,
+    Math.max(
+      0,
+      Number.isFinite(rules?.fidelidadeCashbackPct)
+        ? Number(rules?.fidelidadeCashbackPct)
+        : DEFAULT_FIDELIDADE_CASHBACK_PCT
+    )
+  );
+  const tetoLucroPct = Math.min(
+    MAX_SAFE_FIDELIDADE_TETO_LUCRO_APP_PCT,
+    Math.max(
+      0,
+      Number.isFinite(rules?.fidelidadeTetoLucroAppPct)
+        ? Number(rules?.fidelidadeTetoLucroAppPct)
+        : DEFAULT_FIDELIDADE_TETO_LUCRO_APP_PCT
+    )
+  );
+
+  const rawPointsCents = Math.floor((baseElegivelCents * cashbackPct) / 100);
+  const tetoLucroAppCents = Math.floor((valorAppCents * tetoLucroPct) / 100);
+  const pontos = Math.max(0, Math.min(rawPointsCents, tetoLucroAppCents));
+
+  return {
+    pontos,
+    reais: fromCents(pontos),
+    baseElegivelCents,
+    tetoLucroAppCents,
+    cappedByProfit: rawPointsCents > tetoLucroAppCents,
+  };
+}
+
 export function isOrderEligibleForLoyaltyPoints(
   pedido: Pick<
     Pedido,
-    'status' | 'valorTotal' | 'tipoEntrega' | 'avaliacaoLoja' | 'avaliacaoEntregador'
+    | 'status'
+    | 'valorTotal'
+    | 'tipoEntrega'
+    | 'avaliacaoLoja'
+    | 'avaliacaoEntregador'
+  > &
+    Partial<
+      Pick<
+        Pedido,
+        | 'devolucaoStatus'
+        | 'subtotal'
+        | 'taxaEntrega'
+        | 'descontoCupom'
+        | 'creditoUsado'
+        | 'valorApp'
+        | 'pixConfirmado'
+        | 'formaPagamento'
+      >
+    >,
+  rules?: Partial<
+    Pick<
+      GfoodPlatformRules,
+      'fidelidadeAtiva' | 'fidelidadeCashbackPct' | 'fidelidadeTetoLucroAppPct'
+    >
   >
 ): boolean {
-  return Number(pedido.valorTotal || 0) > 0 && isOrderRatedByCustomer(pedido);
+  if (!isOrderRatedByCustomer(pedido)) return false;
+  if (pedido.devolucaoStatus === 'DEVOLVIDO') return false;
+  if (
+    pedido.formaPagamento !== undefined &&
+    !isPedidoConfirmedPaid({
+      status: pedido.status,
+      pixConfirmado: Boolean(pedido.pixConfirmado),
+      formaPagamento: pedido.formaPagamento,
+      creditoUsado: pedido.creditoUsado ?? '0.00',
+      valorTotal: pedido.valorTotal,
+    })
+  ) {
+    return false;
+  }
+  return calculateOrderLoyaltyPoints(pedido, rules).pontos > 0;
 }
 
 // =========================================================================
@@ -3156,7 +3394,8 @@ export type CaixaMovimentacaoTipo =
   | 'PAGAMENTO_ENTREGADOR'
   | 'DEVOLUCAO_CLIENTE'
   | 'RECEBIMENTO_LOJA'
-  | 'RECEBIMENTO_ENTREGADOR';
+  | 'RECEBIMENTO_ENTREGADOR'
+  | 'RESGATE_FIDELIDADE';
 
 export type CaixaFormaPagamento =
   | 'Pix'
@@ -3225,6 +3464,98 @@ export function getPedidoEffectiveTotalCents(
       toCents(pedido.valorApp)
   );
   return fromSplit;
+}
+
+export interface OrderFinancialAuditResult {
+  totalClienteCents: number;
+  valorLojaCents: number;
+  valorEntregadorCents: number;
+  valorAppCents: number;
+  gorjetaCents: number;
+  somaDistribuicaoCents: number;
+  diferencaCents: number;
+  ok: boolean;
+  motivo?: string;
+}
+
+/**
+ * Audita o fechamento contábil de um pedido:
+ * garante que Valor Loja + Valor Entregador + Taxa App === Total Pago pelo Cliente
+ * sem centavos sobrando ou faltando (Zero Prejuízo).
+ */
+export function auditOrderFinancialSplit(
+  pedido: Pick<
+    Pedido,
+    | 'status'
+    | 'valorTotal'
+    | 'subtotal'
+    | 'taxaEntrega'
+    | 'descontoCupom'
+    | 'valorLoja'
+    | 'valorEntregador'
+    | 'valorApp'
+    | 'gorjetaEntregador'
+    | 'gorjetaPaga'
+  >
+): OrderFinancialAuditResult {
+  const totalClienteCents = getPedidoEffectiveTotalCents(pedido);
+  const valorLojaCents = toCents(pedido.valorLoja);
+  const valorEntregadorCents = toCents(pedido.valorEntregador);
+  const valorAppCents = toCents(pedido.valorApp);
+  const gorjetaCents = pedido.gorjetaPaga
+    ? Math.max(0, toCents(pedido.gorjetaEntregador))
+    : 0;
+  const somaDistribuicaoCents =
+    valorLojaCents + valorEntregadorCents + valorAppCents;
+  const diferencaCents = totalClienteCents - somaDistribuicaoCents;
+
+  if (
+    pedido.status === 'CANCELADO' ||
+    pedido.status === 'DEVOLVIDO' ||
+    pedido.status === 'NAO_DEVOLVIDO'
+  ) {
+    return {
+      totalClienteCents,
+      valorLojaCents,
+      valorEntregadorCents,
+      valorAppCents,
+      gorjetaCents,
+      somaDistribuicaoCents,
+      diferencaCents: 0,
+      ok: true,
+    };
+  }
+
+  if (valorLojaCents < 0 || valorEntregadorCents < 0 || valorAppCents < 0) {
+    return {
+      totalClienteCents,
+      valorLojaCents,
+      valorEntregadorCents,
+      valorAppCents,
+      gorjetaCents,
+      somaDistribuicaoCents,
+      diferencaCents,
+      ok: false,
+      motivo: 'Valor negativo detectado no repasse',
+    };
+  }
+
+  const ok = Math.abs(diferencaCents) <= 1;
+  return {
+    totalClienteCents,
+    valorLojaCents,
+    valorEntregadorCents,
+    valorAppCents,
+    gorjetaCents,
+    somaDistribuicaoCents,
+    diferencaCents,
+    ok,
+    motivo: ok
+      ? undefined
+      : diferencaCents < 0
+      ? `Repasses excedem o total pago pelo cliente em ${formatBRL(Math.abs(diferencaCents) / 100)}`
+      : `Diferença não alocada de ${formatBRL(diferencaCents / 100)}`,
+  };
 }
 
 export const LOJA_LOCKED_BY_DRIVER_ERROR =

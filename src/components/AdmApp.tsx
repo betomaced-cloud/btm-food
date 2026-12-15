@@ -101,6 +101,7 @@ import {
   getPlatformPixConfig,
   getVehicleMaxKm,
   isEmailLikePixKey,
+  isPedidoConfirmedPaid,
   isSameDay,
   maskCpf,
   maskCpfOrCnpj,
@@ -1508,7 +1509,10 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   const computeSocioEarnedCents = useCallback(
     (socio: Socio) => {
       const regras = Array.isArray(socio.cidadesRegras) ? socio.cidadesRegras : [];
-      const validOrders = data.pedidos.filter((p) => p.status !== 'CANCELADO');
+      // Só contabiliza lucro de sócio em pedidos efetivamente ENTREGUES e com pagamento confirmado
+      const validOrders = data.pedidos.filter(
+        (p) => p.status === 'ENTREGUE' && isPedidoConfirmedPaid(p)
+      );
       if (regras.length === 0) {
         const pct = Number(socio.participacaoPct) || 0;
         const appTotalCents = validOrders.reduce((acc, p) => acc + toCents(p.valorApp), 0);
@@ -1607,6 +1611,10 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     for (const p of data.pedidos) {
       if (p.status === 'CANCELADO' || p.status === 'DEVOLVIDO' || p.status === 'NAO_DEVOLVIDO') {
         prejuizosCents += toCents(p.devolucaoValorAjuste) + toCents(p.taxaDevolucaoKm);
+        continue;
+      }
+      // Ignora pedidos ainda aguardando pagamento Pix (não entram como receita nem repasse)
+      if (!isPedidoConfirmedPaid(p)) {
         continue;
       }
       const vApp = toCents(p.valorApp);

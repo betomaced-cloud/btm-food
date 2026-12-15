@@ -68,9 +68,11 @@ import {
   type CaixaFormaPagamento,
   type CaixaMovimentacao,
   type CaixaPedidoClienteRef,
+  calculateOrderLoyaltyPoints,
   computeCardInstallmentDetails,
   formatCaixaFormaFromPedido,
   getPedidoEffectiveTotalCents,
+  isOrderEligibleForLoyaltyPoints,
   isPedidoCashInDriverHand,
   isPedidoConfirmedPaid,
   parseCaixaMovimentacoes,
@@ -4027,7 +4029,6 @@ export async function resgatarFidelidadeCliente(
 
   const nowMs = Date.now();
   const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
-  const MIN_REDEEM_CENTS = 2000; // R$ 20,00
 
   return await db.transaction(async (tx) => {
     const [cli] = await tx
@@ -4039,11 +4040,20 @@ export async function resgatarFidelidadeCliente(
       throw new ValidationError('Cliente não encontrado.');
     }
 
-    const [cfgRow] = await tx
-      .select()
-      .from(configuracoes)
-      .where(eq(configuracoes.chave, LOYALTY_REDEEMED_ORDERS_CONFIG_KEY))
-      .limit(1);
+    const allConfigs = await tx.select().from(configuracoes);
+    const platformRules = parseGfoodPlatformRules(allConfigs);
+    if (!platformRules.fidelidadeAtiva) {
+      throw new ValidationError('O Programa de Fidelidade está temporariamente pausado.');
+    }
+    const MIN_REDEEM_CENTS = Math.max(
+      500,
+      toCents(platformRules.fidelidadeMinimoResgate)
+    );
+    const minResgateLabel = fromCents(MIN_REDEEM_CENTS).toFixed(2).replace('.', ',');
+
+    const cfgRow = allConfigs.find(
+      (c) => c.chave === LOYALTY_REDEEMED_ORDERS_CONFIG_KEY
+    );
 
     let redeemedSet = new Set<number>();
     try {
@@ -4060,20 +4070,35 @@ export async function resgatarFidelidadeCliente(
       .from(pedidos)
       .where(eq(pedidos.clienteId, clienteId));
 
+    const metaMap = parsePedidoDeliveryMetaMap(allConfigs);
+
     const eligibleIds: number[] = [];
     let totalPontos = 0;
 
     for (const p of clientPedidos) {
       if (!uniqueIds.includes(p.id)) continue;
       if (redeemedSet.has(p.id)) continue;
-      if (p.status !== 'ENTREGUE') continue;
-      const isRetirada = p.tipoEntrega === 'RETIRADA';
-      if (!isRetirada && Number(p.avaliacaoEntregador ?? 0) < 1) continue;
+      const orderMeta = metaMap[String(p.id)];
+      const pForLoyalty = {
+        status: p.status as any,
+        devolucaoStatus: p.devolucaoStatus as any,
+        valorTotal: String(p.valorTotal ?? '0.00'),
+        subtotal: String(p.subtotal ?? '0.00'),
+        taxaEntrega: String(p.taxaEntrega ?? '0.00'),
+        descontoCupom: String(p.descontoCupom ?? '0.00'),
+        creditoUsado: String(p.creditoUsado ?? '0.00'),
+        valorApp: String(p.valorApp ?? '0.00'),
+        tipoEntrega: p.tipoEntrega as any,
+        avaliacaoLoja: orderMeta?.avaliacaoLoja ?? null,
+        avaliacaoEntregador: p.avaliacaoEntregador,
+        pixConfirmado: Boolean(p.pixConfirmado),
+        formaPagamento: p.formaPagamento as any,
+      };
+      if (!isOrderEligibleForLoyaltyPoints(pForLoyalty, platformRules)) continue;
       const createdMs = p.createdAt ? new Date(p.createdAt).getTime() : NaN;
       if (Number.isFinite(createdMs) && nowMs - createdMs > ONE_YEAR_MS) continue;
 
-      const valorPedido = Math.max(0, Number(p.valorTotal || 0));
-      const pontos = Math.round(valorPedido * 0.044 * 100);
+      const { pontos } = calculateOrderLoyaltyPoints(pForLoyalty, platformRules);
       if (pontos <= 0) continue;
 
       totalPontos += pontos;
@@ -4082,7 +4107,7 @@ export async function resgatarFidelidadeCliente(
 
     if (eligibleIds.length === 0 || totalPontos < MIN_REDEEM_CENTS) {
       throw new ValidationError(
-        'Você precisa de pelo menos R$ 20,00 em pontos elegíveis e não resgatados para trocar por saldo.'
+        `Você precisa de pelo menos R$ ${minResgateLabel} em pontos elegíveis e não resgatados para trocar por saldo.`
       );
     }
 
@@ -4110,6 +4135,39 @@ export async function resgatarFidelidadeCliente(
       .where(eq(clientes.id, clienteId));
 
     const valorResgatado = fromCents(totalPontos);
+    const valorStr = valorResgatado.toFixed(2);
+    const caixaRow = allConfigs.find(
+      (c) => c.chave === CAIXA_MOVIMENTACOES_CONFIG_KEY
+    );
+    const existingMovs = parseCaixaMovimentacoes(allConfigs);
+    const movFidelidade: CaixaMovimentacao = {
+      id: `cx-fid-${clienteId}-${Date.now()}`,
+      tipo: 'RESGATE_FIDELIDADE',
+      direcao: 'SAIDA',
+      valor: valorStr,
+      dataHora: new Date().toISOString(),
+      quemFez: 'Programa de Fidelidade',
+      paraQuem: cli.nome || `Cliente #${clienteId}`,
+      motivo: `Resgate Fidelidade (${totalPontos} pts) - ${eligibleIds.length} pedido(s)`,
+      formaPagamento: 'Crédito no App',
+      status: 'PAGO',
+      alvoId: clienteId,
+      alvoTipo: 'CLIENTE',
+      clienteNome: cli.nome || `Cliente #${clienteId}`,
+    };
+    const nextMovsJson = JSON.stringify([movFidelidade, ...existingMovs].slice(0, 1500));
+    if (caixaRow) {
+      await tx
+        .update(configuracoes)
+        .set({ valor: nextMovsJson })
+        .where(eq(configuracoes.chave, CAIXA_MOVIMENTACOES_CONFIG_KEY));
+    } else {
+      await tx.insert(configuracoes).values({
+        chave: CAIXA_MOVIMENTACOES_CONFIG_KEY,
+        valor: nextMovsJson,
+      });
+    }
+
     await logRegistro(
       'RESGATE_FIDELIDADE',
       `Cliente #${clienteId} resgatou ${totalPontos} pontos (+R$ ${valorResgatado

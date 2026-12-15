@@ -78,6 +78,7 @@ import {
   BLOCKED_DELIVERED_CANCEL_LOG,
   areSameCity,
   calculateCustomerStoreFreight,
+  calculateOrderLoyaltyPoints,
   canClienteCancelPedido,
   computeCardInstallmentDetails,
   CustomerStoreFreightInfo,
@@ -206,8 +207,6 @@ function formatCardExpiryInput(value: string): string {
   return `${digits.slice(0, 2)}/${digits.slice(2)}`;
 }
 
-const LOYALTY_CASHBACK_RATE = 0.044;
-const LOYALTY_MIN_REDEEM_REAIS = 20;
 const LOYALTY_VALIDITY_DAYS = 365;
 const LOYALTY_WARN_BEFORE_DAYS = 7;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -249,17 +248,6 @@ function writeLoyaltyNotifTracker(
   } catch {
     // ignore storage errors
   }
-}
-
-function computeOrderLoyalty(valorPedido: number): {
-  reais: number;
-  pontos: number;
-} {
-  const safeVal = Math.max(0, Number(valorPedido) || 0);
-  if (safeVal <= 0) return { reais: 0, pontos: 0 };
-  const reais = Math.round(safeVal * LOYALTY_CASHBACK_RATE * 100) / 100;
-  const pontos = Math.round(reais * 100);
-  return { reais, pontos };
 }
 
 function formatBrDate(date: Date): string {
@@ -4550,7 +4538,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       await onRefresh();
       const earnedPts =
         modalOrder && Number(modalOrder.valorTotal || 0) > 0
-          ? computeOrderLoyalty(Number(modalOrder.valorTotal || 0)).pontos
+          ? calculateOrderLoyaltyPoints(modalOrder, platformRules).pontos
           : 0;
       const tipMsg =
         gorjetaCents > 0
@@ -4675,18 +4663,19 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const loyaltySummary = useMemo(() => {
     const redeemedSet = new Set(loyaltyState.redeemedOrderIds);
+    const minRedeemReais = Math.max(5, platformRules.fidelidadeMinimoResgate || 20);
     // Regra obrigatória: só acumula pontos no Programa de Fidelidade o pedido
-    // com entrega concluída E avaliado com estrelas para a loja e o entregador.
+    // pago, com entrega concluída E avaliado com estrelas, usando fórmula sustentável anti-prejuízo.
     const qualifyingOrders = (activeCliente
       ? data.pedidos.filter(
           (p) =>
             (p.clienteId === activeCliente.id ||
               (activeCliente.nome && p.clienteNome === activeCliente.nome)) &&
-            isOrderEligibleForLoyaltyPoints(p)
+            isOrderEligibleForLoyaltyPoints(p, platformRules)
         )
       : []
     ).map((p) => {
-      const { reais, pontos } = computeOrderLoyalty(Number(p.valorTotal || 0));
+      const { reais, pontos } = calculateOrderLoyaltyPoints(p, platformRules);
       const lojaNome = lojaById[p.lojaId]?.nome ?? 'BTMFood';
       const redeemed = Boolean(p.fidelidadeResgatada) || redeemedSet.has(p.id);
       const expiry = computeLoyaltyExpiry(p.createdAt, loyaltyNowMs);
@@ -4722,11 +4711,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       Math.round((loyaltyState.totalRedeemedReais + saldoParaResgatar) * 100) / 100;
     const faltamParaResgatar = Math.max(
       0,
-      Math.round((LOYALTY_MIN_REDEEM_REAIS - saldoParaResgatar) * 100) / 100
+      Math.round((minRedeemReais - saldoParaResgatar) * 100) / 100
     );
     const progressoPct = Math.min(
       100,
-      Math.round((saldoParaResgatar / LOYALTY_MIN_REDEEM_REAIS) * 100)
+      Math.round((saldoParaResgatar / minRedeemReais) * 100)
     );
 
     return {
@@ -4736,10 +4725,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       saldoParaResgatar,
       voceJaGanhou,
       faltamParaResgatar,
+      minRedeemReais,
       progressoPct,
-      canRedeem: saldoParaResgatar >= LOYALTY_MIN_REDEEM_REAIS,
+      canRedeem:
+        platformRules.fidelidadeAtiva && saldoParaResgatar >= minRedeemReais,
     };
-  }, [activeCliente, data.pedidos, lojaById, loyaltyState, loyaltyNowMs]);
+  }, [activeCliente, data.pedidos, lojaById, loyaltyState, loyaltyNowMs, platformRules]);
 
   // Notificação automática: 7 dias antes de vencer e no dia que vencer (sem duplicar)
   useEffect(() => {
@@ -5188,7 +5179,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   : `${remainingMins}min`;
               const ptsPreview =
                 Number(deliveredOrder.valorTotal || 0) > 0
-                  ? computeOrderLoyalty(Number(deliveredOrder.valorTotal || 0)).pontos
+                  ? calculateOrderLoyaltyPoints(deliveredOrder, platformRules).pontos
                   : 0;
               return (
                 <div
@@ -5340,12 +5331,18 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   )}
 
                   {p.status === 'EM_ENTREGA' && p.chegouClienteEm && (
-                    <div className="bg-amber-50 border-2 border-amber-400 rounded-xl px-3.5 py-2.5 text-xs font-bold text-amber-950">
-                      O entregador chegou ao endereço! Aguardando até 15 min — informe o código{' '}
-                      <span className="font-mono-num text-[#FF6A00] font-extrabold">
-                        {p.codigoEntrega}
-                      </span>{' '}
-                      para receber antes que retorne à loja.
+                    <div className="bg-amber-50 border-2 border-amber-500 rounded-2xl p-4 text-center space-y-2 shadow-sm">
+                      <p className="text-xs sm:text-sm font-extrabold text-amber-950">
+                        O entregador chegou ao endereço! Aguardando até 15 min.
+                      </p>
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                        Passe este código para receber o pedido:
+                      </p>
+                      <div className="inline-block bg-white border-2 border-[#FF6A00] rounded-2xl px-6 py-2.5 shadow-xs">
+                        <span className="font-mono-num text-4xl sm:text-5xl font-black tracking-[0.25em] text-[#FF6A00] pl-[0.25em]">
+                          {p.codigoEntrega}
+                        </span>
+                      </div>
                     </div>
                   )}
 
@@ -5392,31 +5389,48 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   )}
 
                   {p.codigoEntrega && p.status === 'EM_ENTREGA' && (
-                    <div className="bg-[#FF6A00] text-white rounded-2xl p-4 flex items-center justify-between gap-3 shadow-sm">
-                      <div>
-                        <p className="text-xs font-bold text-white/90">
-                          Confirmação de Entrega
-                        </p>
-                        <p className="text-sm sm:text-base font-bold mt-0.5">
-                          Mostre esse código ao entregador:{' '}
-                          <span className="font-mono-num text-xl sm:text-2xl font-extrabold tracking-widest bg-white text-[#FF6A00] px-2.5 py-0.5 rounded-lg ml-1 inline-block">
-                            {p.codigoEntrega}
-                          </span>
-                        </p>
+                    <div className="bg-[#FF6A00] text-white rounded-2xl p-5 text-center space-y-2.5 shadow-md">
+                      <p className="text-xs font-extrabold uppercase tracking-wider text-white/95">
+                        Confirmação de Entrega
+                      </p>
+                      <p className="text-sm font-bold text-white">
+                        Mostre ou fale este código para o entregador:
+                      </p>
+                      <div className="bg-white rounded-2xl py-4 px-5 shadow-inner border-2 border-white/80">
+                        <span className="font-mono-num text-5xl sm:text-6xl font-black tracking-[0.28em] text-[#FF6A00] pl-[0.28em] select-all">
+                          {p.codigoEntrega}
+                        </span>
                       </div>
+                      <p className="text-[11px] font-semibold text-white/90">
+                        Informe esses 4 números somente ao receber o seu pedido
+                      </p>
                     </div>
                   )}
 
-                  {p.codigoEntrega && p.status !== 'EM_ENTREGA' && (
-                    <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-xl px-3 py-2 text-xs text-neutral-700">
-                      {isRetiradaPedido
-                        ? 'Código para retirar no balcão:'
-                        : 'Mostre esse código ao entregador:'}{' '}
-                      <strong className="font-mono-num text-[#FF6A00]">
-                        {p.codigoEntrega}
-                      </strong>
-                    </div>
-                  )}
+                  {p.codigoEntrega &&
+                    p.status !== 'EM_ENTREGA' &&
+                    p.status !== 'ENTREGUE' &&
+                    p.status !== 'CANCELADO' &&
+                    p.status !== 'DEVOLVIDO' &&
+                    p.status !== 'NAO_DEVOLVIDO' && (
+                      <div className="bg-[#FFF4EC] border-2 border-[#FF6A00]/40 rounded-2xl p-4 text-center space-y-2">
+                        <p className="text-xs font-extrabold text-neutral-800 uppercase tracking-wide">
+                          {isRetiradaPedido
+                            ? 'Código para retirar no balcão'
+                            : 'Seu código de entrega'}
+                        </p>
+                        <div className="inline-block bg-white border-2 border-[#FFD6BA] rounded-xl px-6 py-2.5">
+                          <span className="font-mono-num text-4xl sm:text-5xl font-black tracking-[0.25em] text-[#FF6A00] pl-[0.25em] select-all">
+                            {p.codigoEntrega}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-medium text-neutral-600">
+                          {isRetiradaPedido
+                            ? 'Apresente esse código no balcão ao retirar seu pedido'
+                            : 'Guarde este código para passar ao entregador na entrega'}
+                        </p>
+                      </div>
+                    )}
 
                   {p.status === 'AGUARDANDO_CONFIRMACAO' && (
                     <div className="bg-[#FFF0E6] border border-[#FF6A00]/35 rounded-xl p-3.5 space-y-2 text-xs">
@@ -5518,11 +5532,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
                   {p.status !== 'CANCELADO' &&
                     p.status !== 'NAO_DEVOLVIDO' &&
+                    p.status !== 'DEVOLVIDO' &&
                     Number(p.valorTotal || 0) > 0 && (() => {
-                      const { pontos } = computeOrderLoyalty(
-                        Number(p.valorTotal || 0)
-                      );
-                      const ratedForLoyalty = isOrderEligibleForLoyaltyPoints(p);
+                      const { pontos } = calculateOrderLoyaltyPoints(p, platformRules);
+                      if (pontos <= 0) return null;
+                      const ratedForLoyalty = isOrderEligibleForLoyaltyPoints(p, platformRules);
                       return ratedForLoyalty ? (
                         <div className="flex items-center gap-2 text-xs bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl px-3 py-2 font-bold">
                           <span className="inline-flex items-center gap-1.5">
@@ -5629,7 +5643,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         : `${remM}min`;
                     const ptsVal =
                       Number(p.valorTotal || 0) > 0
-                        ? computeOrderLoyalty(Number(p.valorTotal || 0)).pontos
+                        ? calculateOrderLoyaltyPoints(p, platformRules).pontos
                         : 0;
 
                     if (!isConfirmedOrAuto) {
@@ -8715,7 +8729,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         const isRetiradaModal = modalOrder?.tipoEntrega === 'RETIRADA';
         const modalLoyalty =
           modalOrder && Number(modalOrder.valorTotal || 0) > 0
-            ? computeOrderLoyalty(Number(modalOrder.valorTotal || 0))
+            ? calculateOrderLoyaltyPoints(modalOrder, platformRules)
             : null;
         return (
           <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4">
@@ -10200,8 +10214,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   <div className="space-y-1.5">
                     {unratedDeliveredOrders.slice(0, 3).map((ord) => {
                       const ordLoja = lojaById[ord.lojaId];
-                      const ordPts = computeOrderLoyalty(
-                        Number(ord.valorTotal || 0)
+                      const ordPts = calculateOrderLoyaltyPoints(
+                        ord,
+                        platformRules
                       ).pontos;
                       return (
                         <div

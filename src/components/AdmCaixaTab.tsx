@@ -4,11 +4,14 @@ import {
   ArrowDownLeft,
   ArrowLeft,
   ArrowUpRight,
+  Award,
   Check,
   CheckCircle2,
   Copy,
   CreditCard,
   DollarSign,
+  Download,
+  FileSpreadsheet,
   FileText,
   Filter,
   KeyRound,
@@ -19,6 +22,7 @@ import {
   RotateCcw,
   Search,
   Settings,
+  ShieldCheck,
   Store,
   Trash2,
   TrendingUp,
@@ -32,14 +36,20 @@ import {
   CaixaMovimentacao,
   GfoodPlatformRules,
   Loja,
+  MAX_SAFE_FIDELIDADE_CASHBACK_PCT,
+  MAX_SAFE_FIDELIDADE_TETO_LUCRO_APP_PCT,
   Pedido,
+  auditOrderFinancialSplit,
+  calculateOrderLoyaltyPoints,
   formatBRL,
   formatCaixaFormaFromPedido,
   formatDateTime,
   formatOrderStatusLabel,
+  fromCents,
   generateRandomBtmPixKey,
   getPedidoEffectiveTotalCents,
   isEmailLikePixKey,
+  isOrderEligibleForLoyaltyPoints,
   isPedidoCashInDriverHand,
   isPedidoConfirmedPaid,
   parseCaixaAjusteFinanceiro,
@@ -51,6 +61,7 @@ import {
 
 type CaixaSubTab =
   | 'RESUMO'
+  | 'PLANILHA'
   | 'LOJISTAS'
   | 'ENTREGADORES'
   | 'DEVOLUCOES'
@@ -295,6 +306,23 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const [refundMotivo, setRefundMotivo] = useState('');
   const [refundPinInput, setRefundPinInput] = useState('');
 
+  // Modal: Receber Débito (Saldo Devedor de Loja / Entregador — Dinheiro ou Reembolso)
+  const [receiveDebtModal, setReceiveDebtModal] = useState<{
+    tipo: 'LOJA' | 'ENTREGADOR';
+    id: number;
+    nome: string;
+    cidade?: string;
+    saldoDevedorCents: number;
+  } | null>(null);
+  const [receiveDebtValorInput, setReceiveDebtValorInput] = useState('');
+  const [receiveDebtForma, setReceiveDebtForma] = useState<'Pix' | 'Dinheiro' | 'Transferência'>('Pix');
+  const [receiveDebtMotivo, setReceiveDebtMotivo] = useState('');
+  const [receiveDebtPinInput, setReceiveDebtPinInput] = useState('');
+
+  // Filtro da Planilha & Fórmulas
+  const [planilhaSearch, setPlanilhaSearch] = useState('');
+  const [planilhaOnlyDivergent, setPlanilhaOnlyDivergent] = useState(false);
+
   // Trocar PIN de 4 dígitos do Caixa (Ajuste Financeiro)
   const [pinAtualInput, setPinAtualInput] = useState('');
   const [pinNovoInput, setPinNovoInput] = useState('');
@@ -337,6 +365,100 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     admPlatformRules.entregadorAppTaxaInicial,
     admPlatformRules.entregadorAppValorKm,
   ]);
+
+  // Programa de Fidelidade (Cashback Anti-Prejuízo)
+  const [fidelidadeAtivaInput, setFidelidadeAtivaInput] = useState(
+    admPlatformRules.fidelidadeAtiva
+  );
+  const [fidelidadeCashbackPctInput, setFidelidadeCashbackPctInput] = useState(
+    String(admPlatformRules.fidelidadeCashbackPct).replace('.', ',')
+  );
+  const [fidelidadeTetoLucroPctInput, setFidelidadeTetoLucroPctInput] = useState(
+    String(admPlatformRules.fidelidadeTetoLucroAppPct).replace('.', ',')
+  );
+  const [fidelidadeMinResgateInput, setFidelidadeMinResgateInput] = useState(
+    admPlatformRules.fidelidadeMinimoResgate.toFixed(2).replace('.', ',')
+  );
+
+  useEffect(() => {
+    setFidelidadeAtivaInput(admPlatformRules.fidelidadeAtiva);
+    setFidelidadeCashbackPctInput(
+      String(admPlatformRules.fidelidadeCashbackPct).replace('.', ',')
+    );
+    setFidelidadeTetoLucroPctInput(
+      String(admPlatformRules.fidelidadeTetoLucroAppPct).replace('.', ',')
+    );
+    setFidelidadeMinResgateInput(
+      admPlatformRules.fidelidadeMinimoResgate.toFixed(2).replace('.', ',')
+    );
+  }, [
+    admPlatformRules.fidelidadeAtiva,
+    admPlatformRules.fidelidadeCashbackPct,
+    admPlatformRules.fidelidadeTetoLucroAppPct,
+    admPlatformRules.fidelidadeMinimoResgate,
+  ]);
+
+  const handleSaveFidelidadeRules = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cashbackPct = Number(fidelidadeCashbackPctInput.replace(',', '.').trim());
+    const tetoLucroPct = Number(fidelidadeTetoLucroPctInput.replace(',', '.').trim());
+    const minResgate = Number(fidelidadeMinResgateInput.replace(',', '.').trim());
+
+    if (
+      !Number.isFinite(cashbackPct) ||
+      cashbackPct < 0 ||
+      cashbackPct > MAX_SAFE_FIDELIDADE_CASHBACK_PCT
+    ) {
+      onNotify(
+        'err',
+        `Cashback deve ficar entre 0% e ${MAX_SAFE_FIDELIDADE_CASHBACK_PCT}% (trava anti-prejuízo).`
+      );
+      return;
+    }
+    if (
+      !Number.isFinite(tetoLucroPct) ||
+      tetoLucroPct < 0 ||
+      tetoLucroPct > MAX_SAFE_FIDELIDADE_TETO_LUCRO_APP_PCT
+    ) {
+      onNotify(
+        'err',
+        `Teto sobre o lucro do App deve ficar entre 0% e ${MAX_SAFE_FIDELIDADE_TETO_LUCRO_APP_PCT}%.`
+      );
+      return;
+    }
+    if (!Number.isFinite(minResgate) || minResgate < 5 || minResgate > 200) {
+      onNotify('err', 'Mínimo para resgate deve ficar entre R$ 5,00 e R$ 200,00.');
+      return;
+    }
+
+    await runAdmCall(
+      () =>
+        apiFetch('/api/configuracoes', {
+          method: 'POST',
+          body: JSON.stringify({
+            items: [
+              {
+                chave: 'fidelidade_ativa',
+                valor: fidelidadeAtivaInput ? 'true' : 'false',
+              },
+              {
+                chave: 'fidelidade_cashback_pct',
+                valor: String(Math.round(cashbackPct * 100) / 100),
+              },
+              {
+                chave: 'fidelidade_teto_lucro_app_pct',
+                valor: String(Math.round(tetoLucroPct * 100) / 100),
+              },
+              {
+                chave: 'fidelidade_minimo_resgate',
+                valor: String(Math.round(minResgate * 100) / 100),
+              },
+            ],
+          }),
+        }),
+      'Regras do Programa de Fidelidade salvas com trava anti-prejuízo!'
+    );
+  };
 
   // Auditoria e correção retroativa de Saldo BTM (pedidos antigos sem baixa no banco)
   const [saldoAuditBusy, setSaldoAuditBusy] = useState(false);
@@ -506,6 +628,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     let saidasPagamentosCents = 0;
     let devolucoesCents = 0;
     let perdaNaoRecuperadaDevolucaoTotalCents = 0;
+    let custoFidelidadeResgatesCents = 0;
 
     const pedidosById = new Map<number, Pedido>();
     for (const p of data.pedidos) {
@@ -525,6 +648,18 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
         recebimentosExtrasCents += valCents;
       } else if (m.direcao === 'SAIDA') {
         saidasPagamentosCents += valCents;
+        if (m.tipo === 'RESGATE_FIDELIDADE') {
+          custoFidelidadeResgatesCents += valCents;
+          if (isInPeriod(m.dataHora, 'HOJE', nowMs)) {
+            lucroHojeCents -= valCents;
+          }
+          if (isInPeriod(m.dataHora, '7D', nowMs)) {
+            lucroSemanaCents -= valCents;
+          }
+          if (isSameCalendarMonth(m.dataHora, now)) {
+            lucroMesCents -= valCents;
+          }
+        }
       } else if (m.direcao === 'DEVOLUCAO') {
         devolucoesCents += valCents;
         // O valorApp do pedido devolvido já é excluído abaixo (!isRefunded).
@@ -594,7 +729,10 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
     const entradasCents = entradasPedidosEmCaixaCents + recebimentosExtrasCents;
     const saldoEmCaixaCents = entradasCents - saidasPagamentosCents - devolucoesCents;
-    const lucroLiquidoTotalCents = totalTaxaAppCents - perdaNaoRecuperadaDevolucaoTotalCents;
+    const lucroLiquidoTotalCents =
+      totalTaxaAppCents -
+      perdaNaoRecuperadaDevolucaoTotalCents -
+      custoFidelidadeResgatesCents;
 
     return {
       lucroHojeCents,
@@ -603,6 +741,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       lucroLiquidoTotalCents,
       totalVendidoBrutoCents,
       totalTaxaAppCents,
+      custoFidelidadeResgatesCents,
       totalPagarLojistasCents,
       totalPagarEntregadoresCents,
       totalDevolucoesCents: devolucoesCents,
@@ -897,6 +1036,8 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           ? 'Saída (Repasse Lojista)'
           : m.tipo === 'PAGAMENTO_ENTREGADOR'
           ? 'Saída (Repasse Entregador)'
+          : m.tipo === 'RESGATE_FIDELIDADE'
+          ? 'Saída (Resgate Fidelidade)'
           : m.tipo === 'DEVOLUCAO_CLIENTE'
           ? 'Devolução Cliente'
           : 'Recebimento';
@@ -1025,6 +1166,74 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
   const payInFlightRef = useRef(false);
   const refundInFlightRef = useRef(false);
+  const receiveDebtInFlightRef = useRef(false);
+
+  const openReceiveDebtModal = (
+    tipo: 'LOJA' | 'ENTREGADOR',
+    target: {
+      id: number;
+      nome: string;
+      cidade?: string;
+      saldoDevedor?: string;
+    }
+  ) => {
+    const devCents = Math.max(0, toCents(target.saldoDevedor));
+    setReceiveDebtModal({
+      tipo,
+      id: target.id,
+      nome: target.nome,
+      cidade: target.cidade,
+      saldoDevedorCents: devCents,
+    });
+    setReceiveDebtValorInput((devCents / 100).toFixed(2).replace('.', ','));
+    setReceiveDebtForma('Pix');
+    setReceiveDebtMotivo(
+      tipo === 'LOJA'
+        ? `Recebimento de débito - Lojista (${target.nome})`
+        : `Recebimento de débito - Entregador (${target.nome})`
+    );
+    setReceiveDebtPinInput('');
+  };
+
+  const handleConfirmReceiveDebt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!receiveDebtModal || receiveDebtInFlightRef.current) return;
+    const parsedValor = Number(receiveDebtValorInput.replace(/\./g, '').replace(',', '.').trim());
+    if (!Number.isFinite(parsedValor) || parsedValor <= 0) {
+      onNotify('err', 'Informe um valor válido maior que zero.');
+      return;
+    }
+    const cleanPin = receiveDebtPinInput.replace(/\D/g, '');
+    if (cleanPin.length !== 4) {
+      onNotify('err', 'Digite o PIN de 4 dígitos para confirmar o recebimento.');
+      return;
+    }
+    receiveDebtInFlightRef.current = true;
+    try {
+      const ok = await runAdmCall(
+        () =>
+          apiFetch('/api/adm/caixa/receber-debito', {
+            method: 'POST',
+            body: JSON.stringify({
+              tipo: receiveDebtModal.tipo,
+              id: receiveDebtModal.id,
+              valor: parsedValor,
+              formaPagamento: receiveDebtForma,
+              motivo: receiveDebtMotivo.trim(),
+              admNome,
+              pin: cleanPin,
+            }),
+          }),
+        `Recebimento de ${formatBRL(parsedValor)} via ${receiveDebtForma} lançado como ENTRADA no Caixa!`
+      );
+      if (ok) {
+        setReceiveDebtPinInput('');
+        setReceiveDebtModal(null);
+      }
+    } finally {
+      receiveDebtInFlightRef.current = false;
+    }
+  };
 
   const handleConfirmPay = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1265,6 +1474,218 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       ),
     [data.clientes]
   );
+
+  // Auditoria contábil completa para a aba Planilha & Fórmulas (Prova dos 9 — Zero Prejuízo)
+  const financialAudit = useMemo(() => {
+    const totalSaldoDevedorLojasCents = data.lojas.reduce(
+      (sum, l) => sum + Math.max(0, toCents(l.saldoDevedor)),
+      0
+    );
+    const totalSaldoDevedorEntregadoresCents = data.entregadores.reduce(
+      (sum, e) => sum + Math.max(0, toCents(e.saldoDevedor)),
+      0
+    );
+    const totalSaldoDevedorCents =
+      totalSaldoDevedorLojasCents + totalSaldoDevedorEntregadoresCents;
+    const totalCompromissosPagarCents =
+      metrics.totalPagarLojistasCents + metrics.totalPagarEntregadoresCents;
+    const saldoLiquidoLivreCaixaCents =
+      metrics.saldoEmCaixaCents - totalCompromissosPagarCents;
+
+    const rows = [...activeCaixaPedidos]
+      .filter(
+        (p) =>
+          p.status !== 'CANCELADO' &&
+          p.status !== 'DEVOLVIDO' &&
+          p.status !== 'NAO_DEVOLVIDO' &&
+          isPedidoConfirmedPaid(p)
+      )
+      .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''))
+      .map((p) => {
+        const audit = auditOrderFinancialSplit(p);
+        const lojaNome = lojasById.get(p.lojaId)?.nome || `Loja #${p.lojaId}`;
+        return {
+          pedido: p,
+          lojaNome,
+          forma: formatCaixaFormaFromPedido(p),
+          subtotalCents: Math.max(0, toCents(p.subtotal)),
+          freteCents: Math.max(0, toCents(p.taxaEntrega)),
+          cupomCents: Math.max(0, toCents(p.descontoCupom)),
+          audit,
+        };
+      });
+
+    const divergentRows = rows.filter((r) => !r.audit.ok);
+    const auditedOkCount = rows.length - divergentRows.length;
+
+    const q = normStr(planilhaSearch);
+    const filteredRows = rows.filter((r) => {
+      if (planilhaOnlyDivergent && r.audit.ok) return false;
+      if (q) {
+        const hay = normStr(
+          `#${r.pedido.id} ${r.lojaNome} ${r.pedido.clienteNome} ${r.forma} ${r.pedido.status}`
+        );
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const totals = filteredRows.reduce(
+      (acc, r) => {
+        acc.subtotalCents += r.subtotalCents;
+        acc.freteCents += r.freteCents;
+        acc.cupomCents += r.cupomCents;
+        acc.totalClienteCents += r.audit.totalClienteCents;
+        acc.valorLojaCents += r.audit.valorLojaCents;
+        acc.valorEntregadorCents += r.audit.valorEntregadorCents;
+        acc.gorjetaCents += r.audit.gorjetaCents;
+        acc.valorAppCents += r.audit.valorAppCents;
+        return acc;
+      },
+      {
+        subtotalCents: 0,
+        freteCents: 0,
+        cupomCents: 0,
+        totalClienteCents: 0,
+        valorLojaCents: 0,
+        valorEntregadorCents: 0,
+        gorjetaCents: 0,
+        valorAppCents: 0,
+      }
+    );
+
+    const loyaltyExpiryMs = Date.now() - 365 * 24 * 60 * 60 * 1000;
+    const passivoFidelidadePendenteCents = data.pedidos.reduce((sum, p) => {
+      if (p.fidelidadeResgatada) return sum;
+      if (!isOrderEligibleForLoyaltyPoints(p, admPlatformRules)) return sum;
+      const createdMs = Date.parse(p.createdAt || '');
+      if (Number.isFinite(createdMs) && createdMs < loyaltyExpiryMs) return sum;
+      return sum + calculateOrderLoyaltyPoints(p, admPlatformRules).pontos;
+    }, 0);
+
+    return {
+      totalSaldoDevedorLojasCents,
+      totalSaldoDevedorEntregadoresCents,
+      totalSaldoDevedorCents,
+      totalCompromissosPagarCents,
+      saldoLiquidoLivreCaixaCents,
+      passivoFidelidadePendenteCents,
+      allRowsCount: rows.length,
+      auditedOkCount,
+      divergentRows,
+      filteredRows,
+      totals,
+    };
+  }, [
+    activeCaixaPedidos,
+    admPlatformRules,
+    data.pedidos,
+    data.lojas,
+    data.entregadores,
+    lojasById,
+    metrics.saldoEmCaixaCents,
+    metrics.totalPagarLojistasCents,
+    metrics.totalPagarEntregadoresCents,
+    planilhaSearch,
+    planilhaOnlyDivergent,
+  ]);
+
+  const handleExportPlanilhaCsv = () => {
+    const csvCell = (val: string | number) => {
+      const s = String(val ?? '').replace(/"/g, '""');
+      return `"${s}"`;
+    };
+    const fmtNum = (cents: number) => fromCents(cents).toFixed(2).replace('.', ',');
+    const headers = [
+      'Pedido',
+      'Data/Hora',
+      'Loja',
+      'Cliente',
+      'Status',
+      'Pagamento',
+      'Entrega',
+      'Subtotal (R$)',
+      'Frete (R$)',
+      'Cupom (R$)',
+      'Total Cliente (R$)',
+      'Repasse Loja (R$)',
+      'Repasse Entregador (R$)',
+      'Gorjeta (R$)',
+      'Taxa BTM (R$)',
+      'Diferenca (R$)',
+      'Conferencia',
+    ];
+    const lines = [headers.map(csvCell).join(';')];
+    for (const r of financialAudit.filteredRows) {
+      lines.push(
+        [
+          `#${r.pedido.id}`,
+          formatDateTime(r.pedido.createdAt),
+          r.lojaNome,
+          r.pedido.clienteNome || 'Cliente',
+          formatOrderStatusLabel(r.pedido.status),
+          r.forma,
+          r.pedido.tipoEntrega === 'RETIRADA'
+            ? 'Retirada'
+            : r.pedido.entregadorOrigem === 'PROPRIO'
+            ? 'Entregador Loja'
+            : 'Entregador App',
+          fmtNum(r.subtotalCents),
+          fmtNum(r.freteCents),
+          fmtNum(r.cupomCents),
+          fmtNum(r.audit.totalClienteCents),
+          fmtNum(r.audit.valorLojaCents),
+          fmtNum(r.audit.valorEntregadorCents),
+          fmtNum(r.audit.gorjetaCents),
+          fmtNum(r.audit.valorAppCents),
+          fmtNum(r.audit.diferencaCents),
+          r.audit.ok ? 'OK (Fecha 100%)' : r.audit.motivo || 'Divergente',
+        ]
+          .map(csvCell)
+          .join(';')
+      );
+    }
+    const t = financialAudit.totals;
+    lines.push(
+      [
+        'TOTAL',
+        `${financialAudit.filteredRows.length} pedido(s)`,
+        '',
+        '',
+        '',
+        '',
+        '',
+        fmtNum(t.subtotalCents),
+        fmtNum(t.freteCents),
+        fmtNum(t.cupomCents),
+        fmtNum(t.totalClienteCents),
+        fmtNum(t.valorLojaCents),
+        fmtNum(t.valorEntregadorCents),
+        fmtNum(t.gorjetaCents),
+        fmtNum(t.valorAppCents),
+        fmtNum(
+          t.valorLojaCents + t.valorEntregadorCents + t.valorAppCents - t.totalClienteCents
+        ),
+        financialAudit.divergentRows.length === 0 ? 'CONFERIDO 100%' : 'VERIFICAR',
+      ]
+        .map(csvCell)
+        .join(';')
+    );
+
+    const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const today = new Date().toISOString().slice(0, 10);
+    link.download = `Planilha_Financeira_BTMFood_${today}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    onNotify('ok', 'Planilha CSV exportada com sucesso (pronta para Excel)!');
+  };
 
   if (!isMainAdmin) return null;
 
@@ -1985,6 +2406,126 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           </button>
         </form>
 
+        {/* 3.65 Programa de Fidelidade (Cashback Anti-Prejuízo) */}
+        {(() => {
+          const previewCashbackPct = Math.min(
+            MAX_SAFE_FIDELIDADE_CASHBACK_PCT,
+            Math.max(0, Number(fidelidadeCashbackPctInput.replace(',', '.').trim()) || 0)
+          );
+          const previewTetoPct = Math.min(
+            MAX_SAFE_FIDELIDADE_TETO_LUCRO_APP_PCT,
+            Math.max(0, Number(fidelidadeTetoLucroPctInput.replace(',', '.').trim()) || 0)
+          );
+          const simSubtotal = 100;
+          const simValorApp = Number(
+            ((simSubtotal * admPlatformRules.taxaLojaAppPct) / 100).toFixed(2)
+          );
+          const simRawPts = Math.floor(simSubtotal * 100 * (previewCashbackPct / 100));
+          const simCapPts = Math.floor(simValorApp * 100 * (previewTetoPct / 100));
+          const simFinalPts = fidelidadeAtivaInput ? Math.min(simRawPts, simCapPts) : 0;
+          const simCashbackReais = simFinalPts / 100;
+          const simLucroLiquidoApp = Math.max(0, simValorApp - simCashbackReais);
+          return (
+            <form
+              onSubmit={handleSaveFidelidadeRules}
+              className="bg-white border border-orange-200 rounded-xl p-5 space-y-3.5 shadow-xs"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                <div className="flex items-start gap-2">
+                  <Award className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
+                  <div>
+                    <h2 className="text-sm font-extrabold text-slate-900">
+                      Programa de Fidelidade (Cashback Anti-Prejuízo)
+                    </h2>
+                    <p className="text-[11px] text-slate-500">
+                      Pontos incidem apenas sobre produtos pagos com dinheiro novo (exclui frete, cupom e Saldo BTM) e são limitados por um teto sobre o lucro real do App.
+                    </p>
+                  </div>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-extrabold text-slate-800 cursor-pointer select-none px-3 py-1.5 rounded-lg border border-orange-200 bg-[#FFF4EC]">
+                  <input
+                    type="checkbox"
+                    checked={fidelidadeAtivaInput}
+                    onChange={(e) => setFidelidadeAtivaInput(e.target.checked)}
+                    className="w-4 h-4 accent-[#FF6A00] cursor-pointer"
+                  />
+                  <span>{fidelidadeAtivaInput ? 'Programa Ativo' : 'Programa Pausado'}</span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Cashback sobre produtos (% · máx {MAX_SAFE_FIDELIDADE_CASHBACK_PCT}%) *
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    required
+                    value={fidelidadeCashbackPctInput}
+                    onChange={(e) => setFidelidadeCashbackPctInput(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Teto máximo do lucro do App (% · máx {MAX_SAFE_FIDELIDADE_TETO_LUCRO_APP_PCT}%) *
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    required
+                    value={fidelidadeTetoLucroPctInput}
+                    onChange={(e) => setFidelidadeTetoLucroPctInput(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Mínimo para resgatar (R$) *
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    required
+                    value={fidelidadeMinResgateInput}
+                    onChange={(e) => setFidelidadeMinResgateInput(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00]"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-lg bg-emerald-50/70 border border-emerald-200 p-3 text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Simulação em pedido de <strong>R$ 100,00</strong> (Taxa Loja {formatPctLabel(admPlatformRules.taxaLojaAppPct)}% ={' '}
+                  <strong className="font-mono-num">{formatBRL(simValorApp)}</strong>): Cliente ganha{' '}
+                  <strong className="font-mono-num text-[#FF6A00]">
+                    {simFinalPts} pts ({formatBRL(simCashbackReais)})
+                  </strong>{' '}
+                  · Lucro líquido garantido do App:{' '}
+                  <strong className="font-mono-num text-emerald-700">
+                    {formatBRL(simLucroLiquidoApp)}
+                  </strong>
+                  .
+                </span>
+                <span className="font-mono-num font-bold text-slate-600">
+                  Passivo pendente: {formatBRL(financialAudit.passivoFidelidadePendenteCents / 100)} · Resgatado: {formatBRL(metrics.custoFidelidadeResgatesCents / 100)}
+                </span>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isWorking}
+                className="h-10 px-5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+              >
+                Salvar Regras de Fidelidade
+              </button>
+            </form>
+          );
+        })()}
+
         {/* 3.7 Auditoria e Correção Retroativa de Saldos BTM */}
         <div className="bg-white border border-orange-200 rounded-xl p-5 space-y-3.5 shadow-xs">
           <div className="flex items-start gap-2.5 border-b border-slate-100 pb-2.5">
@@ -2128,6 +2669,14 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
         {(
           [
             { id: 'RESUMO', label: 'Resumo & Lucros', icon: <TrendingUp className="w-3.5 h-3.5" /> },
+            {
+              id: 'PLANILHA',
+              label:
+                financialAudit.divergentRows.length > 0
+                  ? `Planilha & Fórmulas (${financialAudit.divergentRows.length})`
+                  : 'Planilha & Fórmulas',
+              icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+            },
             { id: 'LOJISTAS', label: 'Pagar Lojista', icon: <Store className="w-3.5 h-3.5" /> },
             { id: 'ENTREGADORES', label: 'Pagar Entregador', icon: <Motorbike className="w-3.5 h-3.5" /> },
             {
@@ -2392,6 +2941,433 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
         </div>
       )}
 
+      {/* ==================== A2) PLANILHA FINANCEIRA & FÓRMULAS (ZERO PREJUÍZO) ==================== */}
+      {subTab === 'PLANILHA' && (
+        <div className="space-y-4">
+          {/* Balanço Contábil — Prova dos 9 */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+              <p className="text-[11px] font-bold uppercase text-slate-500">
+                Saldo em Caixa (Bruto)
+              </p>
+              <p className="text-xl font-extrabold font-mono-num tabular-nums text-slate-900 mt-1">
+                {formatBRL(metrics.saldoEmCaixaCents / 100)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Entradas − Saídas − Devoluções
+              </p>
+            </div>
+
+            <div className="bg-white border border-orange-200 rounded-xl p-4 shadow-xs">
+              <p className="text-[11px] font-bold uppercase text-[#FF6A00]">
+                Compromissos a Repassar
+              </p>
+              <p className="text-xl font-extrabold font-mono-num tabular-nums text-[#FF6A00] mt-1">
+                {formatBRL(financialAudit.totalCompromissosPagarCents / 100)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Lojas {formatBRL(metrics.totalPagarLojistasCents / 100)} + Entreg.{' '}
+                {formatBRL(metrics.totalPagarEntregadoresCents / 100)}
+              </p>
+            </div>
+
+            <div className="bg-white border border-emerald-200 rounded-xl p-4 shadow-xs">
+              <p className="text-[11px] font-bold uppercase text-emerald-700">
+                Saldo Líquido Livre do App
+              </p>
+              <p
+                className={`text-xl font-extrabold font-mono-num tabular-nums mt-1 ${
+                  financialAudit.saldoLiquidoLivreCaixaCents >= 0
+                    ? 'text-emerald-700'
+                    : 'text-red-600'
+                }`}
+              >
+                {formatBRL(financialAudit.saldoLiquidoLivreCaixaCents / 100)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Caixa após quitar todas as lojas e entregadores
+              </p>
+            </div>
+
+            <div className="bg-white border border-amber-200 rounded-xl p-4 shadow-xs">
+              <p className="text-[11px] font-bold uppercase text-amber-700">
+                Débitos a Receber (Saldo Devedor)
+              </p>
+              <p className="text-xl font-extrabold font-mono-num tabular-nums text-amber-700 mt-1">
+                {formatBRL(financialAudit.totalSaldoDevedorCents / 100)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Lojas {formatBRL(financialAudit.totalSaldoDevedorLojasCents / 100)} · Entreg.{' '}
+                {formatBRL(financialAudit.totalSaldoDevedorEntregadoresCents / 100)}
+              </p>
+            </div>
+          </div>
+
+          {/* Selo de Auditoria Contábil Automática */}
+          <div
+            className={`rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs ${
+              financialAudit.divergentRows.length === 0
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-amber-50 border-amber-300 text-amber-900'
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              {financialAudit.divergentRows.length === 0 ? (
+                <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              ) : (
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              )}
+              <div>
+                <p className="font-extrabold">
+                  {financialAudit.divergentRows.length === 0
+                    ? `Prova dos 9 aprovada: ${financialAudit.auditedOkCount}/${financialAudit.allRowsCount} pedido(s) pago(s) fecham centavo por centavo (Zero Prejuízo).`
+                    : `Atenção: ${financialAudit.divergentRows.length} pedido(s) histórico(s) com diferença de centavos em relação ao Total Pago.`}
+                </p>
+                <p className="text-[11px] opacity-90">
+                  Fórmula auditada em cada pedido: <strong>Repasse Loja + Repasse Entregador + Taxa BTM = Total Pago pelo Cliente</strong> (sem valores negativos).
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleExportPlanilhaCsv}
+              className="h-9 px-3.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Exportar Planilha CSV (Excel)
+            </button>
+          </div>
+
+          {/* Planilha de Fórmulas Ativas (Organizada) */}
+          <div className="bg-white border border-orange-200 rounded-xl overflow-hidden shadow-xs">
+            <div className="bg-[#FFF8F3] border-b border-orange-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                  <FileSpreadsheet className="w-4 h-4 text-[#FF6A00]" />
+                  Planilha de Fórmulas Financeiras Ativas
+                </h2>
+                <p className="text-[11px] text-slate-600">
+                  Regras exatas aplicadas automaticamente em cada pedido para garantir que App, Loja, Entregador e Cliente nunca tomem prejuízo.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAjusteOpen(true)}
+                className="h-8 px-3 rounded-lg bg-white hover:bg-orange-50 border border-orange-300 text-[#FF6A00] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                Editar Taxas
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-900 text-white text-[11px] font-bold uppercase">
+                    <th className="py-2.5 px-3">Operação / Regra</th>
+                    <th className="py-2.5 px-3">Parâmetro Atual</th>
+                    <th className="py-2.5 px-3">Fórmula Aplicada</th>
+                    <th className="py-2.5 px-3">Proteção Contra Prejuízo</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  <tr className="hover:bg-orange-50/20">
+                    <td className="py-2.5 px-3 font-extrabold text-slate-900">
+                      Comissão sobre Pedido (Loja)
+                    </td>
+                    <td className="py-2.5 px-3 font-mono-num font-extrabold text-[#FF6A00]">
+                      {formatPctLabel(admPlatformRules.taxaLojaAppPct)}% BTM /{' '}
+                      {formatPctLabel(Math.max(0, 100 - admPlatformRules.taxaLojaAppPct))}% Loja
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-700 font-mono-num text-[11px]">
+                      Taxa Loja = Subtotal × {formatPctLabel(admPlatformRules.taxaLojaAppPct)}%
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600 text-[11px]">
+                      Cálculo em centavos inteiros; soma fecha 100% sem sobra nem falta.
+                    </td>
+                  </tr>
+                  <tr className="hover:bg-orange-50/20">
+                    <td className="py-2.5 px-3 font-extrabold text-slate-900">
+                      Entrega pelo App (Frete + Split)
+                    </td>
+                    <td className="py-2.5 px-3 font-mono-num font-extrabold text-[#FF6A00]">
+                      {formatBRL(admPlatformRules.entregadorAppTaxaInicial)} +{' '}
+                      {formatBRL(admPlatformRules.entregadorAppValorKm)}/km ·{' '}
+                      {formatPctLabel(admPlatformRules.taxaEntregadorAppPct)}% BTM
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-700 font-mono-num text-[11px]">
+                      Entregador = Frete ×{' '}
+                      {formatPctLabel(Math.max(0, 100 - admPlatformRules.taxaEntregadorAppPct))}% · App = Frete ×{' '}
+                      {formatPctLabel(admPlatformRules.taxaEntregadorAppPct)}%
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600 text-[11px]">
+                      Calculado pela distância real de rota GPS; taxa do App fica oculta no App do Entregador.
+                    </td>
+                  </tr>
+                  <tr className="hover:bg-orange-50/20">
+                    <td className="py-2.5 px-3 font-extrabold text-slate-900">
+                      Frete Grátis c/ Entregador do App
+                    </td>
+                    <td className="py-2.5 px-3 font-bold text-emerald-700">Subsidiado pela Loja</td>
+                    <td className="py-2.5 px-3 text-slate-700 font-mono-num text-[11px]">
+                      Cliente paga Frete R$ 0,00 · Loja absorve o frete real
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600 text-[11px]">
+                      Entregador recebe 100% da corrida normalmente e o App nunca fica negativo.
+                    </td>
+                  </tr>
+                  <tr className="hover:bg-orange-50/20">
+                    <td className="py-2.5 px-3 font-extrabold text-slate-900">
+                      Cupom de Desconto
+                    </td>
+                    <td className="py-2.5 px-3 font-bold text-slate-800">Teto de Segurança</td>
+                    <td className="py-2.5 px-3 text-slate-700 font-mono-num text-[11px]">
+                      Desconto ≤ (Subtotal + Frete) − Repasse Entregador
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600 text-[11px]">
+                      Cupom alto nunca zera o pagamento do entregador nem gera saldo negativo.
+                    </td>
+                  </tr>
+                  <tr className="hover:bg-orange-50/20">
+                    <td className="py-2.5 px-3 font-extrabold text-slate-900">
+                      Entrega Própria / Retirada
+                    </td>
+                    <td className="py-2.5 px-3 font-bold text-slate-800">Frete 100% Loja</td>
+                    <td className="py-2.5 px-3 text-slate-700 font-mono-num text-[11px]">
+                      Taxa App incide sobre (Subtotal + Frete Próprio − Cupom)
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600 text-[11px]">
+                      Repasse Entregador App = R$ 0,00; loja recebe líquido corretamente.
+                    </td>
+                  </tr>
+                  <tr className="hover:bg-orange-50/20">
+                    <td className="py-2.5 px-3 font-extrabold text-slate-900">
+                      Pagamento em Dinheiro
+                    </td>
+                    <td className="py-2.5 px-3 font-bold text-amber-700">Acerto por Saldo Devedor</td>
+                    <td className="py-2.5 px-3 text-slate-700 font-mono-num text-[11px]">
+                      Débito = Dinheiro Recebido − Parte Própria (Loja ou Entreg.)
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600 text-[11px]">
+                      Impede pagar dobrado quem já recebeu em espécie; baixa em &quot;Receber Débito&quot; entra no Caixa.
+                    </td>
+                  </tr>
+                  <tr className="hover:bg-orange-50/20">
+                    <td className="py-2.5 px-3 font-extrabold text-slate-900">
+                      Gorjeta do Entregador
+                    </td>
+                    <td className="py-2.5 px-3 font-bold text-emerald-700">100% Entregador</td>
+                    <td className="py-2.5 px-3 text-slate-700 font-mono-num text-[11px]">
+                      Carteira BTM do Cliente → +100% Saldo Entregador
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600 text-[11px]">
+                      Debita da carteira do cliente em transação atômica antes de creditar o entregador.
+                    </td>
+                  </tr>
+                  <tr className="hover:bg-orange-50/20">
+                    <td className="py-2.5 px-3 font-extrabold text-slate-900">
+                      Devolução / Reembolso
+                    </td>
+                    <td className="py-2.5 px-3 font-bold text-red-700">Rateio Exato + 75% Retorno</td>
+                    <td className="py-2.5 px-3 text-slate-700 font-mono-num text-[11px]">
+                      Estorno ≤ Valor Devolvido · Devolução na loja paga 75% ao entreg.
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600 text-[11px]">
+                      Nunca desconta dobrado em reembolso parcial; se já foi pago, lança em Saldo Devedor.
+                    </td>
+                  </tr>
+                  <tr className="hover:bg-orange-50/20">
+                    <td className="py-2.5 px-3 font-extrabold text-slate-900">
+                      Programa de Fidelidade
+                    </td>
+                    <td className="py-2.5 px-3 font-bold text-[#FF6A00]">
+                      {admPlatformRules.fidelidadeAtiva
+                        ? `${formatPctLabel(admPlatformRules.fidelidadeCashbackPct)}% (teto ${formatPctLabel(admPlatformRules.fidelidadeTetoLucroAppPct)}% lucro)`
+                        : 'Pausado'}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-700 font-mono-num text-[11px]">
+                      min(Produtos Dinheiro Novo × {formatPctLabel(admPlatformRules.fidelidadeCashbackPct)}%, Taxa BTM × {formatPctLabel(admPlatformRules.fidelidadeTetoLucroAppPct)}%)
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600 text-[11px]">
+                      Exclui frete, cupom e Saldo BTM; resgate entra como SAÍDA no Caixa. Pendente:{' '}
+                      <strong className="font-mono-num text-slate-800">
+                        {formatBRL(financialAudit.passivoFidelidadePendenteCents / 100)}
+                      </strong>{' '}
+                      · Resgatado:{' '}
+                      <strong className="font-mono-num text-slate-800">
+                        {formatBRL(metrics.custoFidelidadeResgatesCents / 100)}
+                      </strong>.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Planilha de Conferência de Repasses por Pedido */}
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+            <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Planilha de Conferência por Pedido ({financialAudit.filteredRows.length})
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Pedidos pagos confirmados — conferência automática de cada centavo distribuído.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#FF6A00] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={planilhaSearch}
+                    onChange={(e) => setPlanilhaSearch(e.target.value)}
+                    placeholder="Buscar #pedido, loja, cliente..."
+                    className="h-8 pl-8 pr-2.5 rounded-lg border border-orange-200 text-xs focus:outline-none focus:border-[#FF6A00]"
+                  />
+                </div>
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer select-none px-2.5 h-8 rounded-lg border border-slate-200 bg-slate-50">
+                  <input
+                    type="checkbox"
+                    checked={planilhaOnlyDivergent}
+                    onChange={(e) => setPlanilhaOnlyDivergent(e.target.checked)}
+                    className="accent-[#FF6A00]"
+                  />
+                  Só divergentes ({financialAudit.divergentRows.length})
+                </label>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#FF6A00] text-white text-[11px] font-bold uppercase">
+                    <th className="py-2.5 px-3">#Pedido</th>
+                    <th className="py-2.5 px-3">Loja / Cliente</th>
+                    <th className="py-2.5 px-3">Pagto</th>
+                    <th className="py-2.5 px-3 text-right">Subtotal</th>
+                    <th className="py-2.5 px-3 text-right">Frete</th>
+                    <th className="py-2.5 px-3 text-right">Cupom</th>
+                    <th className="py-2.5 px-3 text-right">Total Cliente</th>
+                    <th className="py-2.5 px-3 text-right">Repasse Loja</th>
+                    <th className="py-2.5 px-3 text-right">Entregador</th>
+                    <th className="py-2.5 px-3 text-right">Gorjeta</th>
+                    <th className="py-2.5 px-3 text-right">Taxa BTM</th>
+                    <th className="py-2.5 px-3 text-center">Conferência</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {financialAudit.filteredRows.slice(0, 120).map((r) => (
+                    <tr
+                      key={r.pedido.id}
+                      className={r.audit.ok ? 'hover:bg-orange-50/20' : 'bg-red-50/60'}
+                    >
+                      <td className="py-2 px-3 font-mono-num font-extrabold text-slate-900 whitespace-nowrap">
+                        <div>#{r.pedido.id}</div>
+                        <div className="text-[10px] font-normal text-slate-500">
+                          {formatDateTime(r.pedido.createdAt)}
+                        </div>
+                      </td>
+                      <td className="py-2 px-3">
+                        <div className="font-bold text-slate-900">{r.lojaNome}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {r.pedido.clienteNome || 'Cliente'} · {formatOrderStatusLabel(r.pedido.status)}
+                        </div>
+                      </td>
+                      <td className="py-2 px-3 font-bold text-slate-700 whitespace-nowrap">
+                        {r.forma}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono-num tabular-nums text-slate-700 whitespace-nowrap">
+                        {formatBRL(r.subtotalCents / 100)}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono-num tabular-nums text-slate-700 whitespace-nowrap">
+                        {formatBRL(r.freteCents / 100)}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono-num tabular-nums text-amber-700 whitespace-nowrap">
+                        {r.cupomCents > 0 ? `-${formatBRL(r.cupomCents / 100)}` : 'R$ 0,00'}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono-num tabular-nums font-extrabold text-slate-900 whitespace-nowrap">
+                        {formatBRL(r.audit.totalClienteCents / 100)}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono-num tabular-nums font-bold text-slate-800 whitespace-nowrap">
+                        {formatBRL(r.audit.valorLojaCents / 100)}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono-num tabular-nums font-bold text-slate-800 whitespace-nowrap">
+                        {formatBRL(r.audit.valorEntregadorCents / 100)}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono-num tabular-nums font-bold text-emerald-700 whitespace-nowrap">
+                        {formatBRL(r.audit.gorjetaCents / 100)}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono-num tabular-nums font-extrabold text-[#FF6A00] whitespace-nowrap">
+                        {formatBRL(r.audit.valorAppCents / 100)}
+                      </td>
+                      <td className="py-2 px-3 text-center whitespace-nowrap">
+                        {r.audit.ok ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">
+                            <CheckCircle2 className="w-3 h-3" />
+                            OK
+                          </span>
+                        ) : (
+                          <span
+                            title={r.audit.motivo}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-100 text-red-700 text-[10px] font-extrabold"
+                          >
+                            <AlertTriangle className="w-3 h-3" />
+                            {formatBRL(r.audit.diferencaCents / 100)}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {financialAudit.filteredRows.length === 0 && (
+                    <tr>
+                      <td colSpan={12} className="py-8 text-center text-slate-500">
+                        Nenhum pedido pago encontrado para os filtros aplicados.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+                {financialAudit.filteredRows.length > 0 && (
+                  <tfoot>
+                    <tr className="bg-slate-100 border-t-2 border-slate-300 font-extrabold text-slate-900">
+                      <td colSpan={3} className="py-2.5 px-3 uppercase text-[11px]">
+                        TOTAIS ({financialAudit.filteredRows.length} pedidos)
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-num tabular-nums whitespace-nowrap">
+                        {formatBRL(financialAudit.totals.subtotalCents / 100)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-num tabular-nums whitespace-nowrap">
+                        {formatBRL(financialAudit.totals.freteCents / 100)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-num tabular-nums text-amber-700 whitespace-nowrap">
+                        -{formatBRL(financialAudit.totals.cupomCents / 100)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-num tabular-nums whitespace-nowrap">
+                        {formatBRL(financialAudit.totals.totalClienteCents / 100)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-num tabular-nums whitespace-nowrap">
+                        {formatBRL(financialAudit.totals.valorLojaCents / 100)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-num tabular-nums whitespace-nowrap">
+                        {formatBRL(financialAudit.totals.valorEntregadorCents / 100)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-num tabular-nums text-emerald-700 whitespace-nowrap">
+                        {formatBRL(financialAudit.totals.gorjetaCents / 100)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-num tabular-nums text-[#FF6A00] whitespace-nowrap">
+                        {formatBRL(financialAudit.totals.valorAppCents / 100)}
+                      </td>
+                      <td className="py-2.5 px-3 text-center text-[10px] font-extrabold text-emerald-700">
+                        {financialAudit.divergentRows.length === 0 ? '100% OK' : 'AUDITAR'}
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ==================== B) PAGAMENTOS — PAGAR LOJISTA ==================== */}
       {subTab === 'LOJISTAS' && (
         <div className="space-y-4">
@@ -2561,7 +3537,12 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                         })()}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono-num tabular-nums font-extrabold text-[#FF6A00]">
-                        {formatBRL(saldoCents / 100)}
+                        <div>{formatBRL(saldoCents / 100)}</div>
+                        {toCents(l.saldoDevedor) > 0 && (
+                          <div className="text-[10px] font-extrabold text-red-600 mt-0.5">
+                            Débito: {formatBRL(l.saldoDevedor)}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono-num tabular-nums font-bold text-emerald-700">
                         {formatBRL(l.totalPago)}
@@ -2589,29 +3570,41 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                         )}
                       </td>
                       <td className="py-2.5 px-3 text-right">
-                        <button
-                          type="button"
-                          disabled={isWorking || !canPay}
-                          title={
-                            saldoCents <= 0
-                              ? 'Sem saldo pendente'
+                        <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                          {toCents(l.saldoDevedor) > 0 && (
+                            <button
+                              type="button"
+                              disabled={isWorking}
+                              onClick={() => openReceiveDebtModal('LOJA', l)}
+                              className="h-8 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40"
+                            >
+                              Receber Débito
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isWorking || !canPay}
+                            title={
+                              saldoCents <= 0
+                                ? 'Sem saldo pendente'
+                                : !paymentConfirmed
+                                ? 'Travado: pagamento do cliente ainda não entrou no Caixa'
+                                : !caixaHasSaldo
+                                ? 'Travado: saldo confirmado em Caixa insuficiente'
+                                : 'Pagar lojista (exige PIN de 4 dígitos)'
+                            }
+                            onClick={() => openPayModal('LOJA', l)}
+                            className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            {saldoCents <= 0
+                              ? 'Quitado'
                               : !paymentConfirmed
-                              ? 'Travado: pagamento do cliente ainda não entrou no Caixa'
+                              ? 'Aguard. Cliente'
                               : !caixaHasSaldo
-                              ? 'Travado: saldo confirmado em Caixa insuficiente'
-                              : 'Pagar lojista (exige PIN de 4 dígitos)'
-                          }
-                          onClick={() => openPayModal('LOJA', l)}
-                          className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                        >
-                          {saldoCents <= 0
-                            ? 'Quitado'
-                            : !paymentConfirmed
-                            ? 'Aguard. Cliente'
-                            : !caixaHasSaldo
-                            ? 'Sem Saldo'
-                            : 'Pagar'}
-                        </button>
+                              ? 'Sem Saldo'
+                              : 'Pagar'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -2850,7 +3843,12 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                         </div>
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono-num tabular-nums font-extrabold text-[#FF6A00]">
-                        {formatBRL(saldoCents / 100)}
+                        <div>{formatBRL(saldoCents / 100)}</div>
+                        {toCents(e.saldoDevedor) > 0 && (
+                          <div className="text-[10px] font-extrabold text-red-600 mt-0.5">
+                            Débito: {formatBRL(e.saldoDevedor)}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono-num tabular-nums font-bold text-emerald-700">
                         {formatBRL(e.totalPago)}
@@ -2878,29 +3876,41 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                         )}
                       </td>
                       <td className="py-2.5 px-3 text-right">
-                        <button
-                          type="button"
-                          disabled={isWorking || !canPay}
-                          title={
-                            saldoCents <= 0
-                              ? 'Sem saldo pendente'
+                        <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                          {toCents(e.saldoDevedor) > 0 && (
+                            <button
+                              type="button"
+                              disabled={isWorking}
+                              onClick={() => openReceiveDebtModal('ENTREGADOR', e)}
+                              className="h-8 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40"
+                            >
+                              Receber Débito
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isWorking || !canPay}
+                            title={
+                              saldoCents <= 0
+                                ? 'Sem saldo pendente'
+                                : !paymentConfirmed
+                                ? 'Travado: pagamento do cliente ainda não entrou no Caixa'
+                                : !caixaHasSaldo
+                                ? 'Travado: saldo confirmado em Caixa insuficiente'
+                                : 'Pagar entregador (exige PIN de 4 dígitos)'
+                            }
+                            onClick={() => openPayModal('ENTREGADOR', e)}
+                            className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            {saldoCents <= 0
+                              ? 'Quitado'
                               : !paymentConfirmed
-                              ? 'Travado: pagamento do cliente ainda não entrou no Caixa'
+                              ? 'Aguard. Cliente'
                               : !caixaHasSaldo
-                              ? 'Travado: saldo confirmado em Caixa insuficiente'
-                              : 'Pagar entregador (exige PIN de 4 dígitos)'
-                          }
-                          onClick={() => openPayModal('ENTREGADOR', e)}
-                          className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                        >
-                          {saldoCents <= 0
-                            ? 'Quitado'
-                            : !paymentConfirmed
-                            ? 'Aguard. Cliente'
-                            : !caixaHasSaldo
-                            ? 'Sem Saldo'
-                            : 'Pagar'}
-                        </button>
+                              ? 'Sem Saldo'
+                              : 'Pagar'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -3739,6 +4749,129 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   className="h-10 px-5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
                 >
                   Confirmar Devolução
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL: RECEBER DÉBITO (SALDO DEVEDOR → ENTRADA NO CAIXA) ==================== */}
+      {receiveDebtModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-emerald-200 overflow-hidden shadow-2xl max-h-[92vh] overflow-y-auto">
+            <div className="bg-emerald-600 text-white px-5 py-3.5 flex items-center justify-between">
+              <span className="text-sm font-extrabold">
+                Receber Débito —{' '}
+                {receiveDebtModal.tipo === 'LOJA' ? 'Lojista' : 'Entregador'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setReceiveDebtModal(null)}
+                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmReceiveDebt} className="p-5 space-y-3.5">
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs space-y-1">
+                <p className="font-extrabold text-slate-900">{receiveDebtModal.nome}</p>
+                {receiveDebtModal.cidade && (
+                  <p className="text-slate-600">Cidade: {receiveDebtModal.cidade}</p>
+                )}
+                <p className="font-bold text-red-700">
+                  Saldo devedor atual: {formatBRL(receiveDebtModal.saldoDevedorCents / 100)}
+                </p>
+                <p className="text-[11px] text-emerald-900 pt-0.5">
+                  Ao confirmar, o valor recebido baixa do saldo devedor e entra automaticamente como{' '}
+                  <strong>ENTRADA</strong> no Saldo Disponível em Caixa.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Valor recebido (R$) *
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  required
+                  value={receiveDebtValorInput}
+                  onChange={(e) =>
+                    setReceiveDebtValorInput(e.target.value.replace(/[^0-9.,]/g, ''))
+                  }
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold focus:outline-none focus:border-emerald-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Forma de recebimento *
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['Pix', 'Dinheiro', 'Transferência'] as const).map((forma) => (
+                    <button
+                      key={forma}
+                      type="button"
+                      onClick={() => setReceiveDebtForma(forma)}
+                      className={`h-9 rounded-lg text-xs font-extrabold border transition-colors cursor-pointer ${
+                        receiveDebtForma === forma
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50'
+                      }`}
+                    >
+                      {forma}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Observação / Motivo
+                </label>
+                <input
+                  type="text"
+                  value={receiveDebtMotivo}
+                  onChange={(e) => setReceiveDebtMotivo(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-emerald-600"
+                />
+              </div>
+
+              <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 space-y-1.5">
+                <label className="block text-[11px] font-extrabold text-emerald-900 flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-emerald-600" />
+                  PIN de Pagamento do ADM (4 dígitos) *
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  required
+                  value={receiveDebtPinInput}
+                  onChange={(e) =>
+                    setReceiveDebtPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                  }
+                  placeholder="Digite os 4 dígitos"
+                  className="w-full h-10 px-3 rounded-lg border border-emerald-300 bg-white text-base font-mono-num font-black tracking-[0.4em] text-center focus:outline-none focus:border-emerald-600"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setReceiveDebtModal(null)}
+                  className="h-10 px-4 rounded-lg border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isWorking || receiveDebtPinInput.length !== 4}
+                  className="h-10 px-5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  Confirmar Recebimento
                 </button>
               </div>
             </form>
