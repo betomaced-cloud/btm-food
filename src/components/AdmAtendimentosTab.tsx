@@ -105,7 +105,6 @@ export interface AdmAtendimentosTabProps {
   exportingBackup: boolean;
   onOpenLojaGear: (loja: Loja) => void;
   onOpenAddDriver: () => void;
-  onOpenRemoveDriver: () => void;
   onOpenFinalizeOrder: () => void;
   openDeliverableOrdersCount: number;
   onOpenDriverGear: (driver: Entregador) => void;
@@ -113,8 +112,9 @@ export interface AdmAtendimentosTabProps {
   vehicleReqBusyId: string | null;
   onOpenClientCoupon: (cli: Cliente) => void;
   onOpenDeleteClient: (cli: Cliente) => void;
+  onOpenDeleteLoja: (loja: Loja) => void;
+  onOpenDeleteDriver: (driver: Entregador) => void;
   onOpenClientGear: (cli: Cliente) => void;
-  onOpenPurgeUsers: () => void;
   initialSection?: AtendimentosSection;
   resetDetailSignal?: number;
 }
@@ -243,7 +243,6 @@ export function AdmAtendimentosTab({
   exportingBackup,
   onOpenLojaGear,
   onOpenAddDriver,
-  onOpenRemoveDriver,
   onOpenFinalizeOrder,
   openDeliverableOrdersCount,
   onOpenDriverGear,
@@ -251,8 +250,9 @@ export function AdmAtendimentosTab({
   vehicleReqBusyId,
   onOpenClientCoupon,
   onOpenDeleteClient,
+  onOpenDeleteLoja,
+  onOpenDeleteDriver,
   onOpenClientGear,
-  onOpenPurgeUsers,
   initialSection = 'LOJAS',
   resetDetailSignal,
 }: AdmAtendimentosTabProps) {
@@ -788,10 +788,23 @@ export function AdmAtendimentosTab({
               <ArrowLeft className="w-4 h-4" />
               Voltar para Atendimentos
             </button>
-            <span className="text-xs font-bold text-white/90">
-              Cliente #{cliente.id} ·{' '}
-              {cliente.bloqueado ? 'BLOQUEADO' : 'Ativo'}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-white/90">
+                Cliente #{cliente.id} ·{' '}
+                {cliente.bloqueado ? 'BLOQUEADO' : 'Ativo'}
+              </span>
+              {isMainAdmin && (
+                <button
+                  type="button"
+                  onClick={() => onOpenDeleteClient(cliente)}
+                  title="Excluir apenas este cliente (com senha do ADM)"
+                  className="h-8 px-3 rounded-xl bg-red-600/90 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Excluir</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">
@@ -1210,10 +1223,23 @@ export function AdmAtendimentosTab({
               <ArrowLeft className="w-4 h-4" />
               Voltar para Atendimentos
             </button>
-            <span className="text-xs font-extrabold text-white/95">
-              Loja #{loja.id} ·{' '}
-              {isBlocked ? 'BLOQUEADA' : isOpenNow ? 'Aberta' : 'Fechada'}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-extrabold text-white/95">
+                Loja #{loja.id} ·{' '}
+                {isBlocked ? 'BLOQUEADA' : isOpenNow ? 'Aberta' : 'Fechada'}
+              </span>
+              {isMainAdmin && (
+                <button
+                  type="button"
+                  onClick={() => onOpenDeleteLoja(loja)}
+                  title="Excluir apenas esta loja (com senha do ADM)"
+                  className="h-8 px-3 rounded-xl bg-red-600/90 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Excluir</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">
@@ -1662,9 +1688,22 @@ export function AdmAtendimentosTab({
               <ArrowLeft className="w-4 h-4" />
               Voltar para Atendimentos
             </button>
-            <span className="text-xs font-extrabold text-white/95">
-              Entregador #{ent.id} · {statusLabel}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-extrabold text-white/95">
+                Entregador #{ent.id} · {statusLabel}
+              </span>
+              {isMainAdmin && (
+                <button
+                  type="button"
+                  onClick={() => onOpenDeleteDriver(ent)}
+                  title="Excluir apenas este entregador (com senha do ADM)"
+                  className="h-8 px-3 rounded-xl bg-red-600/90 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Excluir</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">
@@ -2634,6 +2673,17 @@ export function AdmAtendimentosTab({
                           >
                             <Settings className="w-4 h-4" />
                           </button>
+                          {isMainAdmin && (
+                            <button
+                              type="button"
+                              aria-label={`Excluir ${l.nome}`}
+                              title="Excluir apenas esta loja (1 por vez)"
+                              onClick={() => onOpenDeleteLoja(l)}
+                              className="w-9 h-9 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -2650,16 +2700,9 @@ export function AdmAtendimentosTab({
                 <h2 className="text-base font-extrabold text-slate-900">
                   Clientes ({filteredClientes.length})
                 </h2>
-                {isMainAdmin && (
-                  <button
-                    type="button"
-                    onClick={onOpenPurgeUsers}
-                    className="h-9 px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Limpar usuários e CPFs
-                  </button>
-                )}
+                <span className="text-[11px] font-semibold text-slate-500">
+                  Exclusão individual protegida por senha do ADM (1 por vez)
+                </span>
               </div>
 
               <div className="bg-white border border-orange-100 rounded-2xl overflow-hidden shadow-xs divide-y divide-orange-100">
@@ -2768,14 +2811,6 @@ export function AdmAtendimentosTab({
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Cadastrar Entregador
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onOpenRemoveDriver}
-                    className="h-9 px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Remover
                   </button>
                   <button
                     type="button"
@@ -2929,6 +2964,17 @@ export function AdmAtendimentosTab({
                           >
                             <Settings className="w-4 h-4" />
                           </button>
+                          {isMainAdmin && (
+                            <button
+                              type="button"
+                              aria-label={`Excluir ${ent.nome}`}
+                              title="Excluir apenas este entregador (1 por vez)"
+                              onClick={() => onOpenDeleteDriver(ent)}
+                              className="w-9 h-9 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     );

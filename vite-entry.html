@@ -131,7 +131,27 @@
               window.sessionStorage.setItem('btm_native_google_auth', '1');
             } catch (_) {}
           }
-          if (!isNativeGoogleBridge) {
+          var appQueryParam = '';
+          try {
+            appQueryParam = (
+              new URLSearchParams(window.location.search || '').get('app') || ''
+            )
+              .trim()
+              .toLowerCase();
+          } catch (_) {}
+          var isEntregadorRoute =
+            p === '/entregador' ||
+            p === '/delivery' ||
+            appQueryParam === 'entregador' ||
+            appQueryParam === 'delivery';
+          var isAdmRoute =
+            p === '/adm' ||
+            p === '/admin' ||
+            appQueryParam === 'adm' ||
+            appQueryParam === 'admin';
+          var shouldClearStorageOnLifecycle = isEntregadorRoute || isAdmRoute;
+
+          if (!isNativeGoogleBridge && shouldClearStorageOnLifecycle) {
             try {
               window.localStorage.clear();
             } catch (_) {}

@@ -352,14 +352,13 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       setAddLojaOpen(false);
       setLojaGearId(null);
       setAddDriverOpen(false);
-      setRemoveDriverOpen(false);
       setFinalizeOrderOpen(false);
       setDriverGearId(null);
       setUnreserveConfirmDriver(null);
       setEditingSocio(null);
       setClientGearId(null);
       setClientCouponTarget(null);
-      setDeleteClientTarget(null);
+      setDeleteEntityTarget(null);
       setEditPermsColab(null);
       setNotifyTargetModal(null);
       setPwdModal(null);
@@ -378,15 +377,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   const [changeAdmCurrentPwd, setChangeAdmCurrentPwd] = useState('');
   const [changeAdmNewPwd, setChangeAdmNewPwd] = useState('');
 
-  // Limpeza geral de usuários e CPFs (mantendo apenas o ADM)
-  const [purgeUsersModalOpen, setPurgeUsersModalOpen] = useState(false);
-  const [purgeUsersConfirmText, setPurgeUsersConfirmText] = useState('');
-  const [purgeUsersBusy, setPurgeUsersBusy] = useState(false);
-  const [purgeUsersError, setPurgeUsersError] = useState<string | null>(null);
-  const [purgeUsersResult, setPurgeUsersResult] = useState<{
-    totalRemoved: number;
-    breakdown: Record<string, number>;
-  } | null>(null);
   const [admPasswordValue, setAdmPasswordValue] = useState<string | null>(null);
   const [admPasswordEmail, setAdmPasswordEmail] = useState('beto.maced@gmail.com');
   const [admPasswordLoading, setAdmPasswordLoading] = useState(false);
@@ -805,11 +795,16 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     setPwdModal({ open: true, ...cfg });
   };
 
-  // Delete Client confirmation + ADM password gate
-  const [deleteClientTarget, setDeleteClientTarget] = useState<Cliente | null>(null);
-  const [deleteClientPwd, setDeleteClientPwd] = useState('');
-  const [deleteClientError, setDeleteClientError] = useState<string | null>(null);
-  const [deleteClientBusy, setDeleteClientBusy] = useState(false);
+  // Exclusão individual (1 por vez) com confirmação + senha do ADM (Cliente, Loja ou Entregador)
+  const [deleteEntityTarget, setDeleteEntityTarget] = useState<{
+    tipo: 'CLIENTE' | 'LOJA' | 'ENTREGADOR';
+    id: number;
+    nome: string;
+    docLabel: string;
+  } | null>(null);
+  const [deleteEntityPwd, setDeleteEntityPwd] = useState('');
+  const [deleteEntityError, setDeleteEntityError] = useState<string | null>(null);
+  const [deleteEntityBusy, setDeleteEntityBusy] = useState(false);
 
   // Temp password display modal
   const [tempPwdDialog, setTempPwdDialog] = useState<{
@@ -1172,7 +1167,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     null
   );
   const [addDriverOpen, setAddDriverOpen] = useState(false);
-  const [removeDriverOpen, setRemoveDriverOpen] = useState(false);
   const [finalizeOrderOpen, setFinalizeOrderOpen] = useState(false);
   const [newDriver, setNewDriver] = useState({
     nome: '',
@@ -2099,7 +2093,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               setLojaSettleAmount('');
             }}
             onOpenAddDriver={() => setAddDriverOpen(true)}
-            onOpenRemoveDriver={() => setRemoveDriverOpen(true)}
             onOpenFinalizeOrder={() => setFinalizeOrderOpen(true)}
             openDeliverableOrdersCount={openDeliverableOrders.length}
             onOpenDriverGear={(ent) => {
@@ -2121,19 +2114,40 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               });
             }}
             onOpenDeleteClient={(cli) => {
-              setDeleteClientTarget(cli);
-              setDeleteClientPwd('');
-              setDeleteClientError(null);
+              setDeleteEntityTarget({
+                tipo: 'CLIENTE',
+                id: cli.id,
+                nome: cli.nome,
+                docLabel: cli.cpf ? `CPF: ${cli.cpf}` : cli.email || 'Sem CPF',
+              });
+              setDeleteEntityPwd('');
+              setDeleteEntityError(null);
+            }}
+            onOpenDeleteLoja={(loja) => {
+              setDeleteEntityTarget({
+                tipo: 'LOJA',
+                id: loja.id,
+                nome: loja.nome,
+                docLabel: loja.documento
+                  ? `CPF/CNPJ: ${loja.documento}`
+                  : loja.email || 'Sem documento',
+              });
+              setDeleteEntityPwd('');
+              setDeleteEntityError(null);
+            }}
+            onOpenDeleteDriver={(ent) => {
+              setDeleteEntityTarget({
+                tipo: 'ENTREGADOR',
+                id: ent.id,
+                nome: ent.nome,
+                docLabel: ent.cpf ? `CPF: ${ent.cpf}` : ent.email || 'Sem CPF',
+              });
+              setDeleteEntityPwd('');
+              setDeleteEntityError(null);
             }}
             onOpenClientGear={(cli) => {
               setClientGearId(cli.id);
               setClientGearMode('MENU');
-            }}
-            onOpenPurgeUsers={() => {
-              setPurgeUsersConfirmText('');
-              setPurgeUsersError(null);
-              setPurgeUsersResult(null);
-              setPurgeUsersModalOpen(true);
             }}
             resetDetailSignal={atendimentosResetTick}
           />
@@ -4581,31 +4595,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     onRefresh={onRefresh}
                     onNotify={onNotify}
                   />
-
-                  <div className="bg-white border-2 border-red-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-                    <div className="space-y-0.5">
-                      <h2 className="text-sm font-extrabold text-red-700 flex items-center gap-1.5">
-                        <Trash2 className="w-4 h-4" />
-                        Limpar todos os usuários e CPFs (manter apenas o ADM)
-                      </h2>
-                      <p className="text-xs text-slate-600">
-                        Apaga definitivamente clientes, entregadores, lojas, colaboradores, sócios e pedidos antigos.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPurgeUsersConfirmText('');
-                        setPurgeUsersError(null);
-                        setPurgeUsersResult(null);
-                        setPurgeUsersModalOpen(true);
-                      }}
-                      className="h-10 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Limpar usuários e CPFs
-                    </button>
-                  </div>
                 </div>
               }
             />
@@ -5253,20 +5242,23 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   <button
                     type="button"
                     disabled={isWorking}
-                    onClick={async () => {
-                      const ok = await runAdmCall(
-                        () =>
-                          apiFetch(`/api/lojas/${activeGearLoja.id}`, {
-                            method: 'DELETE',
-                          }),
-                        `Loja ${activeGearLoja.nome} excluída.`
-                      );
-                      if (ok) setLojaGearId(null);
+                    onClick={() => {
+                      setDeleteEntityTarget({
+                        tipo: 'LOJA',
+                        id: activeGearLoja.id,
+                        nome: activeGearLoja.nome,
+                        docLabel: activeGearLoja.documento
+                          ? `CPF/CNPJ: ${activeGearLoja.documento}`
+                          : activeGearLoja.email || 'Sem documento',
+                      });
+                      setDeleteEntityPwd('');
+                      setDeleteEntityError(null);
+                      setLojaGearId(null);
                     }}
-                    className="w-full h-10 px-3.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-left text-xs font-extrabold text-red-700 flex items-center gap-2"
+                    className="w-full h-10 px-3.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-left text-xs font-extrabold text-red-700 flex items-center gap-2 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
-                    Excluir loja
+                    Excluir loja (com senha do ADM)
                   </button>
                 </div>
               )}
@@ -5737,60 +5729,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         </div>
       )}
 
-      {/* Remove Driver Modal */}
-      {removeDriverOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[85vh] flex flex-col">
-            <div className="bg-red-600 text-white px-5 py-3.5 flex items-center justify-between shrink-0">
-              <span className="text-sm font-extrabold">REMOVER ENTREGADOR</span>
-              <button
-                type="button"
-                onClick={() => setRemoveDriverOpen(false)}
-                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-4 overflow-y-auto divide-y divide-slate-100">
-              {data.entregadores.length === 0 ? (
-                <p className="text-xs text-slate-500 text-center py-6">
-                  Nenhum entregador cadastrado.
-                </p>
-              ) : (
-                data.entregadores.map((ent) => (
-                  <div
-                    key={ent.id}
-                    className="py-2.5 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div>
-                      <p className="font-bold text-slate-900">{ent.nome}</p>
-                      <p className="text-[11px] text-slate-500 font-mono-num">
-                        CPF: {ent.cpf} · {ent.cidade || '-'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={isWorking}
-                      onClick={() =>
-                        void runAdmCall(
-                          () =>
-                            apiFetch(`/api/entregadores/${ent.id}`, {
-                              method: 'DELETE',
-                            }),
-                          `Entregador ${ent.nome} removido.`
-                        )
-                      }
-                      className="h-8 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold"
-                    >
-                      Remover
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Finalize Order Modal (Destravar entregador) */}
       {finalizeOrderOpen && (
@@ -5935,20 +5873,23 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   <button
                     type="button"
                     disabled={isWorking}
-                    onClick={async () => {
-                      const ok = await runAdmCall(
-                        () =>
-                          apiFetch(`/api/entregadores/${activeGearDriver.id}`, {
-                            method: 'DELETE',
-                          }),
-                        `Entregador ${activeGearDriver.nome} excluído.`
-                      );
-                      if (ok) setDriverGearId(null);
+                    onClick={() => {
+                      setDeleteEntityTarget({
+                        tipo: 'ENTREGADOR',
+                        id: activeGearDriver.id,
+                        nome: activeGearDriver.nome,
+                        docLabel: activeGearDriver.cpf
+                          ? `CPF: ${activeGearDriver.cpf}`
+                          : activeGearDriver.email || 'Sem CPF',
+                      });
+                      setDeleteEntityPwd('');
+                      setDeleteEntityError(null);
+                      setDriverGearId(null);
                     }}
-                    className="w-full h-10 px-3.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-left text-xs font-extrabold text-red-700 flex items-center gap-2"
+                    className="w-full h-10 px-3.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-left text-xs font-extrabold text-red-700 flex items-center gap-2 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
-                    Excluir entregador
+                    Excluir entregador (com senha do ADM)
                   </button>
                 </div>
               )}
@@ -6951,29 +6892,35 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         </div>
       )}
 
-      {/* ======================== MODAL: EXCLUIR CLIENTE (CONFIRMAÇÃO + SENHA ADM) ======================== */}
-      {deleteClientTarget && (
+      {/* ======================== MODAL: EXCLUSÃO INDIVIDUAL 1 POR VEZ (CONFIRMAÇÃO + SENHA ADM) ======================== */}
+      {deleteEntityTarget && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-red-200 overflow-hidden apk-modal-card">
             <div className="px-5 py-4 bg-red-600 text-white flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <AlertTriangle className="w-5 h-5 shrink-0" />
                 <div className="min-w-0">
-                  <h3 className="text-sm font-extrabold">Excluir Cliente</h3>
+                  <h3 className="text-sm font-extrabold">
+                    {deleteEntityTarget.tipo === 'CLIENTE'
+                      ? 'Excluir Cliente (1 por vez)'
+                      : deleteEntityTarget.tipo === 'LOJA'
+                      ? 'Excluir Loja (1 por vez)'
+                      : 'Excluir Entregador (1 por vez)'}
+                  </h3>
                   <p className="text-[11px] text-white/90 truncate">
-                    {deleteClientTarget.nome} · CPF: {deleteClientTarget.cpf || 'Sem CPF'}
+                    {deleteEntityTarget.nome} · {deleteEntityTarget.docLabel}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                disabled={deleteClientBusy}
+                disabled={deleteEntityBusy}
                 onClick={() => {
-                  setDeleteClientTarget(null);
-                  setDeleteClientPwd('');
-                  setDeleteClientError(null);
+                  setDeleteEntityTarget(null);
+                  setDeleteEntityPwd('');
+                  setDeleteEntityError(null);
                 }}
-                className="p-1.5 rounded-lg hover:bg-white/15 shrink-0 disabled:opacity-40"
+                className="p-1.5 rounded-lg hover:bg-white/15 shrink-0 disabled:opacity-40 cursor-pointer"
                 aria-label="Fechar"
               >
                 <X className="w-4 h-4" />
@@ -6983,51 +6930,68 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                setDeleteClientError(null);
-                if (!deleteClientPwd.trim()) {
-                  setDeleteClientError('Digite a senha do ADM para confirmar a exclusão.');
+                setDeleteEntityError(null);
+                if (!deleteEntityPwd.trim()) {
+                  setDeleteEntityError('Digite a senha do ADM para confirmar a exclusão.');
                   return;
                 }
-                setDeleteClientBusy(true);
+                setDeleteEntityBusy(true);
                 try {
-                  await apiFetch(`/api/clientes/${deleteClientTarget.id}`, {
+                  const endpoint =
+                    deleteEntityTarget.tipo === 'CLIENTE'
+                      ? `/api/clientes/${deleteEntityTarget.id}`
+                      : deleteEntityTarget.tipo === 'LOJA'
+                      ? `/api/lojas/${deleteEntityTarget.id}`
+                      : `/api/entregadores/${deleteEntityTarget.id}`;
+
+                  await apiFetch(endpoint, {
                     method: 'DELETE',
                     headers: {
-                      'X-Adm-Password': deleteClientPwd,
+                      'X-Adm-Password': deleteEntityPwd,
                       'X-Confirm-Delete': 'true',
                     },
                     body: JSON.stringify({
-                      admPassword: deleteClientPwd,
+                      admPassword: deleteEntityPwd,
                       confirmDelete: true,
                     }),
                   });
-                  const removedName = deleteClientTarget.nome;
-                  setDeleteClientTarget(null);
-                  setDeleteClientPwd('');
-                  setDeleteClientError(null);
+                  const removedName = deleteEntityTarget.nome;
+                  const removedTipo = deleteEntityTarget.tipo;
+                  setDeleteEntityTarget(null);
+                  setDeleteEntityPwd('');
+                  setDeleteEntityError(null);
+                  setAtendimentosResetTick((t) => t + 1);
                   writePersistentBootstrapCache(null);
                   await onRefresh();
                   onNotify(
                     'ok',
-                    `Cliente ${removedName} excluído definitivamente do banco! O CPF está livre para um novo cadastro no App Cliente.`
+                    removedTipo === 'CLIENTE'
+                      ? `Cliente ${removedName} excluído com segurança. Os demais dados do sistema foram mantidos intactos.`
+                      : removedTipo === 'LOJA'
+                      ? `Loja ${removedName} excluída com segurança. Os demais cadastros e dados foram mantidos intactos.`
+                      : `Entregador ${removedName} excluído com segurança. Os demais cadastros e dados foram mantidos intactos.`
                   );
                 } catch (err: unknown) {
-                  setDeleteClientError(
+                  setDeleteEntityError(
                     err instanceof Error ? err.message : 'Senha incorreta.'
                   );
                 } finally {
-                  setDeleteClientBusy(false);
+                  setDeleteEntityBusy(false);
                 }
               }}
               className="p-5 space-y-4 apk-modal-scroll"
             >
               <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 space-y-1.5">
                 <p className="text-sm font-extrabold text-red-900 leading-snug">
-                  Tem certeza que quer excluir esse cliente? Isso vai apagar o CPF e ele vai poder fazer outro cadastro no App Cliente
+                  {deleteEntityTarget.tipo === 'CLIENTE'
+                    ? 'Tem certeza que deseja excluir este cliente? Apenas este cadastro será removido e o CPF ficará livre para novo cadastro.'
+                    : deleteEntityTarget.tipo === 'LOJA'
+                    ? 'Tem certeza que deseja excluir esta loja? Apenas este cadastro será removido — todos os demais usuários e dados financeiros continuam preservados.'
+                    : 'Tem certeza que deseja excluir este entregador? Apenas este cadastro será removido — todos os demais usuários e dados financeiros continuam preservados.'}
                 </p>
                 <p className="text-xs text-red-700 font-semibold">
-                  Cliente: <strong>{deleteClientTarget.nome}</strong> · CPF:{' '}
-                  <span className="font-mono-num">{deleteClientTarget.cpf || '—'}</span>
+                  Cadastro: <strong>{deleteEntityTarget.nome}</strong> ·{' '}
+                  <span className="font-mono-num">{deleteEntityTarget.docLabel}</span>
                 </p>
               </div>
 
@@ -7039,214 +7003,44 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   required
                   autoFocus
                   placeholder="Senha do ADM"
-                  value={deleteClientPwd}
+                  value={deleteEntityPwd}
                   onChange={(e) => {
-                    setDeleteClientPwd(e.target.value);
-                    if (deleteClientError) setDeleteClientError(null);
+                    setDeleteEntityPwd(e.target.value);
+                    if (deleteEntityError) setDeleteEntityError(null);
                   }}
                   className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-red-500"
                 />
               </div>
 
-              {deleteClientError && (
+              {deleteEntityError && (
                 <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
-                  {deleteClientError}
+                  {deleteEntityError}
                 </div>
               )}
 
               <div className="flex gap-2.5 pt-1">
                 <button
                   type="button"
-                  disabled={deleteClientBusy}
+                  disabled={deleteEntityBusy}
                   onClick={() => {
-                    setDeleteClientTarget(null);
-                    setDeleteClientPwd('');
-                    setDeleteClientError(null);
+                    setDeleteEntityTarget(null);
+                    setDeleteEntityPwd('');
+                    setDeleteEntityError(null);
                   }}
-                  className="flex-1 h-11 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  className="flex-1 h-11 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  disabled={deleteClientBusy || !deleteClientPwd.trim()}
-                  className="flex-1 h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 transition-colors"
+                  disabled={deleteEntityBusy || !deleteEntityPwd.trim()}
+                  className="flex-1 h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 transition-colors cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  {deleteClientBusy ? 'Excluindo...' : 'Confirmar Exclusão'}
+                  {deleteEntityBusy ? 'Excluindo...' : 'Confirmar Exclusão'}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal: Limpar todos os usuários e CPFs (deixar apenas ADM) */}
-      {purgeUsersModalOpen && isMainAdmin && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-3 sm:p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl border-2 border-red-300 shadow-2xl apk-modal-card">
-            <div className="bg-red-600 text-white px-5 py-3.5 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <Trash2 className="w-4 h-4 shrink-0" />
-                <span className="text-sm font-extrabold truncate">
-                  Limpar todos os usuários e CPFs
-                </span>
-              </div>
-              <button
-                type="button"
-                disabled={purgeUsersBusy}
-                onClick={() => setPurgeUsersModalOpen(false)}
-                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4 apk-modal-scroll">
-              {purgeUsersResult ? (
-                <div className="space-y-3">
-                  <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5">
-                    <p className="text-sm font-extrabold text-emerald-900">
-                      Limpeza concluída! Apenas o ADM foi mantido no Firestore.
-                    </p>
-                    <p className="text-xs text-emerald-800">
-                      Total de registros removidos: <strong>{purgeUsersResult.totalRemoved}</strong>
-                    </p>
-                    <p className="text-[11px] text-emerald-700">
-                      Clientes: {purgeUsersResult.breakdown.clientes ?? 0} · Entregadores:{' '}
-                      {purgeUsersResult.breakdown.entregadores ?? 0} · Lojas:{' '}
-                      {purgeUsersResult.breakdown.lojas ?? 0} · Colaboradores:{' '}
-                      {purgeUsersResult.breakdown.colaboradores ?? 0} · Sócios:{' '}
-                      {purgeUsersResult.breakdown.socios ?? 0}
-                    </p>
-                  </div>
-
-                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 space-y-1">
-                    <p className="font-extrabold">
-                      E os logins de e-mail/senha no Firebase Authentication?
-                    </p>
-                    <p>
-                      Por segurança do Firebase, o navegador não pode apagar logins de terceiros no Authentication. Para remover também os e-mails antigos do Authentication (deixando só o ADM), abra o{' '}
-                      <a
-                        href="https://console.firebase.google.com/project/btm21-a163c/authentication/users"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="underline font-extrabold text-[#FF6A00]"
-                      >
-                        Firebase Console → Authentication → Users
-                      </a>
-                      .
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setPurgeUsersModalOpen(false)}
-                    className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold"
-                  >
-                    Fechar
-                  </button>
-                </div>
-              ) : (
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (purgeUsersConfirmText.trim().toUpperCase() !== 'LIMPAR') {
-                      setPurgeUsersError('Digite LIMPAR para confirmar.');
-                      return;
-                    }
-                    setPurgeUsersBusy(true);
-                    setPurgeUsersError(null);
-                    try {
-                      const res = await apiFetch<{
-                        ok: boolean;
-                        totalRemoved: number;
-                        breakdown: Record<string, number>;
-                      }>('/api/adm/limpar-usuarios-e-cpfs', {
-                        method: 'POST',
-                      });
-                      writePersistentBootstrapCache(null);
-                      await onRefresh();
-                      setPurgeUsersResult({
-                        totalRemoved: res.totalRemoved ?? 0,
-                        breakdown: res.breakdown ?? {},
-                      });
-                      onNotify(
-                        'ok',
-                        `Limpeza concluída! ${res.totalRemoved ?? 0} registros removidos — apenas o ADM foi mantido.`
-                      );
-                    } catch (err: unknown) {
-                      setPurgeUsersError(
-                        err instanceof Error
-                          ? err.message
-                          : 'Erro ao limpar usuários e CPFs no Firestore.'
-                      );
-                    } finally {
-                      setPurgeUsersBusy(false);
-                    }
-                  }}
-                  className="space-y-4"
-                >
-                  <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 space-y-1.5 text-xs text-red-900">
-                    <p className="font-extrabold text-sm">
-                      Atenção: esta ação apaga TODOS os usuários e CPFs do banco!
-                    </p>
-                    <p>
-                      Serão apagados do Firestore: <strong>Clientes, Entregadores, Lojas, Colaboradores, Sócios, todos os CPFs, históricos de senha e pedidos antigos</strong>.
-                    </p>
-                    <p className="font-extrabold text-emerald-800">
-                      Apenas a conta do ADM e as configurações do sistema serão mantidas intactas.
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
-                      Digite <span className="text-red-600">LIMPAR</span> para confirmar *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      autoFocus
-                      value={purgeUsersConfirmText}
-                      onChange={(e) => {
-                        setPurgeUsersConfirmText(e.target.value);
-                        if (purgeUsersError) setPurgeUsersError(null);
-                      }}
-                      placeholder="LIMPAR"
-                      className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm font-bold uppercase focus:outline-none focus:border-red-500"
-                    />
-                  </div>
-
-                  {purgeUsersError && (
-                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
-                      {purgeUsersError}
-                    </div>
-                  )}
-
-                  <div className="flex gap-2.5">
-                    <button
-                      type="button"
-                      disabled={purgeUsersBusy}
-                      onClick={() => setPurgeUsersModalOpen(false)}
-                      className="flex-1 h-11 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={
-                        purgeUsersBusy ||
-                        purgeUsersConfirmText.trim().toUpperCase() !== 'LIMPAR'
-                      }
-                      className="flex-1 h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-40"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      {purgeUsersBusy ? 'Limpando...' : 'Confirmar Limpeza'}
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
           </div>
         </div>
       )}

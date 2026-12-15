@@ -41,8 +41,6 @@ import { syncDriverGpsToFirestore } from './firestore-gps.ts';
 import { isLojaOnlineAndOpen } from './loja-presence.ts';
 import { isRegisteredAdmInFirestore } from './firestore-adm.ts';
 import {
-  clearLocalRegisteredAccountsKeepingAdmin,
-  hashAccountEmailKey,
   recordRegisteredAccountEmail,
 } from './firestore-account-lookup.ts';
 import {
@@ -3410,177 +3408,9 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/adm/limpar-usuarios-e-cpfs' && method === 'POST') {
-    const currentUser = auth.currentUser;
-    if (!currentUser) {
-      throw new Error('Faça login como ADM para executar a limpeza.');
-    }
-
-    const protectedAdminUids = new Set<string>([currentUser.uid]);
-    const protectedAdminEmails = new Set<string>();
-    const currentEmailNorm = (currentUser.email || '').trim().toLowerCase();
-    if (currentEmailNorm) {
-      protectedAdminEmails.add(currentEmailNorm);
-    }
-
-    // Coleta todos os UIDs e e-mails de ADM cadastrados para garantir preservação total do ADM
-    try {
-      const cfgSnap = await getDoc(doc(db, 'settings', 'config'));
-      if (cfgSnap.exists()) {
-        const cfg = cfgSnap.data();
-        const cfgEmail = String(cfg?.adminEmail ?? '').trim().toLowerCase();
-        const cfgUid = String(cfg?.adminUid ?? '').trim();
-        if (cfgEmail) protectedAdminEmails.add(cfgEmail);
-        if (cfgUid) protectedAdminUids.add(cfgUid);
-      }
-    } catch {
-      // ignora erro de leitura opcional
-    }
-
-    try {
-      const adminsSnap = await getDocs(query(collection(db, 'admins'), limit(50)));
-      for (const d of adminsSnap.docs) {
-        if (d.id === '_init' || d.data()?._initialized === true) continue;
-        protectedAdminUids.add(d.id);
-        const admEmail = String(d.data()?.email ?? '').trim().toLowerCase();
-        if (admEmail) protectedAdminEmails.add(admEmail);
-      }
-    } catch {
-      // ignora erro de leitura opcional
-    }
-
-    const protectedAdminEmailHashes = new Set<string>();
-    for (const admEmail of protectedAdminEmails) {
-      protectedAdminEmailHashes.add(await hashAccountEmailKey(admEmail));
-    }
-
-    const purgeCollectionDocs = async (
-      colName: string,
-      shouldKeep?: (docId: string, data: DocumentData) => boolean
-    ): Promise<number> => {
-      let deletedCount = 0;
-      for (let round = 0; round < 15; round += 1) {
-        let snap;
-        try {
-          snap = await getDocs(query(collection(db, colName), limit(350)));
-        } catch {
-          break;
-        }
-        const toDelete = snap.docs.filter((d) => {
-          if (d.id === '_init') return false;
-          const raw = d.data();
-          if (raw?._initialized === true) return false;
-          if (shouldKeep && shouldKeep(d.id, raw)) return false;
-          return true;
-        });
-        if (toDelete.length === 0) break;
-
-        const batch = writeBatch(db);
-        for (const d of toDelete) {
-          batch.delete(d.ref);
-        }
-        await batch.commit();
-        deletedCount += toDelete.length;
-
-        if (snap.docs.length < 350) break;
-      }
-      return deletedCount;
-    };
-
-    const clientesRemoved = await purgeCollectionDocs('clientes');
-    const entregadoresRemoved = await purgeCollectionDocs('entregadores');
-    const entregadorLoginsRemoved = await purgeCollectionDocs('entregadorLogins');
-    const lojasRemoved = await purgeCollectionDocs('lojas');
-    const colaboradoresRemoved = await purgeCollectionDocs('colaboradores');
-    const sociosRemoved = await purgeCollectionDocs('socios');
-    const pedidosRemoved = await purgeCollectionDocs('pedidos');
-    const mensagensRemoved = await purgeCollectionDocs('pedidoMensagens');
-    const chamadosRemoved = await purgeCollectionDocs('chamadosSuporte');
-    const feedbacksRemoved = await purgeCollectionDocs('feedbacks');
-    const notificacoesRemoved = await purgeCollectionDocs('notificacoes');
-
-    // Limpa coleção users (e subcoleções passwordHistory / pushDevices) mantendo apenas o ADM
-    let usersRemoved = 0;
-    try {
-      const usersSnap = await getDocs(query(collection(db, 'users'), limit(350)));
-      const nonAdminUsers = usersSnap.docs.filter((d) => {
-        if (d.id === '_init' || d.data()?._initialized === true) return false;
-        if (protectedAdminUids.has(d.id)) return false;
-        const emailNorm = String(d.data()?.email ?? '').trim().toLowerCase();
-        if (emailNorm && protectedAdminEmails.has(emailNorm)) return false;
-        return true;
-      });
-      for (const userDoc of nonAdminUsers) {
-        for (const subCol of ['passwordHistory', 'pushDevices']) {
-          try {
-            const subSnap = await getDocs(
-              query(collection(db, 'users', userDoc.id, subCol), limit(100))
-            );
-            if (!subSnap.empty) {
-              const subBatch = writeBatch(db);
-              for (const sd of subSnap.docs) {
-                subBatch.delete(sd.ref);
-              }
-              await subBatch.commit();
-            }
-          } catch {
-            // ignora subcoleção vazia ou inacessível
-          }
-        }
-        await deleteDoc(userDoc.ref);
-        usersRemoved += 1;
-      }
-    } catch {
-      // ignora se coleção users estiver vazia ou restrita
-    }
-
-    // Limpa índice accountEmails mantendo apenas os hashes dos e-mails do ADM
-    const accountEmailsRemoved = await purgeCollectionDocs(
-      'accountEmails',
-      (docId) => protectedAdminEmailHashes.has(docId)
+    throw new Error(
+      'Limpeza em massa de usuários foi removida por segurança para proteger os dados. Exclua um cadastro por vez na aba Atendimentos.'
     );
-
-    // Atualiza o cache local e garante índice do ADM preservado
-    const admEmailList = Array.from(protectedAdminEmails);
-    await clearLocalRegisteredAccountsKeepingAdmin(admEmailList);
-    for (const admEmail of admEmailList) {
-      await recordRegisteredAccountEmail(admEmail, 'ADM');
-    }
-
-    const totalRemoved =
-      clientesRemoved +
-      entregadoresRemoved +
-      entregadorLoginsRemoved +
-      lojasRemoved +
-      colaboradoresRemoved +
-      sociosRemoved +
-      pedidosRemoved +
-      mensagensRemoved +
-      chamadosRemoved +
-      feedbacksRemoved +
-      notificacoesRemoved +
-      usersRemoved +
-      accountEmailsRemoved;
-
-    await appendRegistro(
-      'LIMPEZA_USUARIOS_CPF',
-      `Limpeza geral executada pelo ADM (${currentEmailNorm || 'ADM'}): ${totalRemoved} registros removidos (apenas ADM mantido).`
-    );
-
-    return {
-      ok: true,
-      totalRemoved,
-      admEmailsPreserved: admEmailList,
-      breakdown: {
-        clientes: clientesRemoved,
-        entregadores: entregadoresRemoved,
-        lojas: lojasRemoved,
-        colaboradores: colaboradoresRemoved,
-        socios: sociosRemoved,
-        users: usersRemoved,
-        accountEmails: accountEmailsRemoved,
-        pedidos: pedidosRemoved,
-      },
-    } as T;
   }
 
   // ------------------------------------------
@@ -4343,10 +4173,14 @@ export async function executeFirestoreApi<T = unknown>(
   if (lojaMatch && method === 'DELETE') {
     await requireAdmCaller('Apenas administradores podem excluir lojas.');
     const id = Number(lojaMatch[1]);
+    if (body.admPassword) {
+      const ok = await verifyAdmMasterPassword(String(body.admPassword));
+      if (!ok) throw new Error('Senha ADM incorreta.');
+    }
     const found = await findDocById<Loja>('lojas', id);
     if (found) {
       await removeDoc('lojas', found.docId);
-      await appendRegistro('LOJA_EXCLUIDA', `Loja ${found.data.nome} excluída.`);
+      await appendRegistro('LOJA_EXCLUIDA', `Loja ${found.data.nome} excluída individualmente.`);
     }
     return { ok: true } as T;
   }
@@ -4557,10 +4391,17 @@ export async function executeFirestoreApi<T = unknown>(
   if (entMatch && method === 'DELETE') {
     await requireAdmCaller('Apenas administradores podem excluir entregadores.');
     const id = Number(entMatch[1]);
+    if (body.admPassword) {
+      const ok = await verifyAdmMasterPassword(String(body.admPassword));
+      if (!ok) throw new Error('Senha ADM incorreta.');
+    }
     const found = await findDocById<Entregador>('entregadores', id);
     if (found) {
       await removeDoc('entregadores', found.docId);
-      await appendRegistro('ENTREGADOR_EXCLUIDO', `Entregador ${found.data.nome} excluído.`);
+      await appendRegistro(
+        'ENTREGADOR_EXCLUIDO',
+        `Entregador ${found.data.nome} excluído individualmente.`
+      );
     }
     return { ok: true } as T;
   }

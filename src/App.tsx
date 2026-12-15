@@ -4110,7 +4110,7 @@ const BtmfoodWorkspace: React.FC = () => {
     );
   }
 
-  if (!isAuthenticated && sessionKickedMessage) {
+  if (!isAuthenticated && sessionKickedMessage && activeRoutePortal !== 'LOJA') {
     return (
       <div className="min-h-screen w-full bg-[#FFF6EE] flex items-center justify-center p-4">
         <div className="w-full max-w-sm bg-white rounded-3xl border-2 border-[#FFD6BA] shadow-xl p-6 text-center space-y-4">

@@ -444,6 +444,107 @@ function writeCachedVerificationStatus(
   }
 }
 
+const PERSISTED_PORTAL_SESSION_PREFIX = 'btmfood_persisted_portal_session_v1_';
+
+interface PersistedPortalSessionSnapshot {
+  uid: string;
+  portal: 'CLIENTE' | 'LOJA';
+  targetId: number | null;
+  email: string;
+  nome: string;
+}
+
+function isPersistentLoginPortal(
+  portal: PortalType
+): portal is 'CLIENTE' | 'LOJA' {
+  return portal === 'CLIENTE' || portal === 'LOJA';
+}
+
+function readPersistedPortalSession(
+  portal: PortalType,
+  uid: string
+): PersistedPortalSessionSnapshot | null {
+  if (typeof window === 'undefined' || !isPersistentLoginPortal(portal)) {
+    return null;
+  }
+  const cleanUid = String(uid || '').trim();
+  if (!cleanUid) return null;
+  try {
+    const raw = window.localStorage.getItem(
+      `${PERSISTED_PORTAL_SESSION_PREFIX}${portal}`
+    );
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedPortalSessionSnapshot>;
+    if (
+      !parsed ||
+      parsed.portal !== portal ||
+      String(parsed.uid || '').trim() !== cleanUid
+    ) {
+      return null;
+    }
+    const targetId =
+      typeof parsed.targetId === 'number' &&
+      Number.isFinite(parsed.targetId) &&
+      parsed.targetId > 0
+        ? parsed.targetId
+        : null;
+    return {
+      uid: cleanUid,
+      portal,
+      targetId,
+      email: String(parsed.email || '').trim().toLowerCase(),
+      nome: String(parsed.nome || '').trim(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writePersistedPortalSession(
+  portal: PortalType,
+  uid: string,
+  session: CustomPortalSessionInfo | null
+): void {
+  if (typeof window === 'undefined' || !isPersistentLoginPortal(portal)) {
+    return;
+  }
+  const key = `${PERSISTED_PORTAL_SESSION_PREFIX}${portal}`;
+  try {
+    if (!session || !uid) {
+      window.localStorage.removeItem(key);
+      return;
+    }
+    const snapshot: PersistedPortalSessionSnapshot = {
+      uid: String(uid).trim(),
+      portal,
+      targetId:
+        typeof session.targetId === 'number' &&
+        Number.isFinite(session.targetId) &&
+        session.targetId > 0
+          ? session.targetId
+          : null,
+      email: String(session.email || '').trim().toLowerCase(),
+      nome: String(session.nome || '').trim(),
+    };
+    window.localStorage.setItem(key, JSON.stringify(snapshot));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearPersistedPortalSession(portal?: PortalType | null): void {
+  if (typeof window === 'undefined') return;
+  const targets: Array<'CLIENTE' | 'LOJA'> =
+    portal && isPersistentLoginPortal(portal) ? [portal] : ['CLIENTE', 'LOJA'];
+  for (const p of targets) {
+    try {
+      window.localStorage.removeItem(`${PERSISTED_PORTAL_SESSION_PREFIX}${p}`);
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
+
 
 
 function buildFirebasePortalSession(
@@ -517,6 +618,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setCustomSession(null);
     setVerificationStatus(null);
     setAuthError(null);
+    if (nextPortal === 'LOJA') {
+      setSessionKickedMessage(null);
+      setActiveSingleSessionToken(null);
+    }
     setPortalScopeState(nextPortal);
   }, []);
 
@@ -571,6 +676,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       clearStaleBrowserSessionData();
       activePortalRef.current = session.portal;
       writeLastFirebasePortal(session.portal);
+      if (session.portal === 'CLIENTE' || session.portal === 'LOJA') {
+        writePersistedPortalSession(session.portal, fbUser.uid, session);
+      }
+      if (session.portal === 'LOJA') {
+        setActiveSingleSessionToken(null);
+      }
       if (typeof token === 'string' && token.trim()) {
         persistSessionToken(token, session.portal);
       }
@@ -604,6 +715,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const forceDisconnectDueToAnotherDevice = useCallback(async () => {
     const currentPortal = activePortalRef.current ?? portalScopeRef.current;
+    // LOJA permite múltiplos dispositivos simultâneos: nunca encerrar sessão por login em outro aparelho
+    if (currentPortal === 'LOJA') {
+      return;
+    }
     setSuppressAutoSessionRestore(true);
     try {
       await firebaseSignOut(auth).catch(() => {});
@@ -612,6 +727,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       activePortalRef.current = null;
       persistSessionToken(null, currentPortal);
       writeLocalSingleSessionToken(currentPortal, null);
+      clearPersistedPortalSession(currentPortal);
       writeLastFirebasePortal(null);
       writeCachedVerificationStatus(null);
       setActiveSingleSessionToken(null);
@@ -777,7 +893,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             }
 
             const lastPortal = readLastFirebasePortal();
-            if (!emailNorm || (lastPortal && lastPortal !== targetPortal)) {
+            const persistedSnapshot = readPersistedPortalSession(
+              targetPortal,
+              freshUser.uid
+            );
+            if (
+              !emailNorm ||
+              (lastPortal &&
+                lastPortal !== targetPortal &&
+                !persistedSnapshot)
+            ) {
               activePortalRef.current = null;
               setUser(null);
               setCustomSession(null);
@@ -791,8 +916,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               emailNorm
             ).catch(() => null);
             if (!active) return;
-            // Se não havia portal salvo ou for alias de OUTRO portal, só restaura se o cadastro existir neste portal
-            if ((!lastPortal || isPortalScopedAuthEmail(emailNorm)) && !resolved) {
+            // Se não havia portal salvo ou for alias de OUTRO portal, só restaura se o cadastro existir neste portal (ou snapshot salvo neste aparelho)
+            if (
+              (!lastPortal || isPortalScopedAuthEmail(emailNorm)) &&
+              !resolved &&
+              !persistedSnapshot
+            ) {
               activePortalRef.current = null;
               setUser(null);
               setCustomSession(null);
@@ -812,16 +941,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               );
             }
 
-            const displayEmail = resolved?.email || emailNorm;
+            const displayEmail =
+              resolved?.email || persistedSnapshot?.email || emailNorm;
             const fbSession = buildFirebasePortalSession(freshUser, targetPortal, {
-              targetId: resolved?.id ?? null,
+              targetId: resolved?.id ?? persistedSnapshot?.targetId ?? null,
               email: displayEmail,
               nome:
                 resolved?.nome ||
+                persistedSnapshot?.nome ||
                 freshUser.displayName ||
                 displayEmail.split('@')[0],
               emailVerificado: Boolean(freshUser.emailVerified),
             });
+
+            // LOJA: login múltiplo liberado sem trava de dispositivo único (nunca derruba nem valida token exclusivo)
+            if (targetPortal === 'LOJA') {
+              writeLocalSingleSessionToken('LOJA', null);
+              setActiveSingleSessionToken(null);
+              applyFirebaseSession(freshUser, fbSession, false, null);
+              setLoading(false);
+              return;
+            }
+
+            // CLIENTE: apenas 1 dispositivo ativo por vez (o último login ganha)
             const check = await verifyRestoredSingleDeviceSession({
               portal: targetPortal,
               uid: freshUser.uid,
@@ -1283,13 +1425,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             nome: fbSession.nome,
           });
         }
-        const claimedToken = await claimSingleDeviceSession({
-          portal: payload.portal,
-          uid: fbUser.uid,
-          targetId: fbSession.targetId,
-          isSocio: fbSession.isSocio,
-        });
-        setActiveSingleSessionToken(claimedToken);
+        if (payload.portal === 'LOJA') {
+          writeLocalSingleSessionToken('LOJA', null);
+          setActiveSingleSessionToken(null);
+        } else {
+          const claimedToken = await claimSingleDeviceSession({
+            portal: payload.portal,
+            uid: fbUser.uid,
+            targetId: fbSession.targetId,
+            isSocio: fbSession.isSocio,
+          });
+          setActiveSingleSessionToken(claimedToken);
+        }
         applyFirebaseSession(fbUser, fbSession, false, null);
         return fbSession;
       } catch (err: unknown) {
@@ -1519,13 +1666,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           sessionOverrides
         );
         void recordRegisteredAccountEmail(googleEmail, payload.portal);
-        const claimedToken = await claimSingleDeviceSession({
-          portal: payload.portal,
-          uid: fbUser.uid,
-          targetId: fbSession.targetId,
-          isSocio: fbSession.isSocio,
-        });
-        setActiveSingleSessionToken(claimedToken);
+        if (payload.portal === 'LOJA') {
+          writeLocalSingleSessionToken('LOJA', null);
+          setActiveSingleSessionToken(null);
+        } else {
+          const claimedToken = await claimSingleDeviceSession({
+            portal: payload.portal,
+            uid: fbUser.uid,
+            targetId: fbSession.targetId,
+            isSocio: fbSession.isSocio,
+          });
+          setActiveSingleSessionToken(claimedToken);
+        }
         applyFirebaseSession(fbUser, fbSession, false, null);
         return { session: fbSession };
       } catch (err: unknown) {
@@ -1955,13 +2107,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           nome: nome || fbUser.displayName || email.split('@')[0],
           emailVerificado: Boolean(fbUser.emailVerified),
         });
-        const claimedToken = await claimSingleDeviceSession({
-          portal,
-          uid: fbUser.uid,
-          targetId: fbSession.targetId,
-          isSocio: fbSession.isSocio,
-        });
-        setActiveSingleSessionToken(claimedToken);
+        if (portal === 'LOJA') {
+          writeLocalSingleSessionToken('LOJA', null);
+          setActiveSingleSessionToken(null);
+        } else {
+          const claimedToken = await claimSingleDeviceSession({
+            portal,
+            uid: fbUser.uid,
+            targetId: fbSession.targetId,
+            isSocio: fbSession.isSocio,
+          });
+          setActiveSingleSessionToken(claimedToken);
+        }
         applyFirebaseSession(fbUser, fbSession, false, null);
         return {
           session: fbSession,
@@ -2160,6 +2317,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     activePortalRef.current = null;
     persistSessionToken(null, currentPortal);
     clearAllLocalSingleSessionTokens();
+    clearPersistedPortalSession();
     writeLastFirebasePortal(null);
     writeCachedVerificationStatus(null);
     await purgeAllBrowserCachesAndStorage();
