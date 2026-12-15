@@ -66,6 +66,7 @@ import {
   type CaixaFormaPagamento,
   type CaixaMovimentacao,
   type CaixaPedidoClienteRef,
+  computeCardInstallmentDetails,
   formatCaixaFormaFromPedido,
   canClienteCancelPedido,
   getPedidoEffectiveTotalCents,
@@ -1916,10 +1917,37 @@ export async function executeFirestoreApi<T = unknown>(
     });
 
     if (action === 'PAGAR') {
+      const cfgs = await getConfiguracoesFirestore();
+      const existingMovs = parseCaixaMovimentacoes(cfgs);
+      const valStr = fromCents(settledCents).toFixed(2);
+      const mov: CaixaMovimentacao = {
+        id: `cx-settle-${tipo.toLowerCase()}-${id}-${Date.now()}`,
+        tipo: tipo === 'LOJA' ? 'PAGAMENTO_LOJA' : 'PAGAMENTO_ENTREGADOR',
+        direcao: 'SAIDA',
+        valor: valStr,
+        dataHora: nowIso(),
+        quemFez: String(
+          body.admNome || auth.currentUser?.displayName || auth.currentUser?.email || 'ADM'
+        ).trim(),
+        paraQuem: found.data.nome,
+        motivo:
+          tipo === 'LOJA'
+            ? `Saída - Repasse Lojista - R$ ${valStr.replace('.', ',')}`
+            : `Saída - Repasse Entregador - R$ ${valStr.replace('.', ',')}`,
+        formaPagamento: 'Pix',
+        status: 'PAGO',
+        alvoTipo: tipo === 'LOJA' ? 'LOJA' : 'ENTREGADOR',
+        alvoId: id,
+        ...(tipo === 'LOJA' ? { lojaId: id, lojaNome: found.data.nome } : {}),
+        ...((found.data as { cidade?: string }).cidade
+          ? { cidade: (found.data as { cidade?: string }).cidade }
+          : {}),
+      };
+      await saveJsonConfigArray(CAIXA_MOVIMENTACOES_CONFIG_KEY, [mov, ...existingMovs].slice(0, 500));
       await appendRegistro(
         `REPASSE_${tipo}`,
         `Pagamento de repasse para ${found.data.nome} (${tipo} #${id}).`,
-        fromCents(settledCents).toFixed(2)
+        valStr
       );
     } else {
       await appendRegistro(
@@ -3567,13 +3595,22 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/lojas/pagar-todas' && method === 'POST') {
-    const lojas = await listCollection<Loja>('lojas');
+    const [lojas, cfgs] = await Promise.all([
+      listCollection<Loja>('lojas'),
+      getConfiguracoesFirestore(),
+    ]);
     let totalCents = 0;
+    const paidMovs: CaixaMovimentacao[] = [];
     const batch = writeBatch(db);
+    const tsBatch = nowIso();
+    const admNome = String(
+      body.admNome || auth.currentUser?.displayName || auth.currentUser?.email || 'ADM'
+    ).trim();
     for (const l of lojas) {
-      const rec = toCents(l.saldoReceber);
+      const rec = Math.max(0, toCents(l.saldoReceber));
       if (rec > 0) {
         totalCents += rec;
+        const valStr = fromCents(rec).toFixed(2);
         batch.set(
           doc(db, 'lojas', String(l.id)),
           {
@@ -3582,10 +3619,32 @@ export async function executeFirestoreApi<T = unknown>(
           },
           { merge: true }
         );
+        paidMovs.push({
+          id: `cx-lote-loja-${l.id}-${Date.now()}`,
+          tipo: 'PAGAMENTO_LOJA',
+          direcao: 'SAIDA',
+          valor: valStr,
+          dataHora: tsBatch,
+          quemFez: admNome,
+          paraQuem: l.nome,
+          motivo: `Saída - Repasse Lojista em Lote - R$ ${valStr.replace('.', ',')}`,
+          formaPagamento: 'Pix',
+          status: 'PAGO',
+          alvoTipo: 'LOJA',
+          alvoId: l.id,
+          lojaId: l.id,
+          lojaNome: l.nome,
+          ...(l.cidade ? { cidade: l.cidade } : {}),
+        });
       }
     }
     if (totalCents > 0) {
       await batch.commit();
+      const existingMovs = parseCaixaMovimentacoes(cfgs);
+      await saveJsonConfigArray(
+        CAIXA_MOVIMENTACOES_CONFIG_KEY,
+        [...paidMovs, ...existingMovs].slice(0, 500)
+      );
       await appendRegistro(
         'REPASSE_LOJAS_LOTE',
         'Repasse liquidado para todas as lojas.',
@@ -3834,13 +3893,22 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/entregadores/pagar-todos' && method === 'POST') {
-    const ents = await listCollection<Entregador>('entregadores');
+    const [ents, cfgs] = await Promise.all([
+      listCollection<Entregador>('entregadores'),
+      getConfiguracoesFirestore(),
+    ]);
     let totalCents = 0;
+    const paidMovs: CaixaMovimentacao[] = [];
     const batch = writeBatch(db);
+    const tsBatch = nowIso();
+    const admNome = String(
+      body.admNome || auth.currentUser?.displayName || auth.currentUser?.email || 'ADM'
+    ).trim();
     for (const e of ents) {
-      const rec = toCents(e.saldoReceber);
+      const rec = Math.max(0, toCents(e.saldoReceber));
       if (rec > 0) {
         totalCents += rec;
+        const valStr = fromCents(rec).toFixed(2);
         batch.set(
           doc(db, 'entregadores', String(e.id)),
           {
@@ -3849,10 +3917,30 @@ export async function executeFirestoreApi<T = unknown>(
           },
           { merge: true }
         );
+        paidMovs.push({
+          id: `cx-lote-ent-${e.id}-${Date.now()}`,
+          tipo: 'PAGAMENTO_ENTREGADOR',
+          direcao: 'SAIDA',
+          valor: valStr,
+          dataHora: tsBatch,
+          quemFez: admNome,
+          paraQuem: e.nome,
+          motivo: `Saída - Repasse Entregador em Lote - R$ ${valStr.replace('.', ',')}`,
+          formaPagamento: 'Pix',
+          status: 'PAGO',
+          alvoTipo: 'ENTREGADOR',
+          alvoId: e.id,
+          ...(e.cidade ? { cidade: e.cidade } : {}),
+        });
       }
     }
     if (totalCents > 0) {
       await batch.commit();
+      const existingMovs = parseCaixaMovimentacoes(cfgs);
+      await saveJsonConfigArray(
+        CAIXA_MOVIMENTACOES_CONFIG_KEY,
+        [...paidMovs, ...existingMovs].slice(0, 500)
+      );
       await appendRegistro(
         'REPASSE_ENTREGADORES_LOTE',
         'Repasse liquidado para todos os entregadores.',
@@ -5426,11 +5514,28 @@ export async function executeFirestoreApi<T = unknown>(
         const existingPay = existingPaid.find((p) => p.pedidoId === pedido.id) ?? null;
         return { pedido, payment: existingPay } as T;
       }
-      const mpStored = await getStoredMpConfig();
-      const valor = Math.max(
+      const [mpStored, cfgsForCard] = await Promise.all([
+        getStoredMpConfig(),
+        getConfiguracoesFirestore(),
+      ]);
+      const cardRules = parseGfoodPlatformRules(cfgsForCard);
+      const valorBase = Math.max(
         0,
         fromCents(toCents(pedido.valorTotal) - toCents(pedido.creditoUsado))
       );
+      const requestedInstallments = Math.max(
+        1,
+        Math.min(12, Math.floor(Number(body.installments ?? pedido.parcelasCartao ?? 1) || 1))
+      );
+      const installmentDetails = computeCardInstallmentDetails(
+        valorBase,
+        requestedInstallments,
+        cardRules.valorMinParcelamentoCartao
+      );
+      const valorCobrado =
+        installmentDetails.parcelas > 1
+          ? installmentDetails.totalComJuros
+          : valorBase;
       const payment: OrderMercadoPagoPayment = {
         pedidoId: pedido.id,
         mpPaymentId: `CARD-${pedido.id}-${Date.now()}`,
@@ -5438,21 +5543,25 @@ export async function executeFirestoreApi<T = unknown>(
         modo: mpStored.mode === 'REAL' ? 'REAL' : 'TESTE',
         status: 'APROVADO',
         mpStatus: 'approved',
-        valor,
+        valor: valorCobrado,
         cardLast4: String(body.last4 ?? '0000'),
         paymentMethodId: String(body.paymentMethodId ?? 'visa'),
-        installments: Math.max(1, Math.min(12, Number(body.installments ?? 1) || 1)),
+        installments: installmentDetails.parcelas,
         criadoEm: nowIso(),
         atualizadoEm: nowIso(),
         aprovadoEm: nowIso(),
       };
       const nextPedido: Pedido = {
         ...pedido,
+        formaPagamento: 'CARTAO',
+        parcelasCartao: installmentDetails.parcelas,
         status: 'NOVO',
         pixConfirmado: true,
         updatedAt: nowIso(),
       };
       await putDoc('pedidos', found.docId, {
+        formaPagamento: 'CARTAO',
+        parcelasCartao: installmentDetails.parcelas,
         status: 'NOVO',
         pixConfirmado: true,
         updatedAt: nextPedido.updatedAt,

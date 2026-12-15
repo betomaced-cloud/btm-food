@@ -1842,6 +1842,10 @@ export async function getBootstrapData(
 const PUBLIC_CATALOG_ALLOWED_CONFIG_KEYS = new Set([
   'taxa_entregador_app_pct',
   'taxa_loja_app_pct',
+  'entregador_app_taxa_inicial',
+  'entregador_app_valor_km',
+  'cobertura_entrega_km',
+  'raio_entregador_km',
   'raio_cliente_padrao_km',
   'raio_cliente_capital_km',
   'limite_peso_supermercado_kg',
@@ -3890,9 +3894,13 @@ export async function calculatePedidoQuoteServer(input: {
     );
   }
   const rawDistanciaKm = routeRes ? routeRes.distanceKm : 0;
-  const maxAllowedRadiusKm = cliCidadeCapital
-    ? platformRules.raioClienteCapitalKm
-    : platformRules.raioClientePadraoKm;
+  const maxAllowedRadiusKm = Math.max(
+    1,
+    platformRules.coberturaEntregaKm ||
+      (cliCidadeCapital
+        ? platformRules.raioClienteCapitalKm
+        : platformRules.raioClientePadraoKm)
+  );
   const freteProprioLoja = getLojaFreteProprio(loja as unknown as Parameters<typeof getLojaFreteProprio>[0]);
 
   const pricing = calculateOrderPricing({
@@ -4226,9 +4234,13 @@ export async function createPedido(input: {
     }
     const rawDistanciaKm = routeResCreate ? routeResCreate.distanceKm : 0;
 
-    const maxAllowedRadiusKm = clienteRecord.cidadeCapital
-      ? platformRules.raioClienteCapitalKm
-      : platformRules.raioClientePadraoKm;
+    const maxAllowedRadiusKm = Math.max(
+      1,
+      platformRules.coberturaEntregaKm ||
+        (clienteRecord.cidadeCapital
+          ? platformRules.raioClienteCapitalKm
+          : platformRules.raioClientePadraoKm)
+    );
 
     if (tipoEntrega === 'ENTREGA' && rawDistanciaKm > maxAllowedRadiusKm) {
       throw new ValidationError(
@@ -4300,19 +4312,22 @@ export async function createPedido(input: {
         : 1;
 
     const created = await db.transaction(async (tx) => {
+      let saldoAntesCents = 0;
+      let saldoDepoisCents = 0;
       let creditoUsadoCents = 0;
       if (input.usarCreditos && clienteRecord) {
         const [freshCli] = await tx
           .select()
           .from(clientes)
           .where(eq(clientes.id, clienteRecord.id));
-        const saldoDisponivelCents = Math.max(0, toCents(freshCli?.saldoCreditos));
-        if (saldoDisponivelCents > 0) {
-          creditoUsadoCents = Math.min(saldoDisponivelCents, totalCents);
-          const novoSaldoCents = Math.max(0, saldoDisponivelCents - creditoUsadoCents);
+        saldoAntesCents = Math.max(0, toCents(freshCli?.saldoCreditos));
+        saldoDepoisCents = saldoAntesCents;
+        if (saldoAntesCents > 0) {
+          creditoUsadoCents = Math.min(saldoAntesCents, totalCents);
+          saldoDepoisCents = Math.max(0, saldoAntesCents - creditoUsadoCents);
           await tx
             .update(clientes)
-            .set({ saldoCreditos: toMoneyString(fromCents(novoSaldoCents)) })
+            .set({ saldoCreditos: toMoneyString(fromCents(saldoDepoisCents)) })
             .where(eq(clientes.id, clienteRecord.id));
         }
       }
@@ -4378,7 +4393,22 @@ export async function createPedido(input: {
         })
         .returning();
 
-      return inserted;
+      return {
+        ...inserted,
+        valorPagoComSaldo: fromCents(creditoUsadoCents),
+        statusPagamentoSaldo:
+          creditoUsadoCents > 0 && valorRestanteCents === 0
+            ? 'Pago com Saldo'
+            : creditoUsadoCents > 0
+            ? 'Saldo Parcial'
+            : '',
+        ...(input.usarCreditos && clienteRecord
+          ? {
+              saldoAntesPedido: toMoneyString(fromCents(saldoAntesCents)),
+              saldoDepoisPedido: toMoneyString(fromCents(saldoDepoisCents)),
+            }
+          : {}),
+      };
     });
 
     await logRegistro(

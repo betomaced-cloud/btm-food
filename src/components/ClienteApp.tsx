@@ -66,7 +66,7 @@ import {
   BTMFOOD_LOGO_URL,
   BTMFOOD_PROMO_COMBO_URL,
   BTMFOOD_PROMO_PIZZA_URL,
-  DELIVERY_FEE_TIERS_CENTS,
+  CARD_INSTALLMENT_RATES,
   Entregador,
   Loja,
   MenuItem,
@@ -78,6 +78,7 @@ import {
   areSameCity,
   calculateCustomerStoreFreight,
   canClienteCancelPedido,
+  computeCardInstallmentDetails,
   CustomerStoreFreightInfo,
   evaluateOrderWeightRules,
   formatBRL,
@@ -89,6 +90,7 @@ import {
   getAvailableDriversForStore,
   getDeliveryAutoConfirmRemainingMs,
   getLojaFreteProprio,
+  getMaxCardInstallmentsForAmount,
   getPlatformPixConfig,
   haversineKm,
   isAguaEGasCategory,
@@ -179,30 +181,6 @@ interface SavedPaymentCard {
   expiry: string;
 }
 
-// Taxas de parcelamento do cartão (1x sem juros; 2x a 12x com juros embutidos no total)
-const CARD_INSTALLMENT_RATES: ReadonlyArray<{ parcelas: number; rate: number }> = [
-  { parcelas: 1, rate: 0 },
-  { parcelas: 2, rate: 0.05 },
-  { parcelas: 3, rate: 0.0694 },
-  { parcelas: 4, rate: 0.0871 },
-  { parcelas: 5, rate: 0.1057 },
-  { parcelas: 6, rate: 0.1237 },
-  { parcelas: 7, rate: 0.1419 },
-  { parcelas: 8, rate: 0.1597 },
-  { parcelas: 9, rate: 0.1774 },
-  { parcelas: 10, rate: 0.195 },
-  { parcelas: 11, rate: 0.2123 },
-  { parcelas: 12, rate: 0.2295 },
-];
-
-function getMaxCardInstallmentsForAmount(amount: number): number {
-  const safeAmount = Math.max(0, Number(amount) || 0);
-  if (safeAmount < 50) return 1;
-  if (safeAmount <= 200) return 3;
-  if (safeAmount <= 400) return 4;
-  return CARD_INSTALLMENT_RATES[CARD_INSTALLMENT_RATES.length - 1]?.parcelas ?? 12;
-}
-
 function getSavedCardsStorageKey(clienteId?: number | null): string {
   return `btmfood_saved_cards_v1_${clienteId ?? 'guest'}`;
 }
@@ -225,32 +203,6 @@ function formatCardExpiryInput(value: string): string {
   const digits = value.replace(/\D/g, '').slice(0, 4);
   if (digits.length <= 2) return digits;
   return `${digits.slice(0, 2)}/${digits.slice(2)}`;
-}
-
-function computeCardInstallmentDetails(baseTotal: number, parcelas: number) {
-  const safeBase = Math.max(0, Number(baseTotal) || 0);
-  const maxAllowed = getMaxCardInstallmentsForAmount(safeBase);
-  const clampedParcelas = Math.max(1, Math.min(maxAllowed, Math.floor(Number(parcelas) || 1)));
-  const entry =
-    CARD_INSTALLMENT_RATES.find((item) => item.parcelas === clampedParcelas) ??
-    CARD_INSTALLMENT_RATES[0];
-  if (entry.parcelas <= 1 || safeBase <= 0) {
-    return {
-      parcelas: 1,
-      totalComJuros: Math.round(safeBase * 100) / 100,
-      valorParcela: Math.round(safeBase * 100) / 100,
-      juros: 0,
-    };
-  }
-  const totalComJuros = Math.round(safeBase * (1 + entry.rate) * 100) / 100;
-  const valorParcela = Math.round((totalComJuros / entry.parcelas) * 100) / 100;
-  const juros = Math.max(0, Math.round((totalComJuros - safeBase) * 100) / 100);
-  return {
-    parcelas: entry.parcelas,
-    totalComJuros,
-    valorParcela,
-    juros,
-  };
 }
 
 const LOYALTY_CASHBACK_RATE = 0.044;
@@ -1694,15 +1646,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         : resolved.matched
         ? resolved.lng
         : addr.lng;
-      const effectiveLat = preserveFreight ? destinoCoords.lat : nextLat;
-      const effectiveLng = preserveFreight ? destinoCoords.lng : nextLng;
-
       setAddressMode('SAVED');
       setSelectedAddressId(addr.id);
       setCustomEndereco(addr.endereco);
-      if (!preserveFreight) {
-        setDestinoCoords({ lat: nextLat, lng: nextLng });
-      }
       setEstradaDeChaoDraft(effectiveEstradaDeChao);
       setCidadeCapitalDraft(false);
       setEditingAddressId(addr.id);
@@ -1711,18 +1657,24 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       setAddressPickerOpen(false);
       setAddressQuickAddOpen(false);
 
+      // Dentro da sacola, manter o frete já calculado sem sobrescrever as coordenadas salvas do cliente
+      if (preserveFreight) {
+        onNotify?.('ok', `Endereço alterado para ${addr.apelido}!`);
+        return;
+      }
+
+      setDestinoCoords({ lat: nextLat, lng: nextLng });
+
       const targetCli = activeCliente ?? myCliente;
       writeActiveAddressChoice(targetCli?.id, {
         mode: 'SAVED',
         addressId: addr.id,
         endereco: addr.endereco,
-        lat: effectiveLat,
-        lng: effectiveLng,
+        lat: nextLat,
+        lng: nextLng,
       });
 
-      if (!preserveFreight) {
-        setQuoteCheckTick((t) => t + 1);
-      }
+      setQuoteCheckTick((t) => t + 1);
       onNotify?.('ok', `Endereço alterado para ${addr.apelido}!`);
 
       if (targetCli) {
@@ -1733,14 +1685,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               estradaDeChao: effectiveEstradaDeChao,
               cidadeCapital: false,
               enderecoPadrao: addr.endereco,
-              lat: effectiveLat,
-              lng: effectiveLng,
+              lat: nextLat,
+              lng: nextLng,
             }),
           });
           await onRefresh();
-          if (!preserveFreight) {
-            setQuoteCheckTick((t) => t + 1);
-          }
+          setQuoteCheckTick((t) => t + 1);
         } catch (err: unknown) {
           onNotify?.(
             'err',
@@ -1756,10 +1706,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       myCliente,
       isEstradaDeChaoTravada,
       visibleLojas,
-      savedAddresses,
-      persistSavedAddresses,
-      destinoCoords.lat,
-      destinoCoords.lng,
       apiFetch,
       onRefresh,
       onNotify,
@@ -2066,9 +2012,13 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const clientMaxRadiusKm = useMemo(
     () =>
-      activeCliente?.cidadeCapital || cidadeCapitalDraft
-        ? platformRules.raioClienteCapitalKm
-        : platformRules.raioClientePadraoKm,
+      Math.max(
+        1,
+        platformRules.coberturaEntregaKm ||
+          (activeCliente?.cidadeCapital || cidadeCapitalDraft
+            ? platformRules.raioClienteCapitalKm
+            : platformRules.raioClientePadraoKm)
+      ),
     [activeCliente?.cidadeCapital, cidadeCapitalDraft, platformRules]
   );
 
@@ -2934,8 +2884,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const cardChargeBase = usarCreditos ? valorRestantePagar : totalExibidoCheckout;
   const maxCardInstallments = useMemo(
-    () => getMaxCardInstallmentsForAmount(cardChargeBase),
-    [cardChargeBase]
+    () =>
+      getMaxCardInstallmentsForAmount(
+        cardChargeBase,
+        platformRules.valorMinParcelamentoCartao
+      ),
+    [cardChargeBase, platformRules.valorMinParcelamentoCartao]
   );
 
   useEffect(() => {
@@ -2951,17 +2905,36 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const cardInstallmentOptions = useMemo(
     () =>
       CARD_INSTALLMENT_RATES.filter((item) => item.parcelas <= maxCardInstallments).map(
-        (item) => computeCardInstallmentDetails(cardChargeBase, item.parcelas)
+        (item) =>
+          computeCardInstallmentDetails(
+            cardChargeBase,
+            item.parcelas,
+            platformRules.valorMinParcelamentoCartao
+          )
       ),
-    [cardChargeBase, maxCardInstallments]
+    [cardChargeBase, maxCardInstallments, platformRules.valorMinParcelamentoCartao]
   );
 
   const selectedCardInstallment = useMemo(() => {
     if (formaPagamento !== 'CARTAO' || cardMode === 'DEBITO') {
-      return computeCardInstallmentDetails(cardChargeBase, 1);
+      return computeCardInstallmentDetails(
+        cardChargeBase,
+        1,
+        platformRules.valorMinParcelamentoCartao
+      );
     }
-    return computeCardInstallmentDetails(cardChargeBase, parcelasCartao);
-  }, [formaPagamento, cardMode, cardChargeBase, parcelasCartao]);
+    return computeCardInstallmentDetails(
+      cardChargeBase,
+      parcelasCartao,
+      platformRules.valorMinParcelamentoCartao
+    );
+  }, [
+    formaPagamento,
+    cardMode,
+    cardChargeBase,
+    parcelasCartao,
+    platformRules.valorMinParcelamentoCartao,
+  ]);
 
   const bagDisplayTotal =
     cartItemCount === 0
@@ -3358,7 +3331,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         cpf: activeCliente?.cpf ? maskCpf(activeCliente.cpf) : '',
       });
       const valorModal = restante > 0 ? restante : Number(pedido.valorTotal);
-      const maxModalParcelas = getMaxCardInstallmentsForAmount(valorModal);
+      const maxModalParcelas = getMaxCardInstallmentsForAmount(
+        valorModal,
+        platformRules.valorMinParcelamentoCartao
+      );
       setOrderPaymentModal({
         pedidoId: pedido.id,
         lojaNome: lojaObj?.nome || `Loja #${pedido.lojaId}`,
@@ -4114,8 +4090,21 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       onNotify?.('err', pesoMensagem);
       return;
     }
+    if (tipoEntrega === 'ENTREGA' && isCurrentFreteCalculating) {
+      const msg = 'Calculando frete pela rota real... Aguarde um instante.';
+      setCheckoutCpfError(msg);
+      onNotify?.('err', msg);
+      return;
+    }
+    if (tipoEntrega === 'ENTREGA' && currentLojaRouteError) {
+      const msg =
+        'Não foi possível calcular a rota até esta loja. Verifique seu endereço ou escolha Retirar no local.';
+      setCheckoutCpfError(msg);
+      onNotify?.('err', msg);
+      return;
+    }
     if (tipoEntrega === 'ENTREGA' && foraAreaEntrega) {
-      const msg = 'Fora da área de entrega (acima de 15 km).';
+      const msg = `Fora da área de entrega (acima de ${clientMaxRadiusKm} km).`;
       setCheckoutCpfError(msg);
       onNotify?.('err', msg);
       return;
@@ -6635,7 +6624,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 <div className="flex items-start gap-2.5 text-xs text-red-900">
                   <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
                   <p className="font-bold leading-relaxed">
-                    Fora da área de entrega (acima de 15 km). Você pode retirar seu pedido no local com FRETE GRÁTIS.
+                    Fora da área de entrega (acima de {clientMaxRadiusKm} km). Você pode retirar seu pedido no local com FRETE GRÁTIS.
                   </p>
                 </div>
                 <button
@@ -7582,7 +7571,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           ? selectedCardInstallment.totalComJuros
                           : valorRestantePagar
                       )} COM CARTÃO`
-                    : `FINALIZAR PEDIDO - ${formatBRL(valorRestantePagar)}`
+                    : 'FINALIZAR PEDIDO'
                   : formaPagamento === 'PIX'
                   ? `PAGAR ${formatBRL(totalExibidoCheckout)} COM PIX`
                   : formaPagamento === 'CARTAO'
@@ -7591,7 +7580,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         ? selectedCardInstallment.totalComJuros
                         : totalExibidoCheckout
                     )} COM CARTÃO`
-                  : `FINALIZAR PEDIDO - ${formatBRL(totalExibidoCheckout)}`}
+                  : 'FINALIZAR PEDIDO'}
               </button>
               {usarCreditos && creditoAplicadoEfetivo > 0 && (
                 <p className="text-[11px] leading-snug text-center font-semibold text-neutral-600 px-2">
@@ -7620,9 +7609,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           orderPaymentModal.cardMode === 'CREDITO'
             ? computeCardInstallmentDetails(
                 orderPaymentModal.valor,
-                orderPaymentModal.parcelas
+                orderPaymentModal.parcelas,
+                platformRules.valorMinParcelamentoCartao
               )
-            : computeCardInstallmentDetails(orderPaymentModal.valor, 1);
+            : computeCardInstallmentDetails(
+                orderPaymentModal.valor,
+                1,
+                platformRules.valorMinParcelamentoCartao
+              );
         const modalDisplayValor =
           orderPaymentModal.tab === 'CARTAO' &&
           orderPaymentModal.cardMode === 'CREDITO' &&
@@ -10414,7 +10408,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       </span>
                       <span
                         className={`font-mono-num font-extrabold ${
-                          foraAreaEntrega && tipoEntrega === 'ENTREGA'
+                          isCurrentFreteCalculating && tipoEntrega === 'ENTREGA'
+                            ? 'text-neutral-500'
+                            : (foraAreaEntrega || currentLojaRouteError) &&
+                              tipoEntrega === 'ENTREGA'
                             ? 'text-red-600'
                             : tipoEntrega === 'RETIRADA' || taxaEntrega <= 0
                             ? 'text-emerald-600'
@@ -10423,6 +10420,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       >
                         {tipoEntrega === 'RETIRADA'
                           ? 'Retirada: Grátis'
+                          : isCurrentFreteCalculating
+                          ? 'Calculando frete...'
+                          : currentLojaRouteError
+                          ? 'Rota indisponível'
                           : foraAreaEntrega
                           ? 'Fora da área de entrega'
                           : taxaEntrega <= 0
@@ -10449,17 +10450,22 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         TOTAL A PAGAR
                       </span>
                       <span className="text-lg font-black font-mono-num text-[#FF6A00]">
-                        {formatBRL(bagDisplayTotal)}
+                        {isCurrentFreteCalculating && tipoEntrega === 'ENTREGA'
+                          ? 'Calculando...'
+                          : formatBRL(bagDisplayTotal)}
                       </span>
                     </div>
                   </div>
 
                   <button
                     type="button"
+                    disabled={isCurrentFreteCalculating && tipoEntrega === 'ENTREGA'}
                     onClick={handleGoToPaymentFromBag}
-                    className="w-full min-h-[52px] py-3 px-4 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.98] text-white text-sm sm:text-base font-black tracking-wide shadow-lg shadow-[#FF6A00]/25 transition-all cursor-pointer"
+                    className="w-full min-h-[52px] py-3 px-4 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm sm:text-base font-black tracking-wide shadow-lg shadow-[#FF6A00]/25 transition-all cursor-pointer"
                   >
-                    IR PARA PAGAMENTO
+                    {isCurrentFreteCalculating && tipoEntrega === 'ENTREGA'
+                      ? 'Calculando frete...'
+                      : 'IR PARA PAGAMENTO'}
                   </button>
                 </>
               )}

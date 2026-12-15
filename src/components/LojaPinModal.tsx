@@ -57,6 +57,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
   // create: 'new' -> 'confirm'
   // verify: 'verify'
   // change: 'current' -> 'new' -> 'confirm'
+  const [effectiveMode, setEffectiveMode] = useState<LojaPinModalMode>(mode);
   const [step, setStep] = useState<'verify' | 'current' | 'new' | 'confirm'>(
     mode === 'create' ? 'new' : mode === 'change' ? 'current' : 'verify'
   );
@@ -71,6 +72,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    setEffectiveMode(mode);
     setStep(mode === 'create' ? 'new' : mode === 'change' ? 'current' : 'verify');
     setDigits('');
     setCurrentPinSaved('');
@@ -111,7 +113,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
       if (busy || isLocked || pinValue.length !== 4) return;
       setErrorMsg(null);
 
-      if (mode === 'create') {
+      if (effectiveMode === 'create') {
         if (step === 'new') {
           setFirstNewPin(pinValue);
           setDigits('');
@@ -146,7 +148,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
         return;
       }
 
-      if (mode === 'verify') {
+      if (effectiveMode === 'verify') {
         setBusy(true);
         try {
           const res = await apiFetch<LojaPinVerifyResponse>(
@@ -161,6 +163,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
             return;
           }
           if (res.needsSetup) {
+            setEffectiveMode('create');
             setStep('new');
             setDigits('');
             return;

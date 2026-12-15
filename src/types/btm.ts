@@ -1803,6 +1803,79 @@ export function fromCents(cents: number): number {
   return Math.round(cents) / 100;
 }
 
+// Taxas de parcelamento do cartão (1x sem juros; 2x a 12x com juros embutidos no total)
+export const CARD_INSTALLMENT_RATES: ReadonlyArray<{
+  parcelas: number;
+  rate: number;
+}> = [
+  { parcelas: 1, rate: 0 },
+  { parcelas: 2, rate: 0.05 },
+  { parcelas: 3, rate: 0.0694 },
+  { parcelas: 4, rate: 0.0871 },
+  { parcelas: 5, rate: 0.1057 },
+  { parcelas: 6, rate: 0.1237 },
+  { parcelas: 7, rate: 0.1419 },
+  { parcelas: 8, rate: 0.1597 },
+  { parcelas: 9, rate: 0.1774 },
+  { parcelas: 10, rate: 0.195 },
+  { parcelas: 11, rate: 0.2123 },
+  { parcelas: 12, rate: 0.2295 },
+];
+
+export function getMaxCardInstallmentsForAmount(
+  amount: number,
+  minInstallmentAmount = 50
+): number {
+  const safeAmount = Math.max(0, Number(amount) || 0);
+  const safeMin = Math.max(1, Number(minInstallmentAmount) || 50);
+  if (safeAmount < safeMin) return 1;
+  if (safeAmount <= 200) return 3;
+  if (safeAmount <= 400) return 4;
+  return CARD_INSTALLMENT_RATES[CARD_INSTALLMENT_RATES.length - 1]?.parcelas ?? 12;
+}
+
+export function computeCardInstallmentDetails(
+  baseTotal: number,
+  parcelas: number,
+  minInstallmentAmount = 50
+): {
+  parcelas: number;
+  totalComJuros: number;
+  valorParcela: number;
+  juros: number;
+} {
+  const safeBase = Math.max(0, Number(baseTotal) || 0);
+  const maxAllowed = getMaxCardInstallmentsForAmount(
+    safeBase,
+    minInstallmentAmount
+  );
+  const clampedParcelas = Math.max(
+    1,
+    Math.min(maxAllowed, Math.floor(Number(parcelas) || 1))
+  );
+  const entry =
+    CARD_INSTALLMENT_RATES.find((item) => item.parcelas === clampedParcelas) ??
+    CARD_INSTALLMENT_RATES[0];
+  if (entry.parcelas <= 1 || safeBase <= 0) {
+    const rounded = Math.round(safeBase * 100) / 100;
+    return {
+      parcelas: 1,
+      totalComJuros: rounded,
+      valorParcela: rounded,
+      juros: 0,
+    };
+  }
+  const totalComJuros = Math.round(safeBase * (1 + entry.rate) * 100) / 100;
+  const valorParcela = Math.round((totalComJuros / entry.parcelas) * 100) / 100;
+  const juros = Math.max(0, Math.round((totalComJuros - safeBase) * 100) / 100);
+  return {
+    parcelas: entry.parcelas,
+    totalComJuros,
+    valorParcela,
+    juros,
+  };
+}
+
 export function getLojaFreteProprio(
   loja:
     | Pick<
@@ -1891,7 +1964,7 @@ export function calculateOrderPricing(params: {
   const qualifiesFreeShipping =
     !isPickup && freteGratisAcimaCents > 0 && subtotalCents >= freteGratisAcimaCents;
 
-  if (isAguaEGas || isDeliveryOwnDriver) {
+  if (isAguaEGas || isDeliveryOwnDriver || entregadorOrigem === 'PROPRIO') {
     const resolvedInicial =
       valorInicialFrete !== undefined && Number.isFinite(Number(valorInicialFrete))
         ? Math.max(0, Number(valorInicialFrete))
@@ -1914,7 +1987,15 @@ export function calculateOrderPricing(params: {
       0,
       subtotalCents + taxaEntregaCents - descontoCents
     );
-    const commissionPct = DELIVERY_OWN_DRIVER_COMMISSION_PCT;
+    const commissionPct = Math.min(
+      100,
+      Math.max(
+        0,
+        Number.isFinite(platformRules?.taxaLojaAppPct)
+          ? Number(platformRules?.taxaLojaAppPct)
+          : DELIVERY_OWN_DRIVER_COMMISSION_PCT
+      )
+    );
     const taxaPedidoLojaCents = Math.round(
       (subtotalCents * commissionPct) / 100
     );
@@ -1942,8 +2023,6 @@ export function calculateOrderPricing(params: {
       ganhoAppTotal: fromCents(ganhoAppTotalCents),
     };
   }
-
-  const isOwnDriver = entregadorOrigem === 'PROPRIO';
 
   const effectiveMaxAllowedKm =
     params.maxAllowedKm !== undefined && Number.isFinite(Number(params.maxAllowedKm))
@@ -1983,36 +2062,6 @@ export function calculateOrderPricing(params: {
   const grossTotalCents = subtotalCents + taxaEntregaCents;
   const descontoCents = Math.min(grossTotalCents, Math.max(0, toCents(descontoCupom)));
   const valorTotalCents = Math.max(0, subtotalCents + taxaEntregaCents - descontoCents);
-
-  // Regra de repasse: Entrega PRÓPRIA cobra só 4,7% de taxa de serviço e repassa resto + frete todo para o lojista
-  if (isOwnDriver && !isPickup) {
-    const taxaPedidoLojaCents = Math.round(
-      (subtotalCents * DELIVERY_OWN_DRIVER_COMMISSION_PCT) / 100
-    );
-    const ganhoAppEntregaCents = 0;
-    const valorEntregadorCents = 0;
-    const cupomAbsorvidoAppCents = Math.min(taxaPedidoLojaCents, descontoCents);
-    const ganhoAppTotalCents = Math.max(
-      0,
-      taxaPedidoLojaCents - cupomAbsorvidoAppCents
-    );
-    const valorLojaCents = Math.max(0, valorTotalCents - ganhoAppTotalCents);
-
-    return {
-      distanciaKm: safeDist,
-      kmExtras: 0,
-      foraAreaEntrega: feeLookup.foraAreaEntrega,
-      subtotal: fromCents(subtotalCents),
-      taxaEntregaCliente: fromCents(taxaEntregaCents),
-      descontoCupom: fromCents(descontoCents),
-      valorTotalCliente: fromCents(valorTotalCents),
-      valorEntregador: fromCents(valorEntregadorCents),
-      taxaPedidoLoja: fromCents(taxaPedidoLojaCents),
-      valorLoja: fromCents(valorLojaCents),
-      ganhoAppEntrega: fromCents(ganhoAppEntregaCents),
-      ganhoAppTotal: fromCents(ganhoAppTotalCents),
-    };
-  }
 
   const taxaEntregadorAppPct = Math.min(
     100,

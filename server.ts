@@ -5852,6 +5852,20 @@ app.post('/api/configuracoes', requireAuth, requireVerifiedEmail, async (req: Au
         }
         item.valor = String(Math.round(parsed * 100) / 100);
       }
+      if (
+        item.chave === 'entregador_app_taxa_inicial' ||
+        item.chave === 'entregador_app_valor_km'
+      ) {
+        const parsed = Number(item.valor.replace(',', '.'));
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 500) {
+          res.status(400).json({
+            error:
+              'As taxas de entrega do app (taxa inicial e valor por km) devem ser números válidos a partir de 0.',
+          });
+          return;
+        }
+        item.valor = String(Math.round(parsed * 100) / 100);
+      }
     }
 
     const saved = await saveConfiguracoes(sanitized);

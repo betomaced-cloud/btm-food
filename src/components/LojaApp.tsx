@@ -73,7 +73,6 @@ import {
   Cliente,
   AGUA_E_GAS_COMMISSION_PCT,
   DELIVERY_MENU_CATEGORY_PRESETS,
-  DELIVERY_OWN_DRIVER_COMMISSION_PCT,
   DRIVER_CALL_TIMEOUT_MS,
   Entregador,
   EntregadorOrigem,
@@ -421,7 +420,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const lastProcessedMenuTickRef = useRef<number | null>(null);
   const storeAddressSectionRef = useRef<HTMLDivElement | null>(null);
-  const storePinSectionRef = useRef<HTMLFormElement | null>(null);
 
   useEffect(() => {
     if (!menuSignal) return;
@@ -915,21 +913,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     text: string;
   } | null>(null);
 
-  const [hasStoreSwitchPin, setHasStoreSwitchPin] = useState(false);
-  const [storePinDraft, setStorePinDraft] = useState('');
-  const [storePinPassword, setStorePinPassword] = useState('');
-  const [storePinSaving, setStorePinSaving] = useState(false);
-  const [storePinFeedback, setStorePinFeedback] = useState<{
-    type: 'ok' | 'err';
-    text: string;
-  } | null>(null);
-  const [pinSwitchTargetLoja, setPinSwitchTargetLoja] = useState<Loja | null>(
-    null
-  );
-  const [pinSwitchAttempt, setPinSwitchAttempt] = useState('');
-  const [pinSwitchVerifying, setPinSwitchVerifying] = useState(false);
-  const [pinSwitchError, setPinSwitchError] = useState<string | null>(null);
-
   const [storeAddressDraft, setStoreAddressDraft] = useState('');
   const [storePinCoords, setStorePinCoords] =
     useState<PinCoords>(ALEGRE_ES_CENTER);
@@ -1177,141 +1160,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     }
   };
 
-  const refreshStoreSwitchPinStatus = useCallback(async () => {
-    try {
-      const res = await apiFetch<{ hasPin?: boolean }>('/api/loja/pin-status');
-      setHasStoreSwitchPin(Boolean(res?.hasPin));
-    } catch {
-      // Mantém estado atual se a consulta falhar temporariamente
-    }
-  }, []);
-
-  useEffect(() => {
-    void refreshStoreSwitchPinStatus();
-    if (typeof window === 'undefined') return;
-    const handleExternalPinUpdate = () => {
-      void refreshStoreSwitchPinStatus();
-    };
-    window.addEventListener('btm-loja-pin-updated', handleExternalPinUpdate);
-    return () => {
-      window.removeEventListener('btm-loja-pin-updated', handleExternalPinUpdate);
-    };
-  }, [refreshStoreSwitchPinStatus, userEmail, loja?.id]);
-
-  const handleSaveStoreSwitchPin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setStorePinFeedback(null);
-    const cleanPin = storePinDraft.replace(/\D/g, '').slice(0, 4);
-    if (!/^\d{4}$/.test(cleanPin)) {
-      setStorePinFeedback({
-        type: 'err',
-        text: 'Digite exatamente 4 números para o seu PIN.',
-      });
-      return;
-    }
-    if (hasStoreSwitchPin && !storePinPassword.trim()) {
-      setStorePinFeedback({
-        type: 'err',
-        text: 'Informe sua senha de login para alterar o PIN de 4 dígitos.',
-      });
-      return;
-    }
-    setStorePinSaving(true);
-    try {
-      await apiFetch<{ ok: boolean; hasPin: boolean }>('/api/loja/pin', {
-        method: 'POST',
-        body: JSON.stringify({
-          pin: cleanPin,
-          ...(hasStoreSwitchPin ? { currentPassword: storePinPassword } : {}),
-        }),
-      });
-      const wasConfigured = hasStoreSwitchPin;
-      setHasStoreSwitchPin(true);
-      setStorePinDraft('');
-      setStorePinPassword('');
-      const okMsg = wasConfigured
-        ? 'PIN de 4 dígitos atualizado com sucesso para todas as suas lojas!'
-        : 'PIN de 4 dígitos criado com sucesso! Ele será pedido ao trocar de loja.';
-      setStorePinFeedback({ type: 'ok', text: okMsg });
-      onNotify?.('ok', okMsg);
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new Event('btm-loja-pin-updated'));
-      }
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Erro ao salvar PIN de 4 dígitos.';
-      setStorePinFeedback({ type: 'err', text: msg });
-      onNotify?.('err', msg);
-    } finally {
-      setStorePinSaving(false);
-    }
-  };
-
   const handleRequestSwitchLoja = (target: Loja) => {
-    if (hasStoreSwitchPin) {
-      setPinSwitchTargetLoja(target);
-      setPinSwitchAttempt('');
-      setPinSwitchError(null);
-      return;
-    }
     onSelectLoja?.(target.id);
     onNotify?.(
       'ok',
       `Você trocou para ${target.nome}${target.cidade ? ` (${target.cidade})` : ''}!`
     );
     navigateToSection('home');
-  };
-
-  const handleConfirmPinSwitch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!pinSwitchTargetLoja) return;
-    const cleanPin = pinSwitchAttempt.replace(/\D/g, '').slice(0, 4);
-    if (!/^\d{4}$/.test(cleanPin)) {
-      setPinSwitchError(
-        'PIN incorreto, tente novamente, ou trocar em configurações com senha de login'
-      );
-      return;
-    }
-    setPinSwitchVerifying(true);
-    setPinSwitchError(null);
-    try {
-      await apiFetch<{ ok: boolean }>('/api/loja/pin/verify', {
-        method: 'POST',
-        body: JSON.stringify({ pin: cleanPin }),
-      });
-      const target = pinSwitchTargetLoja;
-      setPinSwitchTargetLoja(null);
-      setPinSwitchAttempt('');
-      setPinSwitchError(null);
-      onSelectLoja?.(target.id);
-      onNotify?.(
-        'ok',
-        `Você trocou para ${target.nome}${target.cidade ? ` (${target.cidade})` : ''}!`
-      );
-      navigateToSection('home');
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : 'PIN incorreto, tente novamente, ou trocar em configurações com senha de login';
-      setPinSwitchError(msg);
-      setPinSwitchAttempt('');
-    } finally {
-      setPinSwitchVerifying(false);
-    }
-  };
-
-  const handleGoToPinSettingsFromModal = () => {
-    setPinSwitchTargetLoja(null);
-    setPinSwitchAttempt('');
-    setPinSwitchError(null);
-    navigateToSection('perfil');
-    window.setTimeout(() => {
-      storePinSectionRef.current?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-      });
-    }, 150);
   };
 
   useEffect(() => {
@@ -1882,20 +1737,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const lojaIsAguaGas = isAguaEGasCategory(loja?.categoria);
   const lojaIsDelivery = isDeliveryCategory(loja?.categoria);
   const lojaIsDeliveryOwnDriver =
-    !lojaIsAguaGas && lojaIsDelivery && Boolean(loja?.usaEntregadorProprio);
+    !lojaIsAguaGas && Boolean(loja?.usaEntregadorProprio);
   const lojaUsesCustomOwnDelivery = lojaIsAguaGas || lojaIsDeliveryOwnDriver;
   const configIsAguaGas = isAguaEGasCategory(configCategoria);
   const configIsDelivery = isDeliveryCategory(configCategoria);
   const configIsFarmacia = isFarmaciaCategory(configCategoria);
-  const configUsesCustomOwnDelivery =
-    configIsAguaGas || (configIsDelivery && configProprio);
+  const configUsesCustomOwnDelivery = configIsAguaGas || configProprio;
   const isDeliveryMenuEnabled = isDeliveryCategory(
     configCategoria || loja?.categoria
   );
   const activeCommissionPct = lojaIsAguaGas
     ? AGUA_E_GAS_COMMISSION_PCT
-    : lojaIsDeliveryOwnDriver
-    ? DELIVERY_OWN_DRIVER_COMMISSION_PCT
     : platformRules.taxaLojaAppPct;
   const podeTrocarEntregaHoje = loja?.podeTrocarEntregaHoje !== false;
   const proximaTrocaEntregaTexto =
@@ -4461,100 +4313,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </button>
               </div>
             </div>
-
-            {/* PIN de 4 dígitos para trocar de loja */}
-            <form
-              ref={storePinSectionRef}
-              onSubmit={(e) => void handleSaveStoreSwitchPin(e)}
-              className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#FFF0E6] pb-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
-                    <ShieldCheck className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-extrabold text-neutral-900">
-                      {hasStoreSwitchPin
-                        ? 'Alterar PIN de 4 dígitos para trocar de loja'
-                        : 'Criar PIN de 4 dígitos para trocar de loja'}
-                    </h3>
-                    <p className="text-xs text-neutral-500">
-                      PIN único da sua conta de dono — vale para trocar entre todas as suas lojas.
-                    </p>
-                  </div>
-                </div>
-                {hasStoreSwitchPin && (
-                  <span className="px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">
-                    PIN ativo
-                  </span>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
-                <div>
-                  <label className="block text-xs font-bold text-[#FF6A00] mb-1.5">
-                    {hasStoreSwitchPin
-                      ? 'Novo PIN de 4 dígitos (somente números)'
-                      : 'Criar PIN de 4 dígitos para trocar de loja'}
-                  </label>
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    maxLength={4}
-                    autoComplete="off"
-                    value={storePinDraft}
-                    onChange={(e) => {
-                      const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 4);
-                      setStorePinDraft(digitsOnly);
-                      if (storePinFeedback) setStorePinFeedback(null);
-                    }}
-                    placeholder="_ _ _ _"
-                    className="w-full h-12 px-4 rounded-xl border-2 border-[#FFD6BA] bg-[#FFF8F3] text-center font-mono-num text-xl font-extrabold tracking-[0.65em] text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                  />
-                </div>
-
-                {hasStoreSwitchPin && (
-                  <div>
-                    <label className="block text-xs font-bold text-[#FF6A00] mb-1.5">
-                      Senha de login (obrigatória para trocar o PIN)
-                    </label>
-                    <PasswordInput
-                      required
-                      value={storePinPassword}
-                      onChange={(e) => {
-                        setStorePinPassword(e.target.value);
-                        if (storePinFeedback) setStorePinFeedback(null);
-                      }}
-                      placeholder="Digite sua senha de login"
-                      className="w-full h-12 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-xs font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {storePinFeedback && (
-                <p
-                  className={`text-xs font-bold px-3.5 py-2.5 rounded-xl border ${
-                    storePinFeedback.type === 'ok'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                      : 'bg-red-50 border-red-200 text-red-700'
-                  }`}
-                >
-                  {storePinFeedback.text}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                disabled={storePinSaving || busy || storePinDraft.length !== 4}
-                className="w-full sm:w-auto min-h-[44px] px-6 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
-              >
-                <Check className="w-4 h-4" />
-                {storePinSaving ? 'Salvando PIN...' : 'Salvar PIN'}
-              </button>
-            </form>
 
             {/* Controle de Peso por Categoria & Tipo de Entregador */}
             <form
@@ -7318,122 +7076,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </div>
             </div>
-          </div>
-        )}
-
-        {pinSwitchTargetLoja && (
-          <div
-            onClick={() => {
-              if (!pinSwitchVerifying) {
-                setPinSwitchTargetLoja(null);
-                setPinSwitchAttempt('');
-                setPinSwitchError(null);
-              }
-            }}
-            className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
-          >
-            <form
-              onSubmit={(e) => void handleConfirmPinSwitch(e)}
-              onClick={(e) => e.stopPropagation()}
-              className="bg-white border-2 border-[#FF6A00] rounded-3xl w-full max-w-sm shadow-2xl overflow-hidden apk-modal-card"
-            >
-              <div className="bg-gradient-to-r from-[#FF6A00] to-[#E64D00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Lock className="w-4 h-4 shrink-0" />
-                  <h3 className="text-sm font-extrabold truncate">
-                    PIN para trocar de loja
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  disabled={pinSwitchVerifying}
-                  onClick={() => {
-                    setPinSwitchTargetLoja(null);
-                    setPinSwitchAttempt('');
-                    setPinSwitchError(null);
-                  }}
-                  aria-label="Fechar"
-                  className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="p-4 sm:p-5 space-y-4 apk-modal-scroll">
-                <div className="space-y-1 text-center">
-                  <p className="text-sm font-extrabold text-neutral-900">
-                    Digite seu PIN de 4 dígitos para trocar de loja
-                  </p>
-                  <p className="text-xs text-neutral-600">
-                    Entrando em{' '}
-                    <strong className="text-[#FF6A00]">
-                      {pinSwitchTargetLoja.nome}
-                      {pinSwitchTargetLoja.cidade
-                        ? ` (${pinSwitchTargetLoja.cidade})`
-                        : ''}
-                    </strong>
-                  </p>
-                </div>
-
-                <div>
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    maxLength={4}
-                    autoFocus
-                    autoComplete="off"
-                    value={pinSwitchAttempt}
-                    onChange={(e) => {
-                      const digitsOnly = e.target.value
-                        .replace(/\D/g, '')
-                        .slice(0, 4);
-                      setPinSwitchAttempt(digitsOnly);
-                      if (pinSwitchError) setPinSwitchError(null);
-                    }}
-                    placeholder="_ _ _ _"
-                    className="w-full h-14 px-4 rounded-2xl border-2 border-[#FFD6BA] bg-[#FFF8F3] text-center font-mono-num text-2xl font-extrabold tracking-[0.7em] text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                  />
-                </div>
-
-                {pinSwitchError && (
-                  <div className="rounded-xl bg-red-50 border border-red-200 p-3 space-y-2">
-                    <p className="text-xs font-bold text-red-700 leading-relaxed">
-                      {pinSwitchError}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleGoToPinSettingsFromModal}
-                      className="text-[11px] font-extrabold text-[#FF6A00] hover:underline cursor-pointer"
-                    >
-                      Ir para configurações e trocar PIN com senha de login
-                    </button>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    disabled={pinSwitchVerifying}
-                    onClick={() => {
-                      setPinSwitchTargetLoja(null);
-                      setPinSwitchAttempt('');
-                      setPinSwitchError(null);
-                    }}
-                    className="h-11 px-4 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-extrabold cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={pinSwitchVerifying || pinSwitchAttempt.length !== 4}
-                    className="h-11 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold disabled:opacity-50 cursor-pointer"
-                  >
-                    {pinSwitchVerifying ? 'Verificando...' : 'Confirmar'}
-                  </button>
-                </div>
-              </div>
-            </form>
           </div>
         )}
 

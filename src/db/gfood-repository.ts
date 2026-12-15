@@ -68,6 +68,7 @@ import {
   type CaixaFormaPagamento,
   type CaixaMovimentacao,
   type CaixaPedidoClienteRef,
+  computeCardInstallmentDetails,
   formatCaixaFormaFromPedido,
   getPedidoEffectiveTotalCents,
   isPedidoCashInDriverHand,
@@ -7570,18 +7571,26 @@ export async function payOrderWithMercadoPagoCard(input: {
     1,
     Math.min(12, Math.floor(Number(input.installments) || pedido.parcelasCartao || 1))
   );
+  const installmentDetails = computeCardInstallmentDetails(
+    remainingAmount,
+    installments
+  );
+  const chargedAmount =
+    installmentDetails.parcelas > 1
+      ? installmentDetails.totalComJuros
+      : remainingAmount;
 
   let mpCard;
   try {
     mpCard = await createMercadoPagoCardPayment({
       accessToken: mpConfig.activeToken,
-      amount: remainingAmount,
+      amount: chargedAmount,
       description: `Pedido BTMFood #${pedido.id}`,
       externalReference: `pedido_${pedido.id}`,
       cardToken: input.cardToken,
       paymentMethodId: input.paymentMethodId,
       issuerId: input.issuerId,
-      installments,
+      installments: installmentDetails.parcelas,
       payerEmail,
       payerFirstName: firstName,
       payerLastName: lastName,
@@ -7594,10 +7603,17 @@ export async function payOrderWithMercadoPagoCard(input: {
     );
   }
 
-  if (pedido.formaPagamento !== 'CARTAO' || pedido.parcelasCartao !== installments) {
+  if (
+    pedido.formaPagamento !== 'CARTAO' ||
+    pedido.parcelasCartao !== installmentDetails.parcelas
+  ) {
     await db
       .update(pedidos)
-      .set({ formaPagamento: 'CARTAO', parcelasCartao: installments, updatedAt: new Date() })
+      .set({
+        formaPagamento: 'CARTAO',
+        parcelasCartao: installmentDetails.parcelas,
+        updatedAt: new Date(),
+      })
       .where(eq(pedidos.id, pedido.id));
   }
 
@@ -7617,7 +7633,7 @@ export async function payOrderWithMercadoPagoCard(input: {
     mpStatus: mpCard.status,
     mpStatusDetail: mpCard.statusDetail,
     rejectionMessage: mpCard.rejectionMessage || undefined,
-    valor: remainingAmount,
+    valor: chargedAmount,
     cardLast4: mpCard.cardLast4,
     paymentMethodId: mpCard.paymentMethodId,
     installments: mpCard.installments,

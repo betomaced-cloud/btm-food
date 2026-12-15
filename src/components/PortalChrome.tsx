@@ -1113,7 +1113,7 @@ export const ChangePasswordModal: React.FC<{
     currentPassword: string;
     newPassword: string;
   }) => Promise<boolean>;
-}> = ({ open, portal, email, apiFetch, onClose }) => {
+}> = ({ open, email, onClose }) => {
   const [step, setStep] = useState<'request' | 'confirm'>('request');
   const [confirmEmailInput, setConfirmEmailInput] = useState(email || '');
   const [emailCode, setEmailCode] = useState('');
@@ -1122,15 +1122,6 @@ export const ChangePasswordModal: React.FC<{
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const [hasStorePin, setHasStorePin] = useState(false);
-  const [pinDraft, setPinDraft] = useState('');
-  const [pinLoginPassword, setPinLoginPassword] = useState('');
-  const [pinBusy, setPinBusy] = useState(false);
-  const [pinFeedback, setPinFeedback] = useState<{
-    type: 'ok' | 'err';
-    text: string;
-  } | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -1141,71 +1132,10 @@ export const ChangePasswordModal: React.FC<{
       setConfirmPassword('');
       setInfoMsg(null);
       setError(null);
-      setPinDraft('');
-      setPinLoginPassword('');
-      setPinFeedback(null);
-      if (portal === 'LOJA' && apiFetch) {
-        void apiFetch<{ hasPin?: boolean }>('/api/loja/pin-status')
-          .then((res) => setHasStorePin(Boolean(res?.hasPin)))
-          .catch(() => {});
-      }
     }
-  }, [open, email, portal, apiFetch]);
+  }, [open, email]);
 
   if (!open) return null;
-
-  const handleSaveLojaPin = async () => {
-    setPinFeedback(null);
-    if (!apiFetch) return;
-    const cleanPin = pinDraft.replace(/\D/g, '').slice(0, 4);
-    if (!/^\d{4}$/.test(cleanPin)) {
-      setPinFeedback({
-        type: 'err',
-        text: 'Digite exatamente 4 números para o seu PIN.',
-      });
-      return;
-    }
-    if (hasStorePin && !pinLoginPassword.trim()) {
-      setPinFeedback({
-        type: 'err',
-        text: 'Informe sua senha de login para alterar o PIN de 4 dígitos.',
-      });
-      return;
-    }
-    setPinBusy(true);
-    try {
-      await apiFetch<{ ok: boolean; hasPin: boolean }>('/api/loja/pin', {
-        method: 'POST',
-        body: JSON.stringify({
-          pin: cleanPin,
-          ...(hasStorePin ? { currentPassword: pinLoginPassword } : {}),
-        }),
-      });
-      const wasSet = hasStorePin;
-      setHasStorePin(true);
-      setPinDraft('');
-      setPinLoginPassword('');
-      setPinFeedback({
-        type: 'ok',
-        text: wasSet
-          ? 'PIN de 4 dígitos atualizado com sucesso!'
-          : 'PIN de 4 dígitos criado com sucesso!',
-      });
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new Event('btm-loja-pin-updated'));
-      }
-    } catch (err: unknown) {
-      setPinFeedback({
-        type: 'err',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Erro ao salvar PIN de 4 dígitos.',
-      });
-    } finally {
-      setPinBusy(false);
-    }
-  };
 
   const handleRequestCode = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1336,85 +1266,6 @@ export const ChangePasswordModal: React.FC<{
               </button>
             )}
           </div>
-
-          {portal === 'LOJA' && (
-            <div className="pt-4 mt-2 border-t-2 border-[#FFF0E6] space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-[#FF6A00] shrink-0" />
-                  <p className="text-xs font-extrabold text-neutral-900">
-                    {hasStorePin
-                      ? 'Alterar PIN de 4 dígitos para trocar de loja'
-                      : 'Criar PIN de 4 dígitos para trocar de loja'}
-                  </p>
-                </div>
-                {hasStorePin && (
-                  <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">
-                    PIN ativo
-                  </span>
-                )}
-              </div>
-
-              <div>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  maxLength={4}
-                  autoComplete="off"
-                  value={pinDraft}
-                  onChange={(e) => {
-                    const digitsOnly = e.target.value
-                      .replace(/\D/g, '')
-                      .slice(0, 4);
-                    setPinDraft(digitsOnly);
-                    if (pinFeedback) setPinFeedback(null);
-                  }}
-                  placeholder="_ _ _ _"
-                  className="w-full h-11 px-4 rounded-xl border-2 border-[#FFD6BA] bg-[#FFF8F3] text-center font-mono-num text-lg font-extrabold tracking-[0.65em] text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                />
-              </div>
-
-              {hasStorePin && (
-                <div>
-                  <label className="block text-[11px] font-bold text-[#FF6A00] mb-1">
-                    Senha de login (obrigatória para trocar o PIN)
-                  </label>
-                  <PasswordInput
-                    value={pinLoginPassword}
-                    onChange={(e) => {
-                      setPinLoginPassword(e.target.value);
-                      if (pinFeedback) setPinFeedback(null);
-                    }}
-                    placeholder="Digite sua senha de login"
-                    className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-xs font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                  />
-                </div>
-              )}
-
-              {pinFeedback && (
-                <div
-                  className={`p-2.5 rounded-xl border text-xs font-bold ${
-                    pinFeedback.type === 'ok'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                      : 'bg-red-50 border-red-200 text-red-700'
-                  }`}
-                >
-                  {pinFeedback.text}
-                </div>
-              )}
-
-              <button
-                type="button"
-                disabled={pinBusy || pinDraft.length !== 4}
-                onClick={() => void handleSaveLojaPin()}
-                className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
-              >
-                <Check className="w-4 h-4" />
-                {pinBusy ? 'Salvando PIN...' : 'Salvar PIN'}
-              </button>
-            </div>
-          )}
         </form>
       </div>
     </div>

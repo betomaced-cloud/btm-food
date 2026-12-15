@@ -1109,10 +1109,6 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 chave: CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY,
                 valor: JSON.stringify(cleanConfig),
               },
-              {
-                chave: 'taxa_minima_cliente',
-                valor: cleanConfig.taxaEntregaPadrao.toFixed(2),
-              },
             ],
           }),
         }),
@@ -1633,7 +1629,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           </form>
         </div>
 
-        {/* 3. Regras Financeiras: Frete, Mínimo, Cancelamento, Formas Aceitas e Repasse */}
+        {/* 3. Regras Financeiras: Mínimo, Cancelamento, Formas Aceitas e Repasse */}
         <form
           onSubmit={handleSaveAjusteGeral}
           className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-xs"
@@ -1641,30 +1637,11 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
             <CreditCard className="w-4 h-4 text-[#FF6A00]" />
             <h2 className="text-sm font-extrabold text-slate-900">
-              Frete Padrão, Regras de Pedido, Formas de Pagamento e Repasse
+              Regras de Pedido, Formas de Pagamento e Repasse
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                Taxa de Entrega / Frete Padrão (R$)
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={ajusteForm.taxaEntregaPadrao}
-                onChange={(e) =>
-                  setAjusteForm((prev) => ({
-                    ...prev,
-                    taxaEntregaPadrao: Number(e.target.value) || 0,
-                  }))
-                }
-                className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono-num font-bold focus:outline-none focus:border-[#FF6A00]"
-              />
-            </div>
-
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
               <label className="block text-[11px] font-bold text-slate-700 mb-1">
                 Valor Mínimo de Pedido (R$)
