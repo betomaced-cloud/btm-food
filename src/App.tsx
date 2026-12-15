@@ -123,10 +123,7 @@ import {
   writeOfflineQueue,
   writePersistentBootstrapCache,
 } from './lib/offline-sync.ts';
-import {
-  purgeAllBrowserCachesAndStorage,
-  purgeBrowserStorageSync,
-} from './lib/local-media-cache.ts';
+import { purgeAllBrowserCachesAndStorage } from './lib/local-media-cache.ts';
 import { syncDriverGpsToFirestore } from './lib/firestore-gps.ts';
 import {
   closeLojaImmediatelyKeepalive,
@@ -2574,19 +2571,7 @@ const BtmfoodWorkspace: React.FC = () => {
     };
   }, [enteredPortal]);
 
-  // Política de zero cache: ao fechar o navegador/app, apaga localStorage, sessionStorage, cookies e Cache Storage
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const handleAppCloseCleanup = () => {
-      purgeBrowserStorageSync();
-    };
-    window.addEventListener('pagehide', handleAppCloseCleanup);
-    window.addEventListener('beforeunload', handleAppCloseCleanup);
-    return () => {
-      window.removeEventListener('pagehide', handleAppCloseCleanup);
-      window.removeEventListener('beforeunload', handleAppCloseCleanup);
-    };
-  }, []);
+  // Mantém a sessão salva no dispositivo ao atualizar/recarregar; limpeza total ocorre somente ao clicar em "Sair".
 
   const handlePortalLoginSubmit = async (
     e: React.FormEvent,

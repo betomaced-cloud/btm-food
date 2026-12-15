@@ -19,6 +19,16 @@ export type SingleSessionPortal = 'ADM' | 'LOJA' | 'CLIENTE' | 'ENTREGADOR';
 export const SINGLE_DEVICE_KICKED_MESSAGE =
   'Você foi desconectado porque sua conta foi acessada em outro dispositivo. Não é permitido ficar logado em dois dispositivos ao mesmo tempo.';
 
+/**
+ * A Loja (LOJA) pode permanecer logada em vários dispositivos ao mesmo tempo.
+ * Os demais portais continuam com trava de dispositivo único.
+ */
+export function isSingleDeviceEnforcedForPortal(
+  portal: SingleSessionPortal
+): boolean {
+  return portal !== 'LOJA';
+}
+
 const SESSION_TOKEN_STORAGE_PREFIX = 'btm_single_session_token_v1_';
 
 // Mantém o token também em memória para garantir funcionamento mesmo sem localStorage
@@ -191,14 +201,36 @@ function extractRemoteSessionToken(
   return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : null;
 }
 
+function extractRemoteDeviceId(
+  data: DocumentData | undefined,
+  portal: SingleSessionPortal,
+  mode: 'PORTAL_DOC' | 'USER_DOC'
+): string | null {
+  if (!data || typeof data !== 'object') return null;
+  if (mode === 'PORTAL_DOC') {
+    const raw = data.activeDeviceId;
+    return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : null;
+  }
+  const sessions = data.activeSessions as
+    | Record<string, { deviceId?: unknown } | undefined>
+    | undefined;
+  const entry = sessions?.[portal];
+  const raw = entry?.deviceId;
+  return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : null;
+}
+
 /**
  * Registra uma nova sessão exclusiva para este dispositivo no Firestore.
- * Qualquer outro dispositivo conectado na mesma conta/app detectará a mudança em tempo real e será deslogado.
+ * Para LOJA, permite múltiplos dispositivos simultâneos (não substitui nem derruba outros aparelhos).
  */
 export async function claimSingleDeviceSession(
   identity: SingleDeviceSessionIdentity
 ): Promise<string | null> {
   if (!auth.currentUser) return null;
+  if (!isSingleDeviceEnforcedForPortal(identity.portal)) {
+    writeLocalSingleSessionToken(identity.portal, null);
+    return null;
+  }
   const target = resolveSessionDocTarget(identity);
   if (!target) return null;
 
@@ -256,22 +288,39 @@ export async function verifyRestoredSingleDeviceSession(
   identity: SingleDeviceSessionIdentity
 ): Promise<{ valid: boolean; token: string | null }> {
   if (!auth.currentUser) return { valid: false, token: null };
+  if (!isSingleDeviceEnforcedForPortal(identity.portal)) {
+    return { valid: true, token: null };
+  }
   const target = resolveSessionDocTarget(identity);
   if (!target) return { valid: true, token: null };
 
   const localToken = readLocalSingleSessionToken(identity.portal);
+  const currentDeviceId = getDeviceId();
 
   try {
     const snap = await getDoc(doc(db, target.collectionName, target.docId));
-    const remoteToken = snap.exists()
-      ? extractRemoteSessionToken(snap.data(), identity.portal, target.mode)
+    const snapData = snap.exists() ? snap.data() : undefined;
+    const remoteToken = snapData
+      ? extractRemoteSessionToken(snapData, identity.portal, target.mode)
+      : null;
+    const remoteDeviceId = snapData
+      ? extractRemoteDeviceId(snapData, identity.portal, target.mode)
       : null;
 
     if (remoteToken) {
-      if (!localToken || localToken !== remoteToken) {
-        return { valid: false, token: null };
+      if (localToken && localToken === remoteToken) {
+        return { valid: true, token: localToken };
       }
-      return { valid: true, token: localToken };
+      if (
+        remoteDeviceId &&
+        currentDeviceId &&
+        currentDeviceId !== 'fallback-device' &&
+        remoteDeviceId === currentDeviceId
+      ) {
+        writeLocalSingleSessionToken(identity.portal, remoteToken);
+        return { valid: true, token: remoteToken };
+      }
+      return { valid: false, token: null };
     }
 
     // Nenhum token registrado ainda no documento (ex: sessão anterior à atualização): registra agora
@@ -291,13 +340,18 @@ export async function verifyRestoredSingleDeviceSession(
 /**
  * Escuta em tempo real o documento da conta no Firestore.
  * Assim que outro dispositivo faz login e substitui `activeSessionToken`, dispara `onSessionRevoked()`.
+ * Desativado para LOJA para permitir vários dispositivos conectados ao mesmo tempo.
  */
 export function subscribeSingleDeviceSession(
   identity: SingleDeviceSessionIdentity,
   expectedToken: string,
   onSessionRevoked: () => void
 ): () => void {
-  if (!auth.currentUser || !expectedToken) {
+  if (
+    !auth.currentUser ||
+    !expectedToken ||
+    !isSingleDeviceEnforcedForPortal(identity.portal)
+  ) {
     return () => {};
   }
   const target = resolveSessionDocTarget(identity);

@@ -335,7 +335,14 @@ function resolvePortalFromPathname(): PortalType {
       ?.trim()
       .toLowerCase();
     if (appParam === 'adm' || appParam === 'admin') return 'ADM';
-    if (appParam === 'business' || appParam === 'negocios' || appParam === 'loja') return 'LOJA';
+    if (
+      appParam === 'business' ||
+      appParam === 'negocios' ||
+      appParam === 'negócios' ||
+      appParam === 'loja'
+    ) {
+      return 'LOJA';
+    }
     if (appParam === 'delivery' || appParam === 'entregador') return 'ENTREGADOR';
   } catch {
     // ignore URL parse errors
@@ -353,7 +360,6 @@ function clearLegacySharedAuthToken(): void {
   try {
     window.localStorage.removeItem(LEGACY_AUTH_TOKEN_STORAGE_KEY);
     window.localStorage.removeItem(AUTH_VERIFICATION_CACHE_KEY);
-    window.localStorage.removeItem(FIREBASE_PORTAL_STORAGE_KEY);
   } catch {
     // ignore storage errors
   }
@@ -394,8 +400,9 @@ function writeStoredSessionToken(
 function readLastFirebasePortal(): PortalType | null {
   if (typeof window === 'undefined') return null;
   try {
-    window.localStorage.removeItem(FIREBASE_PORTAL_STORAGE_KEY);
-    const raw = window.sessionStorage.getItem(FIREBASE_PORTAL_STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(FIREBASE_PORTAL_STORAGE_KEY) ||
+      window.sessionStorage.getItem(FIREBASE_PORTAL_STORAGE_KEY);
     if (
       raw === 'CLIENTE' ||
       raw === 'LOJA' ||
@@ -413,10 +420,11 @@ function readLastFirebasePortal(): PortalType | null {
 function writeLastFirebasePortal(portal: PortalType | null): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.removeItem(FIREBASE_PORTAL_STORAGE_KEY);
     if (!portal || portal === 'ENTREGADOR') {
+      window.localStorage.removeItem(FIREBASE_PORTAL_STORAGE_KEY);
       window.sessionStorage.removeItem(FIREBASE_PORTAL_STORAGE_KEY);
     } else {
+      window.localStorage.setItem(FIREBASE_PORTAL_STORAGE_KEY, portal);
       window.sessionStorage.setItem(FIREBASE_PORTAL_STORAGE_KEY, portal);
     }
   } catch {
@@ -769,7 +777,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             }
 
             const lastPortal = readLastFirebasePortal();
-            if (lastPortal !== targetPortal || !emailNorm) {
+            if (!emailNorm || (lastPortal && lastPortal !== targetPortal)) {
               activePortalRef.current = null;
               setUser(null);
               setCustomSession(null);
@@ -783,8 +791,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               emailNorm
             ).catch(() => null);
             if (!active) return;
-            // Se o usuário autenticado for um alias de OUTRO portal, não restaura neste app
-            if (isPortalScopedAuthEmail(emailNorm) && !resolved) {
+            // Se não havia portal salvo ou for alias de OUTRO portal, só restaura se o cadastro existir neste portal
+            if ((!lastPortal || isPortalScopedAuthEmail(emailNorm)) && !resolved) {
               activePortalRef.current = null;
               setUser(null);
               setCustomSession(null);
@@ -844,7 +852,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setUser(fbUser);
       const lastPortal = readLastFirebasePortal();
       const isPortalAllowedForAutoRestore =
-        lastPortal === 'ADM' || emailNorm === 'beto.maced@gmail.com';
+        lastPortal === 'ADM' ||
+        lastPortal === null ||
+        emailNorm === 'beto.maced@gmail.com';
       if (!isPortalAllowedForAutoRestore || !emailNorm) {
         setCustomSession(null);
         setVerificationStatus(null);
@@ -939,12 +949,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [portalScope, applyFirebaseSession, forceDisconnectDueToAnotherDevice]);
 
   // Monitoramento em tempo real: se a mesma conta logar em outro dispositivo, desloga este imediatamente
+  // (Exceto LOJA, que pode ficar logada em vários dispositivos ao mesmo tempo)
   useEffect(() => {
     const uid = user?.uid ?? '';
     const portal = customSession?.portal ?? null;
     const targetId = customSession?.targetId ?? null;
     const isSocio = Boolean(customSession?.isSocio);
-    if (!uid || !portal || !activeSingleSessionToken) {
+    if (!uid || !portal || portal === 'LOJA' || !activeSingleSessionToken) {
       return;
     }
 

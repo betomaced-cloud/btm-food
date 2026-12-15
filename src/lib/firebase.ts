@@ -1,8 +1,10 @@
 import { initializeApp, getApps } from 'firebase/app';
 import {
+  browserLocalPersistence,
   browserPopupRedirectResolver,
   browserSessionPersistence,
   getAuth,
+  indexedDBLocalPersistence,
   initializeAuth,
   inMemoryPersistence,
   type Auth,
@@ -102,9 +104,14 @@ function createSafeFirebaseAuth(): Auth {
     return getAuth(app);
   }
   try {
-    // Sessão somente em memória/aba atual, com popupRedirectResolver habilitado para Login com Google
+    // Mantém o login persistido no dispositivo (IndexedDB / localStorage) até o usuário clicar em "Sair"
     return initializeAuth(app, {
-      persistence: [browserSessionPersistence, inMemoryPersistence],
+      persistence: [
+        indexedDBLocalPersistence,
+        browserLocalPersistence,
+        browserSessionPersistence,
+        inMemoryPersistence,
+      ],
       popupRedirectResolver: browserPopupRedirectResolver,
     });
   } catch {
