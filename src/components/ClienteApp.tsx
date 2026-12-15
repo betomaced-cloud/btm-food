@@ -75,6 +75,7 @@ import {
   Pedido,
   TipoEntrega,
   WalletTopUpPayment,
+  BLOCKED_DELIVERED_CANCEL_LOG,
   areSameCity,
   calculateCustomerStoreFreight,
   canClienteCancelPedido,
@@ -1038,35 +1039,67 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const [confirmCancelOrderId, setConfirmCancelOrderId] = useState<number | null>(null);
   const [cancellingOrderId, setCancellingOrderId] = useState<number | null>(null);
 
+  useEffect(() => {
+    if (confirmCancelOrderId === null) return;
+    const currentOrder = data.pedidos.find(
+      (item) => item.id === confirmCancelOrderId
+    );
+    if (!currentOrder || !canClienteCancelPedido(currentOrder)) {
+      setConfirmCancelOrderId(null);
+    }
+  }, [confirmCancelOrderId, data.pedidos]);
+
   const handleCancelOrderByCliente = useCallback(
     async (pedido: Pedido) => {
-      if (!canClienteCancelPedido(pedido)) {
+      const latestPedido =
+        data.pedidos.find((item) => item.id === pedido.id) ?? pedido;
+
+      if (latestPedido.status === 'ENTREGUE') {
+        console.warn(BLOCKED_DELIVERED_CANCEL_LOG, {
+          pedidoId: latestPedido.id,
+        });
+        // Registra a tentativa bloqueada também no backend/auditoria
+        void apiFetch(`/api/pedidos/${latestPedido.id}/cancelar`, {
+          method: 'POST',
+          body: JSON.stringify({
+            motivo: BLOCKED_DELIVERED_CANCEL_LOG,
+          }),
+        }).catch(() => {});
         onNotify?.(
           'err',
-          pedido.coletadoLojaEm || pedido.status === 'EM_ENTREGA'
-            ? 'Não é possível cancelar: o entregador já pegou o pedido na loja e saiu para entrega.'
-            : 'Este pedido não pode mais ser cancelado.'
+          `${BLOCKED_DELIVERED_CANCEL_LOG}. Este pedido já foi entregue e não pode ser cancelado.`
         );
         setConfirmCancelOrderId(null);
         return;
       }
-      if (cancellingOrderId === pedido.id) return;
-      setCancellingOrderId(pedido.id);
+
+      if (!canClienteCancelPedido(latestPedido)) {
+        onNotify?.(
+          'err',
+          latestPedido.coletadoLojaEm || latestPedido.status === 'EM_ENTREGA'
+            ? 'Não é possível cancelar: o entregador já saiu para entrega.'
+            : 'Não é possível cancelar: a loja já aceitou este pedido.'
+        );
+        setConfirmCancelOrderId(null);
+        return;
+      }
+      if (cancellingOrderId === latestPedido.id) return;
+      setCancellingOrderId(latestPedido.id);
       try {
-        await apiFetch<Pedido>(`/api/pedidos/${pedido.id}/cancelar`, {
+        await apiFetch<Pedido>(`/api/pedidos/${latestPedido.id}/cancelar`, {
           method: 'POST',
           body: JSON.stringify({
-            motivo: 'Cancelado pelo cliente antes da retirada pelo entregador',
+            motivo: 'Cancelado pelo cliente antes da loja aceitar o pedido',
           }),
         });
         setConfirmCancelOrderId(null);
         await onRefresh();
-        const usedCred = Number(pedido.creditoUsado || 0);
+        const usedCred = Number(latestPedido.creditoUsado || 0);
         onNotify?.(
           'ok',
           usedCred > 0
-            ? `Pedido #${pedido.id} cancelado. O Saldo BTM de ${formatBRL(usedCred)} foi devolvido à sua conta.`
-            : `Pedido #${pedido.id} cancelado com sucesso.`
+            ? `Pedido #${latestPedido.id} cancelado. O Saldo BTM de ${formatBRL(usedCred)} foi devolvido à sua conta.`
+            : `Pedido #${latestPedido.id} cancelado com sucesso.`
         );
       } catch (err: unknown) {
         const msg =
@@ -1076,7 +1109,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         setCancellingOrderId(null);
       }
     },
-    [apiFetch, cancellingOrderId, onNotify, onRefresh]
+    [apiFetch, cancellingOrderId, data.pedidos, onNotify, onRefresh]
   );
 
   const openDeliveryRatingModal = useCallback((pedido: Pedido) => {
@@ -5518,7 +5551,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     </div>
                   )}
 
-                  {/* Regra de cancelamento: permitido apenas ANTES do entregador pegar na loja */}
+                  {/* Regra de cancelamento: permitido apenas ANTES da loja aceitar o pedido */}
                   {canClienteCancelPedido(p) ? (
                     confirmCancelOrderId === p.id ? (
                       <div className="bg-red-50 border border-red-200 rounded-xl p-3 space-y-2 text-xs">
@@ -5568,7 +5601,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     <div className="flex items-center gap-2 text-[11px] font-semibold text-neutral-600 bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl px-3 py-2">
                       <AlertCircle className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
                       <span>
-                        O entregador já pegou o pedido na loja e saiu para entrega — cancelamento indisponível.
+                        O entregador já saiu para entrega — cancelamento indisponível.
                       </span>
                     </div>
                   ) : null}

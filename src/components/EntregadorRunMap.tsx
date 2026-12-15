@@ -9,13 +9,10 @@ import {
 import {
   AlertCircle,
   Bike,
-  Crosshair,
   Home,
-  Maximize2,
   Navigation,
   Store,
   WifiOff,
-  X,
 } from 'lucide-react';
 import {
   ALEGRE_ES_CENTER,
@@ -35,7 +32,6 @@ interface EntregadorRunMapProps {
   loja?: Loja;
   entregador: Entregador;
   isOnline: boolean;
-  expandSignal?: number;
 }
 
 function quantizeRunCoordKey(coord: { lat: number; lng: number } | null): string {
@@ -54,24 +50,6 @@ function isRunQuotaError(err: unknown): boolean {
     msg.includes('QuotaExceeded')
   );
 }
-
-const RecenterRunButton: React.FC<{
-  target: { lat: number; lng: number } | null;
-}> = ({ target }) => {
-  const map = useMap();
-  if (!target) return null;
-
-  return (
-    <button
-      type="button"
-      onClick={() => map?.panTo(target)}
-      className="h-9 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors shadow-md cursor-pointer"
-    >
-      <Crosshair className="w-3.5 h-3.5 text-white" />
-      Centralizar
-    </button>
-  );
-};
 
 interface DualRunRoutesOverlayProps {
   driverPos: { lat: number; lng: number };
@@ -268,32 +246,11 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   loja,
   entregador,
   isOnline,
-  expandSignal = 0,
 }) => {
-  const [preferOfflineMap, setPreferOfflineMap] = useState(false);
-  const [isExpanded, setIsExpanded] = useState(false);
-
-  useEffect(() => {
-    if (expandSignal > 0) {
-      setIsExpanded(true);
-    }
-  }, [expandSignal]);
-
   const [legMetrics, setLegMetrics] = useState<{
     toStoreKm: number | null;
     toCustomerKm: number | null;
   }>({ toStoreKm: null, toCustomerKm: null });
-
-  useEffect(() => {
-    if (!isExpanded) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsExpanded(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isExpanded]);
 
   const driverPos = useMemo(() => {
     if (entregador.lat !== null && entregador.lng !== null) {
@@ -386,9 +343,9 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     };
   }, [driverPos, loja, pedido.destinoLat, pedido.destinoLng]);
 
-  const showOfflineVectorMap = !isOnline || preferOfflineMap;
+  const showOfflineVectorMap = !isOnline;
 
-  const renderMapCanvas = (interactive: boolean) => {
+  const renderMapCanvas = () => {
     if (showOfflineVectorMap) {
       return (
         <div className="w-full h-full relative select-none pointer-events-none">
@@ -399,7 +356,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           >
             <defs>
               <pattern
-                id={interactive ? 'offline-grid-lg' : 'offline-grid-sm'}
+                id="offline-grid-sm"
                 width="10"
                 height="10"
                 patternUnits="userSpaceOnUse"
@@ -415,7 +372,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
             <rect
               width="100"
               height="100"
-              fill={`url(#${interactive ? 'offline-grid-lg' : 'offline-grid-sm'})`}
+              fill="url(#offline-grid-sm)"
             />
 
             {offlineProjection.store && (
@@ -496,19 +453,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
             </div>
           </div>
 
-          {interactive && (
-            <div className="absolute bottom-2 left-2 right-2 bg-white/95 border border-[#FFD6BA] rounded-xl px-3 py-1.5 flex items-center justify-between text-[11px] text-neutral-700 shadow-xs">
-              <span className="font-semibold truncate">
-                Destino:{' '}
-                <strong>
-                  {goingToStore && loja ? loja.endereco : pedido.enderecoEntrega}
-                </strong>
-              </span>
-              <span className="font-mono-num font-bold text-[#FF6A00] shrink-0 ml-2">
-                {driverPos.lat.toFixed(4)}, {driverPos.lng.toFixed(4)}
-              </span>
-            </div>
-          )}
         </div>
       );
     }
@@ -529,20 +473,16 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     }
 
     return (
-      <div
-        className={`w-full h-full ${
-          interactive ? 'pointer-events-auto' : 'pointer-events-none'
-        }`}
-      >
+      <div className="w-full h-full pointer-events-none">
         <GoogleMap
           defaultCenter={initialCenter || ALEGRE_ES_CENTER}
-          defaultZoom={interactive ? 14 : 13}
+          defaultZoom={14}
           mapId="DEMO_MAP_ID"
           renderingType={RenderingType.RASTER}
-          gestureHandling={interactive ? 'greedy' : 'none'}
-          disableDefaultUI={!interactive}
-          zoomControl={interactive}
-          clickableIcons={interactive}
+          gestureHandling="none"
+          disableDefaultUI
+          zoomControl={false}
+          clickableIcons={false}
           internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
           style={{ width: '100%', height: '100%' }}
         >
@@ -553,12 +493,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
             goingToStore={goingToStore}
             onLegMetrics={setLegMetrics}
           />
-
-          {interactive && (
-            <div className="absolute top-3 right-3 z-10">
-              <RecenterRunButton target={driverPos} />
-            </div>
-          )}
 
           {loja && storePos && (
             <AdvancedMarker position={storePos} title={loja.nome}>
@@ -600,113 +534,29 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   };
 
   return (
-    <>
-      {/* Faixa compacta de 165px: nunca bloqueia rolagem vertical da tela */}
-      <div className="rounded-2xl overflow-hidden border border-[#FFD6BA] bg-white touch-pan-y">
-        <div className="px-3 py-2 bg-[#FFF8F3] border-b border-[#FFD6BA] flex items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-1.5 font-bold text-neutral-800 min-w-0">
-            <Navigation className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
-            <span className="truncate">
-              {goingToStore && distAteLojaKm !== null
-                ? `Rota: ${distAteLojaKm.toFixed(2)} km até a loja · ${distAteClienteKm.toFixed(2)} km até o cliente`
-                : `Rota até o cliente: ${distAteClienteKm.toFixed(2)} km`}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {!isOnline && (
-              <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded-md text-[10px]">
-                <WifiOff className="w-3 h-3" />
-                Offline
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => setIsExpanded(true)}
-              className="h-7 px-2.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors shadow-xs cursor-pointer"
-            >
-              <Maximize2 className="w-3 h-3 shrink-0" />
-              Ver Mapa Maior
-            </button>
-          </div>
+    <div className="rounded-2xl overflow-hidden border border-[#FFD6BA] bg-white touch-pan-y">
+      <div className="px-3 py-2 bg-[#FFF8F3] border-b border-[#FFD6BA] flex items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-1.5 font-bold text-neutral-800 min-w-0">
+          <Navigation className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
+          <span className="truncate">
+            {goingToStore && distAteLojaKm !== null
+              ? `${distAteLojaKm.toFixed(2)} km até a loja · ${distAteClienteKm.toFixed(2)} km até o cliente`
+              : `${distAteClienteKm.toFixed(2)} km até o cliente`}
+          </span>
         </div>
 
-        {/* Altura fixa 165px com scroll livre pelo dedo */}
-        <div className="h-[165px] w-full relative bg-[#FFF8F3] touch-pan-y overflow-hidden">
-          {renderMapCanvas(false)}
-        </div>
+        {!isOnline && (
+          <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded-md text-[10px] shrink-0">
+            <WifiOff className="w-3 h-3" />
+            Offline
+          </span>
+        )}
       </div>
 
-      {/* Modal de Mapa Maior sob demanda */}
-      {isExpanded && (
-        <div
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
-          onClick={() => setIsExpanded(false)}
-        >
-          <div
-            className="w-full max-w-2xl bg-white rounded-3xl overflow-hidden shadow-2xl border border-[#FFD6BA] flex flex-col max-h-[90vh]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-4 py-3 bg-[#FF6A00] text-white flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-sm font-extrabold truncate">
-                  Rota da Entrega · Pedido #{pedido.id}
-                </p>
-                <p className="text-[11px] text-white/90 truncate">
-                  {goingToStore && distAteLojaKm !== null
-                    ? `Até a loja (${loja?.nome ?? 'Loja'}): ${distAteLojaKm.toFixed(2)} km · Loja até cliente: ${distAteClienteKm.toFixed(2)} km`
-                    : `Até ${pedido.clienteNome}: ${distAteClienteKm.toFixed(2)} km`}
-                </p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {isOnline && (
-                  <button
-                    type="button"
-                    onClick={() => setPreferOfflineMap((v) => !v)}
-                    className="h-8 px-2.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold transition-colors cursor-pointer"
-                  >
-                    {preferOfflineMap ? 'Mapa Google' : 'Modo Leve'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setIsExpanded(false)}
-                  aria-label="Fechar mapa maior"
-                  className="h-8 w-8 rounded-lg bg-white/20 hover:bg-white/30 text-white flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="w-full h-[60vh] min-h-[320px] max-h-[540px] relative bg-[#FFF8F3]">
-              {renderMapCanvas(true)}
-            </div>
-
-            <div className="p-3 bg-[#FFF8F3] border-t border-[#FFD6BA] flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-3 text-[11px] font-bold text-neutral-700">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-3 h-1 rounded-full bg-[#FF6A00]" />
-                  {goingToStore ? 'Você → Loja' : 'Você → Cliente'}
-                </span>
-                {goingToStore && loja && (
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-3 h-1 rounded-full bg-emerald-500" />
-                    Loja → Cliente
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsExpanded(false)}
-                className="h-9 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold shrink-0 transition-colors cursor-pointer"
-              >
-                Fechar Mapa
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
+      {/* Prévia limpa do mapa — navegação completa acontece no GPS externo do celular */}
+      <div className="h-[230px] sm:h-[260px] w-full relative bg-[#FFF8F3] touch-pan-y overflow-hidden">
+        {renderMapCanvas()}
+      </div>
+    </div>
   );
 };

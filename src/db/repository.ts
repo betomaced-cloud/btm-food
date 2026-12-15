@@ -59,10 +59,13 @@ import {
   AGUA_E_GAS_COMMISSION_PCT,
   AGUA_E_GAS_DELIVERY_FEE_CONFIG_KEY,
   type AppMode,
+  BLOCKED_DELIVERED_CANCEL_LOG,
   CAIXA_MOVIMENTACOES_CONFIG_KEY,
   CAIXA_PIN_CONFIG_KEY,
+  LOJA_LOCKED_BY_DRIVER_ERROR,
   calculateOrderPricing,
   canClienteCancelPedido,
+  isPedidoLockedByAppDriver,
   type ClientPricingQuote,
   DEFAULT_GFOOD_STORE_FEE_TABLE,
   DELIVERY_AUTO_CONFIRM_MS,
@@ -4490,6 +4493,15 @@ export async function updatePedidoStatus(input: {
         prevStatus === 'NAO_DEVOLVIDO') &&
       nextStatus !== prevStatus
     ) {
+      if (nextStatus === 'CANCELADO' && prevStatus === 'ENTREGUE') {
+        await logRegistro(
+          'CANCELAMENTO_BLOQUEADO',
+          `${BLOCKED_DELIVERED_CANCEL_LOG} (Pedido #${pedido.id}, origem: ${input.origem ?? 'DESCONHECIDA'}).`
+        );
+        throw new ValidationError(
+          `${BLOCKED_DELIVERED_CANCEL_LOG}. Este pedido já foi entregue e não pode ser cancelado.`
+        );
+      }
       throw new ValidationError(
         `Este pedido já foi finalizado (${prevStatus}) e não pode ter o status alterado.`
       );
@@ -4499,6 +4511,22 @@ export async function updatePedidoStatus(input: {
         'Este pedido já foi cancelado e não pode ser reaberto.'
       );
     }
+    if (
+      input.origem === 'LOJA' &&
+      isPedidoLockedByAppDriver({
+        status: pedido.status as PedidoStatus,
+        tipoEntrega: (pedido.tipoEntrega === 'RETIRADA' ? 'RETIRADA' : 'ENTREGA') as TipoEntrega,
+        entregadorOrigem: (pedido.entregadorOrigem === 'PROPRIO' ? 'PROPRIO' : 'APP') as EntregadorOrigem,
+        entregadorId: pedido.entregadorId ?? null,
+        coletadoLojaEm: pedido.coletadoLojaEm
+          ? pedido.coletadoLojaEm instanceof Date
+            ? pedido.coletadoLojaEm.toISOString()
+            : String(pedido.coletadoLojaEm)
+          : null,
+      })
+    ) {
+      throw new ValidationError(LOJA_LOCKED_BY_DRIVER_ERROR);
+    }
     if (nextStatus === 'CANCELADO' && input.origem === 'CLIENTE') {
       const canCancel = canClienteCancelPedido({
         status: pedido.status as PedidoStatus,
@@ -4507,12 +4535,18 @@ export async function updatePedidoStatus(input: {
             ? pedido.coletadoLojaEm.toISOString()
             : String(pedido.coletadoLojaEm)
           : null,
+        entregueEm: pedido.status === 'ENTREGUE' ? 'ENTREGUE' : null,
+        aceitoEntregadorEm: pedido.aceitoEntregadorEm
+          ? pedido.aceitoEntregadorEm instanceof Date
+            ? pedido.aceitoEntregadorEm.toISOString()
+            : String(pedido.aceitoEntregadorEm)
+          : null,
       });
       if (!canCancel) {
         throw new ValidationError(
           pedido.coletadoLojaEm || pedido.status === 'EM_ENTREGA'
-            ? 'Não é possível cancelar: o entregador já pegou o pedido na loja e saiu para entrega.'
-            : 'Este pedido não pode mais ser cancelado neste status.'
+            ? 'Não é possível cancelar: o entregador já saiu para entrega.'
+            : 'Não é possível cancelar: a loja já aceitou este pedido.'
         );
       }
     }
@@ -5240,7 +5274,7 @@ export async function chamarEntregadorPedido(id: number) {
       targetId: firstDriver?.id ?? null,
       cidade: lojaRow?.cidade ?? '',
       titulo: 'Novo pedido para coleta',
-      mensagem: `${lojaRow?.nome || 'Loja'} chamou entregador para o Pedido #${pedido.id} · Entrega R$ ${entregaValorFormatado}.`,
+      mensagem: `${lojaRow?.nome || 'Loja'} chamou entregador para o Pedido #${pedido.id} · Você recebe: R$ ${entregaValorFormatado}.`,
       lida: false,
     });
 

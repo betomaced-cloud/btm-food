@@ -4,6 +4,8 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -278,3 +280,175 @@ export async function loadPublicCatalogFromFirestore(): Promise<BootstrapData> {
     return empty;
   }
 }
+
+export interface RealtimeOrderSyncHandlers {
+  onPedidos?: (pedidos: BootstrapData['pedidos']) => void;
+  onEntregadores?: (entregadores: BootstrapData['entregadores']) => void;
+  onPedidoMensagens?: (mensagens: BootstrapData['pedidoMensagens']) => void;
+  onNotificacoes?: (notificacoes: BootstrapData['notificacoes']) => void;
+}
+
+function normalizeRealtimePedidos(
+  docs: QueryDocumentSnapshot<DocumentData>[]
+): BootstrapData['pedidos'] {
+  const mapped = mapCollectionDocs(docs).map((raw) => {
+    const rawLojaId = Number(raw.lojaId);
+    const rawEntregadorId =
+      raw.entregadorId !== null && raw.entregadorId !== undefined
+        ? Number(raw.entregadorId)
+        : null;
+    return {
+      ...raw,
+      lojaId: Number.isFinite(rawLojaId) ? rawLojaId : raw.lojaId,
+      entregadorId:
+        rawEntregadorId !== null && Number.isFinite(rawEntregadorId)
+          ? rawEntregadorId
+          : null,
+    };
+  }) as unknown as BootstrapData['pedidos'];
+
+  mapped.sort((a, b) => {
+    const ta = Date.parse(String(a.createdAt || '')) || 0;
+    const tb = Date.parse(String(b.createdAt || '')) || 0;
+    return tb - ta;
+  });
+  return mapped;
+}
+
+/**
+ * Assina em tempo real (Firestore onSnapshot) as coleções críticas de operação
+ * (pedidos, entregadores, pedidoMensagens e notificacoes) para sincronização
+ * instantânea (< 1s) entre App Loja, App Entregador, App Cliente e Painel ADM.
+ */
+export function subscribeRealtimeOrderSync(
+  handlers: RealtimeOrderSyncHandlers
+): () => void {
+  if (!auth.currentUser) {
+    return () => {};
+  }
+
+  let disposed = false;
+  const unsubs: Array<() => void> = [];
+
+  if (handlers.onPedidos) {
+    const onPedidos = handlers.onPedidos;
+    const attachPedidos = (useOrderBy: boolean) => {
+      if (disposed) return;
+      const q = useOrderBy
+        ? query(
+            collection(db, 'pedidos'),
+            orderBy('createdAt', 'desc'),
+            limit(COLLECTION_READ_LIMIT)
+          )
+        : query(collection(db, 'pedidos'), limit(COLLECTION_READ_LIMIT));
+      const unsub = onSnapshot(
+        q,
+        (snap) => {
+          if (disposed) return;
+          onPedidos(normalizeRealtimePedidos(snap.docs));
+        },
+        (err) => {
+          console.warn(
+            'Firestore realtime pedidos listener warning:',
+            JSON.stringify(
+              buildFirestoreErrorInfo(err, OperationType.LIST, 'pedidos')
+            )
+          );
+          if (useOrderBy && !disposed) {
+            attachPedidos(false);
+          }
+        }
+      );
+      unsubs.push(unsub);
+    };
+    attachPedidos(true);
+  }
+
+  if (handlers.onEntregadores) {
+    const onEntregadores = handlers.onEntregadores;
+    const q = query(collection(db, 'entregadores'), limit(250));
+    unsubs.push(
+      onSnapshot(
+        q,
+        (snap) => {
+          if (disposed) return;
+          onEntregadores(
+            mapCollectionDocs(snap.docs) as unknown as BootstrapData['entregadores']
+          );
+        },
+        (err) => {
+          console.warn(
+            'Firestore realtime entregadores listener warning:',
+            JSON.stringify(
+              buildFirestoreErrorInfo(err, OperationType.LIST, 'entregadores')
+            )
+          );
+        }
+      )
+    );
+  }
+
+  if (handlers.onPedidoMensagens) {
+    const onPedidoMensagens = handlers.onPedidoMensagens;
+    const q = query(collection(db, 'pedidoMensagens'), limit(300));
+    unsubs.push(
+      onSnapshot(
+        q,
+        (snap) => {
+          if (disposed) return;
+          onPedidoMensagens(
+            mapCollectionDocs(snap.docs) as unknown as BootstrapData['pedidoMensagens']
+          );
+        },
+        (err) => {
+          console.warn(
+            'Firestore realtime pedidoMensagens listener warning:',
+            JSON.stringify(
+              buildFirestoreErrorInfo(
+                err,
+                OperationType.LIST,
+                'pedidoMensagens'
+              )
+            )
+          );
+        }
+      )
+    );
+  }
+
+  if (handlers.onNotificacoes) {
+    const onNotificacoes = handlers.onNotificacoes;
+    const q = query(collection(db, 'notificacoes'), limit(150));
+    unsubs.push(
+      onSnapshot(
+        q,
+        (snap) => {
+          if (disposed) return;
+          onNotificacoes(
+            mapCollectionDocs(snap.docs) as unknown as BootstrapData['notificacoes']
+          );
+        },
+        (err) => {
+          console.warn(
+            'Firestore realtime notificacoes listener warning:',
+            JSON.stringify(
+              buildFirestoreErrorInfo(err, OperationType.LIST, 'notificacoes')
+            )
+          );
+        }
+      )
+    );
+  }
+
+  return () => {
+    disposed = true;
+    for (const unsub of unsubs) {
+      try {
+        unsub();
+      } catch {
+        // ignora erro ao encerrar listener
+      }
+    }
+  };
+}
+

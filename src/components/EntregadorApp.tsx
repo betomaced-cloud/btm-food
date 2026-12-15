@@ -9,15 +9,13 @@ import {
   CheckCircle2,
   Clock,
   CloudRain,
-  ExternalLink,
+  Compass,
   Headphones,
-  KeyRound,
   LocateFixed,
   LocateOff,
   Lock,
   Mail,
   MapPin,
-  Navigation,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
@@ -230,11 +228,20 @@ const SwipeDecisionSlider: React.FC<SwipeDecisionSliderProps> = ({
   );
 };
 
+interface ExternalNavTargets {
+  wazeSchemeUrl: string;
+  googleMapsIosSchemeUrl: string;
+  googleMapsAndroidNavUrl: string;
+  appleMapsUrl: string;
+  geoFallbackUrl: string;
+  googleMapsWebUrl: string;
+}
+
 function buildExternalNavUrls(
   address: string | undefined,
   lat: number | undefined,
   lng: number | undefined
-): { gmapsUrl: string; wazeUrl: string } {
+): ExternalNavTargets {
   const cleanAddress = (address ?? '').trim();
   const hasValidCoords =
     typeof lat === 'number' &&
@@ -248,34 +255,144 @@ function buildExternalNavUrls(
     Math.abs(lat - ALEGRE_ES_CENTER.lat) < 0.0001 &&
     Math.abs(lng - ALEGRE_ES_CENTER.lng) < 0.0001;
 
-  // Usa endereço exato quando disponível e coordenadas forem genéricas;
-  // quando há coordenadas reais (inclusive zona rural), manda o pino exato + endereço no Waze.
+  // Prioriza coordenadas reais quando válidas (essencial para zona rural / S/N),
+  // e usa endereço formatado quando não há coordenadas precisas.
   if (hasValidCoords && (!isDefaultCenter || !cleanAddress)) {
     const coordStr = `${lat},${lng}`;
-    const gmapsDestination = cleanAddress
-      ? encodeURIComponent(cleanAddress)
-      : coordStr;
+    const encodedAddr = cleanAddress ? encodeURIComponent(cleanAddress) : '';
+    const googleMapsWebUrl = `https://www.google.com/maps/dir/?api=1&destination=${coordStr}&travelmode=driving`;
     return {
-      gmapsUrl: `https://www.google.com/maps/dir/?api=1&destination=${gmapsDestination}&travelmode=driving`,
-      wazeUrl: cleanAddress
-        ? `https://waze.com/ul?ll=${coordStr}&q=${encodeURIComponent(cleanAddress)}&navigate=yes`
-        : `https://waze.com/ul?ll=${coordStr}&navigate=yes`,
+      wazeSchemeUrl: encodedAddr
+        ? `waze://?ll=${coordStr}&q=${encodedAddr}&navigate=yes`
+        : `waze://?ll=${coordStr}&navigate=yes`,
+      googleMapsIosSchemeUrl: `comgooglemaps://?daddr=${coordStr}&directionsmode=driving`,
+      googleMapsAndroidNavUrl: `google.navigation:q=${coordStr}&mode=d`,
+      appleMapsUrl: `maps://?daddr=${coordStr}&dirflg=d`,
+      geoFallbackUrl: encodedAddr
+        ? `geo:${coordStr}?q=${coordStr}(${encodedAddr})`
+        : `geo:${coordStr}?q=${coordStr}`,
+      googleMapsWebUrl,
     };
   }
 
   if (cleanAddress) {
     const encoded = encodeURIComponent(cleanAddress);
+    const googleMapsWebUrl = `https://www.google.com/maps/dir/?api=1&destination=${encoded}&travelmode=driving`;
     return {
-      gmapsUrl: `https://www.google.com/maps/dir/?api=1&destination=${encoded}&travelmode=driving`,
-      wazeUrl: `https://waze.com/ul?q=${encoded}&navigate=yes`,
+      wazeSchemeUrl: `waze://?q=${encoded}&navigate=yes`,
+      googleMapsIosSchemeUrl: `comgooglemaps://?daddr=${encoded}&directionsmode=driving`,
+      googleMapsAndroidNavUrl: `google.navigation:q=${encoded}&mode=d`,
+      appleMapsUrl: `maps://?daddr=${encoded}&dirflg=d`,
+      geoFallbackUrl: `geo:0,0?q=${encoded}`,
+      googleMapsWebUrl,
     };
   }
 
   const fallback = `${ALEGRE_ES_CENTER.lat},${ALEGRE_ES_CENTER.lng}`;
+  const googleMapsWebUrl = `https://www.google.com/maps/dir/?api=1&destination=${fallback}&travelmode=driving`;
   return {
-    gmapsUrl: `https://www.google.com/maps/dir/?api=1&destination=${fallback}&travelmode=driving`,
-    wazeUrl: `https://waze.com/ul?ll=${fallback}&navigate=yes`,
+    wazeSchemeUrl: `waze://?ll=${fallback}&navigate=yes`,
+    googleMapsIosSchemeUrl: `comgooglemaps://?daddr=${fallback}&directionsmode=driving`,
+    googleMapsAndroidNavUrl: `google.navigation:q=${fallback}&mode=d`,
+    appleMapsUrl: `maps://?daddr=${fallback}&dirflg=d`,
+    geoFallbackUrl: `geo:${fallback}?q=${fallback}`,
+    googleMapsWebUrl,
   };
+}
+
+function launchExternalUri(uri: string, newTab = false): void {
+  if (typeof document === 'undefined') return;
+  const link = document.createElement('a');
+  link.href = uri;
+  if (newTab) {
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+  }
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+/**
+ * Abre o GPS nativo do celular jogando o app BTM para segundo plano:
+ * 1º Waze -> 2º Google Maps -> 3º qualquer app de mapa instalado no aparelho -> 4º Google Maps web.
+ */
+function openExternalGpsNavigation(targets: ExternalNavTargets): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const isIOS =
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (typeof navigator !== 'undefined' &&
+      navigator.platform === 'MacIntel' &&
+      navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+
+  if (!isIOS && !isAndroid) {
+    launchExternalUri(targets.googleMapsWebUrl, true);
+    return;
+  }
+
+  const steps: Array<{ uri: string; delayMs: number; newTab?: boolean }> = isAndroid
+    ? [
+        { uri: targets.wazeSchemeUrl, delayMs: 0 },
+        { uri: targets.googleMapsAndroidNavUrl, delayMs: 800 },
+        { uri: targets.geoFallbackUrl, delayMs: 1600 },
+        { uri: targets.googleMapsWebUrl, delayMs: 2400, newTab: true },
+      ]
+    : [
+        { uri: targets.wazeSchemeUrl, delayMs: 0 },
+        { uri: targets.googleMapsIosSchemeUrl, delayMs: 850 },
+        { uri: targets.appleMapsUrl, delayMs: 1700 },
+        { uri: targets.googleMapsWebUrl, delayMs: 2550, newTab: true },
+      ];
+
+  let appLeftForeground = false;
+  const timers: number[] = [];
+
+  const cleanup = () => {
+    timers.forEach((id) => window.clearTimeout(id));
+    timers.length = 0;
+    document.removeEventListener('visibilitychange', onLeaveForeground);
+    window.removeEventListener('pagehide', onLeaveForeground);
+    window.removeEventListener('blur', onWindowBlur);
+  };
+
+  const onWindowBlur = () => {
+    appLeftForeground = true;
+    cleanup();
+  };
+
+  const onLeaveForeground = () => {
+    if (document.hidden || document.visibilityState === 'hidden') {
+      appLeftForeground = true;
+      cleanup();
+    }
+  };
+
+  document.addEventListener('visibilitychange', onLeaveForeground);
+  window.addEventListener('pagehide', onLeaveForeground);
+  window.addEventListener('blur', onWindowBlur);
+
+  // Passo 0 síncrono no clique do usuário (Waze primeiro)
+  launchExternalUri(steps[0].uri, Boolean(steps[0].newTab));
+
+  for (let i = 1; i < steps.length; i += 1) {
+    const step = steps[i];
+    const isLast = i === steps.length - 1;
+    const timerId = window.setTimeout(() => {
+      if (appLeftForeground || document.hidden) {
+        cleanup();
+        return;
+      }
+      launchExternalUri(step.uri, Boolean(step.newTab));
+      if (isLast) {
+        cleanup();
+      }
+    }, step.delayMs);
+    timers.push(timerId);
+  }
 }
 
 interface EntregadorAppProps {
@@ -483,7 +600,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   );
 
   const [runMinimizedToHome, setRunMinimizedToHome] = useState(false);
-  const [runMapExpandTick, setRunMapExpandTick] = useState(0);
   const [driverStoreModalOpen, setDriverStoreModalOpen] = useState(false);
 
   const lojaById = useMemo(() => {
@@ -755,7 +871,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
       await onRefresh();
       onNotify?.(
         'ok',
-        `Devolução do Pedido #${activeRun.id} confirmada pela loja (${formatBRL(fromCents(platformRules.taxaDevolucaoPorKmCents))}/km).`
+        `Devolução do Pedido #${activeRun.id} confirmada pela loja.`
       );
     } catch (err: unknown) {
       onNotify?.(
@@ -1524,7 +1640,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                   }`
                 : `CLIENTE - ${activeRun.enderecoEntrega}`;
 
-              const { gmapsUrl, wazeUrl } = buildExternalNavUrls(
+              const navTargets = buildExternalNavUrls(
                 destinoAddressRaw,
                 indoParaLoja ? lojaAtual?.lat : activeRun.destinoLat,
                 indoParaLoja ? lojaAtual?.lng : activeRun.destinoLng
@@ -1553,45 +1669,43 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
               const waitCompleted = arrivedMs !== null && remainingWaitMs <= 0;
 
               return (
-                <div className="space-y-4">
-                  <div className="bg-white border-2 border-[#FF6A00] rounded-3xl p-5 sm:p-6 space-y-5 shadow-md">
-                    {/* 1. DESTINO ÚNICO EM LETRA GRANDE */}
-                    <div className="space-y-2">
-                      <p className="text-sm sm:text-base font-black uppercase tracking-wider text-[#FF6A00]">
-                        VOCÊ ESTÁ INDO PARA:
-                      </p>
-                      <h2 className="text-2xl sm:text-3xl font-black text-neutral-950 leading-tight break-words">
-                        {destinoHeadline}
-                      </h2>
-                      <p className="text-sm font-bold text-neutral-600">
-                        {indoParaLoja
-                          ? `Pedido #${activeRun.id}`
-                          : `${activeRun.clienteNome} · Pedido #${activeRun.id}`}
-                      </p>
+                <div className="space-y-3.5">
+                  <div className="bg-white border-2 border-[#FF6A00] rounded-3xl p-4 sm:p-5 space-y-4 shadow-md">
+                    {/* 1. ENDEREÇO + BOTÃO ÚNICO DE ABRIR GPS */}
+                    <div className="space-y-2.5">
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-black uppercase tracking-wider text-[#FF6A00]">
+                          {indoParaLoja ? 'Coleta na Loja' : 'Entrega ao Cliente'}
+                        </p>
+                        <h2 className="text-lg sm:text-xl font-black text-neutral-950 leading-snug break-words">
+                          Endereço: {destinoHeadline}
+                        </h2>
+                        <p className="text-xs sm:text-sm font-bold text-neutral-600">
+                          {indoParaLoja
+                            ? `Pedido #${activeRun.id}`
+                            : `${activeRun.clienteNome} · Pedido #${activeRun.id}`}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => openExternalGpsNavigation(navTargets)}
+                        className="w-full h-11 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.99] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+                      >
+                        <Compass className="w-4 h-4 shrink-0" />
+                        Abrir GPS
+                      </button>
                     </div>
 
-                    {/* Mapa em tempo real com rota até a loja e até o cliente */}
+                    {/* 2. PRÉVIA DO MAPA MAIOR E LIMPA (SEM BOTÕES EXTRAS) */}
                     <EntregadorRunMap
                       pedido={activeRun}
                       loja={lojaAtual}
                       entregador={activeEntregador}
                       isOnline={isOnline}
-                      expandSignal={runMapExpandTick}
                     />
 
-                    {/* 2. NAVEGAÇÃO 100% DENTRO DO APP (SEM ABRIR NAVEGADOR EXTERNO) */}
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => setRunMapExpandTick((n) => n + 1)}
-                        className="w-full min-h-[60px] px-4 py-4 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.99] text-white text-base sm:text-lg font-extrabold tracking-wide flex items-center justify-center gap-2 text-center shadow-md border-2 border-[#E55F00] transition-all cursor-pointer"
-                      >
-                        <Navigation className="w-5 h-5 shrink-0" />
-                        VER ROTA EM TELA CHEIA NO APP
-                      </button>
-                    </div>
-
-                    {/* 3. BOTÃO DE AÇÃO DA ETAPA ATUAL */}
+                    {/* 3. BOTÃO DE AÇÃO EMBAIXO, MENOR */}
                     {indoParaLoja ? (
                       <button
                         type="button"
@@ -1603,12 +1717,12 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                             await handleArrivedAtStore();
                           }
                         }}
-                        className="w-full min-h-[64px] px-5 py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-lg font-black uppercase tracking-wide flex items-center justify-center gap-2 shadow-md transition-all disabled:opacity-50"
+                        className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
                       >
-                        <CheckCircle2 className="w-6 h-6 shrink-0" />
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
                         {busy || arrivingStoreBusy
-                          ? 'CONFIRMANDO...'
-                          : 'CHEGUEI NA LOJA'}
+                          ? 'Confirmando...'
+                          : 'Cheguei na Loja'}
                       </button>
                     ) : !chegouNoCliente ? (
                       <button
@@ -1622,10 +1736,10 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                             );
                           }
                         }}
-                        className="w-full min-h-[64px] px-5 py-4 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.99] text-white text-lg font-black uppercase tracking-wide flex items-center justify-center gap-2 shadow-md transition-all disabled:opacity-50"
+                        className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
                       >
-                        <MapPin className="w-6 h-6 shrink-0" />
-                        {busy ? 'REGISTRANDO...' : 'CHEGUEI NO CLIENTE'}
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        {busy ? 'Registrando...' : 'Cheguei no Cliente'}
                       </button>
                     ) : (
                       <form
@@ -1662,7 +1776,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                             );
                           }
                         }}
-                        className="space-y-3"
+                        className="space-y-2.5"
                       >
                         {activeRun.codigoEntrega && (
                           <input
@@ -1677,7 +1791,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                               if (codigoErro) setCodigoErro(null);
                             }}
                             placeholder="Código de 4 dígitos do cliente"
-                            className="w-full h-14 px-4 rounded-2xl border-2 border-[#FFD6BA] bg-[#FFF8F3] text-center text-xl font-mono-num font-black tracking-[0.25em] text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                            className="w-full h-12 px-4 rounded-xl border-2 border-[#FFD6BA] bg-[#FFF8F3] text-center text-lg font-mono-num font-black tracking-[0.25em] text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
                           />
                         )}
                         {codigoErro && (
@@ -1688,10 +1802,10 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                         <button
                           type="submit"
                           disabled={busy}
-                          className="w-full min-h-[64px] px-5 py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-lg font-black uppercase tracking-wide flex items-center justify-center gap-2 shadow-md transition-all disabled:opacity-50"
+                          className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
                         >
-                          <CheckCircle2 className="w-6 h-6 shrink-0" />
-                          {busy ? 'FINALIZANDO...' : 'ENTREGA CONCLUÍDA'}
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          {busy ? 'Finalizando...' : 'Entrega Concluída'}
                         </button>
                       </form>
                     )}
@@ -1729,7 +1843,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                               Devolução à Loja em Andamento
                             </span>
                             <span className="font-mono-num font-extrabold text-emerald-700 bg-white border border-emerald-300 px-2.5 py-0.5 rounded-lg">
-                              Taxa: {formatBRL(fromCents(platformRules.taxaDevolucaoPorKmCents))}/km (Est. {formatBRL(fromCents(returnKmPayoutCents))})
+                              Você recebe: {formatBRL(fromCents(returnKmPayoutCents))}
                             </span>
                           </div>
                           <form
@@ -1786,7 +1900,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                 className="w-full h-10 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 disabled:opacity-50"
                               >
                                 <RotateCcw className="w-4 h-4" />
-                                Devolver à Loja (75% · {formatBRL(fromCents(fee75Cents))})
+                                Devolver à Loja ({formatBRL(fromCents(fee75Cents))})
                               </button>
                             )}
                           </div>
@@ -2018,11 +2132,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                 />
                               </div>
                               <p className="text-[11px] font-semibold text-neutral-700">
-                                Pedido #{pedido.id} aguardando você aceitar. Total entrega:{' '}
-                                <strong className="text-neutral-900 font-mono-num">
-                                  {formatBRL(pedido.taxaEntrega)}
-                                </strong>{' '}
-                                · Você recebe:{' '}
+                                Pedido #{pedido.id} aguardando você aceitar. Você recebe:{' '}
                                 <strong className="text-emerald-700 font-mono-num">
                                   {formatBRL(pedido.valorEntregador)}
                                 </strong>
@@ -2051,9 +2161,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                 </p>
                                 <p className="text-lg font-extrabold font-mono-num text-emerald-700">
                                   {formatBRL(pedido.valorEntregador)}
-                                </p>
-                                <p className="text-[10px] font-mono-num text-neutral-500">
-                                  Total {formatBRL(pedido.taxaEntrega)}
                                 </p>
                               </div>
                             </div>

@@ -66,6 +66,8 @@ import {
   type CaixaFormaPagamento,
   type CaixaMovimentacao,
   type CaixaPedidoClienteRef,
+  BLOCKED_DELIVERED_CANCEL_LOG,
+  LOJA_LOCKED_BY_DRIVER_ERROR,
   computeCardInstallmentDetails,
   formatCaixaFormaFromPedido,
   canClienteCancelPedido,
@@ -73,6 +75,7 @@ import {
   isOrderEligibleForLoyaltyPoints,
   isPedidoCashInDriverHand,
   isPedidoConfirmedPaid,
+  isPedidoLockedByAppDriver,
   parseCaixaMovimentacoes,
   parseCaixaResetAtMs,
   areSameCity,
@@ -5438,7 +5441,13 @@ export async function executeFirestoreApi<T = unknown>(
 
     if (!action && method === 'DELETE') {
       const found = await findDocById<Pedido>('pedidos', pedidoId);
-      if (found) await removeDoc('pedidos', found.docId);
+      if (found) {
+        const origemDelete = String(body.origem ?? '').toUpperCase();
+        if (origemDelete === 'LOJA' && isPedidoLockedByAppDriver(found.data)) {
+          throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
+        }
+        await removeDoc('pedidos', found.docId);
+      }
       return { ok: true } as T;
     }
 
@@ -5622,13 +5631,23 @@ export async function executeFirestoreApi<T = unknown>(
       return confirmedPedido as T;
     }
 
-    // Cancelamento pelo cliente (estritamente bloqueado após o entregador pegar o pedido na loja)
+    // Cancelamento pelo cliente (estritamente bloqueado após a loja aceitar, em entrega ou entregue)
     if (action === 'cancelar' && method === 'POST') {
+      if (pedido.status === 'ENTREGUE') {
+        await appendRegistro(
+          'CANCELAMENTO_BLOQUEADO',
+          `${BLOCKED_DELIVERED_CANCEL_LOG} (Pedido #${pedido.id}, cliente #${pedido.clienteId ?? 'N/A'}).`
+        ).catch(() => {});
+        console.warn(BLOCKED_DELIVERED_CANCEL_LOG, { pedidoId: pedido.id });
+        throw new Error(
+          `${BLOCKED_DELIVERED_CANCEL_LOG}. Este pedido já foi entregue e não pode ser cancelado.`
+        );
+      }
       if (!canClienteCancelPedido(pedido)) {
         throw new Error(
           pedido.coletadoLojaEm || pedido.status === 'EM_ENTREGA'
-            ? 'Não é possível cancelar: o entregador já pegou o pedido na loja e saiu para entrega.'
-            : 'Este pedido não pode mais ser cancelado neste status.'
+            ? 'Não é possível cancelar: o entregador já saiu para entrega.'
+            : 'Não é possível cancelar: a loja já aceitou este pedido.'
         );
       }
       return await executeFirestoreApi<T>(`/api/pedidos/${pedidoId}/status`, {
@@ -5643,15 +5662,50 @@ export async function executeFirestoreApi<T = unknown>(
 
     if (action === 'status' && method === 'PATCH') {
       const nextStatus = String(body.status ?? pedido.status) as Pedido['status'];
+      const origemNorm = String(body.origem ?? body.portal ?? '').toUpperCase();
       const isClientCancel =
-        nextStatus === 'CANCELADO' &&
-        (String(body.origem ?? '').toUpperCase() === 'CLIENTE' ||
-          String(body.portal ?? '').toUpperCase() === 'CLIENTE');
+        nextStatus === 'CANCELADO' && origemNorm === 'CLIENTE';
+      const isLojaAction = origemNorm === 'LOJA';
+
+      // Status finais (ENTREGUE / DEVOLVIDO / NAO_DEVOLVIDO) são imutáveis
+      if (
+        (pedido.status === 'ENTREGUE' ||
+          pedido.status === 'DEVOLVIDO' ||
+          pedido.status === 'NAO_DEVOLVIDO') &&
+        nextStatus !== pedido.status
+      ) {
+        if (nextStatus === 'CANCELADO' && pedido.status === 'ENTREGUE') {
+          await appendRegistro(
+            'CANCELAMENTO_BLOQUEADO',
+            `${BLOCKED_DELIVERED_CANCEL_LOG} (Pedido #${pedido.id}, origem: ${origemNorm || 'DESCONHECIDA'}).`
+          ).catch(() => {});
+          console.warn(BLOCKED_DELIVERED_CANCEL_LOG, {
+            pedidoId: pedido.id,
+            origem: origemNorm || 'DESCONHECIDA',
+          });
+          throw new Error(
+            `${BLOCKED_DELIVERED_CANCEL_LOG}. Este pedido já foi entregue e não pode ser cancelado.`
+          );
+        }
+        throw new Error(
+          `Este pedido já foi finalizado (${pedido.status}) e não pode ter o status alterado.`
+        );
+      }
+
+      if (pedido.status === 'CANCELADO' && nextStatus !== 'CANCELADO') {
+        throw new Error('Este pedido já foi cancelado e não pode ser reaberto.');
+      }
+
+      // Loja NÃO pode finalizar ou mudar status depois que o entregador do app assumiu o pedido
+      if (isLojaAction && isPedidoLockedByAppDriver(pedido)) {
+        throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
+      }
+
       if (isClientCancel && !canClienteCancelPedido(pedido)) {
         throw new Error(
           pedido.coletadoLojaEm || pedido.status === 'EM_ENTREGA'
-            ? 'Não é possível cancelar: o entregador já pegou o pedido na loja e saiu para entrega.'
-            : 'Este pedido não pode mais ser cancelado neste status.'
+            ? 'Não é possível cancelar: o entregador já saiu para entrega.'
+            : 'Não é possível cancelar: a loja já aceitou este pedido.'
         );
       }
 
@@ -5720,6 +5774,29 @@ export async function executeFirestoreApi<T = unknown>(
           ]);
           const freshP = (pSnap.exists() ? pSnap.data() : pedido) as Pedido;
           if (freshP.status === 'CANCELADO') return;
+          if (freshP.status === 'ENTREGUE') {
+            throw new Error(
+              `${BLOCKED_DELIVERED_CANCEL_LOG}. Este pedido já foi entregue e não pode ser cancelado.`
+            );
+          }
+          if (
+            freshP.status === 'DEVOLVIDO' ||
+            freshP.status === 'NAO_DEVOLVIDO'
+          ) {
+            throw new Error(
+              `Este pedido já foi finalizado (${freshP.status}) e não pode ser cancelado.`
+            );
+          }
+          if (isLojaAction && isPedidoLockedByAppDriver(freshP)) {
+            throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
+          }
+          if (isClientCancel && !canClienteCancelPedido(freshP)) {
+            throw new Error(
+              freshP.coletadoLojaEm || freshP.status === 'EM_ENTREGA'
+                ? 'Não é possível cancelar: o entregador já saiu para entrega.'
+                : 'Não é possível cancelar: a loja já aceitou este pedido.'
+            );
+          }
 
           const txPedidoPatch: Record<string, unknown> = { ...patch, status: 'CANCELADO', updatedAt: tsCancel };
 
@@ -5869,6 +5946,9 @@ export async function executeFirestoreApi<T = unknown>(
         await runTransaction(db, async (tx) => {
           const pSnap = await tx.get(pedidoRef);
           const freshP = (pSnap.exists() ? pSnap.data() : pedido) as Pedido;
+          if (isLojaAction && isPedidoLockedByAppDriver(freshP)) {
+            throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
+          }
           const lojaRef = lojaDoc ? doc(db, 'lojas', lojaDoc.docId) : null;
           const entRef = entDoc ? doc(db, 'entregadores', entDoc.docId) : null;
           const [lSnap, eSnap] = await Promise.all([

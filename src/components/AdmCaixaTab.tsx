@@ -4,7 +4,9 @@ import {
   ArrowDownLeft,
   ArrowLeft,
   ArrowUpRight,
+  Check,
   CheckCircle2,
+  Copy,
   CreditCard,
   DollarSign,
   FileText,
@@ -216,6 +218,75 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const [payForma, setPayForma] = useState<'Pix' | 'Dinheiro' | 'Transferência'>('Pix');
   const [payMotivo, setPayMotivo] = useState('');
   const [payPinInput, setPayPinInput] = useState('');
+  const [copiedPixKeyId, setCopiedPixKeyId] = useState<string | null>(null);
+  const copiedPixTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedPixTimerRef.current !== null) {
+        window.clearTimeout(copiedPixTimerRef.current);
+      }
+    };
+  }, []);
+
+  const normalizeValidPixKey = (raw?: string | null): string => {
+    const trimmed = String(raw ?? '').trim();
+    if (!trimmed) return '';
+    const lower = trimmed
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    if (
+      lower === 'nao informado' ||
+      lower === 'nao informada' ||
+      lower === 'nao cadastrado' ||
+      lower === 'nao cadastrada'
+    ) {
+      return '';
+    }
+    return trimmed;
+  };
+
+  const handleCopyPixKey = async (rawKey: string, copyId: string) => {
+    const key = normalizeValidPixKey(rawKey);
+    if (!key) return;
+    let copied = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(key);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = key;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.focus();
+        textarea.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
+      setCopiedPixKeyId(copyId);
+      if (copiedPixTimerRef.current !== null) {
+        window.clearTimeout(copiedPixTimerRef.current);
+      }
+      copiedPixTimerRef.current = window.setTimeout(() => {
+        setCopiedPixKeyId(null);
+      }, 2200);
+      onNotify('ok', 'Chave Pix copiada!');
+    } else {
+      onNotify('err', 'Não foi possível copiar a chave Pix.');
+    }
+  };
 
   // Modal: Devolver para Cliente
   const [refundModalPedido, setRefundModalPedido] = useState<Pedido | null>(null);
@@ -938,7 +1009,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       id: target.id,
       nome: target.nome,
       cidade: target.cidade,
-      chavePix: target.chavePix ?? target.pix ?? '',
+      chavePix: normalizeValidPixKey(target.chavePix ?? target.pix ?? ''),
       saldoReceberCents: saldoCents,
     });
     const suggested = maxPayableCents > 0 ? maxPayableCents : saldoCents;
@@ -2442,8 +2513,52 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                           <span className="text-slate-400">Sem pedidos vinculados</span>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 font-mono-num text-[11px] text-slate-600">
-                        {l.chavePix || 'Não cadastrada'}
+                      <td className="py-2.5 px-3 text-[11px] text-slate-600">
+                        {(() => {
+                          const pixKey = normalizeValidPixKey(l.chavePix);
+                          const copyId = `loja-row-${l.id}`;
+                          return (
+                            <div className="space-y-1 min-w-[200px]">
+                              {pixKey ? (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-slate-600">
+                                    Chave Pix:{' '}
+                                    <strong className="font-mono-num text-slate-900 break-all">
+                                      {pixKey}
+                                    </strong>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleCopyPixKey(pixKey, copyId)}
+                                    className="h-6 px-2 rounded-md border border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FF6A00] hover:text-white hover:border-[#FF6A00] text-[#FF6A00] text-[10px] font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                                  >
+                                    {copiedPixKeyId === copyId ? (
+                                      <>
+                                        <Check className="w-3 h-3" />
+                                        Copiado
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="w-3 h-3" />
+                                        Copiar
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              ) : (
+                                <p className="font-mono-num text-slate-500">
+                                  Pix: Não cadastrado
+                                </p>
+                              )}
+                              <p className="text-[11px] text-slate-700">
+                                Titular do Pix: <strong className="text-slate-900">{l.nome}</strong>
+                              </p>
+                              <p className="text-[10px] font-bold text-amber-800">
+                                Pix só será pago para titular com nome da loja
+                              </p>
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono-num tabular-nums font-extrabold text-[#FF6A00]">
                         {formatBRL(saldoCents / 100)}
@@ -2643,11 +2758,55 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   return (
                     <tr key={e.id} className="hover:bg-orange-50/30">
                       <td className="py-2.5 px-3">
-                        <p className="font-extrabold text-slate-900">{e.nome}</p>
-                        <p className="text-[11px] text-slate-500">
-                          {e.cidade || '-'} · {brk.corridas} corrida(s) · Pix:{' '}
-                          <span className="font-mono-num">{e.pix || 'Não cadastrada'}</span>
-                        </p>
+                        {(() => {
+                          const pixKey = normalizeValidPixKey(e.pix);
+                          const copyId = `driver-row-${e.id}`;
+                          return (
+                            <div className="space-y-1 min-w-[210px]">
+                              <p className="font-extrabold text-slate-900">{e.nome}</p>
+                              <p className="text-[11px] text-slate-500">
+                                {e.cidade || '-'} · {brk.corridas} corrida(s)
+                              </p>
+                              {pixKey ? (
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                  <span className="text-slate-600">
+                                    Chave Pix:{' '}
+                                    <strong className="font-mono-num text-slate-900 break-all">
+                                      {pixKey}
+                                    </strong>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleCopyPixKey(pixKey, copyId)}
+                                    className="h-6 px-2 rounded-md border border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FF6A00] hover:text-white hover:border-[#FF6A00] text-[#FF6A00] text-[10px] font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                                  >
+                                    {copiedPixKeyId === copyId ? (
+                                      <>
+                                        <Check className="w-3 h-3" />
+                                        Copiado
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="w-3 h-3" />
+                                        Copiar
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              ) : (
+                                <p className="text-[11px] font-mono-num text-slate-500">
+                                  Pix: Não cadastrado
+                                </p>
+                              )}
+                              <p className="text-[11px] text-slate-700">
+                                Titular do Pix: <strong className="text-slate-900">{e.nome}</strong>
+                              </p>
+                              <p className="text-[10px] font-bold text-amber-800">
+                                Pix só será pago para titular com nome da loja
+                              </p>
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="py-2.5 px-3 text-[11px]">
                         {custInfo && custInfo.totalClientePagoCents > 0 ? (
@@ -3291,12 +3450,55 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
               </div>
 
               <form onSubmit={handleConfirmPay} className="p-5 space-y-3.5">
-                <div className="rounded-xl bg-[#FFF8F3] border border-[#FFD6BA] p-3 text-xs space-y-1">
+                <div className="rounded-xl bg-[#FFF8F3] border border-[#FFD6BA] p-3 text-xs space-y-1.5">
                   <p className="font-extrabold text-slate-900">{payModal.nome}</p>
                   {payModal.cidade && <p className="text-slate-600">Cidade: {payModal.cidade}</p>}
-                  <p className="text-slate-600 font-mono-num">
-                    Pix: {payModal.chavePix || 'Não cadastrada'}
-                  </p>
+                  {(() => {
+                    const modalPixKey = normalizeValidPixKey(payModal.chavePix);
+                    const modalCopyId = `pay-modal-${payModal.tipo}-${payModal.id}`;
+                    return (
+                      <div className="rounded-lg bg-white border border-[#FFD6BA] p-2.5 space-y-1">
+                        {modalPixKey ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-slate-700 min-w-0 break-all">
+                              Chave Pix:{' '}
+                              <strong className="font-mono-num text-slate-900">
+                                {modalPixKey}
+                              </strong>
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyPixKey(modalPixKey, modalCopyId)}
+                              className="h-7 px-2.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+                            >
+                              {copiedPixKeyId === modalCopyId ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5" />
+                                  Copiado
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" />
+                                  Copiar
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="text-slate-600 font-mono-num">
+                            Pix: Não cadastrado
+                          </p>
+                        )}
+                        <p className="text-slate-700">
+                          Titular do Pix:{' '}
+                          <strong className="text-slate-900">{payModal.nome}</strong>
+                        </p>
+                        <p className="text-[11px] font-bold text-amber-800 pt-0.5">
+                          Pix só será pago para titular com nome da loja
+                        </p>
+                      </div>
+                    );
+                  })()}
                   <p className="font-bold text-[#FF6A00]">
                     Saldo a pagar: {formatBRL(payModal.saldoReceberCents / 100)}
                   </p>

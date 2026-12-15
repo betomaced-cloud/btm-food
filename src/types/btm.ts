@@ -3227,17 +3227,55 @@ export function getPedidoEffectiveTotalCents(
   return fromSplit;
 }
 
-export function canClienteCancelPedido(
-  pedido: Pick<Pedido, 'status' | 'coletadoLojaEm'> | null | undefined
+export const LOJA_LOCKED_BY_DRIVER_ERROR =
+  'Entrega em andamento com o entregador, aguarde ele finalizar';
+
+export const BLOCKED_DELIVERED_CANCEL_LOG =
+  'Tentativa de cancelar pedido Entregue bloqueada';
+
+export function isPedidoLockedByAppDriver(
+  pedido:
+    | Pick<
+        Pedido,
+        'status' | 'tipoEntrega' | 'entregadorOrigem' | 'entregadorId' | 'coletadoLojaEm'
+      >
+    | null
+    | undefined
 ): boolean {
   if (!pedido) return false;
-  if (pedido.coletadoLojaEm) return false;
+  if (pedido.tipoEntrega === 'RETIRADA') return false;
+  if (pedido.entregadorOrigem === 'PROPRIO') return false;
+  if (
+    pedido.status === 'ENTREGUE' ||
+    pedido.status === 'CANCELADO' ||
+    pedido.status === 'DEVOLVIDO' ||
+    pedido.status === 'NAO_DEVOLVIDO'
+  ) {
+    return false;
+  }
+  return (
+    pedido.status === 'EM_ENTREGA' ||
+    (pedido.entregadorId !== null && pedido.entregadorId !== undefined) ||
+    Boolean(pedido.coletadoLojaEm)
+  );
+}
+
+export function canClienteCancelPedido(
+  pedido:
+    | Pick<
+        Pedido,
+        'status' | 'coletadoLojaEm' | 'entregueEm' | 'aceitoEntregadorEm'
+      >
+    | null
+    | undefined
+): boolean {
+  if (!pedido) return false;
+  if (pedido.coletadoLojaEm || pedido.entregueEm || pedido.aceitoEntregadorEm) {
+    return false;
+  }
   return (
     pedido.status === 'AGUARDANDO_CONFIRMACAO' ||
-    pedido.status === 'NOVO' ||
-    pedido.status === 'ACEITO' ||
-    pedido.status === 'PRONTO' ||
-    pedido.status === 'AGUARDANDO_ENTREGADOR'
+    pedido.status === 'NOVO'
   );
 }
 

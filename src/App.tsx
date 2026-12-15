@@ -129,7 +129,6 @@ import {
   closeLojaImmediatelyKeepalive,
   closeLojaNowFirestore,
   resolveLojaDocId,
-  subscribeLojaPedidosRealtime,
   subscribeLojasRealtime,
 } from './lib/loja-presence.ts';
 import {
@@ -146,6 +145,7 @@ import {
 import {
   loadBootstrapFromFirestore,
   loadPublicCatalogFromFirestore,
+  subscribeRealtimeOrderSync,
 } from './lib/firestore-bootstrap.ts';
 import { checkHasAdmInFirestore } from './lib/firestore-adm.ts';
 import {
@@ -198,6 +198,8 @@ import {
   getDriverVehicleDisplayLabel,
   resolveTermsClauses,
   isOwnerBypassEmail,
+  isPedidoLockedByAppDriver,
+  LOJA_LOCKED_BY_DRIVER_ERROR,
   isValidCpf,
   isValidCpfOrCnpj,
   isValidEmail,
@@ -1288,6 +1290,12 @@ const BtmfoodWorkspace: React.FC = () => {
   }, [customSession?.portal]);
 
   const bootstrapSeqRef = useRef<number>(0);
+  const latestRealtimeSlicesRef = useRef<{
+    pedidos?: BootstrapData['pedidos'];
+    entregadores?: BootstrapData['entregadores'];
+    pedidoMensagens?: BootstrapData['pedidoMensagens'];
+    notificacoes?: BootstrapData['notificacoes'];
+  }>({});
 
   const refreshAll = useCallback(async () => {
     if (!isAuthenticated || !isEmailConfirmed) return;
@@ -1296,8 +1304,22 @@ const BtmfoodWorkspace: React.FC = () => {
     try {
       const payload = await loadBootstrapFromFirestore();
       if (reqSeq < bootstrapSeqRef.current) return;
-      const normalized =
+      const normalizedBase =
         normalizeBootstrapData(payload) ?? EMPTY_BOOTSTRAP_FALLBACK;
+      const liveSlices = latestRealtimeSlicesRef.current;
+      const normalized: BootstrapData = {
+        ...normalizedBase,
+        ...(liveSlices.pedidos ? { pedidos: liveSlices.pedidos } : {}),
+        ...(liveSlices.entregadores
+          ? { entregadores: liveSlices.entregadores }
+          : {}),
+        ...(liveSlices.pedidoMensagens
+          ? { pedidoMensagens: liveSlices.pedidoMensagens }
+          : {}),
+        ...(liveSlices.notificacoes
+          ? { notificacoes: liveSlices.notificacoes }
+          : {}),
+      };
       const merged = applyOfflineQueueToBootstrap(normalized, readOfflineQueue());
       setData(merged);
       setBootstrapError(null);
@@ -1417,6 +1439,7 @@ const BtmfoodWorkspace: React.FC = () => {
   useEffect(() => {
     if (prevSessionIdentityRef.current !== activeSessionIdentity) {
       prevSessionIdentityRef.current = activeSessionIdentity;
+      latestRealtimeSlicesRef.current = {};
       setData(null);
       setBootstrapError(null);
       setUsingFallbackData(false);
@@ -2292,7 +2315,7 @@ const BtmfoodWorkspace: React.FC = () => {
 
   // Sincronização em tempo real do status aberta/fechada das lojas
   useEffect(() => {
-    if (!isAuthenticated || !isEmailConfirmed || !enteredPortal) return;
+    if (!isAuthenticated || !isEmailConfirmed || !enteredPortal || !firebaseUid) return;
 
     const unsubscribeLojas = subscribeLojasRealtime((liveLojas) => {
       setData((prev) => {
@@ -2309,7 +2332,123 @@ const BtmfoodWorkspace: React.FC = () => {
     return () => {
       unsubscribeLojas();
     };
-  }, [isAuthenticated, isEmailConfirmed, enteredPortal]);
+  }, [isAuthenticated, isEmailConfirmed, enteredPortal, firebaseUid]);
+
+  // Sincronização em tempo real (< 1s) de pedidos, entregadores, chat e notificações
+  // em TODOS os apps (Loja, Entregador, Cliente e ADM) via Firestore onSnapshot.
+  const prevTerminalOrderStatusesRef = useRef<Map<number, string>>(new Map());
+  useEffect(() => {
+    if (!isAuthenticated || !isEmailConfirmed || !enteredPortal || !firebaseUid) {
+      prevTerminalOrderStatusesRef.current.clear();
+      return;
+    }
+
+    let financeRefreshTimer: number | null = null;
+    const scheduleSecondarySync = () => {
+      if (financeRefreshTimer !== null) {
+        window.clearTimeout(financeRefreshTimer);
+      }
+      financeRefreshTimer = window.setTimeout(() => {
+        financeRefreshTimer = null;
+        void silentRefresh();
+      }, 650);
+    };
+
+    const unsubscribeRealtime = subscribeRealtimeOrderSync({
+      onPedidos: (livePedidos) => {
+        latestRealtimeSlicesRef.current.pedidos = livePedidos;
+        let shouldSyncWalletAndTotals = false;
+        const prevMap = prevTerminalOrderStatusesRef.current;
+        const hadBaseline = prevMap.size > 0;
+        const nextMap = new Map<number, string>();
+        for (const p of livePedidos) {
+          const idNum = Number(p.id);
+          const statusStr = String(p.status || '');
+          nextMap.set(idNum, statusStr);
+          if (hadBaseline) {
+            const oldStatus = prevMap.get(idNum);
+            if (
+              oldStatus !== statusStr &&
+              (statusStr === 'ENTREGUE' ||
+                statusStr === 'CANCELADO' ||
+                statusStr === 'DEVOLVIDO' ||
+                statusStr === 'NAO_DEVOLVIDO')
+            ) {
+              shouldSyncWalletAndTotals = true;
+            }
+          }
+        }
+        prevTerminalOrderStatusesRef.current = nextMap;
+
+        setData((prev) => {
+          if (!prev) return prev;
+          const nextRaw: BootstrapData = {
+            ...prev,
+            pedidos: livePedidos,
+          };
+          const merged = applyOfflineQueueToBootstrap(
+            nextRaw,
+            readOfflineQueue()
+          );
+          latestDataRef.current = merged;
+          writePersistentBootstrapCache(merged);
+          return merged;
+        });
+
+        if (shouldSyncWalletAndTotals) {
+          scheduleSecondarySync();
+        }
+      },
+      onEntregadores: (liveEntregadores) => {
+        latestRealtimeSlicesRef.current.entregadores = liveEntregadores;
+        setData((prev) => {
+          if (!prev) return prev;
+          const nextRaw: BootstrapData = {
+            ...prev,
+            entregadores: liveEntregadores,
+          };
+          const merged = applyOfflineQueueToBootstrap(
+            nextRaw,
+            readOfflineQueue()
+          );
+          latestDataRef.current = merged;
+          writePersistentBootstrapCache(merged);
+          return merged;
+        });
+      },
+      onPedidoMensagens: (liveMensagens) => {
+        latestRealtimeSlicesRef.current.pedidoMensagens = liveMensagens;
+        setData((prev) => {
+          if (!prev) return prev;
+          const next: BootstrapData = {
+            ...prev,
+            pedidoMensagens: liveMensagens,
+          };
+          latestDataRef.current = next;
+          return next;
+        });
+      },
+      onNotificacoes: (liveNotificacoes) => {
+        latestRealtimeSlicesRef.current.notificacoes = liveNotificacoes;
+        setData((prev) => {
+          if (!prev) return prev;
+          const next: BootstrapData = {
+            ...prev,
+            notificacoes: liveNotificacoes,
+          };
+          latestDataRef.current = next;
+          return next;
+        });
+      },
+    });
+
+    return () => {
+      if (financeRefreshTimer !== null) {
+        window.clearTimeout(financeRefreshTimer);
+      }
+      unsubscribeRealtime();
+    };
+  }, [isAuthenticated, isEmailConfirmed, enteredPortal, firebaseUid, silentRefresh]);
 
   const [selectedLojaId, setSelectedLojaId] = useState<number | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -2458,7 +2597,8 @@ const BtmfoodWorkspace: React.FC = () => {
     };
   }, [enteredPortal]);
 
-  // Escuta pedidos da loja em tempo real (primeiro e segundo plano) e toca campainha de 3 sininhos + notificação
+  // Reage em tempo real aos novos pedidos da loja (já sincronizados via subscribeRealtimeOrderSync)
+  // e toca a campainha de 3 sininhos + notificação sem duplicar listeners do Firestore.
   useEffect(() => {
     if (
       !isAuthenticated ||
@@ -2472,66 +2612,9 @@ const BtmfoodWorkspace: React.FC = () => {
       return;
     }
 
-    const lojaId = activeLojaForPresence?.id ?? null;
-    if (!lojaId) return;
-
     seenLojaNewOrderIdsRef.current.clear();
     lojaOrdersBootstrappedRef.current = false;
-
-    const unsubscribePedidos = subscribeLojaPedidosRealtime(
-      lojaId,
-      (lojaPedidosLive) => {
-        setData((prev) => {
-          if (!prev) return prev;
-          const otherPedidos = prev.pedidos.filter(
-            (p) => Number(p.lojaId) !== Number(lojaId)
-          );
-          const merged = [...lojaPedidosLive, ...otherPedidos].sort((a, b) => {
-            const ta = Date.parse(a.createdAt || '') || 0;
-            const tb = Date.parse(b.createdAt || '') || 0;
-            return tb - ta;
-          });
-          const next: BootstrapData = {
-            ...prev,
-            pedidos: merged,
-          };
-          latestDataRef.current = next;
-          return next;
-        });
-
-        const novos = lojaPedidosLive.filter((p) => p.status === 'NOVO');
-
-        if (!lojaOrdersBootstrappedRef.current) {
-          lojaOrdersBootstrappedRef.current = true;
-          novos.forEach((p) => seenLojaNewOrderIdsRef.current.add(p.id));
-          return;
-        }
-
-        if (novos.length === 0) {
-          stopLojaOrderBellAlert();
-          return;
-        }
-
-        const brandNew = novos.filter(
-          (p) => !seenLojaNewOrderIdsRef.current.has(p.id)
-        );
-        if (brandNew.length > 0) {
-          brandNew.forEach((p) => seenLojaNewOrderIdsRef.current.add(p.id));
-          const newest = brandNew[0];
-          const subtitle = `Pedido #${newest.id} de ${newest.clienteNome || 'Cliente'} (${formatBRL(newest.valorTotal)}) aguardando aceite.`;
-          if (isLojaBellEnabled()) {
-            void startLojaNewOrderBellAlert({
-              subtitle,
-              pedidoId: newest.id,
-            });
-          }
-          notify('ok', `Novo pedido #${newest.id} chegou!`);
-        }
-      }
-    );
-
     return () => {
-      unsubscribePedidos();
       stopLojaOrderBellAlert();
     };
   }, [
@@ -2540,6 +2623,58 @@ const BtmfoodWorkspace: React.FC = () => {
     enteredPortal,
     customSession?.portal,
     activeLojaForPresence?.id,
+  ]);
+
+  useEffect(() => {
+    if (
+      !isAuthenticated ||
+      !isEmailConfirmed ||
+      enteredPortal !== 'LOJA' ||
+      customSession?.portal !== 'LOJA'
+    ) {
+      return;
+    }
+    const lojaId = activeLojaForPresence?.id ?? null;
+    if (!lojaId || !data) return;
+
+    const lojaPedidosLive = data.pedidos.filter(
+      (p) => Number(p.lojaId) === Number(lojaId)
+    );
+    const novos = lojaPedidosLive.filter((p) => p.status === 'NOVO');
+
+    if (!lojaOrdersBootstrappedRef.current) {
+      lojaOrdersBootstrappedRef.current = true;
+      novos.forEach((p) => seenLojaNewOrderIdsRef.current.add(p.id));
+      return;
+    }
+
+    if (novos.length === 0) {
+      stopLojaOrderBellAlert();
+      return;
+    }
+
+    const brandNew = novos.filter(
+      (p) => !seenLojaNewOrderIdsRef.current.has(p.id)
+    );
+    if (brandNew.length > 0) {
+      brandNew.forEach((p) => seenLojaNewOrderIdsRef.current.add(p.id));
+      const newest = brandNew[0];
+      const subtitle = `Pedido #${newest.id} de ${newest.clienteNome || 'Cliente'} (${formatBRL(newest.valorTotal)}) aguardando aceite.`;
+      if (isLojaBellEnabled()) {
+        void startLojaNewOrderBellAlert({
+          subtitle,
+          pedidoId: newest.id,
+        });
+      }
+      notify('ok', `Novo pedido #${newest.id} chegou!`);
+    }
+  }, [
+    isAuthenticated,
+    isEmailConfirmed,
+    enteredPortal,
+    customSession?.portal,
+    activeLojaForPresence?.id,
+    data?.pedidos,
     notify,
   ]);
 
@@ -7115,12 +7250,23 @@ const BtmfoodWorkspace: React.FC = () => {
                     status,
                     entregadorOrigem?: EntregadorOrigem
                   ) => {
+                    const currentOrder = latestDataRef.current?.pedidos.find(
+                      (p) => Number(p.id) === Number(id)
+                    );
+                    if (isPedidoLockedByAppDriver(currentOrder)) {
+                      notify('err', LOJA_LOCKED_BY_DRIVER_ERROR);
+                      throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
+                    }
                     try {
                       const updated = await apiFetch<Pedido>(
                         `/api/pedidos/${id}/status`,
                         {
                           method: 'PATCH',
-                          body: JSON.stringify({ status, entregadorOrigem }),
+                          body: JSON.stringify({
+                            status,
+                            entregadorOrigem,
+                            origem: 'LOJA',
+                          }),
                         }
                       );
                       if (updated && typeof updated === 'object' && 'id' in updated) {
@@ -7287,8 +7433,19 @@ const BtmfoodWorkspace: React.FC = () => {
                   );
                 }}
                 onDeletePedido={async (id) => {
+                  const currentOrder = latestDataRef.current?.pedidos.find(
+                    (p) => Number(p.id) === Number(id)
+                  );
+                  if (isPedidoLockedByAppDriver(currentOrder)) {
+                    notify('err', LOJA_LOCKED_BY_DRIVER_ERROR);
+                    return;
+                  }
                   await runAction(
-                    () => apiFetch(`/api/pedidos/${id}`, { method: 'DELETE' }),
+                    () =>
+                      apiFetch(`/api/pedidos/${id}`, {
+                        method: 'DELETE',
+                        body: JSON.stringify({ origem: 'LOJA' }),
+                      }),
                     `Pedido #${id} excluído.`
                   );
                 }}
@@ -7544,6 +7701,7 @@ const BtmfoodWorkspace: React.FC = () => {
                         body: JSON.stringify({
                           status: 'EM_ENTREGA',
                           entregadorId,
+                          origem: 'ENTREGADOR',
                         }),
                       }
                     );
@@ -7708,6 +7866,7 @@ const BtmfoodWorkspace: React.FC = () => {
                         entregadorId,
                         codigoConfirmacao,
                         validarCodigo: true,
+                        origem: 'ENTREGADOR',
                       }),
                     });
                     await refreshAll();

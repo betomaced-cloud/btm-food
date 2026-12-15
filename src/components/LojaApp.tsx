@@ -76,6 +76,7 @@ import {
   DRIVER_CALL_TIMEOUT_MS,
   Entregador,
   EntregadorOrigem,
+  LOJA_LOCKED_BY_DRIVER_ERROR,
   Loja,
   MenuCustomizationOption,
   MenuItem,
@@ -94,6 +95,7 @@ import {
   isAguaEGasCategory,
   isDeliveryCategory,
   isFarmaciaCategory,
+  isPedidoLockedByAppDriver,
   isSupermercadoCategory,
   normalizeStoreSignupCategory,
   parseGfoodPlatformRules,
@@ -1719,6 +1721,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const handleConfirmDeletePedido = async () => {
     if (!deleteConfirmPedido || deletingPedidoId !== null) return;
+    if (isPedidoLockedByAppDriver(deleteConfirmPedido)) {
+      onNotify?.('err', LOJA_LOCKED_BY_DRIVER_ERROR);
+      setDeleteConfirmPedido(null);
+      return;
+    }
     const targetId = deleteConfirmPedido.id;
     setDeletingPedidoId(targetId);
     try {
@@ -6557,46 +6564,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               </button>
                             )}
 
-                          {p.status === 'EM_ENTREGA' &&
-                            !isProprio &&
-                            !isRetirada && (
-                              <>
-                                {!p.coletadoLojaEm && onConfirmPickup && (
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(orderBusyById[p.id])}
-                                    onClick={() =>
-                                      void runOrderAction(
-                                        p.id,
-                                        'Confirmar retirada',
-                                        () => onConfirmPickup(p.id)
-                                      )
-                                    }
-                                    className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
-                                  >
-                                    Entregador Retirou
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  disabled={Boolean(orderBusyById[p.id])}
-                                  onClick={() =>
-                                    void runOrderAction(
-                                      p.id,
-                                      'Finalizar entrega',
-                                      () => onUpdatePedidoStatus(p.id, 'ENTREGUE')
-                                    )
-                                  }
-                                  className="h-9 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold disabled:opacity-50"
-                                >
-                                  Finalizar Entrega
-                                </button>
-                              </>
-                            )}
+                          {isPedidoLockedByAppDriver(p) && (
+                            <span className="h-9 px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold inline-flex items-center gap-1.5">
+                              <Bike className="w-3.5 h-3.5 shrink-0" />
+                              Com o entregador
+                            </span>
+                          )}
 
                           {(p.status === 'PRONTO' ||
                             p.status === 'AGUARDANDO_ENTREGADOR' ||
-                            p.status === 'EM_ENTREGA') && (
+                            (p.status === 'EM_ENTREGA' && isProprio)) &&
+                            !isPedidoLockedByAppDriver(p) && (
                             <button
                               type="button"
                               disabled={Boolean(orderBusyById[p.id])}
@@ -6611,15 +6589,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             </button>
                           )}
 
-                          <button
-                            type="button"
-                            disabled={Boolean(orderBusyById[p.id])}
-                            onClick={() => setDeleteConfirmPedido(p)}
-                            className="h-9 px-3 rounded-lg bg-[#FFF0E6] border border-[#FF6A00]/30 text-[#FF6A00] hover:bg-[#FFE3D1] text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            Excluir
-                          </button>
+                          {!isPedidoLockedByAppDriver(p) && (
+                            <button
+                              type="button"
+                              disabled={Boolean(orderBusyById[p.id])}
+                              onClick={() => setDeleteConfirmPedido(p)}
+                              className="h-9 px-3 rounded-lg bg-[#FFF0E6] border border-[#FF6A00]/30 text-[#FF6A00] hover:bg-[#FFE3D1] text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              Excluir
+                            </button>
+                          )}
                         </div>
                       </div>
 

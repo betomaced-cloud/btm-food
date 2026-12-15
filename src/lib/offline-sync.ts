@@ -449,6 +449,7 @@ export async function flushOfflineQueue(
           body: JSON.stringify({
             status: 'EM_ENTREGA',
             entregadorId: item.entregadorId,
+            origem: 'ENTREGADOR',
           }),
         });
       } else if (item.type === 'DECLINE_ORDER') {
@@ -484,6 +485,7 @@ export async function flushOfflineQueue(
             entregadorId: item.entregadorId,
             codigoConfirmacao: item.codigoConfirmacao,
             validarCodigo: true,
+            origem: 'ENTREGADOR',
           }),
         });
         syncedDeliveries += 1;

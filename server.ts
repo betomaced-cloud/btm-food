@@ -5762,6 +5762,21 @@ app.delete('/api/pedidos/:id', requireAuth, requireVerifiedEmail, async (req: Au
       res.status(400).json({ error: 'ID de pedido inválido.' });
       return;
     }
+    const [existing] = await db.select().from(pedidos).where(eq(pedidos.id, id)).limit(1);
+    if (
+      existing &&
+      req.customSession?.portal === 'LOJA' &&
+      existing.tipoEntrega !== 'RETIRADA' &&
+      existing.entregadorOrigem !== 'PROPRIO' &&
+      (existing.status === 'EM_ENTREGA' ||
+        existing.entregadorId !== null ||
+        Boolean(existing.coletadoLojaEm))
+    ) {
+      res.status(400).json({
+        error: 'Entrega em andamento com o entregador, aguarde ele finalizar',
+      });
+      return;
+    }
     const deleted = await deletePedido(id);
     if (!deleted) {
       res.status(404).json({ error: 'Pedido não encontrado.' });
