@@ -112,6 +112,7 @@ import {
   gerarCodigoDevolucaoLoja,
   limparSaldosCaixa,
   migrarEntradasAntigasCaixa,
+  estornarDevolucaoIndevidaCaixa,
   registrarDevolucaoClienteCaixa,
   registrarIncidenteBarroPedido,
   registrarPagamentoCaixa,
@@ -3108,6 +3109,28 @@ app.post('/api/adm/caixa/devolver-cliente', requireAuth, requireVerifiedEmail, a
   } catch (error: unknown) {
     const status = error instanceof ValidationError ? 400 : 500;
     const message = error instanceof Error ? error.message : 'Erro ao registrar devolução.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/adm/caixa/estornar-devolucao-indevida', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    if (!req.customSession?.isAdmin || req.customSession?.isSocio) {
+      res.status(403).json({ error: 'Acesso restrito ao administrador principal.' });
+      return;
+    }
+    const { movId, pedidoId, pin } = req.body ?? {};
+    const result = await estornarDevolucaoIndevidaCaixa({
+      movId: movId ? String(movId) : undefined,
+      pedidoId: pedidoId ? Number(pedidoId) : undefined,
+      admNome: getAdmActorName(req),
+      pin: String(pin ?? ''),
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message = error instanceof Error ? error.message : 'Erro ao estornar devolução indevida.';
     res.status(status).json({ error: message });
   }
 });

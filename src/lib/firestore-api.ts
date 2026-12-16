@@ -70,9 +70,11 @@ import {
   BLOCKED_DELIVERED_CANCEL_LOG,
   LOJA_LOCKED_BY_DRIVER_ERROR,
   computeCardInstallmentDetails,
+  didPedidoReceiveOnlinePayment,
   formatCaixaFormaFromPedido,
   canClienteCancelPedido,
   getPedidoEffectiveTotalCents,
+  getPedidoRefundEligibility,
   isCaixaSaldoCompromissoTipo,
   isOrderEligibleForLoyaltyPoints,
   isPedidoCashInDriverHand,
@@ -960,7 +962,9 @@ function computeConfirmedCaixaBalanceCents(
     }
     if (m.tipo === 'ENTRADA_PEDIDO') {
       const linked = m.pedidoId ? pedidosById.get(Number(m.pedidoId)) : undefined;
-      if (linked && linked.status === 'CANCELADO') continue;
+      if (linked && linked.status === 'CANCELADO' && !didPedidoReceiveOnlinePayment(linked)) {
+        continue;
+      }
       if (m.pedidoId) persistedEntradaPedidoIds.add(Number(m.pedidoId));
       entradasCents += valCents;
     } else if (m.tipo === 'A_RECEBER_ENTREGADOR') {
@@ -978,12 +982,18 @@ function computeConfirmedCaixaBalanceCents(
   }
 
   for (const p of allPedidos) {
-    if (p.status === 'CANCELADO') continue;
     if (resetAtMs > 0) {
       const pMs = Date.parse(p.createdAt || '');
       if (Number.isFinite(pMs) && pMs <= resetAtMs) continue;
     }
     if (persistedEntradaPedidoIds.has(p.id)) continue;
+    if (p.status === 'CANCELADO') {
+      // Se o cliente pagou Pix/Cartão antes de cancelar, o valor entrou no Caixa até ser devolvido
+      if (didPedidoReceiveOnlinePayment(p)) {
+        entradasCents += getPedidoRefundEligibility(p).paidInCaixaCents;
+      }
+      continue;
+    }
     if (!isPedidoConfirmedPaid(p)) continue;
     if (isPedidoCashInDriverHand(p)) continue;
     entradasCents += getPedidoEffectiveTotalCents(p);
@@ -2797,6 +2807,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/adm/caixa/devolver-cliente' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem registrar devolução no Caixa.');
     const pinValid = await verifyCaixaPinFirestore(body.pin);
     if (!pinValid) {
       throw new Error('PIN de pagamento (4 dígitos) incorreto.');
@@ -2827,11 +2838,16 @@ export async function executeFirestoreApi<T = unknown>(
       throw new Error('Pedido não encontrado.');
     }
     const pedido = foundPedido.data;
-    const totalPedidoCents = getPedidoEffectiveTotalCents(pedido);
-    const valorDevolucaoCents = Math.min(
-      totalPedidoCents > 0 ? totalPedidoCents : toCents(rawValor),
-      toCents(rawValor)
-    );
+    const refundElig = getPedidoRefundEligibility(pedido);
+    if (!refundElig.canRefund || refundElig.refundableCents <= 0) {
+      throw new Error(
+        refundElig.blockedReason ||
+          'Este pedido não teve pagamento concluído pelo cliente e não pode gerar devolução.'
+      );
+    }
+
+    const totalPedidoCents = refundElig.refundableCents;
+    const valorDevolucaoCents = Math.min(totalPedidoCents, toCents(rawValor));
     if (valorDevolucaoCents <= 0) {
       throw new Error('Valor de devolução inválido.');
     }
@@ -2886,6 +2902,13 @@ export async function executeFirestoreApi<T = unknown>(
       const freshPedido = pSnap.data() as Pedido;
       if (freshPedido.devolucaoStatus === 'DEVOLVIDO' || freshPedido.status === 'DEVOLVIDO') {
         throw new Error(`O Pedido #${pedido.id} já foi devolvido/reembolsado.`);
+      }
+      const freshRefundElig = getPedidoRefundEligibility(freshPedido);
+      if (!freshRefundElig.canRefund || freshRefundElig.refundableCents <= 0) {
+        throw new Error(
+          freshRefundElig.blockedReason ||
+            'Pagamento não concluído pelo cliente. Devolução bloqueada.'
+        );
       }
 
       let txDescontoLojistaCents = 0;
@@ -3083,6 +3106,182 @@ export async function executeFirestoreApi<T = unknown>(
       valorStr
     );
     return { ok: true, movimentacao: mov } as T;
+  }
+
+  if (pathname === '/api/adm/caixa/estornar-devolucao-indevida' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem estornar devolução indevida no Caixa.');
+    const pinValid = await verifyCaixaPinFirestore(body.pin);
+    if (!pinValid) {
+      throw new Error('PIN de pagamento (4 dígitos) incorreto.');
+    }
+
+    const movId = String(body.movId ?? '').trim();
+    const targetPedidoId = Number(body.pedidoId ?? 0);
+    const admNome = String(
+      body.admNome || auth.currentUser?.displayName || auth.currentUser?.email || 'ADM'
+    ).trim();
+
+    const cfgs = await getConfiguracoesFirestore();
+    const existing = parseCaixaMovimentacoes(cfgs);
+    const targetMov = existing.find(
+      (m) =>
+        m.tipo === 'DEVOLUCAO_CLIENTE' &&
+        ((movId && m.id === movId) ||
+          (targetPedidoId > 0 && Number(m.pedidoId) === targetPedidoId))
+    );
+    if (!targetMov) {
+      throw new Error('Lançamento de devolução não encontrado no Caixa.');
+    }
+
+    const resolvedPedidoId = Number(targetMov.pedidoId ?? targetPedidoId ?? 0);
+    const valCents = Math.max(0, toCents(targetMov.valor));
+    const descLojaCents = Math.max(0, toCents(targetMov.descontoLojista));
+    const descEntCents = Math.max(0, toCents(targetMov.descontoEntregador));
+
+    const foundPedido =
+      resolvedPedidoId > 0 ? await findDocById<Pedido>('pedidos', resolvedPedidoId) : null;
+    const [lojaFound, entFound, cliFound] = await Promise.all([
+      foundPedido?.data.lojaId
+        ? findDocById<Loja>('lojas', foundPedido.data.lojaId)
+        : targetMov.lojaId
+        ? findDocById<Loja>('lojas', Number(targetMov.lojaId))
+        : Promise.resolve(null),
+      foundPedido?.data.entregadorId
+        ? findDocById<Entregador>('entregadores', foundPedido.data.entregadorId)
+        : Promise.resolve(null),
+      targetMov.formaPagamento === 'Crédito no App' &&
+      (foundPedido?.data.clienteId || targetMov.alvoId)
+        ? resolveClienteDocForSaldo(
+            Number(foundPedido?.data.clienteId || targetMov.alvoId)
+          )
+        : Promise.resolve(null),
+    ]);
+
+    const ts = nowIso();
+    const pedidoRef = foundPedido ? doc(db, 'pedidos', foundPedido.docId) : null;
+    const lojaRef = lojaFound ? doc(db, 'lojas', lojaFound.docId) : null;
+    const entRef = entFound ? doc(db, 'entregadores', entFound.docId) : null;
+    const cliRef = cliFound ? doc(db, 'clientes', cliFound.docId) : null;
+    const resolvedCliUid = String(
+      cliFound?.data.uid || cliFound?.data.authUid || ''
+    ).trim();
+    const userRef = resolvedCliUid ? doc(db, 'users', resolvedCliUid) : null;
+    const devolucaoLockRef =
+      resolvedPedidoId > 0 ? doc(db, 'transacoesSaldo', `devolucao_${resolvedPedidoId}`) : null;
+
+    await runTransaction(db, async (tx) => {
+      const [lockSnap, pSnap, lSnap, eSnap, cSnap] = await Promise.all([
+        devolucaoLockRef ? tx.get(devolucaoLockRef) : Promise.resolve(null),
+        pedidoRef ? tx.get(pedidoRef) : Promise.resolve(null),
+        lojaRef ? tx.get(lojaRef) : Promise.resolve(null),
+        entRef ? tx.get(entRef) : Promise.resolve(null),
+        cliRef ? tx.get(cliRef) : Promise.resolve(null),
+      ]);
+
+      if (devolucaoLockRef && lockSnap?.exists()) {
+        tx.delete(devolucaoLockRef);
+      }
+
+      if (
+        targetMov.formaPagamento === 'Crédito no App' &&
+        valCents > 0 &&
+        cliRef &&
+        cSnap?.exists()
+      ) {
+        const curCredCents = readSaldoCentsFromClienteDoc(
+          cSnap.data() as Partial<Cliente & { saldoBTM?: number | string }>
+        );
+        const nextCredCents = Math.max(0, curCredCents - valCents);
+        const nextCredNum = fromCents(nextCredCents);
+        const nextCredStr = nextCredNum.toFixed(2);
+        tx.set(
+          cliRef,
+          {
+            saldoCreditos: nextCredStr,
+            saldoBTM: nextCredNum,
+            updatedAt: ts,
+          },
+          { merge: true }
+        );
+        if (userRef) {
+          tx.set(
+            userRef,
+            {
+              saldoCreditos: nextCredStr,
+              saldoBTM: nextCredNum,
+              updatedAt: ts,
+            },
+            { merge: true }
+          );
+        }
+        if (resolvedCliUid && resolvedPedidoId > 0) {
+          tx.delete(
+            doc(db, 'users', resolvedCliUid, 'extratoSaldo', `devolucao_${resolvedPedidoId}`)
+          );
+        }
+      }
+
+      if (descLojaCents > 0 && lojaRef && lSnap?.exists()) {
+        const lData = lSnap.data() as Loja;
+        const curDevedor = Math.max(0, toCents(lData.saldoDevedor));
+        if (curDevedor > 0) {
+          tx.set(
+            lojaRef,
+            {
+              saldoDevedor: fromCents(Math.max(0, curDevedor - descLojaCents)).toFixed(2),
+              updatedAt: ts,
+            },
+            { merge: true }
+          );
+        }
+      }
+
+      if (descEntCents > 0 && entRef && eSnap?.exists()) {
+        const eData = eSnap.data() as Entregador;
+        const curDevedor = Math.max(0, toCents(eData.saldoDevedor));
+        if (curDevedor > 0) {
+          tx.set(
+            entRef,
+            {
+              saldoDevedor: fromCents(Math.max(0, curDevedor - descEntCents)).toFixed(2),
+              updatedAt: ts,
+            },
+            { merge: true }
+          );
+        }
+      }
+
+      if (pedidoRef && pSnap?.exists()) {
+        const freshP = pSnap.data() as Pedido;
+        const elig = getPedidoRefundEligibility(freshP);
+        tx.set(
+          pedidoRef,
+          {
+            status:
+              freshP.status === 'DEVOLVIDO' && !elig.wasPaid ? 'CANCELADO' : freshP.status,
+            devolucaoStatus: '',
+            devolucaoResolvidaEm: null,
+            devolucaoValorAjuste: '0.00',
+            updatedAt: ts,
+          },
+          { merge: true }
+        );
+      }
+    });
+
+    const nextList = existing.filter((m) => m.id !== targetMov.id);
+    await upsertConfiguracoesFirestore([
+      { chave: CAIXA_MOVIMENTACOES_CONFIG_KEY, valor: JSON.stringify(nextList) },
+    ]);
+
+    const valorStr = fromCents(valCents).toFixed(2);
+    await appendRegistro(
+      'CAIXA_ESTORNO_DEVOLUCAO_INDEVIDA',
+      `${admNome} removeu devolução indevida de R$ ${valorStr} (${targetMov.formaPagamento}) do Pedido #${resolvedPedidoId} (${targetMov.paraQuem}) sem pagamento confirmado pelo cliente, restaurando o saldo do Caixa.`,
+      valorStr
+    );
+
+    return { ok: true, removedMovId: targetMov.id, valorRestaurado: valorStr } as T;
   }
 
   const saldoEntMatch = pathname.match(/^\/api\/adm\/entregadores\/(\d+)\/saldo$/);
@@ -7308,8 +7507,11 @@ export async function executeFirestoreApi<T = unknown>(
           tx.set(pedidoRef, txPedidoPatch, { merge: true });
         });
 
-        // Remove eventual entrada já gravada no Caixa para o pedido cancelado
-        await removePedidoCaixaEntradaFirestore(pedido.id).catch(() => {});
+        // Remove eventual entrada no Caixa somente se não houve pagamento Pix/Cartão confirmado;
+        // se o cliente pagou Pix/Cartão, o valor permanece no Caixa até o ADM concluir a devolução.
+        if (!didPedidoReceiveOnlinePayment(pedido)) {
+          await removePedidoCaixaEntradaFirestore(pedido.id).catch(() => {});
+        }
 
         const updatedCancelPedido = { ...pedido, ...patch } as Pedido;
         return updatedCancelPedido as T;

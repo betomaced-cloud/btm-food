@@ -41,6 +41,7 @@ import {
   Pedido,
   auditOrderFinancialSplit,
   calculateOrderLoyaltyPoints,
+  didPedidoReceiveOnlinePayment,
   formatBRL,
   formatCaixaFormaFromPedido,
   formatCaixaMovimentacaoTipoLabel,
@@ -49,7 +50,9 @@ import {
   fromCents,
   generateRandomBtmPixKey,
   getCaixaProfitAdjustmentCents,
+  getDevolucaoUnrecoveredLossCents,
   getPedidoEffectiveTotalCents,
+  getPedidoRefundEligibility,
   isCaixaSaldoCompromissoTipo,
   isEmailLikePixKey,
   isOrderEligibleForLoyaltyPoints,
@@ -309,6 +312,10 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const [refundForma, setRefundForma] = useState<'Pix' | 'Estorno' | 'Crédito no App'>('Pix');
   const [refundMotivo, setRefundMotivo] = useState('');
   const [refundPinInput, setRefundPinInput] = useState('');
+
+  // Modal: Remover / Estornar Devolução Indevida (pedido sem pagamento concluído)
+  const [reverseRefundModal, setReverseRefundModal] = useState<CaixaMovimentacao | null>(null);
+  const [reverseRefundPinInput, setReverseRefundPinInput] = useState('');
 
   // Modal: Receber Débito (Saldo Devedor de Loja / Entregador — Dinheiro ou Reembolso)
   const [receiveDebtModal, setReceiveDebtModal] = useState<{
@@ -632,11 +639,38 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
         m.pedidoId
       ) {
         const linked = pedidosByIdAll.get(Number(m.pedidoId));
-        if (linked && linked.status === 'CANCELADO') continue;
+        if (
+          linked &&
+          linked.status === 'CANCELADO' &&
+          !(m.tipo === 'ENTRADA_PEDIDO' && didPedidoReceiveOnlinePayment(linked))
+        ) {
+          continue;
+        }
         set.add(Number(m.pedidoId));
       }
     }
     return set;
+  }, [movimentacoes, pedidosByIdAll]);
+
+  // Detecta devoluções já lançadas em pedidos cujo pagamento nunca foi concluído (para correção imediata do Caixa)
+  const invalidUnpaidRefundMovs = useMemo(() => {
+    const paidEntradaIds = new Set<number>();
+    for (const m of movimentacoes) {
+      if (m.tipo === 'ENTRADA_PEDIDO' && m.pedidoId) {
+        paidEntradaIds.add(Number(m.pedidoId));
+      }
+    }
+    return movimentacoes.filter((m) => {
+      if (m.tipo !== 'DEVOLUCAO_CLIENTE') return false;
+      const linked = m.pedidoId ? pedidosByIdAll.get(Number(m.pedidoId)) : undefined;
+      if (!linked) {
+        return !m.pedidoId || !paidEntradaIds.has(Number(m.pedidoId));
+      }
+      const elig = getPedidoRefundEligibility(linked);
+      if (!elig.wasPaid) return true;
+      if (linked.status === 'CANCELADO' && !elig.canRefund) return true;
+      return false;
+    });
   }, [movimentacoes, pedidosByIdAll]);
 
   const unmigratedPaidOrdersCount = useMemo(() => {
@@ -702,9 +736,13 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
       if (m.tipo === 'ENTRADA_PEDIDO') {
         const linkedP = m.pedidoId ? pedidosById.get(Number(m.pedidoId)) : undefined;
-        if (linkedP && linkedP.status === 'CANCELADO') continue;
+        if (linkedP && linkedP.status === 'CANCELADO' && !didPedidoReceiveOnlinePayment(linkedP)) {
+          continue;
+        }
         entradasPedidosEmCaixaCents += valCents;
-        totalVendidoBrutoCents += valCents;
+        if (!linkedP || linkedP.status !== 'CANCELADO') {
+          totalVendidoBrutoCents += valCents;
+        }
       } else if (m.tipo === 'A_RECEBER_ENTREGADOR') {
         const linkedP = m.pedidoId ? pedidosById.get(Number(m.pedidoId)) : undefined;
         if (linkedP && linkedP.status === 'CANCELADO') continue;
@@ -717,15 +755,9 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       } else if (m.direcao === 'DEVOLUCAO') {
         devolucoesCents += valCents;
         // O valorApp do pedido devolvido já é excluído abaixo (!isRefunded).
-        // Só abate do lucro eventual prejuízo líquido não recuperado de lojista + entregador.
-        const descLojaCents = Math.max(0, toCents(m.descontoLojista));
-        const descEntCents = Math.max(0, toCents(m.descontoEntregador));
-        const linkedPedido = m.pedidoId ? pedidosById.get(m.pedidoId) : undefined;
-        const pedidoAppCents = linkedPedido ? Math.max(0, toCents(linkedPedido.valorApp)) : 0;
-        const perdaAppExtraCents = Math.max(
-          0,
-          valCents - descLojaCents - descEntCents - pedidoAppCents
-        );
+        // Só abate do lucro eventual prejuízo líquido real não recuperado.
+        const linkedPedido = m.pedidoId ? pedidosById.get(Number(m.pedidoId)) : undefined;
+        const perdaAppExtraCents = getDevolucaoUnrecoveredLossCents(m, linkedPedido);
         perdaNaoRecuperadaDevolucaoTotalCents += perdaAppExtraCents;
         if (perdaAppExtraCents > 0) {
           if (isInPeriod(m.dataHora, 'HOJE', nowMs)) {
@@ -744,7 +776,13 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     // 2. Soma pedidos confirmados/pagos após a última limpeza que ainda não foram migrados
     //    e calcula o Lucro do App (soma exata das Taxas do App: % produtos + % frete dos pedidos pagos e válidos)
     for (const p of activeCaixaPedidos) {
-      if (p.status === 'CANCELADO') continue;
+      if (p.status === 'CANCELADO') {
+        // Se houve pagamento Pix/Cartão confirmado antes do cancelamento, o dinheiro entrou no Caixa até a devolução
+        if (!persistedEntradaPedidoIds.has(p.id) && didPedidoReceiveOnlinePayment(p)) {
+          entradasPedidosEmCaixaCents += getPedidoRefundEligibility(p).paidInCaixaCents;
+        }
+        continue;
+      }
       if (!isPedidoConfirmedPaid(p)) continue;
       const brutoCents = getPedidoEffectiveTotalCents(p);
 
@@ -1041,18 +1079,19 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     });
   }, [movimentacoes, driverSearch, driverPeriodFilter]);
 
-  // Devoluções list
+  // Devoluções list (NUNCA pede devolução para pedidos sem pagamento concluído)
   const pedidosDevolucao = useMemo(() => {
     const q = normStr(devolucaoSearch);
     return activeCaixaPedidos.filter((p) => {
       const alreadyRefunded = p.status === 'DEVOLVIDO' || refundedPedidoIds.has(p.id);
-      const isPending =
-        !alreadyRefunded &&
-        (p.devolucaoStatus === 'AGUARDANDO_DEVOLUCAO' ||
-          p.status === 'NAO_DEVOLVIDO' ||
-          p.status === 'CANCELADO');
+      const elig = getPedidoRefundEligibility(p);
+      const isPending = !alreadyRefunded && elig.isPendingRefund;
       if (devolucaoFilter === 'PENDENTES' && !isPending) return false;
       if (devolucaoFilter === 'DEVOLVIDOS' && !alreadyRefunded) return false;
+      if (devolucaoFilter === 'TODOS' && !alreadyRefunded && !elig.canRefund) {
+        // Oculta pedidos não pagos da lista de devolução para evitar devolução por engano
+        return false;
+      }
       if (q) {
         const lojaNome = lojasById.get(p.lojaId)?.nome ?? '';
         const hay = normStr(`#${p.id} ${p.clienteNome} ${lojaNome} ${p.status}`);
@@ -1066,12 +1105,8 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     () =>
       activeCaixaPedidos.filter((p) => {
         const alreadyRefunded = p.status === 'DEVOLVIDO' || refundedPedidoIds.has(p.id);
-        return (
-          !alreadyRefunded &&
-          (p.devolucaoStatus === 'AGUARDANDO_DEVOLUCAO' ||
-            p.status === 'NAO_DEVOLVIDO' ||
-            p.status === 'CANCELADO')
-        );
+        if (alreadyRefunded) return false;
+        return getPedidoRefundEligibility(p).isPendingRefund;
       }).length,
     [activeCaixaPedidos, refundedPedidoIds]
   );
@@ -1221,6 +1256,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
   const payInFlightRef = useRef(false);
   const refundInFlightRef = useRef(false);
+  const reverseRefundInFlightRef = useRef(false);
   const receiveDebtInFlightRef = useRef(false);
 
   const openReceiveDebtModal = (
@@ -1331,9 +1367,17 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   };
 
   const openRefundModal = (pedido: Pedido) => {
+    const elig = getPedidoRefundEligibility(pedido);
+    if (!elig.canRefund || elig.refundableCents <= 0) {
+      onNotify(
+        'err',
+        elig.blockedReason ||
+          'Este pedido não teve pagamento concluído pelo cliente e não pode gerar devolução.'
+      );
+      return;
+    }
     setRefundModalPedido(pedido);
-    const totalCents = getPedidoEffectiveTotalCents(pedido);
-    setRefundValorInput((totalCents / 100).toFixed(2).replace('.', ','));
+    setRefundValorInput((elig.refundableCents / 100).toFixed(2).replace('.', ','));
     setRefundForma('Pix');
     setRefundMotivo('');
     setRefundPinInput('');
@@ -1342,9 +1386,26 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const handleConfirmRefund = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!refundModalPedido || refundInFlightRef.current) return;
+    const elig = getPedidoRefundEligibility(refundModalPedido);
+    if (!elig.canRefund || elig.refundableCents <= 0) {
+      onNotify(
+        'err',
+        elig.blockedReason ||
+          'Este pedido não teve pagamento concluído pelo cliente e não pode gerar devolução.'
+      );
+      setRefundModalPedido(null);
+      return;
+    }
     const parsedValor = Number(refundValorInput.replace(/\./g, '').replace(',', '.').trim());
     if (!Number.isFinite(parsedValor) || parsedValor <= 0) {
       onNotify('err', 'Informe um valor de devolução maior que zero.');
+      return;
+    }
+    if (toCents(parsedValor) > elig.refundableCents) {
+      onNotify(
+        'err',
+        `O valor máximo elegível para devolução neste pedido é ${formatBRL(elig.refundableCents / 100)}.`
+      );
       return;
     }
     if (refundMotivo.trim().length < 3) {
@@ -1379,6 +1440,39 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       }
     } finally {
       refundInFlightRef.current = false;
+    }
+  };
+
+  const handleConfirmReverseInvalidRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reverseRefundModal || reverseRefundInFlightRef.current) return;
+    const cleanPin = reverseRefundPinInput.replace(/\D/g, '');
+    if (cleanPin.length !== 4) {
+      onNotify('err', 'Digite o PIN de 4 dígitos para remover esta devolução indevida.');
+      return;
+    }
+    reverseRefundInFlightRef.current = true;
+    try {
+      const valorLabel = formatBRL(reverseRefundModal.valor);
+      const ok = await runAdmCall(
+        () =>
+          apiFetch('/api/adm/caixa/estornar-devolucao-indevida', {
+            method: 'POST',
+            body: JSON.stringify({
+              movId: reverseRefundModal.id,
+              pedidoId: reverseRefundModal.pedidoId ?? undefined,
+              admNome,
+              pin: cleanPin,
+            }),
+          }),
+        `Devolução indevida de ${valorLabel} removida! Saldo do Caixa restaurado.`
+      );
+      if (ok) {
+        setReverseRefundPinInput('');
+        setReverseRefundModal(null);
+      }
+    } finally {
+      reverseRefundInFlightRef.current = false;
     }
   };
 
@@ -2907,6 +3001,54 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       {/* ==================== A) RESUMO DO CAIXA / LUCROS ==================== */}
       {subTab === 'RESUMO' && (
         <div className="space-y-4">
+          {/* Alerta imediato se existir devolução registrada em pedido que nunca foi pago */}
+          {invalidUnpaidRefundMovs.length > 0 && (
+            <div className="rounded-xl bg-red-50 border-2 border-red-300 p-4 space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                <div className="text-xs space-y-1 flex-1">
+                  <p className="font-extrabold text-red-900">
+                    {invalidUnpaidRefundMovs.length} devolução(ões) indevida(s) em pedido(s) sem pagamento concluído detectada(s)
+                  </p>
+                  <p className="text-red-800">
+                    Esses lançamentos foram registrados antes da trava de pagamento confirmado e estão deixando o Caixa/Lucro negativo indevidamente. Clique em corrigir para estornar e restaurar o saldo real.
+                  </p>
+                </div>
+              </div>
+              <div className="space-y-2">
+                {invalidUnpaidRefundMovs.map((m) => (
+                  <div
+                    key={m.id}
+                    className="rounded-lg bg-white border border-red-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-extrabold text-slate-900">
+                        Pedido #{m.pedidoId ?? '—'} · {m.paraQuem}
+                      </span>{' '}
+                      <span className="font-mono-num font-black text-red-700">
+                        − {formatBRL(m.valor)}
+                      </span>{' '}
+                      <span className="text-slate-500">
+                        ({m.formaPagamento} · pagamento nunca concluído)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isWorking}
+                      onClick={() => {
+                        setReverseRefundModal(m);
+                        setReverseRefundPinInput('');
+                      }}
+                      className="h-8 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    >
+                      Remover Devolução e Corrigir Caixa
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Aviso de migração para pedidos antigos ainda não gravados como Entrada */}
           {unmigratedPaidOrdersCount > 0 && (
             <div className="rounded-xl bg-[#FFF8F3] border border-[#FF6A00]/40 p-3.5 flex flex-wrap items-center justify-between gap-3">
@@ -4202,12 +4344,45 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       {/* ==================== D) DEVOLUÇÃO / REEMBOLSO PARA CLIENTE ==================== */}
       {subTab === 'DEVOLUCOES' && (
         <div className="space-y-4">
+          {invalidUnpaidRefundMovs.length > 0 && (
+            <div className="rounded-xl bg-red-50 border-2 border-red-300 p-3.5 space-y-2">
+              <p className="text-xs font-extrabold text-red-900 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                Atenção: existe(m) {invalidUnpaidRefundMovs.length} devolução(ões) lançada(s) em pedido(s) sem pagamento concluído. Remova para restaurar o Caixa:
+              </p>
+              <div className="space-y-1.5">
+                {invalidUnpaidRefundMovs.map((m) => (
+                  <div
+                    key={m.id}
+                    className="rounded-lg bg-white border border-red-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <span>
+                      <strong>Pedido #{m.pedidoId ?? '—'}</strong> · {m.paraQuem} ·{' '}
+                      <strong className="text-red-700 font-mono-num">− {formatBRL(m.valor)}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isWorking}
+                      onClick={() => {
+                        setReverseRefundModal(m);
+                        setReverseRefundPinInput('');
+                      }}
+                      className="h-8 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                    >
+                      Estornar Lançamento Indevido
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="bg-white border border-orange-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-1.5">
               {(
                 [
                   { id: 'PENDENTES', label: `Pendentes (${pendingDevolucoesCount})` },
-                  { id: 'TODOS', label: 'Todos os Pedidos' },
+                  { id: 'TODOS', label: 'Todos Pagos' },
                   { id: 'DEVOLVIDOS', label: 'Já Devolvidos' },
                 ] as Array<{ id: DevolucaoTabFilter; label: string }>
               ).map((f) => (
@@ -4246,7 +4421,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   <th className="py-2.5 px-3">Cliente</th>
                   <th className="py-2.5 px-3">Loja</th>
                   <th className="py-2.5 px-3">Status</th>
-                  <th className="py-2.5 px-3 text-right">Valor</th>
+                  <th className="py-2.5 px-3 text-right">Valor Pago</th>
                   <th className="py-2.5 px-3">Data</th>
                   <th className="py-2.5 px-3 text-right">Ação</th>
                 </tr>
@@ -4258,6 +4433,8 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                     (m) => m.tipo === 'DEVOLUCAO_CLIENTE' && m.pedidoId === p.id
                   );
                   const isRefunded = p.status === 'DEVOLVIDO' || Boolean(mov);
+                  const elig = getPedidoRefundEligibility(p);
+                  const isInvalidUnpaidRefund = Boolean(mov) && !elig.wasPaid;
                   return (
                     <tr key={p.id} className="hover:bg-orange-50/30">
                       <td className="py-2.5 px-3 font-mono-num font-extrabold text-slate-900">
@@ -4268,7 +4445,11 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                         {loja?.nome || `Loja #${p.lojaId}`}
                       </td>
                       <td className="py-2.5 px-3">
-                        {isRefunded ? (
+                        {isInvalidUnpaidRefund ? (
+                          <span className="text-red-700 font-extrabold">
+                            Devolução indevida (não pago)
+                          </span>
+                        ) : isRefunded ? (
                           <span className="text-emerald-700 font-extrabold">
                             Devolvido{mov ? ` (${mov.formaPagamento})` : ''}
                           </span>
@@ -4279,16 +4460,34 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                         )}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono-num tabular-nums font-extrabold text-slate-900">
-                        {formatBRL(p.valorTotal)}
+                        {isRefunded && mov
+                          ? formatBRL(mov.valor)
+                          : formatBRL(elig.refundableCents / 100)}
                       </td>
                       <td className="py-2.5 px-3 font-mono-num text-[11px] text-slate-500 whitespace-nowrap">
                         {mov ? formatDateTime(mov.dataHora) : formatDateTime(p.createdAt)}
                       </td>
                       <td className="py-2.5 px-3 text-right">
-                        {isRefunded ? (
+                        {isInvalidUnpaidRefund && mov ? (
+                          <button
+                            type="button"
+                            disabled={isWorking}
+                            onClick={() => {
+                              setReverseRefundModal(mov);
+                              setReverseRefundPinInput('');
+                            }}
+                            className="h-8 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40"
+                          >
+                            Remover Indevida
+                          </button>
+                        ) : isRefunded ? (
                           <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-700">
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             Concluído
+                          </span>
+                        ) : !elig.canRefund ? (
+                          <span className="text-[11px] font-bold text-slate-400">
+                            Pagamento não concluído
                           </span>
                         ) : (
                           <button
@@ -4307,7 +4506,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 {pedidosDevolucao.length === 0 && (
                   <tr>
                     <td colSpan={7} className="py-8 text-center text-slate-500">
-                      Nenhum pedido encontrado nesta aba de devoluções.
+                      Nenhum pedido pago elegível encontrado nesta aba de devoluções.
                     </td>
                   </tr>
                 )}
@@ -4874,7 +5073,8 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   Loja: {lojasById.get(refundModalPedido.lojaId)?.nome || `#${refundModalPedido.lojaId}`}
                 </p>
                 <p className="font-bold text-red-700">
-                  Valor pago pelo cliente: {formatBRL(getPedidoEffectiveTotalCents(refundModalPedido) / 100)}
+                  Valor confirmado pago pelo cliente:{' '}
+                  {formatBRL(getPedidoRefundEligibility(refundModalPedido).refundableCents / 100)}
                 </p>
                 <p className="text-[11px] text-red-800 pt-1">
                   Ao confirmar, o valor devolvido será descontado do Caixa e abatido automaticamente do repasse do lojista e do entregador (se ainda não foi pago).
@@ -4964,6 +5164,76 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   className="h-10 px-5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
                 >
                   Confirmar Devolução
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL: REMOVER DEVOLUÇÃO INDEVIDA ==================== */}
+      {reverseRefundModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-red-200 overflow-hidden shadow-2xl max-h-[92vh] overflow-y-auto">
+            <div className="bg-red-600 text-white px-5 py-3.5 flex items-center justify-between">
+              <span className="text-sm font-extrabold">
+                Remover Devolução Indevida — Pedido #{reverseRefundModal.pedidoId ?? '—'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setReverseRefundModal(null)}
+                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmReverseInvalidRefund} className="p-5 space-y-3.5">
+              <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs space-y-1">
+                <p className="font-extrabold text-slate-900">
+                  Cliente: {reverseRefundModal.paraQuem}
+                </p>
+                <p className="font-bold text-red-700">
+                  Valor a remover do Caixa: {formatBRL(reverseRefundModal.valor)} ({reverseRefundModal.formaPagamento})
+                </p>
+                <p className="text-[11px] text-red-800 pt-1">
+                  O cliente não concluiu o pagamento deste pedido. Ao confirmar, o lançamento será removido do Caixa, o saldo e o Lucro do App serão restaurados imediatamente e eventual Crédito no App lançado por engano será estornado.
+                </p>
+              </div>
+
+              <div className="rounded-xl bg-red-50/60 border border-red-200 p-3 space-y-1.5">
+                <label className="block text-[11px] font-extrabold text-red-900 flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-red-600" />
+                  PIN de Pagamento do ADM (4 dígitos) *
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  required
+                  value={reverseRefundPinInput}
+                  onChange={(e) =>
+                    setReverseRefundPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                  }
+                  placeholder="Digite os 4 dígitos"
+                  className="w-full h-10 px-3 rounded-lg border border-red-300 bg-white text-base font-mono-num font-black tracking-[0.4em] text-center focus:outline-none focus:border-red-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setReverseRefundModal(null)}
+                  className="h-10 px-4 rounded-lg border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isWorking || reverseRefundPinInput.length !== 4}
+                  className="h-10 px-5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  Confirmar e Corrigir Caixa
                 </button>
               </div>
             </form>

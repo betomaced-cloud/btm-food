@@ -72,12 +72,14 @@ import {
   computeCardInstallmentDetails,
   formatCaixaFormaFromPedido,
   getPedidoEffectiveTotalCents,
+  getPedidoRefundEligibility,
   isOrderEligibleForLoyaltyPoints,
   isPedidoCashInDriverHand,
   isPedidoConfirmedPaid,
   parseCaixaMovimentacoes,
   parseCaixaResetAtMs,
   type AppMode,
+  type PedidoStatus,
   DRIVER_SIGNUP_VEHICLE_OPTIONS,
   DRIVER_VEHICLE_OPTIONS,
   GIFT_CARDS_CONFIG_KEY,
@@ -5823,7 +5825,12 @@ export async function registrarDevolucaoClienteCaixa(input: {
     throw new ValidationError(`O Pedido #${pedido.id} já foi devolvido/reembolsado.`);
   }
 
-  const totalPedidoCents = getPedidoEffectiveTotalCents({
+  const refundElig = getPedidoRefundEligibility({
+    status: pedido.status as PedidoStatus,
+    devolucaoStatus: (pedido.devolucaoStatus || '') as '' | 'AGUARDANDO_DEVOLUCAO' | 'DEVOLVIDO' | 'NAO_DEVOLVIDO' | 'LOCALIZADO_ENTREGUE',
+    pixConfirmado: Boolean(pedido.pixConfirmado),
+    formaPagamento: (String(pedido.formaPagamento || 'PIX').toUpperCase() as 'PIX' | 'DINHEIRO' | 'CARTAO'),
+    creditoUsado: String(pedido.creditoUsado ?? '0.00'),
     valorTotal: String(pedido.valorTotal ?? '0.00'),
     subtotal: String(pedido.subtotal ?? '0.00'),
     taxaEntrega: String(pedido.taxaEntrega ?? '0.00'),
@@ -5832,10 +5839,15 @@ export async function registrarDevolucaoClienteCaixa(input: {
     valorEntregador: String(pedido.valorEntregador ?? '0.00'),
     valorApp: String(pedido.valorApp ?? '0.00'),
   });
-  const valorDevolucaoCents = Math.min(
-    totalPedidoCents > 0 ? totalPedidoCents : toCents(input.valor),
-    toCents(input.valor)
-  );
+  if (!refundElig.canRefund || refundElig.refundableCents <= 0) {
+    throw new ValidationError(
+      refundElig.blockedReason ||
+        'Este pedido não teve pagamento concluído pelo cliente e não pode gerar devolução.'
+    );
+  }
+
+  const totalPedidoCents = refundElig.refundableCents;
+  const valorDevolucaoCents = Math.min(totalPedidoCents, toCents(input.valor));
   if (valorDevolucaoCents <= 0) {
     throw new ValidationError('Valor de devolução inválido.');
   }
@@ -5952,6 +5964,116 @@ export async function registrarDevolucaoClienteCaixa(input: {
     admNome
   );
   return { ok: true, movimentacao: mov };
+}
+
+export async function estornarDevolucaoIndevidaCaixa(input: {
+  movId?: string;
+  pedidoId?: number;
+  admNome?: string;
+  pin?: string;
+}) {
+  const pinOk = await verifyCaixaPinDb(input.pin);
+  if (!pinOk) {
+    throw new ValidationError('PIN de pagamento (4 dígitos) incorreto.');
+  }
+  const movId = String(input.movId ?? '').trim();
+  const targetPedidoId = Number(input.pedidoId ?? 0);
+  const admNome = String(input.admNome || 'ADM').trim();
+
+  const [cfgRow] = await db
+    .select()
+    .from(configuracoes)
+    .where(eq(configuracoes.chave, CAIXA_MOVIMENTACOES_CONFIG_KEY))
+    .limit(1);
+  const existing = parseCaixaMovimentacoes(cfgRow ? [cfgRow] : []);
+  const targetMov = existing.find(
+    (m) =>
+      m.tipo === 'DEVOLUCAO_CLIENTE' &&
+      ((movId && m.id === movId) ||
+        (targetPedidoId > 0 && Number(m.pedidoId) === targetPedidoId))
+  );
+  if (!targetMov) {
+    throw new ValidationError('Lançamento de devolução não encontrado no Caixa.');
+  }
+
+  const resolvedPedidoId = Number(targetMov.pedidoId ?? targetPedidoId ?? 0);
+  const valCents = Math.max(0, toCents(targetMov.valor));
+  const descLojaCents = Math.max(0, toCents(targetMov.descontoLojista));
+  const descEntCents = Math.max(0, toCents(targetMov.descontoEntregador));
+
+  const [pedido] =
+    resolvedPedidoId > 0
+      ? await db.select().from(pedidos).where(eq(pedidos.id, resolvedPedidoId)).limit(1)
+      : [];
+
+  if (targetMov.formaPagamento === 'Crédito no App' && valCents > 0 && (pedido?.clienteId || targetMov.alvoId)) {
+    const cliId = Number(pedido?.clienteId || targetMov.alvoId);
+    const [cli] = await db.select().from(clientes).where(eq(clientes.id, cliId)).limit(1);
+    if (cli) {
+      const nextCred = Math.max(0, toCents(cli.saldoCreditos) - valCents);
+      await db
+        .update(clientes)
+        .set({ saldoCreditos: toMoneyString(fromCents(nextCred)) })
+        .where(eq(clientes.id, cli.id));
+    }
+  }
+
+  if (descLojaCents > 0 && (pedido?.lojaId || targetMov.lojaId)) {
+    const lId = Number(pedido?.lojaId || targetMov.lojaId);
+    const [loja] = await db.select().from(lojas).where(eq(lojas.id, lId)).limit(1);
+    if (loja && toCents(loja.saldoDevedor) > 0) {
+      await db
+        .update(lojas)
+        .set({ saldoDevedor: toMoneyString(fromCents(Math.max(0, toCents(loja.saldoDevedor) - descLojaCents))) })
+        .where(eq(lojas.id, loja.id));
+    }
+  }
+
+  if (descEntCents > 0 && pedido?.entregadorId) {
+    const [ent] = await db.select().from(entregadores).where(eq(entregadores.id, pedido.entregadorId)).limit(1);
+    if (ent && toCents(ent.saldoDevedor) > 0) {
+      await db
+        .update(entregadores)
+        .set({ saldoDevedor: toMoneyString(fromCents(Math.max(0, toCents(ent.saldoDevedor) - descEntCents))) })
+        .where(eq(entregadores.id, ent.id));
+    }
+  }
+
+  if (pedido) {
+    await db
+      .update(pedidos)
+      .set({
+        status: pedido.status === 'DEVOLVIDO' && !pedido.pixConfirmado ? 'CANCELADO' : pedido.status,
+        devolucaoStatus: '',
+        devolucaoResolvidaEm: null,
+        devolucaoValorAjuste: '0.00',
+        updatedAt: new Date(),
+      })
+      .where(eq(pedidos.id, pedido.id));
+  }
+
+  const nextList = existing.filter((m) => m.id !== targetMov.id);
+  const serialized = JSON.stringify(nextList);
+  if (cfgRow) {
+    await db
+      .update(configuracoes)
+      .set({ valor: serialized, updatedAt: new Date() })
+      .where(eq(configuracoes.id, cfgRow.id));
+  } else {
+    await db.insert(configuracoes).values({
+      chave: CAIXA_MOVIMENTACOES_CONFIG_KEY,
+      valor: serialized,
+    });
+  }
+
+  const valorStr = fromCents(valCents).toFixed(2);
+  await logRegistro(
+    'CAIXA_ESTORNO_DEVOLUCAO_INDEVIDA',
+    `${admNome} removeu devolução indevida de R$ ${valorStr} (${targetMov.formaPagamento}) do Pedido #${resolvedPedidoId} (${targetMov.paraQuem}) sem pagamento confirmado pelo cliente, restaurando o saldo do Caixa.`,
+    fromCents(valCents),
+    admNome
+  );
+  return { ok: true, removedMovId: targetMov.id, valorRestaurado: valorStr };
 }
 
 export async function updateEntregadorBalancesByAdm(input: {

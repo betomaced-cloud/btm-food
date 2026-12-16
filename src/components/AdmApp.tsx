@@ -101,6 +101,7 @@ import {
   formatOrderStatusLabel,
   generateRandomBtmPixKey,
   getCaixaProfitAdjustmentCents,
+  getDevolucaoUnrecoveredLossCents,
   getPlatformPixConfig,
   getVehicleMaxKm,
   isEmailLikePixKey,
@@ -1048,15 +1049,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
           if (toLocalDayKey(m.dataHora) !== day) continue;
           dayAdjCents += getCaixaProfitAdjustmentCents(m);
           if (m.direcao === 'DEVOLUCAO') {
-            const valCents = Math.max(0, toCents(m.valor));
-            const descLojaCents = Math.max(0, toCents(m.descontoLojista));
-            const descEntCents = Math.max(0, toCents(m.descontoEntregador));
             const linkedP = m.pedidoId ? pedidosByIdPanel.get(Number(m.pedidoId)) : undefined;
-            const pedidoAppCents = linkedP ? Math.max(0, toCents(linkedP.valorApp)) : 0;
-            dayAdjCents -= Math.max(
-              0,
-              valCents - descLojaCents - descEntCents - pedidoAppCents
-            );
+            dayAdjCents -= getDevolucaoUnrecoveredLossCents(m, linkedP);
           }
         }
         return Math.max(0, (cents + dayAdjCents) / 100);
@@ -1081,15 +1075,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     for (const m of caixaMovsForPanel) {
       totalAdjCents += getCaixaProfitAdjustmentCents(m);
       if (m.direcao === 'DEVOLUCAO') {
-        const valCents = Math.max(0, toCents(m.valor));
-        const descLojaCents = Math.max(0, toCents(m.descontoLojista));
-        const descEntCents = Math.max(0, toCents(m.descontoEntregador));
         const linkedP = m.pedidoId ? pedidosByIdPanel.get(Number(m.pedidoId)) : undefined;
-        const pedidoAppCents = linkedP ? Math.max(0, toCents(linkedP.valorApp)) : 0;
-        totalAdjCents -= Math.max(
-          0,
-          valCents - descLojaCents - descEntCents - pedidoAppCents
-        );
+        totalAdjCents -= getDevolucaoUnrecoveredLossCents(m, linkedP);
       }
     }
     return (grossAppCents + totalAdjCents) / 100;

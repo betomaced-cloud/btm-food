@@ -3848,7 +3848,184 @@ export function isPedidoConfirmedPaid(
   if (pedido.status === 'NOVO') {
     return Boolean(pedido.pixConfirmado) || isCash || paidByFullCredit;
   }
-  return true;
+  if (isCash) return true;
+  return Boolean(pedido.pixConfirmado) || paidByFullCredit;
+}
+
+export function didPedidoReceiveOnlinePayment(
+  pedido: Pick<
+    Pedido,
+    | 'pixConfirmado'
+    | 'formaPagamento'
+    | 'creditoUsado'
+    | 'valorTotal'
+    | 'subtotal'
+    | 'taxaEntrega'
+    | 'descontoCupom'
+    | 'valorLoja'
+    | 'valorEntregador'
+    | 'valorApp'
+  >
+): boolean {
+  const totalCents = getPedidoEffectiveTotalCents(pedido);
+  const credCents = Math.min(totalCents, Math.max(0, toCents(pedido.creditoUsado)));
+  const externalCents = Math.max(0, totalCents - credCents);
+  const isCash = String(pedido.formaPagamento ?? '').toUpperCase() === 'DINHEIRO';
+  return !isCash && Boolean(pedido.pixConfirmado) && externalCents > 0;
+}
+
+export interface PedidoRefundEligibility {
+  wasPaid: boolean;
+  paidInCaixaCents: number;
+  paidWithCreditCents: number;
+  paidInCashCents: number;
+  refundableCents: number;
+  canRefund: boolean;
+  isPendingRefund: boolean;
+  blockedReason: string;
+}
+
+export function getPedidoRefundEligibility(
+  pedido: Pick<
+    Pedido,
+    | 'status'
+    | 'devolucaoStatus'
+    | 'pixConfirmado'
+    | 'formaPagamento'
+    | 'creditoUsado'
+    | 'valorTotal'
+    | 'subtotal'
+    | 'taxaEntrega'
+    | 'descontoCupom'
+    | 'valorLoja'
+    | 'valorEntregador'
+    | 'valorApp'
+  >
+): PedidoRefundEligibility {
+  const totalCents = getPedidoEffectiveTotalCents(pedido);
+  const credCents = Math.min(totalCents, Math.max(0, toCents(pedido.creditoUsado)));
+  const externalCents = Math.max(0, totalCents - credCents);
+  const forma = String(pedido.formaPagamento ?? '').toUpperCase();
+  const isCash = forma === 'DINHEIRO';
+  const paidByFullCredit = totalCents > 0 && credCents >= totalCents;
+  const onlineExternalPaid = !isCash && Boolean(pedido.pixConfirmado) && externalCents > 0;
+
+  const paidInCaixaCents = onlineExternalPaid ? externalCents : 0;
+  const paidInCashCents =
+    isCash && pedido.status === 'ENTREGUE' && externalCents > 0 ? externalCents : 0;
+  const wasPaid = isCash
+    ? paidByFullCredit || pedido.status === 'ENTREGUE'
+    : Boolean(pedido.pixConfirmado) || paidByFullCredit;
+
+  // Pedido CANCELADO: Saldo BTM (creditoUsado) já é estornado automaticamente no cancelamento.
+  // Só existe devolução manual no Caixa se o cliente realmente pagou Pix/Cartão externo.
+  if (pedido.status === 'CANCELADO') {
+    if (paidInCaixaCents <= 0) {
+      const blockedReason = paidByFullCredit
+        ? 'Pedido pago com Saldo BTM já foi estornado automaticamente no cancelamento. Não há valor a devolver no Caixa.'
+        : isCash
+        ? 'Pedido em Dinheiro cancelado antes da entrega. O cliente não pagou ao Caixa.'
+        : 'Cliente não concluiu o pagamento deste pedido. Não há valor pago para devolver.';
+      return {
+        wasPaid: paidByFullCredit,
+        paidInCaixaCents: 0,
+        paidWithCreditCents: credCents,
+        paidInCashCents: 0,
+        refundableCents: 0,
+        canRefund: false,
+        isPendingRefund: false,
+        blockedReason,
+      };
+    }
+    return {
+      wasPaid: true,
+      paidInCaixaCents,
+      paidWithCreditCents: credCents,
+      paidInCashCents: 0,
+      refundableCents: paidInCaixaCents,
+      canRefund: true,
+      isPendingRefund: true,
+      blockedReason: '',
+    };
+  }
+
+  if (!wasPaid) {
+    return {
+      wasPaid: false,
+      paidInCaixaCents: 0,
+      paidWithCreditCents: credCents,
+      paidInCashCents: 0,
+      refundableCents: 0,
+      canRefund: false,
+      isPendingRefund: false,
+      blockedReason: isCash
+        ? 'Pedido em Dinheiro ainda não foi entregue/recebido. Não há valor a devolver no Caixa.'
+        : 'Cliente não concluiu o pagamento deste pedido. Não há valor pago para devolver.',
+    };
+  }
+
+  const refundableCents = Math.min(
+    totalCents,
+    paidInCaixaCents + credCents + paidInCashCents
+  );
+  const canRefund = refundableCents > 0;
+  const isPendingRefund =
+    canRefund &&
+    (pedido.devolucaoStatus === 'AGUARDANDO_DEVOLUCAO' ||
+      pedido.status === 'NAO_DEVOLVIDO');
+
+  return {
+    wasPaid: true,
+    paidInCaixaCents,
+    paidWithCreditCents: credCents,
+    paidInCashCents,
+    refundableCents,
+    canRefund,
+    isPendingRefund,
+    blockedReason: canRefund ? '' : 'Pedido sem valor elegível para devolução.',
+  };
+}
+
+export function getDevolucaoUnrecoveredLossCents(
+  mov: Pick<CaixaMovimentacao, 'valor' | 'descontoLojista' | 'descontoEntregador'>,
+  linkedPedido?: Pick<
+    Pedido,
+    | 'status'
+    | 'devolucaoStatus'
+    | 'pixConfirmado'
+    | 'formaPagamento'
+    | 'creditoUsado'
+    | 'valorTotal'
+    | 'subtotal'
+    | 'taxaEntrega'
+    | 'descontoCupom'
+    | 'valorLoja'
+    | 'valorEntregador'
+    | 'valorApp'
+    | 'pagoLoja'
+    | 'pagoEntregador'
+  >
+): number {
+  const valCents = Math.max(0, toCents(mov.valor));
+  const descLojaCents = Math.max(0, toCents(mov.descontoLojista));
+  const descEntCents = Math.max(0, toCents(mov.descontoEntregador));
+  if (!linkedPedido) {
+    return Math.max(0, valCents - descLojaCents - descEntCents);
+  }
+  const elig = getPedidoRefundEligibility(linkedPedido);
+  if (!elig.wasPaid) {
+    // Devolução indevida em pedido que nunca foi pago pelo cliente
+    return Math.max(0, valCents - descLojaCents - descEntCents);
+  }
+  const pedidoAppCents = Math.max(0, toCents(linkedPedido.valorApp));
+  const heldLojaCents = linkedPedido.pagoLoja ? 0 : Math.max(0, toCents(linkedPedido.valorLoja));
+  const heldEntCents = linkedPedido.pagoEntregador
+    ? 0
+    : Math.max(0, toCents(linkedPedido.valorEntregador));
+  return Math.max(
+    0,
+    valCents - descLojaCents - descEntCents - pedidoAppCents - heldLojaCents - heldEntCents
+  );
 }
 
 export function isPedidoCashInDriverHand(
