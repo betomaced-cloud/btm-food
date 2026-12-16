@@ -655,7 +655,10 @@ const BtmfoodWorkspace: React.FC = () => {
       ? PORTAL_ENTRIES.find((p) => p.id === activeAppMode) ?? null
       : null;
 
-    document.title = meta ? meta.homeTitle : 'BTMFood';
+    document.title =
+      meta && meta.id !== 'CLIENTE'
+        ? meta.homeTitle
+        : 'BTM Food - Delivery em todo Espírito Santo';
 
     const iconHref =
       meta && meta.id !== 'CLIENTE' ? meta.appIconUrl : '/icon-512.png?v=20261209';

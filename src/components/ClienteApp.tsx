@@ -2389,18 +2389,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     [isGuestMode, lojasComDistanciaSemCategoria, matchesUserRegion]
   );
 
-  const lojasDestaques = useMemo(
-    () =>
-      [...lojasBaseDentroRaio].sort((a, b) => {
-        if (a.loja.ativa !== b.loja.ativa) return a.loja.ativa ? -1 : 1;
-        const da = a.distKm ?? Number.POSITIVE_INFINITY;
-        const db = b.distKm ?? Number.POSITIVE_INFINITY;
-        if (da !== db) return da - db;
-        return a.loja.id - b.loja.id;
-      }),
-    [lojasBaseDentroRaio]
-  );
-
   const lojasComDistancia = useMemo(() => {
     return lojasComDistanciaSemCategoria.filter(({ loja: l }) => {
       return (
@@ -5964,25 +5952,25 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             </div>
           ) : (
             <>
-              {/* 2. DESTAQUES: Produtos em destaque clicáveis + Lojas em destaque */}
-              <section className="space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-[#FF6A00] text-white flex items-center justify-center shrink-0">
-                      <Flame className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <h2 className="text-lg sm:text-xl font-extrabold text-neutral-900 leading-tight">
-                        Destaques
-                      </h2>
-                      <p className="text-xs text-neutral-500">
-                        Toque em qualquer produto ou loja para pedir agora
-                      </p>
+              {/* 2. DESTAQUES: Somente produtos em destaque clicáveis */}
+              {featuredProducts.length > 0 && (
+                <section className="space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-[#FF6A00] text-white flex items-center justify-center shrink-0">
+                        <Flame className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h2 className="text-lg sm:text-xl font-extrabold text-neutral-900 leading-tight">
+                          Destaques
+                        </h2>
+                        <p className="text-xs text-neutral-500">
+                          Toque em qualquer produto para pedir agora
+                        </p>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {featuredProducts.length > 0 && (
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
                     {featuredProducts.map(({ loja, item, precoAntigo, precoNovo }) => {
                       const prodFrete = getStoreFreightInfo(loja, {
@@ -6045,89 +6033,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       );
                     })}
                   </div>
-                )}
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
-                  {lojasDestaques.map(({ loja: l, distKm, routeLoading }) => {
-                    const rating = getStoreRating(l.id);
-                    const storeFrete = getStoreFreightInfo(l, { distKm });
-                    const isCalc = routeLoading || Boolean(storeFrete.isCalculating);
-                    return (
-                      <button
-                        key={`destaque-${l.id}`}
-                        type="button"
-                        onClick={() => handleSelectLoja(l)}
-                        className={`group cursor-pointer text-left w-full min-w-0 bg-white rounded-2xl sm:rounded-3xl overflow-hidden border-2 hover:translate-y-0.5 active:scale-[0.98] hover:shadow-lg transition-all flex flex-col shadow-sm relative ${
-                          l.ativa
-                            ? 'border-emerald-500/70 hover:border-emerald-600 hover:shadow-emerald-500/15'
-                            : 'border-red-400/80 hover:border-red-500 opacity-60 saturate-50'
-                        }`}
-                      >
-                        <span className="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-lg bg-[#FF6A00] text-white text-[9px] sm:text-[10px] font-extrabold tracking-wide shadow-sm">
-                          DESTAQUE
-                        </span>
-                        <span className="absolute top-2 right-2 z-10 px-2 py-0.5 rounded-lg bg-black/70 text-white text-[9px] font-extrabold opacity-0 group-hover:opacity-100 transition-opacity">
-                          CLIQUE PARA VER
-                        </span>
-                        <StoreSquarePhoto
-                          src={resolveStoreImageUrl(l)}
-                          alt={l.nome}
-                          ativa={l.ativa}
-                        />
-                        <div className="flex-1 min-h-0 p-2.5 sm:p-3.5 bg-gradient-to-b from-white to-[#FFF4EC] flex flex-col justify-between gap-1.5">
-                          <div className="min-w-0">
-                            <h3 className="font-extrabold text-xs sm:text-base text-neutral-900 truncate leading-tight">
-                              {l.nome}
-                            </h3>
-                            <p className="text-[11px] text-neutral-500 truncate mt-0.5">
-                              {l.categoria}
-                            </p>
-                            <p
-                              className={`text-[11px] font-extrabold truncate mt-0.5 ${
-                                isCalc
-                                  ? 'text-neutral-500'
-                                  : storeFrete.isGratis
-                                  ? 'text-emerald-600'
-                                  : storeFrete.foraAreaEntrega || storeFrete.routeUnavailable
-                                  ? 'text-red-600'
-                                  : 'text-[#FF6A00]'
-                              }`}
-                            >
-                              {isCalc ? 'Calculando frete...' : storeFrete.labelCurta}
-                            </p>
-                            {!isCalc && storeFrete.freteGratisAcimaLabel && (
-                              <p className="text-[10px] font-bold text-emerald-700 truncate">
-                                {storeFrete.freteGratisAcimaLabel}
-                              </p>
-                            )}
-                          </div>
-
-                          <div className="pt-1.5 border-t border-[#FF6A00]/15 flex flex-wrap items-center justify-between gap-1 text-[10px] sm:text-[11px] font-bold">
-                            <div className="flex items-center gap-1 min-w-0">
-                              <span className="inline-flex items-center gap-0.5 text-[#FF6A00] shrink-0">
-                                <Star className="w-3 h-3 fill-[#FF6A00] text-[#FF6A00] shrink-0" />
-                                {rating}
-                              </span>
-                              <span className="text-neutral-300">·</span>
-                              <span className="inline-flex items-center gap-0.5 text-emerald-700 truncate">
-                                <Clock className="w-3 h-3 text-emerald-600 shrink-0" />
-                                {l.tempoEntrega}
-                              </span>
-                            </div>
-                            <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md font-extrabold shrink-0">
-                              {distKm !== null
-                                ? formatStoreDistanceKm(distKm)
-                                : isCalc
-                                ? 'Calculando...'
-                                : '-- km'}
-                            </span>
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
+                </section>
+              )}
 
               {/* 3. LISTA DE LOJAS: Uma loja embaixo da outra em lista vertical, com LOGO à esquerda e detalhes à direita */}
               <section className="space-y-3 pt-1">
