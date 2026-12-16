@@ -3395,7 +3395,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                 onChange={(e) =>
                                   setBranchForm((f) => ({ ...f, nome: e.target.value }))
                                 }
-                                placeholder="Ex: Pizzaria do Beto - Ibatiba"
+                                placeholder="Ex: Pizzaria Central - Unidade 2"
                                 className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FFD6BA] focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 focus:outline-none text-xs sm:text-sm font-semibold text-neutral-900"
                               />
                             </div>

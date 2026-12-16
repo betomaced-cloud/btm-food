@@ -76,6 +76,7 @@ import {
   fromCents,
   generateRandomBtmPixKey,
   getBrazilDateKey,
+  getEffectiveDriverMaxKm,
   getLojaFreteProprio,
   getNextBrazilDayInfo,
   type GfoodPlatformRules,
@@ -1185,11 +1186,14 @@ async function findEligibleProximityDriversForPedido(params: {
     Number.isFinite(destinoLng) &&
     (destinoLat !== 0 || destinoLng !== 0);
 
-  const dispatchRadiusKm = Math.max(
-    1,
-    Number(params.platformRules?.raioEntregadorKm ?? MAX_DISPATCH_RADIUS_KM) ||
-      MAX_DISPATCH_RADIUS_KM
-  );
+  const routeKm = hasValidDestino
+    ? haversineKmServer(
+        loja.lat,
+        loja.lng,
+        destinoLat as number,
+        destinoLng as number
+      )
+    : 0;
 
   const recusados = new Set(recusadoPorIds);
   return entregadoresList
@@ -1205,28 +1209,37 @@ async function findEligibleProximityDriversForPedido(params: {
         !recusados.has(e.id)
       );
     })
-    .map((e) => ({
-      entregador: e,
-      maxKm: dispatchRadiusKm,
-      distanciaKm: haversineKmServer(
-        loja.lat,
-        loja.lng,
-        e.lat as number,
-        e.lng as number
-      ),
-      distanciaClienteKm: hasValidDestino
-        ? haversineKmServer(
-            destinoLat as number,
-            destinoLng as number,
-            e.lat as number,
-            e.lng as number
-          )
-        : 0,
-    }))
+    .map((e) => {
+      const reach = getEffectiveDriverMaxKm(
+        { veiculo: e.veiculo },
+        loja as unknown as { raioEntregadorKm?: number | null },
+        params.platformRules,
+        MAX_DISPATCH_RADIUS_KM
+      );
+      return {
+        entregador: e,
+        maxKm: reach.effectiveMaxKm,
+        distanciaKm: haversineKmServer(
+          loja.lat,
+          loja.lng,
+          e.lat as number,
+          e.lng as number
+        ),
+        distanciaClienteKm: hasValidDestino
+          ? haversineKmServer(
+              destinoLat as number,
+              destinoLng as number,
+              e.lat as number,
+              e.lng as number
+            )
+          : 0,
+      };
+    })
     .filter(
       (item) =>
-        item.distanciaKm <= dispatchRadiusKm &&
-        (!hasValidDestino || item.distanciaClienteKm <= dispatchRadiusKm)
+        item.distanciaKm <= item.maxKm &&
+        (!hasValidDestino ||
+          (routeKm <= item.maxKm && item.distanciaClienteKm <= item.maxKm))
     )
     .sort((a, b) => {
       if (a.distanciaKm !== b.distanciaKm) {
@@ -1849,6 +1862,10 @@ const PUBLIC_CATALOG_ALLOWED_CONFIG_KEYS = new Set([
   'entregador_app_valor_km',
   'cobertura_entrega_km',
   'raio_entregador_km',
+  'veiculo_km_bicicleta',
+  'veiculo_km_bike_eletrica',
+  'veiculo_km_moto',
+  'veiculo_km_carro',
   'raio_cliente_padrao_km',
   'raio_cliente_capital_km',
   'limite_peso_supermercado_kg',
@@ -3771,25 +3788,36 @@ function resolveAuthoritativeMenuItems(
 }
 
 export async function countAvailableDriversNearStore(
-  loja: { lat: number; lng: number },
-  platformRules?: GfoodPlatformRules
+  loja: { lat: number; lng: number; raioEntregadorKm?: number | null },
+  platformRules?: GfoodPlatformRules,
+  routeDistanceKm?: number | null
 ): Promise<number> {
-  const dispatchRadiusKm = Math.max(
-    1,
-    Number(platformRules?.raioEntregadorKm ?? MAX_DISPATCH_RADIUS_KM) ||
-      MAX_DISPATCH_RADIUS_KM
-  );
   const onlineDrivers = await db
     .select()
     .from(entregadores)
     .where(and(eq(entregadores.status, 'ONLINE'), eq(entregadores.gpsAtivo, true)));
 
+  const hasRouteKm =
+    typeof routeDistanceKm === 'number' &&
+    Number.isFinite(routeDistanceKm) &&
+    routeDistanceKm > 0;
   const now = Date.now();
   return onlineDrivers.filter((e) => {
     if (e.inativoAte && e.inativoAte.getTime() > now) return false;
     if (!isDriverHeartbeatFresh(e.gpsUpdatedAt, now)) return false;
     if (e.lat === null || e.lng === null) return false;
-    return haversineKmServer(loja.lat, loja.lng, e.lat, e.lng) <= dispatchRadiusKm;
+    const reach = getEffectiveDriverMaxKm(
+      { veiculo: e.veiculo },
+      loja,
+      platformRules,
+      MAX_DISPATCH_RADIUS_KM
+    );
+    const driverToStoreKm = haversineKmServer(loja.lat, loja.lng, e.lat, e.lng);
+    if (driverToStoreKm > reach.effectiveMaxKm) return false;
+    if (hasRouteKm && (routeDistanceKm as number) > reach.effectiveMaxKm) {
+      return false;
+    }
+    return true;
   }).length;
 }
 
@@ -3948,7 +3976,15 @@ export async function calculatePedidoQuoteServer(input: {
   const entregadoresDisponiveis =
     loja.usaEntregadorProprio || lojaIsAguaGas
       ? 1
-      : await countAvailableDriversNearStore(loja, platformRules);
+      : await countAvailableDriversNearStore(
+          loja as unknown as {
+            lat: number;
+            lng: number;
+            raioEntregadorKm?: number | null;
+          },
+          platformRules,
+          tipoEntrega === 'ENTREGA' ? rawDistanciaKm : undefined
+        );
 
   const effectiveEstradaDeChao =
     input.estradaDeChao !== undefined
@@ -4195,18 +4231,6 @@ export async function createPedido(input: {
       ],
     };
 
-    if (tipoEntrega === 'ENTREGA' && !loja.usaEntregadorProprio && !lojaIsAguaGas) {
-      const driversAvailable = await countAvailableDriversNearStore(
-        loja,
-        platformRules
-      );
-      if (driversAvailable === 0) {
-        throw new ValidationError(
-          'Desculpe! Estamos tentando localizar um entregador para você. Você pode retirar seu pedido no local com FRETE GRÁTIS ou aguardar um pouco.'
-        );
-      }
-    }
-
     const { resolvedItems, subtotalCents } = resolveAuthoritativeMenuItems(
       loja.cardapio ?? [],
       input.itens
@@ -4249,6 +4273,23 @@ export async function createPedido(input: {
       throw new ValidationError(
         `Fora da área de entrega (${rawDistanciaKm.toFixed(1)} km — limite ${maxAllowedRadiusKm} km).`
       );
+    }
+
+    if (tipoEntrega === 'ENTREGA' && !loja.usaEntregadorProprio && !lojaIsAguaGas) {
+      const driversAvailable = await countAvailableDriversNearStore(
+        loja as unknown as {
+          lat: number;
+          lng: number;
+          raioEntregadorKm?: number | null;
+        },
+        platformRules,
+        rawDistanciaKm
+      );
+      if (driversAvailable === 0) {
+        throw new ValidationError(
+          'Desculpe! Estamos tentando localizar um entregador para você. Você pode retirar seu pedido no local com FRETE GRÁTIS ou aguardar um pouco.'
+        );
+      }
     }
 
     const freteProprioCreate = getLojaFreteProprio(

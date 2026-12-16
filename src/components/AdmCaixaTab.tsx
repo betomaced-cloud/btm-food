@@ -55,6 +55,7 @@ import {
   isOrderEligibleForLoyaltyPoints,
   isPedidoCashInDriverHand,
   isPedidoConfirmedPaid,
+  normalizeVehicleCoverageKm,
   parseCaixaAjusteFinanceiro,
   parseCaixaMovimentacoes,
   parseCaixaResetAtIso,
@@ -336,19 +337,42 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const [resetPinInput, setResetPinInput] = useState('');
   const [resetZerarClientes, setResetZerarClientes] = useState(false);
 
-  // Distância de cobertura do entregador / loja (sincronizado com a aba Map)
+  // Distância de cobertura do entregador / loja e alcance por veículo (sincronizado com a aba Map)
   const [raioEntregadorKmInput, setRaioEntregadorKmInput] = useState(
     String(admPlatformRules.raioEntregadorKm)
   );
   const [coberturaEntregaKmInput, setCoberturaEntregaKmInput] = useState(
     String(admPlatformRules.coberturaEntregaKm)
   );
+  const [veiculoKmBicicletaInput, setVeiculoKmBicicletaInput] = useState(
+    String(admPlatformRules.veiculoKmBicicleta)
+  );
+  const [veiculoKmBikeEletricaInput, setVeiculoKmBikeEletricaInput] = useState(
+    String(admPlatformRules.veiculoKmBikeEletrica)
+  );
+  const [veiculoKmMotoInput, setVeiculoKmMotoInput] = useState(
+    String(admPlatformRules.veiculoKmMoto)
+  );
+  const [veiculoKmCarroInput, setVeiculoKmCarroInput] = useState(
+    String(admPlatformRules.veiculoKmCarro)
+  );
   const [coveragePinInput, setCoveragePinInput] = useState('');
 
   useEffect(() => {
     setRaioEntregadorKmInput(String(admPlatformRules.raioEntregadorKm));
     setCoberturaEntregaKmInput(String(admPlatformRules.coberturaEntregaKm));
-  }, [admPlatformRules.raioEntregadorKm, admPlatformRules.coberturaEntregaKm]);
+    setVeiculoKmBicicletaInput(String(admPlatformRules.veiculoKmBicicleta));
+    setVeiculoKmBikeEletricaInput(String(admPlatformRules.veiculoKmBikeEletrica));
+    setVeiculoKmMotoInput(String(admPlatformRules.veiculoKmMoto));
+    setVeiculoKmCarroInput(String(admPlatformRules.veiculoKmCarro));
+  }, [
+    admPlatformRules.raioEntregadorKm,
+    admPlatformRules.coberturaEntregaKm,
+    admPlatformRules.veiculoKmBicicleta,
+    admPlatformRules.veiculoKmBikeEletrica,
+    admPlatformRules.veiculoKmMoto,
+    admPlatformRules.veiculoKmCarro,
+  ]);
 
   // Taxa do Entregador do App (Taxa inicial + Valor por Km, igual ao app da loja)
   const [entregadorAppTaxaInicialInput, setEntregadorAppTaxaInicialInput] = useState(
@@ -1431,6 +1455,10 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     e.preventDefault();
     const entKm = Number(raioEntregadorKmInput.replace(',', '.').trim());
     const cobKm = Number(coberturaEntregaKmInput.replace(',', '.').trim());
+    const bikeKm = normalizeVehicleCoverageKm(veiculoKmBicicletaInput);
+    const ebikeKm = normalizeVehicleCoverageKm(veiculoKmBikeEletricaInput);
+    const motoKm = normalizeVehicleCoverageKm(veiculoKmMotoInput);
+    const carroKm = normalizeVehicleCoverageKm(veiculoKmCarroInput);
     if (!Number.isFinite(entKm) || entKm < 1 || entKm > 100) {
       onNotify('err', 'Informe uma distância válida para o entregador entre 1 e 100 km.');
       return;
@@ -1439,11 +1467,25 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       onNotify('err', 'Informe uma distância de cobertura válida entre 1 e 100 km.');
       return;
     }
+    if (
+      bikeKm === null ||
+      ebikeKm === null ||
+      motoKm === null ||
+      carroKm === null
+    ) {
+      onNotify(
+        'err',
+        'Informe um alcance válido entre 0,5 e 100 km para Bicicleta, Bike elétrica, Moto e Carro.'
+      );
+      return;
+    }
     const cleanPin = coveragePinInput.replace(/\D/g, '').trim();
     if (!/^\d{4}$/.test(cleanPin)) {
       onNotify('err', 'Informe o PIN ADM de 4 dígitos para salvar a distância de cobertura.');
       return;
     }
+    const roundedEnt = Math.round(entKm * 10) / 10;
+    const roundedCob = Math.round(cobKm * 10) / 10;
     const saved = await runAdmCall(
       () =>
         apiFetch('/api/configuracoes', {
@@ -1453,16 +1495,32 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             items: [
               {
                 chave: 'raio_entregador_km',
-                valor: String(Math.round(entKm * 10) / 10),
+                valor: String(roundedEnt),
               },
               {
                 chave: 'cobertura_entrega_km',
-                valor: String(Math.round(cobKm * 10) / 10),
+                valor: String(roundedCob),
+              },
+              {
+                chave: 'veiculo_km_bicicleta',
+                valor: String(bikeKm),
+              },
+              {
+                chave: 'veiculo_km_bike_eletrica',
+                valor: String(ebikeKm),
+              },
+              {
+                chave: 'veiculo_km_moto',
+                valor: String(motoKm),
+              },
+              {
+                chave: 'veiculo_km_carro',
+                valor: String(carroKm),
               },
             ],
           }),
         }),
-      `Cobertura atualizada: entregador até ${Math.round(entKm * 10) / 10} km · radar das lojas ${Math.round(cobKm * 10) / 10} km.`
+      `Cobertura atualizada: teto ${roundedEnt} km · radar ${roundedCob} km · Bike ${bikeKm} km · Bike elét. ${ebikeKm} km · Moto ${motoKm} km · Carro ${carroKm} km.`
     );
     if (saved) {
       setCoveragePinInput('');
@@ -2406,7 +2464,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
               <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                Distância máxima que o entregador pode entregar (km) *
+                Teto geral máximo do entregador (km) *
               </label>
               <input
                 type="number"
@@ -2436,6 +2494,79 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
               />
             </div>
 
+            <div className="sm:col-span-2 rounded-xl border border-orange-100 bg-[#FFF8F2] p-3.5 space-y-2.5">
+              <div>
+                <p className="text-xs font-extrabold text-slate-900">
+                  Alcance separado por Veículo (km)
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Separa a distância máxima de entrega para Bicicleta, Bike elétrica, Moto e Carro (sincronizado com a aba Map).
+                </p>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-emerald-800 mb-1">
+                    Bicicleta (km) *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    max="100"
+                    required
+                    value={veiculoKmBicicletaInput}
+                    onChange={(e) => setVeiculoKmBicicletaInput(e.target.value)}
+                    className="w-full h-9 px-2.5 rounded-lg border border-emerald-200 bg-white text-sm font-mono-num font-extrabold focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-sky-800 mb-1">
+                    Bike elétrica (km) *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    max="100"
+                    required
+                    value={veiculoKmBikeEletricaInput}
+                    onChange={(e) => setVeiculoKmBikeEletricaInput(e.target.value)}
+                    className="w-full h-9 px-2.5 rounded-lg border border-sky-200 bg-white text-sm font-mono-num font-extrabold focus:outline-none focus:border-sky-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#C84A00] mb-1">
+                    Moto (km) *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    max="100"
+                    required
+                    value={veiculoKmMotoInput}
+                    onChange={(e) => setVeiculoKmMotoInput(e.target.value)}
+                    className="w-full h-9 px-2.5 rounded-lg border border-orange-200 bg-white text-sm font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-indigo-800 mb-1">
+                    Carro (km) *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    max="100"
+                    required
+                    value={veiculoKmCarroInput}
+                    onChange={(e) => setVeiculoKmCarroInput(e.target.value)}
+                    className="w-full h-9 px-2.5 rounded-lg border border-indigo-200 bg-white text-sm font-mono-num font-extrabold focus:outline-none focus:border-indigo-600"
+                  />
+                </div>
+              </div>
+            </div>
+
             <div className="sm:col-span-2">
               <label className="block text-[11px] font-bold text-slate-700 mb-1">
                 PIN ADM (4 dígitos) obrigatório para salvar cobertura *
@@ -2461,7 +2592,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             disabled={isWorking || coveragePinInput.length !== 4}
             className="h-10 px-5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
           >
-            Salvar Distância de Cobertura (com PIN)
+            Salvar Cobertura e Alcance por Veículo (com PIN)
           </button>
         </form>
 

@@ -92,12 +92,14 @@ import {
   getDriverVehicleDisplayLabel,
   getEffectiveLojaCoverageKm,
   getPlatformPixConfig,
+  getProximityDispatchQueue,
   isAguaEGasCategory,
   isDeliveryCategory,
   isMercadoPagoProdToken,
   isMercadoPagoTestToken,
   normalizeDriverVehicleType,
   normalizeOptionalCoverageKm,
+  normalizeVehicleCoverageKm,
   parseDeliveryPricingRules,
   parseDriverVehicleChangeRequests,
   parseGfoodPlatformRules,
@@ -1984,7 +1986,17 @@ export async function executeFirestoreApi<T = unknown>(
       ? [{ chave: body.chave, valor: String(body.valor ?? '') }]
       : [];
     const safeItems = rawItems.filter((it) => it.chave !== CAIXA_PIN_CONFIG_KEY);
-    const coverageKeys = new Set(['raio_entregador_km', 'cobertura_entrega_km']);
+    const vehicleCoverageKeys = new Set([
+      'veiculo_km_bicicleta',
+      'veiculo_km_bike_eletrica',
+      'veiculo_km_moto',
+      'veiculo_km_carro',
+    ]);
+    const coverageKeys = new Set([
+      'raio_entregador_km',
+      'cobertura_entrega_km',
+      ...vehicleCoverageKeys,
+    ]);
     const coverageItems = safeItems.filter((it) => coverageKeys.has(it.chave));
     if (coverageItems.length > 0) {
       const pinValid = await verifyCaixaPinFirestore(body.pin);
@@ -1994,27 +2006,41 @@ export async function executeFirestoreApi<T = unknown>(
         );
       }
       for (const item of coverageItems) {
-        const parsedKm = normalizeOptionalCoverageKm(item.valor);
-        if (parsedKm === null) {
-          throw new Error(
-            'Distância de cobertura inválida. Informe um valor entre 1 e 100 km.'
-          );
+        if (vehicleCoverageKeys.has(item.chave)) {
+          const parsedVehicleKm = normalizeVehicleCoverageKm(item.valor);
+          if (parsedVehicleKm === null) {
+            throw new Error(
+              'Alcance por veículo inválido. Informe um valor entre 0,5 e 100 km.'
+            );
+          }
+          item.valor = String(parsedVehicleKm);
+        } else {
+          const parsedKm = normalizeOptionalCoverageKm(item.valor);
+          if (parsedKm === null) {
+            throw new Error(
+              'Distância de cobertura inválida. Informe um valor entre 1 e 100 km.'
+            );
+          }
+          item.valor = String(parsedKm);
         }
-        item.valor = String(parsedKm);
       }
     }
     const saved = await upsertConfiguracoesFirestore(safeItems);
     if (coverageItems.length > 0) {
+      const keyLabels: Record<string, string> = {
+        raio_entregador_km: 'Teto entregador',
+        cobertura_entrega_km: 'Radar lojas',
+        veiculo_km_bicicleta: 'Bicicleta',
+        veiculo_km_bike_eletrica: 'Bike elétrica',
+        veiculo_km_moto: 'Moto',
+        veiculo_km_carro: 'Carro',
+      };
       const summary = coverageItems
-        .map((it) =>
-          it.chave === 'raio_entregador_km'
-            ? `Entregador: ${it.valor} km`
-            : `Radar lojas: ${it.valor} km`
-        )
+        .map((it) => `${keyLabels[it.chave] ?? it.chave}: ${it.valor} km`)
         .join(' · ');
       await appendRegistro(
         'COBERTURA_GLOBAL_ATUALIZADA',
-        `Cobertura global atualizada com PIN ADM (${summary}).`
+        `Cobertura global e alcance por veículo atualizados com PIN ADM (${summary}).`
       );
     }
     return { ok: true, items: saved } as T;
@@ -2046,12 +2072,14 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/adm/set-master-password' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem alterar a senha master ADM.');
     const newPassword = String(body.newPassword ?? '');
     await saveAdmMasterPassword(newPassword);
     return { ok: true, configured: true } as T;
   }
 
   if (pathname === '/api/adm/reset-temp-password' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem gerar senha provisória.');
     const entityType = String(body.entityType ?? '').toUpperCase();
     const id = Number(body.id);
     const tempPassword = `Btm${Math.floor(100000 + Math.random() * 900000)}`;
@@ -2080,6 +2108,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/adm/confirm-user-email' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem confirmar e-mail manualmente.');
     const portal = String(body.portal ?? '').toUpperCase();
     const targetId = Number(body.targetId ?? body.id);
     const colMap: Record<string, string> = {
@@ -2099,11 +2128,13 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/adm/mercadopago/config' && method === 'GET') {
+    await requireAdmCaller('Apenas administradores podem consultar configurações do Mercado Pago.');
     const stored = await getStoredMpConfig();
     return buildMpSummary(stored) as T;
   }
 
   if (pathname === '/api/adm/mercadopago/config' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem alterar configurações do Mercado Pago.');
     return (await saveMercadoPagoConfigFirestore(body)) as T;
   }
 
@@ -2112,6 +2143,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/adm/mercadopago/test-pix' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem executar teste Pix.');
     const valor = Number(body.valor ?? 1);
     const amount = Number.isFinite(valor) && valor > 0 ? Math.round(valor * 100) / 100 : 1;
     const [cfgs, mpStored] = await Promise.all([
@@ -2294,6 +2326,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/adm/caixa/pin' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem alterar o PIN do Caixa.');
     const currentPin = String(body.currentPin ?? '').trim();
     const newPin = String(body.newPin ?? '').trim();
     const confirmPin = String(body.confirmPin ?? newPin).trim();
@@ -2315,6 +2348,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/adm/caixa/migrar-entradas' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem migrar entradas do Caixa.');
     const admNome = String(
       body.admNome || auth.currentUser?.displayName || auth.currentUser?.email || 'ADM'
     ).trim();
@@ -3576,6 +3610,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/adm/sync-lojas-geo' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem sincronizar coordenadas das lojas.');
     const lojas = await listCollection<Loja>('lojas');
     return { ok: true, updated: 0, total: lojas.length } as T;
   }
@@ -3631,6 +3666,7 @@ export async function executeFirestoreApi<T = unknown>(
 
   const giftStatusMatch = pathname.match(/^\/api\/cartoes-presente\/([^/]+)\/status$/);
   if (giftStatusMatch && method === 'PATCH') {
+    await requireAdmCaller('Apenas administradores podem alterar o status de cartões-presente.');
     const cardId = decodeURIComponent(giftStatusMatch[1]);
     const cfgs = await getConfiguracoesFirestore();
     const existing = parseGiftCardsBtm(cfgs);
@@ -4936,21 +4972,119 @@ export async function executeFirestoreApi<T = unknown>(
     return { ok: true, verified: true } as T;
   }
 
-  if (pathname === '/api/entregador/security/verify-face' && method === 'POST') {
+  if (pathname === '/api/entregador/security/save-official-face' && method === 'POST') {
     const entId = Number(body.entregadorId);
+    const callerFace = await resolveCallerAuthContext();
+    if (
+      !callerFace.authenticated ||
+      (!callerFace.isAdm && !callerFace.ownedEntregadorIds.has(entId))
+    ) {
+      throw new Error(
+        'Acesso negado: você só pode cadastrar a selfie oficial da sua própria conta.'
+      );
+    }
     const found = await findDocById<Entregador>('entregadores', entId);
     if (!found) throw new Error('Entregador não encontrado.');
+    const fotoRosto = String(body.fotoRosto ?? '').trim();
+    if (!fotoRosto || !fotoRosto.startsWith('data:image/')) {
+      throw new Error('Selfie facial inválida. Tire a foto pela câmera frontal novamente.');
+    }
     const deviceId = String(body.deviceId ?? '').trim();
+    const devices = deviceId
+      ? Array.from(new Set([...(found.data.dispositivosConfiaveis || []), deviceId]))
+      : found.data.dispositivosConfiaveis || [];
+    const tsFace = nowIso();
+    const updatedEnt: Entregador = {
+      ...found.data,
+      fotoRosto,
+      dispositivosConfiaveis: devices,
+      ultimoLoginEm: tsFace,
+      ultimoDispositivo: String(body.deviceInfo ?? deviceId),
+    };
+    await putDoc('entregadores', found.docId, {
+      fotoRosto,
+      dispositivosConfiaveis: devices,
+      ultimoLoginEm: tsFace,
+      ultimoDispositivo: updatedEnt.ultimoDispositivo,
+    });
+    const loginId = generateNumericId();
+    await putDoc('entregadorLogins', String(loginId), {
+      id: loginId,
+      entregadorId: found.data.id,
+      email: found.data.email,
+      nome: found.data.nome,
+      deviceId,
+      deviceInfo: updatedEnt.ultimoDispositivo,
+      ipAddress: '',
+      lat: null,
+      lng: null,
+      localizacaoTexto: 'Cadastro oficial de rosto',
+      novoDispositivo: false,
+      rostoReconhecido: true,
+      sucesso: true,
+      motivo: 'Selfie oficial registrada pelo entregador',
+      createdAt: tsFace,
+    });
+    return { ok: true, entregador: updatedEnt } as T;
+  }
+
+  if (pathname === '/api/entregador/security/verify-face' && method === 'POST') {
+    const entId = Number(body.entregadorId);
+    const callerVerify = await resolveCallerAuthContext();
+    if (
+      !callerVerify.authenticated ||
+      (!callerVerify.isAdm && !callerVerify.ownedEntregadorIds.has(entId))
+    ) {
+      throw new Error(
+        'Acesso negado: você só pode verificar o rosto da sua própria conta de entregador.'
+      );
+    }
+    const found = await findDocById<Entregador>('entregadores', entId);
+    if (!found) throw new Error('Entregador não encontrado.');
+    const matched = body.matched !== false;
+    const deviceId = String(body.deviceId ?? '').trim();
+    const deviceInfo = String(body.deviceInfo ?? deviceId);
+    const parsedLat = Number.isFinite(Number(body.lat)) ? Number(body.lat) : null;
+    const parsedLng = Number.isFinite(Number(body.lng)) ? Number(body.lng) : null;
+    const tsVerify = nowIso();
+
+    if (!matched) {
+      const loginId = generateNumericId();
+      await putDoc('entregadorLogins', String(loginId), {
+        id: loginId,
+        entregadorId: found.data.id,
+        email: found.data.email,
+        nome: found.data.nome,
+        deviceId,
+        deviceInfo,
+        ipAddress: '',
+        lat: parsedLat,
+        lng: parsedLng,
+        localizacaoTexto:
+          parsedLat !== null && parsedLng !== null
+            ? `${parsedLat.toFixed(4)}, ${parsedLng.toFixed(4)}`
+            : 'GPS não informado',
+        novoDispositivo: Boolean(
+          deviceId && !(found.data.dispositivosConfiaveis || []).includes(deviceId)
+        ),
+        rostoReconhecido: false,
+        sucesso: false,
+        motivo: String(body.reason || 'Rosto não reconhecido na verificação facial'),
+        createdAt: tsVerify,
+      });
+      return { verified: false } as T;
+    }
+
     const devices = deviceId
       ? Array.from(new Set([...(found.data.dispositivosConfiaveis || []), deviceId]))
       : found.data.dispositivosConfiaveis || [];
     const updatedEnt: Entregador = {
       ...found.data,
       dispositivosConfiaveis: devices,
-      ultimoLoginEm: nowIso(),
-      ultimoDispositivo: String(body.deviceInfo ?? deviceId),
-      ultimoLoginLat: Number.isFinite(Number(body.lat)) ? Number(body.lat) : null,
-      ultimoLoginLng: Number.isFinite(Number(body.lng)) ? Number(body.lng) : null,
+      ultimoLoginEm: tsVerify,
+      ultimoDispositivo: deviceInfo,
+      ultimoLoginLat: parsedLat,
+      ultimoLoginLng: parsedLng,
     };
     await putDoc('entregadores', found.docId, {
       dispositivosConfiaveis: devices,
@@ -4971,14 +5105,14 @@ export async function executeFirestoreApi<T = unknown>(
       lat: updatedEnt.ultimoLoginLat,
       lng: updatedEnt.ultimoLoginLng,
       localizacaoTexto:
-        updatedEnt.ultimoLoginLat !== null
-          ? `${updatedEnt.ultimoLoginLat.toFixed(4)}, ${updatedEnt.ultimoLoginLng?.toFixed(4)}`
+        updatedEnt.ultimoLoginLat !== null && updatedEnt.ultimoLoginLng !== null
+          ? `${updatedEnt.ultimoLoginLat.toFixed(4)}, ${updatedEnt.ultimoLoginLng.toFixed(4)}`
           : 'GPS não informado',
       novoDispositivo: false,
       rostoReconhecido: true,
       sucesso: true,
       motivo: 'Verificado pelo app',
-      createdAt: nowIso(),
+      createdAt: tsVerify,
     });
     return { verified: true, entregador: updatedEnt } as T;
   }
@@ -5542,6 +5676,7 @@ export async function executeFirestoreApi<T = unknown>(
 
   // Auditoria e correção retroativa de pedidos que usaram Saldo BTM sem baixar no banco
   if (pathname === '/api/adm/clientes/auditar-saldo-retroativo' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem auditar saldos retroativos.');
     const dryRun = body.dryRun !== false;
     const zerarAbusadores = Boolean(body.zerarAbusadores);
     const [allPedidos, allClientes, allTransacoesSnap] = await Promise.all([
@@ -5750,6 +5885,7 @@ export async function executeFirestoreApi<T = unknown>(
   // 11. CUPONS, NOTIFICAÇÕES, SUPORTE, FEEDBACKS
   // ------------------------------------------
   if (pathname === '/api/cupons' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem criar cupons.');
     const cleanCode = String(body.codigo ?? '')
       .trim()
       .toUpperCase()
@@ -5797,6 +5933,7 @@ export async function executeFirestoreApi<T = unknown>(
 
   const cupomMatch = pathname.match(/^\/api\/cupons\/(\d+)$/);
   if (cupomMatch && method === 'PATCH') {
+    await requireAdmCaller('Apenas administradores podem editar cupons.');
     const id = Number(cupomMatch[1]);
     const found = await findDocById<Cupom>('cupons', id);
     if (!found) throw new Error('Cupom não encontrado.');
@@ -5814,6 +5951,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (cupomMatch && method === 'DELETE') {
+    await requireAdmCaller('Apenas administradores podem excluir cupons.');
     const id = Number(cupomMatch[1]);
     const found = await findDocById<Cupom>('cupons', id);
     if (found) await removeDoc('cupons', found.docId);
@@ -5821,11 +5959,27 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/notificacoes' && method === 'POST') {
+    const callerNotif = await resolveCallerAuthContext();
+    if (!callerNotif.authenticated) {
+      throw new Error('Sessão expirada. Faça login novamente.');
+    }
+    const reqPortal = (body.portal as Notificacao['portal']) || 'ALL';
+    const reqTargetId = body.targetId ? Number(body.targetId) : null;
+    if (!callerNotif.isAdm) {
+      const ownsTarget =
+        reqTargetId !== null &&
+        ((reqPortal === 'CLIENTE' && callerNotif.ownedClienteIds.has(reqTargetId)) ||
+          (reqPortal === 'LOJA' && callerNotif.ownedLojaIds.has(reqTargetId)) ||
+          (reqPortal === 'ENTREGADOR' && callerNotif.ownedEntregadorIds.has(reqTargetId)));
+      if (!ownsTarget) {
+        throw new Error('Apenas administradores podem enviar avisos gerais.');
+      }
+    }
     const id = generateNumericId();
     const notif: Notificacao = {
       id,
-      portal: (body.portal as Notificacao['portal']) || 'ALL',
-      targetId: body.targetId ? Number(body.targetId) : null,
+      portal: reqPortal,
+      targetId: reqTargetId,
       cidade: String(body.cidade ?? '').trim(),
       expiresAt: body.expiresAt ? String(body.expiresAt) : null,
       titulo: String(body.titulo ?? 'Aviso BTMFood').trim(),
@@ -5838,6 +5992,10 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/notificacoes/ler' && method === 'POST') {
+    const callerRead = await resolveCallerAuthContext();
+    if (!callerRead.authenticated) {
+      throw new Error('Sessão expirada. Faça login novamente.');
+    }
     const portalFilter = String(body.portal ?? '').toUpperCase();
     const targetFilter = body.targetId ? Number(body.targetId) : null;
     const all = await listCollection<Notificacao>('notificacoes', 200);
@@ -5856,21 +6014,55 @@ export async function executeFirestoreApi<T = unknown>(
 
   const notifIdMatch = pathname.match(/^\/api\/notificacoes\/(\d+)$/);
   if (notifIdMatch && method === 'DELETE') {
+    const callerDelNotif = await resolveCallerAuthContext();
+    if (!callerDelNotif.authenticated) {
+      throw new Error('Sessão expirada. Faça login novamente.');
+    }
     const id = Number(notifIdMatch[1]);
     const found = await findDocById<Notificacao>('notificacoes', id);
-    if (found) await removeDoc('notificacoes', found.docId);
+    if (found) {
+      const n = found.data;
+      const ownsTarget =
+        n.targetId !== null &&
+        n.targetId !== undefined &&
+        ((n.portal === 'CLIENTE' && callerDelNotif.ownedClienteIds.has(Number(n.targetId))) ||
+          (n.portal === 'LOJA' && callerDelNotif.ownedLojaIds.has(Number(n.targetId))) ||
+          (n.portal === 'ENTREGADOR' && callerDelNotif.ownedEntregadorIds.has(Number(n.targetId))));
+      if (callerDelNotif.isAdm || ownsTarget) {
+        await removeDoc('notificacoes', found.docId);
+      } else {
+        await putDoc('notificacoes', found.docId, { lida: true });
+      }
+    }
     return { ok: true } as T;
   }
 
   if (pathname === '/api/notificacoes' && method === 'DELETE') {
+    const callerDelAll = await resolveCallerAuthContext();
+    if (!callerDelAll.authenticated) {
+      throw new Error('Sessão expirada. Faça login novamente.');
+    }
     const portalFilter = (parsedUrl.searchParams.get('portal') || '').toUpperCase();
     const all = await listCollection<Notificacao>('notificacoes', 200);
     const batch = writeBatch(db);
     let count = 0;
     for (const n of all) {
       if (portalFilter && n.portal !== 'ALL' && n.portal !== portalFilter) continue;
-      batch.delete(doc(db, 'notificacoes', String(n.id)));
-      count += 1;
+      if (callerDelAll.isAdm) {
+        batch.delete(doc(db, 'notificacoes', String(n.id)));
+        count += 1;
+      } else {
+        const ownsTarget =
+          n.targetId !== null &&
+          n.targetId !== undefined &&
+          ((n.portal === 'CLIENTE' && callerDelAll.ownedClienteIds.has(Number(n.targetId))) ||
+            (n.portal === 'LOJA' && callerDelAll.ownedLojaIds.has(Number(n.targetId))) ||
+            (n.portal === 'ENTREGADOR' && callerDelAll.ownedEntregadorIds.has(Number(n.targetId))));
+        if (ownsTarget) {
+          batch.delete(doc(db, 'notificacoes', String(n.id)));
+          count += 1;
+        }
+      }
     }
     if (count > 0) await batch.commit();
     return { ok: true } as T;
@@ -6103,7 +6295,8 @@ export async function executeFirestoreApi<T = unknown>(
       loja,
       entregadores,
       [],
-      platformRules
+      platformRules,
+      finalPricing.distanciaKm
     );
 
     const quote: ClientPricingQuote = {
@@ -7136,6 +7329,14 @@ export async function executeFirestoreApi<T = unknown>(
           const pSnap = await tx.get(pedidoRef);
           const freshP = (pSnap.exists() ? pSnap.data() : pedido) as Pedido;
           if (
+            freshP.status === 'AGUARDANDO_CONFIRMACAO' ||
+            !isPedidoConfirmedPaid(freshP)
+          ) {
+            throw new Error(
+              'Pagamento ainda não confirmado pelo cliente. Não é possível aceitar este pedido.'
+            );
+          }
+          if (
             freshP.status === 'CANCELADO' ||
             freshP.status === 'ENTREGUE' ||
             freshP.status === 'DEVOLVIDO' ||
@@ -7299,6 +7500,11 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     if (action === 'chamar-entregador' && method === 'POST') {
+      const callerCall = await resolveCallerAuthContext();
+      const ownsStoreForCall = callerCall.ownedLojaIds.has(Number(pedido.lojaId));
+      if (!callerCall.authenticated || (!callerCall.isAdm && !ownsStoreForCall)) {
+        throw new Error('Acesso negado: apenas a loja titular ou o ADM pode chamar entregador.');
+      }
       if (pedido.status === 'AGUARDANDO_CONFIRMACAO' || !isPedidoConfirmedPaid(pedido)) {
         throw new Error(
           'Pagamento ainda não confirmado pelo cliente. Não é possível chamar entregador para este pedido.'
@@ -7310,10 +7516,10 @@ export async function executeFirestoreApi<T = unknown>(
         getConfiguracoesFirestore(),
       ]);
       const platformRules = parseGfoodPlatformRules(cfgs);
-      const avail = getAvailableDriversForStore(
+      const avail = getProximityDispatchQueue(
+        pedido,
         loja?.data,
         entregadores,
-        pedido.recusadoPorIds || [],
         platformRules
       );
       const nextDriverId = body.entregadorId
@@ -7439,6 +7645,11 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     if (action === 'gerar-codigo-devolucao' && method === 'POST') {
+      const callerGenDev = await resolveCallerAuthContext();
+      const ownsStoreGenDev = callerGenDev.ownedLojaIds.has(Number(pedido.lojaId));
+      if (!callerGenDev.authenticated || (!callerGenDev.isAdm && !ownsStoreGenDev)) {
+        throw new Error('Acesso negado: apenas a loja titular ou o ADM pode gerar o código de devolução.');
+      }
       const code = String(Math.floor(1000 + Math.random() * 9000));
       await putDoc('pedidos', found.docId, {
         codigoDevolucaoLoja: code,
@@ -7451,6 +7662,22 @@ export async function executeFirestoreApi<T = unknown>(
       (action === 'devolver-com-codigo' || action === 'resolver-devolucao') &&
       method === 'POST'
     ) {
+      const callerDevRes = await resolveCallerAuthContext();
+      const ownsStoreDev = callerDevRes.ownedLojaIds.has(Number(pedido.lojaId));
+      const ownsDriverDev =
+        pedido.entregadorId !== null &&
+        pedido.entregadorId !== undefined &&
+        callerDevRes.ownedEntregadorIds.has(Number(pedido.entregadorId));
+      if (action === 'resolver-devolucao') {
+        if (!callerDevRes.authenticated || (!callerDevRes.isAdm && !ownsStoreDev)) {
+          throw new Error('Acesso negado: apenas a loja titular ou o ADM pode resolver devolução.');
+        }
+      } else if (
+        !callerDevRes.authenticated ||
+        (!callerDevRes.isAdm && !ownsStoreDev && !ownsDriverDev)
+      ) {
+        throw new Error('Acesso negado: você não tem permissão para confirmar esta devolução.');
+      }
       if (
         action === 'devolver-com-codigo' &&
         pedido.codigoDevolucaoLoja &&
@@ -7458,8 +7685,11 @@ export async function executeFirestoreApi<T = unknown>(
       ) {
         throw new Error('Código de devolução da loja incorreto.');
       }
+      const rawOutcome = String(
+        body.resultado ?? body.status ?? 'DEVOLVIDO'
+      ).trim().toUpperCase();
       const nextStatus =
-        body.status === 'NAO_DEVOLVIDO' ? 'NAO_DEVOLVIDO' : 'DEVOLVIDO';
+        rawOutcome === 'NAO_DEVOLVIDO' ? 'NAO_DEVOLVIDO' : 'DEVOLVIDO';
       const ts = nowIso();
       const pedidoRef = doc(db, 'pedidos', found.docId);
       const entDoc = pedido.entregadorId
@@ -7937,6 +8167,23 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     if (action === 'mensagens' && method === 'POST') {
+      const callerMsg = await resolveCallerAuthContext();
+      const isParticipant =
+        callerMsg.isAdm ||
+        callerMsg.ownedLojaIds.has(Number(pedido.lojaId)) ||
+        (pedido.clienteId !== null &&
+          pedido.clienteId !== undefined &&
+          callerMsg.ownedClienteIds.has(Number(pedido.clienteId))) ||
+        (pedido.entregadorId !== null &&
+          pedido.entregadorId !== undefined &&
+          callerMsg.ownedEntregadorIds.has(Number(pedido.entregadorId)));
+      if (!callerMsg.authenticated || !isParticipant) {
+        throw new Error('Acesso negado: você não participa do chat deste pedido.');
+      }
+      const cleanMsg = String(body.mensagem ?? '').trim();
+      if (!cleanMsg) {
+        throw new Error('Digite uma mensagem antes de enviar.');
+      }
       const msgId = generateNumericId();
       const msg: PedidoMensagem = {
         id: msgId,
@@ -7946,7 +8193,7 @@ export async function executeFirestoreApi<T = unknown>(
         remetenteNome: String(
           body.remetenteNome || auth.currentUser?.displayName || 'Usuário'
         ).trim(),
-        mensagem: String(body.mensagem ?? '').trim(),
+        mensagem: cleanMsg.slice(0, 1000),
         createdAt: nowIso(),
       };
       await putDoc(
@@ -7971,6 +8218,10 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/signature-review/resubmit' && method === 'POST') {
+    const callerResub = await resolveCallerAuthContext();
+    if (!callerResub.authenticated) {
+      throw new Error('Sessão expirada. Faça login novamente.');
+    }
     const portal = String(body.portal ?? 'LOJA').toUpperCase();
     const targetId = String(body.targetId ?? auth.currentUser?.uid ?? Date.now());
     const docId = `${portal}_${targetId}`;
@@ -7990,6 +8241,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/adm/signature-reviews' && method === 'GET') {
+    await requireAdmCaller('Apenas administradores podem visualizar revisões de assinatura.');
     return (await listCollection<Record<string, unknown>>('signatureReviews', 200)) as T;
   }
 
@@ -7997,6 +8249,7 @@ export async function executeFirestoreApi<T = unknown>(
     /^\/api\/adm\/signature-reviews\/([^/]+)\/([^/]+)$/
   );
   if (sigAdmMatch && method === 'PATCH') {
+    await requireAdmCaller('Apenas administradores podem aprovar ou recusar assinaturas.');
     const docId = `${decodeURIComponent(sigAdmMatch[1])}_${decodeURIComponent(sigAdmMatch[2])}`;
     await putDoc('signatureReviews', docId, {
       status: String(body.status ?? 'APROVADO'),

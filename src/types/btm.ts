@@ -174,18 +174,37 @@ export interface DriverVehicleChangeRequest {
   observacaoAdmin?: string;
 }
 
+export interface VehicleCoverageLimits {
+  veiculoKmBicicleta: number;
+  veiculoKmBikeEletrica: number;
+  veiculoKmMoto: number;
+  veiculoKmCarro: number;
+}
+
+export function normalizeVehicleCoverageKm(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const parsed = Number(String(raw).replace(',', '.').trim());
+  if (!Number.isFinite(parsed) || parsed < 0.5 || parsed > 100) return null;
+  return Math.round(parsed * 10) / 10;
+}
+
 export function normalizeDriverVehicleType(
   raw: string | null | undefined
 ): DriverVehicleType {
   const norm = String(raw ?? 'MOTO').trim().toUpperCase();
-  if (norm === 'BICICLETA' || norm.includes('BICICLETA')) return 'BICICLETA';
   if (
     norm === 'BIKE_ELETRICA' ||
     norm.includes('ELETRICA') ||
-    norm.includes('ELÉTRICA') ||
-    norm.includes('BIKE')
+    norm.includes('ELÉTRICA')
   ) {
     return 'BIKE_ELETRICA';
+  }
+  if (
+    norm === 'BICICLETA' ||
+    norm.includes('BICICLETA') ||
+    norm.includes('BIKE')
+  ) {
+    return 'BICICLETA';
   }
   if (norm === 'CARRO' || norm.includes('CARRO')) return 'CARRO';
   return 'MOTO';
@@ -481,6 +500,53 @@ export function getEffectiveLojaCoverageKm(
   const fromRules = normalizeOptionalCoverageKm(platformRules?.coberturaEntregaKm);
   if (fromRules !== null) return fromRules;
   return MAX_DELIVERY_DISTANCE_KM;
+}
+
+export interface EffectiveDriverReach {
+  vehicleType: DriverVehicleType;
+  vehicleLabel: string;
+  vehicleMaxKm: number;
+  lojaDispatchKm: number;
+  effectiveMaxKm: number;
+}
+
+export function getEffectiveDriverMaxKm(
+  entregador: Pick<Entregador, 'tipoVeiculo' | 'veiculo'> | null | undefined,
+  loja?: Pick<Loja, 'raioEntregadorKm'> | null,
+  platformRules?: Partial<
+    Pick<
+      GfoodPlatformRules,
+      | 'raioEntregadorKm'
+      | 'veiculoKmBicicleta'
+      | 'veiculoKmBikeEletrica'
+      | 'veiculoKmMoto'
+      | 'veiculoKmCarro'
+    >
+  > | null,
+  fallbackGlobalDispatchKm?: number
+): EffectiveDriverReach {
+  const vehicleType = normalizeDriverVehicleType(
+    entregador?.tipoVeiculo || entregador?.veiculo
+  );
+  const vehicleLabel = getDriverVehicleDisplayLabel(
+    vehicleType,
+    entregador?.veiculo
+  );
+  const vehicleMaxKm = getVehicleMaxKm(vehicleType, platformRules ?? undefined);
+  const lojaDispatchKm = getEffectiveLojaDispatchRadiusKm(
+    loja,
+    platformRules && typeof platformRules.raioEntregadorKm === 'number'
+      ? { raioEntregadorKm: platformRules.raioEntregadorKm }
+      : undefined,
+    fallbackGlobalDispatchKm
+  );
+  return {
+    vehicleType,
+    vehicleLabel,
+    vehicleMaxKm,
+    lojaDispatchKm,
+    effectiveMaxKm: Math.min(lojaDispatchKm, vehicleMaxKm),
+  };
 }
 
 export interface Entregador {
@@ -1195,10 +1261,22 @@ export function parseGfoodPlatformRules(
     fatorAte2kmPct: Math.min(200, Math.max(1, numMap.fator_ate_2km_pct ?? 60)),
     aplicarFatorAte2km:
       String(strMap.aplicar_fator_ate_2km ?? 'false').toLowerCase() === 'true',
-    veiculoKmBicicleta: Math.max(0.5, numMap.veiculo_km_bicicleta ?? 2),
-    veiculoKmBikeEletrica: Math.max(0.5, numMap.veiculo_km_bike_eletrica ?? 4),
-    veiculoKmMoto: Math.max(0.5, numMap.veiculo_km_moto ?? 7),
-    veiculoKmCarro: Math.max(0.5, numMap.veiculo_km_carro ?? 9),
+    veiculoKmBicicleta: Math.min(
+      100,
+      Math.max(0.5, Math.round((numMap.veiculo_km_bicicleta ?? 2) * 10) / 10)
+    ),
+    veiculoKmBikeEletrica: Math.min(
+      100,
+      Math.max(0.5, Math.round((numMap.veiculo_km_bike_eletrica ?? 4) * 10) / 10)
+    ),
+    veiculoKmMoto: Math.min(
+      100,
+      Math.max(0.5, Math.round((numMap.veiculo_km_moto ?? 7) * 10) / 10)
+    ),
+    veiculoKmCarro: Math.min(
+      100,
+      Math.max(0.5, Math.round((numMap.veiculo_km_carro ?? 9) * 10) / 10)
+    ),
     valorMinParcelamentoCartao: Math.max(
       1,
       numMap.valor_min_parcelamento_cartao ?? 50
@@ -1255,11 +1333,11 @@ export function parseGfoodPlatformRules(
 
 export function getVehicleMaxKm(
   tipoVeiculo: string | null | undefined,
-  rules?: GfoodPlatformRules
+  rules?: Partial<VehicleCoverageLimits>
 ): number {
-  const norm = String(tipoVeiculo ?? 'MOTO').trim().toUpperCase();
+  const norm = normalizeDriverVehicleType(tipoVeiculo);
   if (norm === 'BICICLETA') return rules?.veiculoKmBicicleta ?? 2;
-  if (norm === 'BIKE_ELETRICA' || norm === 'BIKE ELÉTRICA') {
+  if (norm === 'BIKE_ELETRICA') {
     return rules?.veiculoKmBikeEletrica ?? 4;
   }
   if (norm === 'CARRO') return rules?.veiculoKmCarro ?? 9;
@@ -2459,19 +2537,24 @@ export interface ProximityCandidate {
   entregador: Entregador;
   distanciaKm: number;
   maxKm: number;
+  vehicleType?: DriverVehicleType;
+  vehicleMaxKm?: number;
 }
 
 export function getAvailableDriversForStore(
   loja: Loja | undefined,
   entregadores: Entregador[],
   recusadoPorIds: number[] = [],
-  platformRules?: GfoodPlatformRules
+  platformRules?: GfoodPlatformRules,
+  routeDistanceKm?: number | null
 ): ProximityCandidate[] {
   if (!loja) return [];
   const recusados = new Set(recusadoPorIds);
   const now = Date.now();
-
-  const dispatchRadiusKm = getEffectiveLojaDispatchRadiusKm(loja, platformRules);
+  const hasRouteKm =
+    typeof routeDistanceKm === 'number' &&
+    Number.isFinite(routeDistanceKm) &&
+    routeDistanceKm > 0;
 
   return entregadores
     .filter((e) => {
@@ -2487,13 +2570,20 @@ export function getAvailableDriversForStore(
       );
     })
     .map((e) => {
+      const reach = getEffectiveDriverMaxKm(e, loja, platformRules);
       return {
         entregador: e,
         distanciaKm: haversineKm(loja.lat, loja.lng, e.lat as number, e.lng as number),
-        maxKm: dispatchRadiusKm,
+        maxKm: reach.effectiveMaxKm,
+        vehicleType: reach.vehicleType,
+        vehicleMaxKm: reach.vehicleMaxKm,
       };
     })
-    .filter((item) => item.distanciaKm <= dispatchRadiusKm)
+    .filter((item) => {
+      if (item.distanciaKm > item.maxKm) return false;
+      if (hasRouteKm && (routeDistanceKm as number) > item.maxKm) return false;
+      return true;
+    })
     .sort((a, b) => {
       if (a.distanciaKm !== b.distanciaKm) {
         return a.distanciaKm - b.distanciaKm;
@@ -2512,19 +2602,28 @@ export function getProximityDispatchQueue(
   if (pedido.tipoEntrega === 'RETIRADA' || pedido.entregadorOrigem === 'PROPRIO') {
     return [];
   }
-  const dispatchRadiusKm = getEffectiveLojaDispatchRadiusKm(loja, platformRules);
   const hasDestino =
     Number.isFinite(pedido.destinoLat) &&
     Number.isFinite(pedido.destinoLng) &&
     (pedido.destinoLat !== 0 || pedido.destinoLng !== 0);
+  const routeKm =
+    typeof pedido.distanciaKm === 'number' &&
+    Number.isFinite(pedido.distanciaKm) &&
+    pedido.distanciaKm > 0
+      ? pedido.distanciaKm
+      : hasDestino
+      ? haversineKm(loja.lat, loja.lng, pedido.destinoLat, pedido.destinoLng)
+      : 0;
 
   const list = getAvailableDriversForStore(
     loja,
     entregadores,
     pedido.recusadoPorIds ?? [],
-    platformRules
+    platformRules,
+    routeKm
   ).filter((item) => {
-    if (item.distanciaKm > dispatchRadiusKm) return false;
+    if (item.distanciaKm > item.maxKm) return false;
+    if (routeKm > 0 && routeKm > item.maxKm) return false;
     if (hasDestino && item.entregador.lat !== null && item.entregador.lng !== null) {
       const distCliente = haversineKm(
         pedido.destinoLat,
@@ -2532,7 +2631,7 @@ export function getProximityDispatchQueue(
         item.entregador.lat,
         item.entregador.lng
       );
-      if (distCliente > dispatchRadiusKm) return false;
+      if (distCliente > item.maxKm) return false;
     }
     return true;
   });
@@ -3165,13 +3264,14 @@ export interface SignatureReviewRecord {
 }
 
 export const DRIVER_SIGNUP_VEHICLE_OPTIONS: Array<{
-  id: 'BICICLETA' | 'BIKE_ELETRICA' | 'MOTO';
+  id: DriverVehicleType;
   label: string;
   defaultMaxKm: number;
 }> = [
   { id: 'BICICLETA', label: 'Bicicleta', defaultMaxKm: 2 },
   { id: 'BIKE_ELETRICA', label: 'Bike elétrica', defaultMaxKm: 4 },
   { id: 'MOTO', label: 'Moto', defaultMaxKm: 7 },
+  { id: 'CARRO', label: 'Carro', defaultMaxKm: 9 },
 ];
 
 export const DELIVERY_AUTO_CONFIRM_MS = 3 * 60 * 60 * 1000; // 3 horas

@@ -4737,10 +4737,20 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               }
               coverageKm={admPlatformRules.coberturaEntregaKm}
               dispatchRadiusKm={admPlatformRules.raioEntregadorKm}
+              vehicleCoverageKm={{
+                veiculoKmBicicleta: admPlatformRules.veiculoKmBicicleta,
+                veiculoKmBikeEletrica: admPlatformRules.veiculoKmBikeEletrica,
+                veiculoKmMoto: admPlatformRules.veiculoKmMoto,
+                veiculoKmCarro: admPlatformRules.veiculoKmCarro,
+              }}
               canEditCoverage={isMainAdmin}
               onSaveCoverageKm={async ({
                 raioEntregadorKm,
                 coberturaEntregaKm,
+                veiculoKmBicicleta,
+                veiculoKmBikeEletrica,
+                veiculoKmMoto,
+                veiculoKmCarro,
                 pin,
               }) => {
                 await apiFetch('/api/configuracoes', {
@@ -4756,13 +4766,29 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                         chave: 'cobertura_entrega_km',
                         valor: String(coberturaEntregaKm),
                       },
+                      {
+                        chave: 'veiculo_km_bicicleta',
+                        valor: String(veiculoKmBicicleta),
+                      },
+                      {
+                        chave: 'veiculo_km_bike_eletrica',
+                        valor: String(veiculoKmBikeEletrica),
+                      },
+                      {
+                        chave: 'veiculo_km_moto',
+                        valor: String(veiculoKmMoto),
+                      },
+                      {
+                        chave: 'veiculo_km_carro',
+                        valor: String(veiculoKmCarro),
+                      },
                     ],
                   }),
                 });
                 await onRefresh();
                 onNotify(
                   'ok',
-                  `Distância de cobertura salva: entregador até ${raioEntregadorKm} km · radar das lojas ${coberturaEntregaKm} km.`
+                  `Cobertura salva: teto ${raioEntregadorKm} km · radar ${coberturaEntregaKm} km · Bike ${veiculoKmBicicleta} km · Bike elét. ${veiculoKmBikeEletrica} km · Moto ${veiculoKmMoto} km · Carro ${veiculoKmCarro} km.`
                 );
               }}
               onSaveStoreCoverageKm={async ({

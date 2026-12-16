@@ -2671,9 +2671,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         currentLoja ?? undefined,
         data.entregadores,
         [],
-        platformRules
+        platformRules,
+        currentLojaDistKm
       ),
-    [currentLoja, data.entregadores, platformRules]
+    [currentLoja, data.entregadores, platformRules, currentLojaDistKm]
   );
 
   const availableDriversCount = serverQuote

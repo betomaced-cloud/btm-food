@@ -24,6 +24,7 @@ import { FaceCameraCapture } from './FaceCameraCapture';
 
 const VEHICLE_OPTIONS: Array<{ id: DriverVehicleType; label: string }> = [
   { id: 'MOTO', label: 'Moto' },
+  { id: 'CARRO', label: 'Carro' },
   { id: 'BIKE_ELETRICA', label: 'Bike elétrica' },
   { id: 'BICICLETA', label: 'Bicicleta' },
 ];

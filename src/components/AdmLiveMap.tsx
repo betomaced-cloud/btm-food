@@ -10,11 +10,14 @@ import {
 } from '@vis.gl/react-google-maps';
 import {
   AlertCircle,
+  Bike,
+  Car,
   Crosshair,
   Home,
   KeyRound,
   Lock,
   MapPin,
+  Motorbike,
   Navigation,
   Radar,
   Radio,
@@ -26,17 +29,24 @@ import {
   Store,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   Cliente,
+  DriverVehicleType,
   Entregador,
   Loja,
   MAX_DELIVERY_DISTANCE_KM,
   MAX_DISPATCH_RADIUS_KM,
+  VehicleCoverageLimits,
+  getDriverVehicleDisplayLabel,
+  getEffectiveDriverMaxKm,
   getEffectiveLojaCoverageKm,
   getEffectiveLojaDispatchRadiusKm,
   haversineKm,
+  normalizeDriverVehicleType,
   normalizeOptionalCoverageKm,
+  normalizeVehicleCoverageKm,
 } from '../types/btm.ts';
 import {
   FirestoreDriverGpsDoc,
@@ -61,10 +71,15 @@ interface AdmLiveMapProps {
   clientes?: Cliente[];
   coverageKm?: number;
   dispatchRadiusKm?: number;
+  vehicleCoverageKm?: VehicleCoverageLimits;
   canEditCoverage?: boolean;
   onSaveCoverageKm?: (next: {
     raioEntregadorKm: number;
     coberturaEntregaKm: number;
+    veiculoKmBicicleta: number;
+    veiculoKmBikeEletrica: number;
+    veiculoKmMoto: number;
+    veiculoKmCarro: number;
     pin: string;
   }) => Promise<void>;
   onSaveStoreCoverageKm?: (next: {
@@ -86,6 +101,8 @@ interface AdmLiveDriverEntry {
   id: number;
   nome: string;
   veiculo: string;
+  tipoVeiculo: DriverVehicleType;
+  vehicleLabel: string;
   status: string;
   gpsAtivo: boolean;
   lat: number;
@@ -98,6 +115,7 @@ interface RankedDriverEntry {
   entregador: AdmLiveDriverEntry;
   distKm: number | null;
   refLojaNome: string | null;
+  effectiveMaxKm: number;
 }
 
 interface AdmClientMapEntry {
@@ -476,12 +494,20 @@ const MapCameraController: React.FC<MapCameraControllerProps> = ({
   return null;
 };
 
+const DEFAULT_VEHICLE_COVERAGE_KM: VehicleCoverageLimits = {
+  veiculoKmBicicleta: 2,
+  veiculoKmBikeEletrica: 4,
+  veiculoKmMoto: 7,
+  veiculoKmCarro: 9,
+};
+
 export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
   lojas,
   entregadores,
   clientes = [],
   coverageKm = MAX_DELIVERY_DISTANCE_KM,
   dispatchRadiusKm = MAX_DISPATCH_RADIUS_KM,
+  vehicleCoverageKm = DEFAULT_VEHICLE_COVERAGE_KM,
   canEditCoverage = false,
   onSaveCoverageKm,
   onSaveStoreCoverageKm,
@@ -502,6 +528,18 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
   const [storeRadarKmDraft, setStoreRadarKmDraft] = useState<string>(() =>
     String(coverageKm)
   );
+  const [bikeKmDraft, setBikeKmDraft] = useState<string>(() =>
+    String(vehicleCoverageKm.veiculoKmBicicleta)
+  );
+  const [ebikeKmDraft, setEbikeKmDraft] = useState<string>(() =>
+    String(vehicleCoverageKm.veiculoKmBikeEletrica)
+  );
+  const [motoKmDraft, setMotoKmDraft] = useState<string>(() =>
+    String(vehicleCoverageKm.veiculoKmMoto)
+  );
+  const [carroKmDraft, setCarroKmDraft] = useState<string>(() =>
+    String(vehicleCoverageKm.veiculoKmCarro)
+  );
   const [savingCoverage, setSavingCoverage] = useState(false);
   const [coverageError, setCoverageError] = useState<string | null>(null);
   // Modal de confirmação de PIN ADM (4 dígitos) para salvar cobertura global
@@ -511,6 +549,10 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
   const [pendingGlobalCoverage, setPendingGlobalCoverage] = useState<{
     raioEntregadorKm: number;
     coberturaEntregaKm: number;
+    veiculoKmBicicleta: number;
+    veiculoKmBikeEletrica: number;
+    veiculoKmMoto: number;
+    veiculoKmCarro: number;
   } | null>(null);
 
   // Modal de edição de cobertura específica da loja (entregador + radar/entrega) com PIN ADM (4 dígitos)
@@ -556,6 +598,18 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     setStoreRadarKmDraft(String(coverageKm));
   }, [coverageKm]);
 
+  useEffect(() => {
+    setBikeKmDraft(String(vehicleCoverageKm.veiculoKmBicicleta));
+    setEbikeKmDraft(String(vehicleCoverageKm.veiculoKmBikeEletrica));
+    setMotoKmDraft(String(vehicleCoverageKm.veiculoKmMoto));
+    setCarroKmDraft(String(vehicleCoverageKm.veiculoKmCarro));
+  }, [
+    vehicleCoverageKm.veiculoKmBicicleta,
+    vehicleCoverageKm.veiculoKmBikeEletrica,
+    vehicleCoverageKm.veiculoKmMoto,
+    vehicleCoverageKm.veiculoKmCarro,
+  ]);
+
   const effectiveDispatchKm = useMemo(() => {
     const parsed = Number(driverKmDraft.replace(',', '.').trim());
     if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 100) {
@@ -572,27 +626,94 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     return coverageKm;
   }, [storeRadarKmDraft, coverageKm]);
 
+  const effectiveVehicleLimits = useMemo<VehicleCoverageLimits>(
+    () => ({
+      veiculoKmBicicleta:
+        normalizeVehicleCoverageKm(bikeKmDraft) ??
+        vehicleCoverageKm.veiculoKmBicicleta,
+      veiculoKmBikeEletrica:
+        normalizeVehicleCoverageKm(ebikeKmDraft) ??
+        vehicleCoverageKm.veiculoKmBikeEletrica,
+      veiculoKmMoto:
+        normalizeVehicleCoverageKm(motoKmDraft) ??
+        vehicleCoverageKm.veiculoKmMoto,
+      veiculoKmCarro:
+        normalizeVehicleCoverageKm(carroKmDraft) ??
+        vehicleCoverageKm.veiculoKmCarro,
+    }),
+    [
+      bikeKmDraft,
+      ebikeKmDraft,
+      motoKmDraft,
+      carroKmDraft,
+      vehicleCoverageKm.veiculoKmBicicleta,
+      vehicleCoverageKm.veiculoKmBikeEletrica,
+      vehicleCoverageKm.veiculoKmMoto,
+      vehicleCoverageKm.veiculoKmCarro,
+    ]
+  );
+
+  const highestVehicleKm = Math.max(
+    effectiveVehicleLimits.veiculoKmBicicleta,
+    effectiveVehicleLimits.veiculoKmBikeEletrica,
+    effectiveVehicleLimits.veiculoKmMoto,
+    effectiveVehicleLimits.veiculoKmCarro
+  );
+
   const coverageDirty =
     Math.abs(effectiveDispatchKm - dispatchRadiusKm) > 0.01 ||
-    Math.abs(effectiveCoverageKm - coverageKm) > 0.01;
+    Math.abs(effectiveCoverageKm - coverageKm) > 0.01 ||
+    Math.abs(
+      effectiveVehicleLimits.veiculoKmBicicleta -
+        vehicleCoverageKm.veiculoKmBicicleta
+    ) > 0.01 ||
+    Math.abs(
+      effectiveVehicleLimits.veiculoKmBikeEletrica -
+        vehicleCoverageKm.veiculoKmBikeEletrica
+    ) > 0.01 ||
+    Math.abs(
+      effectiveVehicleLimits.veiculoKmMoto - vehicleCoverageKm.veiculoKmMoto
+    ) > 0.01 ||
+    Math.abs(
+      effectiveVehicleLimits.veiculoKmCarro - vehicleCoverageKm.veiculoKmCarro
+    ) > 0.01;
 
   const handleSaveCoverageForm = (e: React.FormEvent) => {
     e.preventDefault();
     if (!onSaveCoverageKm || savingCoverage) return;
     const entKm = Number(driverKmDraft.replace(',', '.').trim());
     const cobKm = Number(storeRadarKmDraft.replace(',', '.').trim());
+    const bikeKm = normalizeVehicleCoverageKm(bikeKmDraft);
+    const ebikeKm = normalizeVehicleCoverageKm(ebikeKmDraft);
+    const motoKm = normalizeVehicleCoverageKm(motoKmDraft);
+    const carroKm = normalizeVehicleCoverageKm(carroKmDraft);
     if (!Number.isFinite(entKm) || entKm < 1 || entKm > 100) {
-      setCoverageError('Informe uma distância válida para o entregador entre 1 e 100 km.');
+      setCoverageError('Informe um teto geral do entregador válido entre 1 e 100 km.');
       return;
     }
     if (!Number.isFinite(cobKm) || cobKm < 1 || cobKm > 100) {
       setCoverageError('Informe uma distância de radar válida entre 1 e 100 km.');
       return;
     }
+    if (
+      bikeKm === null ||
+      ebikeKm === null ||
+      motoKm === null ||
+      carroKm === null
+    ) {
+      setCoverageError(
+        'Informe um alcance válido entre 0,5 e 100 km para cada veículo (Bicicleta, Bike elétrica, Moto e Carro).'
+      );
+      return;
+    }
     setCoverageError(null);
     setPendingGlobalCoverage({
       raioEntregadorKm: Math.round(entKm * 10) / 10,
       coberturaEntregaKm: Math.round(cobKm * 10) / 10,
+      veiculoKmBicicleta: bikeKm,
+      veiculoKmBikeEletrica: ebikeKm,
+      veiculoKmMoto: motoKm,
+      veiculoKmCarro: carroKm,
     });
     setGlobalPinInput('');
     setGlobalPinError(null);
@@ -849,6 +970,14 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
 
       if (serverExplicitlyOffline) continue;
 
+      const driverVehicleType = normalizeDriverVehicleType(
+        ent.tipoVeiculo || ent.veiculo
+      );
+      const driverVehicleLabel = getDriverVehicleDisplayLabel(
+        driverVehicleType,
+        ent.veiculo
+      );
+
       if (
         firestoreIsFresh &&
         live &&
@@ -857,7 +986,9 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
         list.push({
           id: ent.id,
           nome: ent.nome,
-          veiculo: ent.veiculo || ent.tipoVeiculo || 'Moto',
+          veiculo: ent.veiculo || driverVehicleLabel,
+          tipoVeiculo: driverVehicleType,
+          vehicleLabel: driverVehicleLabel,
           status: ent.status === 'EM_ROTA' ? 'EM_ROTA' : 'ONLINE',
           gpsAtivo: true,
           lat: live.lat,
@@ -869,7 +1000,9 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
         list.push({
           id: ent.id,
           nome: ent.nome,
-          veiculo: ent.veiculo || ent.tipoVeiculo || 'Moto',
+          veiculo: ent.veiculo || driverVehicleLabel,
+          tipoVeiculo: driverVehicleType,
+          vehicleLabel: driverVehicleLabel,
           status: ent.status === 'EM_ROTA' ? 'EM_ROTA' : 'ONLINE',
           gpsAtivo: true,
           lat: ent.lat,
@@ -1032,28 +1165,35 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     );
   }, [mappedClients, clientSearch]);
 
-  // Distância real dos entregadores até a loja selecionada (ou até a loja mais próxima)
+  // Distância real dos entregadores até a loja selecionada (respeitando o alcance separado de cada veículo)
   const { visibleDrivers, outsideRadiusCount } = useMemo(() => {
+    const vehicleRulesForCalc = {
+      raioEntregadorKm: effectiveDispatchKm,
+      ...effectiveVehicleLimits,
+    };
+
     if (activeLoja) {
-      const activeStoreDispatchKm = getEffectiveLojaDispatchRadiusKm(
-        activeLoja,
-        undefined,
-        effectiveDispatchKm
-      );
       const within: RankedDriverEntry[] = [];
       let outside = 0;
       for (const ent of realOnlineDrivers) {
+        const reach = getEffectiveDriverMaxKm(
+          ent,
+          activeLoja,
+          vehicleRulesForCalc,
+          effectiveDispatchKm
+        );
         const distKm = haversineKm(
           activeLoja.lat,
           activeLoja.lng,
           ent.lat,
           ent.lng
         );
-        if (distKm <= activeStoreDispatchKm) {
+        if (distKm <= reach.effectiveMaxKm) {
           within.push({
             entregador: ent,
             distKm,
             refLojaNome: activeLoja.nome,
+            effectiveMaxKm: reach.effectiveMaxKm,
           });
         } else {
           outside += 1;
@@ -1065,7 +1205,18 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
 
     const allRanked: RankedDriverEntry[] = realOnlineDrivers.map((ent) => {
       if (realLojas.length === 0) {
-        return { entregador: ent, distKm: null, refLojaNome: null };
+        const reach = getEffectiveDriverMaxKm(
+          ent,
+          null,
+          vehicleRulesForCalc,
+          effectiveDispatchKm
+        );
+        return {
+          entregador: ent,
+          distKm: null,
+          refLojaNome: null,
+          effectiveMaxKm: reach.effectiveMaxKm,
+        };
       }
       let bestLoja = realLojas[0];
       let bestDist = haversineKm(bestLoja.lat, bestLoja.lng, ent.lat, ent.lng);
@@ -1081,10 +1232,17 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
           bestLoja = realLojas[i];
         }
       }
+      const reach = getEffectiveDriverMaxKm(
+        ent,
+        bestLoja,
+        vehicleRulesForCalc,
+        effectiveDispatchKm
+      );
       return {
         entregador: ent,
         distKm: bestDist,
         refLojaNome: bestLoja.nome,
+        effectiveMaxKm: reach.effectiveMaxKm,
       };
     });
 
@@ -1098,7 +1256,13 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     });
 
     return { visibleDrivers: allRanked, outsideRadiusCount: 0 };
-  }, [realOnlineDrivers, activeLoja, realLojas, effectiveDispatchKm]);
+  }, [
+    realOnlineDrivers,
+    activeLoja,
+    realLojas,
+    effectiveDispatchKm,
+    effectiveVehicleLimits,
+  ]);
 
   // Pontos reais usados para auto-enquadrar o mapa
   const allMapPoints = useMemo(() => {
@@ -1164,16 +1328,21 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
 
   const onlineCountNearStore = useCallback(
     (loja: Loja) => {
-      const storeDispatchKm = getEffectiveLojaDispatchRadiusKm(
-        loja,
-        undefined,
-        effectiveDispatchKm
-      );
-      return realOnlineDrivers.filter(
-        (d) => haversineKm(loja.lat, loja.lng, d.lat, d.lng) <= storeDispatchKm
-      ).length;
+      const vehicleRulesForCalc = {
+        raioEntregadorKm: effectiveDispatchKm,
+        ...effectiveVehicleLimits,
+      };
+      return realOnlineDrivers.filter((d) => {
+        const reach = getEffectiveDriverMaxKm(
+          d,
+          loja,
+          vehicleRulesForCalc,
+          effectiveDispatchKm
+        );
+        return haversineKm(loja.lat, loja.lng, d.lat, d.lng) <= reach.effectiveMaxKm;
+      }).length;
     },
-    [realOnlineDrivers, effectiveDispatchKm]
+    [realOnlineDrivers, effectiveDispatchKm, effectiveVehicleLimits]
   );
 
   const clientsWithinStoreCoverage = useCallback(
@@ -1374,107 +1543,253 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
           </button>
         </div>
 
-        {/* Controle direto de distância de cobertura do entregador e radar das lojas */}
+        {/* Controle direto de distância de cobertura do entregador, radar das lojas e alcance separado por veículo */}
         {canEditCoverage && onSaveCoverageKm && (
           <form
             onSubmit={handleSaveCoverageForm}
-            className="pt-2.5 border-t border-[#FFE6D4] flex flex-col xl:flex-row xl:items-end justify-between gap-3"
+            className="pt-2.5 border-t border-[#FFE6D4] space-y-3"
           >
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="flex items-center gap-1.5 self-center text-[#FF6A00] pr-1">
-                <SlidersHorizontal className="w-4 h-4 shrink-0" />
-                <span className="text-xs font-extrabold whitespace-nowrap">
-                  Distância de Cobertura:
-                </span>
-              </div>
+            <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="flex items-center gap-1.5 self-center text-[#FF6A00] pr-1">
+                  <SlidersHorizontal className="w-4 h-4 shrink-0" />
+                  <span className="text-xs font-extrabold whitespace-nowrap">
+                    Área de Cobertura Global:
+                  </span>
+                </div>
 
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
-                  Entregador entrega até (km)
-                </label>
-                <div className="flex items-center gap-1">
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    step={0.5}
-                    value={driverKmDraft}
-                    onChange={(e) => {
-                      setDriverKmDraft(e.target.value);
-                      setCoverageError(null);
-                    }}
-                    className="w-24 h-8 px-2.5 rounded-lg border border-[#FFD6BA] bg-white text-xs font-mono-num font-bold text-slate-900 focus:outline-none focus:border-[#FF6A00]"
-                  />
-                  <span className="text-[11px] font-bold text-slate-500">km</span>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Teto geral entregador (km)
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      step={0.5}
+                      value={driverKmDraft}
+                      onChange={(e) => {
+                        setDriverKmDraft(e.target.value);
+                        setCoverageError(null);
+                      }}
+                      className="w-24 h-8 px-2.5 rounded-lg border border-[#FFD6BA] bg-white text-xs font-mono-num font-bold text-slate-900 focus:outline-none focus:border-[#FF6A00]"
+                    />
+                    <span className="text-[11px] font-bold text-slate-500">km</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Radar das lojas (km)
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      step={0.5}
+                      value={storeRadarKmDraft}
+                      onChange={(e) => {
+                        setStoreRadarKmDraft(e.target.value);
+                        setCoverageError(null);
+                      }}
+                      className="w-24 h-8 px-2.5 rounded-lg border border-[#FFD6BA] bg-white text-xs font-mono-num font-bold text-slate-900 focus:outline-none focus:border-[#FF6A00]"
+                    />
+                    <span className="text-[11px] font-bold text-slate-500">km</span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1">
+                  {[5, 10, 12, 15, 20, 30].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setDriverKmDraft(String(preset));
+                        setStoreRadarKmDraft(String(preset));
+                        setCoverageError(null);
+                      }}
+                      className={`h-8 px-2 rounded-lg text-[11px] font-mono-num font-bold border transition-colors cursor-pointer ${
+                        Math.abs(effectiveDispatchKm - preset) < 0.05 &&
+                        Math.abs(effectiveCoverageKm - preset) < 0.05
+                          ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                          : 'bg-white text-slate-700 border-[#FFD6BA] hover:bg-[#FFF0E6]'
+                      }`}
+                    >
+                      {preset} km
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
-                  Radar das lojas (km)
-                </label>
-                <div className="flex items-center gap-1">
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    step={0.5}
-                    value={storeRadarKmDraft}
-                    onChange={(e) => {
-                      setStoreRadarKmDraft(e.target.value);
-                      setCoverageError(null);
-                    }}
-                    className="w-24 h-8 px-2.5 rounded-lg border border-[#FFD6BA] bg-white text-xs font-mono-num font-bold text-slate-900 focus:outline-none focus:border-[#FF6A00]"
-                  />
-                  <span className="text-[11px] font-bold text-slate-500">km</span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1">
-                {[5, 10, 12, 15, 20, 30].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => {
-                      setDriverKmDraft(String(preset));
-                      setStoreRadarKmDraft(String(preset));
-                      setCoverageError(null);
-                    }}
-                    className={`h-8 px-2 rounded-lg text-[11px] font-mono-num font-bold border transition-colors cursor-pointer ${
-                      Math.abs(effectiveDispatchKm - preset) < 0.05 &&
-                      Math.abs(effectiveCoverageKm - preset) < 0.05
-                        ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                        : 'bg-white text-slate-700 border-[#FFD6BA] hover:bg-[#FFF0E6]'
-                    }`}
-                  >
-                    {preset} km
-                  </button>
-                ))}
+              <div className="flex items-center gap-2 shrink-0">
+                {coverageError && (
+                  <span className="text-[11px] font-bold text-red-600">
+                    {coverageError}
+                  </span>
+                )}
+                <button
+                  type="submit"
+                  disabled={savingCoverage}
+                  className={`h-8 px-3.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${
+                    coverageDirty
+                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                      : 'bg-[#FF6A00] hover:bg-[#E55F00] text-white'
+                  }`}
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  {savingCoverage
+                    ? 'Salvando...'
+                    : coverageDirty
+                      ? 'Salvar alterações (PIN)'
+                      : 'Salvar cobertura (PIN)'}
+                </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              {coverageError && (
-                <span className="text-[11px] font-bold text-red-600">
-                  {coverageError}
-                </span>
-              )}
-              <button
-                type="submit"
-                disabled={savingCoverage}
-                className={`h-8 px-3.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${
-                  coverageDirty
-                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
-                    : 'bg-[#FF6A00] hover:bg-[#E55F00] text-white'
-                }`}
-              >
-                <Lock className="w-3.5 h-3.5" />
-                {savingCoverage
-                  ? 'Salvando...'
-                  : coverageDirty
-                    ? 'Salvar nova distância (PIN)'
-                    : 'Salvar cobertura (PIN)'}
-              </button>
+            {/* Alcance separado por tipo de veículo (Bicicleta, Bike elétrica, Moto, Carro) */}
+            <div className="rounded-xl bg-white/90 border border-[#FFD6BA] p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-extrabold text-slate-900">
+                    Alcance separado por Veículo (km)
+                  </span>
+                  <span className="text-[10px] font-semibold text-slate-500">
+                    Cada veículo só recebe entregas dentro do seu limite (limitado ao teto da loja/global).
+                  </span>
+                </div>
+                {highestVehicleKm > effectiveDispatchKm && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDriverKmDraft(String(highestVehicleKm));
+                      setCoverageError(null);
+                    }}
+                    className="h-6 px-2.5 rounded-md bg-amber-100 hover:bg-amber-200 border border-amber-300 text-[10px] font-extrabold text-amber-900 cursor-pointer transition-colors"
+                  >
+                    Elevar teto geral para {highestVehicleKm} km
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {[
+                  {
+                    id: 'BICICLETA' as const,
+                    label: 'Bicicleta',
+                    value: bikeKmDraft,
+                    setValue: setBikeKmDraft,
+                    effective: effectiveVehicleLimits.veiculoKmBicicleta,
+                    presets: [1, 2, 3, 4],
+                    accent: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+                    Icon: Bike,
+                  },
+                  {
+                    id: 'BIKE_ELETRICA' as const,
+                    label: 'Bike elétrica',
+                    value: ebikeKmDraft,
+                    setValue: setEbikeKmDraft,
+                    effective: effectiveVehicleLimits.veiculoKmBikeEletrica,
+                    presets: [2, 4, 5, 6],
+                    accent: 'text-sky-700 bg-sky-50 border-sky-200',
+                    Icon: Zap,
+                  },
+                  {
+                    id: 'MOTO' as const,
+                    label: 'Moto',
+                    value: motoKmDraft,
+                    setValue: setMotoKmDraft,
+                    effective: effectiveVehicleLimits.veiculoKmMoto,
+                    presets: [5, 7, 10, 12],
+                    accent: 'text-[#FF6A00] bg-orange-50 border-orange-200',
+                    Icon: Motorbike,
+                  },
+                  {
+                    id: 'CARRO' as const,
+                    label: 'Carro',
+                    value: carroKmDraft,
+                    setValue: setCarroKmDraft,
+                    effective: effectiveVehicleLimits.veiculoKmCarro,
+                    presets: [7, 9, 12, 15],
+                    accent: 'text-indigo-700 bg-indigo-50 border-indigo-200',
+                    Icon: Car,
+                  },
+                ].map(({ id, label, value, setValue, effective, presets, accent, Icon }) => {
+                  const isCappedByGlobal = effective > effectiveDispatchKm;
+                  const realEffective = Math.min(effective, effectiveDispatchKm);
+                  return (
+                    <div
+                      key={id}
+                      className="rounded-lg border border-slate-200 bg-[#FFFDFB] p-2.5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
+                          <span
+                            className={`w-6 h-6 rounded-md border flex items-center justify-center shrink-0 ${accent}`}
+                          >
+                            <Icon className="w-3.5 h-3.5" />
+                          </span>
+                          {label}
+                        </span>
+                        <span
+                          className={`text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${
+                            isCappedByGlobal
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                          title={
+                            isCappedByGlobal
+                              ? `Limitado pelo teto geral de ${effectiveDispatchKm} km`
+                              : `Alcance efetivo de ${realEffective} km`
+                          }
+                        >
+                          efetivo {realEffective} km
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={0.5}
+                          max={100}
+                          step={0.5}
+                          value={value}
+                          onChange={(e) => {
+                            setValue(e.target.value);
+                            setCoverageError(null);
+                          }}
+                          aria-label={`Alcance máximo ${label} em km`}
+                          className="w-full h-8 px-2.5 rounded-lg border border-[#FFD6BA] bg-white text-xs font-mono-num font-extrabold text-slate-900 focus:outline-none focus:border-[#FF6A00]"
+                        />
+                        <span className="text-[11px] font-bold text-slate-500 shrink-0">
+                          km
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1">
+                        {presets.map((p) => (
+                          <button
+                            key={`${id}-${p}`}
+                            type="button"
+                            onClick={() => {
+                              setValue(String(p));
+                              setCoverageError(null);
+                            }}
+                            className={`h-6 px-1.5 rounded text-[10px] font-mono-num font-bold border transition-colors cursor-pointer ${
+                              Math.abs(effective - p) < 0.05
+                                ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-[#FFF0E6]'
+                            }`}
+                          >
+                            {p}km
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </form>
         )}
@@ -1711,6 +2026,16 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                           </strong>
                         </p>
                       )}
+                    <p className="text-[11px] text-slate-600 font-mono-num">
+                      Veículo:{' '}
+                      <strong className="text-slate-900">
+                        {selectedLiveEntry.entregador.vehicleLabel}
+                      </strong>{' '}
+                      · alcance até{' '}
+                      <strong className="text-emerald-700">
+                        {selectedLiveEntry.effectiveMaxKm} km
+                      </strong>
+                    </p>
                     <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
                       <span>
@@ -2008,52 +2333,55 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                     </p>
                   </div>
                 ) : (
-                  visibleDrivers.map(({ entregador, distKm, refLojaNome }, idx) => {
-                    const isInRoute = entregador.status === 'EM_ROTA';
-                    return (
-                      <button
-                        key={entregador.id}
-                        type="button"
-                        onClick={() =>
-                          setFocusTarget({
-                            lat: entregador.lat,
-                            lng: entregador.lng,
-                            zoom: 15,
-                            tick: Date.now(),
-                          })
-                        }
-                        className="w-full text-left px-4 py-3 flex items-center justify-between gap-2 text-sm hover:bg-[#FFF8F2] transition-colors cursor-pointer"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-mono-num font-extrabold text-[#FF6A00] bg-[#FFF0E6] px-1.5 py-0.5 rounded">
-                              #{idx + 1}
-                            </span>
-                            <span
-                              className={`w-2 h-2 rounded-full shrink-0 ${
-                                isInRoute ? 'bg-[#FF6A00]' : 'bg-emerald-500'
-                              }`}
-                            />
-                            <span className="font-bold text-slate-900 truncate">
-                              {entregador.nome}
-                            </span>
+                  visibleDrivers.map(
+                    ({ entregador, distKm, refLojaNome, effectiveMaxKm }, idx) => {
+                      const isInRoute = entregador.status === 'EM_ROTA';
+                      return (
+                        <button
+                          key={entregador.id}
+                          type="button"
+                          onClick={() =>
+                            setFocusTarget({
+                              lat: entregador.lat,
+                              lng: entregador.lng,
+                              zoom: 15,
+                              tick: Date.now(),
+                            })
+                          }
+                          className="w-full text-left px-4 py-3 flex items-center justify-between gap-2 text-sm hover:bg-[#FFF8F2] transition-colors cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] font-mono-num font-extrabold text-[#FF6A00] bg-[#FFF0E6] px-1.5 py-0.5 rounded">
+                                #{idx + 1}
+                              </span>
+                              <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                  isInRoute ? 'bg-[#FF6A00]' : 'bg-emerald-500'
+                                }`}
+                              />
+                              <span className="font-bold text-slate-900 truncate">
+                                {entregador.nome}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5 pl-7 flex-wrap">
+                              <span
+                                className={`font-bold ${
+                                  isInRoute ? 'text-[#FF6A00]' : 'text-emerald-700'
+                                }`}
+                              >
+                                {isInRoute ? 'EM ROTA' : 'ONLINE'}
+                              </span>
+                              <span>·</span>
+                              <span className="font-semibold text-slate-700">
+                                {entregador.vehicleLabel} (até {effectiveMaxKm} km)
+                              </span>
+                              <span>·</span>
+                              <span className="text-slate-600">
+                                GPS {formatSyncAge(entregador.updatedAtMs, nowMs)}
+                              </span>
+                            </div>
                           </div>
-                          <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5 pl-7 flex-wrap">
-                            <span
-                              className={`font-bold ${
-                                isInRoute ? 'text-[#FF6A00]' : 'text-emerald-700'
-                              }`}
-                            >
-                              {isInRoute ? 'EM ROTA' : 'ONLINE'}
-                            </span>
-                            <span>·</span>
-                            <span>{entregador.veiculo}</span>
-                            <span>·</span>
-                            <span className="text-slate-600">
-                              GPS {formatSyncAge(entregador.updatedAtMs, nowMs)}
-                            </span>
-                          </div>
-                        </div>
 
                         <div className="text-right shrink-0">
                           {distKm !== null ? (
@@ -2194,12 +2522,12 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
               onSubmit={(e) => void handleConfirmGlobalCoverageWithPin(e)}
               className="p-5 space-y-4"
             >
-              <div className="rounded-xl bg-[#FFF8F2] border border-[#FFD6BA] p-3 text-xs space-y-1">
+              <div className="rounded-xl bg-[#FFF8F2] border border-[#FFD6BA] p-3 text-xs space-y-1.5">
                 <p className="font-bold text-slate-800">
                   Novos valores globais de cobertura:
                 </p>
                 <p className="font-mono-num text-slate-700">
-                  Entregador entrega até:{' '}
+                  Teto geral do entregador:{' '}
                   <strong className="text-emerald-700">
                     {pendingGlobalCoverage.raioEntregadorKm} km
                   </strong>
@@ -2210,8 +2538,34 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                     {pendingGlobalCoverage.coberturaEntregaKm} km
                   </strong>
                 </p>
+                <div className="pt-1.5 border-t border-[#FFE2CC] grid grid-cols-2 gap-1.5 font-mono-num text-[11px]">
+                  <p className="text-slate-700">
+                    Bicicleta:{' '}
+                    <strong className="text-emerald-700">
+                      {pendingGlobalCoverage.veiculoKmBicicleta} km
+                    </strong>
+                  </p>
+                  <p className="text-slate-700">
+                    Bike elétrica:{' '}
+                    <strong className="text-sky-700">
+                      {pendingGlobalCoverage.veiculoKmBikeEletrica} km
+                    </strong>
+                  </p>
+                  <p className="text-slate-700">
+                    Moto:{' '}
+                    <strong className="text-[#FF6A00]">
+                      {pendingGlobalCoverage.veiculoKmMoto} km
+                    </strong>
+                  </p>
+                  <p className="text-slate-700">
+                    Carro:{' '}
+                    <strong className="text-indigo-700">
+                      {pendingGlobalCoverage.veiculoKmCarro} km
+                    </strong>
+                  </p>
+                </div>
                 <p className="text-[11px] text-slate-500 pt-1">
-                  Lojas com cobertura individual configurada mantêm seus próprios limites.
+                  Lojas com cobertura individual configurada mantêm seus próprios tetos, respeitando o limite de cada veículo.
                 </p>
               </div>
 
@@ -2376,6 +2730,23 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                     .
                   </p>
                 )}
+
+                {(() => {
+                  const storeCapPreview = storeUseCustomDriverKm
+                    ? normalizeOptionalCoverageKm(storeDriverKmInput) ?? dispatchRadiusKm
+                    : dispatchRadiusKm;
+                  return (
+                    <div className="pt-2 border-t border-emerald-200/70 text-[10px] text-slate-600 font-mono-num">
+                      <span className="font-sans font-bold text-slate-700">
+                        Alcance efetivo por veículo nesta loja:{' '}
+                      </span>
+                      Bike {Math.min(storeCapPreview, effectiveVehicleLimits.veiculoKmBicicleta)} km ·
+                      Bike elét. {Math.min(storeCapPreview, effectiveVehicleLimits.veiculoKmBikeEletrica)} km ·
+                      Moto {Math.min(storeCapPreview, effectiveVehicleLimits.veiculoKmMoto)} km ·
+                      Carro {Math.min(storeCapPreview, effectiveVehicleLimits.veiculoKmCarro)} km
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Radar / cobertura de entrega específica desta loja */}
