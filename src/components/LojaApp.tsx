@@ -95,6 +95,7 @@ import {
   isAguaEGasCategory,
   isDeliveryCategory,
   isFarmaciaCategory,
+  isPedidoConfirmedPaid,
   isPedidoLockedByAppDriver,
   isSupermercadoCategory,
   normalizeStoreSignupCategory,
@@ -153,7 +154,6 @@ interface LojaAppProps {
   }) => Promise<Loja | void>;
   onRefresh: () => Promise<void>;
   onNotify?: (type: 'ok' | 'err', text: string) => void;
-  onConfirmPix: (id: number) => Promise<void>;
   onUpdatePedidoStatus: (
     id: number,
     status: PedidoStatus,
@@ -288,7 +288,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   onCreateBranchLoja,
   onRefresh,
   onNotify,
-  onConfirmPix,
   onUpdatePedidoStatus,
   onChamarEntregador,
   onExpirarChamadaEntregador,
@@ -1215,7 +1214,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const lojaPedidos = useMemo(() => {
     if (!loja) return [];
     const targetLojaId = Number(loja.id);
-    return data.pedidos.filter((p) => Number(p.lojaId) === targetLojaId);
+    // Pedidos com pagamento ainda pendente (AGUARDANDO_CONFIRMACAO) não aparecem para a loja
+    // antes do cliente pagar e o pagamento ser realmente confirmado, evitando envio sem pagamento e prejuízo.
+    return data.pedidos.filter(
+      (p) =>
+        Number(p.lojaId) === targetLojaId &&
+        p.status !== 'AGUARDANDO_CONFIRMACAO' &&
+        (p.status === 'CANCELADO' ||
+          p.status === 'DEVOLVIDO' ||
+          p.status === 'NAO_DEVOLVIDO' ||
+          isPedidoConfirmedPaid(p))
+    );
   }, [data.pedidos, loja]);
 
   const entregadorById = useMemo(() => {
@@ -1381,10 +1390,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     [loja, data.entregadores, platformRules]
   );
 
-  const pedidosAguardandoPix = lojaPedidos.filter(
-    (p) => p.status === 'AGUARDANDO_CONFIRMACAO'
+  const pedidosNovos = lojaPedidos.filter(
+    (p) => p.status === 'NOVO' && isPedidoConfirmedPaid(p)
   );
-  const pedidosNovos = lojaPedidos.filter((p) => p.status === 'NOVO');
   const pedidosAceitos = lojaPedidos.filter((p) => p.status === 'ACEITO');
   const pedidosProntosOuHistorico = lojaPedidos.filter(
     (p) =>
@@ -2245,12 +2253,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       p.status !== 'EM_ENTREGA'
   );
   const totalPedidosAtivos =
-    pedidosAguardandoPix.length +
     pedidosNovos.length +
     pedidosAceitos.length +
     pedidosAtivosOutros.length;
-  const totalPedidosAcaoUrgente =
-    pedidosAguardandoPix.length + pedidosNovos.length;
+  const totalPedidosAcaoUrgente = pedidosNovos.length;
 
   const currentPageMeta: Record<
     Exclude<typeof activeSection, 'home'>,
@@ -5504,7 +5510,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   p.status !== 'CANCELADO' &&
                   p.status !== 'DEVOLVIDO' &&
                   p.status !== 'NAO_DEVOLVIDO' &&
-                  (p.status !== 'AGUARDANDO_CONFIRMACAO' || Boolean(p.pixConfirmado))
+                  isPedidoConfirmedPaid(p)
               );
               const totalValorCents = validPedidos.reduce(
                 (acc, p) => acc + Math.max(0, toCents(p.valorLoja) + toCents(p.taxaLoja)),
@@ -5732,146 +5738,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
             )}
 
-            {/* Pedidos aguardando confirmação de pagamento (destrava pedidos PIX/Cartão pendentes) */}
-            {pedidosViewTab === 'ativos' && pedidosAguardandoPix.length > 0 && (
-              <section className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-lg font-bold text-amber-700 inline-flex items-center gap-2">
-                    <Clock className="w-5 h-5 text-amber-600 shrink-0" />
-                    Aguardando Confirmação de Pagamento ({pedidosAguardandoPix.length})
-                  </h2>
-                  <span className="text-xs text-amber-800 font-semibold">
-                    Confirme o pagamento para liberar, aceite direto ou recuse
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {pedidosAguardandoPix.map((p) => {
-                    const isRetirada = p.tipoEntrega === 'RETIRADA';
-                    const isOrderBusy = Boolean(orderBusyById[p.id]);
-                    return (
-                      <div
-                        key={p.id}
-                        className="bg-amber-50/60 border-2 border-amber-400 rounded-2xl p-5 space-y-4 shadow-xs"
-                      >
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono-num font-bold text-base text-[#FF6A00]">
-                                Pedido #{p.id}
-                              </span>
-                              <span className="text-neutral-300">·</span>
-                              <span className="text-xs font-extrabold text-amber-900 bg-amber-200/80 border border-amber-300 px-2 py-0.5 rounded-md">
-                                AGUARDANDO PAGAMENTO
-                              </span>
-                              {isRetirada && (
-                                <span className="text-xs font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
-                                  RETIRAR NA LOJA · TAXA R$ 0,00
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-xs text-neutral-600 mt-0.5">
-                              {p.clienteNome} · {formatDateTime(p.createdAt)}
-                            </p>
-                          </div>
-                          <div className="text-right">
-                            <p className="font-mono-num font-bold text-base text-[#FF6A00]">
-                              {formatBRL(p.valorLoja)}
-                            </p>
-                            <p className="text-[11px] text-neutral-600">
-                              {p.formaPagamento}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="border-t border-b border-amber-200 py-3 space-y-1">
-                          {p.itens.map((it, idx) => (
-                            <div
-                              key={idx}
-                              className="flex justify-between text-sm text-neutral-800 gap-2"
-                            >
-                              <span>
-                                <strong className="font-mono-num text-[#FF6A00]">
-                                  {it.qtd}x
-                                </strong>{' '}
-                                {it.nome}
-                                {it.montagemEscolha ? ` (${it.montagemEscolha})` : ''}
-                              </span>
-                              <span className="font-mono-num shrink-0">
-                                {formatBRL(it.preco * it.qtd)}
-                              </span>
-                            </div>
-                          ))}
-                          <p className="text-xs text-neutral-600 pt-1">
-                            {isRetirada
-                              ? 'Retirada no balcão (sem entrega)'
-                              : `Entrega (${Number(p.distanciaKm ?? 0).toFixed(1)} km): ${p.enderecoEntrega}`}
-                          </p>
-                        </div>
-
-                        {renderOrderActionError(p.id)}
-
-                        <div className="flex flex-col sm:flex-row flex-wrap gap-2">
-                          <button
-                            type="button"
-                            disabled={isOrderBusy}
-                            onClick={() =>
-                              void runOrderAction(
-                                p.id,
-                                'Confirmar pagamento',
-                                () => onConfirmPix(p.id)
-                              )
-                            }
-                            className="w-full sm:flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-                          >
-                            <Check className="w-4 h-4 shrink-0" />
-                            {isOrderBusy
-                              ? 'Processando...'
-                              : 'Confirmar Pagamento e Liberar'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isOrderBusy}
-                            onClick={() =>
-                              void runOrderAction(
-                                p.id,
-                                'Aceitar pedido',
-                                () =>
-                                  onUpdatePedidoStatus(
-                                    p.id,
-                                    'ACEITO',
-                                    lojaUsesCustomOwnDelivery || Boolean(loja.usaEntregadorProprio)
-                                      ? 'PROPRIO'
-                                      : 'APP'
-                                  )
-                              )
-                            }
-                            className="w-full sm:w-auto min-h-[42px] py-2 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-                          >
-                            Aceitar Direto
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isOrderBusy}
-                            onClick={() =>
-                              void runOrderAction(
-                                p.id,
-                                'Recusar pedido',
-                                () => onUpdatePedidoStatus(p.id, 'CANCELADO')
-                              )
-                            }
-                            className="w-full sm:w-auto min-h-[42px] py-2 px-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-                          >
-                            Recusar / Cancelar
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-
-            {/* Pedidos Novos (apenas pedidos com pagamento aprovado pelo Mercado Pago ou Retirada em Dinheiro) */}
+            {/* Pedidos Novos (apenas pedidos com pagamento realmente aprovado ou Retirada em Dinheiro) */}
             {pedidosViewTab === 'ativos' && (
             <>
             <section className="space-y-3">
@@ -5919,7 +5786,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               </span>
                               <span className="text-neutral-300">·</span>
                               <span className="text-xs font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-md">
-                                {p.pixConfirmado || p.formaPagamento !== 'DINHEIRO'
+                                {p.formaPagamento === 'DINHEIRO'
+                                  ? 'Pagar na Retirada (Dinheiro)'
+                                  : p.pixConfirmado
                                   ? 'Pagamento Aprovado'
                                   : 'NOVO'}
                               </span>

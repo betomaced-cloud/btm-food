@@ -44,8 +44,10 @@ import {
   formatDateTime,
   fromCents,
   getDriverVehicleDisplayLabel,
+  getEffectiveLojaDispatchRadiusKm,
   getProximityDispatchQueue,
   haversineKm,
+  isPedidoConfirmedPaid,
   isSafeExternalUrl,
   isValidCpf,
   isValidEmail,
@@ -908,7 +910,8 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           (p.status === 'AGUARDANDO_ENTREGADOR' || p.status === 'PRONTO') &&
           p.entregadorId === null &&
           p.tipoEntrega !== 'RETIRADA' &&
-          p.entregadorOrigem !== 'PROPRIO'
+          p.entregadorOrigem !== 'PROPRIO' &&
+          isPedidoConfirmedPaid(p)
       )
       .sort((a, b) => {
         if (a.status === 'AGUARDANDO_ENTREGADOR' && b.status !== 'AGUARDANDO_ENTREGADOR') {
@@ -950,13 +953,18 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
         continue;
       }
 
+      const storeDispatchRadiusKm = getEffectiveLojaDispatchRadiusKm(
+        loja,
+        platformRules
+      );
+
       const myDistStore = haversineKm(
         loja.lat,
         loja.lng,
         activeEntregador.lat,
         activeEntregador.lng
       );
-      if (myDistStore > dispatchRadiusKm) {
+      if (myDistStore > storeDispatchRadiusKm) {
         continue;
       }
 
@@ -973,7 +981,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           activeEntregador.lat,
           activeEntregador.lng
         );
-        if (myDistCustomer > dispatchRadiusKm) {
+        if (myDistCustomer > storeDispatchRadiusKm) {
           continue;
         }
       }
@@ -993,7 +1001,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                   `${idx + 1}º ${q.entregador.nome.split(' ')[0]} (${q.distanciaKm.toFixed(2)} km)`
               )
               .join(' · ')
-          : `Nenhum entregador ONLINE no raio de ${dispatchRadiusKm} km`;
+          : `Nenhum entregador ONLINE no raio de ${storeDispatchRadiusKm} km`;
 
       if (first && first.entregador.id === activeEntregador.id) {
         ringingForMe.push({
@@ -1003,7 +1011,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           queueLength: queue.length,
         });
       } else {
-        let reason = `Aguardando fila no raio de ${dispatchRadiusKm} km.`;
+        let reason = `Aguardando fila no raio de ${storeDispatchRadiusKm} km.`;
         if (
           activeEntregador.id &&
           Array.isArray(pedido.recusadoPorIds) &&

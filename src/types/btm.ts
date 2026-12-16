@@ -441,7 +441,46 @@ export interface Loja {
   cardapio: MenuItem[];
   hasLojaPin?: boolean;
   lojaPinUpdatedAt?: string | null;
+  /** Raio máximo específico (km) para entregadores receberem/entregarem pedidos desta loja. Null/undefined usa padrão global ADM. */
+  raioEntregadorKm?: number | null;
+  /** Raio máximo específico (km) de cobertura/radar de entrega desta loja. Null/undefined usa padrão global ADM. */
+  coberturaEntregaKm?: number | null;
   createdAt: string;
+}
+
+export function normalizeOptionalCoverageKm(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const parsed = Number(String(raw).replace(',', '.').trim());
+  if (!Number.isFinite(parsed) || parsed < 1 || parsed > 100) return null;
+  return Math.round(parsed * 10) / 10;
+}
+
+export function getEffectiveLojaDispatchRadiusKm(
+  loja: Pick<Loja, 'raioEntregadorKm'> | null | undefined,
+  platformRules?: Pick<GfoodPlatformRules, 'raioEntregadorKm'> | null,
+  fallbackGlobalKm?: number
+): number {
+  const custom = normalizeOptionalCoverageKm(loja?.raioEntregadorKm);
+  if (custom !== null) return custom;
+  const fromFallback = normalizeOptionalCoverageKm(fallbackGlobalKm);
+  if (fromFallback !== null) return fromFallback;
+  const fromRules = normalizeOptionalCoverageKm(platformRules?.raioEntregadorKm);
+  if (fromRules !== null) return fromRules;
+  return MAX_DISPATCH_RADIUS_KM;
+}
+
+export function getEffectiveLojaCoverageKm(
+  loja: Pick<Loja, 'coberturaEntregaKm'> | null | undefined,
+  platformRules?: Pick<GfoodPlatformRules, 'coberturaEntregaKm'> | null,
+  fallbackGlobalKm?: number
+): number {
+  const custom = normalizeOptionalCoverageKm(loja?.coberturaEntregaKm);
+  if (custom !== null) return custom;
+  const fromFallback = normalizeOptionalCoverageKm(fallbackGlobalKm);
+  if (fromFallback !== null) return fromFallback;
+  const fromRules = normalizeOptionalCoverageKm(platformRules?.coberturaEntregaKm);
+  if (fromRules !== null) return fromRules;
+  return MAX_DELIVERY_DISTANCE_KM;
 }
 
 export interface Entregador {
@@ -2298,11 +2337,13 @@ export function calculateCustomerStoreFreight(params: {
   const isAguaGas = isAguaEGasCategory(loja.categoria);
   const isOwnDriver = Boolean(loja.usaEntregadorProprio);
   const freteProprio = getLojaFreteProprio(loja);
+  const lojaCoverageKm = getEffectiveLojaCoverageKm(loja, platformRules);
   const pricing = calculateOrderPricing({
     subtotal: Math.max(0, Number(subtotal) || 0),
     distanciaKm: safeDist,
     rules,
     platformRules,
+    maxAllowedKm: lojaCoverageKm,
     tipoEntrega: 'ENTREGA',
     entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
     mensalista: Boolean(loja.planoMensalista),
@@ -2430,10 +2471,7 @@ export function getAvailableDriversForStore(
   const recusados = new Set(recusadoPorIds);
   const now = Date.now();
 
-  const dispatchRadiusKm = Math.max(
-    1,
-    Number(platformRules?.raioEntregadorKm ?? MAX_DISPATCH_RADIUS_KM) || MAX_DISPATCH_RADIUS_KM
-  );
+  const dispatchRadiusKm = getEffectiveLojaDispatchRadiusKm(loja, platformRules);
 
   return entregadores
     .filter((e) => {
@@ -2449,12 +2487,10 @@ export function getAvailableDriversForStore(
       );
     })
     .map((e) => {
-      const vehicleKm = getVehicleMaxKm(e.tipoVeiculo || e.veiculo, platformRules);
-      const maxKm = Math.min(dispatchRadiusKm, Math.max(vehicleKm, dispatchRadiusKm));
       return {
         entregador: e,
         distanciaKm: haversineKm(loja.lat, loja.lng, e.lat as number, e.lng as number),
-        maxKm,
+        maxKm: dispatchRadiusKm,
       };
     })
     .filter((item) => item.distanciaKm <= dispatchRadiusKm)
@@ -2476,10 +2512,7 @@ export function getProximityDispatchQueue(
   if (pedido.tipoEntrega === 'RETIRADA' || pedido.entregadorOrigem === 'PROPRIO') {
     return [];
   }
-  const dispatchRadiusKm = Math.max(
-    1,
-    Number(platformRules?.raioEntregadorKm ?? MAX_DISPATCH_RADIUS_KM) || MAX_DISPATCH_RADIUS_KM
-  );
+  const dispatchRadiusKm = getEffectiveLojaDispatchRadiusKm(loja, platformRules);
   const hasDestino =
     Number.isFinite(pedido.destinoLat) &&
     Number.isFinite(pedido.destinoLng) &&
@@ -3617,11 +3650,16 @@ export function isPedidoConfirmedPaid(
   pedido: Pick<Pedido, 'status' | 'pixConfirmado' | 'formaPagamento' | 'creditoUsado' | 'valorTotal'>
 ): boolean {
   if (pedido.status === 'CANCELADO') return false;
+  const totalCents = Math.max(0, toCents(pedido.valorTotal));
+  const credCents = Math.max(0, toCents(pedido.creditoUsado));
+  const paidByFullCredit = totalCents > 0 && credCents >= totalCents;
+  const isCash = String(pedido.formaPagamento ?? '').toUpperCase() === 'DINHEIRO';
   if (pedido.status === 'AGUARDANDO_CONFIRMACAO') {
     if (pedido.pixConfirmado) return true;
-    const totalCents = Math.max(0, toCents(pedido.valorTotal));
-    const credCents = Math.max(0, toCents(pedido.creditoUsado));
-    return totalCents > 0 && credCents >= totalCents;
+    return paidByFullCredit;
+  }
+  if (pedido.status === 'NOVO') {
+    return Boolean(pedido.pixConfirmado) || isCash || paidByFullCredit;
   }
   return true;
 }

@@ -95,6 +95,7 @@ import {
   fromCents,
   getAvailableDriversForStore,
   getDeliveryAutoConfirmRemainingMs,
+  getEffectiveLojaCoverageKm,
   getLojaFreteProprio,
   getMaxCardInstallmentsForAmount,
   getPlatformPixConfig,
@@ -2370,9 +2371,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       if (item.distKm === null) {
         return true;
       }
-      return item.distKm <= clientMaxRadiusKm;
+      const storeMaxKm = getEffectiveLojaCoverageKm(
+        item.loja,
+        platformRules,
+        clientMaxRadiusKm
+      );
+      return item.distKm <= storeMaxKm;
     },
-    [selectedCityFilter, activeAddressCityNorm, clientMaxRadiusKm]
+    [selectedCityFilter, activeAddressCityNorm, clientMaxRadiusKm, platformRules]
   );
 
   const lojasBaseDentroRaio = useMemo(
@@ -2413,10 +2419,16 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const lojasForaRaioCount = useMemo(
     () =>
-      lojasComDistancia.filter(
-        (item) => item.distKm !== null && item.distKm > clientMaxRadiusKm
-      ).length,
-    [lojasComDistancia, clientMaxRadiusKm]
+      lojasComDistancia.filter((item) => {
+        if (item.distKm === null) return false;
+        const storeMaxKm = getEffectiveLojaCoverageKm(
+          item.loja,
+          platformRules,
+          clientMaxRadiusKm
+        );
+        return item.distKm > storeMaxKm;
+      }).length,
+    [lojasComDistancia, clientMaxRadiusKm, platformRules]
   );
 
   const currentLoja = useMemo(() => {
@@ -2758,11 +2770,22 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     serverQuoteMatchesCurrent && serverQuote && serverQuote.distanciaKm > 0
       ? serverQuote.distanciaKm
       : currentLojaDistKm ?? 0;
+  const currentLojaMaxRadiusKm = useMemo(
+    () =>
+      getEffectiveLojaCoverageKm(
+        currentLoja,
+        platformRules,
+        clientMaxRadiusKm
+      ),
+    [currentLoja, platformRules, clientMaxRadiusKm]
+  );
   const foraAreaEntrega =
     !isCurrentFreteCalculating &&
     (Boolean(serverQuote?.foraAreaEntrega) ||
       localCurrentLojaFreight.foraAreaEntrega ||
-      (tipoEntrega === 'ENTREGA' && currentLojaDistKm !== null && distanciaKm > clientMaxRadiusKm));
+      (tipoEntrega === 'ENTREGA' &&
+        currentLojaDistKm !== null &&
+        distanciaKm > currentLojaMaxRadiusKm));
   const bloqueadoClimaEstradaChao =
     tipoEntrega === 'ENTREGA' &&
     estradaDeChaoDraft &&
@@ -3896,7 +3919,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       return;
     }
     if (tipoEntrega === 'ENTREGA' && foraAreaEntrega) {
-      const msg = `Fora da área de entrega (acima de ${clientMaxRadiusKm} km).`;
+      const msg = `Fora da área de entrega (acima de ${currentLojaMaxRadiusKm} km).`;
       setCheckoutCpfError(msg);
       onNotify?.('err', msg);
       return;
@@ -4129,7 +4152,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       return;
     }
     if (tipoEntrega === 'ENTREGA' && foraAreaEntrega) {
-      const msg = `Fora da área de entrega (acima de ${clientMaxRadiusKm} km).`;
+      const msg = `Fora da área de entrega (acima de ${currentLojaMaxRadiusKm} km).`;
       setCheckoutCpfError(msg);
       onNotify?.('err', msg);
       return;
@@ -6675,7 +6698,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 <div className="flex items-start gap-2.5 text-xs text-red-900">
                   <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
                   <p className="font-bold leading-relaxed">
-                    Fora da área de entrega (acima de {clientMaxRadiusKm} km). Você pode retirar seu pedido no local com FRETE GRÁTIS.
+                    Fora da área de entrega (acima de {currentLojaMaxRadiusKm} km). Você pode retirar seu pedido no local com FRETE GRÁTIS.
                   </p>
                 </div>
                 <button

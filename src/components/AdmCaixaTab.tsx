@@ -340,6 +340,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const [coberturaEntregaKmInput, setCoberturaEntregaKmInput] = useState(
     String(admPlatformRules.coberturaEntregaKm)
   );
+  const [coveragePinInput, setCoveragePinInput] = useState('');
 
   useEffect(() => {
     setRaioEntregadorKmInput(String(admPlatformRules.raioEntregadorKm));
@@ -1422,11 +1423,17 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       onNotify('err', 'Informe uma distância de cobertura válida entre 1 e 100 km.');
       return;
     }
-    await runAdmCall(
+    const cleanPin = coveragePinInput.replace(/\D/g, '').trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      onNotify('err', 'Informe o PIN ADM de 4 dígitos para salvar a distância de cobertura.');
+      return;
+    }
+    const saved = await runAdmCall(
       () =>
         apiFetch('/api/configuracoes', {
           method: 'POST',
           body: JSON.stringify({
+            pin: cleanPin,
             items: [
               {
                 chave: 'raio_entregador_km',
@@ -1441,6 +1448,9 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
         }),
       `Cobertura atualizada: entregador até ${Math.round(entKm * 10) / 10} km · radar das lojas ${Math.round(cobKm * 10) / 10} km.`
     );
+    if (saved) {
+      setCoveragePinInput('');
+    }
   };
 
   const handleLimparSaldos = async (e: React.FormEvent) => {
@@ -2409,14 +2419,33 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00]"
               />
             </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                PIN ADM (4 dígitos) obrigatório para salvar cobertura *
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={4}
+                required
+                value={coveragePinInput}
+                onChange={(e) =>
+                  setCoveragePinInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                }
+                placeholder="Digite o PIN de 4 dígitos"
+                className="w-full sm:w-56 h-10 px-3 rounded-lg border border-orange-200 text-sm font-mono-num font-extrabold tracking-[0.35em] focus:outline-none focus:border-[#FF6A00]"
+              />
+            </div>
           </div>
 
           <button
             type="submit"
-            disabled={isWorking}
+            disabled={isWorking || coveragePinInput.length !== 4}
             className="h-10 px-5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
           >
-            Salvar Distância de Cobertura
+            Salvar Distância de Cobertura (com PIN)
           </button>
         </form>
 

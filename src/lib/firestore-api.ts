@@ -89,12 +89,14 @@ import {
   generatePixBrCode,
   getAvailableDriversForStore,
   getDriverVehicleDisplayLabel,
+  getEffectiveLojaCoverageKm,
   getPlatformPixConfig,
   isAguaEGasCategory,
   isDeliveryCategory,
   isMercadoPagoProdToken,
   isMercadoPagoTestToken,
   normalizeDriverVehicleType,
+  normalizeOptionalCoverageKm,
   parseDeliveryPricingRules,
   parseDriverVehicleChangeRequests,
   parseGfoodPlatformRules,
@@ -1977,7 +1979,39 @@ export async function executeFirestoreApi<T = unknown>(
       ? [{ chave: body.chave, valor: String(body.valor ?? '') }]
       : [];
     const safeItems = rawItems.filter((it) => it.chave !== CAIXA_PIN_CONFIG_KEY);
+    const coverageKeys = new Set(['raio_entregador_km', 'cobertura_entrega_km']);
+    const coverageItems = safeItems.filter((it) => coverageKeys.has(it.chave));
+    if (coverageItems.length > 0) {
+      const pinValid = await verifyCaixaPinFirestore(body.pin);
+      if (!pinValid) {
+        throw new Error(
+          'PIN ADM de 4 dígitos incorreto ou não informado para salvar a área de cobertura.'
+        );
+      }
+      for (const item of coverageItems) {
+        const parsedKm = normalizeOptionalCoverageKm(item.valor);
+        if (parsedKm === null) {
+          throw new Error(
+            'Distância de cobertura inválida. Informe um valor entre 1 e 100 km.'
+          );
+        }
+        item.valor = String(parsedKm);
+      }
+    }
     const saved = await upsertConfiguracoesFirestore(safeItems);
+    if (coverageItems.length > 0) {
+      const summary = coverageItems
+        .map((it) =>
+          it.chave === 'raio_entregador_km'
+            ? `Entregador: ${it.valor} km`
+            : `Radar lojas: ${it.valor} km`
+        )
+        .join(' · ');
+      await appendRegistro(
+        'COBERTURA_GLOBAL_ATUALIZADA',
+        `Cobertura global atualizada com PIN ADM (${summary}).`
+      );
+    }
     return { ok: true, items: saved } as T;
   }
 
@@ -3625,12 +3659,22 @@ export async function executeFirestoreApi<T = unknown>(
   // ------------------------------------------
   if (pathname === '/api/carteira/recargas' && method === 'POST') {
     const clienteId = Number(body.clienteId);
+    const callerRec = await resolveCallerAuthContext();
+    if (
+      !callerRec.authenticated ||
+      (!callerRec.isAdm && !callerRec.ownedClienteIds.has(clienteId))
+    ) {
+      throw new Error('Acesso negado: você só pode recarregar a sua própria carteira.');
+    }
     const valor = Math.round(Number(body.valor ?? 0) * 100) / 100;
     if (!Number.isFinite(valor) || valor < 1 || valor > 5000) {
       throw new Error('Informe um valor válido entre R$ 1,00 e R$ 5.000,00.');
     }
     const rawMetodo = String(body.metodo ?? 'PIX').toUpperCase();
     const isCard = rawMetodo === 'CARTAO' || rawMetodo === 'CREDITO' || rawMetodo === 'DEBITO';
+    if (isCard && !String(body.cardToken ?? '').trim()) {
+      throw new Error('Token do cartão obrigatório para recarga via cartão.');
+    }
     const metodo: 'PIX' | 'CARTAO' = isCard ? 'CARTAO' : 'PIX';
     const cfgs = await getConfiguracoesFirestore();
     const pixCfg = getPlatformPixConfig(cfgs);
@@ -3724,6 +3768,7 @@ export async function executeFirestoreApi<T = unknown>(
 
   const recConfirmMatch = pathname.match(/^\/api\/carteira\/recargas\/([^/]+)\/confirmar-pix$/);
   if (recConfirmMatch && method === 'POST') {
+    await requireAdmCaller('Apenas o ADM pode confirmar manualmente uma recarga PIX.');
     const recId = decodeURIComponent(recConfirmMatch[1]);
     const topupCfgRef = doc(db, 'configuracoes', WALLET_TOPUPS_CONFIG_KEY);
     const existingPre = await readJsonConfigArray<WalletRechargeRecord>(WALLET_TOPUPS_CONFIG_KEY);
@@ -4082,7 +4127,8 @@ export async function executeFirestoreApi<T = unknown>(
     if (!found) throw new Error('Loja não encontrada.');
     const patch: Record<string, unknown> = stripUndefined({ ...body });
     delete patch.senha;
-    // Campos financeiros e de aprovação só podem ser modificados pelo ADM
+    delete patch.pin;
+    // Campos financeiros, de aprovação e cobertura só podem ser modificados pelo ADM
     if (!caller.isAdm) {
       delete patch.saldoReceber;
       delete patch.saldoDevedor;
@@ -4092,6 +4138,47 @@ export async function executeFirestoreApi<T = unknown>(
       delete patch.planoMensalista;
       delete patch.bloqueado;
       delete patch.emailVerificado;
+      delete patch.raioEntregadorKm;
+      delete patch.coberturaEntregaKm;
+    }
+    const editingStoreCoverage =
+      caller.isAdm &&
+      ('raioEntregadorKm' in patch || 'coberturaEntregaKm' in patch);
+    if (editingStoreCoverage) {
+      const pinValid = await verifyCaixaPinFirestore(body.pin);
+      if (!pinValid) {
+        throw new Error(
+          'PIN ADM de 4 dígitos incorreto ou não informado para salvar a cobertura desta loja.'
+        );
+      }
+      if ('raioEntregadorKm' in patch) {
+        const raw = patch.raioEntregadorKm;
+        if (raw === null || raw === '') {
+          patch.raioEntregadorKm = null;
+        } else {
+          const parsed = normalizeOptionalCoverageKm(raw);
+          if (parsed === null) {
+            throw new Error(
+              'Informe uma cobertura do entregador válida entre 1 e 100 km.'
+            );
+          }
+          patch.raioEntregadorKm = parsed;
+        }
+      }
+      if ('coberturaEntregaKm' in patch) {
+        const raw = patch.coberturaEntregaKm;
+        if (raw === null || raw === '') {
+          patch.coberturaEntregaKm = null;
+        } else {
+          const parsed = normalizeOptionalCoverageKm(raw);
+          if (parsed === null) {
+            throw new Error(
+              'Informe um raio de cobertura da loja válido entre 1 e 100 km.'
+            );
+          }
+          patch.coberturaEntregaKm = parsed;
+        }
+      }
     }
     if (patch.comissaoPct !== undefined) {
       patch.comissaoPct = String(patch.comissaoPct);
@@ -4167,6 +4254,28 @@ export async function executeFirestoreApi<T = unknown>(
       patch.onlineHeartbeatMs = null;
     }
     await putDoc('lojas', found.docId, patch);
+    if (editingStoreCoverage) {
+      const entDesc =
+        patch.raioEntregadorKm === null
+          ? 'padrão global'
+          : patch.raioEntregadorKm !== undefined
+          ? `${patch.raioEntregadorKm} km`
+          : found.data.raioEntregadorKm
+          ? `${found.data.raioEntregadorKm} km`
+          : 'padrão global';
+      const cobDesc =
+        patch.coberturaEntregaKm === null
+          ? 'padrão global'
+          : patch.coberturaEntregaKm !== undefined
+          ? `${patch.coberturaEntregaKm} km`
+          : found.data.coberturaEntregaKm
+          ? `${found.data.coberturaEntregaKm} km`
+          : 'padrão global';
+      await appendRegistro(
+        'COBERTURA_LOJA_ATUALIZADA',
+        `Cobertura da loja ${found.data.nome} atualizada com PIN ADM (Entregador: ${entDesc} · Radar/Entrega: ${cobDesc}).`
+      );
+    }
     return { ...found.data, ...patch } as T;
   }
 
@@ -5638,6 +5747,7 @@ export async function executeFirestoreApi<T = unknown>(
       distanciaKm,
       rules,
       platformRules,
+      maxAllowedKm: getEffectiveLojaCoverageKm(loja, platformRules),
       tipoEntrega,
       entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
       mensalista: Boolean(loja?.planoMensalista),
@@ -5728,6 +5838,7 @@ export async function executeFirestoreApi<T = unknown>(
       distanciaKm,
       rules,
       platformRules,
+      maxAllowedKm: getEffectiveLojaCoverageKm(loja, platformRules),
       tipoEntrega,
       entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
       descontoCupom,
@@ -5840,11 +5951,13 @@ export async function executeFirestoreApi<T = unknown>(
     const platformRules = parseGfoodPlatformRules(cfgs);
     const isOwnDriver = Boolean(loja?.usaEntregadorProprio);
     const freteProprio = getLojaFreteProprio(loja);
+    const lojaEffectiveCoverageKm = getEffectiveLojaCoverageKm(loja, platformRules);
     const pricing = calculateOrderPricing({
       subtotal: quote.subtotal,
       distanciaKm: quote.distanciaKm,
       rules,
       platformRules,
+      maxAllowedKm: lojaEffectiveCoverageKm,
       tipoEntrega: quote.tipoEntrega,
       entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
       descontoCupom: quote.descontoCupom,
@@ -5855,6 +5968,11 @@ export async function executeFirestoreApi<T = unknown>(
       valorPorKmFrete: freteProprio.valor_por_km,
       freteGratisAcima: loja?.freteGratisAcima ?? null,
     });
+    if (quote.tipoEntrega === 'ENTREGA' && pricing.foraAreaEntrega) {
+      throw new Error(
+        `Endereço fora da área de entrega desta loja (limite de ${lojaEffectiveCoverageKm} km). Escolha Retirada no local.`
+      );
+    }
 
     const formaPagamento = (
       String(body.formaPagamento ?? 'PIX').toUpperCase() === 'CARTAO'
@@ -5911,8 +6029,11 @@ export async function executeFirestoreApi<T = unknown>(
       cupomCodigo: quote.cupomValido ? quote.cupomCodigo : '',
       descontoCupom: pricing.descontoCupom.toFixed(2),
       entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
-      status: formaPagamento === 'DINHEIRO' ? 'NOVO' : 'AGUARDANDO_CONFIRMACAO',
-      pixConfirmado: formaPagamento === 'DINHEIRO',
+      status:
+        formaPagamento === 'DINHEIRO' && quote.tipoEntrega === 'RETIRADA'
+          ? 'NOVO'
+          : 'AGUARDANDO_CONFIRMACAO',
+      pixConfirmado: formaPagamento === 'DINHEIRO' && quote.tipoEntrega === 'RETIRADA',
       pixChaveUsada: pixCfg.chavePix,
       creditoUsado: '0.00',
       valorPagoComSaldo: 0,
@@ -6063,6 +6184,16 @@ export async function executeFirestoreApi<T = unknown>(
       }
 
       const valorRestanteCents = Math.max(0, totalPedidoCents - valorUsadoCents);
+      if (
+        formaPagamento === 'DINHEIRO' &&
+        quote.tipoEntrega !== 'RETIRADA' &&
+        valorRestanteCents > 0
+      ) {
+        throw new Error(
+          'Pagamento em dinheiro disponível somente para retirada na loja. Para entrega, pague via PIX, Cartão ou Saldo.'
+        );
+      }
+      const isCashRetirada = formaPagamento === 'DINHEIRO' && quote.tipoEntrega === 'RETIRADA';
       const pagoIntegralComSaldo = valorUsadoCents > 0 && valorRestanteCents === 0;
       const saldoAntesNum = fromCents(saldoAntesCents);
       const saldoDepoisNum = fromCents(saldoDepoisCents);
@@ -6081,10 +6212,10 @@ export async function executeFirestoreApi<T = unknown>(
         saldoAntesPedido: saldoAntesNum.toFixed(2),
         saldoDepoisPedido: saldoDepoisStr,
         status:
-          formaPagamento !== 'DINHEIRO' && valorRestanteCents > 0
+          !isCashRetirada && valorRestanteCents > 0
             ? 'AGUARDANDO_CONFIRMACAO'
             : 'NOVO',
-        pixConfirmado: formaPagamento === 'DINHEIRO' || valorRestanteCents === 0,
+        pixConfirmado: isCashRetirada || valorRestanteCents === 0,
       };
 
       // 4. Todas as escritas na MESMA transação atômica
@@ -6269,6 +6400,17 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     if (action === 'pagamento/cartao' && method === 'POST') {
+      const callerCard = await resolveCallerAuthContext();
+      const ownsOrderForCard =
+        pedido.clienteId !== null &&
+        pedido.clienteId !== undefined &&
+        callerCard.ownedClienteIds.has(Number(pedido.clienteId));
+      if (!callerCard.authenticated || (!callerCard.isAdm && !ownsOrderForCard)) {
+        throw new Error('Acesso negado: apenas o cliente do pedido pode realizar o pagamento.');
+      }
+      if (!String(body.cardToken ?? '').trim()) {
+        throw new Error('Token do cartão inválido. Preencha os dados do cartão novamente.');
+      }
       if (pedido.status === 'CANCELADO' || pedido.status === 'DEVOLVIDO' || pedido.status === 'NAO_DEVOLVIDO') {
         throw new Error('Este pedido foi cancelado e não pode mais ser pago.');
       }
@@ -6371,6 +6513,9 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     if (action === 'confirmar-pix' && method === 'POST') {
+      await requireAdmCaller(
+        'Apenas o ADM pode confirmar manualmente o pagamento de um pedido pendente.'
+      );
       if (pedido.status === 'CANCELADO' || pedido.status === 'DEVOLVIDO' || pedido.status === 'NAO_DEVOLVIDO') {
         throw new Error('Pedido cancelado não pode ter pagamento confirmado.');
       }
@@ -6384,6 +6529,10 @@ export async function executeFirestoreApi<T = unknown>(
       await putDoc('pedidos', found.docId, patch);
       const confirmedPedido: Pedido = { ...pedido, ...patch };
       await ensurePedidoCaixaEntradaFirestore(confirmedPedido);
+      await appendRegistro(
+        'PAGAMENTO_CONFIRMADO_ADM',
+        `Pagamento do pedido #${pedido.id} confirmado manualmente pelo ADM.`
+      ).catch(() => {});
       return confirmedPedido as T;
     }
 
@@ -6526,6 +6675,17 @@ export async function executeFirestoreApi<T = unknown>(
         );
       }
 
+      // Trava anti-prejuízo: pedido sem pagamento confirmado NUNCA pode avançar para NOVO/ACEITO/PRONTO/EM_ENTREGA/ENTREGUE
+      if (
+        (pedido.status === 'AGUARDANDO_CONFIRMACAO' || !isPedidoConfirmedPaid(pedido)) &&
+        nextStatus !== 'CANCELADO' &&
+        nextStatus !== 'AGUARDANDO_CONFIRMACAO'
+      ) {
+        throw new Error(
+          'Pagamento ainda não confirmado pelo cliente. O pedido só pode ser aceito ou avançar após a aprovação do pagamento.'
+        );
+      }
+
       const patch: Record<string, unknown> = {
         status: nextStatus,
         updatedAt: nowIso(),
@@ -6535,14 +6695,6 @@ export async function executeFirestoreApi<T = unknown>(
       }
       if (body.entregadorId !== undefined) {
         patch.entregadorId = body.entregadorId ? Number(body.entregadorId) : null;
-      }
-      // Se a loja aceitou diretamente um pedido que estava preso em AGUARDANDO_CONFIRMACAO, libera o pixConfirmado
-      if (
-        pedido.status === 'AGUARDANDO_CONFIRMACAO' &&
-        nextStatus !== 'AGUARDANDO_CONFIRMACAO' &&
-        nextStatus !== 'CANCELADO'
-      ) {
-        patch.pixConfirmado = true;
       }
       // Se mudou para PROPRIO ou saiu de AGUARDANDO_ENTREGADOR, limpa a chamada pendente de entregador
       if (
@@ -6908,12 +7060,22 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     if (action === 'chamar-entregador' && method === 'POST') {
-      const entregadores = await listCollection<Entregador>('entregadores', 200);
-      const loja = await findDocById<Loja>('lojas', pedido.lojaId);
+      if (pedido.status === 'AGUARDANDO_CONFIRMACAO' || !isPedidoConfirmedPaid(pedido)) {
+        throw new Error(
+          'Pagamento ainda não confirmado pelo cliente. Não é possível chamar entregador para este pedido.'
+        );
+      }
+      const [entregadores, loja, cfgs] = await Promise.all([
+        listCollection<Entregador>('entregadores', 200),
+        findDocById<Loja>('lojas', pedido.lojaId),
+        getConfiguracoesFirestore(),
+      ]);
+      const platformRules = parseGfoodPlatformRules(cfgs);
       const avail = getAvailableDriversForStore(
         loja?.data,
         entregadores,
-        pedido.recusadoPorIds || []
+        pedido.recusadoPorIds || [],
+        platformRules
       );
       const nextDriverId = body.entregadorId
         ? Number(body.entregadorId)
@@ -6964,6 +7126,11 @@ export async function executeFirestoreApi<T = unknown>(
       if (!callerCol.authenticated || (!callerCol.isAdm && !ownsAssigned)) {
         throw new Error('Acesso negado: apenas o entregador designado pode confirmar a coleta.');
       }
+      if (pedido.status === 'AGUARDANDO_CONFIRMACAO' || !isPedidoConfirmedPaid(pedido)) {
+        throw new Error(
+          'Pagamento ainda não confirmado pelo cliente. Não é possível coletar este pedido.'
+        );
+      }
       if (pedido.status === 'CANCELADO' || pedido.status === 'ENTREGUE') {
         throw new Error(`Pedido em status ${pedido.status} não pode ser coletado.`);
       }
@@ -6985,6 +7152,9 @@ export async function executeFirestoreApi<T = unknown>(
       if (!callerArr.authenticated || (!callerArr.isAdm && !ownsAssigned)) {
         throw new Error('Acesso negado: apenas o entregador designado pode informar chegada na loja.');
       }
+      if (pedido.status === 'AGUARDANDO_CONFIRMACAO' || !isPedidoConfirmedPaid(pedido)) {
+        throw new Error('Pagamento ainda não confirmado pelo cliente.');
+      }
       const tsArr = nowIso();
       await putDoc('pedidos', found.docId, {
         chegouLojaEm: pedido.chegouLojaEm || tsArr,
@@ -7001,6 +7171,9 @@ export async function executeFirestoreApi<T = unknown>(
         callerCli.ownedEntregadorIds.has(Number(pedido.entregadorId));
       if (!callerCli.authenticated || (!callerCli.isAdm && !ownsAssigned)) {
         throw new Error('Acesso negado: apenas o entregador designado pode informar chegada no cliente.');
+      }
+      if (pedido.status === 'AGUARDANDO_CONFIRMACAO' || !isPedidoConfirmedPaid(pedido)) {
+        throw new Error('Pagamento ainda não confirmado pelo cliente.');
       }
       await putDoc('pedidos', found.docId, {
         chegouClienteEm: nowIso(),
@@ -7401,6 +7574,12 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     if (action === 'adm-finalizar' && method === 'POST') {
+      await requireAdmCaller('Apenas o ADM pode finalizar pedidos manualmente.');
+      if (pedido.status === 'AGUARDANDO_CONFIRMACAO' || !isPedidoConfirmedPaid(pedido)) {
+        throw new Error(
+          'Não é possível finalizar e creditar repasses de um pedido com pagamento pendente.'
+        );
+      }
       const ts = nowIso();
       const pedidoRef = doc(db, 'pedidos', found.docId);
       const lojaDoc = await findDocById<Loja>('lojas', pedido.lojaId);
@@ -7415,6 +7594,11 @@ export async function executeFirestoreApi<T = unknown>(
       await runTransaction(db, async (tx) => {
         const pSnap = await tx.get(pedidoRef);
         const freshP = (pSnap.exists() ? pSnap.data() : pedido) as Pedido;
+        if (freshP.status === 'AGUARDANDO_CONFIRMACAO' || !isPedidoConfirmedPaid(freshP)) {
+          throw new Error(
+            'Não é possível finalizar e creditar repasses de um pedido com pagamento pendente.'
+          );
+        }
         const lojaRef = lojaDoc ? doc(db, 'lojas', lojaDoc.docId) : null;
         const entRef = entDoc ? doc(db, 'entregadores', entDoc.docId) : null;
         const [lSnap, eSnap] = await Promise.all([

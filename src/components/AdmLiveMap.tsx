@@ -12,16 +12,20 @@ import {
   AlertCircle,
   Crosshair,
   Home,
+  KeyRound,
+  Lock,
   MapPin,
   Navigation,
   Radar,
   Radio,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   SlidersHorizontal,
   Store,
   Users,
+  X,
 } from 'lucide-react';
 import {
   Cliente,
@@ -29,7 +33,10 @@ import {
   Loja,
   MAX_DELIVERY_DISTANCE_KM,
   MAX_DISPATCH_RADIUS_KM,
+  getEffectiveLojaCoverageKm,
+  getEffectiveLojaDispatchRadiusKm,
   haversineKm,
+  normalizeOptionalCoverageKm,
 } from '../types/btm.ts';
 import {
   FirestoreDriverGpsDoc,
@@ -58,6 +65,14 @@ interface AdmLiveMapProps {
   onSaveCoverageKm?: (next: {
     raioEntregadorKm: number;
     coberturaEntregaKm: number;
+    pin: string;
+  }) => Promise<void>;
+  onSaveStoreCoverageKm?: (next: {
+    lojaId: number;
+    lojaNome: string;
+    raioEntregadorKm: number | null;
+    coberturaEntregaKm: number | null;
+    pin: string;
   }) => Promise<void>;
   onRefresh?: () => Promise<void>;
   onSyncStoreLocations?: () => Promise<{
@@ -133,15 +148,27 @@ const StoreRadarOverlay: React.FC<StoreRadarOverlayProps> = ({
     if (!map || !mapsLib || !visible || stores.length === 0) return;
 
     const overlays: Array<{ setMap: (m: unknown) => void }> = [];
-    const outerRadiusMeters = coverageKm * 1000;
-    const midRadiusMeters = Math.round(outerRadiusMeters * 0.66);
-    const innerRadiusMeters = Math.round(outerRadiusMeters * 0.33);
 
     for (const loja of stores) {
+      const storeCoverageKm = getEffectiveLojaCoverageKm(
+        loja,
+        undefined,
+        coverageKm
+      );
+      const hasCustomRadius =
+        normalizeOptionalCoverageKm(loja.coberturaEntregaKm) !== null ||
+        normalizeOptionalCoverageKm(loja.raioEntregadorKm) !== null;
+      const outerRadiusMeters = storeCoverageKm * 1000;
+      const midRadiusMeters = Math.round(outerRadiusMeters * 0.66);
+      const innerRadiusMeters = Math.round(outerRadiusMeters * 0.33);
       const isFocused = focusedStoreId === loja.id;
       const isDimmed = focusedStoreId !== null && !isFocused;
       const center = { lat: loja.lat, lng: loja.lng };
-      const baseColor = loja.ativa ? '#FF6A00' : '#64748B';
+      const baseColor = !loja.ativa
+        ? '#64748B'
+        : hasCustomRadius
+        ? '#EA580C'
+        : '#FF6A00';
 
       // Anel externo (distância máxima de cobertura)
       overlays.push(
@@ -150,8 +177,8 @@ const StoreRadarOverlay: React.FC<StoreRadarOverlayProps> = ({
           center,
           radius: outerRadiusMeters,
           strokeColor: baseColor,
-          strokeOpacity: isFocused ? 0.65 : isDimmed ? 0.14 : 0.38,
-          strokeWeight: isFocused ? 1.8 : 1.2,
+          strokeOpacity: isFocused ? 0.72 : isDimmed ? 0.14 : 0.42,
+          strokeWeight: isFocused ? 2 : hasCustomRadius ? 1.5 : 1.2,
           fillColor: baseColor,
           fillOpacity: isFocused ? 0.05 : isDimmed ? 0.01 : 0.03,
           clickable: false,
@@ -205,6 +232,8 @@ interface StorePinProps {
   isSelected: boolean;
   showRadar: boolean;
   coverageKm: number;
+  dispatchKm: number;
+  hasCustomCoverage: boolean;
   onSelect: (loja: Loja, marker: MarkerAnchor) => void;
 }
 
@@ -213,6 +242,8 @@ const StorePin: React.FC<StorePinProps> = ({
   isSelected,
   showRadar,
   coverageKm,
+  dispatchKm,
+  hasCustomCoverage,
   onSelect,
 }) => {
   const [markerRef, marker] = useAdvancedMarkerRef();
@@ -221,7 +252,7 @@ const StorePin: React.FC<StorePinProps> = ({
     <AdvancedMarker
       ref={markerRef}
       position={{ lat: loja.lat, lng: loja.lng }}
-      title={`${loja.nome} · Cobertura ${coverageKm} km · ${loja.cidade || loja.endereco}`}
+      title={`${loja.nome} · Cobertura ${coverageKm} km · Entregador ${dispatchKm} km · ${loja.cidade || loja.endereco}`}
       onClick={() => onSelect(loja, marker)}
       zIndex={isSelected ? 40 : 25}
     >
@@ -241,7 +272,7 @@ const StorePin: React.FC<StorePinProps> = ({
           <span>{loja.nome}</span>
           {showRadar && (
             <span className="text-[9px] font-mono-num px-1 py-0.2 rounded bg-black/20 text-white/95">
-              {coverageKm} km
+              {coverageKm} km{hasCustomCoverage ? ' ★' : ''}
             </span>
           )}
         </div>
@@ -453,6 +484,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
   dispatchRadiusKm = MAX_DISPATCH_RADIUS_KM,
   canEditCoverage = false,
   onSaveCoverageKm,
+  onSaveStoreCoverageKm,
   onRefresh,
   onSyncStoreLocations,
 }) => {
@@ -472,6 +504,24 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
   );
   const [savingCoverage, setSavingCoverage] = useState(false);
   const [coverageError, setCoverageError] = useState<string | null>(null);
+  // Modal de confirmação de PIN ADM (4 dígitos) para salvar cobertura global
+  const [globalPinModalOpen, setGlobalPinModalOpen] = useState(false);
+  const [globalPinInput, setGlobalPinInput] = useState('');
+  const [globalPinError, setGlobalPinError] = useState<string | null>(null);
+  const [pendingGlobalCoverage, setPendingGlobalCoverage] = useState<{
+    raioEntregadorKm: number;
+    coberturaEntregaKm: number;
+  } | null>(null);
+
+  // Modal de edição de cobertura específica da loja (entregador + radar/entrega) com PIN ADM (4 dígitos)
+  const [editingStoreCoverageId, setEditingStoreCoverageId] = useState<number | null>(null);
+  const [storeUseCustomDriverKm, setStoreUseCustomDriverKm] = useState(true);
+  const [storeDriverKmInput, setStoreDriverKmInput] = useState('');
+  const [storeUseCustomRadarKm, setStoreUseCustomRadarKm] = useState(false);
+  const [storeRadarKmInput, setStoreRadarKmInput] = useState('');
+  const [storeCoveragePinInput, setStoreCoveragePinInput] = useState('');
+  const [storeCoverageError, setStoreCoverageError] = useState<string | null>(null);
+  const [savingStoreCoverage, setSavingStoreCoverage] = useState(false);
   const [fitTick, setFitTick] = useState<number>(0);
   const [focusTarget, setFocusTarget] = useState<{
     lat: number;
@@ -526,7 +576,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     Math.abs(effectiveDispatchKm - dispatchRadiusKm) > 0.01 ||
     Math.abs(effectiveCoverageKm - coverageKm) > 0.01;
 
-  const handleSaveCoverageForm = async (e: React.FormEvent) => {
+  const handleSaveCoverageForm = (e: React.FormEvent) => {
     e.preventDefault();
     if (!onSaveCoverageKm || savingCoverage) return;
     const entKm = Number(driverKmDraft.replace(',', '.').trim());
@@ -540,14 +590,119 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
       return;
     }
     setCoverageError(null);
+    setPendingGlobalCoverage({
+      raioEntregadorKm: Math.round(entKm * 10) / 10,
+      coberturaEntregaKm: Math.round(cobKm * 10) / 10,
+    });
+    setGlobalPinInput('');
+    setGlobalPinError(null);
+    setGlobalPinModalOpen(true);
+  };
+
+  const handleConfirmGlobalCoverageWithPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveCoverageKm || !pendingGlobalCoverage || savingCoverage) return;
+    const cleanPin = globalPinInput.replace(/\D/g, '').trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      setGlobalPinError('Informe o PIN ADM de 4 dígitos numéricos para salvar.');
+      return;
+    }
+    setGlobalPinError(null);
     setSavingCoverage(true);
     try {
       await onSaveCoverageKm({
-        raioEntregadorKm: Math.round(entKm * 10) / 10,
-        coberturaEntregaKm: Math.round(cobKm * 10) / 10,
+        ...pendingGlobalCoverage,
+        pin: cleanPin,
       });
+      setGlobalPinModalOpen(false);
+      setGlobalPinInput('');
+      setPendingGlobalCoverage(null);
+    } catch (err: unknown) {
+      setGlobalPinError(
+        err instanceof Error
+          ? err.message
+          : 'PIN ADM incorreto ou falha ao salvar cobertura.'
+      );
     } finally {
       setSavingCoverage(false);
+    }
+  };
+
+  const openStoreCoverageModal = useCallback(
+    (loja: Loja) => {
+      const customDriver = normalizeOptionalCoverageKm(loja.raioEntregadorKm);
+      const customRadar = normalizeOptionalCoverageKm(loja.coberturaEntregaKm);
+      setEditingStoreCoverageId(loja.id);
+      setStoreUseCustomDriverKm(true);
+      setStoreDriverKmInput(String(customDriver ?? dispatchRadiusKm));
+      setStoreUseCustomRadarKm(customRadar !== null);
+      setStoreRadarKmInput(String(customRadar ?? coverageKm));
+      setStoreCoveragePinInput('');
+      setStoreCoverageError(null);
+    },
+    [dispatchRadiusKm, coverageKm]
+  );
+
+  const editingStoreCoverageLoja = useMemo(
+    () =>
+      editingStoreCoverageId !== null
+        ? lojas.find((l) => l.id === editingStoreCoverageId) ?? null
+        : null,
+    [editingStoreCoverageId, lojas]
+  );
+
+  const handleSaveStoreCoverageWithPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveStoreCoverageKm || !editingStoreCoverageLoja || savingStoreCoverage) {
+      return;
+    }
+    let nextDriverKm: number | null = null;
+    if (storeUseCustomDriverKm) {
+      const parsed = normalizeOptionalCoverageKm(storeDriverKmInput);
+      if (parsed === null) {
+        setStoreCoverageError(
+          'Informe uma cobertura do entregador válida entre 1 e 100 km.'
+        );
+        return;
+      }
+      nextDriverKm = parsed;
+    }
+    let nextRadarKm: number | null = null;
+    if (storeUseCustomRadarKm) {
+      const parsed = normalizeOptionalCoverageKm(storeRadarKmInput);
+      if (parsed === null) {
+        setStoreCoverageError(
+          'Informe um raio de cobertura da loja válido entre 1 e 100 km.'
+        );
+        return;
+      }
+      nextRadarKm = parsed;
+    }
+    const cleanPin = storeCoveragePinInput.replace(/\D/g, '').trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      setStoreCoverageError('Informe o PIN ADM de 4 dígitos para confirmar e salvar.');
+      return;
+    }
+    setStoreCoverageError(null);
+    setSavingStoreCoverage(true);
+    try {
+      await onSaveStoreCoverageKm({
+        lojaId: editingStoreCoverageLoja.id,
+        lojaNome: editingStoreCoverageLoja.nome,
+        raioEntregadorKm: nextDriverKm,
+        coberturaEntregaKm: nextRadarKm,
+        pin: cleanPin,
+      });
+      setEditingStoreCoverageId(null);
+      setStoreCoveragePinInput('');
+    } catch (err: unknown) {
+      setStoreCoverageError(
+        err instanceof Error
+          ? err.message
+          : 'PIN ADM incorreto ou falha ao salvar cobertura da loja.'
+      );
+    } finally {
+      setSavingStoreCoverage(false);
     }
   };
 
@@ -736,10 +891,15 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     const computeStoreRef = (lat: number, lng: number) => {
       if (activeLoja) {
         const d = haversineKm(activeLoja.lat, activeLoja.lng, lat, lng);
+        const storeCovKm = getEffectiveLojaCoverageKm(
+          activeLoja,
+          undefined,
+          effectiveCoverageKm
+        );
         return {
           distKm: d,
           refLojaNome: activeLoja.nome,
-          withinCoverage: d <= effectiveCoverageKm,
+          withinCoverage: d <= storeCovKm,
         };
       }
       if (realLojas.length === 0) {
@@ -754,10 +914,15 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
           bestLoja = realLojas[i];
         }
       }
+      const bestStoreCovKm = getEffectiveLojaCoverageKm(
+        bestLoja,
+        undefined,
+        effectiveCoverageKm
+      );
       return {
         distKm: bestDist,
         refLojaNome: bestLoja.nome,
-        withinCoverage: bestDist <= effectiveCoverageKm,
+        withinCoverage: bestDist <= bestStoreCovKm,
       };
     };
 
@@ -870,6 +1035,11 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
   // Distância real dos entregadores até a loja selecionada (ou até a loja mais próxima)
   const { visibleDrivers, outsideRadiusCount } = useMemo(() => {
     if (activeLoja) {
+      const activeStoreDispatchKm = getEffectiveLojaDispatchRadiusKm(
+        activeLoja,
+        undefined,
+        effectiveDispatchKm
+      );
       const within: RankedDriverEntry[] = [];
       let outside = 0;
       for (const ent of realOnlineDrivers) {
@@ -879,7 +1049,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
           ent.lat,
           ent.lng
         );
-        if (distKm <= effectiveDispatchKm) {
+        if (distKm <= activeStoreDispatchKm) {
           within.push({
             entregador: ent,
             distKm,
@@ -993,18 +1163,30 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
   }, [selectedClient, mappedClients]);
 
   const onlineCountNearStore = useCallback(
-    (loja: Loja) =>
-      realOnlineDrivers.filter(
-        (d) => haversineKm(loja.lat, loja.lng, d.lat, d.lng) <= effectiveDispatchKm
-      ).length,
+    (loja: Loja) => {
+      const storeDispatchKm = getEffectiveLojaDispatchRadiusKm(
+        loja,
+        undefined,
+        effectiveDispatchKm
+      );
+      return realOnlineDrivers.filter(
+        (d) => haversineKm(loja.lat, loja.lng, d.lat, d.lng) <= storeDispatchKm
+      ).length;
+    },
     [realOnlineDrivers, effectiveDispatchKm]
   );
 
   const clientsWithinStoreCoverage = useCallback(
-    (loja: Loja) =>
-      mappedClients.filter(
-        (c) => haversineKm(loja.lat, loja.lng, c.lat, c.lng) <= effectiveCoverageKm
-      ).length,
+    (loja: Loja) => {
+      const storeCovKm = getEffectiveLojaCoverageKm(
+        loja,
+        undefined,
+        effectiveCoverageKm
+      );
+      return mappedClients.filter(
+        (c) => haversineKm(loja.lat, loja.lng, c.lat, c.lng) <= storeCovKm
+      ).length;
+    },
     [mappedClients, effectiveCoverageKm]
   );
 
@@ -1061,8 +1243,8 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
             </div>
             <p className="text-xs text-slate-600 mt-1">
               {activeLoja
-                ? `Foco em ${activeLoja.nome} (${activeLoja.cidade || activeLoja.endereco}) · Radar de cobertura de ${effectiveCoverageKm} km e entregadores até ${effectiveDispatchKm} km.`
-                : `${realLojas.length} loja(s) com radar de cobertura (${effectiveCoverageKm} km) · entregadores até ${effectiveDispatchKm} km · ${mappedClients.length} cliente(s) mapeado(s).`}
+                ? `Foco em ${activeLoja.nome} (${activeLoja.cidade || activeLoja.endereco}) · Radar de cobertura de ${getEffectiveLojaCoverageKm(activeLoja, undefined, effectiveCoverageKm)} km e entregadores até ${getEffectiveLojaDispatchRadiusKm(activeLoja, undefined, effectiveDispatchKm)} km.`
+                : `${realLojas.length} loja(s) com radar de cobertura (${effectiveCoverageKm} km padrão) · entregadores até ${effectiveDispatchKm} km · ${mappedClients.length} cliente(s) mapeado(s).`}
             </p>
           </div>
 
@@ -1286,12 +1468,12 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                     : 'bg-[#FF6A00] hover:bg-[#E55F00] text-white'
                 }`}
               >
-                <Save className="w-3.5 h-3.5" />
+                <Lock className="w-3.5 h-3.5" />
                 {savingCoverage
                   ? 'Salvando...'
                   : coverageDirty
-                    ? 'Salvar nova distância'
-                    : 'Salvar cobertura'}
+                    ? 'Salvar nova distância (PIN)'
+                    : 'Salvar cobertura (PIN)'}
               </button>
             </div>
           </form>
@@ -1327,20 +1509,37 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
 
               {/* Lojas cadastradas com localização real */}
               {showLojas &&
-                realLojas.map((loja) => (
-                  <StorePin
-                    key={`loja-${loja.id}`}
-                    loja={loja}
-                    isSelected={selectedStoreEntry?.id === loja.id}
-                    showRadar={showRadar}
-                    coverageKm={effectiveCoverageKm}
-                    onSelect={(l, marker) => {
-                      setSelectedCourier(null);
-                      setSelectedClient(null);
-                      setSelectedStore({ id: l.id, marker });
-                    }}
-                  />
-                ))}
+                realLojas.map((loja) => {
+                  const storeCovKm = getEffectiveLojaCoverageKm(
+                    loja,
+                    undefined,
+                    effectiveCoverageKm
+                  );
+                  const storeDispKm = getEffectiveLojaDispatchRadiusKm(
+                    loja,
+                    undefined,
+                    effectiveDispatchKm
+                  );
+                  const hasCustom =
+                    normalizeOptionalCoverageKm(loja.raioEntregadorKm) !== null ||
+                    normalizeOptionalCoverageKm(loja.coberturaEntregaKm) !== null;
+                  return (
+                    <StorePin
+                      key={`loja-${loja.id}`}
+                      loja={loja}
+                      isSelected={selectedStoreEntry?.id === loja.id}
+                      showRadar={showRadar}
+                      coverageKm={storeCovKm}
+                      dispatchKm={storeDispKm}
+                      hasCustomCoverage={hasCustom}
+                      onSelect={(l, marker) => {
+                        setSelectedCourier(null);
+                        setSelectedClient(null);
+                        setSelectedStore({ id: l.id, marker });
+                      }}
+                    />
+                  );
+                })}
 
               {/* Entregadores ONLINE com GPS real */}
               {showEntregadores &&
@@ -1375,57 +1574,109 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                 ))}
 
               {/* InfoWindow da Loja */}
-              {selectedStoreEntry && selectedStore?.marker && (
-                <InfoWindow
-                  anchor={selectedStore.marker}
-                  onCloseClick={() => setSelectedStore(null)}
-                >
-                  <div className="p-1 min-w-[230px] space-y-1 text-xs text-neutral-800">
-                    <p className="font-bold text-sm text-[#FF6A00]">
-                      {selectedStoreEntry.nome}
-                    </p>
-                    <p className="text-neutral-600">
-                      {selectedStoreEntry.endereco}
-                      {selectedStoreEntry.cidade
-                        ? ` · ${selectedStoreEntry.cidade}`
-                        : ''}
-                      {selectedStoreEntry.estado
-                        ? `/${selectedStoreEntry.estado}`
-                        : ''}
-                    </p>
-                    <p>
-                      Status:{' '}
-                      <strong
-                        className={
-                          selectedStoreEntry.ativa
-                            ? 'text-emerald-600'
-                            : 'text-neutral-500'
-                        }
-                      >
-                        {selectedStoreEntry.ativa ? 'ABERTA' : 'FECHADA'}
-                      </strong>
-                    </p>
-                    <p className="font-mono-num text-[11px] text-neutral-700">
-                      Radar de cobertura:{' '}
-                      <strong className="text-[#FF6A00]">
-                        {effectiveCoverageKm} km
-                      </strong>
-                    </p>
-                    <p className="font-mono-num text-[11px] text-neutral-700">
-                      Clientes no raio ({effectiveCoverageKm} km):{' '}
-                      <strong className="text-blue-700">
-                        {clientsWithinStoreCoverage(selectedStoreEntry)}
-                      </strong>
-                    </p>
-                    <p className="font-mono-num text-[11px] text-neutral-700">
-                      Entregadores ONLINE até {effectiveDispatchKm} km:{' '}
-                      <strong className="text-emerald-700">
-                        {onlineCountNearStore(selectedStoreEntry)}
-                      </strong>
-                    </p>
-                  </div>
-                </InfoWindow>
-              )}
+              {selectedStoreEntry && selectedStore?.marker && (() => {
+                const storeCovKm = getEffectiveLojaCoverageKm(
+                  selectedStoreEntry,
+                  undefined,
+                  effectiveCoverageKm
+                );
+                const storeDispKm = getEffectiveLojaDispatchRadiusKm(
+                  selectedStoreEntry,
+                  undefined,
+                  effectiveDispatchKm
+                );
+                const isCustomCov =
+                  normalizeOptionalCoverageKm(selectedStoreEntry.coberturaEntregaKm) !== null;
+                const isCustomDisp =
+                  normalizeOptionalCoverageKm(selectedStoreEntry.raioEntregadorKm) !== null;
+                return (
+                  <InfoWindow
+                    anchor={selectedStore.marker}
+                    onCloseClick={() => setSelectedStore(null)}
+                  >
+                    <div className="p-1 min-w-[240px] max-w-[280px] space-y-1.5 text-xs text-neutral-800">
+                      <p className="font-bold text-sm text-[#FF6A00]">
+                        {selectedStoreEntry.nome}
+                      </p>
+                      <p className="text-neutral-600 leading-snug">
+                        {selectedStoreEntry.endereco}
+                        {selectedStoreEntry.cidade
+                          ? ` · ${selectedStoreEntry.cidade}`
+                          : ''}
+                        {selectedStoreEntry.estado
+                          ? `/${selectedStoreEntry.estado}`
+                          : ''}
+                      </p>
+                      <p>
+                        Status:{' '}
+                        <strong
+                          className={
+                            selectedStoreEntry.ativa
+                              ? 'text-emerald-600'
+                              : 'text-neutral-500'
+                          }
+                        >
+                          {selectedStoreEntry.ativa ? 'ABERTA' : 'FECHADA'}
+                        </strong>
+                      </p>
+                      <div className="rounded-lg bg-[#FFF8F2] border border-[#FFD6BA] p-2 space-y-1">
+                        <p className="font-mono-num text-[11px] text-neutral-700 flex items-center justify-between gap-2">
+                          <span>Entregador até:</span>
+                          <span className="inline-flex items-center gap-1">
+                            <strong className="text-emerald-700">{storeDispKm} km</strong>
+                            <span
+                              className={`text-[9px] font-bold px-1 py-0.2 rounded ${
+                                isCustomDisp
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {isCustomDisp ? 'Específica' : 'Global'}
+                            </span>
+                          </span>
+                        </p>
+                        <p className="font-mono-num text-[11px] text-neutral-700 flex items-center justify-between gap-2">
+                          <span>Radar / entrega:</span>
+                          <span className="inline-flex items-center gap-1">
+                            <strong className="text-[#FF6A00]">{storeCovKm} km</strong>
+                            <span
+                              className={`text-[9px] font-bold px-1 py-0.2 rounded ${
+                                isCustomCov
+                                  ? 'bg-orange-100 text-[#FF6A00]'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {isCustomCov ? 'Específica' : 'Global'}
+                            </span>
+                          </span>
+                        </p>
+                      </div>
+                      <p className="font-mono-num text-[11px] text-neutral-700">
+                        Clientes no raio ({storeCovKm} km):{' '}
+                        <strong className="text-blue-700">
+                          {clientsWithinStoreCoverage(selectedStoreEntry)}
+                        </strong>
+                      </p>
+                      <p className="font-mono-num text-[11px] text-neutral-700">
+                        Entregadores ONLINE até {storeDispKm} km:{' '}
+                        <strong className="text-emerald-700">
+                          {onlineCountNearStore(selectedStoreEntry)}
+                        </strong>
+                      </p>
+                      {canEditCoverage && onSaveStoreCoverageKm && (
+                        <button
+                          type="button"
+                          onClick={() => openStoreCoverageModal(selectedStoreEntry)}
+                          className="w-full mt-1.5 h-8 px-2.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5" />
+                          Editar cobertura desta loja (PIN)
+                        </button>
+                      )}
+                    </div>
+                  </InfoWindow>
+                );
+              })()}
 
               {/* InfoWindow do Entregador */}
               {selectedLiveEntry && selectedCourier?.marker && (
@@ -1632,29 +1883,49 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                   realLojas.map((loja) => {
                     const nearDrivers = onlineCountNearStore(loja);
                     const nearClients = clientsWithinStoreCoverage(loja);
+                    const storeCovKm = getEffectiveLojaCoverageKm(
+                      loja,
+                      undefined,
+                      effectiveCoverageKm
+                    );
+                    const storeDispKm = getEffectiveLojaDispatchRadiusKm(
+                      loja,
+                      undefined,
+                      effectiveDispatchKm
+                    );
+                    const hasCustom =
+                      normalizeOptionalCoverageKm(loja.raioEntregadorKm) !== null ||
+                      normalizeOptionalCoverageKm(loja.coberturaEntregaKm) !== null;
                     return (
-                      <button
+                      <div
                         key={loja.id}
-                        type="button"
-                        onClick={() => {
-                          setRefLojaId(loja.id);
-                          setFocusTarget({
-                            lat: loja.lat,
-                            lng: loja.lng,
-                            zoom: 13,
-                            tick: Date.now(),
-                          });
-                        }}
-                        className={`w-full text-left px-4 py-3 flex items-center justify-between gap-2 text-sm hover:bg-[#FFF0E6]/50 transition-colors cursor-pointer ${
+                        className={`w-full px-4 py-3 flex items-center justify-between gap-2 text-sm hover:bg-[#FFF0E6]/50 transition-colors ${
                           activeLoja?.id === loja.id ? 'bg-[#FFF0E6]/70' : ''
                         }`}
                       >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRefLojaId(loja.id);
+                            setFocusTarget({
+                              lat: loja.lat,
+                              lng: loja.lng,
+                              zoom: 13,
+                              tick: Date.now(),
+                            });
+                          }}
+                          className="min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <div className="flex items-center gap-1.5">
                             <MapPin className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
                             <span className="font-bold text-neutral-900 truncate">
                               {loja.nome}
                             </span>
+                            {hasCustom && (
+                              <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-orange-100 text-[#FF6A00] shrink-0">
+                                Específica
+                              </span>
+                            )}
                           </div>
                           <p className="text-[11px] text-neutral-500 mt-0.5 pl-5 truncate">
                             {loja.endereco}
@@ -1662,11 +1933,11 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                             {loja.estado ? `/${loja.estado}` : ''}
                           </p>
                           <p className="text-[10px] text-[#FF6A00] font-semibold mt-0.5 pl-5 font-mono-num">
-                            Radar {effectiveCoverageKm} km · {nearClients} cliente(s) · {nearDrivers} entreg.
+                            Entreg. {storeDispKm} km · Radar {storeCovKm} km · {nearClients} cli · {nearDrivers} ent
                           </p>
-                        </div>
+                        </button>
 
-                        <div className="text-right shrink-0">
+                        <div className="flex flex-col items-end gap-1.5 shrink-0">
                           <span
                             className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
                               loja.ativa
@@ -1676,8 +1947,19 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                           >
                             {loja.ativa ? 'ABERTA' : 'FECHADA'}
                           </span>
+                          {canEditCoverage && onSaveStoreCoverageKm && (
+                            <button
+                              type="button"
+                              onClick={() => openStoreCoverageModal(loja)}
+                              title="Editar cobertura específica desta loja (exige PIN ADM)"
+                              className="h-6 px-2 rounded-md border border-[#FFD6BA] bg-white hover:bg-[#FFF0E6] text-[10px] font-bold text-[#FF6A00] inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <SlidersHorizontal className="w-3 h-3" />
+                              Cobertura
+                            </button>
+                          )}
                         </div>
-                      </button>
+                      </div>
                     );
                   })
                 )}
@@ -1698,7 +1980,12 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                 {activeLoja && outsideRadiusCount > 0 && (
                   <div className="px-4 py-2 bg-amber-50 text-[11px] text-amber-800 font-semibold">
                     {outsideRadiusCount} entregador(es) ONLINE fora do raio de{' '}
-                    {effectiveDispatchKm} km de {activeLoja.nome}.
+                    {getEffectiveLojaDispatchRadiusKm(
+                      activeLoja,
+                      undefined,
+                      effectiveDispatchKm
+                    )}{' '}
+                    km de {activeLoja.nome}.
                   </div>
                 )}
 
@@ -1709,7 +1996,11 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                     </div>
                     <p className="text-xs font-bold text-slate-700">
                       {activeLoja
-                        ? `Nenhum entregador online até ${effectiveDispatchKm} km de ${activeLoja.nome}.`
+                        ? `Nenhum entregador online até ${getEffectiveLojaDispatchRadiusKm(
+                            activeLoja,
+                            undefined,
+                            effectiveDispatchKm
+                          )} km de ${activeLoja.nome}.`
                         : 'Nenhum entregador online no momento.'}
                     </p>
                     <p className="text-[11px] text-slate-500 leading-relaxed">
@@ -1873,6 +2164,365 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Modal: Confirmar alteração de cobertura global com PIN ADM (4 dígitos) */}
+      {globalPinModalOpen && pendingGlobalCoverage && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white rounded-2xl border border-[#FFD6BA] shadow-2xl overflow-hidden">
+            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Lock className="w-4 h-4" />
+                <span className="text-sm font-extrabold">
+                  Confirmar Cobertura com PIN ADM
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!savingCoverage) {
+                    setGlobalPinModalOpen(false);
+                    setGlobalPinError(null);
+                  }
+                }}
+                className="w-7 h-7 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleConfirmGlobalCoverageWithPin(e)}
+              className="p-5 space-y-4"
+            >
+              <div className="rounded-xl bg-[#FFF8F2] border border-[#FFD6BA] p-3 text-xs space-y-1">
+                <p className="font-bold text-slate-800">
+                  Novos valores globais de cobertura:
+                </p>
+                <p className="font-mono-num text-slate-700">
+                  Entregador entrega até:{' '}
+                  <strong className="text-emerald-700">
+                    {pendingGlobalCoverage.raioEntregadorKm} km
+                  </strong>
+                </p>
+                <p className="font-mono-num text-slate-700">
+                  Radar / cobertura das lojas:{' '}
+                  <strong className="text-[#FF6A00]">
+                    {pendingGlobalCoverage.coberturaEntregaKm} km
+                  </strong>
+                </p>
+                <p className="text-[11px] text-slate-500 pt-1">
+                  Lojas com cobertura individual configurada mantêm seus próprios limites.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-extrabold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-[#FF6A00]" />
+                  PIN ADM (4 dígitos) *
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={4}
+                  autoFocus
+                  required
+                  value={globalPinInput}
+                  onChange={(e) => {
+                    setGlobalPinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                    setGlobalPinError(null);
+                  }}
+                  placeholder="••••"
+                  className="w-full h-11 px-4 rounded-xl border-2 border-[#FFD6BA] focus:border-[#FF6A00] focus:outline-none text-center text-lg font-mono-num font-extrabold tracking-[0.5em] text-slate-900 bg-white"
+                />
+              </div>
+
+              {globalPinError && (
+                <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-bold text-red-700">
+                  {globalPinError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={savingCoverage}
+                  onClick={() => {
+                    setGlobalPinModalOpen(false);
+                    setGlobalPinError(null);
+                  }}
+                  className="h-10 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingCoverage || globalPinInput.length !== 4}
+                  className="h-10 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {savingCoverage ? 'Validando...' : 'Confirmar e Salvar'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Editar cobertura específica de uma loja (entregador + radar/entrega) com PIN ADM (4 dígitos) */}
+      {editingStoreCoverageLoja && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white rounded-2xl border border-[#FFD6BA] shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between shrink-0">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <Store className="w-4 h-4 shrink-0" />
+                  <span className="text-sm font-extrabold truncate">
+                    Cobertura da Loja · {editingStoreCoverageLoja.nome}
+                  </span>
+                </div>
+                <p className="text-[11px] text-white/85 truncate mt-0.5">
+                  {editingStoreCoverageLoja.cidade || editingStoreCoverageLoja.endereco}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!savingStoreCoverage) {
+                    setEditingStoreCoverageId(null);
+                    setStoreCoverageError(null);
+                  }
+                }}
+                className="w-7 h-7 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSaveStoreCoverageWithPin(e)}
+              className="p-5 space-y-4 overflow-y-auto"
+            >
+              {/* Cobertura específica do Entregador para esta loja */}
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                    <Navigation className="w-3.5 h-3.5 text-emerald-600" />
+                    Cobertura do Entregador nesta loja (km)
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={!storeUseCustomDriverKm}
+                      onChange={(e) => {
+                        const useGlobal = e.target.checked;
+                        setStoreUseCustomDriverKm(!useGlobal);
+                        if (!useGlobal && !storeDriverKmInput) {
+                          setStoreDriverKmInput(String(dispatchRadiusKm));
+                        }
+                        setStoreCoverageError(null);
+                      }}
+                      className="rounded border-slate-300 text-[#FF6A00] focus:ring-[#FF6A00]"
+                    />
+                    Usar global ({dispatchRadiusKm} km)
+                  </label>
+                </div>
+
+                {storeUseCustomDriverKm ? (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        step={0.5}
+                        required
+                        value={storeDriverKmInput}
+                        onChange={(e) => {
+                          setStoreDriverKmInput(e.target.value);
+                          setStoreCoverageError(null);
+                        }}
+                        className="w-28 h-9 px-3 rounded-lg border border-emerald-300 bg-white text-sm font-mono-num font-extrabold text-slate-900 focus:outline-none focus:border-emerald-600"
+                      />
+                      <span className="text-xs font-bold text-slate-600">km</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[3, 5, 8, 10, 12, 15, 20, 30].map((preset) => (
+                        <button
+                          key={`drv-${preset}`}
+                          type="button"
+                          onClick={() => {
+                            setStoreUseCustomDriverKm(true);
+                            setStoreDriverKmInput(String(preset));
+                            setStoreCoverageError(null);
+                          }}
+                          className={`h-7 px-2 rounded-lg text-[11px] font-mono-num font-bold border transition-colors cursor-pointer ${
+                            Number(storeDriverKmInput.replace(',', '.')) === preset
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-white text-slate-700 border-emerald-200 hover:bg-emerald-50'
+                          }`}
+                        >
+                          {preset} km
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-[11px] text-slate-600">
+                    Seguindo o padrão global do ADM:{' '}
+                    <strong className="font-mono-num text-emerald-700">
+                      {dispatchRadiusKm} km
+                    </strong>
+                    .
+                  </p>
+                )}
+              </div>
+
+              {/* Radar / cobertura de entrega específica desta loja */}
+              <div className="rounded-xl border border-[#FFD6BA] bg-[#FFF8F2] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                    <Radar className="w-3.5 h-3.5 text-[#FF6A00]" />
+                    Radar / Entrega desta loja (km)
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={!storeUseCustomRadarKm}
+                      onChange={(e) => {
+                        const useGlobal = e.target.checked;
+                        setStoreUseCustomRadarKm(!useGlobal);
+                        if (!useGlobal && !storeRadarKmInput) {
+                          setStoreRadarKmInput(String(coverageKm));
+                        }
+                        setStoreCoverageError(null);
+                      }}
+                      className="rounded border-slate-300 text-[#FF6A00] focus:ring-[#FF6A00]"
+                    />
+                    Usar global ({coverageKm} km)
+                  </label>
+                </div>
+
+                {storeUseCustomRadarKm ? (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        step={0.5}
+                        required
+                        value={storeRadarKmInput}
+                        onChange={(e) => {
+                          setStoreRadarKmInput(e.target.value);
+                          setStoreCoverageError(null);
+                        }}
+                        className="w-28 h-9 px-3 rounded-lg border border-[#FFD6BA] bg-white text-sm font-mono-num font-extrabold text-slate-900 focus:outline-none focus:border-[#FF6A00]"
+                      />
+                      <span className="text-xs font-bold text-slate-600">km</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[3, 5, 8, 10, 12, 15, 20, 30].map((preset) => (
+                        <button
+                          key={`rad-${preset}`}
+                          type="button"
+                          onClick={() => {
+                            setStoreUseCustomRadarKm(true);
+                            setStoreRadarKmInput(String(preset));
+                            setStoreCoverageError(null);
+                          }}
+                          className={`h-7 px-2 rounded-lg text-[11px] font-mono-num font-bold border transition-colors cursor-pointer ${
+                            Number(storeRadarKmInput.replace(',', '.')) === preset
+                              ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                              : 'bg-white text-slate-700 border-[#FFD6BA] hover:bg-[#FFF0E6]'
+                          }`}
+                        >
+                          {preset} km
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-[11px] text-slate-600">
+                    Seguindo o padrão global do ADM:{' '}
+                    <strong className="font-mono-num text-[#FF6A00]">
+                      {coverageKm} km
+                    </strong>
+                    .
+                  </p>
+                )}
+              </div>
+
+              {(storeUseCustomDriverKm || storeUseCustomRadarKm) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStoreUseCustomDriverKm(false);
+                    setStoreUseCustomRadarKm(false);
+                    setStoreCoverageError(null);
+                  }}
+                  className="text-[11px] font-bold text-slate-600 hover:text-[#FF6A00] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Restaurar ambos para o padrão global (requer PIN para salvar)
+                </button>
+              )}
+
+              {/* Campo obrigatório do PIN ADM de 4 dígitos */}
+              <div className="pt-1 border-t border-slate-100">
+                <label className="block text-xs font-extrabold text-slate-800 mb-1.5 flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-[#FF6A00]" />
+                  PIN ADM (4 dígitos) para salvar *
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={4}
+                  required
+                  value={storeCoveragePinInput}
+                  onChange={(e) => {
+                    setStoreCoveragePinInput(
+                      e.target.value.replace(/\D/g, '').slice(0, 4)
+                    );
+                    setStoreCoverageError(null);
+                  }}
+                  placeholder="••••"
+                  className="w-full h-11 px-4 rounded-xl border-2 border-[#FFD6BA] focus:border-[#FF6A00] focus:outline-none text-center text-lg font-mono-num font-extrabold tracking-[0.5em] text-slate-900 bg-white"
+                />
+              </div>
+
+              {storeCoverageError && (
+                <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-bold text-red-700">
+                  {storeCoverageError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={savingStoreCoverage}
+                  onClick={() => {
+                    setEditingStoreCoverageId(null);
+                    setStoreCoverageError(null);
+                  }}
+                  className="h-10 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingStoreCoverage || storeCoveragePinInput.length !== 4}
+                  className="h-10 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  {savingStoreCoverage ? 'Salvando...' : 'Salvar com PIN ADM'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

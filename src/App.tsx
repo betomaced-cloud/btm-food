@@ -2722,7 +2722,11 @@ const BtmfoodWorkspace: React.FC = () => {
     const lojaPedidosLive = data.pedidos.filter(
       (p) => Number(p.lojaId) === Number(lojaId)
     );
-    const novos = lojaPedidosLive.filter((p) => p.status === 'NOVO');
+    const novos = lojaPedidosLive.filter(
+      (p) =>
+        p.status === 'NOVO' &&
+        (Boolean(p.pixConfirmado) || p.formaPagamento === 'DINHEIRO')
+    );
 
     if (!lojaOrdersBootstrappedRef.current) {
       lojaOrdersBootstrappedRef.current = true;
@@ -7295,38 +7299,6 @@ const BtmfoodWorkspace: React.FC = () => {
                   }}
                   onRefresh={refreshAll}
                   onNotify={notify}
-                  onConfirmPix={async (id) => {
-                    try {
-                      const updated = await apiFetch<Pedido>(
-                        `/api/pedidos/${id}/confirmar-pix`,
-                        {
-                          method: 'POST',
-                        }
-                      );
-                      if (updated && typeof updated === 'object' && 'id' in updated) {
-                        setData((prev) => {
-                          if (!prev) return prev;
-                          const nextData: BootstrapData = {
-                            ...prev,
-                            pedidos: prev.pedidos.map((p) =>
-                              Number(p.id) === Number(id) ? { ...p, ...updated } : p
-                            ),
-                          };
-                          latestDataRef.current = nextData;
-                          return nextData;
-                        });
-                      }
-                      notify('ok', `Pagamento do Pedido #${id} confirmado!`);
-                      void silentRefresh();
-                    } catch (err: unknown) {
-                      const msg =
-                        err instanceof Error
-                          ? err.message
-                          : 'Erro ao confirmar pagamento do pedido.';
-                      notify('err', msg);
-                      throw err;
-                    }
-                  }}
                   onUpdatePedidoStatus={async (
                     id,
                     status,

@@ -1279,15 +1279,15 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
   const openDeliverableOrders = useMemo(
     () =>
-      data.pedidos.filter((p) =>
-        [
-          'AGUARDANDO_CONFIRMACAO',
-          'NOVO',
-          'ACEITO',
-          'PRONTO',
-          'AGUARDANDO_ENTREGADOR',
-          'EM_ENTREGA',
-        ].includes(p.status)
+      data.pedidos.filter(
+        (p) =>
+          [
+            'NOVO',
+            'ACEITO',
+            'PRONTO',
+            'AGUARDANDO_ENTREGADOR',
+            'EM_ENTREGA',
+          ].includes(p.status) && isPedidoConfirmedPaid(p)
       ),
     [data.pedidos]
   );
@@ -4708,25 +4708,60 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               coverageKm={admPlatformRules.coberturaEntregaKm}
               dispatchRadiusKm={admPlatformRules.raioEntregadorKm}
               canEditCoverage={isMainAdmin}
-              onSaveCoverageKm={async ({ raioEntregadorKm, coberturaEntregaKm }) => {
-                await runAdmCall(
-                  () =>
-                    apiFetch('/api/configuracoes', {
-                      method: 'POST',
-                      body: JSON.stringify({
-                        items: [
-                          {
-                            chave: 'raio_entregador_km',
-                            valor: String(raioEntregadorKm),
-                          },
-                          {
-                            chave: 'cobertura_entrega_km',
-                            valor: String(coberturaEntregaKm),
-                          },
-                        ],
-                      }),
-                    }),
+              onSaveCoverageKm={async ({
+                raioEntregadorKm,
+                coberturaEntregaKm,
+                pin,
+              }) => {
+                await apiFetch('/api/configuracoes', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    pin,
+                    items: [
+                      {
+                        chave: 'raio_entregador_km',
+                        valor: String(raioEntregadorKm),
+                      },
+                      {
+                        chave: 'cobertura_entrega_km',
+                        valor: String(coberturaEntregaKm),
+                      },
+                    ],
+                  }),
+                });
+                await onRefresh();
+                onNotify(
+                  'ok',
                   `Distância de cobertura salva: entregador até ${raioEntregadorKm} km · radar das lojas ${coberturaEntregaKm} km.`
+                );
+              }}
+              onSaveStoreCoverageKm={async ({
+                lojaId,
+                lojaNome,
+                raioEntregadorKm,
+                coberturaEntregaKm,
+                pin,
+              }) => {
+                await apiFetch(`/api/lojas/${lojaId}`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({
+                    raioEntregadorKm,
+                    coberturaEntregaKm,
+                    pin,
+                  }),
+                });
+                await onRefresh();
+                const entLabel =
+                  raioEntregadorKm !== null
+                    ? `${raioEntregadorKm} km`
+                    : `global (${admPlatformRules.raioEntregadorKm} km)`;
+                const cobLabel =
+                  coberturaEntregaKm !== null
+                    ? `${coberturaEntregaKm} km`
+                    : `global (${admPlatformRules.coberturaEntregaKm} km)`;
+                onNotify(
+                  'ok',
+                  `Cobertura da loja ${lojaNome} atualizada: entregador ${entLabel} · radar ${cobLabel}.`
                 );
               }}
               onRefresh={onRefresh}
