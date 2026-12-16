@@ -99,6 +99,8 @@ import {
   isPedidoLockedByAppDriver,
   isSupermercadoCategory,
   normalizeStoreSignupCategory,
+  parseAtendimentoSaldoMovs,
+  parseCaixaMovimentacoes,
   parseGfoodPlatformRules,
   sanitizePublicPixKey,
   toCents,
@@ -5529,6 +5531,106 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               const pctLabel = String(activeCommissionPct).replace('.', ',');
               const exAppCents = Math.round((10000 * activeCommissionPct) / 100);
               const exLojaCents = Math.max(0, 10000 - exAppCents);
+              const lojaAtdMovs = loja
+                ? parseAtendimentoSaldoMovs(data.configuracoes).filter(
+                    (m) => m.alvoTipo === 'LOJA' && m.alvoId === loja.id
+                  )
+                : [];
+              const lojaCaixaMovs = loja
+                ? parseCaixaMovimentacoes(data.configuracoes).filter(
+                    (m) =>
+                      (m.tipo === 'PAGAMENTO_LOJA' || m.tipo === 'RECEBIMENTO_LOJA') &&
+                      (m.lojaId === loja.id || (m.alvoTipo === 'LOJA' && m.alvoId === loja.id))
+                  )
+                : [];
+
+              type StoreStatementEntry = {
+                id: string;
+                dataHora: string;
+                titulo: string;
+                subtitulo: string;
+                detalheDireita: React.ReactNode;
+              };
+
+              const statementEntries: StoreStatementEntry[] = [
+                ...lojaAtdMovs.map((m) => {
+                  const deltaCents = toCents(m.valorDelta);
+                  const isPositive = deltaCents >= 0;
+                  return {
+                    id: `atd-${m.id}`,
+                    dataHora: m.dataHora,
+                    titulo:
+                      m.operacao === 'DAR'
+                        ? 'Saldo adicionado pelo ADM'
+                        : m.operacao === 'ZERAR'
+                        ? 'Saldo zerado pelo ADM'
+                        : 'Ajuste de saldo pelo ADM',
+                    subtitulo: `${formatDateTime(m.dataHora)} · ${m.motivo} · Antes: ${formatBRL(
+                      m.saldoAntes
+                    )} → Agora: ${formatBRL(m.saldoDepois)}`,
+                    detalheDireita: (
+                      <strong
+                        className={`font-mono-num text-xs ${
+                          isPositive ? 'text-emerald-700' : 'text-red-600'
+                        }`}
+                      >
+                        {isPositive ? '+ ' : '− '}
+                        {formatCentsBRL(Math.abs(deltaCents))}
+                      </strong>
+                    ),
+                  };
+                }),
+                ...lojaCaixaMovs.map((cm) => {
+                  const isPay = cm.tipo === 'PAGAMENTO_LOJA';
+                  return {
+                    id: `cx-${cm.id}`,
+                    dataHora: cm.dataHora,
+                    titulo: isPay ? 'Repasse Pix pago à loja' : 'Acerto de débito com o Caixa',
+                    subtitulo: `${formatDateTime(cm.dataHora)} · ${cm.motivo} · Forma: ${cm.formaPagamento}`,
+                    detalheDireita: (
+                      <strong
+                        className={`font-mono-num text-xs ${
+                          isPay ? 'text-neutral-900' : 'text-emerald-700'
+                        }`}
+                      >
+                        {isPay ? '− ' : '+ '}
+                        {formatBRL(cm.valor)}
+                      </strong>
+                    ),
+                  };
+                }),
+                ...validPedidos.map((p) => {
+                  const valorPedidoCents = Math.max(
+                    0,
+                    toCents(p.valorLoja) + toCents(p.taxaLoja)
+                  );
+                  return {
+                    id: `ext-loja-${p.id}`,
+                    dataHora: p.createdAt,
+                    titulo: `Pedido #${p.id} · ${p.clienteNome}`,
+                    subtitulo: `${formatDateTime(p.createdAt)} · ${formatOrderStatusLabel(p.status)}`,
+                    detalheDireita: (
+                      <div className="flex flex-wrap items-center gap-3 font-mono-num text-[11px]">
+                        <span>
+                          Total:{' '}
+                          <strong className="text-neutral-900">
+                            {formatCentsBRL(valorPedidoCents)}
+                          </strong>
+                        </span>
+                        <span>
+                          Taxa App:{' '}
+                          <strong className="text-[#FF6A00]">- {formatBRL(p.taxaLoja)}</strong>
+                        </span>
+                        <span>
+                          Loja recebe:{' '}
+                          <strong className="text-emerald-700">{formatBRL(p.valorLoja)}</strong>
+                        </span>
+                      </div>
+                    ),
+                  };
+                }),
+              ].sort((a, b) => Date.parse(b.dataHora || '') - Date.parse(a.dataHora || ''));
+
               return (
                 <div className="space-y-4">
                   <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl overflow-hidden shadow-xs">
@@ -5540,7 +5642,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             Extrato Financeiro da Loja
                           </h2>
                           <p className="text-xs text-white/90">
-                            Valores confirmados sincronizados com o Caixa ADM.
+                            Pedidos pagos, créditos/ajustes do ADM e repasses sincronizados com o Caixa.
                           </p>
                         </div>
                       </div>
@@ -5585,44 +5687,24 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         </div>
                       </div>
 
-                      {validPedidos.length > 0 ? (
+                      {statementEntries.length > 0 ? (
                         <div className="divide-y divide-[#FFE5D4] border border-[#FFD6BA] rounded-2xl overflow-hidden">
-                          {validPedidos.slice(0, 15).map((p) => {
-                            const valorPedidoCents = Math.max(
-                              0,
-                              toCents(p.valorLoja) + toCents(p.taxaLoja)
-                            );
-                            return (
-                              <div
-                                key={`ext-loja-${p.id}`}
-                                className="p-3 bg-white hover:bg-[#FFF8F3] flex flex-wrap items-center justify-between gap-2 text-xs"
-                              >
-                                <div>
-                                  <p className="font-extrabold text-neutral-900">
-                                    Pedido #{p.id} · {p.clienteNome}
-                                  </p>
-                                  <p className="text-[11px] text-neutral-500">
-                                    {formatDateTime(p.createdAt)} · {formatOrderStatusLabel(p.status)}
-                                  </p>
-                                </div>
-                                <div className="flex flex-wrap items-center gap-3 font-mono-num text-[11px]">
-                                  <span>
-                                    Total: <strong className="text-neutral-900">{formatCentsBRL(valorPedidoCents)}</strong>
-                                  </span>
-                                  <span>
-                                    Taxa App: <strong className="text-[#FF6A00]">- {formatBRL(p.taxaLoja)}</strong>
-                                  </span>
-                                  <span>
-                                    Loja recebe: <strong className="text-emerald-700">{formatBRL(p.valorLoja)}</strong>
-                                  </span>
-                                </div>
+                          {statementEntries.slice(0, 25).map((entry) => (
+                            <div
+                              key={entry.id}
+                              className="p-3 bg-white hover:bg-[#FFF8F3] flex flex-wrap items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-extrabold text-neutral-900">{entry.titulo}</p>
+                                <p className="text-[11px] text-neutral-500">{entry.subtitulo}</p>
                               </div>
-                            );
-                          })}
+                              <div>{entry.detalheDireita}</div>
+                            </div>
+                          ))}
                         </div>
                       ) : (
                         <p className="text-xs text-neutral-500 text-center py-3">
-                          Assim que novos pedidos chegarem, o extrato completo aparecerá aqui.
+                          Assim que novos pedidos, créditos ou repasses chegarem, o extrato completo aparecerá aqui.
                         </p>
                       )}
                     </div>

@@ -3427,10 +3427,17 @@ export type CaixaMovimentacaoTipo =
   | 'A_RECEBER_ENTREGADOR'
   | 'PAGAMENTO_LOJA'
   | 'PAGAMENTO_ENTREGADOR'
+  | 'PAGAMENTO_SOCIO'
   | 'DEVOLUCAO_CLIENTE'
   | 'RECEBIMENTO_LOJA'
   | 'RECEBIMENTO_ENTREGADOR'
-  | 'RESGATE_FIDELIDADE';
+  | 'RESGATE_FIDELIDADE'
+  | 'BONUS_SALDO_LOJA'
+  | 'BONUS_SALDO_ENTREGADOR'
+  | 'BONUS_SALDO_CLIENTE'
+  | 'AJUSTE_SALDO_LOJA'
+  | 'AJUSTE_SALDO_ENTREGADOR'
+  | 'AJUSTE_SALDO_CLIENTE';
 
 export type CaixaFormaPagamento =
   | 'Pix'
@@ -3471,6 +3478,86 @@ export interface CaixaMovimentacao {
   pedidosRef?: CaixaPedidoClienteRef[];
   descontoLojista?: string;
   descontoEntregador?: string;
+}
+
+/**
+ * Movimentações de saldo concedido/ajustado para Loja ou Entregador entram no Extrato do Caixa,
+ * atualizam "A Pagar" e abatem/recompõem o Lucro do App imediatamente, mas só saem do dinheiro físico
+ * em conta (Saldo Disponível em Caixa) quando o Pix de repasse é efetivamente pago (evitando desconto duplo).
+ */
+export function isCaixaSaldoCompromissoTipo(tipo: CaixaMovimentacaoTipo): boolean {
+  return (
+    tipo === 'BONUS_SALDO_LOJA' ||
+    tipo === 'BONUS_SALDO_ENTREGADOR' ||
+    tipo === 'AJUSTE_SALDO_LOJA' ||
+    tipo === 'AJUSTE_SALDO_ENTREGADOR'
+  );
+}
+
+/**
+ * Impacto líquido (em centavos) de uma movimentação de caixa no Lucro do App.
+ * Negativo = custo/saída do lucro do app; Positivo = estorno/redução devolvida ao lucro.
+ */
+export function getCaixaProfitAdjustmentCents(
+  m: Pick<CaixaMovimentacao, 'tipo' | 'valor'>
+): number {
+  const valCents = Math.max(0, toCents(m.valor));
+  if (valCents <= 0) return 0;
+  if (
+    m.tipo === 'RESGATE_FIDELIDADE' ||
+    m.tipo === 'BONUS_SALDO_CLIENTE' ||
+    m.tipo === 'BONUS_SALDO_LOJA' ||
+    m.tipo === 'BONUS_SALDO_ENTREGADOR'
+  ) {
+    return -valCents;
+  }
+  if (
+    m.tipo === 'AJUSTE_SALDO_CLIENTE' ||
+    m.tipo === 'AJUSTE_SALDO_LOJA' ||
+    m.tipo === 'AJUSTE_SALDO_ENTREGADOR'
+  ) {
+    return valCents;
+  }
+  return 0;
+}
+
+export function formatCaixaMovimentacaoTipoLabel(tipo: CaixaMovimentacaoTipo): string {
+  switch (tipo) {
+    case 'ENTRADA_PEDIDO':
+      return 'Entrada (Pedido Pago)';
+    case 'ENTRADA_GORJETA':
+      return 'Entrada (Gorjeta)';
+    case 'A_RECEBER_ENTREGADOR':
+      return 'A receber do entregador';
+    case 'PAGAMENTO_LOJA':
+      return 'Saída (Repasse Lojista)';
+    case 'PAGAMENTO_ENTREGADOR':
+      return 'Saída (Repasse Entregador)';
+    case 'PAGAMENTO_SOCIO':
+      return 'Saída (Repasse Sócio)';
+    case 'RESGATE_FIDELIDADE':
+      return 'Saída (Resgate Fidelidade)';
+    case 'BONUS_SALDO_LOJA':
+      return 'Saída (Saldo Dado — Loja)';
+    case 'BONUS_SALDO_ENTREGADOR':
+      return 'Saída (Saldo Dado — Entregador)';
+    case 'BONUS_SALDO_CLIENTE':
+      return 'Saída (Saldo Dado — Cliente)';
+    case 'AJUSTE_SALDO_LOJA':
+      return 'Ajuste de Saldo (Estorno — Loja)';
+    case 'AJUSTE_SALDO_ENTREGADOR':
+      return 'Ajuste de Saldo (Estorno — Entregador)';
+    case 'AJUSTE_SALDO_CLIENTE':
+      return 'Ajuste de Saldo (Estorno — Cliente)';
+    case 'DEVOLUCAO_CLIENTE':
+      return 'Devolução Cliente';
+    case 'RECEBIMENTO_LOJA':
+      return 'Recebimento (Lojista)';
+    case 'RECEBIMENTO_ENTREGADOR':
+      return 'Recebimento (Entregador)';
+    default:
+      return 'Movimentação';
+  }
 }
 
 export function getPedidoEffectiveTotalCents(

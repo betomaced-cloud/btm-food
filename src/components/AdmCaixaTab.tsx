@@ -43,11 +43,14 @@ import {
   calculateOrderLoyaltyPoints,
   formatBRL,
   formatCaixaFormaFromPedido,
+  formatCaixaMovimentacaoTipoLabel,
   formatDateTime,
   formatOrderStatusLabel,
   fromCents,
   generateRandomBtmPixKey,
+  getCaixaProfitAdjustmentCents,
   getPedidoEffectiveTotalCents,
+  isCaixaSaldoCompromissoTipo,
   isEmailLikePixKey,
   isOrderEligibleForLoyaltyPoints,
   isPedidoCashInDriverHand,
@@ -641,12 +644,38 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     let devolucoesCents = 0;
     let perdaNaoRecuperadaDevolucaoTotalCents = 0;
     let custoFidelidadeResgatesCents = 0;
+    let custoBonificacoesSaldosCents = 0;
 
     const pedidosById = pedidosByIdAll;
 
     // 1. Contabiliza movimentações persistidas no extrato do Caixa (ignorando pedidos CANCELADOS)
     for (const m of movimentacoes) {
       const valCents = Math.max(0, toCents(m.valor));
+      const profitAdjCents = getCaixaProfitAdjustmentCents(m);
+      if (profitAdjCents !== 0) {
+        if (m.tipo === 'RESGATE_FIDELIDADE') {
+          custoFidelidadeResgatesCents += valCents;
+        } else {
+          // profitAdjCents é negativo para saídas/bonificações e positivo para estornos/reduções
+          custoBonificacoesSaldosCents -= profitAdjCents;
+        }
+        if (isInPeriod(m.dataHora, 'HOJE', nowMs)) {
+          lucroHojeCents += profitAdjCents;
+        }
+        if (isInPeriod(m.dataHora, '7D', nowMs)) {
+          lucroSemanaCents += profitAdjCents;
+        }
+        if (isSameCalendarMonth(m.dataHora, now)) {
+          lucroMesCents += profitAdjCents;
+        }
+      }
+
+      if (isCaixaSaldoCompromissoTipo(m.tipo)) {
+        // Compromisso de Loja/Entregador entra no Extrato, no "A Pagar" e no Lucro do App;
+        // só sai do dinheiro físico em Caixa quando o repasse Pix for pago (evita desconto duplo).
+        continue;
+      }
+
       if (m.tipo === 'ENTRADA_PEDIDO') {
         const linkedP = m.pedidoId ? pedidosById.get(Number(m.pedidoId)) : undefined;
         if (linkedP && linkedP.status === 'CANCELADO') continue;
@@ -661,18 +690,6 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
         recebimentosExtrasCents += valCents;
       } else if (m.direcao === 'SAIDA') {
         saidasPagamentosCents += valCents;
-        if (m.tipo === 'RESGATE_FIDELIDADE') {
-          custoFidelidadeResgatesCents += valCents;
-          if (isInPeriod(m.dataHora, 'HOJE', nowMs)) {
-            lucroHojeCents -= valCents;
-          }
-          if (isInPeriod(m.dataHora, '7D', nowMs)) {
-            lucroSemanaCents -= valCents;
-          }
-          if (isSameCalendarMonth(m.dataHora, now)) {
-            lucroMesCents -= valCents;
-          }
-        }
       } else if (m.direcao === 'DEVOLUCAO') {
         devolucoesCents += valCents;
         // O valorApp do pedido devolvido já é excluído abaixo (!isRefunded).
@@ -701,7 +718,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     }
 
     // 2. Soma pedidos confirmados/pagos após a última limpeza que ainda não foram migrados
-    //    e calcula o Lucro BTM (soma exata das Taxas BTM: % produtos + % frete dos pedidos pagos e válidos)
+    //    e calcula o Lucro do App (soma exata das Taxas do App: % produtos + % frete dos pedidos pagos e válidos)
     for (const p of activeCaixaPedidos) {
       if (p.status === 'CANCELADO') continue;
       if (!isPedidoConfirmedPaid(p)) continue;
@@ -746,7 +763,8 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     const lucroLiquidoTotalCents =
       totalTaxaAppCents -
       perdaNaoRecuperadaDevolucaoTotalCents -
-      custoFidelidadeResgatesCents;
+      custoFidelidadeResgatesCents -
+      custoBonificacoesSaldosCents;
 
     return {
       lucroHojeCents,
@@ -756,6 +774,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       totalVendidoBrutoCents,
       totalTaxaAppCents,
       custoFidelidadeResgatesCents,
+      custoBonificacoesSaldosCents,
       totalPagarLojistasCents,
       totalPagarEntregadoresCents,
       totalDevolucoesCents: devolucoesCents,
@@ -1040,25 +1059,22 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     // 1. Movimentações já persistidas no Caixa
     for (const m of movimentacoes) {
       const isCashAReceber = m.tipo === 'A_RECEBER_ENTREGADOR';
-      const tipoLabel =
-        m.tipo === 'ENTRADA_PEDIDO'
-          ? 'Entrada (Pedido Pago)'
-          : m.tipo === 'ENTRADA_GORJETA'
-          ? 'Entrada (Gorjeta)'
-          : isCashAReceber
-          ? 'A receber do entregador'
-          : m.tipo === 'PAGAMENTO_LOJA'
-          ? 'Saída (Repasse Lojista)'
-          : m.tipo === 'PAGAMENTO_ENTREGADOR'
-          ? 'Saída (Repasse Entregador)'
-          : m.tipo === 'RESGATE_FIDELIDADE'
-          ? 'Saída (Resgate Fidelidade)'
-          : m.tipo === 'DEVOLUCAO_CLIENTE'
-          ? 'Devolução Cliente'
-          : 'Recebimento';
+      const tipoLabel = formatCaixaMovimentacaoTipoLabel(m.tipo);
+      const isBonusCompromisso =
+        m.tipo === 'BONUS_SALDO_LOJA' || m.tipo === 'BONUS_SALDO_ENTREGADOR';
+      const isEstornoCompromisso =
+        m.tipo === 'AJUSTE_SALDO_LOJA' || m.tipo === 'AJUSTE_SALDO_ENTREGADOR';
       const clienteInfo =
         m.clienteNome && m.valorClientePago
           ? `Cliente ${m.clienteNome} pagou ${formatBRL(m.valorClientePago)}`
+          : isBonusCompromisso
+          ? 'Contabilizado no saldo a receber e abatido do Lucro do App (sai do Caixa físico ao pagar o Pix)'
+          : isEstornoCompromisso
+          ? 'Ajustado no saldo a receber e recomposto no Lucro do App'
+          : m.tipo === 'BONUS_SALDO_CLIENTE'
+          ? 'Abatido imediatamente do Caixa e do Lucro do App'
+          : m.tipo === 'AJUSTE_SALDO_CLIENTE'
+          ? 'Estornado ao Caixa e recomposto no Lucro do App'
           : undefined;
       rows.push({
         id: m.id,
@@ -2811,7 +2827,9 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 </div>
                 <span className="text-orange-200 font-bold">−</span>
                 <div>
-                  <p className="text-orange-100 text-[10px] font-bold uppercase">Saídas (Repasses)</p>
+                  <p className="text-orange-100 text-[10px] font-bold uppercase">
+                    Saídas (Repasses e Créditos)
+                  </p>
                   <p className="font-mono-num tabular-nums font-extrabold text-sm">
                     {formatBRL(metrics.saidasCents / 100)}
                   </p>
@@ -2829,11 +2847,20 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             <div className="pt-3 border-t border-white/20 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex flex-wrap items-center gap-4">
                 <span>
-                  Lucro BTM (Taxas do App):{' '}
+                  Lucro do App (Líquido):{' '}
                   <strong className="font-mono-num tabular-nums text-white text-sm">
                     {formatBRL(metrics.lucroLiquidoTotalCents / 100)}
                   </strong>
                 </span>
+                {metrics.custoBonificacoesSaldosCents !== 0 && (
+                  <span className="px-2.5 py-1 rounded-lg bg-white/15 font-bold">
+                    Saldos / Bonificações ADM:{' '}
+                    <strong className="font-mono-num tabular-nums">
+                      {metrics.custoBonificacoesSaldosCents > 0 ? '− ' : '+ '}
+                      {formatBRL(Math.abs(metrics.custoBonificacoesSaldosCents) / 100)}
+                    </strong>
+                  </span>
+                )}
                 {metrics.aReceberEntregadorCents > 0 && (
                   <span className="px-2.5 py-1 rounded-lg bg-white/15 font-bold">
                     A receber do entregador (Dinheiro):{' '}
@@ -2844,7 +2871,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 )}
               </div>
               <span className="text-[11px] text-orange-100">
-                Lucro BTM é o que sobra para o app após pagar lojistas e entregadores.
+                Lucro do App já desconta repasses, devoluções, fidelidade e saldos dados pelo ADM.
               </span>
             </div>
           </div>
@@ -2852,7 +2879,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           {/* Lucro por período: Hoje / Semana / Mês */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-              <p className="text-[11px] font-bold uppercase text-slate-500">Lucro BTM Hoje</p>
+              <p className="text-[11px] font-bold uppercase text-slate-500">Lucro do App Hoje</p>
               <p
                 className={`text-2xl font-extrabold font-mono-num tabular-nums mt-1 ${
                   metrics.lucroHojeCents >= 0 ? 'text-emerald-700' : 'text-red-600'
@@ -2861,13 +2888,13 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 {formatBRL(metrics.lucroHojeCents / 100)}
               </p>
               <p className="text-[11px] text-slate-500 mt-1">
-                Taxa BTM do dia descontando devoluções
+                Taxas do dia descontando devoluções e saldos dados
               </p>
             </div>
 
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
               <p className="text-[11px] font-bold uppercase text-slate-500">
-                Lucro BTM na Semana
+                Lucro do App na Semana
               </p>
               <p
                 className={`text-2xl font-extrabold font-mono-num tabular-nums mt-1 ${
@@ -2880,7 +2907,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             </div>
 
             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-              <p className="text-[11px] font-bold uppercase text-slate-500">Lucro BTM no Mês</p>
+              <p className="text-[11px] font-bold uppercase text-slate-500">Lucro do App no Mês</p>
               <p
                 className={`text-2xl font-extrabold font-mono-num tabular-nums mt-1 ${
                   metrics.lucroMesCents >= 0 ? 'text-emerald-700' : 'text-red-600'
@@ -3484,7 +3511,14 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   const hasOrders = Boolean(
                     custInfo && (custInfo.confirmedCount > 0 || custInfo.unconfirmedCount > 0)
                   );
-                  const paymentConfirmed = !hasOrders || Boolean(custInfo && custInfo.confirmedCount > 0);
+                  const hasManualBonus = movimentacoes.some(
+                    (m) =>
+                      m.tipo === 'BONUS_SALDO_LOJA' &&
+                      m.alvoTipo === 'LOJA' &&
+                      m.alvoId === l.id
+                  );
+                  const paymentConfirmed =
+                    !hasOrders || Boolean(custInfo && custInfo.confirmedCount > 0) || hasManualBonus;
                   const caixaHasSaldo = metrics.saldoEmCaixaCents > 0;
                   const canPay = saldoCents > 0 && paymentConfirmed && caixaHasSaldo;
                   const latestOrder = custInfo?.recentOrders[0];
@@ -3787,7 +3821,14 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   const hasOrders = Boolean(
                     custInfo && (custInfo.confirmedCount > 0 || custInfo.unconfirmedCount > 0)
                   );
-                  const paymentConfirmed = !hasOrders || Boolean(custInfo && custInfo.confirmedCount > 0);
+                  const hasManualBonus = movimentacoes.some(
+                    (m) =>
+                      m.tipo === 'BONUS_SALDO_ENTREGADOR' &&
+                      m.alvoTipo === 'ENTREGADOR' &&
+                      m.alvoId === e.id
+                  );
+                  const paymentConfirmed =
+                    !hasOrders || Boolean(custInfo && custInfo.confirmedCount > 0) || hasManualBonus;
                   const caixaHasSaldo = metrics.saldoEmCaixaCents > 0;
                   const canPay = saldoCents > 0 && paymentConfirmed && caixaHasSaldo;
                   const latestOrder = custInfo?.recentOrders[0];
@@ -3838,7 +3879,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                                 Titular do Pix: <strong className="text-slate-900">{e.nome}</strong>
                               </p>
                               <p className="text-[10px] font-bold text-amber-800">
-                                Pix só será pago para titular com nome da loja
+                                Pix só será pago para titular com nome do entregador
                               </p>
                             </div>
                           );
@@ -4223,7 +4264,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 <option value="TODOS">Tipo: Todas movimentações</option>
                 <option value="ENTRADA">Somente Entradas em Caixa</option>
                 <option value="A_RECEBER">Somente A receber do entregador</option>
-                <option value="SAIDA">Somente Saídas (Repasses)</option>
+                <option value="SAIDA">Somente Saídas (Repasses, Saldos e Fidelidade)</option>
                 <option value="DEVOLUCAO">Somente Devoluções</option>
               </select>
             </div>

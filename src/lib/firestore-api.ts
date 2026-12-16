@@ -73,6 +73,7 @@ import {
   formatCaixaFormaFromPedido,
   canClienteCancelPedido,
   getPedidoEffectiveTotalCents,
+  isCaixaSaldoCompromissoTipo,
   isOrderEligibleForLoyaltyPoints,
   isPedidoCashInDriverHand,
   isPedidoConfirmedPaid,
@@ -951,6 +952,10 @@ function computeConfirmedCaixaBalanceCents(
 
   for (const m of movimentacoes) {
     const valCents = Math.max(0, toCents(m.valor));
+    if (isCaixaSaldoCompromissoTipo(m.tipo)) {
+      // Compromisso em saldoReceber (Loja/Entregador) afeta Lucro e A Pagar, não duplica saída física antes do Pix
+      continue;
+    }
     if (m.tipo === 'ENTRADA_PEDIDO') {
       const linked = m.pedidoId ? pedidosById.get(Number(m.pedidoId)) : undefined;
       if (linked && linked.status === 'CANCELADO') continue;
@@ -2139,6 +2144,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/adm/finance/settle' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem liquidar repasses financeiros.');
     const admPassword = String(body.admPassword ?? '');
     if (admPassword) {
       const ok = await verifyAdmMasterPassword(admPassword);
@@ -2244,7 +2250,7 @@ export async function executeFirestoreApi<T = unknown>(
           ? { cidade: (found.data as { cidade?: string }).cidade }
           : {}),
       };
-      await saveJsonConfigArray(CAIXA_MOVIMENTACOES_CONFIG_KEY, [mov, ...existingMovs].slice(0, 500));
+      await saveJsonConfigArray(CAIXA_MOVIMENTACOES_CONFIG_KEY, [mov, ...existingMovs].slice(0, 1500));
       await appendRegistro(
         `REPASSE_${tipo}`,
         `Pagamento de repasse para ${found.data.nome} (${tipo} #${id}).`,
@@ -2544,7 +2550,11 @@ export async function executeFirestoreApi<T = unknown>(
       .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
 
     const confirmedLinked = linkedPedidos.filter((p) => isPedidoConfirmedPaid(p));
-    if (linkedPedidos.length > 0 && confirmedLinked.length === 0) {
+    const bonusTipo = tipo === 'LOJA' ? 'BONUS_SALDO_LOJA' : 'BONUS_SALDO_ENTREGADOR';
+    const hasManualBonus = existing.some(
+      (m) => m.tipo === bonusTipo && m.alvoTipo === tipo && m.alvoId === id
+    );
+    if (linkedPedidos.length > 0 && confirmedLinked.length === 0 && !hasManualBonus) {
       throw new Error(
         'Pagamento bloqueado: o pagamento do cliente ainda não foi confirmado no Caixa.'
       );
@@ -3043,15 +3053,78 @@ export async function executeFirestoreApi<T = unknown>(
 
   const saldoEntMatch = pathname.match(/^\/api\/adm\/entregadores\/(\d+)\/saldo$/);
   if (saldoEntMatch && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem ajustar saldo de entregador.');
     const admPassword = String(body.admPassword ?? '');
     const ok = await verifyAdmMasterPassword(admPassword);
     if (!ok) throw new Error('Senha ADM incorreta.');
     const entId = Number(saldoEntMatch[1]);
     const found = await findDocById<Entregador>('entregadores', entId);
     if (!found) throw new Error('Entregador não encontrado.');
-    const saldoReceber = toFixedMoney(Number(body.saldoReceber ?? 0));
+    const antesCents = Math.max(0, toCents(found.data.saldoReceber));
+    const depoisCents = Math.max(0, toCents(Number(body.saldoReceber ?? 0)));
+    const deltaCents = depoisCents - antesCents;
+    const saldoReceber = fromCents(depoisCents).toFixed(2);
     const totalPago = toFixedMoney(Number(body.liberadoReceber ?? 0));
-    await putDoc('entregadores', found.docId, { saldoReceber, totalPago });
+    const tsSaldo = nowIso();
+    const quemMexeu = String(
+      body.admNome || auth.currentUser?.displayName || auth.currentUser?.email || 'ADM'
+    ).trim();
+    await putDoc('entregadores', found.docId, { saldoReceber, totalPago, updatedAt: tsSaldo });
+    if (deltaCents !== 0) {
+      const cfgsSaldo = await getConfiguracoesFirestore();
+      const existingAtd = parseAtendimentoSaldoMovs(cfgsSaldo);
+      const existingCaixa = parseCaixaMovimentacoes(cfgsSaldo);
+      const movId = `atd-ent-saldo-${entId}-${Date.now()}`;
+      const absStr = fromCents(Math.abs(deltaCents)).toFixed(2);
+      const antesStr = fromCents(antesCents).toFixed(2);
+      const isIncrease = deltaCents > 0;
+      const atdMov: AtendimentoSaldoMov = {
+        id: movId,
+        alvoTipo: 'ENTREGADOR',
+        alvoId: entId,
+        alvoNome: found.data.nome,
+        operacao: isIncrease ? 'DAR' : 'EDITAR',
+        valorDelta: fromCents(deltaCents).toFixed(2),
+        saldoAntes: antesStr,
+        saldoDepois: saldoReceber,
+        motivo: String(body.motivo ?? '').trim() || 'Ajuste manual de saldo pelo ADM',
+        quemMexeu,
+        dataHora: tsSaldo,
+      };
+      const caixaMov: CaixaMovimentacao = {
+        id: `cx-${movId}`,
+        tipo: isIncrease ? 'BONUS_SALDO_ENTREGADOR' : 'AJUSTE_SALDO_ENTREGADOR',
+        direcao: isIncrease ? 'SAIDA' : 'ENTRADA',
+        valor: absStr,
+        dataHora: tsSaldo,
+        quemFez: quemMexeu,
+        paraQuem: isIncrease
+          ? `${found.data.nome} (Entregador)`
+          : `Caixa BTMFood (${found.data.nome})`,
+        motivo: `${
+          isIncrease
+            ? 'Saída - Saldo adicionado ao Entregador'
+            : 'Estorno - Redução de saldo do Entregador'
+        } ${found.data.nome} · Antes: R$ ${antesStr.replace('.', ',')} → Agora: R$ ${saldoReceber.replace('.', ',')}${
+          atdMov.motivo ? ` · Motivo: ${atdMov.motivo}` : ''
+        }`,
+        formaPagamento: 'Crédito no App',
+        status: isIncrease ? 'PAGO' : 'RECEBIDO',
+        alvoTipo: 'ENTREGADOR',
+        alvoId: entId,
+        ...(found.data.cidade ? { cidade: found.data.cidade } : {}),
+      };
+      await upsertConfiguracoesFirestore([
+        {
+          chave: ATENDIMENTO_SALDO_MOVS_CONFIG_KEY,
+          valor: JSON.stringify([atdMov, ...existingAtd].slice(0, 600)),
+        },
+        {
+          chave: CAIXA_MOVIMENTACOES_CONFIG_KEY,
+          valor: JSON.stringify([caixaMov, ...existingCaixa].slice(0, 1500)),
+        },
+      ]);
+    }
     await appendRegistro(
       'AJUSTE_SALDO_ENTREGADOR',
       `Saldo ajustado de ${found.data.nome}: a receber R$ ${saldoReceber} / liberado R$ ${totalPago}.`,
@@ -3060,8 +3133,9 @@ export async function executeFirestoreApi<T = unknown>(
     return { ok: true, saldoReceber, totalPago } as T;
   }
 
-  // Central de Atendimentos: Editar / Dar / Zerar saldo com registro de quem mexeu + data e hora
+  // Central de Atendimentos: Editar / Dar / Zerar saldo com registro de quem mexeu + data e hora + lançamento no Caixa
   if (pathname === '/api/adm/atendimentos/saldo' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem alterar saldos pelo painel.');
     const alvoTipo = String(body.alvoTipo ?? '').trim().toUpperCase();
     const alvoId = Number(body.alvoId);
     const operacao = String(body.operacao ?? '').trim().toUpperCase();
@@ -3101,6 +3175,7 @@ export async function executeFirestoreApi<T = unknown>(
     const ts = nowIso();
     const movId = `atd-saldo-${alvoTipo.toLowerCase()}-${alvoId}-${Date.now()}`;
     let alvoNome = '';
+    let alvoCidade = '';
     let saldoAntesCents = 0;
     let saldoDepoisCents = 0;
     let deltaCents = 0;
@@ -3201,6 +3276,7 @@ export async function executeFirestoreApi<T = unknown>(
       const found = await findDocById<{
         id: number;
         nome: string;
+        cidade?: string;
         saldoReceber?: string;
       }>(colName, alvoId);
       if (!found) {
@@ -3209,6 +3285,7 @@ export async function executeFirestoreApi<T = unknown>(
         );
       }
       alvoNome = found.data.nome || `${alvoTipo} #${alvoId}`;
+      alvoCidade = String(found.data.cidade || '').trim();
       const targetRef = doc(db, colName, found.docId);
 
       const txRes = await runTransaction(db, async (tx) => {
@@ -3267,10 +3344,72 @@ export async function executeFirestoreApi<T = unknown>(
 
     const cfgs = await getConfiguracoesFirestore();
     const existingMovs = parseAtendimentoSaldoMovs(cfgs);
-    await saveJsonConfigArray(
-      ATENDIMENTO_SALDO_MOVS_CONFIG_KEY,
-      [mov, ...existingMovs].slice(0, 600)
-    );
+    const configUpdates: Array<{ chave: string; valor: string }> = [
+      {
+        chave: ATENDIMENTO_SALDO_MOVS_CONFIG_KEY,
+        valor: JSON.stringify([mov, ...existingMovs].slice(0, 600)),
+      },
+    ];
+
+    // Contabiliza automaticamente no Caixa e no Extrato do Caixa sempre que houver variação real de saldo
+    if (deltaCents !== 0) {
+      const existingCaixaMovs = parseCaixaMovimentacoes(cfgs);
+      const isIncrease = deltaCents > 0;
+      const absValorStr = fromCents(Math.abs(deltaCents)).toFixed(2);
+      const alvoLabel =
+        alvoTipo === 'LOJA'
+          ? 'Loja'
+          : alvoTipo === 'ENTREGADOR'
+          ? 'Entregador'
+          : 'Cliente';
+      const caixaTipo: CaixaMovimentacao['tipo'] = isIncrease
+        ? alvoTipo === 'LOJA'
+          ? 'BONUS_SALDO_LOJA'
+          : alvoTipo === 'ENTREGADOR'
+          ? 'BONUS_SALDO_ENTREGADOR'
+          : 'BONUS_SALDO_CLIENTE'
+        : alvoTipo === 'LOJA'
+        ? 'AJUSTE_SALDO_LOJA'
+        : alvoTipo === 'ENTREGADOR'
+        ? 'AJUSTE_SALDO_ENTREGADOR'
+        : 'AJUSTE_SALDO_CLIENTE';
+
+      const acaoDescricao = isIncrease
+        ? operacao === 'DAR'
+          ? `Saída - Saldo dado (${alvoLabel})`
+          : `Saída - Saldo adicionado (${alvoLabel})`
+        : operacao === 'ZERAR'
+        ? `Estorno - Saldo zerado (${alvoLabel})`
+        : `Estorno - Redução de saldo (${alvoLabel})`;
+
+      const caixaMov: CaixaMovimentacao = {
+        id: `cx-${movId}`,
+        tipo: caixaTipo,
+        direcao: isIncrease ? 'SAIDA' : 'ENTRADA',
+        valor: absValorStr,
+        dataHora: ts,
+        quemFez: quemMexeu,
+        paraQuem: isIncrease
+          ? `${alvoNome} (${alvoLabel})`
+          : `Caixa BTMFood (${alvoNome})`,
+        motivo: `${acaoDescricao} ${alvoNome} · Antes: R$ ${mov.saldoAntes.replace('.', ',')} → Agora: R$ ${mov.saldoDepois.replace('.', ',')}${
+          motivoInput ? ` · Motivo: ${motivoInput}` : ''
+        }`,
+        formaPagamento: 'Crédito no App',
+        status: isIncrease ? 'PAGO' : 'RECEBIDO',
+        alvoTipo: alvoTipo as 'LOJA' | 'ENTREGADOR' | 'CLIENTE',
+        alvoId,
+        ...(alvoTipo === 'LOJA' ? { lojaId: alvoId, lojaNome: alvoNome } : {}),
+        ...(alvoTipo === 'CLIENTE' ? { clienteNome: alvoNome } : {}),
+        ...(alvoCidade ? { cidade: alvoCidade } : {}),
+      };
+      configUpdates.push({
+        chave: CAIXA_MOVIMENTACOES_CONFIG_KEY,
+        valor: JSON.stringify([caixaMov, ...existingCaixaMovs].slice(0, 1500)),
+      });
+    }
+
+    await upsertConfiguracoesFirestore(configUpdates);
     await appendRegistro(
       `ATENDIMENTO_SALDO_${alvoTipo}`,
       `[${quemMexeu}] ${opText} de ${alvoNome} (${alvoTipo} #${alvoId}) — Antes: R$ ${mov.saldoAntes.replace('.', ',')} → Agora: R$ ${mov.saldoDepois.replace('.', ',')}${
@@ -3912,10 +4051,39 @@ export async function executeFirestoreApi<T = unknown>(
         : toCents(found.data.saldoReceber);
     const nextReceber = Math.max(0, toCents(found.data.saldoReceber) - valorCents);
     const nextPago = toCents(found.data.totalPago) + valorCents;
+    const tsSocio = nowIso();
     await putDoc('socios', found.docId, {
       saldoReceber: fromCents(nextReceber).toFixed(2),
       totalPago: fromCents(nextPago).toFixed(2),
+      updatedAt: tsSocio,
     });
+    if (valorCents > 0) {
+      const valStr = fromCents(valorCents).toFixed(2);
+      const cfgsSocio = await getConfiguracoesFirestore();
+      const existingMovs = parseCaixaMovimentacoes(cfgsSocio);
+      const movSocio: CaixaMovimentacao = {
+        id: `cx-socio-${id}-${Date.now()}`,
+        tipo: 'PAGAMENTO_SOCIO',
+        direcao: 'SAIDA',
+        valor: valStr,
+        dataHora: tsSocio,
+        quemFez: String(
+          body.admNome || auth.currentUser?.displayName || auth.currentUser?.email || 'ADM'
+        ).trim(),
+        paraQuem: `${found.data.nome} (Sócio)`,
+        motivo: `Saída - Repasse Sócio ${found.data.nome} - R$ ${valStr.replace('.', ',')}`,
+        formaPagamento: 'Pix',
+        status: 'PAGO',
+        alvoId: id,
+        ...(found.data.cidadeTravada ? { cidade: found.data.cidadeTravada } : {}),
+      };
+      await upsertConfiguracoesFirestore([
+        {
+          chave: CAIXA_MOVIMENTACOES_CONFIG_KEY,
+          valor: JSON.stringify([movSocio, ...existingMovs].slice(0, 1500)),
+        },
+      ]);
+    }
     await appendRegistro(
       'REPASSE_SOCIO',
       `Repasse pago ao sócio ${found.data.nome}.`,
@@ -4359,7 +4527,7 @@ export async function executeFirestoreApi<T = unknown>(
       const existingMovs = parseCaixaMovimentacoes(cfgs);
       await saveJsonConfigArray(
         CAIXA_MOVIMENTACOES_CONFIG_KEY,
-        [...paidMovs, ...existingMovs].slice(0, 500)
+        [...paidMovs, ...existingMovs].slice(0, 1500)
       );
       await appendRegistro(
         'REPASSE_LOJAS_LOTE',
@@ -4695,7 +4863,7 @@ export async function executeFirestoreApi<T = unknown>(
       const existingMovs = parseCaixaMovimentacoes(cfgs);
       await saveJsonConfigArray(
         CAIXA_MOVIMENTACOES_CONFIG_KEY,
-        [...paidMovs, ...existingMovs].slice(0, 500)
+        [...paidMovs, ...existingMovs].slice(0, 1500)
       );
       await appendRegistro(
         'REPASSE_ENTREGADORES_LOTE',
@@ -5219,6 +5387,7 @@ export async function executeFirestoreApi<T = unknown>(
 
   const cliCreditsMatch = pathname.match(/^\/api\/clientes\/([^/]+)\/creditos$/);
   if (cliCreditsMatch && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem ajustar créditos de cliente.');
     const rawId = decodeURIComponent(cliCreditsMatch[1]);
     const origem = String(body.origem ?? '').trim().toUpperCase();
     if (origem === 'FIDELIDADE') {
@@ -5240,6 +5409,10 @@ export async function executeFirestoreApi<T = unknown>(
     const userRef = resolvedUserUid ? doc(db, 'users', resolvedUserUid) : null;
     const adjKey = `ajuste_credito_${found.data.id ?? found.docId}_${Date.now()}`;
     const ledgerRef = doc(db, 'transacoesSaldo', adjKey);
+    const quemMexeu = String(
+      body.admNome || auth.currentUser?.displayName || auth.currentUser?.email || 'ADM'
+    ).trim();
+    const motivoCli = String(body.motivo ?? '').trim().slice(0, 220);
 
     const txOut = await runTransaction(db, async (tx) => {
       const snap = await tx.get(clienteRef);
@@ -5248,6 +5421,7 @@ export async function executeFirestoreApi<T = unknown>(
         snap.data() as Partial<Cliente & { saldoBTM?: number | string }>
       );
       const nextCents = Math.max(0, curCents + deltaCents);
+      const actualDeltaCents = nextCents - curCents;
       const nextNum = fromCents(nextCents);
       const nextStr = nextNum.toFixed(2);
       const ts = nowIso();
@@ -5272,17 +5446,19 @@ export async function executeFirestoreApi<T = unknown>(
           { merge: true }
         );
       }
-      const deltaNum = fromCents(deltaCents);
+      const deltaNum = fromCents(actualDeltaCents);
       const ledgerPayload = {
         id: adjKey,
-        tipo: deltaCents > 0 ? 'credito_manual' : 'debito_manual',
+        tipo: actualDeltaCents > 0 ? 'credito_manual' : 'debito_manual',
         clienteId: found.data.id ?? null,
         clienteDocId: found.docId,
         userId: resolvedUserUid || null,
         valorDelta: deltaNum,
         saldoAntes: fromCents(curCents),
         saldoDepois: nextNum,
-        descricao: `Ajuste de saldo (${deltaCents > 0 ? '+' : '-'}R$ ${Math.abs(deltaNum)
+        quemMexeu,
+        motivo: motivoCli || (actualDeltaCents > 0 ? 'Crédito manual pelo ADM' : 'Ajuste manual pelo ADM'),
+        descricao: `Ajuste de saldo (${actualDeltaCents > 0 ? '+' : '-'}R$ ${Math.abs(deltaNum)
           .toFixed(2)
           .replace('.', ',')}) - Saldo atual R$ ${nextStr.replace('.', ',')}`,
         data: ts,
@@ -5295,10 +5471,73 @@ export async function executeFirestoreApi<T = unknown>(
           ledgerPayload
         );
       }
-      return { saldoCreditos: nextStr, saldoBTM: nextNum };
+      return {
+        saldoCreditos: nextStr,
+        saldoBTM: nextNum,
+        curCents,
+        nextCents,
+        actualDeltaCents,
+        ts,
+      };
     });
 
-    return { ok: true, ...txOut } as T;
+    if (txOut.actualDeltaCents !== 0) {
+      try {
+        const cfgsCli = await getConfiguracoesFirestore();
+        const existingCaixa = parseCaixaMovimentacoes(cfgsCli);
+        const existingAtd = parseAtendimentoSaldoMovs(cfgsCli);
+        const isIncrease = txOut.actualDeltaCents > 0;
+        const absStr = fromCents(Math.abs(txOut.actualDeltaCents)).toFixed(2);
+        const antesStr = fromCents(txOut.curCents).toFixed(2);
+        const clienteNome = found.data.nome || `Cliente #${found.data.id ?? rawId}`;
+        const caixaMov: CaixaMovimentacao = {
+          id: `cx-${adjKey}`,
+          tipo: isIncrease ? 'BONUS_SALDO_CLIENTE' : 'AJUSTE_SALDO_CLIENTE',
+          direcao: isIncrease ? 'SAIDA' : 'ENTRADA',
+          valor: absStr,
+          dataHora: txOut.ts,
+          quemFez: quemMexeu,
+          paraQuem: isIncrease ? `${clienteNome} (Cliente)` : `Caixa BTMFood (${clienteNome})`,
+          motivo: `${
+            isIncrease ? 'Saída - Saldo dado ao Cliente' : 'Estorno - Redução de saldo do Cliente'
+          } ${clienteNome} · Antes: R$ ${antesStr.replace('.', ',')} → Agora: R$ ${txOut.saldoCreditos.replace('.', ',')}${
+            motivoCli ? ` · Motivo: ${motivoCli}` : ''
+          }`,
+          formaPagamento: 'Crédito no App',
+          status: isIncrease ? 'PAGO' : 'RECEBIDO',
+          alvoTipo: 'CLIENTE',
+          alvoId: found.data.id ?? null,
+          clienteNome,
+        };
+        const atdMov: AtendimentoSaldoMov = {
+          id: adjKey,
+          alvoTipo: 'CLIENTE',
+          alvoId: Number(found.data.id ?? 0),
+          alvoNome: clienteNome,
+          operacao: isIncrease ? 'DAR' : 'EDITAR',
+          valorDelta: fromCents(txOut.actualDeltaCents).toFixed(2),
+          saldoAntes: antesStr,
+          saldoDepois: txOut.saldoCreditos,
+          motivo: motivoCli || (isIncrease ? 'Crédito manual pelo ADM' : 'Ajuste manual pelo ADM'),
+          quemMexeu,
+          dataHora: txOut.ts,
+        };
+        await upsertConfiguracoesFirestore([
+          {
+            chave: CAIXA_MOVIMENTACOES_CONFIG_KEY,
+            valor: JSON.stringify([caixaMov, ...existingCaixa].slice(0, 1500)),
+          },
+          {
+            chave: ATENDIMENTO_SALDO_MOVS_CONFIG_KEY,
+            valor: JSON.stringify([atdMov, ...existingAtd].slice(0, 600)),
+          },
+        ]);
+      } catch {
+        // Não bloqueia resposta já confirmada
+      }
+    }
+
+    return { ok: true, saldoCreditos: txOut.saldoCreditos, saldoBTM: txOut.saldoBTM } as T;
   }
 
   // Auditoria e correção retroativa de pedidos que usaram Saldo BTM sem baixar no banco

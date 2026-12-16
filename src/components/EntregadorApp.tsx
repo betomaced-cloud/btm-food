@@ -53,6 +53,8 @@ import {
   isValidEmail,
   maskCpf,
   normalizeDriverVehicleType,
+  parseAtendimentoSaldoMovs,
+  parseCaixaMovimentacoes,
   parseDispatchTimeoutRules,
   parseDriverVehicleChangeRequests,
   parseGfoodPlatformRules,
@@ -551,6 +553,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [profileModalSection, setProfileModalSection] = useState<'PERFIL' | 'ENDERECO'>('PERFIL');
   const [securityPanelOpen, setSecurityPanelOpen] = useState(false);
+  const [extratoModalOpen, setExtratoModalOpen] = useState(false);
   const [bugReportOpen, setBugReportOpen] = useState(false);
   const [bugReportText, setBugReportText] = useState('');
   const [bugReportBusy, setBugReportBusy] = useState(false);
@@ -1241,7 +1244,11 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           {/* Caixinhas compactas de Saldo a receber e Já recebido (ocultas durante tela focada da entrega) */}
           {mode === 'painel' && activeEntregador && !isShowingDeliveryScreen && (
             <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-white/20">
-              <div className="bg-gradient-to-br from-white to-[#FFF4EB] rounded-2xl px-3.5 py-2.5 text-neutral-900 shadow-sm border border-white/70">
+              <button
+                type="button"
+                onClick={() => setExtratoModalOpen(true)}
+                className="text-left bg-gradient-to-br from-white to-[#FFF4EB] hover:brightness-98 rounded-2xl px-3.5 py-2.5 text-neutral-900 shadow-sm border border-white/70 cursor-pointer transition-all"
+              >
                 <div className="flex items-center justify-between gap-1 text-[11px] text-[#B84700] font-bold">
                   <span className="truncate">Saldo a receber</span>
                   <Wallet className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
@@ -1249,9 +1256,16 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                 <p className="text-base sm:text-lg font-extrabold text-[#FF6A00] font-mono-num leading-tight mt-0.5 truncate">
                   {formatBRL(activeEntregador.saldoReceber)}
                 </p>
-              </div>
+                <p className="text-[10px] font-bold text-[#B84700]/80 mt-0.5 truncate">
+                  Ver extrato →
+                </p>
+              </button>
 
-              <div className="bg-gradient-to-br from-white/95 to-[#FFF7F0] rounded-2xl px-3.5 py-2.5 text-neutral-900 shadow-sm border border-white/60">
+              <button
+                type="button"
+                onClick={() => setExtratoModalOpen(true)}
+                className="text-left bg-gradient-to-br from-white/95 to-[#FFF7F0] hover:brightness-98 rounded-2xl px-3.5 py-2.5 text-neutral-900 shadow-sm border border-white/60 cursor-pointer transition-all"
+              >
                 <div className="flex items-center justify-between gap-1 text-[11px] text-neutral-600 font-bold">
                   <span className="truncate">Liberado para receber</span>
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -1259,7 +1273,10 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                 <p className="text-base sm:text-lg font-extrabold text-emerald-700 font-mono-num leading-tight mt-0.5 truncate">
                   {formatBRL(activeEntregador.totalPago)}
                 </p>
-              </div>
+                <p className="text-[10px] font-bold text-neutral-500 mt-0.5 truncate">
+                  Ver repasses →
+                </p>
+              </button>
             </div>
           )}
         </div>
@@ -2380,6 +2397,144 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           </button>
         </div>
       )}
+
+      {/* Modal de Extrato Financeiro do Entregador (entregas, créditos ADM e repasses) */}
+      {extratoModalOpen && activeEntregador && (() => {
+        const entAtdMovs = parseAtendimentoSaldoMovs(data.configuracoes).filter(
+          (m) => m.alvoTipo === 'ENTREGADOR' && m.alvoId === activeEntregador.id
+        );
+        const entCaixaMovs = parseCaixaMovimentacoes(data.configuracoes).filter(
+          (m) =>
+            (m.tipo === 'PAGAMENTO_ENTREGADOR' || m.tipo === 'RECEBIMENTO_ENTREGADOR') &&
+            m.alvoTipo === 'ENTREGADOR' &&
+            m.alvoId === activeEntregador.id
+        );
+        const entDelivered = data.pedidos.filter(
+          (p) => p.entregadorId === activeEntregador.id && p.status === 'ENTREGUE'
+        );
+
+        const entries = [
+          ...entAtdMovs.map((m) => ({
+            id: `atd-${m.id}`,
+            dataHora: m.dataHora,
+            titulo:
+              m.operacao === 'DAR'
+                ? 'Saldo adicionado pelo ADM'
+                : m.operacao === 'ZERAR'
+                ? 'Saldo zerado pelo ADM'
+                : 'Ajuste de saldo pelo ADM',
+            detalhe: `${m.motivo} · Antes: ${formatBRL(m.saldoAntes)} → Agora: ${formatBRL(m.saldoDepois)}`,
+            deltaCents: toCents(m.valorDelta),
+          })),
+          ...entCaixaMovs.map((cm) => ({
+            id: `cx-${cm.id}`,
+            dataHora: cm.dataHora,
+            titulo:
+              cm.tipo === 'PAGAMENTO_ENTREGADOR'
+                ? 'Repasse Pix pago pelo Caixa'
+                : 'Acerto de dinheiro com o Caixa',
+            detalhe: `${cm.motivo} · Forma: ${cm.formaPagamento}`,
+            deltaCents:
+              cm.tipo === 'PAGAMENTO_ENTREGADOR' ? -toCents(cm.valor) : toCents(cm.valor),
+          })),
+          ...entDelivered.map((p) => {
+            const ganhoCents =
+              Math.max(0, toCents(p.valorEntregador)) + Math.max(0, toCents(p.gorjetaEntregador));
+            const lojaNome = lojaById[p.lojaId]?.nome || `Loja #${p.lojaId}`;
+            return {
+              id: `run-${p.id}`,
+              dataHora: p.entregueEm || p.updatedAt || p.createdAt,
+              titulo: `Entrega concluída — Pedido #${p.id}`,
+              detalhe: `${lojaNome} · Corrida: ${formatBRL(p.valorEntregador)}${
+                toCents(p.gorjetaEntregador) > 0
+                  ? ` + Gorjeta: ${formatBRL(p.gorjetaEntregador)}`
+                  : ''
+              }`,
+              deltaCents: ganhoCents,
+            };
+          }),
+        ].sort((a, b) => Date.parse(b.dataHora || '') - Date.parse(a.dataHora || ''));
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
+            onClick={() => setExtratoModalOpen(false)}
+          >
+            <div
+              className="w-full max-w-lg max-h-[85vh] bg-white border border-[#FFBE8C] rounded-3xl shadow-2xl overflow-hidden flex flex-col apk-modal-card"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="bg-gradient-to-r from-[#FF7518] to-[#E55600] px-4 py-3.5 text-white flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Wallet className="w-4 h-4 shrink-0" />
+                  <h3 className="text-sm font-extrabold truncate">
+                    Extrato Financeiro do Entregador
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Fechar"
+                  onClick={() => setExtratoModalOpen(false)}
+                  className="w-7 h-7 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-4 space-y-3 overflow-y-auto flex-1">
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] p-3">
+                    <span className="text-[11px] font-bold text-[#B84700] block">
+                      Saldo a receber
+                    </span>
+                    <strong className="text-lg font-extrabold font-mono-num text-[#FF6A00]">
+                      {formatBRL(activeEntregador.saldoReceber)}
+                    </strong>
+                  </div>
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                    <span className="text-[11px] font-bold text-emerald-800 block">
+                      Já recebido
+                    </span>
+                    <strong className="text-lg font-extrabold font-mono-num text-emerald-700">
+                      {formatBRL(activeEntregador.totalPago)}
+                    </strong>
+                  </div>
+                </div>
+
+                {entries.length > 0 ? (
+                  <div className="divide-y divide-[#FFE5D4] border border-[#FFD6BA] rounded-2xl overflow-hidden">
+                    {entries.slice(0, 35).map((item) => (
+                      <div
+                        key={item.id}
+                        className="p-3 bg-white flex items-start justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-extrabold text-neutral-900">{item.titulo}</p>
+                          <p className="text-[11px] text-neutral-500 mt-0.5">{item.detalhe}</p>
+                          <p className="text-[10px] text-neutral-400 font-mono-num mt-0.5">
+                            {formatDateTime(item.dataHora)}
+                          </p>
+                        </div>
+                        <strong
+                          className={`font-mono-num shrink-0 ${
+                            item.deltaCents >= 0 ? 'text-emerald-700' : 'text-neutral-900'
+                          }`}
+                        >
+                          {item.deltaCents >= 0 ? '+ ' : '− '}
+                          {formatBRL(fromCents(Math.abs(item.deltaCents)))}
+                        </strong>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-neutral-500 text-center py-6">
+                    Nenhuma movimentação registrada ainda.
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Modal discreto: Relatar erro */}
       {bugReportOpen && activeEntregador && (

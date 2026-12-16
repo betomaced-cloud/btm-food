@@ -100,6 +100,7 @@ import {
   formatDateTime,
   formatOrderStatusLabel,
   generateRandomBtmPixKey,
+  getCaixaProfitAdjustmentCents,
   getPlatformPixConfig,
   getVehicleMaxKm,
   isEmailLikePixKey,
@@ -1024,6 +1025,14 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     });
   }, [data.pedidos, caixaResetAtMsPanel, refundedPedidoIdsPanel]);
 
+  const pedidosByIdPanel = useMemo(() => {
+    const map = new Map<number, Pedido>();
+    for (const p of data.pedidos) {
+      map.set(p.id, p);
+    }
+    return map;
+  }, [data.pedidos]);
+
   const profitSeries = useMemo(
     () =>
       buildDailySeries(14, (day) => {
@@ -1034,16 +1043,25 @@ export const AdmApp: React.FC<AdmAppProps> = ({
           (acc, p) => acc + Math.max(0, toCents(p.valorApp)),
           0
         );
-        const dayLoyaltyCents = caixaMovsForPanel
-          .filter(
-            (m) =>
-              m.tipo === 'RESGATE_FIDELIDADE' &&
-              toLocalDayKey(m.dataHora) === day
-          )
-          .reduce((acc, m) => acc + Math.max(0, toCents(m.valor)), 0);
-        return Math.max(0, (cents - dayLoyaltyCents) / 100);
+        let dayAdjCents = 0;
+        for (const m of caixaMovsForPanel) {
+          if (toLocalDayKey(m.dataHora) !== day) continue;
+          dayAdjCents += getCaixaProfitAdjustmentCents(m);
+          if (m.direcao === 'DEVOLUCAO') {
+            const valCents = Math.max(0, toCents(m.valor));
+            const descLojaCents = Math.max(0, toCents(m.descontoLojista));
+            const descEntCents = Math.max(0, toCents(m.descontoEntregador));
+            const linkedP = m.pedidoId ? pedidosByIdPanel.get(Number(m.pedidoId)) : undefined;
+            const pedidoAppCents = linkedP ? Math.max(0, toCents(linkedP.valorApp)) : 0;
+            dayAdjCents -= Math.max(
+              0,
+              valCents - descLojaCents - descEntCents - pedidoAppCents
+            );
+          }
+        }
+        return Math.max(0, (cents + dayAdjCents) / 100);
       }),
-    [validPaidPedidosPanel, caixaMovsForPanel]
+    [validPaidPedidosPanel, caixaMovsForPanel, pedidosByIdPanel]
   );
 
   const ordersTodayCount = useMemo(
@@ -1059,11 +1077,23 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       (acc, p) => acc + Math.max(0, toCents(p.valorApp)),
       0
     );
-    const loyaltyCostCents = caixaMovsForPanel
-      .filter((m) => m.tipo === 'RESGATE_FIDELIDADE')
-      .reduce((acc, m) => acc + Math.max(0, toCents(m.valor)), 0);
-    return (grossAppCents - loyaltyCostCents) / 100;
-  }, [validPaidPedidosPanel, caixaMovsForPanel]);
+    let totalAdjCents = 0;
+    for (const m of caixaMovsForPanel) {
+      totalAdjCents += getCaixaProfitAdjustmentCents(m);
+      if (m.direcao === 'DEVOLUCAO') {
+        const valCents = Math.max(0, toCents(m.valor));
+        const descLojaCents = Math.max(0, toCents(m.descontoLojista));
+        const descEntCents = Math.max(0, toCents(m.descontoEntregador));
+        const linkedP = m.pedidoId ? pedidosByIdPanel.get(Number(m.pedidoId)) : undefined;
+        const pedidoAppCents = linkedP ? Math.max(0, toCents(linkedP.valorApp)) : 0;
+        totalAdjCents -= Math.max(
+          0,
+          valCents - descLojaCents - descEntCents - pedidoAppCents
+        );
+      }
+    }
+    return (grossAppCents + totalAdjCents) / 100;
+  }, [validPaidPedidosPanel, caixaMovsForPanel, pedidosByIdPanel]);
 
   const emailVerificationEntries = useMemo(() => {
     const list: Array<{
@@ -1875,7 +1905,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               />
 
               <AdmPeakChart
-                title="Lucro do Beto"
+                title="Lucro do App"
                 subtitle="últimos 14 dias"
                 totalLabel={formatBRL(totalProfitReais)}
                 data={profitSeries}
