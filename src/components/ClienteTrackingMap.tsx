@@ -275,6 +275,7 @@ const GoogleTrackingMapView: React.FC<{
   entregador?: Entregador | null;
   driverPos: { lat: number; lng: number } | null;
   destinationPos: { lat: number; lng: number };
+  routeDestination: { lat: number; lng: number };
   distanciaAteClienteKm: number | null;
   onMetrics: (metrics: { distanceKm: number; durationMin: number } | null) => void;
 }> = ({
@@ -285,6 +286,7 @@ const GoogleTrackingMapView: React.FC<{
   entregador,
   driverPos,
   destinationPos,
+  routeDestination,
   distanciaAteClienteKm,
   onMetrics,
 }) => {
@@ -329,7 +331,7 @@ const GoogleTrackingMapView: React.FC<{
             {!isRetirada && driverPos && (
               <LiveDriverRoute
                 origin={driverPos}
-                destination={destinationPos}
+                destination={routeDestination}
                 onMetrics={onMetrics}
               />
             )}
@@ -458,16 +460,31 @@ export const ClienteTrackingMap: React.FC<ClienteTrackingMapProps> = ({
     return ALEGRE_ES_CENTER;
   }, [driverPos, loja, pedido.destinoLat, pedido.destinoLng]);
 
+  const isRetirada = pedido.tipoEntrega === 'RETIRADA';
+  const isProprio = pedido.entregadorOrigem === 'PROPRIO';
+  const isOutForCustomer =
+    pedido.status === 'EM_ENTREGA' &&
+    (Boolean(pedido.coletadoLojaEm) || isProprio);
+  const isDriverGoingToStore =
+    pedido.status === 'EM_ENTREGA' && !isOutForCustomer && !isRetirada;
+
+  const activeRouteTarget = useMemo(() => {
+    if (isDriverGoingToStore && loja) {
+      return { lat: loja.lat, lng: loja.lng };
+    }
+    return destinationPos;
+  }, [isDriverGoingToStore, loja, destinationPos]);
+
   const distanciaAteClienteKm = useMemo(() => {
     if (routeMetrics) return routeMetrics.distanceKm;
     if (!driverPos) return null;
     return haversineKm(
       driverPos.lat,
       driverPos.lng,
-      pedido.destinoLat,
-      pedido.destinoLng
+      activeRouteTarget.lat,
+      activeRouteTarget.lng
     );
-  }, [routeMetrics, driverPos, pedido.destinoLat, pedido.destinoLng]);
+  }, [routeMetrics, driverPos, activeRouteTarget.lat, activeRouteTarget.lng]);
 
   const etaMinutos = useMemo(() => {
     if (routeMetrics) return routeMetrics.durationMin;
@@ -477,11 +494,9 @@ export const ClienteTrackingMap: React.FC<ClienteTrackingMapProps> = ({
 
   const focusTarget = useMemo(() => {
     if (driverPos) return driverPos;
-    return destinationPos;
-  }, [driverPos, destinationPos]);
+    return activeRouteTarget;
+  }, [driverPos, activeRouteTarget]);
 
-  const isRetirada = pedido.tipoEntrega === 'RETIRADA';
-  const isProprio = pedido.entregadorOrigem === 'PROPRIO';
   const hasGoogleMapsKey = Boolean(
     (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim()
   );
@@ -489,10 +504,11 @@ export const ClienteTrackingMap: React.FC<ClienteTrackingMapProps> = ({
   const stepIndex =
     pedido.status === 'ENTREGUE'
       ? 3
-      : pedido.status === 'EM_ENTREGA' || (isRetirada && pedido.status === 'PRONTO')
+      : isOutForCustomer || (isRetirada && pedido.status === 'PRONTO')
       ? 2
       : pedido.status === 'PRONTO' ||
         pedido.status === 'AGUARDANDO_ENTREGADOR' ||
+        pedido.status === 'EM_ENTREGA' ||
         pedido.status === 'ACEITO'
       ? 1
       : 0;
@@ -526,8 +542,12 @@ export const ClienteTrackingMap: React.FC<ClienteTrackingMapProps> = ({
                   {driverPos && (
                     <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse shrink-0" />
                   )}
-                  {pedido.status === 'EM_ENTREGA'
+                  {isOutForCustomer
                     ? 'Localização ao vivo · A caminho do seu endereço'
+                    : isDriverGoingToStore
+                    ? pedido.chegouLojaEm
+                      ? 'Localização ao vivo · Na loja aguardando retirada'
+                      : 'Localização ao vivo · Indo buscar seu pedido na loja'
                     : 'Designado para seu pedido'}
                 </span>
               </div>
@@ -553,7 +573,11 @@ export const ClienteTrackingMap: React.FC<ClienteTrackingMapProps> = ({
         <div className="flex items-center gap-2">
           {distanciaAteClienteKm !== null && !isRetirada && (
             <span className="font-mono-num font-bold bg-white text-[#FF6A00] px-2 py-0.5 rounded-md">
-              {distanciaAteClienteKm.toFixed(2)} km · ~{etaMinutos} min
+              {isDriverGoingToStore
+                ? pedido.chegouLojaEm
+                  ? 'Na loja'
+                  : `Indo à loja · ${distanciaAteClienteKm.toFixed(2)} km · ~${etaMinutos} min`
+                : `${distanciaAteClienteKm.toFixed(2)} km · ~${etaMinutos} min`}
             </span>
           )}
         </div>
@@ -588,6 +612,7 @@ export const ClienteTrackingMap: React.FC<ClienteTrackingMapProps> = ({
           entregador={entregador}
           driverPos={driverPos}
           destinationPos={destinationPos}
+          routeDestination={activeRouteTarget}
           distanciaAteClienteKm={distanciaAteClienteKm}
           onMetrics={setRouteMetrics}
         />

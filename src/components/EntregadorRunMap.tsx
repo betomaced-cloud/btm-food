@@ -1,299 +1,870 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import {
-  AdvancedMarker,
-  Map as GoogleMap,
-  RenderingType,
-  useMap,
-  useMapsLibrary,
-} from '@vis.gl/react-google-maps';
-import {
-  AlertCircle,
-  Bike,
-  Home,
+  AlertTriangle,
+  Box,
+  Compass,
+  Download,
+  LocateFixed,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Moon,
   Navigation,
-  Store,
+  Plus,
+  Sun,
   WifiOff,
+  X,
 } from 'lucide-react';
 import {
   ALEGRE_ES_CENTER,
-  Entregador,
-  Loja,
-  Pedido,
+  type Entregador,
+  type Loja,
+  type Pedido,
   haversineKm,
 } from '../types/btm.ts';
+import {
+  type DriverMapTheme,
+  buildBtmMapStyle,
+  fetchOrLoadCachedRoute,
+  getSavedDriverMapTheme,
+  registerBtmMapProtocols,
+  saveDriverMapTheme,
+} from '../lib/offline-map-packs.ts';
 
-interface MapPolylineHandle {
-  setMap: (map: unknown) => void;
-  setOptions: (options: Record<string, unknown>) => void;
-}
-
-interface EntregadorRunMapProps {
-  pedido: Pedido;
+export interface EntregadorRunMapProps {
+  pedido?: Pedido | null;
   loja?: Loja;
   entregador: Entregador;
   isOnline: boolean;
+  /** Direção em graus (0 = Norte, 90 = Leste, 180 = Sul, 270 = Oeste) vinda do GPS */
+  driverHeading?: number | null;
+  /** Velocidade em m/s vinda do GPS */
+  driverSpeed?: number | null;
+  /** Permite abrir em tela cheia dentro do próprio app (modo navegação 99) */
+  fullscreen?: boolean;
+  onFullscreenChange?: (open: boolean) => void;
+  /** Aviso de pacote offline com mais de 7 dias */
+  hasOutdatedMapPack?: boolean;
+  downloadedPacksCount?: number;
+  onOpenOfflineMaps?: () => void;
 }
 
-function quantizeRunCoordKey(coord: { lat: number; lng: number } | null): string {
+const ROUTE_ACTIVE_SOURCE = 'btm-route-active';
+const ROUTE_NEXT_SOURCE = 'btm-route-next';
+
+function quantizeCoord(coord: { lat: number; lng: number } | null): string {
   if (!coord || !Number.isFinite(coord.lat) || !Number.isFinite(coord.lng)) {
     return '';
   }
-  return `${Math.round(coord.lat * 2000) / 2000},${Math.round(coord.lng * 2000) / 2000}`;
+  return `${Math.round(coord.lat * 2500) / 2500},${Math.round(coord.lng * 2500) / 2500}`;
 }
 
-function isRunQuotaError(err: unknown): boolean {
-  const msg = String(err ?? '');
-  return (
-    msg.includes('RESOURCE_EXHAUSTED') ||
-    msg.includes('OVER_QUERY_LIMIT') ||
-    msg.includes('429') ||
-    msg.includes('QuotaExceeded')
+function normalizeDeg(deg: number): number {
+  return ((deg % 360) + 360) % 360;
+}
+
+function computeBearingDeg(
+  from: { lat: number; lng: number },
+  to: { lat: number; lng: number }
+): number {
+  const lat1 = (from.lat * Math.PI) / 180;
+  const lat2 = (to.lat * Math.PI) / 180;
+  const dLng = ((to.lng - from.lng) * Math.PI) / 180;
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x =
+    Math.cos(lat1) * Math.sin(lat2) -
+    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  return normalizeDeg((Math.atan2(y, x) * 180) / Math.PI);
+}
+
+function lerpAngleDeg(current: number, target: number, factor: number): number {
+  const diff = ((((target - current) % 360) + 540) % 360) - 180;
+  return normalizeDeg(current + diff * factor);
+}
+
+function createMotoMarkerElement(): HTMLDivElement {
+  const el = document.createElement('div');
+  el.className = 'btm-moto-marker';
+  el.style.width = '54px';
+  el.style.height = '64px';
+  el.style.display = 'flex';
+  el.style.alignItems = 'center';
+  el.style.justifyContent = 'center';
+  el.style.pointerEvents = 'none';
+  // Motinha laranja vista de cima com farol à frente e caixinha de entrega laranja atrás (zero pontinho azul!)
+  el.innerHTML = `
+    <svg width="54" height="64" viewBox="0 0 54 64" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 5px 8px rgba(0,0,0,0.38));">
+      <!-- Cone luminoso do farol indicando direção -->
+      <path d="M27 2 L14 19 L40 19 Z" fill="url(#btmHeadlightGlow)" />
+      <!-- Halo pulsante laranja da marca -->
+      <circle cx="27" cy="34" r="22" fill="#FF6A00" fill-opacity="0.16" stroke="#FF6A00" stroke-opacity="0.45" stroke-width="1.5" />
+      <!-- Pneu dianteiro -->
+      <rect x="24" y="10" width="6" height="11" rx="3" fill="#1F242D" stroke="#FFFFFF" stroke-width="1" />
+      <!-- Farol dianteiro brilhante -->
+      <ellipse cx="27" cy="17.5" rx="3.8" ry="2.2" fill="#FFF7D6" stroke="#FF6A00" stroke-width="1" />
+      <!-- Guidão + retrovisores -->
+      <path d="M14 23 C19 20, 35 20, 40 23" stroke="#1F242D" stroke-width="3.2" stroke-linecap="round" />
+      <circle cx="14" cy="23" r="2.2" fill="#FF6A00" stroke="#1F242D" stroke-width="1" />
+      <circle cx="40" cy="23" r="2.2" fill="#FF6A00" stroke="#1F242D" stroke-width="1" />
+      <!-- Carenagem frontal laranja -->
+      <path d="M20 21 C20 17, 34 17, 34 21 L33 35 C33 38, 21 38, 21 35 Z" fill="#FF6A00" stroke="#FFFFFF" stroke-width="1.4" />
+      <!-- Pneu traseiro -->
+      <rect x="23.5" y="49" width="7" height="11" rx="3.5" fill="#1F242D" stroke="#FFFFFF" stroke-width="1" />
+      <!-- Piloto (ombros escuros + capacete laranja/branco) -->
+      <ellipse cx="27" cy="31" rx="8.5" ry="5.5" fill="#262A34" stroke="#FFFFFF" stroke-width="1" />
+      <circle cx="27" cy="29.5" r="5.5" fill="#FF7D1F" stroke="#FFFFFF" stroke-width="1.4" />
+      <path d="M23.5 26.5 C25.5 25, 28.5 25, 30.5 26.5" stroke="#1F242D" stroke-width="2" stroke-linecap="round" />
+      <!-- Caixinha / baú de entrega laranja atrás da moto -->
+      <rect x="17" y="37" width="20" height="16" rx="3.5" fill="#FF5500" stroke="#FFFFFF" stroke-width="1.8" />
+      <!-- Faixa refletiva branca/amarela no baú -->
+      <rect x="19.5" y="40" width="15" height="2.6" rx="1.2" fill="#FFE066" />
+      <rect x="21" y="45" width="12" height="4.5" rx="1.4" fill="#FFFFFF" fill-opacity="0.92" />
+      <text x="27" y="48.5" text-anchor="middle" font-size="4.4" font-weight="900" font-family="system-ui, sans-serif" fill="#FF5500">BTM</text>
+      <defs>
+        <linearGradient id="btmHeadlightGlow" x1="27" y1="2" x2="27" y2="19" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#FF9E44" stop-opacity="0" />
+          <stop offset="100%" stop-color="#FF6A00" stop-opacity="0.55" />
+        </linearGradient>
+      </defs>
+    </svg>
+  `;
+  return el;
+}
+
+function createPinMarkerElement(params: {
+  label: string;
+  variant: 'store' | 'customer';
+}): HTMLDivElement {
+  const { label, variant } = params;
+  const isStore = variant === 'store';
+  const el = document.createElement('div');
+  el.style.display = 'flex';
+  el.style.flexDirection = 'column';
+  el.style.alignItems = 'center';
+  el.style.pointerEvents = 'none';
+  el.style.transform = 'translateY(-14px)';
+
+  const badge = document.createElement('span');
+  badge.textContent = label;
+  badge.style.maxWidth = '136px';
+  badge.style.overflow = 'hidden';
+  badge.style.textOverflow = 'ellipsis';
+  badge.style.whiteSpace = 'nowrap';
+  badge.style.fontSize = '10px';
+  badge.style.fontWeight = '800';
+  badge.style.padding = '3px 7px';
+  badge.style.borderRadius = '8px';
+  badge.style.marginBottom = '4px';
+  badge.style.boxShadow = '0 3px 10px rgba(0,0,0,0.28)';
+  if (isStore) {
+    badge.style.background = '#FFFFFF';
+    badge.style.color = '#D94D00';
+    badge.style.border = '1.5px solid #FF6A00';
+  } else {
+    badge.style.background = '#059669';
+    badge.style.color = '#FFFFFF';
+    badge.style.border = '1.5px solid #FFFFFF';
+  }
+
+  const pin = document.createElement('div');
+  pin.style.width = '30px';
+  pin.style.height = '30px';
+  pin.style.borderRadius = isStore ? '10px' : '999px';
+  pin.style.display = 'flex';
+  pin.style.alignItems = 'center';
+  pin.style.justifyContent = 'center';
+  pin.style.boxShadow = '0 4px 12px rgba(0,0,0,0.34)';
+  if (isStore) {
+    pin.style.background = '#FF6A00';
+    pin.style.border = '2.5px solid #FFFFFF';
+    pin.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"/></svg>`;
+  } else {
+    pin.style.background = '#059669';
+    pin.style.border = '2.5px solid #FFFFFF';
+    pin.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
+  }
+
+  const tip = document.createElement('div');
+  tip.style.width = '0';
+  tip.style.height = '0';
+  tip.style.borderLeft = '6px solid transparent';
+  tip.style.borderRight = '6px solid transparent';
+  tip.style.borderTop = isStore ? '8px solid #FF6A00' : '8px solid #059669';
+  tip.style.marginTop = '-1px';
+
+  el.appendChild(badge);
+  el.appendChild(pin);
+  el.appendChild(tip);
+  return el;
+}
+
+function ensureRouteLayers(
+  map: maplibregl.Map,
+  theme: DriverMapTheme,
+  activeCoords: [number, number][],
+  nextCoords: [number, number][]
+): void {
+  if (!map.isStyleLoaded()) return;
+
+  const isDark = theme === 'dark';
+  const activeData = {
+    type: 'FeatureCollection' as const,
+    features:
+      activeCoords.length >= 2
+        ? [
+            {
+              type: 'Feature' as const,
+              properties: {},
+              geometry: {
+                type: 'LineString' as const,
+                coordinates: activeCoords,
+              },
+            },
+          ]
+        : [],
+  };
+  const nextData = {
+    type: 'FeatureCollection' as const,
+    features:
+      nextCoords.length >= 2
+        ? [
+            {
+              type: 'Feature' as const,
+              properties: {},
+              geometry: {
+                type: 'LineString' as const,
+                coordinates: nextCoords,
+              },
+            },
+          ]
+        : [],
+  };
+
+  const existingActive = map.getSource(ROUTE_ACTIVE_SOURCE) as
+    | maplibregl.GeoJSONSource
+    | undefined;
+  if (existingActive) {
+    existingActive.setData(activeData);
+  } else {
+    map.addSource(ROUTE_ACTIVE_SOURCE, {
+      type: 'geojson',
+      data: activeData,
+    });
+  }
+
+  const existingNext = map.getSource(ROUTE_NEXT_SOURCE) as
+    | maplibregl.GeoJSONSource
+    | undefined;
+  if (existingNext) {
+    existingNext.setData(nextData);
+  } else {
+    map.addSource(ROUTE_NEXT_SOURCE, {
+      type: 'geojson',
+      data: nextData,
+    });
+  }
+
+  const beforeBuildingsId = map.getLayer('buildings-3d')
+    ? 'buildings-3d'
+    : undefined;
+
+  // Trecho seguinte (Loja -> Cliente enquanto vai buscar na loja): laranja suave tracejado
+  if (!map.getLayer('btm-route-next-line')) {
+    map.addLayer(
+      {
+        id: 'btm-route-next-line',
+        type: 'line',
+        source: ROUTE_NEXT_SOURCE,
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+          'line-color': isDark ? '#FF9A4D' : '#FF8C38',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 3.5, 17, 6],
+          'line-opacity': 0.72,
+          'line-dasharray': [2, 1.5],
+        },
+      },
+      beforeBuildingsId
+    );
+  }
+
+  // Sombra 3D sob a linha da rota ativa
+  if (!map.getLayer('btm-route-active-shadow')) {
+    map.addLayer(
+      {
+        id: 'btm-route-active-shadow',
+        type: 'line',
+        source: ROUTE_ACTIVE_SOURCE,
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+          'line-color': isDark ? '#000000' : '#7A2800',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 10, 17, 17],
+          'line-opacity': isDark ? 0.55 : 0.28,
+          'line-blur': 4,
+          'line-translate': [0, 3.5],
+        },
+      },
+      beforeBuildingsId
+    );
+  }
+
+  // Contorno luminoso da rota ativa
+  if (!map.getLayer('btm-route-active-casing')) {
+    map.addLayer(
+      {
+        id: 'btm-route-active-casing',
+        type: 'line',
+        source: ROUTE_ACTIVE_SOURCE,
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+          'line-color': isDark ? '#FFD2A6' : '#FFFFFF',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 9, 17, 14.5],
+          'line-opacity': 0.96,
+        },
+      },
+      beforeBuildingsId
+    );
+  }
+
+  // Linha principal da rota em laranja forte da marca
+  if (!map.getLayer('btm-route-active-core')) {
+    map.addLayer(
+      {
+        id: 'btm-route-active-core',
+        type: 'line',
+        source: ROUTE_ACTIVE_SOURCE,
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+          'line-color': isDark ? '#FF6A00' : '#FF4800',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 6, 17, 10],
+          'line-opacity': 1,
+        },
+      },
+      beforeBuildingsId
+    );
+  }
+
+  // Realce sutil acima dos prédios 3D para a rota nunca sumir atrás de edifícios altos
+  if (!map.getLayer('btm-route-active-3d-xray')) {
+    map.addLayer({
+      id: 'btm-route-active-3d-xray',
+      type: 'line',
+      source: ROUTE_ACTIVE_SOURCE,
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: {
+        'line-color': '#FF5500',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 12, 4, 17, 6.5],
+        'line-opacity': 0.38,
+      },
+    });
+  }
+}
+
+export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
+  pedido = null,
+  loja,
+  entregador,
+  isOnline,
+  driverHeading = null,
+  driverSpeed = null,
+  fullscreen: fullscreenProp,
+  onFullscreenChange,
+  hasOutdatedMapPack = false,
+  downloadedPacksCount = 0,
+  onOpenOfflineMaps,
+}) => {
+  const [internalFullscreen, setInternalFullscreen] = useState(false);
+  const isFullscreen =
+    typeof fullscreenProp === 'boolean' ? fullscreenProp : internalFullscreen;
+
+  const setFullscreen = useCallback(
+    (next: boolean) => {
+      if (onFullscreenChange) {
+        onFullscreenChange(next);
+      } else {
+        setInternalFullscreen(next);
+      }
+    },
+    [onFullscreenChange]
   );
-}
 
-interface DualRunRoutesOverlayProps {
-  driverPos: { lat: number; lng: number };
-  storePos: { lat: number; lng: number } | null;
-  customerPos: { lat: number; lng: number };
-  goingToStore: boolean;
-  onLegMetrics?: (metrics: {
+  const [theme, setTheme] = useState<DriverMapTheme>(() =>
+    getSavedDriverMapTheme()
+  );
+  const [is3D, setIs3D] = useState(true);
+  const [followMode, setFollowMode] = useState(true);
+  const [headingDeg, setHeadingDeg] = useState<number>(0);
+  const [activeRouteCoords, setActiveRouteCoords] = useState<
+    [number, number][]
+  >([]);
+  const [nextRouteCoords, setNextRouteCoords] = useState<[number, number][]>(
+    []
+  );
+  const [routeMetrics, setRouteMetrics] = useState<{
     toStoreKm: number | null;
     toCustomerKm: number | null;
-  }) => void;
-}
-
-const DualRunRoutesOverlay: React.FC<DualRunRoutesOverlayProps> = ({
-  driverPos,
-  storePos,
-  customerPos,
-  goingToStore,
-  onLegMetrics,
-}) => {
-  const map = useMap();
-  const routesLib = useMapsLibrary('routes');
-  const mapsLib = useMapsLibrary('maps');
-  const coreLib = useMapsLibrary('core');
-  const polylinesRef = useRef<MapPolylineHandle[]>([]);
-  const lastFetchedKeyRef = useRef<string | null>(null);
-  const hasFittedBoundsRef = useRef(false);
-
-  const driverRef = useRef(driverPos);
-  const storeRef = useRef(storePos);
-  const customerRef = useRef(customerPos);
-  const onLegMetricsRef = useRef(onLegMetrics);
-
-  useEffect(() => {
-    driverRef.current = driverPos;
-    storeRef.current = storePos;
-    customerRef.current = customerPos;
-    onLegMetricsRef.current = onLegMetrics;
+    etaMin: number | null;
+    source: 'osrm' | 'cache' | 'fallback';
+  }>({
+    toStoreKm: null,
+    toCustomerKm: null,
+    etaMin: null,
+    source: 'fallback',
   });
 
-  const driverKey = quantizeRunCoordKey(driverPos);
-  const storeKey = quantizeRunCoordKey(storePos);
-  const customerKey = quantizeRunCoordKey(customerPos);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const motoMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const storeMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const customerMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const prevPosRef = useRef<{ lat: number; lng: number } | null>(null);
+  const headingRef = useRef<number>(0);
+  const followModeRef = useRef<boolean>(true);
+  const is3DRef = useRef<boolean>(true);
+  const themeRef = useRef<DriverMapTheme>(theme);
+  const activeCoordsRef = useRef<[number, number][]>([]);
+  const nextCoordsRef = useRef<[number, number][]>([]);
+  const lastStyleThemeRef = useRef<DriverMapTheme>(theme);
 
   useEffect(() => {
-    if (!map || !driverKey || !customerKey) return;
+    followModeRef.current = followMode;
+  }, [followMode]);
 
-    const requestKey = `${driverKey}|${storeKey}|${customerKey}|${goingToStore ? 'S' : 'C'}`;
-    if (lastFetchedKeyRef.current === requestKey && polylinesRef.current.length > 0) {
+  useEffect(() => {
+    is3DRef.current = is3D;
+  }, [is3D]);
+
+  useEffect(() => {
+    themeRef.current = theme;
+  }, [theme]);
+
+  useEffect(() => {
+    activeCoordsRef.current = activeRouteCoords;
+    nextCoordsRef.current = nextRouteCoords;
+  }, [activeRouteCoords, nextRouteCoords]);
+
+  const driverPos = useMemo(() => {
+    if (
+      typeof entregador.lat === 'number' &&
+      typeof entregador.lng === 'number' &&
+      Number.isFinite(entregador.lat) &&
+      Number.isFinite(entregador.lng) &&
+      (Math.abs(entregador.lat) > 0.001 || Math.abs(entregador.lng) > 0.001)
+    ) {
+      return { lat: entregador.lat, lng: entregador.lng };
+    }
+    if (loja && Number.isFinite(loja.lat) && Number.isFinite(loja.lng)) {
+      return { lat: loja.lat, lng: loja.lng };
+    }
+    if (
+      pedido &&
+      Number.isFinite(pedido.destinoLat) &&
+      Number.isFinite(pedido.destinoLng)
+    ) {
+      return { lat: pedido.destinoLat, lng: pedido.destinoLng };
+    }
+    return ALEGRE_ES_CENTER;
+  }, [
+    entregador.lat,
+    entregador.lng,
+    loja,
+    pedido?.destinoLat,
+    pedido?.destinoLng,
+  ]);
+
+  const storePos = useMemo(
+    () =>
+      loja && Number.isFinite(loja.lat) && Number.isFinite(loja.lng)
+        ? { lat: loja.lat, lng: loja.lng }
+        : null,
+    [loja?.lat, loja?.lng]
+  );
+
+  const customerPos = useMemo(
+    () =>
+      pedido &&
+      Number.isFinite(pedido.destinoLat) &&
+      Number.isFinite(pedido.destinoLng)
+        ? { lat: pedido.destinoLat, lng: pedido.destinoLng }
+        : null,
+    [pedido?.destinoLat, pedido?.destinoLng]
+  );
+
+  const goingToStore = Boolean(pedido && !pedido.coletadoLojaEm && storePos);
+
+  const activeTargetPos = useMemo(() => {
+    if (goingToStore && storePos) return storePos;
+    return customerPos;
+  }, [goingToStore, storePos, customerPos]);
+
+  // Calcula direção suave (heading): usa GPS heading quando em movimento, vetor entre coordenadas, ou bússola
+  useEffect(() => {
+    let nextHeading: number | null = null;
+    if (
+      typeof driverHeading === 'number' &&
+      Number.isFinite(driverHeading) &&
+      (driverSpeed == null || driverSpeed >= 0.4)
+    ) {
+      nextHeading = normalizeDeg(driverHeading);
+    } else if (prevPosRef.current) {
+      const movedMeters =
+        haversineKm(
+          prevPosRef.current.lat,
+          prevPosRef.current.lng,
+          driverPos.lat,
+          driverPos.lng
+        ) * 1000;
+      if (movedMeters >= 3) {
+        nextHeading = computeBearingDeg(prevPosRef.current, driverPos);
+      }
+    } else if (activeTargetPos) {
+      // Na primeira abertura parado, aponta a motinha na direção da rota
+      nextHeading = computeBearingDeg(driverPos, activeTargetPos);
+    }
+
+    prevPosRef.current = driverPos;
+    if (nextHeading !== null) {
+      const smoothed = lerpAngleDeg(headingRef.current, nextHeading, 0.45);
+      headingRef.current = smoothed;
+      setHeadingDeg(smoothed);
+    }
+  }, [driverPos.lat, driverPos.lng, driverHeading, driverSpeed, activeTargetPos]);
+
+  // Suporte à bússola do celular quando parado/manobrando (gira a motinha junto com a direção real)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let lastCompassTs = 0;
+    const handleOrientation = (ev: DeviceOrientationEvent) => {
+      // Se já está em movimento com GPS heading confiável, prioriza GPS
+      if (
+        typeof driverSpeed === 'number' &&
+        driverSpeed > 1.8 &&
+        typeof driverHeading === 'number' &&
+        Number.isFinite(driverHeading)
+      ) {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastCompassTs < 140) return;
+
+      const webkitHeading = (
+        ev as DeviceOrientationEvent & { webkitCompassHeading?: number }
+      ).webkitCompassHeading;
+      let compassDeg: number | null = null;
+      if (typeof webkitHeading === 'number' && Number.isFinite(webkitHeading)) {
+        compassDeg = normalizeDeg(webkitHeading);
+      } else if (typeof ev.alpha === 'number' && Number.isFinite(ev.alpha)) {
+        compassDeg = normalizeDeg(360 - ev.alpha);
+      }
+      if (compassDeg === null) return;
+
+      lastCompassTs = now;
+      const smoothed = lerpAngleDeg(headingRef.current, compassDeg, 0.35);
+      headingRef.current = smoothed;
+      setHeadingDeg(smoothed);
+    };
+
+    window.addEventListener('deviceorientationabsolute', handleOrientation as EventListener);
+    window.addEventListener('deviceorientation', handleOrientation);
+    return () => {
+      window.removeEventListener('deviceorientationabsolute', handleOrientation as EventListener);
+      window.removeEventListener('deviceorientation', handleOrientation);
+    };
+  }, [driverSpeed, driverHeading]);
+
+  // Inicializa o mapa MapLibre 3D com protocolo offline-first
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    registerBtmMapProtocols();
+
+    const map = new maplibregl.Map({
+      container,
+      style: buildBtmMapStyle(themeRef.current),
+      center: [driverPos.lng, driverPos.lat],
+      zoom: 16.6,
+      pitch: is3DRef.current ? 58 : 0,
+      bearing: headingRef.current,
+      maxPitch: 75,
+      minZoom: 10,
+      maxZoom: 20,
+      dragRotate: true,
+      touchZoomRotate: true,
+      touchPitch: true,
+      pitchWithRotate: true,
+      attributionControl: false,
+    });
+
+    mapRef.current = map;
+    lastStyleThemeRef.current = themeRef.current;
+
+    // Pausa o modo seguir automaticamente quando o dedo do entregador arrasta ou gira o mapa
+    const pauseFollowOnUserGesture = (e: { originalEvent?: unknown }) => {
+      if (e.originalEvent && followModeRef.current) {
+        followModeRef.current = false;
+        setFollowMode(false);
+      }
+    };
+    map.on('dragstart', pauseFollowOnUserGesture);
+    map.on('rotatestart', pauseFollowOnUserGesture);
+    map.on('pitchstart', pauseFollowOnUserGesture);
+
+    const syncLayers = () => {
+      ensureRouteLayers(
+        map,
+        themeRef.current,
+        activeCoordsRef.current,
+        nextCoordsRef.current
+      );
+    };
+
+    map.on('load', syncLayers);
+    map.on('style.load', syncLayers);
+
+    // Marcador da Motinha Laranja com Caixinha de Entrega (gira no mapa junto com o entregador!)
+    const motoEl = createMotoMarkerElement();
+    const motoMarker = new maplibregl.Marker({
+      element: motoEl,
+      anchor: 'center',
+      rotationAlignment: 'map',
+      pitchAlignment: 'map',
+    })
+      .setLngLat([driverPos.lng, driverPos.lat])
+      .setRotation(headingRef.current)
+      .addTo(map);
+    motoMarkerRef.current = motoMarker;
+
+    return () => {
+      motoMarkerRef.current?.remove();
+      motoMarkerRef.current = null;
+      storeMarkerRef.current?.remove();
+      storeMarkerRef.current = null;
+      customerMarkerRef.current?.remove();
+      customerMarkerRef.current = null;
+      map.remove();
+      mapRef.current = null;
+    };
+  }, []);
+
+  // Redimensiona suavemente quando alterna entre prévia embutida e tela cheia
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const t1 = window.setTimeout(() => map.resize(), 60);
+    const t2 = window.setTimeout(() => map.resize(), 260);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [isFullscreen]);
+
+  // Troca tema Claro Laranja (Dia) <-> Escuro Laranja (Noite) mantendo rotas e 3D
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || lastStyleThemeRef.current === theme) return;
+    lastStyleThemeRef.current = theme;
+    map.setStyle(buildBtmMapStyle(theme));
+  }, [theme]);
+
+  // Alterna inclinação 3D / 2D
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.easeTo({
+      pitch: is3D ? 58 : 0,
+      duration: 450,
+    });
+  }, [is3D]);
+
+  // Atualiza posição e rotação da Motinha Laranja + câmera seguindo automaticamente (igual 99)
+  useEffect(() => {
+    const map = mapRef.current;
+    const motoMarker = motoMarkerRef.current;
+    if (motoMarker) {
+      motoMarker.setLngLat([driverPos.lng, driverPos.lat]);
+      motoMarker.setRotation(headingDeg);
+    }
+    if (map && followModeRef.current) {
+      map.easeTo({
+        center: [driverPos.lng, driverPos.lat],
+        bearing: headingDeg,
+        pitch: is3DRef.current ? 58 : 0,
+        duration: 550,
+        essential: true,
+      });
+    }
+  }, [driverPos.lat, driverPos.lng, headingDeg]);
+
+  // Atualiza marcadores da Loja e do Cliente
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    storeMarkerRef.current?.remove();
+    storeMarkerRef.current = null;
+    if (storePos && loja) {
+      const storeEl = createPinMarkerElement({
+        label: loja.nome || 'Loja',
+        variant: 'store',
+      });
+      storeMarkerRef.current = new maplibregl.Marker({
+        element: storeEl,
+        anchor: 'bottom',
+      })
+        .setLngLat([storePos.lng, storePos.lat])
+        .addTo(map);
+    }
+
+    customerMarkerRef.current?.remove();
+    customerMarkerRef.current = null;
+    if (customerPos && pedido) {
+      const cliEl = createPinMarkerElement({
+        label: pedido.clienteNome || 'Cliente',
+        variant: 'customer',
+      });
+      customerMarkerRef.current = new maplibregl.Marker({
+        element: cliEl,
+        anchor: 'bottom',
+      })
+        .setLngLat([customerPos.lng, customerPos.lat])
+        .addTo(map);
+    }
+  }, [
+    storePos?.lat,
+    storePos?.lng,
+    loja?.nome,
+    customerPos?.lat,
+    customerPos?.lng,
+    pedido?.clienteNome,
+  ]);
+
+  // Busca rota pelas ruas (online via OSRM + salva em IndexedDB; offline lê do cache ou linha direta)
+  const driverKey = quantizeCoord(driverPos);
+  const storeKey = quantizeCoord(storePos);
+  const customerKey = quantizeCoord(customerPos);
+
+  useEffect(() => {
+    if (!pedido || !customerPos) {
+      setActiveRouteCoords([]);
+      setNextRouteCoords([]);
       return;
     }
 
     let cancelled = false;
-    const curDriver = driverRef.current;
-    const curStore = storeRef.current;
-    const curCustomer = customerRef.current;
 
-    const clearAll = () => {
-      polylinesRef.current.forEach((p) => p.setMap(null));
-      polylinesRef.current = [];
-    };
-
-    type ComputeRoutesFn = (req: Record<string, unknown>) => Promise<{
-      routes?: Array<{
-        distanceMeters?: number;
-        createPolylines: () => MapPolylineHandle[];
-      }>;
-    }>;
-
-    const RouteCtor = (
-      routesLib as unknown as {
-        Route?: { computeRoutes: ComputeRoutesFn };
-      } | null
-    )?.Route;
-
-    const buildLeg = async (
-      origin: { lat: number; lng: number },
-      destination: { lat: number; lng: number },
-      strokeColor: string,
-      strokeWeight: number,
-      strokeOpacity: number,
-      zIndex: number
-    ): Promise<{ polylines: MapPolylineHandle[]; distanceKm: number | null }> => {
-      if (RouteCtor?.computeRoutes) {
-        try {
-          const res = await RouteCtor.computeRoutes({
-            origin,
-            destination,
-            travelMode: 'DRIVING',
-            fields: ['path', 'distanceMeters'],
-          });
-          const primary = res?.routes?.[0];
-          if (primary) {
-            const lines = primary.createPolylines();
-            lines.forEach((poly) => {
-              poly.setOptions({
-                strokeColor,
-                strokeWeight,
-                strokeOpacity,
-                zIndex,
-              });
-            });
-            const distanceKm =
-              typeof primary.distanceMeters === 'number' &&
-              Number.isFinite(primary.distanceMeters)
-                ? primary.distanceMeters / 1000
-                : null;
-            return { polylines: lines, distanceKm };
-          }
-        } catch (err: unknown) {
-          if (isRunQuotaError(err)) {
-            window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-          }
-        }
-      }
-
-      if (mapsLib) {
-        const fallback = new mapsLib.Polyline({
-          path: [origin, destination],
-          strokeColor,
-          strokeWeight,
-          strokeOpacity,
-          geodesic: true,
-          zIndex,
-        });
-        return { polylines: [fallback], distanceKm: null };
-      }
-
-      return { polylines: [], distanceKm: null };
-    };
-
-    async function renderRoutes() {
-      const nextPolylines: MapPolylineHandle[] = [];
-      let toStoreKm: number | null = null;
-      let toCustomerKm: number | null = null;
-
-      if (goingToStore && curStore) {
+    const loadRoutes = async () => {
+      if (goingToStore && storePos) {
         const [legStore, legCustomer] = await Promise.all([
-          buildLeg(curDriver, curStore, '#FF6A00', 5, 0.95, 3),
-          buildLeg(curStore, curCustomer, '#10B981', 4, 0.85, 2),
+          fetchOrLoadCachedRoute({
+            cacheKey: `pedido_${pedido.id}_to_store`,
+            origin: driverPos,
+            destination: storePos,
+            isOnline,
+          }),
+          fetchOrLoadCachedRoute({
+            cacheKey: `pedido_${pedido.id}_store_to_customer`,
+            origin: storePos,
+            destination: customerPos,
+            isOnline,
+          }),
         ]);
         if (cancelled) return;
-        nextPolylines.push(...legCustomer.polylines, ...legStore.polylines);
-        toStoreKm = legStore.distanceKm;
-        toCustomerKm = legCustomer.distanceKm;
+        setActiveRouteCoords(legStore.coordinates);
+        setNextRouteCoords(legCustomer.coordinates);
+        setRouteMetrics({
+          toStoreKm: legStore.distanceKm,
+          toCustomerKm: legCustomer.distanceKm,
+          etaMin: legStore.durationMin,
+          source: legStore.source,
+        });
       } else {
-        const legCustomer = await buildLeg(
-          curDriver,
-          curCustomer,
-          '#FF6A00',
-          5,
-          0.95,
-          3
-        );
+        const legCustomer = await fetchOrLoadCachedRoute({
+          cacheKey: `pedido_${pedido.id}_to_customer`,
+          origin: driverPos,
+          destination: customerPos,
+          isOnline,
+        });
         if (cancelled) return;
-        nextPolylines.push(...legCustomer.polylines);
-        toCustomerKm = legCustomer.distanceKm;
+        setActiveRouteCoords(legCustomer.coordinates);
+        setNextRouteCoords([]);
+        setRouteMetrics({
+          toStoreKm: null,
+          toCustomerKm: legCustomer.distanceKm,
+          etaMin: legCustomer.durationMin,
+          source: legCustomer.source,
+        });
       }
+    };
 
-      lastFetchedKeyRef.current = requestKey;
-      clearAll();
-      nextPolylines.forEach((poly) => poly.setMap(map));
-      polylinesRef.current = nextPolylines;
-      onLegMetricsRef.current?.({ toStoreKm, toCustomerKm });
-
-      if (!hasFittedBoundsRef.current && coreLib) {
-        hasFittedBoundsRef.current = true;
-        const bounds = new coreLib.LatLngBounds();
-        bounds.extend(curDriver);
-        bounds.extend(curCustomer);
-        if (curStore) bounds.extend(curStore);
-        map.fitBounds(bounds, 44);
-      }
-    }
-
-    void renderRoutes();
-
+    void loadRoutes();
     return () => {
       cancelled = true;
     };
-  }, [map, routesLib, mapsLib, coreLib, driverKey, storeKey, customerKey, goingToStore]);
+  }, [pedido?.id, goingToStore, driverKey, storeKey, customerKey, isOnline]);
 
+  // Sincroniza geometria das rotas nas camadas MapLibre
   useEffect(() => {
-    return () => {
-      polylinesRef.current.forEach((p) => p.setMap(null));
-      polylinesRef.current = [];
-    };
-  }, []);
+    const map = mapRef.current;
+    if (!map) return;
+    ensureRouteLayers(map, theme, activeRouteCoords, nextRouteCoords);
+  }, [activeRouteCoords, nextRouteCoords, theme]);
 
-  return null;
-};
+  const handleToggleTheme = () => {
+    const next: DriverMapTheme = theme === 'light' ? 'dark' : 'light';
+    setTheme(next);
+    saveDriverMapTheme(next);
+  };
 
-export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
-  pedido,
-  loja,
-  entregador,
-  isOnline,
-}) => {
-  const [legMetrics, setLegMetrics] = useState<{
-    toStoreKm: number | null;
-    toCustomerKm: number | null;
-  }>({ toStoreKm: null, toCustomerKm: null });
+  const handleRecenterFollow = () => {
+    setFollowMode(true);
+    followModeRef.current = true;
+    const map = mapRef.current;
+    if (!map) return;
+    map.easeTo({
+      center: [driverPos.lng, driverPos.lat],
+      bearing: headingRef.current,
+      pitch: is3DRef.current ? 58 : 0,
+      zoom: 17,
+      duration: 600,
+    });
+  };
 
-  const driverPos = useMemo(() => {
-    if (entregador.lat !== null && entregador.lng !== null) {
-      return { lat: entregador.lat, lng: entregador.lng };
-    }
-    if (loja) return { lat: loja.lat, lng: loja.lng };
-    return { lat: pedido.destinoLat, lng: pedido.destinoLng };
-  }, [entregador.lat, entregador.lng, loja, pedido.destinoLat, pedido.destinoLng]);
+  const handleZoom = (delta: number) => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.zoomTo(Math.max(11, Math.min(19.5, map.getZoom() + delta)), {
+      duration: 280,
+    });
+  };
 
-  const storePos = useMemo(
-    () => (loja ? { lat: loja.lat, lng: loja.lng } : null),
-    [loja]
-  );
-
-  const customerPos = useMemo(
-    () => ({ lat: pedido.destinoLat, lng: pedido.destinoLng }),
-    [pedido.destinoLat, pedido.destinoLng]
-  );
-
-  const goingToStore = !pedido.coletadoLojaEm && Boolean(loja);
-
-  const activeTargetPos = useMemo(() => {
-    if (goingToStore && storePos) {
-      return storePos;
-    }
-    return customerPos;
-  }, [goingToStore, storePos, customerPos]);
-
-  const initialCenter = useMemo(() => {
-    return {
-      lat: (driverPos.lat + activeTargetPos.lat) / 2,
-      lng: (driverPos.lng + activeTargetPos.lng) / 2,
-    };
-  }, [driverPos, activeTargetPos]);
+  const handleFitFullRoute = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    setFollowMode(false);
+    followModeRef.current = false;
+    const bounds = new maplibregl.LngLatBounds();
+    bounds.extend([driverPos.lng, driverPos.lat]);
+    if (storePos) bounds.extend([storePos.lng, storePos.lat]);
+    if (customerPos) bounds.extend([customerPos.lng, customerPos.lat]);
+    map.fitBounds(bounds, {
+      padding: 64,
+      pitch: is3DRef.current ? 45 : 0,
+      maxZoom: 16.5,
+      duration: 650,
+    });
+  };
 
   const distAteLojaKm = useMemo(() => {
-    if (legMetrics.toStoreKm !== null) return legMetrics.toStoreKm;
+    if (routeMetrics.toStoreKm !== null) return routeMetrics.toStoreKm;
     if (!storePos) return null;
     return haversineKm(driverPos.lat, driverPos.lng, storePos.lat, storePos.lng);
-  }, [legMetrics.toStoreKm, driverPos, storePos]);
+  }, [routeMetrics.toStoreKm, driverPos, storePos]);
 
   const distAteClienteKm = useMemo(() => {
-    if (legMetrics.toCustomerKm !== null) return legMetrics.toCustomerKm;
+    if (routeMetrics.toCustomerKm !== null) return routeMetrics.toCustomerKm;
+    if (!customerPos) return null;
     if (goingToStore && storePos) {
       return haversineKm(
         storePos.lat,
@@ -308,255 +879,313 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       customerPos.lat,
       customerPos.lng
     );
-  }, [legMetrics.toCustomerKm, goingToStore, storePos, driverPos, customerPos]);
+  }, [routeMetrics.toCustomerKm, goingToStore, storePos, driverPos, customerPos]);
 
-  const distAteDestinoKm =
-    goingToStore && distAteLojaKm !== null ? distAteLojaKm : distAteClienteKm;
+  const activeDistKm =
+    goingToStore && distAteLojaKm !== null
+      ? distAteLojaKm
+      : distAteClienteKm ?? 0;
 
-  // Coordenadas projetadas localmente para o mapa offline em SVG (sem depender de internet)
-  const offlineProjection = useMemo(() => {
-    const pts = [
-      { key: 'driver', lat: driverPos.lat, lng: driverPos.lng },
-      { key: 'dest', lat: pedido.destinoLat, lng: pedido.destinoLng },
-      ...(loja ? [{ key: 'store', lat: loja.lat, lng: loja.lng }] : []),
-    ];
+  const activeEtaMin =
+    routeMetrics.etaMin ?? Math.max(1, Math.round(activeDistKm * 2.8));
 
-    const lats = pts.map((p) => p.lat);
-    const lngs = pts.map((p) => p.lng);
-    const minLat = Math.min(...lats);
-    const maxLat = Math.max(...lats);
-    const minLng = Math.min(...lngs);
-    const maxLng = Math.max(...lngs);
-    const spanLat = Math.max(0.004, maxLat - minLat);
-    const spanLng = Math.max(0.004, maxLng - minLng);
+  const destinoTitulo = pedido
+    ? goingToStore
+      ? loja?.nome || 'Ir até a loja'
+      : pedido.clienteNome || 'Entregar ao cliente'
+    : 'Mapa 3D BTMFood';
 
-    const project = (lat: number, lng: number) => {
-      const x = 14 + ((lng - minLng) / spanLng) * 72;
-      const y = 80 - ((lat - minLat) / spanLat) * 60;
-      return { x, y };
-    };
+  const destinoSubtitulo = pedido
+    ? goingToStore
+      ? loja?.endereco || 'Coleta na loja'
+      : pedido.enderecoEntrega
+    : isOnline
+    ? 'Pronto para corridas · Prédios 3D ativos'
+    : 'Modo offline ativo · GPS em tempo real';
 
-    return {
-      driver: project(driverPos.lat, driverPos.lng),
-      dest: project(pedido.destinoLat, pedido.destinoLng),
-      store: loja ? project(loja.lat, loja.lng) : null,
-    };
-  }, [driverPos, loja, pedido.destinoLat, pedido.destinoLng]);
+  const isDarkTheme = theme === 'dark';
 
-  const showOfflineVectorMap = !isOnline;
-
-  const renderMapCanvas = () => {
-    if (showOfflineVectorMap) {
-      return (
-        <div className="w-full h-full relative select-none pointer-events-none">
-          <svg
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-            className="w-full h-full bg-[#FFF4EB]"
-          >
-            <defs>
-              <pattern
-                id="offline-grid-sm"
-                width="10"
-                height="10"
-                patternUnits="userSpaceOnUse"
-              >
-                <path
-                  d="M 10 0 L 0 0 0 10"
-                  fill="none"
-                  stroke="#FFD6BA"
-                  strokeWidth="0.35"
-                />
-              </pattern>
-            </defs>
-            <rect
-              width="100"
-              height="100"
-              fill="url(#offline-grid-sm)"
-            />
-
-            {offlineProjection.store && (
-              <line
-                x1={offlineProjection.store.x}
-                y1={offlineProjection.store.y}
-                x2={offlineProjection.dest.x}
-                y2={offlineProjection.dest.y}
-                stroke="#10B981"
-                strokeWidth="1.5"
-                strokeDasharray="2.5 1.5"
-              />
-            )}
-
-            <line
-              x1={offlineProjection.driver.x}
-              y1={offlineProjection.driver.y}
-              x2={
-                goingToStore && offlineProjection.store
-                  ? offlineProjection.store.x
-                  : offlineProjection.dest.x
-              }
-              y2={
-                goingToStore && offlineProjection.store
-                  ? offlineProjection.store.y
-                  : offlineProjection.dest.y
-              }
-              stroke="#FF6A00"
-              strokeWidth="1.9"
-              strokeDasharray="3 1.5"
-            />
-          </svg>
-
-          {offlineProjection.store && loja && (
-            <div
-              style={{
-                left: `${offlineProjection.store.x}%`,
-                top: `${offlineProjection.store.y}%`,
-              }}
-              className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
-            >
-              <span className="px-1.5 py-0.5 rounded bg-white border border-[#FF6A00] text-[9px] font-bold text-[#FF6A00] shadow-xs whitespace-nowrap mb-0.5 max-w-[110px] truncate">
-                {loja.nome}
-              </span>
-              <div className="w-6 h-6 rounded-lg bg-white border-2 border-[#FF6A00] text-[#FF6A00] flex items-center justify-center shadow">
-                <Store className="w-3 h-3" />
-              </div>
-            </div>
-          )}
-
-          <div
-            style={{
-              left: `${offlineProjection.dest.x}%`,
-              top: `${offlineProjection.dest.y}%`,
-            }}
-            className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
-          >
-            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold shadow-xs whitespace-nowrap mb-0.5 max-w-[110px] truncate">
-              {pedido.clienteNome}
-            </span>
-            <div className="w-6 h-6 rounded-full bg-emerald-600 text-white border-2 border-white flex items-center justify-center shadow">
-              <Home className="w-3 h-3" />
-            </div>
-          </div>
-
-          <div
-            style={{
-              left: `${offlineProjection.driver.x}%`,
-              top: `${offlineProjection.driver.y}%`,
-            }}
-            className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
-          >
-            <span className="px-1.5 py-0.5 rounded bg-[#FF6A00] text-white text-[9px] font-bold shadow-xs whitespace-nowrap mb-0.5">
-              Você ({distAteDestinoKm.toFixed(1)} km)
-            </span>
-            <div className="w-7 h-7 rounded-full bg-[#FF6A00] text-white border-2 border-white flex items-center justify-center shadow-md">
-              <Bike className="w-3.5 h-3.5" />
-            </div>
-          </div>
-
-        </div>
-      );
-    }
-
-    const hasGoogleMapsKey = Boolean(
-      (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim()
-    );
-
-    if (!hasGoogleMapsKey) {
-      return (
-        <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-[#FFF8F3] gap-1.5">
-          <AlertCircle className="w-5 h-5 text-[#FF6A00]" />
-          <p className="text-xs font-extrabold text-neutral-900">
-            Google Maps indisponível neste ambiente.
-          </p>
-        </div>
-      );
-    }
-
-    return (
-      <div className="w-full h-full pointer-events-none">
-        <GoogleMap
-          defaultCenter={initialCenter || ALEGRE_ES_CENTER}
-          defaultZoom={14}
-          mapId="DEMO_MAP_ID"
-          renderingType={RenderingType.RASTER}
-          gestureHandling="none"
-          disableDefaultUI
-          zoomControl={false}
-          clickableIcons={false}
-          internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-          style={{ width: '100%', height: '100%' }}
-        >
-          <DualRunRoutesOverlay
-            driverPos={driverPos}
-            storePos={storePos}
-            customerPos={customerPos}
-            goingToStore={goingToStore}
-            onLegMetrics={setLegMetrics}
-          />
-
-          {loja && storePos && (
-            <AdvancedMarker position={storePos} title={loja.nome}>
-              <div className="flex flex-col items-center -translate-y-1/2">
-                <span className="px-1.5 py-0.5 rounded bg-white border border-[#FF6A00] text-[10px] font-bold text-[#FF6A00] shadow mb-0.5 max-w-[120px] truncate">
-                  {loja.nome}
-                </span>
-                <div className="w-6 h-6 rounded-lg bg-white text-[#FF6A00] border-2 border-[#FF6A00] shadow flex items-center justify-center">
-                  <Store className="w-3 h-3" />
-                </div>
-              </div>
-            </AdvancedMarker>
-          )}
-
-          <AdvancedMarker position={customerPos} title={pedido.clienteNome}>
-            <div className="flex flex-col items-center -translate-y-1/2">
-              <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold shadow mb-0.5 whitespace-nowrap max-w-[120px] truncate">
-                {pedido.clienteNome}
-              </span>
-              <div className="w-6 h-6 rounded-full bg-emerald-600 text-white border-2 border-white shadow flex items-center justify-center">
-                <Home className="w-3 h-3" />
-              </div>
-            </div>
-          </AdvancedMarker>
-
-          <AdvancedMarker position={driverPos} title={entregador.nome}>
-            <div className="flex flex-col items-center -translate-y-1/2">
-              <span className="px-1.5 py-0.5 rounded bg-[#FF6A00] text-white text-[10px] font-bold shadow mb-0.5 whitespace-nowrap">
-                Você · {distAteDestinoKm.toFixed(1)} km
-              </span>
-              <div className="w-7 h-7 rounded-full bg-[#FF6A00] text-white border-2 border-white shadow-md flex items-center justify-center">
-                <Bike className="w-3.5 h-3.5" />
-              </div>
-            </div>
-          </AdvancedMarker>
-        </GoogleMap>
-      </div>
-    );
-  };
+  const wrapperClass = isFullscreen
+    ? 'fixed inset-0 z-[80] flex flex-col bg-[#15131B]'
+    : 'rounded-2xl overflow-hidden border-2 border-[#FF6A00]/45 bg-white shadow-sm';
 
   return (
-    <div className="rounded-2xl overflow-hidden border border-[#FFD6BA] bg-white touch-pan-y">
-      <div className="px-3 py-2 bg-[#FFF8F3] border-b border-[#FFD6BA] flex items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-1.5 font-bold text-neutral-800 min-w-0">
-          <Navigation className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
-          <span className="truncate">
-            {goingToStore && distAteLojaKm !== null
-              ? `${distAteLojaKm.toFixed(2)} km até a loja · ${distAteClienteKm.toFixed(2)} km até o cliente`
-              : `${distAteClienteKm.toFixed(2)} km até o cliente`}
-          </span>
+    <div className={wrapperClass}>
+      {/* Barra superior estilo 99 (no topo em tela cheia ou cabeçalho compacto embutido) */}
+      <div
+        className={`px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0 ${
+          isDarkTheme
+            ? 'bg-[#1D1924] text-white border-b border-[#FF6A00]/35'
+            : 'bg-gradient-to-r from-[#FF6A00] to-[#E85900] text-white'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="w-8 h-8 rounded-xl bg-white/18 flex items-center justify-center shrink-0">
+            <Navigation className="w-4 h-4 text-white" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <p className="text-xs sm:text-sm font-black truncate leading-tight">
+                {destinoTitulo}
+              </p>
+              {pedido && (
+                <span className="font-mono-num text-[11px] font-black bg-white text-[#FF6A00] px-1.5 py-0.5 rounded-md shrink-0">
+                  {activeDistKm.toFixed(1)} km · ~{activeEtaMin} min
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] font-semibold text-white/90 truncate">
+              {destinoSubtitulo}
+            </p>
+          </div>
         </div>
 
-        {!isOnline && (
-          <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded-md text-[10px] shrink-0">
-            <WifiOff className="w-3 h-3" />
-            Offline
-          </span>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!isOnline && (
+            <span className="inline-flex items-center gap-1 bg-amber-300 text-amber-950 font-black px-2 py-1 rounded-lg text-[10px]">
+              <WifiOff className="w-3 h-3" />
+              Offline
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setFullscreen(!isFullscreen)}
+            aria-label={
+              isFullscreen ? 'Sair da tela cheia' : 'Abrir mapa 3D em tela cheia'
+            }
+            className="h-8 px-2.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="w-3.5 h-3.5" />
+                Fechar
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-3.5 h-3.5" />
+                Tela cheia
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
-      {/* Prévia limpa do mapa — navegação completa acontece no GPS externo do celular */}
-      <div className="h-[230px] sm:h-[260px] w-full relative bg-[#FFF8F3] touch-pan-y overflow-hidden">
-        {renderMapCanvas()}
+      {/* Área interativa do Mapa 3D MapLibre */}
+      <div
+        className={`relative w-full overflow-hidden ${
+          isFullscreen ? 'flex-1' : 'h-[320px] sm:h-[380px]'
+        } ${isDarkTheme ? 'bg-[#15131B]' : 'bg-[#FFF8F2]'}`}
+      >
+        <div
+          ref={containerRef}
+          className="w-full h-full"
+          style={{ touchAction: 'none' }}
+        />
+
+        {/* Aviso no topo se houver pacote offline com mais de 7 dias */}
+        {hasOutdatedMapPack && onOpenOfflineMaps && (
+          <div className="absolute top-3 left-3 right-16 z-20 pointer-events-auto">
+            <button
+              type="button"
+              onClick={onOpenOfflineMaps}
+              className="max-w-full bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-black px-3 py-1.5 rounded-xl shadow-lg inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Mapa desatualizado, atualizar</span>
+            </button>
+          </div>
+        )}
+
+        {/* Badges informativos no canto superior esquerdo */}
+        {!hasOutdatedMapPack && (
+          <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 pointer-events-none">
+            <span
+              className={`px-2.5 py-1 rounded-xl text-[10px] font-black shadow-md backdrop-blur-xs border ${
+                isDarkTheme
+                  ? 'bg-[#1D1924]/90 text-[#FF9447] border-[#FF6A00]/40'
+                  : 'bg-white/95 text-[#FF6A00] border-[#FFD6BA]'
+              }`}
+            >
+              {is3D ? '3D ATIVO' : '2D'} ·{' '}
+              {followMode ? 'Seguindo moto' : 'Mapa livre'}
+            </span>
+            {!isOnline && downloadedPacksCount > 0 && (
+              <span className="px-2.5 py-1 rounded-xl text-[10px] font-black bg-emerald-600 text-white shadow-md">
+                Mapa offline ativo
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Controles flutuantes na direita (estilo 99) */}
+        <div className="absolute top-3 right-3 z-20 flex flex-col gap-2">
+          {/* Modo Claro Laranja (Dia) / Escuro Laranja (Noite) */}
+          <button
+            type="button"
+            onClick={handleToggleTheme}
+            title={
+              isDarkTheme
+                ? 'Trocar para modo claro laranja (dia)'
+                : 'Trocar para modo escuro laranja (noite)'
+            }
+            className={`w-10 h-10 rounded-xl shadow-lg border flex flex-col items-center justify-center cursor-pointer transition-all active:scale-95 ${
+              isDarkTheme
+                ? 'bg-[#241F2D] border-[#FF6A00]/60 text-[#FFB27A]'
+                : 'bg-white border-[#FFD6BA] text-[#FF6A00]'
+            }`}
+          >
+            {isDarkTheme ? (
+              <Sun className="w-4 h-4" />
+            ) : (
+              <Moon className="w-4 h-4" />
+            )}
+            <span className="text-[8px] font-black leading-none mt-0.5">
+              {isDarkTheme ? 'DIA' : 'NOITE'}
+            </span>
+          </button>
+
+          {/* Alternar 3D / 2D */}
+          <button
+            type="button"
+            onClick={() => setIs3D((prev) => !prev)}
+            title="Alternar visão 3D / 2D"
+            className={`w-10 h-10 rounded-xl shadow-lg border flex flex-col items-center justify-center cursor-pointer transition-all active:scale-95 ${
+              is3D
+                ? 'bg-[#FF6A00] border-white text-white'
+                : isDarkTheme
+                ? 'bg-[#241F2D] border-[#FF6A00]/50 text-white'
+                : 'bg-white border-[#FFD6BA] text-neutral-700'
+            }`}
+          >
+            <Box className="w-4 h-4" />
+            <span className="text-[8px] font-black leading-none mt-0.5">
+              {is3D ? '3D' : '2D'}
+            </span>
+          </button>
+
+          {/* Zoom + / - */}
+          <div
+            className={`rounded-xl shadow-lg border overflow-hidden flex flex-col ${
+              isDarkTheme
+                ? 'bg-[#241F2D] border-[#FF6A00]/50 text-white'
+                : 'bg-white border-[#FFD6BA] text-neutral-800'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => handleZoom(1)}
+              aria-label="Aumentar zoom"
+              className="w-10 h-9 flex items-center justify-center hover:bg-[#FF6A00]/15 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+            <div
+              className={`h-px ${
+                isDarkTheme ? 'bg-white/10' : 'bg-[#FFE4D1]'
+              }`}
+            />
+            <button
+              type="button"
+              onClick={() => handleZoom(-1)}
+              aria-label="Diminuir zoom"
+              className="w-10 h-9 flex items-center justify-center hover:bg-[#FF6A00]/15 cursor-pointer"
+            >
+              <Minus className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Ver rota completa (Loja + Cliente + Moto) */}
+          {pedido && (
+            <button
+              type="button"
+              onClick={handleFitFullRoute}
+              title="Ver rota completa"
+              className={`w-10 h-10 rounded-xl shadow-lg border flex items-center justify-center cursor-pointer transition-all active:scale-95 ${
+                isDarkTheme
+                  ? 'bg-[#241F2D] border-[#FF6A00]/50 text-[#FFB27A]'
+                  : 'bg-white border-[#FFD6BA] text-[#FF6A00]'
+              }`}
+            >
+              <Compass className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Barra flutuante inferior esquerda/direita: Seguir Moto + Baixar Mapa Offline */}
+        <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
+          {onOpenOfflineMaps ? (
+            <button
+              type="button"
+              onClick={onOpenOfflineMaps}
+              className={`pointer-events-auto h-9 px-3 rounded-xl shadow-lg border text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                isDarkTheme
+                  ? 'bg-[#241F2D]/95 border-[#FF6A00]/50 text-[#FFB27A]'
+                  : 'bg-white/95 border-[#FFD6BA] text-[#FF6A00]'
+              }`}
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {downloadedPacksCount > 0
+                  ? `Mapas offline (${downloadedPacksCount})`
+                  : 'Baixar mapa'}
+              </span>
+            </button>
+          ) : (
+            <div />
+          )}
+
+          <button
+            type="button"
+            onClick={handleRecenterFollow}
+            className={`pointer-events-auto h-10 px-3.5 rounded-xl shadow-lg text-xs font-black inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+              followMode
+                ? 'bg-[#FF6A00] text-white border-2 border-white'
+                : 'bg-neutral-950 text-white border-2 border-[#FF6A00]'
+            }`}
+          >
+            <LocateFixed className="w-4 h-4 shrink-0" />
+            <span>{followMode ? 'Seguindo' : 'Seguir moto'}</span>
+          </button>
+        </div>
       </div>
+
+      {/* Rodapé resumido em tela cheia para sair rapidamente sem perder a corrida */}
+      {isFullscreen && (
+        <div
+          className={`px-4 py-3 flex items-center justify-between gap-3 shrink-0 border-t ${
+            isDarkTheme
+              ? 'bg-[#1D1924] border-[#FF6A00]/30 text-white'
+              : 'bg-white border-[#FFD6BA] text-neutral-900'
+          }`}
+        >
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold text-[#FF6A00] uppercase">
+              {pedido
+                ? goingToStore
+                  ? `1º passo · Retirar Pedido #${pedido.id} na loja`
+                  : `Entregar Pedido #${pedido.id} ao cliente`
+                : 'Navegação 3D BTMFood'}
+            </p>
+            <p className="text-xs font-extrabold truncate">
+              {pedido
+                ? goingToStore && distAteLojaKm !== null
+                  ? `Loja: ${distAteLojaKm.toFixed(2)} km · Cliente: ${(
+                      distAteClienteKm ?? 0
+                    ).toFixed(2)} km`
+                  : `Restam ${activeDistKm.toFixed(2)} km (~${activeEtaMin} min)`
+                : 'Gire com dois dedos, dê zoom ou toque em Seguir moto'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFullscreen(false)}
+            className="h-10 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+            Voltar ao pedido
+          </button>
+        </div>
+      )}
     </div>
   );
 };

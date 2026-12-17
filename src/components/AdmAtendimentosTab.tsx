@@ -443,7 +443,7 @@ export function AdmAtendimentosTab({
         const cli = p.clienteId ? clientesById.get(p.clienteId) : undefined;
         const ent = p.entregadorId ? entregadoresById.get(p.entregadorId) : undefined;
         const hay = normStr(
-          `#${p.id} ${p.clienteNome} ${loja?.nome ?? ''} ${ent?.nome ?? ''} ${p.enderecoEntrega} ${formatOrderStatusLabel(p.status)}`
+          `#${p.id} ${p.clienteNome} ${loja?.nome ?? ''} ${ent?.nome ?? ''} ${p.enderecoEntrega} ${formatOrderStatusLabel(p.status, p)}`
         );
         const numHay = digitsOnly(
           `${p.id} ${cli?.telefone ?? ''} ${loja?.telefone ?? ''} ${ent?.telefone ?? ''}`
@@ -977,7 +977,7 @@ export function AdmAtendimentosTab({
                               : 'text-[#FF6A00]'
                           }`}
                         >
-                          {formatOrderStatusLabel(p.status)}
+                          {formatOrderStatusLabel(p.status, p)}
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500 font-mono-num">
@@ -1413,7 +1413,7 @@ export function AdmAtendimentosTab({
                             : 'text-[#FF6A00]'
                         }`}
                       >
-                        {formatOrderStatusLabel(p.status)}
+                        {formatOrderStatusLabel(p.status, p)}
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-500 font-mono-num">
@@ -1893,7 +1893,7 @@ export function AdmAtendimentosTab({
                             p.status === 'ENTREGUE' ? 'text-emerald-700' : 'text-[#FF6A00]'
                           }`}
                         >
-                          {formatOrderStatusLabel(p.status)}
+                          {formatOrderStatusLabel(p.status, p)}
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500 font-mono-num">
@@ -2059,6 +2059,11 @@ export function AdmAtendimentosTab({
       pedido.status === 'DEVOLVIDO' ||
       pedido.status === 'NAO_DEVOLVIDO';
 
+    const isColetadoOuProprio =
+      Boolean(pedido.coletadoLojaEm) ||
+      pedido.entregadorOrigem === 'PROPRIO' ||
+      pedido.status === 'ENTREGUE';
+
     const timelineSteps = [
       {
         label: 'Pedido Criado',
@@ -2068,24 +2073,35 @@ export function AdmAtendimentosTab({
       {
         label: 'Aceito pela Loja',
         done: !isCancelledOrReturned && currentIdx >= statusOrder.indexOf('ACEITO'),
-        time: pedido.aceitoEntregadorEm
-          ? formatDateTime(pedido.aceitoEntregadorEm)
-          : !isCancelledOrReturned && currentIdx >= statusOrder.indexOf('ACEITO')
-          ? 'Confirmado'
-          : 'Aguardando',
+        time:
+          !isCancelledOrReturned && currentIdx >= statusOrder.indexOf('ACEITO')
+            ? 'Confirmado'
+            : 'Aguardando',
       },
       {
-        label: 'Saiu para entrega',
-        done: !isCancelledOrReturned && currentIdx >= statusOrder.indexOf('EM_ENTREGA'),
+        label: isColetadoOuProprio
+          ? 'Saiu para entrega'
+          : pedido.status === 'EM_ENTREGA'
+          ? pedido.chegouLojaEm
+            ? 'Entregador na loja'
+            : 'Entregador indo à loja'
+          : 'Saiu para entrega',
+        done: !isCancelledOrReturned && isColetadoOuProprio,
         time: pedido.coletadoLojaEm
           ? formatDateTime(pedido.coletadoLojaEm)
-          : !isCancelledOrReturned && currentIdx >= statusOrder.indexOf('EM_ENTREGA')
-          ? 'Em rota'
+          : !isCancelledOrReturned && pedido.status === 'EM_ENTREGA'
+          ? pedido.entregadorOrigem === 'PROPRIO'
+            ? 'Em rota (próprio)'
+            : pedido.chegouLojaEm
+            ? `Na loja (${formatDateTime(pedido.chegouLojaEm)})`
+            : pedido.aceitoEntregadorEm
+            ? `Indo buscar (${formatDateTime(pedido.aceitoEntregadorEm)})`
+            : 'Indo buscar na loja'
           : 'Aguardando',
       },
       {
         label: isCancelledOrReturned
-          ? formatOrderStatusLabel(pedido.status)
+          ? formatOrderStatusLabel(pedido.status, pedido)
           : 'Entregue',
         done: isCancelledOrReturned || pedido.status === 'ENTREGUE',
         isAlert: isCancelledOrReturned,
@@ -2127,7 +2143,7 @@ export function AdmAtendimentosTab({
                 Pedido #{pedido.id}
               </h1>
               <p className="text-xs text-white/95 mt-1 font-bold">
-                Status atual: {formatOrderStatusLabel(pedido.status)} · {pedido.formaPagamento} ·{' '}
+                Status atual: {formatOrderStatusLabel(pedido.status, pedido)} · {pedido.formaPagamento} ·{' '}
                 {pedido.tipoEntrega === 'RETIRADA' ? 'Retirada' : 'Entrega'}
               </p>
             </div>
@@ -3063,7 +3079,7 @@ export function AdmAtendimentosTab({
                                   : 'text-[#FF6A00]'
                               }`}
                             >
-                              · {formatOrderStatusLabel(p.status)}
+                              · {formatOrderStatusLabel(p.status, p)}
                             </span>
                             <span className="text-slate-400 font-mono-num">
                               · {formatDateTime(p.createdAt)}

@@ -10,12 +10,14 @@ import {
   Clock,
   CloudRain,
   Compass,
+  Download,
   Headphones,
   LocateFixed,
   LocateOff,
   Lock,
   Mail,
   MapPin,
+  Navigation,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
@@ -30,7 +32,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ALEGRE_ES_CENTER,
   BATCH_ROUTE_DRIVER_BONUS_REAIS,
   BTMFOOD_ICON_ENTREGADOR_URL,
   BootstrapData,
@@ -81,11 +82,19 @@ import {
   unlockDriverAudio,
 } from '../lib/driverAlertAudio.ts';
 import {
+  type OfflineMapPackMeta,
+  autoUpdateOutdatedMapPacksIfOnline,
+  buildAvailableOfflineCities,
+  isMapPackOutdated,
+  listDownloadedMapPacks,
+} from '../lib/offline-map-packs.ts';
+import {
   EmailVerificationModal,
   PendingEmailVerification,
 } from './EmailVerificationModal.tsx';
 import { OrderChatBox } from './OrderChatBox.tsx';
 import { EntregadorRunMap } from './EntregadorRunMap.tsx';
+import { OfflineRegionMapModal } from './OfflineRegionMapModal.tsx';
 
 interface SingleSwipeTrackProps {
   disabled?: boolean;
@@ -237,10 +246,6 @@ const SwipeDecisionSlider: React.FC<SwipeDecisionSliderProps> = ({
   );
 };
 
-interface ExternalNavTargets {
-  googleMapsWebUrl: string;
-}
-
 function isValidGeoCoord(
   lat: number | null | undefined,
   lng: number | null | undefined
@@ -252,49 +257,6 @@ function isValidGeoCoord(
     Number.isFinite(lng) &&
     (Math.abs(lat) > 0.0001 || Math.abs(lng) > 0.0001)
   );
-}
-
-function buildExternalNavUrls(
-  address: string | undefined,
-  lat: number | undefined,
-  lng: number | undefined,
-  originLat?: number | null,
-  originLng?: number | null
-): ExternalNavTargets {
-  const cleanAddress = (address ?? '').trim();
-  const hasValidCoords = isValidGeoCoord(lat, lng);
-
-  const isDefaultCenter =
-    hasValidCoords &&
-    typeof lat === 'number' &&
-    typeof lng === 'number' &&
-    Math.abs(lat - ALEGRE_ES_CENTER.lat) < 0.0001 &&
-    Math.abs(lng - ALEGRE_ES_CENTER.lng) < 0.0001;
-
-  const originQuery = isValidGeoCoord(originLat, originLng)
-    ? `origin=${originLat},${originLng}&`
-    : '';
-
-  // Prioriza coordenadas reais quando válidas (essencial para zona rural / S/N),
-  // e usa endereço formatado quando não há coordenadas precisas.
-  if (hasValidCoords && (!isDefaultCenter || !cleanAddress)) {
-    const coordStr = `${lat},${lng}`;
-    return {
-      googleMapsWebUrl: `https://www.google.com/maps/dir/?api=1&${originQuery}destination=${coordStr}&travelmode=driving&dir_action=navigate`,
-    };
-  }
-
-  if (cleanAddress) {
-    const encoded = encodeURIComponent(cleanAddress);
-    return {
-      googleMapsWebUrl: `https://www.google.com/maps/dir/?api=1&${originQuery}destination=${encoded}&travelmode=driving&dir_action=navigate`,
-    };
-  }
-
-  const fallback = `${ALEGRE_ES_CENTER.lat},${ALEGRE_ES_CENTER.lng}`;
-  return {
-    googleMapsWebUrl: `https://www.google.com/maps/dir/?api=1&${originQuery}destination=${fallback}&travelmode=driving&dir_action=navigate`,
-  };
 }
 
 interface EntregadorAppProps {
@@ -432,8 +394,14 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     lat: number;
     lng: number;
     accuracy: number;
+    heading: number | null;
+    speed: number | null;
     updatedAt: number;
   } | null>(null);
+  const [offlineMapsModalOpen, setOfflineMapsModalOpen] = useState(false);
+  const [runMapFullscreen, setRunMapFullscreen] = useState(false);
+  const [standaloneMapOpen, setStandaloneMapOpen] = useState(false);
+  const [downloadedMapPacks, setDownloadedMapPacks] = useState<OfflineMapPackMeta[]>([]);
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [breakdownMotivo, setBreakdownMotivo] = useState('');
   const [breakdownErro, setBreakdownErro] = useState<string | null>(null);
@@ -774,9 +742,57 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     }
   };
 
-  // GPS do celular em tempo real para medir distância de até 100m na loja e no cliente
+  const availableOfflineCities = useMemo(
+    () => buildAvailableOfflineCities(data.lojas),
+    [data.lojas]
+  );
+
+  const outdatedMapPacks = useMemo(
+    () => downloadedMapPacks.filter((pack) => isMapPackOutdated(pack)),
+    [downloadedMapPacks]
+  );
+
+  // Carrega pacotes offline salvos e atualiza automaticamente 1x por semana quando houver internet
   useEffect(() => {
-    if (!activeRun || typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+    let cancelled = false;
+    const syncOfflinePacks = async () => {
+      try {
+        const current = await listDownloadedMapPacks();
+        if (!cancelled) {
+          setDownloadedMapPacks(current);
+        }
+        if (isOnline && current.some((p) => isMapPackOutdated(p))) {
+          const { updatedCities } = await autoUpdateOutdatedMapPacksIfOnline(availableOfflineCities);
+          if (!cancelled) {
+            const refreshed = await listDownloadedMapPacks();
+            setDownloadedMapPacks(refreshed);
+            if (updatedCities.length > 0) {
+              onNotify?.(
+                'ok',
+                `Mapa offline atualizado automaticamente (${updatedCities.length} ${
+                  updatedCities.length === 1 ? 'cidade' : 'cidades'
+                }).`
+              );
+            }
+          }
+        }
+      } catch {
+        // Ignora caso IndexedDB esteja indisponível
+      }
+    };
+    void syncOfflinePacks();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOnline, availableOfflineCities, onNotify]);
+
+  // GPS do celular em tempo real para medir distância de até 100m e girar a motinha 3D no mapa
+  useEffect(() => {
+    if (
+      (!activeRun && !standaloneMapOpen) ||
+      typeof navigator === 'undefined' ||
+      !('geolocation' in navigator)
+    ) {
       return;
     }
     const watchId = navigator.geolocation.watchPosition(
@@ -788,6 +804,14 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
             lat,
             lng,
             accuracy: pos.coords.accuracy ?? 0,
+            heading:
+              typeof pos.coords.heading === 'number' && Number.isFinite(pos.coords.heading)
+                ? pos.coords.heading
+                : null,
+            speed:
+              typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed)
+                ? pos.coords.speed
+                : null,
             updatedAt: Date.now(),
           });
         }
@@ -797,7 +821,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
       },
       {
         enableHighAccuracy: true,
-        maximumAge: 3000,
+        maximumAge: 2000,
         timeout: 10000,
       }
     );
@@ -808,7 +832,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
         // ignore
       }
     };
-  }, [activeRun?.id]);
+  }, [activeRun?.id, standaloneMapOpen]);
 
   const handleArrivedAtStore = async (latOverride?: number | null, lngOverride?: number | null) => {
     if (!activeRun || !activeEntregador || arrivingStoreBusy) return;
@@ -1352,6 +1376,34 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                               {isDriverOnline ? 'ONLINE' : 'OFFLINE'}
                             </span>
                           </button>
+
+                          {!isShowingDeliveryScreen && (
+                            <button
+                              type="button"
+                              onClick={() => setStandaloneMapOpen(true)}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-white/20 hover:bg-white/30 text-white border border-white/35 px-2.5 h-7 text-[10px] font-extrabold transition-all active:scale-95 cursor-pointer shrink-0"
+                            >
+                              <Navigation className="w-3 h-3 shrink-0" />
+                              Mapa 3D
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setOfflineMapsModalOpen(true)}
+                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 h-7 text-[10px] font-extrabold transition-all active:scale-95 cursor-pointer shrink-0 border ${
+                              outdatedMapPacks.length > 0
+                                ? 'bg-amber-300 text-amber-950 border-amber-100 animate-pulse'
+                                : 'bg-white/20 hover:bg-white/30 text-white border-white/35'
+                            }`}
+                          >
+                            <Download className="w-3 h-3 shrink-0" />
+                            {outdatedMapPacks.length > 0
+                              ? 'Atualizar mapa'
+                              : downloadedMapPacks.length > 0
+                              ? `Mapa offline (${downloadedMapPacks.length})`
+                              : 'Baixar mapa da minha região'}
+                          </button>
                         </div>
                       </div>
                     );
@@ -1467,6 +1519,32 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
             </span>
           </div>
         )
+      )}
+
+      {outdatedMapPacks.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setOfflineMapsModalOpen(true)}
+          className="w-full text-left bg-amber-50 hover:bg-amber-100/80 border-2 border-amber-400 rounded-2xl p-3.5 flex items-center justify-between gap-3 transition-colors cursor-pointer"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-950 space-y-0.5 min-w-0">
+              <p className="font-black text-[#D94D00]">
+                Mapa desatualizado, atualizar
+              </p>
+              <p className="text-[11px] font-semibold text-amber-900/90">
+                {outdatedMapPacks.length === 1
+                  ? `O mapa de ${outdatedMapPacks[0].name} tem mais de 7 dias.`
+                  : `${outdatedMapPacks.length} pacotes de mapa da sua região têm mais de 7 dias.`}{' '}
+                Toque para atualizar agora.
+              </p>
+            </div>
+          </div>
+          <span className="shrink-0 px-3 py-1.5 rounded-xl bg-[#FF6A00] text-white text-[11px] font-extrabold">
+            Atualizar
+          </span>
+        </button>
       )}
 
       {/* Aviso de inatividade de 30 dias antes de voltar para RESERVA */}
@@ -1864,14 +1942,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                   }`
                 : `CLIENTE - ${activeRun.enderecoEntrega}`;
 
-              const navTargets = buildExternalNavUrls(
-                destinoAddressRaw,
-                indoParaLoja ? lojaAtual?.lat : activeRun.destinoLat,
-                indoParaLoja ? lojaAtual?.lng : activeRun.destinoLng,
-                liveLat,
-                liveLng
-              );
-
               const waitTotalMs =
                 dispatchTimeouts.customerWaitMinutes * 60 * 1000;
               const arrivedMs = activeRun.chegouClienteEm
@@ -2090,18 +2160,35 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                         )}
                       </div>
 
-                      <a
-                        href={navTargets.googleMapsWebUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="relative z-20 w-full h-11 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.99] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer no-underline"
-                      >
-                        <Compass className="w-4 h-4 shrink-0" />
-                        Abrir GPS
-                      </a>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setRunMapFullscreen(true)}
+                          className="relative z-20 w-full h-11 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.99] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+                        >
+                          <Compass className="w-4 h-4 shrink-0" />
+                          Navegar no Mapa 3D
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOfflineMapsModalOpen(true)}
+                          className={`relative z-20 w-full h-11 px-4 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 border transition-all cursor-pointer ${
+                            outdatedMapPacks.length > 0
+                              ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-400'
+                              : 'bg-[#FFF5EC] hover:bg-[#FFEAD8] text-[#B84700] border-[#FFD6BA]'
+                          }`}
+                        >
+                          <Download className="w-4 h-4 shrink-0" />
+                          {outdatedMapPacks.length > 0
+                            ? 'Mapa desatualizado, atualizar'
+                            : downloadedMapPacks.length > 0
+                            ? `Mapas offline (${downloadedMapPacks.length})`
+                            : 'Baixar mapa da minha região'}
+                        </button>
+                      </div>
                     </div>
 
-                    {/* 2. PRÉVIA DO MAPA MAIOR E LIMPA (SEM BOTÕES EXTRAS) */}
+                    {/* 2. MAPA 3D INTERNO ESTILO 99 (TEMA LARANJA + MOTINHA + OFFLINE) */}
                     <EntregadorRunMap
                       pedido={activeRun}
                       loja={lojaAtual}
@@ -2111,6 +2198,13 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                           : activeEntregador
                       }
                       isOnline={isOnline}
+                      driverHeading={liveDriverGps?.heading ?? null}
+                      driverSpeed={liveDriverGps?.speed ?? null}
+                      fullscreen={runMapFullscreen}
+                      onFullscreenChange={setRunMapFullscreen}
+                      hasOutdatedMapPack={outdatedMapPacks.length > 0}
+                      downloadedPacksCount={downloadedMapPacks.length}
+                      onOpenOfflineMaps={() => setOfflineMapsModalOpen(true)}
                     />
 
                     {/* 3. BOTÃO DE AÇÃO EMBAIXO, MENOR */}
@@ -3525,6 +3619,46 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           </div>
         </div>
       )}
+
+      {standaloneMapOpen && activeEntregador && !isShowingDeliveryScreen && (
+        <EntregadorRunMap
+          pedido={activeRun ?? null}
+          loja={
+            activeRun
+              ? data.lojas.find((l) => l.id === activeRun.lojaId)
+              : undefined
+          }
+          entregador={
+            liveDriverGps && isValidGeoCoord(liveDriverGps.lat, liveDriverGps.lng)
+              ? {
+                  ...activeEntregador,
+                  lat: liveDriverGps.lat,
+                  lng: liveDriverGps.lng,
+                }
+              : activeEntregador
+          }
+          isOnline={isOnline}
+          driverHeading={liveDriverGps?.heading ?? null}
+          driverSpeed={liveDriverGps?.speed ?? null}
+          fullscreen={true}
+          onFullscreenChange={(open) => {
+            if (!open) setStandaloneMapOpen(false);
+          }}
+          hasOutdatedMapPack={outdatedMapPacks.length > 0}
+          downloadedPacksCount={downloadedMapPacks.length}
+          onOpenOfflineMaps={() => setOfflineMapsModalOpen(true)}
+        />
+      )}
+
+      <OfflineRegionMapModal
+        open={offlineMapsModalOpen}
+        onClose={() => setOfflineMapsModalOpen(false)}
+        isOnline={isOnline}
+        lojas={data.lojas}
+        driverLat={liveDriverGps?.lat ?? activeEntregador?.lat}
+        driverLng={liveDriverGps?.lng ?? activeEntregador?.lng}
+        onPacksChanged={setDownloadedMapPacks}
+      />
 
       <EmailVerificationModal
         pending={pendingVerify}

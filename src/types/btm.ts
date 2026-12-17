@@ -2027,7 +2027,13 @@ export function getPlatformPixConfig(
   };
 }
 
-export function formatOrderStatusLabel(status: string): string {
+export function formatOrderStatusLabel(
+  status: string,
+  pedido?: Pick<
+    Pedido,
+    'coletadoLojaEm' | 'chegouLojaEm' | 'entregadorOrigem' | 'tipoEntrega'
+  > | null
+): string {
   switch (status) {
     case 'AGUARDANDO_CONFIRMACAO':
       return 'Aguardando pagamento';
@@ -2036,10 +2042,24 @@ export function formatOrderStatusLabel(status: string): string {
     case 'ACEITO':
       return 'Preparando o pedido';
     case 'PRONTO':
-      return 'Pronto para coleta';
+      return pedido?.tipoEntrega === 'RETIRADA'
+        ? 'Pronto para retirada na loja'
+        : 'Pronto para coleta';
     case 'AGUARDANDO_ENTREGADOR':
       return 'Aguardando Entregador';
     case 'EM_ENTREGA':
+      if (pedido) {
+        if (pedido.entregadorOrigem === 'PROPRIO') {
+          return 'Saiu para entrega (Entregador próprio)';
+        }
+        if (pedido.coletadoLojaEm) {
+          return 'Entregador saiu para entrega';
+        }
+        if (pedido.chegouLojaEm) {
+          return 'Entregador na loja (aguardando retirada)';
+        }
+        return 'Entregador indo buscar na loja';
+      }
       return 'Entregador saiu para entrega';
     case 'ENTREGUE':
       return 'Entregue';

@@ -1815,7 +1815,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           formatDateTime(r.pedido.createdAt),
           r.lojaNome,
           r.pedido.clienteNome || 'Cliente',
-          formatOrderStatusLabel(r.pedido.status),
+          formatOrderStatusLabel(r.pedido.status, r.pedido),
           r.forma,
           r.pedido.tipoEntrega === 'RETIRADA'
             ? 'Retirada'
@@ -3613,7 +3613,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                       <td className="py-2 px-3">
                         <div className="font-bold text-slate-900">{r.lojaNome}</div>
                         <div className="text-[11px] text-slate-500">
-                          {r.pedido.clienteNome || 'Cliente'} · {formatOrderStatusLabel(r.pedido.status)}
+                          {r.pedido.clienteNome || 'Cliente'} · {formatOrderStatusLabel(r.pedido.status, r.pedido)}
                         </div>
                       </td>
                       <td className="py-2 px-3 font-bold text-slate-700 whitespace-nowrap">
@@ -4455,7 +4455,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                           </span>
                         ) : (
                           <span className="text-slate-700 font-bold">
-                            {formatOrderStatusLabel(p.status)}
+                            {formatOrderStatusLabel(p.status, p)}
                           </span>
                         )}
                       </td>

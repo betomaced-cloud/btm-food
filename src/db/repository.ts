@@ -4702,6 +4702,12 @@ export async function updatePedidoStatus(input: {
             ? pedido.coletadoLojaEm.toISOString()
             : String(pedido.coletadoLojaEm)
           : null,
+        chegouLojaEm:
+          'chegouLojaEm' in pedido && pedido.chegouLojaEm
+            ? pedido.chegouLojaEm instanceof Date
+              ? pedido.chegouLojaEm.toISOString()
+              : String(pedido.chegouLojaEm)
+            : null,
       })
     ) {
       throw new ValidationError(LOJA_LOCKED_BY_DRIVER_ERROR);
@@ -4723,8 +4729,10 @@ export async function updatePedidoStatus(input: {
       });
       if (!canCancel) {
         throw new ValidationError(
-          pedido.coletadoLojaEm || pedido.status === 'EM_ENTREGA'
+          pedido.coletadoLojaEm || pedido.entregadorOrigem === 'PROPRIO'
             ? 'Não é possível cancelar: o entregador já saiu para entrega.'
+            : pedido.status === 'EM_ENTREGA'
+            ? 'Não é possível cancelar: o entregador já está indo buscar seu pedido na loja.'
             : 'Não é possível cancelar: a loja já aceitou este pedido.'
         );
       }
@@ -5295,7 +5303,9 @@ export async function updatePedidoStatus(input: {
       if (prevStatus !== 'EM_ENTREGA' || !nextAceitoEntregadorEm) {
         nextAceitoEntregadorEm = new Date();
       }
-      if (prevStatus !== 'EM_ENTREGA') {
+      if (nextEntregadorOrigem === 'PROPRIO') {
+        nextColetadoLojaEm = nextColetadoLojaEm ?? new Date();
+      } else if (prevStatus !== 'EM_ENTREGA') {
         nextColetadoLojaEm = null;
       }
     } else {
@@ -6243,6 +6253,11 @@ export async function marcarChegadaClientePedido(
         'Este pedido não está mais atribuído a você.'
       );
     }
+    if (!pedido.coletadoLojaEm && pedido.entregadorOrigem !== 'PROPRIO') {
+      throw new ValidationError(
+        'Confirme primeiro a retirada do pedido na loja antes de informar chegada no cliente.'
+      );
+    }
     if (pedido.chegouClienteEm) {
       return pedido;
     }
@@ -6308,6 +6323,11 @@ export async function iniciarDevolucaoPedido(
     if (callerEntregadorId && pedido.entregadorId !== callerEntregadorId) {
       throw new ValidationError(
         'Este pedido não está atribuído a você.'
+      );
+    }
+    if (!pedido.coletadoLojaEm && pedido.entregadorOrigem !== 'PROPRIO') {
+      throw new ValidationError(
+        'O pedido precisa ter sido retirado na loja antes de iniciar uma devolução.'
       );
     }
     if (!pedido.chegouClienteEm) {
@@ -6379,6 +6399,11 @@ export async function confirmarDevolucaoPedido(input: {
     if (pedido.status !== 'EM_ENTREGA') {
       throw new ValidationError(
         'O pedido precisa estar EM_ENTREGA para registrar devolução ou não devolução.'
+      );
+    }
+    if (!pedido.coletadoLojaEm && pedido.entregadorOrigem !== 'PROPRIO') {
+      throw new ValidationError(
+        'O pedido ainda não foi retirado na loja — devolução indisponível.'
       );
     }
 

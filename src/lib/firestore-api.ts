@@ -7494,8 +7494,10 @@ export async function executeFirestoreApi<T = unknown>(
 
       if (isClientCancel && !canClienteCancelPedido(pedido)) {
         throw new Error(
-          pedido.coletadoLojaEm || pedido.status === 'EM_ENTREGA'
+          pedido.coletadoLojaEm || pedido.entregadorOrigem === 'PROPRIO'
             ? 'Não é possível cancelar: o entregador já saiu para entrega.'
+            : pedido.status === 'EM_ENTREGA'
+            ? 'Não é possível cancelar: o entregador já está indo buscar seu pedido na loja.'
             : 'Não é possível cancelar: a loja já aceitou este pedido.'
         );
       }
@@ -7535,6 +7537,9 @@ export async function executeFirestoreApi<T = unknown>(
       }
       if (body.entregadorOrigem === 'PROPRIO') {
         patch.entregadorId = null;
+        if (nextStatus === 'EM_ENTREGA' && !pedido.coletadoLojaEm) {
+          patch.coletadoLojaEm = nowIso();
+        }
       }
       if (nextStatus === 'CANCELADO' && pedido.status !== 'CANCELADO') {
         const [entFound, cliFound, lojaFound, allPedidosCancel] = await Promise.all([
@@ -7764,6 +7769,11 @@ export async function executeFirestoreApi<T = unknown>(
         patch.aceitoEntregadorEm = pedido.aceitoEntregadorEm || tsAccept;
         patch.entregadorOrigem = 'APP';
         patch.entregadorId = driverId;
+        if (pedido.status !== 'EM_ENTREGA') {
+          patch.coletadoLojaEm = null;
+          patch.chegouClienteEm = null;
+          patch.chegouLojaEm = null;
+        }
 
         let batchGroupId = `rota_${pedido.id}`;
         let nextTotalInBatch = 1;
@@ -7875,8 +7885,18 @@ export async function executeFirestoreApi<T = unknown>(
           throw new Error('Código de entrega de 4 dígitos incorreto.');
         }
 
-        // Validação de GPS em tempo real (até 100m do cliente) quando o entregador finaliza
+        // Validação de coleta + GPS em tempo real (até 100m do cliente) quando o entregador finaliza
         const reqOrigin = String(body.origem ?? '').toUpperCase();
+        if (
+          reqOrigin === 'ENTREGADOR' &&
+          pedido.tipoEntrega !== 'RETIRADA' &&
+          pedido.entregadorOrigem !== 'PROPRIO' &&
+          !pedido.coletadoLojaEm
+        ) {
+          throw new Error(
+            'Confirme primeiro a retirada do pedido na loja antes de finalizar a entrega.'
+          );
+        }
         if (
           reqOrigin === 'ENTREGADOR' &&
           pedido.tipoEntrega !== 'RETIRADA' &&
@@ -8271,7 +8291,7 @@ export async function executeFirestoreApi<T = unknown>(
           'Pagamento ainda não confirmado pelo cliente. Não é possível coletar este pedido.'
         );
       }
-      if (pedido.status === 'CANCELADO' || pedido.status === 'ENTREGUE') {
+      if (pedido.status !== 'EM_ENTREGA') {
         throw new Error(`Pedido em status ${pedido.status} não pode ser coletado.`);
       }
       const coletadoTs = nowIso();
@@ -8310,7 +8330,10 @@ export async function executeFirestoreApi<T = unknown>(
       if (!callerArr.authenticated || (!callerArr.isAdm && !ownsAssigned)) {
         throw new Error('Acesso negado: apenas o entregador designado pode informar chegada na loja.');
       }
-      if (pedido.status === 'AGUARDANDO_CONFIRMACAO' || !isPedidoConfirmedPaid(pedido)) {
+      if (pedido.status !== 'EM_ENTREGA') {
+        throw new Error('O pedido precisa estar ativo com entregador para informar chegada na loja.');
+      }
+      if (!isPedidoConfirmedPaid(pedido)) {
         throw new Error('Pagamento ainda não confirmado pelo cliente.');
       }
       const lojaDoc = await findDocById<Loja>('lojas', pedido.lojaId);
@@ -8383,7 +8406,13 @@ export async function executeFirestoreApi<T = unknown>(
       if (!callerCli.authenticated || (!callerCli.isAdm && !ownsAssigned)) {
         throw new Error('Acesso negado: apenas o entregador designado pode informar chegada no cliente.');
       }
-      if (pedido.status === 'AGUARDANDO_CONFIRMACAO' || !isPedidoConfirmedPaid(pedido)) {
+      if (pedido.status !== 'EM_ENTREGA') {
+        throw new Error('O pedido precisa estar em entrega para informar chegada no cliente.');
+      }
+      if (!pedido.coletadoLojaEm) {
+        throw new Error('Confirme primeiro a retirada do pedido na loja antes de informar chegada no cliente.');
+      }
+      if (!isPedidoConfirmedPaid(pedido)) {
         throw new Error('Pagamento ainda não confirmado pelo cliente.');
       }
       if (isValidRouteCoord(pedido.destinoLat, pedido.destinoLng)) {
@@ -8416,6 +8445,12 @@ export async function executeFirestoreApi<T = unknown>(
         callerDev.ownedEntregadorIds.has(Number(pedido.entregadorId));
       if (!callerDev.authenticated || (!callerDev.isAdm && !ownsAssigned)) {
         throw new Error('Acesso negado: apenas o entregador designado pode iniciar devolução.');
+      }
+      if (pedido.status !== 'EM_ENTREGA' || !pedido.coletadoLojaEm) {
+        throw new Error('O pedido precisa ter sido retirado na loja antes de iniciar uma devolução.');
+      }
+      if (!pedido.chegouClienteEm) {
+        throw new Error('Informe primeiro a chegada no endereço do cliente antes de iniciar a devolução.');
       }
       await putDoc('pedidos', found.docId, {
         devolucaoStatus: 'AGUARDANDO_DEVOLUCAO',
@@ -8495,6 +8530,12 @@ export async function executeFirestoreApi<T = unknown>(
           entRef ? tx.get(entRef) : Promise.resolve(null),
         ]);
         const freshP = (pSnap.exists() ? pSnap.data() : pedido) as Pedido;
+        if (freshP.status !== 'EM_ENTREGA') {
+          throw new Error(`Este pedido já foi encerrado (${freshP.status}) e não pode ser devolvido.`);
+        }
+        if (!freshP.coletadoLojaEm) {
+          throw new Error('O pedido ainda não foi retirado na loja — devolução indisponível.');
+        }
         const baseDriverCents = Math.max(0, toCents(freshP.valorEntregador));
         const txPedidoPatch: Record<string, unknown> = {
           status: nextStatus,
@@ -8541,9 +8582,20 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     if (action === 'solicitar-troca-veiculo' && method === 'POST') {
+      const callerSwap = await resolveCallerAuthContext();
+      const ownsAssignedSwap =
+        pedido.entregadorId !== null &&
+        pedido.entregadorId !== undefined &&
+        callerSwap.ownedEntregadorIds.has(Number(pedido.entregadorId));
+      if (!callerSwap.authenticated || (!callerSwap.isAdm && !ownsAssignedSwap)) {
+        throw new Error('Acesso negado: apenas o entregador designado pode solicitar troca de veículo.');
+      }
+      if (pedido.status !== 'EM_ENTREGA') {
+        throw new Error('Troca de veículo só pode ser solicitada para pedidos em andamento.');
+      }
       await putDoc('pedidos', found.docId, {
         trocaVeiculoStatus: 'PENDENTE',
-        trocaVeiculoMotivo: String(body.motivo ?? ''),
+        trocaVeiculoMotivo: String(body.motivo ?? '').slice(0, 300),
         trocaVeiculoSolicitadaEm: nowIso(),
         trocaVeiculoEntregadorId: pedido.entregadorId,
         updatedAt: nowIso(),
@@ -8552,6 +8604,14 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     if (action === 'incidente-barro' && method === 'POST') {
+      const callerMud = await resolveCallerAuthContext();
+      const ownsAssignedMud =
+        pedido.entregadorId !== null &&
+        pedido.entregadorId !== undefined &&
+        callerMud.ownedEntregadorIds.has(Number(pedido.entregadorId));
+      if (!callerMud.authenticated || (!callerMud.isAdm && !ownsAssignedMud)) {
+        throw new Error('Acesso negado: apenas o entregador designado pode registrar este incidente.');
+      }
       await putDoc('pedidos', found.docId, { updatedAt: nowIso() });
       return { ok: true, mensagem: 'Incidente registrado no Firestore.' } as T;
     }

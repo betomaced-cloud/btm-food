@@ -6454,7 +6454,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     id: `ext-loja-${p.id}`,
                     dataHora: p.createdAt,
                     titulo: `Pedido #${p.id} · ${p.clienteNome}`,
-                    subtitulo: `${formatDateTime(p.createdAt)} · ${formatOrderStatusLabel(p.status)}`,
+                    subtitulo: `${formatDateTime(p.createdAt)} · ${formatOrderStatusLabel(p.status, p)}`,
                     detalheDireita: (
                       <div className="flex flex-wrap items-center gap-3 font-mono-num text-[11px]">
                         <span>
@@ -7112,11 +7112,19 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             </button>
                           </div>
                         ) : (
-                          <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs font-extrabold text-emerald-800 inline-flex items-center gap-1.5">
+                          <div
+                            className={`rounded-xl px-3 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 border ${
+                              p.coletadoLojaEm
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                : 'bg-amber-50 border-amber-300 text-amber-900'
+                            }`}
+                          >
                             <Bike className="w-4 h-4 shrink-0" />
-                            {p.chegouLojaEm && !p.coletadoLojaEm
-                              ? 'Entregador chegou na loja — não é mais possível trocar ou cancelar'
-                              : 'Com o entregador'}
+                            {p.coletadoLojaEm
+                              ? 'Com o entregador — saiu para entrega'
+                              : p.chegouLojaEm
+                              ? 'Entregador chegou na loja — aguardando retirada'
+                              : 'Entregador indo buscar na loja'}
                           </div>
                         )}
                       </div>
@@ -7201,12 +7209,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                   ? 'text-red-600'
                                   : effectiveStatus === 'DEVOLVIDO'
                                   ? 'text-amber-700'
-                                  : effectiveStatus === 'AGUARDANDO_ENTREGADOR'
+                                  : effectiveStatus === 'AGUARDANDO_ENTREGADOR' ||
+                                    (effectiveStatus === 'EM_ENTREGA' &&
+                                      !isProprio &&
+                                      !p.coletadoLojaEm)
                                   ? 'text-amber-600'
                                   : 'text-[#FF6A00]'
                               }`}
                             >
-                              {formatOrderStatusLabel(effectiveStatus)}
+                              {formatOrderStatusLabel(effectiveStatus, p)}
                             </span>
                             {isRetirada && (
                               <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md">
@@ -7385,13 +7396,19 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             )}
 
                           {isPedidoLockedByAppDriver(p) && (
-                            <span className="h-9 px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold inline-flex items-center gap-1.5">
+                            <span
+                              className={`h-9 px-3 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 border ${
+                                p.coletadoLojaEm
+                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                  : 'bg-amber-50 border-amber-300 text-amber-900'
+                              }`}
+                            >
                               <Bike className="w-3.5 h-3.5 shrink-0" />
-                              {p.chegouLojaEm && !p.coletadoLojaEm
-                                ? 'Entregador chegou na loja'
-                                : p.coletadoLojaEm
+                              {p.coletadoLojaEm
                                 ? 'Saiu para entrega (com entregador)'
-                                : 'Com o entregador'}
+                                : p.chegouLojaEm
+                                ? 'Entregador chegou na loja'
+                                : 'Entregador indo buscar na loja'}
                             </span>
                           )}
 
@@ -7477,14 +7494,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           >
                             {p.coletadoLojaEm
                               ? 'Pedido coletado na loja — entregador a caminho do cliente.'
-                              : `Aguardando entregador retirar na loja falando o número #${p.id} (${p.clienteNome}).`}
+                              : p.chegouLojaEm
+                              ? `Entregador chegou na loja! Confirme o número #${p.id} (${p.clienteNome}) ao entregar a sacola.`
+                              : `Entregador aceitou e está indo buscar na loja — ainda não retirou o pedido #${p.id} (${p.clienteNome}).`}
                           </div>
                         )}
 
-                      {/* Código de devolução de 4 dígitos para a loja receber de volta */}
+                      {/* Código de devolução de 4 dígitos para a loja receber de volta (somente após o entregador coletar) */}
                       {p.status === 'EM_ENTREGA' &&
                         !isProprio &&
-                        !isRetirada && (
+                        !isRetirada &&
+                        (Boolean(p.coletadoLojaEm) || Boolean(p.codigoDevolucaoLoja)) && (
                           <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-3 space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-xs font-extrabold text-[#FF6A00] inline-flex items-center gap-1.5">

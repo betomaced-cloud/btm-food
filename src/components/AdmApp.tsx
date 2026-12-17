@@ -5898,7 +5898,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                           Cliente: {p.clienteNome}
                         </p>
                         <p className="text-[11px] text-[#FF6A00] font-bold">
-                          {formatOrderStatusLabel(p.status)} · {formatBRL(p.valorTotal)}
+                          {formatOrderStatusLabel(p.status, p)} · {formatBRL(p.valorTotal)}
                         </p>
                       </div>
                       <button
@@ -6305,7 +6305,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                               </span>
                             </div>
                             <div className="text-[11px] text-slate-500 flex justify-between">
-                              <span>{formatOrderStatusLabel(p.status)}</span>
+                              <span>{formatOrderStatusLabel(p.status, p)}</span>
                               <span className="font-mono-num">
                                 {formatDateTime(p.createdAt)}
                               </span>

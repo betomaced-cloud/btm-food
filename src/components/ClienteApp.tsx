@@ -1069,8 +1069,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       if (!canClienteCancelPedido(latestPedido)) {
         onNotify?.(
           'err',
-          latestPedido.coletadoLojaEm || latestPedido.status === 'EM_ENTREGA'
+          latestPedido.coletadoLojaEm || latestPedido.entregadorOrigem === 'PROPRIO'
             ? 'Não é possível cancelar: o entregador já saiu para entrega.'
+            : latestPedido.status === 'EM_ENTREGA'
+            ? 'Não é possível cancelar: o entregador já está indo buscar seu pedido na loja.'
             : 'Não é possível cancelar: a loja já aceitou este pedido.'
         );
         setConfirmCancelOrderId(null);
@@ -5285,502 +5287,546 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               </button>
             )}
           </div>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {clientOrders.map((p) => {
-              const l = lojaById[p.lojaId];
-              const ent = p.entregadorId
-                ? entregadorById[p.entregadorId]
-                : null;
-              const isRetiradaPedido = p.tipoEntrega === 'RETIRADA';
-              const showLiveMap =
-                !isRetiradaPedido &&
-                (p.status === 'EM_ENTREGA' ||
-                  p.status === 'AGUARDANDO_ENTREGADOR' ||
-                  p.status === 'PRONTO' ||
-                  p.status === 'ACEITO' ||
-                  p.status === 'NOVO');
-              const restantePix = Math.max(
-                0,
-                Number(p.valorTotal || 0) - Number(p.creditoUsado || 0)
-              );
+          {(() => {
+            const isHistoryStatus = (status: Pedido['status']) =>
+              status === 'ENTREGUE' ||
+              status === 'CANCELADO' ||
+              status === 'DEVOLVIDO' ||
+              status === 'NAO_DEVOLVIDO';
+            const activeClientOrders = clientOrders.filter(
+              (p) => !isHistoryStatus(p.status)
+            );
+            const historyClientOrders = clientOrders.filter((p) =>
+              isHistoryStatus(p.status)
+            );
 
+            if (clientOrders.length === 0) {
               return (
-                <div
-                  key={p.id}
-                  id={`pedido-card-${p.id}`}
-                  className={`bg-white rounded-2xl p-3.5 sm:p-5 space-y-3.5 sm:space-y-4 shadow-xs min-w-0 transition-all ${
-                    highlightedOrderId === p.id
-                      ? 'border-2 border-[#FF6A00] ring-4 ring-[#FF6A00]/25'
-                      : 'border border-[#FFD6BA]'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="font-mono-num font-bold text-[#FF6A00]">
-                        Pedido #{p.id}
-                      </span>
-                      <span className="mx-1.5 text-neutral-300">·</span>
-                      <span className="text-sm font-semibold text-neutral-800 break-words">
-                        {l?.nome ?? 'Loja'}
-                      </span>
-                    </div>
-                    <span
-                      className={`text-xs font-bold px-2.5 py-1 rounded-lg ${
-                        p.status === 'ENTREGUE'
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : p.status === 'DEVOLVIDO' || p.status === 'AGUARDANDO_CONFIRMACAO'
-                          ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                          : p.status === 'NAO_DEVOLVIDO'
-                          ? 'bg-red-50 text-red-700 border border-red-200'
-                          : 'bg-[#FFF0E6] text-[#FF6A00]'
-                      }`}
-                    >
-                      {formatOrderStatusLabel(p.status)}
-                    </span>
-                  </div>
-
-                  {isRetiradaPedido && (
-                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs font-bold text-emerald-800 inline-flex items-center gap-2">
-                      <Store className="w-4 h-4 text-emerald-600 shrink-0" />
-                      Retirar no local · FRETE GRÁTIS
-                    </div>
-                  )}
-
-                  {p.status === 'EM_ENTREGA' && p.chegouClienteEm && (
-                    <div className="bg-amber-50 border-2 border-amber-500 rounded-2xl p-4 text-center space-y-2 shadow-sm">
-                      <p className="text-xs sm:text-sm font-extrabold text-amber-950">
-                        O entregador chegou ao endereço! Aguardando até 15 min.
-                      </p>
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
-                        Passe este código para receber o pedido:
-                      </p>
-                      <div className="inline-block bg-white border-2 border-[#FF6A00] rounded-2xl px-6 py-2.5 shadow-xs">
-                        <span className="font-mono-num text-4xl sm:text-5xl font-black tracking-[0.25em] text-[#FF6A00] pl-[0.25em]">
-                          {p.codigoEntrega}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
-                  {p.status === 'EM_ENTREGA' && p.trocaVeiculoStatus === 'PENDENTE' && (
-                    <div className="bg-[#FFF0E6] border border-[#FF6A00]/50 rounded-xl px-3.5 py-2.5 text-xs font-bold text-[#FF6A00]">
-                      Entregador informou problema no veículo — o Suporte está verificando o repasse para outro entregador próximo.
-                    </div>
-                  )}
-
-                  {ent && (
-                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3 flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-full border-2 border-[#FF6A00] bg-[#FFF0E6] overflow-hidden flex items-center justify-center shrink-0">
-                        {ent.fotoRosto ? (
-                          <img
-                            src={ent.fotoRosto}
-                            alt={ent.nome}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <Bike className="w-5 h-5 text-[#FF6A00]" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-[11px] font-bold text-[#FF6A00]">
-                          Seu entregador
-                        </p>
-                        <p className="text-sm font-extrabold text-neutral-900 truncate">
-                          {ent.nome}
-                        </p>
-                        {ent.veiculo && (
-                          <p className="text-[11px] text-neutral-500 truncate">
-                            {ent.veiculo}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {!ent && p.entregadorOrigem === 'PROPRIO' && !isRetiradaPedido && (
-                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl px-3 py-2 text-xs font-bold text-[#FF6A00] inline-flex items-center gap-2">
-                      <Bike className="w-4 h-4 shrink-0" />
-                      Entrega sendo feita pelo entregador próprio da loja
-                    </div>
-                  )}
-
-                  {p.codigoEntrega && p.status === 'EM_ENTREGA' && (
-                    <div className="bg-[#FF6A00] text-white rounded-2xl p-5 text-center space-y-2.5 shadow-md">
-                      <p className="text-xs font-extrabold uppercase tracking-wider text-white/95">
-                        Confirmação de Entrega
-                      </p>
-                      <p className="text-sm font-bold text-white">
-                        Mostre ou fale este código para o entregador:
-                      </p>
-                      <div className="bg-white rounded-2xl py-4 px-5 shadow-inner border-2 border-white/80">
-                        <span className="font-mono-num text-5xl sm:text-6xl font-black tracking-[0.28em] text-[#FF6A00] pl-[0.28em] select-all">
-                          {p.codigoEntrega}
-                        </span>
-                      </div>
-                      <p className="text-[11px] font-semibold text-white/90">
-                        Informe esses 4 números somente ao receber o seu pedido
-                      </p>
-                    </div>
-                  )}
-
-                  {p.codigoEntrega &&
-                    p.status !== 'EM_ENTREGA' &&
-                    p.status !== 'ENTREGUE' &&
-                    p.status !== 'CANCELADO' &&
-                    p.status !== 'DEVOLVIDO' &&
-                    p.status !== 'NAO_DEVOLVIDO' && (
-                      <div className="bg-[#FFF4EC] border-2 border-[#FF6A00]/40 rounded-2xl p-4 text-center space-y-2">
-                        <p className="text-xs font-extrabold text-neutral-800 uppercase tracking-wide">
-                          {isRetiradaPedido
-                            ? 'Código para retirar no balcão'
-                            : 'Seu código de entrega'}
-                        </p>
-                        <div className="inline-block bg-white border-2 border-[#FFD6BA] rounded-xl px-6 py-2.5">
-                          <span className="font-mono-num text-4xl sm:text-5xl font-black tracking-[0.25em] text-[#FF6A00] pl-[0.25em] select-all">
-                            {p.codigoEntrega}
-                          </span>
-                        </div>
-                        <p className="text-[11px] font-medium text-neutral-600">
-                          {isRetiradaPedido
-                            ? 'Apresente esse código no balcão ao retirar seu pedido'
-                            : 'Guarde este código para passar ao entregador na entrega'}
-                        </p>
-                      </div>
-                    )}
-
-                  {p.status === 'AGUARDANDO_CONFIRMACAO' && (
-                    <div className="bg-[#FFF0E6] border border-[#FF6A00]/35 rounded-xl p-3.5 space-y-2 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-extrabold text-[#FF6A00]">
-                          Aguardando confirmação do pagamento
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void openOrderPaymentModalForOrder(
-                              p,
-                              p.formaPagamento === 'CARTAO' ? 'CARTAO' : 'PIX'
-                            )
-                          }
-                          className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white font-bold shrink-0 cursor-pointer"
-                        >
-                          Pagar agora
-                        </button>
-                      </div>
-                      <p className="text-neutral-600">
-                        Assim que o pagamento de{' '}
-                        <strong className="text-neutral-900 font-mono-num">
-                          {formatBRL(restantePix > 0 ? restantePix : Number(p.valorTotal))}
-                        </strong>{' '}
-                        for confirmado, o pedido muda sozinho para{' '}
-                        <strong className="text-emerald-700">Pagamento Aprovado</strong>{' '}
-                        e vai direto para a loja.
-                      </p>
-                    </div>
-                  )}
-
-                  {showLiveMap && (
-                    <ClienteTrackingMap
-                      pedido={p}
-                      loja={l}
-                      entregador={ent}
-                    />
-                  )}
-
-                  <div className="text-xs text-neutral-600 space-y-1">
-                    {p.itens.map((it, idx) => (
-                      <div key={idx} className="flex justify-between gap-2">
-                        <div>
-                          <span>
-                            <strong className="font-mono-num text-[#FF6A00]">
-                              {it.qtd}x
-                            </strong>{' '}
-                            {it.nome}
-                          </span>
-                          {it.montagemEscolha && (
-                            <p className="text-[11px] text-neutral-500 pl-4">
-                              {it.montagemEscolha}
-                            </p>
-                          )}
-                        </div>
-                        <span className="font-mono-num text-neutral-500 shrink-0">
-                          {formatBRL(it.preco * it.qtd)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Apenas o TOTAL e detalhes do pedido para o cliente (sem ganhos de app ou entregador) */}
-                  <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-xl p-3 space-y-1 text-xs">
-                    <div className="flex justify-between text-neutral-700">
-                      <span>Subtotal</span>
-                      <span className="font-mono-num font-semibold">
-                        {formatBRL(p.subtotal)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-neutral-700">
-                      <span>
-                        {isRetiradaPedido ? 'Retirada no local' : 'Taxa de entrega'}
-                      </span>
-                      <span className="font-mono-num font-semibold text-emerald-700">
-                        {Number(p.taxaEntrega || 0) === 0
-                          ? 'FRETE GRÁTIS'
-                          : formatBRL(p.taxaEntrega)}
-                      </span>
-                    </div>
-                    {Number(p.descontoCupom || 0) > 0 && (
-                      <div className="flex justify-between text-emerald-700 font-semibold">
-                        <span>
-                          Cupom {p.cupomCodigo ? `(${p.cupomCodigo})` : ''}
-                        </span>
-                        <span className="font-mono-num">
-                          -{formatBRL(p.descontoCupom)}
-                        </span>
-                      </div>
-                    )}
-                    <div className="flex justify-between items-center pt-1.5 border-t border-[#FFD6BA] text-sm font-extrabold text-[#FF6A00]">
-                      <span>TOTAL</span>
-                      <span className="font-mono-num">
-                        {formatBRL(p.valorTotal)}
-                      </span>
-                    </div>
-                  </div>
-
-                  {p.status !== 'CANCELADO' &&
-                    p.status !== 'NAO_DEVOLVIDO' &&
-                    p.status !== 'DEVOLVIDO' &&
-                    Number(p.valorTotal || 0) > 0 && (() => {
-                      const { pontos } = calculateOrderLoyaltyPoints(p, platformRules);
-                      if (pontos <= 0) return null;
-                      const ratedForLoyalty = isOrderEligibleForLoyaltyPoints(p, platformRules);
-                      return ratedForLoyalty ? (
-                        <div className="flex items-center gap-2 text-xs bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl px-3 py-2 font-bold">
-                          <span className="inline-flex items-center gap-1.5">
-                            <Award className="w-4 h-4 shrink-0 text-emerald-600" />
-                            Você acumulou {pontos.toLocaleString('pt-BR')} pontos na Fidelidade
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-2 text-xs bg-[#FFF8F3] border border-[#FFD6BA] text-[#FF6A00] rounded-xl px-3 py-2 font-bold">
-                          <span className="inline-flex items-center gap-1.5">
-                            <Star className="w-4 h-4 shrink-0" />
-                            {p.status === 'ENTREGUE'
-                              ? `Dê estrelas para a loja e o entregador para ganhar +${pontos.toLocaleString('pt-BR')} pontos na Fidelidade`
-                              : `Avalie com estrelas após a entrega para ganhar +${pontos.toLocaleString('pt-BR')} pontos`}
-                          </span>
-                        </div>
-                      );
-                    })()}
-
-                  {Number(p.creditoUsado || 0) > 0 && (
-                    <div className="flex items-center justify-between text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl px-3 py-2">
-                      <span>Créditos utilizados neste pedido</span>
-                      <strong className="font-mono-num">
-                        -{formatBRL(p.creditoUsado)}
-                      </strong>
-                    </div>
-                  )}
-
-                  {/* Regra de cancelamento: permitido apenas ANTES da loja aceitar o pedido */}
-                  {canClienteCancelPedido(p) ? (
-                    confirmCancelOrderId === p.id ? (
-                      <div className="bg-red-50 border border-red-200 rounded-xl p-3 space-y-2 text-xs">
-                        <p className="font-bold text-red-800">
-                          Deseja cancelar o Pedido #{p.id}?
-                          {Number(p.creditoUsado || 0) > 0
-                            ? ` O Saldo BTM de ${formatBRL(p.creditoUsado)} será devolvido automaticamente.`
-                            : ''}
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            disabled={cancellingOrderId === p.id}
-                            onClick={() => void handleCancelOrderByCliente(p)}
-                            className="h-9 px-3.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-extrabold disabled:opacity-50 cursor-pointer"
-                          >
-                            {cancellingOrderId === p.id
-                              ? 'Cancelando...'
-                              : 'Sim, cancelar pedido'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={cancellingOrderId === p.id}
-                            onClick={() => setConfirmCancelOrderId(null)}
-                            className="h-9 px-3.5 rounded-lg bg-white border border-neutral-300 text-neutral-700 font-bold hover:bg-neutral-50 cursor-pointer"
-                          >
-                            Voltar
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => setConfirmCancelOrderId(p.id)}
-                          className="h-9 px-3.5 rounded-xl border border-red-200 bg-white hover:bg-red-50 text-red-600 text-xs font-extrabold transition-colors cursor-pointer"
-                        >
-                          Cancelar pedido
-                        </button>
-                      </div>
-                    )
-                  ) : (p.status === 'EM_ENTREGA' || Boolean(p.coletadoLojaEm)) &&
-                    p.status !== 'ENTREGUE' &&
-                    p.status !== 'CANCELADO' &&
-                    p.status !== 'DEVOLVIDO' &&
-                    p.status !== 'NAO_DEVOLVIDO' ? (
-                    <div className="flex items-center gap-2 text-[11px] font-semibold text-neutral-600 bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl px-3 py-2">
-                      <AlertCircle className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
-                      <span>
-                        O entregador já saiu para entrega — cancelamento indisponível.
-                      </span>
-                    </div>
-                  ) : null}
-
-                  {p.status === 'ENTREGUE' && (() => {
-                    const autoConfirmed = isDeliveryAutoConfirmedByApp(
-                      p,
-                      loyaltyNowMs
-                    );
-                    const isConfirmedOrAuto =
-                      Boolean(p.clienteConfirmouRecebimento) || autoConfirmed;
-                    const isRated = isOrderRatedByCustomer(p);
-                    const remainingMs = getDeliveryAutoConfirmRemainingMs(
-                      p,
-                      loyaltyNowMs
-                    );
-                    const remH = Math.floor(remainingMs / (60 * 60 * 1000));
-                    const remM = Math.max(
-                      1,
-                      Math.ceil((remainingMs % (60 * 60 * 1000)) / 60_000)
-                    );
-                    const remText =
-                      remH > 0
-                        ? `${remH}h ${String(remM % 60).padStart(2, '0')}min`
-                        : `${remM}min`;
-                    const ptsVal =
-                      Number(p.valorTotal || 0) > 0
-                        ? calculateOrderLoyaltyPoints(p, platformRules).pontos
-                        : 0;
-
-                    if (!isConfirmedOrAuto) {
-                      return (
-                        <div className="bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-                          <div className="text-xs text-emerald-950 space-y-0.5 min-w-0">
-                            <p className="font-black text-sm text-emerald-900">
-                              Entrega concluída!
-                            </p>
-                            <p className="text-[11px] text-emerald-800 font-semibold">
-                              Toque em <strong>Recebi minha entrega</strong> e dê estrelas para a loja e o entregador para acumular pontos.
-                            </p>
-                            <p className="text-[11px] text-emerald-700 font-bold">
-                              Confirmação automática pelo app em {remText} se não tocar.
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => openDeliveryRatingModal(p)}
-                            className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black whitespace-nowrap shrink-0 shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Star className="w-3.5 h-3.5 fill-current" />
-                            Recebi minha entrega
-                          </button>
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2.5 text-xs font-bold text-emerald-800 space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5">
-                            <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                            {autoConfirmed && !isRated
-                              ? 'Entregue automaticamente pelo app (após 3h).'
-                              : isRated
-                              ? 'Entrega concluída e avaliada! Obrigado.'
-                              : 'Recebimento confirmado!'}
-                          </span>
-                          {Number(p.gorjetaEntregador || 0) > 0 && (
-                            <span className="font-mono-num text-emerald-700">
-                              Gorjeta: {formatBRL(p.gorjetaEntregador)}
-                            </span>
-                          )}
-                        </div>
-                        {isRated ? (
-                          <div className="flex flex-wrap items-center gap-2 text-[11px] font-extrabold text-amber-700">
-                            <span className="inline-flex items-center gap-1 bg-white border border-amber-200 rounded-lg px-2 py-0.5">
-                              <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
-                              Loja: {p.avaliacaoLoja}★
-                            </span>
-                            {p.tipoEntrega !== 'RETIRADA' && p.avaliacaoEntregador ? (
-                              <span className="inline-flex items-center gap-1 bg-white border border-amber-200 rounded-lg px-2 py-0.5">
-                                <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
-                                Entregador: {p.avaliacaoEntregador}★
-                              </span>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-emerald-200/80">
-                            <span className="text-[11px] font-semibold text-emerald-900">
-                              Avalie com estrelas para liberar seus pontos de troca na Fidelidade:
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => openDeliveryRatingModal(p)}
-                              className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0"
-                            >
-                              <Star className="w-3 h-3 fill-current" />
-                              Avaliar loja e entregador
-                              {ptsVal > 0 ? ` (+${ptsVal.toLocaleString('pt-BR')} pts)` : ''}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-
-                  {(p.status === 'NOVO' ||
-                    p.status === 'ACEITO' ||
-                    p.status === 'PRONTO' ||
-                    p.status === 'AGUARDANDO_ENTREGADOR' ||
-                    p.status === 'EM_ENTREGA' ||
-                    p.status === 'ENTREGUE') && (
-                    <OrderChatBox
-                      pedidoId={p.id}
-                      mensagens={data.pedidoMensagens}
-                      remetenteTipo="CLIENTE"
-                      remetenteNome={activeCliente?.nome || userName || 'Cliente'}
-                      onSendMessage={async (payload) => {
-                        await apiFetch(`/api/pedidos/${payload.pedidoId}/mensagens`, {
-                          method: 'POST',
-                          body: JSON.stringify(payload),
-                        });
-                        await onRefresh();
-                      }}
-                      climaRegistro={p.climaRegistro}
-                    />
-                  )}
-
-                  <div className="pt-2 border-t border-[#FFF0E6] flex items-center justify-between text-xs">
-                    <span className="text-neutral-500">
-                      {p.formaPagamento}
-                      {p.formaPagamento === 'CARTAO' && (p.parcelasCartao ?? 1) > 1
-                        ? ` (${p.parcelasCartao}x)`
-                        : ''}
-                      {p.formaPagamento === 'PIX'
-                        ? p.pixConfirmado
-                          ? ' (Confirmado)'
-                          : ' (Aguardando confirmação)'
-                        : ''}{' '}
-                      · {formatDateTime(p.createdAt)}
-                    </span>
-                    <span className="font-mono-num font-bold text-sm text-[#FF6A00]">
-                      {formatBRL(restantePix)}
-                    </span>
-                  </div>
+                <div className="bg-white border border-[#FFD6BA] rounded-2xl p-6 text-center text-sm text-neutral-500">
+                  Você ainda não fez nenhum pedido.
                 </div>
               );
-            })}
-          </div>
+            }
+
+            return (
+              <div className="space-y-5">
+                {activeClientOrders.length > 0 && (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    {activeClientOrders.map((p) => {
+                      const l = lojaById[p.lojaId];
+                      const ent = p.entregadorId
+                        ? entregadorById[p.entregadorId]
+                        : null;
+                      const isRetiradaPedido = p.tipoEntrega === 'RETIRADA';
+                      const showLiveMap =
+                        !isRetiradaPedido &&
+                        (p.status === 'EM_ENTREGA' ||
+                          p.status === 'AGUARDANDO_ENTREGADOR' ||
+                          p.status === 'PRONTO' ||
+                          p.status === 'ACEITO' ||
+                          p.status === 'NOVO');
+                      const restantePix = Math.max(
+                        0,
+                        Number(p.valorTotal || 0) - Number(p.creditoUsado || 0)
+                      );
+
+                      return (
+                        <div
+                          key={p.id}
+                          id={`pedido-card-${p.id}`}
+                          className={`bg-white rounded-2xl p-3.5 sm:p-5 space-y-3.5 sm:space-y-4 shadow-xs min-w-0 transition-all ${
+                            highlightedOrderId === p.id
+                              ? 'border-2 border-[#FF6A00] ring-4 ring-[#FF6A00]/25'
+                              : 'border border-[#FFD6BA]'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="font-mono-num font-bold text-[#FF6A00]">
+                                Pedido #{p.id}
+                              </span>
+                              <span className="mx-1.5 text-neutral-300">·</span>
+                              <span className="text-sm font-semibold text-neutral-800 break-words">
+                                {l?.nome ?? 'Loja'}
+                              </span>
+                            </div>
+                            <span
+                              className={`text-xs font-bold px-2.5 py-1 rounded-lg ${
+                                p.status === 'AGUARDANDO_CONFIRMACAO' ||
+                                (p.status === 'EM_ENTREGA' &&
+                                  p.entregadorOrigem !== 'PROPRIO' &&
+                                  !p.coletadoLojaEm)
+                                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                  : 'bg-[#FFF0E6] text-[#FF6A00]'
+                              }`}
+                            >
+                              {formatOrderStatusLabel(p.status, p)}
+                            </span>
+                          </div>
+
+                          {isRetiradaPedido && (
+                            <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs font-bold text-emerald-800 inline-flex items-center gap-2">
+                              <Store className="w-4 h-4 text-emerald-600 shrink-0" />
+                              Retirar no local · FRETE GRÁTIS
+                            </div>
+                          )}
+
+                          {p.status === 'EM_ENTREGA' && p.chegouClienteEm && (
+                            <div className="bg-amber-50 border-2 border-amber-500 rounded-2xl p-4 text-center space-y-2 shadow-sm">
+                              <p className="text-xs sm:text-sm font-extrabold text-amber-950">
+                                O entregador chegou ao endereço! Aguardando até 15 min.
+                              </p>
+                              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                                Passe este código para receber o pedido:
+                              </p>
+                              <div className="inline-block bg-white border-2 border-[#FF6A00] rounded-2xl px-6 py-2.5 shadow-xs">
+                                <span className="font-mono-num text-4xl sm:text-5xl font-black tracking-[0.25em] text-[#FF6A00] pl-[0.25em]">
+                                  {p.codigoEntrega}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+
+                          {p.status === 'EM_ENTREGA' && p.trocaVeiculoStatus === 'PENDENTE' && (
+                            <div className="bg-[#FFF0E6] border border-[#FF6A00]/50 rounded-xl px-3.5 py-2.5 text-xs font-bold text-[#FF6A00]">
+                              Entregador informou problema no veículo — o Suporte está verificando o repasse para outro entregador próximo.
+                            </div>
+                          )}
+
+                          {ent && (
+                            <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3 flex items-center gap-3">
+                              <div className="w-12 h-12 rounded-full border-2 border-[#FF6A00] bg-[#FFF0E6] overflow-hidden flex items-center justify-center shrink-0">
+                                {ent.fotoRosto ? (
+                                  <img
+                                    src={ent.fotoRosto}
+                                    alt={ent.nome}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <Bike className="w-5 h-5 text-[#FF6A00]" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-[11px] font-bold text-[#FF6A00]">
+                                  Seu entregador
+                                </p>
+                                <p className="text-sm font-extrabold text-neutral-900 truncate">
+                                  {ent.nome}
+                                </p>
+                                {ent.veiculo && (
+                                  <p className="text-[11px] text-neutral-500 truncate">
+                                    {ent.veiculo}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {!ent && p.entregadorOrigem === 'PROPRIO' && !isRetiradaPedido && (
+                            <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl px-3 py-2 text-xs font-bold text-[#FF6A00] inline-flex items-center gap-2">
+                              <Bike className="w-4 h-4 shrink-0" />
+                              Entrega sendo feita pelo entregador próprio da loja
+                            </div>
+                          )}
+
+                          {p.codigoEntrega &&
+                            p.status === 'EM_ENTREGA' &&
+                            (Boolean(p.coletadoLojaEm) ||
+                              p.entregadorOrigem === 'PROPRIO') && (
+                            <div className="bg-[#FF6A00] text-white rounded-2xl p-5 text-center space-y-2.5 shadow-md">
+                              <p className="text-xs font-extrabold uppercase tracking-wider text-white/95">
+                                Confirmação de Entrega
+                              </p>
+                              <p className="text-sm font-bold text-white">
+                                Mostre ou fale este código para o entregador:
+                              </p>
+                              <div className="bg-white rounded-2xl py-4 px-5 shadow-inner border-2 border-white/80">
+                                <span className="font-mono-num text-5xl sm:text-6xl font-black tracking-[0.28em] text-[#FF6A00] pl-[0.28em] select-all">
+                                  {p.codigoEntrega}
+                                </span>
+                              </div>
+                              <p className="text-[11px] font-semibold text-white/90">
+                                Informe esses 4 números somente ao receber o seu pedido
+                              </p>
+                            </div>
+                          )}
+
+                          {p.codigoEntrega &&
+                            !(
+                              p.status === 'EM_ENTREGA' &&
+                              (Boolean(p.coletadoLojaEm) ||
+                                p.entregadorOrigem === 'PROPRIO')
+                            ) && (
+                            <div className="bg-[#FFF4EC] border-2 border-[#FF6A00]/40 rounded-2xl p-4 text-center space-y-2">
+                              <p className="text-xs font-extrabold text-neutral-800 uppercase tracking-wide">
+                                {isRetiradaPedido
+                                  ? 'Código para retirar no balcão'
+                                  : 'Seu código de entrega'}
+                              </p>
+                              <div className="inline-block bg-white border-2 border-[#FFD6BA] rounded-xl px-6 py-2.5">
+                                <span className="font-mono-num text-4xl sm:text-5xl font-black tracking-[0.25em] text-[#FF6A00] pl-[0.25em] select-all">
+                                  {p.codigoEntrega}
+                                </span>
+                              </div>
+                              <p className="text-[11px] font-medium text-neutral-600">
+                                {isRetiradaPedido
+                                  ? 'Apresente esse código no balcão ao retirar seu pedido'
+                                  : 'Guarde este código para passar ao entregador na entrega'}
+                              </p>
+                            </div>
+                          )}
+
+                          {p.status === 'AGUARDANDO_CONFIRMACAO' && (
+                            <div className="bg-[#FFF0E6] border border-[#FF6A00]/35 rounded-xl p-3.5 space-y-2 text-xs">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-extrabold text-[#FF6A00]">
+                                  Aguardando confirmação do pagamento
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void openOrderPaymentModalForOrder(
+                                      p,
+                                      p.formaPagamento === 'CARTAO' ? 'CARTAO' : 'PIX'
+                                    )
+                                  }
+                                  className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white font-bold shrink-0 cursor-pointer"
+                                >
+                                  Pagar agora
+                                </button>
+                              </div>
+                              <p className="text-neutral-600">
+                                Assim que o pagamento de{' '}
+                                <strong className="text-neutral-900 font-mono-num">
+                                  {formatBRL(restantePix > 0 ? restantePix : Number(p.valorTotal))}
+                                </strong>{' '}
+                                for confirmado, o pedido muda sozinho para{' '}
+                                <strong className="text-emerald-700">Pagamento Aprovado</strong>{' '}
+                                e vai direto para a loja.
+                              </p>
+                            </div>
+                          )}
+
+                          {showLiveMap && (
+                            <ClienteTrackingMap
+                              pedido={p}
+                              loja={l}
+                              entregador={ent}
+                            />
+                          )}
+
+                          <div className="text-xs text-neutral-600 space-y-1">
+                            {p.itens.map((it, idx) => (
+                              <div key={idx} className="flex justify-between gap-2">
+                                <div>
+                                  <span>
+                                    <strong className="font-mono-num text-[#FF6A00]">
+                                      {it.qtd}x
+                                    </strong>{' '}
+                                    {it.nome}
+                                  </span>
+                                  {it.montagemEscolha && (
+                                    <p className="text-[11px] text-neutral-500 pl-4">
+                                      {it.montagemEscolha}
+                                    </p>
+                                  )}
+                                </div>
+                                <span className="font-mono-num text-neutral-500 shrink-0">
+                                  {formatBRL(it.preco * it.qtd)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Apenas o TOTAL e detalhes do pedido para o cliente (sem ganhos de app ou entregador) */}
+                          <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-xl p-3 space-y-1 text-xs">
+                            <div className="flex justify-between text-neutral-700">
+                              <span>Subtotal</span>
+                              <span className="font-mono-num font-semibold">
+                                {formatBRL(p.subtotal)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between text-neutral-700">
+                              <span>
+                                {isRetiradaPedido ? 'Retirada no local' : 'Taxa de entrega'}
+                              </span>
+                              <span className="font-mono-num font-semibold text-emerald-700">
+                                {Number(p.taxaEntrega || 0) === 0
+                                  ? 'FRETE GRÁTIS'
+                                  : formatBRL(p.taxaEntrega)}
+                              </span>
+                            </div>
+                            {Number(p.descontoCupom || 0) > 0 && (
+                              <div className="flex justify-between text-emerald-700 font-semibold">
+                                <span>
+                                  Cupom {p.cupomCodigo ? `(${p.cupomCodigo})` : ''}
+                                </span>
+                                <span className="font-mono-num">
+                                  -{formatBRL(p.descontoCupom)}
+                                </span>
+                              </div>
+                            )}
+                            <div className="flex justify-between items-center pt-1.5 border-t border-[#FFD6BA] text-sm font-extrabold text-[#FF6A00]">
+                              <span>TOTAL</span>
+                              <span className="font-mono-num">
+                                {formatBRL(p.valorTotal)}
+                              </span>
+                            </div>
+                          </div>
+
+                          {Number(p.valorTotal || 0) > 0 && (() => {
+                            const { pontos } = calculateOrderLoyaltyPoints(p, platformRules);
+                            if (pontos <= 0) return null;
+                            const ratedForLoyalty = isOrderEligibleForLoyaltyPoints(p, platformRules);
+                            return ratedForLoyalty ? (
+                              <div className="flex items-center gap-2 text-xs bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl px-3 py-2 font-bold">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <Award className="w-4 h-4 shrink-0 text-emerald-600" />
+                                  Você acumulou {pontos.toLocaleString('pt-BR')} pontos na Fidelidade
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-2 text-xs bg-[#FFF8F3] border border-[#FFD6BA] text-[#FF6A00] rounded-xl px-3 py-2 font-bold">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <Star className="w-4 h-4 shrink-0" />
+                                  Avalie com estrelas após a entrega para ganhar +{pontos.toLocaleString('pt-BR')} pontos
+                                </span>
+                              </div>
+                            );
+                          })()}
+
+                          {Number(p.creditoUsado || 0) > 0 && (
+                            <div className="flex items-center justify-between text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl px-3 py-2">
+                              <span>Créditos utilizados neste pedido</span>
+                              <strong className="font-mono-num">
+                                -{formatBRL(p.creditoUsado)}
+                              </strong>
+                            </div>
+                          )}
+
+                          {/* Regra de cancelamento: permitido apenas ANTES da loja aceitar o pedido */}
+                          {canClienteCancelPedido(p) ? (
+                            confirmCancelOrderId === p.id ? (
+                              <div className="bg-red-50 border border-red-200 rounded-xl p-3 space-y-2 text-xs">
+                                <p className="font-bold text-red-800">
+                                  Deseja cancelar o Pedido #{p.id}?
+                                  {Number(p.creditoUsado || 0) > 0
+                                    ? ` O Saldo BTM de ${formatBRL(p.creditoUsado)} será devolvido automaticamente.`
+                                    : ''}
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={cancellingOrderId === p.id}
+                                    onClick={() => void handleCancelOrderByCliente(p)}
+                                    className="h-9 px-3.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-extrabold disabled:opacity-50 cursor-pointer"
+                                  >
+                                    {cancellingOrderId === p.id
+                                      ? 'Cancelando...'
+                                      : 'Sim, cancelar pedido'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={cancellingOrderId === p.id}
+                                    onClick={() => setConfirmCancelOrderId(null)}
+                                    className="h-9 px-3.5 rounded-lg bg-white border border-neutral-300 text-neutral-700 font-bold hover:bg-neutral-50 cursor-pointer"
+                                  >
+                                    Voltar
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmCancelOrderId(p.id)}
+                                  className="h-9 px-3.5 rounded-xl border border-red-200 bg-white hover:bg-red-50 text-red-600 text-xs font-extrabold transition-colors cursor-pointer"
+                                >
+                                  Cancelar pedido
+                                </button>
+                              </div>
+                            )
+                          ) : p.status === 'EM_ENTREGA' || Boolean(p.coletadoLojaEm) ? (
+                            <div className="flex items-center gap-2 text-[11px] font-semibold text-neutral-600 bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl px-3 py-2">
+                              <AlertCircle className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
+                              <span>
+                                {Boolean(p.coletadoLojaEm) ||
+                                p.entregadorOrigem === 'PROPRIO'
+                                  ? 'O entregador já saiu para entrega — cancelamento indisponível.'
+                                  : p.chegouLojaEm
+                                  ? 'O entregador já chegou na loja para retirar seu pedido — cancelamento indisponível.'
+                                  : 'O entregador já está indo buscar seu pedido na loja — cancelamento indisponível.'}
+                              </span>
+                            </div>
+                          ) : null}
+
+                          {(p.status === 'NOVO' ||
+                            p.status === 'ACEITO' ||
+                            p.status === 'PRONTO' ||
+                            p.status === 'AGUARDANDO_ENTREGADOR' ||
+                            p.status === 'EM_ENTREGA') && (
+                            <OrderChatBox
+                              pedidoId={p.id}
+                              mensagens={data.pedidoMensagens}
+                              remetenteTipo="CLIENTE"
+                              remetenteNome={activeCliente?.nome || userName || 'Cliente'}
+                              onSendMessage={async (payload) => {
+                                await apiFetch(`/api/pedidos/${payload.pedidoId}/mensagens`, {
+                                  method: 'POST',
+                                  body: JSON.stringify(payload),
+                                });
+                                await onRefresh();
+                              }}
+                              climaRegistro={p.climaRegistro}
+                            />
+                          )}
+
+                          <div className="pt-2 border-t border-[#FFF0E6] flex items-center justify-between text-xs">
+                            <span className="text-neutral-500">
+                              {p.formaPagamento}
+                              {p.formaPagamento === 'CARTAO' && (p.parcelasCartao ?? 1) > 1
+                                ? ` (${p.parcelasCartao}x)`
+                                : ''}
+                              {p.formaPagamento === 'PIX'
+                                ? p.pixConfirmado
+                                  ? ' (Confirmado)'
+                                  : ' (Aguardando confirmação)'
+                                : ''}{' '}
+                              · {formatDateTime(p.createdAt)}
+                            </span>
+                            <span className="font-mono-num font-bold text-sm text-[#FF6A00]">
+                              {formatBRL(restantePix)}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {historyClientOrders.length > 0 && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-extrabold text-neutral-700">
+                        Histórico de pedidos
+                      </h3>
+                      <span className="text-xs font-semibold text-neutral-400 font-mono-num">
+                        {historyClientOrders.length}{' '}
+                        {historyClientOrders.length === 1 ? 'pedido' : 'pedidos'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {historyClientOrders.map((p) => {
+                        const l = lojaById[p.lojaId];
+                        const orderNameSummary =
+                          p.itens.length > 0
+                            ? p.itens
+                                .map((it) => `${it.qtd}x ${it.nome}`)
+                                .join(', ')
+                            : l?.nome ?? `Pedido #${p.id}`;
+                        const createdDate = new Date(p.createdAt);
+                        const fullDateTime = Number.isNaN(createdDate.getTime())
+                          ? formatDateTime(p.createdAt)
+                          : createdDate.toLocaleString('pt-BR', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            });
+                        const isDelivered = p.status === 'ENTREGUE';
+                        const autoConfirmed = isDelivered
+                          ? isDeliveryAutoConfirmedByApp(p, loyaltyNowMs)
+                          : false;
+                        const isConfirmedOrAuto =
+                          Boolean(p.clienteConfirmouRecebimento) || autoConfirmed;
+                        const isRated = isDelivered
+                          ? isOrderRatedByCustomer(p)
+                          : false;
+
+                        return (
+                          <div
+                            key={p.id}
+                            id={`pedido-card-${p.id}`}
+                            className={`bg-white rounded-xl px-3.5 py-2.5 shadow-2xs space-y-1.5 min-w-0 transition-all ${
+                              highlightedOrderId === p.id
+                                ? 'border-2 border-[#FF6A00] ring-4 ring-[#FF6A00]/25'
+                                : 'border border-[#FFD6BA]'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p
+                                title={orderNameSummary}
+                                className="text-xs sm:text-sm font-bold text-neutral-900 truncate min-w-0"
+                              >
+                                {orderNameSummary}
+                              </p>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 ${
+                                  p.status === 'ENTREGUE'
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : p.status === 'DEVOLVIDO'
+                                    ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                    : p.status === 'NAO_DEVOLVIDO' ||
+                                      p.status === 'CANCELADO'
+                                    ? 'bg-red-50 text-red-700 border border-red-200'
+                                    : 'bg-[#FFF0E6] text-[#FF6A00]'
+                                }`}
+                              >
+                                {formatOrderStatusLabel(p.status, p)}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-neutral-500">
+                              <div className="flex items-center gap-1.5 min-w-0 truncate">
+                                <span className="font-mono-num font-extrabold text-[#FF6A00] shrink-0">
+                                  #{p.id}
+                                </span>
+                                <span className="text-neutral-300">·</span>
+                                <span className="font-mono-num truncate">
+                                  {fullDateTime}
+                                </span>
+                              </div>
+                              <span className="font-mono-num font-bold text-xs text-neutral-700 shrink-0">
+                                {formatBRL(p.valorTotal)}
+                              </span>
+                            </div>
+
+                            {isDelivered && !isConfirmedOrAuto && (
+                              <div className="pt-1 border-t border-[#FFF0E6] flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => openDeliveryRatingModal(p)}
+                                  className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Star className="w-3 h-3 fill-current" />
+                                  Recebi minha entrega
+                                </button>
+                              </div>
+                            )}
+
+                            {isDelivered && isConfirmedOrAuto && !isRated && (
+                              <div className="pt-1 border-t border-[#FFF0E6] flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => openDeliveryRatingModal(p)}
+                                  className="h-7 px-2.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Star className="w-3 h-3 fill-current" />
+                                  Avaliar pedido
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
       ) : !storeMenuOpen || !currentLoja ? (
         <div className="space-y-6">
