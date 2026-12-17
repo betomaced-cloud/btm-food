@@ -3,10 +3,9 @@
 //   para tocar diretamente na thread de áudio do sistema — zero travamento, zero picote e zero conflito de gesto
 // - Arquivo MP3 leve (~87 KB mono normalizado) pré-carregado no cache local do PWA (sem inchar o bundle JS)
 // - Fallback automático para HTMLAudioElement + toque sintetizado leve caso o navegador bloqueie decodificação
-// - Repete a cada 3 segundos até aceitar ou recusar, com vibração e suporte a tela bloqueada / app minimizado
+// - Toca exatamente a duração completa do arquivo de áudio, com vibração e suporte a tela bloqueada / app minimizado
 
-const DRIVER_ALERT_MP3_URL = '/assets/aistudio/Battletoad_c67d5289.mp3';
-const REPEAT_DELAY_MS = 3000;
+const DRIVER_ALERT_MP3_URL = '/assets/aistudio/Battletoads_aeeca68c.mp3';
 const DRIVER_VIBRATION_PATTERN = [350, 140, 350];
 const DRIVER_NOTIF_TAG = 'btm-driver-ride-alert';
 
@@ -18,7 +17,6 @@ let rawArrayBufferPromise: Promise<ArrayBuffer | null> | null = null;
 
 let activeBufferSource: AudioBufferSourceNode | null = null;
 let activeFallbackAudio: HTMLAudioElement | null = null;
-let repeatTimerId: number | null = null;
 let isRingingActive = false;
 
 type WebkitAudioWindow = Window & {
@@ -105,13 +103,6 @@ async function ensureDecodedAudioBuffer(): Promise<AudioBuffer | null> {
  */
 export function preloadDriverAlertAudio(): Promise<boolean> {
   return fetchMp3BytesOnce().then((bytes) => Boolean(bytes && bytes.byteLength > 0));
-}
-
-function clearRepeatTimer(): void {
-  if (repeatTimerId !== null) {
-    window.clearTimeout(repeatTimerId);
-    repeatTimerId = null;
-  }
 }
 
 function triggerDriverVibration(): void {
@@ -253,7 +244,6 @@ export function unlockDriverAudio(): void {
 export function stopDriverAlert(): void {
   activeRunId += 1;
   isRingingActive = false;
-  clearRepeatTimer();
   stopActiveSoundNodes();
   stopDriverVibration();
   setMediaSessionPlaying(false);
@@ -399,20 +389,6 @@ async function playAlertSoundOnce(runId: number): Promise<boolean> {
   return false;
 }
 
-function waitRepeatGap(ms: number, runId: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (runId !== activeRunId) {
-      resolve(false);
-      return;
-    }
-    clearRepeatTimer();
-    repeatTimerId = window.setTimeout(() => {
-      repeatTimerId = null;
-      resolve(runId === activeRunId);
-    }, ms);
-  });
-}
-
 /**
  * Toca o som de aviso 1 vez completa (botão TESTAR SOM) — rápido, leve e sem falhas.
  */
@@ -433,8 +409,8 @@ export async function playDriverAlertTest(): Promise<void> {
 }
 
 /**
- * Toca o som de alerta no volume máximo com vibração e repete a cada 3 segundos
- * até o entregador aceitar ou recusar a corrida.
+ * Toca o toque de chamada de novo pedido exatamente pela duração completa do arquivo de áudio
+ * (para imediatamente se o entregador aceitar antes do término).
  */
 export async function playDriverNewRideAlert(subtitle?: string): Promise<void> {
   stopDriverAlert();
@@ -451,20 +427,13 @@ export async function playDriverNewRideAlert(subtitle?: string): Promise<void> {
     void showDriverBackgroundNotification(subtitle);
   }
 
-  while (runId === activeRunId) {
-    const played = await playAlertSoundOnce(runId);
-    if (runId !== activeRunId) break;
-
-    if (typeof document !== 'undefined' && document.hidden) {
-      void showDriverBackgroundNotification(subtitle);
-    }
-
-    const shouldContinue = await waitRepeatGap(REPEAT_DELAY_MS, runId);
-    if (!shouldContinue || runId !== activeRunId) break;
-
+  const played = await playAlertSoundOnce(runId);
+  if (runId === activeRunId) {
     if (!played) {
       triggerDriverVibration();
     }
+    isRingingActive = false;
+    setMediaSessionPlaying(false);
   }
 }
 

@@ -7521,7 +7521,14 @@ const BtmfoodWorkspace: React.FC = () => {
                     `Pedido #${id} excluído.`
                   );
                 }}
-                onToggleLoja={async (id, ativa, climaDeclarado) => {
+                onToggleLoja={async (id, ativa, climaDeclarado, options) => {
+                  const toastMessage = ativa
+                    ? options?.abertaForaDoHorario
+                      ? 'Loja aberta fora do horário normal!'
+                      : climaDeclarado === 'MAU_TEMPO'
+                      ? 'Loja aberta com aviso de MAU TEMPO sincronizado!'
+                      : 'Loja aberta com tempo registrado!'
+                    : options?.pausaMotivo || 'Loja pausada!';
                   await runAction(
                     () =>
                       apiFetch(`/api/lojas/${id}`, {
@@ -7529,13 +7536,15 @@ const BtmfoodWorkspace: React.FC = () => {
                         body: JSON.stringify({
                           ativa,
                           ...(climaDeclarado ? { climaDeclarado } : {}),
+                          ...(options?.abertaForaDoHorario !== undefined
+                            ? { abertaForaDoHorario: options.abertaForaDoHorario }
+                            : {}),
+                          ...(options?.pausaMotivo !== undefined
+                            ? { pausaMotivo: options.pausaMotivo }
+                            : {}),
                         }),
                       }),
-                    ativa
-                      ? climaDeclarado === 'MAU_TEMPO'
-                        ? 'Loja aberta com aviso de MAU TEMPO sincronizado!'
-                        : 'Loja aberta com tempo registrado!'
-                      : 'Loja fechada!'
+                    toastMessage
                   );
                 }}
                 onUpdateLojaConfig={async (id, payload) => {
@@ -7851,14 +7860,19 @@ const BtmfoodWorkspace: React.FC = () => {
                   if (typeof navigator !== 'undefined' && navigator.onLine === false)
                     return;
                   try {
-                    await apiFetch(`/api/pedidos/${pedidoId}/timeout-aceite`, {
-                      method: 'POST',
-                      body: JSON.stringify({ entregadorId }),
-                    });
+                    const updated = await apiFetch<Pedido>(
+                      `/api/pedidos/${pedidoId}/timeout-aceite`,
+                      {
+                        method: 'POST',
+                        body: JSON.stringify({ entregadorId }),
+                      }
+                    );
                     await silentRefresh();
                     notify(
                       'err',
-                      `Tempo esgotado no Pedido #${pedidoId} — passou para o próximo.`
+                      updated?.proximaTentativaEm
+                        ? `Tempo esgotado no Pedido #${pedidoId} — sem outro entregador, volta para você em 1 minuto.`
+                        : `Tempo esgotado no Pedido #${pedidoId} — passou para o próximo.`
                     );
                   } catch {
                     // server sweep handles fallback
@@ -7905,16 +7919,23 @@ const BtmfoodWorkspace: React.FC = () => {
                 onDeliverOrder={async (
                   pedidoId,
                   entregadorId,
-                  codigoConfirmacao
+                  codigoConfirmacao,
+                  liveLat,
+                  liveLng
                 ) => {
                   const driverSnapshot = latestDataRef.current?.entregadores.find(
                     (e) => e.id === entregadorId
                   );
                   const fallbackCoords =
-                    lastLocalGpsRef.current ??
-                    (driverSnapshot?.lat != null && driverSnapshot?.lng != null
-                      ? { lat: driverSnapshot.lat, lng: driverSnapshot.lng }
-                      : undefined);
+                    typeof liveLat === 'number' &&
+                    typeof liveLng === 'number' &&
+                    Number.isFinite(liveLat) &&
+                    Number.isFinite(liveLng)
+                      ? { lat: liveLat, lng: liveLng }
+                      : lastLocalGpsRef.current ??
+                        (driverSnapshot?.lat != null && driverSnapshot?.lng != null
+                          ? { lat: driverSnapshot.lat, lng: driverSnapshot.lng }
+                          : undefined);
 
                   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
                     applyOfflineMutation({
@@ -7939,6 +7960,9 @@ const BtmfoodWorkspace: React.FC = () => {
                         codigoConfirmacao,
                         validarCodigo: true,
                         origem: 'ENTREGADOR',
+                        ...(fallbackCoords
+                          ? { lat: fallbackCoords.lat, lng: fallbackCoords.lng }
+                          : {}),
                       }),
                     });
                     await refreshAll();
@@ -7980,7 +8004,25 @@ const BtmfoodWorkspace: React.FC = () => {
                     `Solicitação de repasse do Pedido #${pedidoId} enviada ao Suporte!`
                   );
                 }}
-                onArrivedAtCustomer={async (pedidoId, entregadorId) => {
+                onArrivedAtCustomer={async (
+                  pedidoId,
+                  entregadorId,
+                  liveLat,
+                  liveLng
+                ) => {
+                  const driverSnapshot = latestDataRef.current?.entregadores.find(
+                    (e) => e.id === entregadorId
+                  );
+                  const resolvedCoords =
+                    typeof liveLat === 'number' &&
+                    typeof liveLng === 'number' &&
+                    Number.isFinite(liveLat) &&
+                    Number.isFinite(liveLng)
+                      ? { lat: liveLat, lng: liveLng }
+                      : lastLocalGpsRef.current ??
+                        (driverSnapshot?.lat != null && driverSnapshot?.lng != null
+                          ? { lat: driverSnapshot.lat, lng: driverSnapshot.lng }
+                          : undefined);
                   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
                     applyOfflineMutation({
                       type: 'ARRIVED_CUSTOMER',
@@ -7994,7 +8036,12 @@ const BtmfoodWorkspace: React.FC = () => {
                   try {
                     await apiFetch(`/api/pedidos/${pedidoId}/chegou-cliente`, {
                       method: 'POST',
-                      body: JSON.stringify({ entregadorId }),
+                      body: JSON.stringify({
+                        entregadorId,
+                        ...(resolvedCoords
+                          ? { lat: resolvedCoords.lat, lng: resolvedCoords.lng }
+                          : {}),
+                      }),
                     });
                     await refreshAll();
                     notify(

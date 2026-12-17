@@ -34,12 +34,17 @@ import {
   BTMFOOD_ICON_ENTREGADOR_URL,
   BootstrapData,
   DRIVER_CALL_TIMEOUT_MS,
+  DRIVER_GPS_ACTION_RADIUS_METERS,
+  DRIVER_GPS_CUSTOMER_BLOCKED_MSG,
+  DRIVER_GPS_STORE_BLOCKED_MSG,
+  DRIVER_RETRY_ALONE_MS,
   DRIVER_VEHICLE_OPTIONS,
   DriverVehicleType,
   Entregador,
   Loja,
   MAX_DISPATCH_RADIUS_KM,
   Pedido,
+  calculateStoreWaitFee,
   formatBRL,
   formatDateTime,
   fromCents,
@@ -207,197 +212,82 @@ const SingleSwipeTrack: React.FC<SingleSwipeTrackProps> = ({
 interface SwipeDecisionSliderProps {
   disabled?: boolean;
   onAccept: () => void;
-  onDecline: () => void;
 }
 
 const SwipeDecisionSlider: React.FC<SwipeDecisionSliderProps> = ({
   disabled,
   onAccept,
-  onDecline,
 }) => {
   return (
-    <div className="space-y-3 select-none">
+    <div className="select-none">
       <SingleSwipeTrack
         disabled={disabled}
         variant="accept"
         label=">>> DESLIZE PARA ACEITAR CORRIDA"
         onComplete={onAccept}
       />
-      <SingleSwipeTrack
-        disabled={disabled}
-        variant="decline"
-        label=">>> DESLIZE PARA RECUSAR"
-        onComplete={onDecline}
-      />
     </div>
   );
 };
 
 interface ExternalNavTargets {
-  wazeSchemeUrl: string;
-  googleMapsIosSchemeUrl: string;
-  googleMapsAndroidNavUrl: string;
-  appleMapsUrl: string;
-  geoFallbackUrl: string;
   googleMapsWebUrl: string;
+}
+
+function isValidGeoCoord(
+  lat: number | null | undefined,
+  lng: number | null | undefined
+): boolean {
+  return (
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    (Math.abs(lat) > 0.0001 || Math.abs(lng) > 0.0001)
+  );
 }
 
 function buildExternalNavUrls(
   address: string | undefined,
   lat: number | undefined,
-  lng: number | undefined
+  lng: number | undefined,
+  originLat?: number | null,
+  originLng?: number | null
 ): ExternalNavTargets {
   const cleanAddress = (address ?? '').trim();
-  const hasValidCoords =
-    typeof lat === 'number' &&
-    typeof lng === 'number' &&
-    Number.isFinite(lat) &&
-    Number.isFinite(lng) &&
-    (Math.abs(lat) > 0.0001 || Math.abs(lng) > 0.0001);
+  const hasValidCoords = isValidGeoCoord(lat, lng);
 
   const isDefaultCenter =
     hasValidCoords &&
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
     Math.abs(lat - ALEGRE_ES_CENTER.lat) < 0.0001 &&
     Math.abs(lng - ALEGRE_ES_CENTER.lng) < 0.0001;
+
+  const originQuery = isValidGeoCoord(originLat, originLng)
+    ? `origin=${originLat},${originLng}&`
+    : '';
 
   // Prioriza coordenadas reais quando válidas (essencial para zona rural / S/N),
   // e usa endereço formatado quando não há coordenadas precisas.
   if (hasValidCoords && (!isDefaultCenter || !cleanAddress)) {
     const coordStr = `${lat},${lng}`;
-    const encodedAddr = cleanAddress ? encodeURIComponent(cleanAddress) : '';
-    const googleMapsWebUrl = `https://www.google.com/maps/dir/?api=1&destination=${coordStr}&travelmode=driving`;
     return {
-      wazeSchemeUrl: encodedAddr
-        ? `waze://?ll=${coordStr}&q=${encodedAddr}&navigate=yes`
-        : `waze://?ll=${coordStr}&navigate=yes`,
-      googleMapsIosSchemeUrl: `comgooglemaps://?daddr=${coordStr}&directionsmode=driving`,
-      googleMapsAndroidNavUrl: `google.navigation:q=${coordStr}&mode=d`,
-      appleMapsUrl: `maps://?daddr=${coordStr}&dirflg=d`,
-      geoFallbackUrl: encodedAddr
-        ? `geo:${coordStr}?q=${coordStr}(${encodedAddr})`
-        : `geo:${coordStr}?q=${coordStr}`,
-      googleMapsWebUrl,
+      googleMapsWebUrl: `https://www.google.com/maps/dir/?api=1&${originQuery}destination=${coordStr}&travelmode=driving&dir_action=navigate`,
     };
   }
 
   if (cleanAddress) {
     const encoded = encodeURIComponent(cleanAddress);
-    const googleMapsWebUrl = `https://www.google.com/maps/dir/?api=1&destination=${encoded}&travelmode=driving`;
     return {
-      wazeSchemeUrl: `waze://?q=${encoded}&navigate=yes`,
-      googleMapsIosSchemeUrl: `comgooglemaps://?daddr=${encoded}&directionsmode=driving`,
-      googleMapsAndroidNavUrl: `google.navigation:q=${encoded}&mode=d`,
-      appleMapsUrl: `maps://?daddr=${encoded}&dirflg=d`,
-      geoFallbackUrl: `geo:0,0?q=${encoded}`,
-      googleMapsWebUrl,
+      googleMapsWebUrl: `https://www.google.com/maps/dir/?api=1&${originQuery}destination=${encoded}&travelmode=driving&dir_action=navigate`,
     };
   }
 
   const fallback = `${ALEGRE_ES_CENTER.lat},${ALEGRE_ES_CENTER.lng}`;
-  const googleMapsWebUrl = `https://www.google.com/maps/dir/?api=1&destination=${fallback}&travelmode=driving`;
   return {
-    wazeSchemeUrl: `waze://?ll=${fallback}&navigate=yes`,
-    googleMapsIosSchemeUrl: `comgooglemaps://?daddr=${fallback}&directionsmode=driving`,
-    googleMapsAndroidNavUrl: `google.navigation:q=${fallback}&mode=d`,
-    appleMapsUrl: `maps://?daddr=${fallback}&dirflg=d`,
-    geoFallbackUrl: `geo:${fallback}?q=${fallback}`,
-    googleMapsWebUrl,
+    googleMapsWebUrl: `https://www.google.com/maps/dir/?api=1&${originQuery}destination=${fallback}&travelmode=driving&dir_action=navigate`,
   };
-}
-
-function launchExternalUri(uri: string, newTab = false): void {
-  if (typeof document === 'undefined') return;
-  const link = document.createElement('a');
-  link.href = uri;
-  if (newTab) {
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-  }
-  link.style.display = 'none';
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-}
-
-/**
- * Abre o GPS nativo do celular jogando o app BTM para segundo plano:
- * 1º Waze -> 2º Google Maps -> 3º qualquer app de mapa instalado no aparelho -> 4º Google Maps web.
- */
-function openExternalGpsNavigation(targets: ExternalNavTargets): void {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return;
-
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-  const isIOS =
-    /iPad|iPhone|iPod/i.test(ua) ||
-    (typeof navigator !== 'undefined' &&
-      navigator.platform === 'MacIntel' &&
-      navigator.maxTouchPoints > 1);
-  const isAndroid = /Android/i.test(ua);
-
-  if (!isIOS && !isAndroid) {
-    launchExternalUri(targets.googleMapsWebUrl, true);
-    return;
-  }
-
-  const steps: Array<{ uri: string; delayMs: number; newTab?: boolean }> = isAndroid
-    ? [
-        { uri: targets.wazeSchemeUrl, delayMs: 0 },
-        { uri: targets.googleMapsAndroidNavUrl, delayMs: 800 },
-        { uri: targets.geoFallbackUrl, delayMs: 1600 },
-        { uri: targets.googleMapsWebUrl, delayMs: 2400, newTab: true },
-      ]
-    : [
-        { uri: targets.wazeSchemeUrl, delayMs: 0 },
-        { uri: targets.googleMapsIosSchemeUrl, delayMs: 850 },
-        { uri: targets.appleMapsUrl, delayMs: 1700 },
-        { uri: targets.googleMapsWebUrl, delayMs: 2550, newTab: true },
-      ];
-
-  let appLeftForeground = false;
-  const timers: number[] = [];
-
-  const cleanup = () => {
-    timers.forEach((id) => window.clearTimeout(id));
-    timers.length = 0;
-    document.removeEventListener('visibilitychange', onLeaveForeground);
-    window.removeEventListener('pagehide', onLeaveForeground);
-    window.removeEventListener('blur', onWindowBlur);
-  };
-
-  const onWindowBlur = () => {
-    appLeftForeground = true;
-    cleanup();
-  };
-
-  const onLeaveForeground = () => {
-    if (document.hidden || document.visibilityState === 'hidden') {
-      appLeftForeground = true;
-      cleanup();
-    }
-  };
-
-  document.addEventListener('visibilitychange', onLeaveForeground);
-  window.addEventListener('pagehide', onLeaveForeground);
-  window.addEventListener('blur', onWindowBlur);
-
-  // Passo 0 síncrono no clique do usuário (Waze primeiro)
-  launchExternalUri(steps[0].uri, Boolean(steps[0].newTab));
-
-  for (let i = 1; i < steps.length; i += 1) {
-    const step = steps[i];
-    const isLast = i === steps.length - 1;
-    const timerId = window.setTimeout(() => {
-      if (appLeftForeground || document.hidden) {
-        cleanup();
-        return;
-      }
-      launchExternalUri(step.uri, Boolean(step.newTab));
-      if (isLast) {
-        cleanup();
-      }
-    }, step.delayMs);
-    timers.push(timerId);
-  }
 }
 
 interface EntregadorAppProps {
@@ -455,12 +345,19 @@ interface EntregadorAppProps {
     entregadorId: number,
     motivo: string
   ) => Promise<void>;
-  onArrivedAtCustomer?: (pedidoId: number, entregadorId: number) => Promise<void>;
+  onArrivedAtCustomer?: (
+    pedidoId: number,
+    entregadorId: number,
+    lat?: number | null,
+    lng?: number | null
+  ) => Promise<void>;
   onInitiateReturn?: (pedidoId: number, entregadorId: number) => Promise<void>;
   onDeliverOrder: (
     pedidoId: number,
     entregadorId: number,
-    codigoConfirmacao: string
+    codigoConfirmacao: string,
+    lat?: number | null,
+    lng?: number | null
   ) => Promise<boolean>;
   onVerifyEmailCode: (payload: {
     email: string;
@@ -520,7 +417,15 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   const [entregaConfirmadaInfo, setEntregaConfirmadaInfo] = useState<{
     pedidoId: number;
     valor: string;
+    taxaEsperaLoja?: string;
+    totalRecebido?: string;
     offlinePending?: boolean;
+  } | null>(null);
+  const [liveDriverGps, setLiveDriverGps] = useState<{
+    lat: number;
+    lng: number;
+    accuracy: number;
+    updatedAt: number;
   } | null>(null);
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [breakdownMotivo, setBreakdownMotivo] = useState('');
@@ -831,8 +736,50 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     }
   };
 
-  const handleArrivedAtStore = async () => {
+  // GPS do celular em tempo real para medir distância de até 100m na loja e no cliente
+  useEffect(() => {
+    if (!activeRun || typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      return;
+    }
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        if (isValidGeoCoord(lat, lng)) {
+          setLiveDriverGps({
+            lat,
+            lng,
+            accuracy: pos.coords.accuracy ?? 0,
+            updatedAt: Date.now(),
+          });
+        }
+      },
+      () => {
+        // Mantém última coordenada válida disponível se o GPS oscilar momentaneamente
+      },
+      {
+        enableHighAccuracy: true,
+        maximumAge: 3000,
+        timeout: 10000,
+      }
+    );
+    return () => {
+      try {
+        navigator.geolocation.clearWatch(watchId);
+      } catch {
+        // ignore
+      }
+    };
+  }, [activeRun?.id]);
+
+  const handleArrivedAtStore = async (latOverride?: number | null, lngOverride?: number | null) => {
     if (!activeRun || !activeEntregador || arrivingStoreBusy) return;
+    const reqLat = isValidGeoCoord(latOverride, lngOverride)
+      ? latOverride
+      : liveDriverGps?.lat ?? activeEntregador.lat;
+    const reqLng = isValidGeoCoord(latOverride, lngOverride)
+      ? lngOverride
+      : liveDriverGps?.lng ?? activeEntregador.lng;
     setArrivingStoreBusy(true);
     try {
       const res = await apiFetch<{
@@ -845,11 +792,12 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
         method: 'POST',
         body: JSON.stringify({
           entregadorId: activeEntregador.id,
-          lat: activeEntregador.lat,
-          lng: activeEntregador.lng,
+          lat: reqLat,
+          lng: reqLng,
         }),
       });
       setArrivedStoreInfo(res);
+      await onRefresh();
       onNotify?.(
         'ok',
         `Chegada na loja confirmada! Pedido #${res.pedidoId} · Cliente: ${res.clienteNome}`
@@ -857,9 +805,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     } catch (err: unknown) {
       onNotify?.(
         'err',
-        err instanceof Error
-          ? err.message
-          : 'Aproxime-se a até 50m da loja para confirmar chegada.'
+        err instanceof Error ? err.message : DRIVER_GPS_STORE_BLOCKED_MSG
       );
     } finally {
       setArrivingStoreBusy(false);
@@ -947,6 +893,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
       loja?: Loja;
       reason: string;
       queueSummary: string;
+      retryAtMs: number | null;
     }> = [];
 
     if (!activeEntregador) {
@@ -1039,17 +986,34 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
         });
       } else {
         let reason = `Aguardando fila no alcance de ${myReach.vehicleLabel} (${myMaxKm} km).`;
+        let retryAtMs: number | null = null;
         if (
           activeEntregador.id &&
           Array.isArray(pedido.recusadoPorIds) &&
           pedido.recusadoPorIds.includes(activeEntregador.id)
         ) {
-          reason =
-            'Tempo esgotado ou recusado — pedido repassado para o próximo entregador mais próximo.';
+          if (!first) {
+            const explicitRetryMs = pedido.proximaTentativaEm
+              ? new Date(pedido.proximaTentativaEm).getTime()
+              : NaN;
+            const fallbackBaseMs = new Date(
+              pedido.updatedAt ?? pedido.createdAt
+            ).getTime();
+            retryAtMs = Number.isFinite(explicitRetryMs)
+              ? explicitRetryMs
+              : Number.isFinite(fallbackBaseMs)
+              ? fallbackBaseMs + DRIVER_RETRY_ALONE_MS
+              : Date.now() + DRIVER_RETRY_ALONE_MS;
+            reason =
+              'Sem outro entregador disponível — volta para você automaticamente em 1 minuto.';
+          } else {
+            reason =
+              'Tempo esgotado — pedido repassado para o próximo entregador mais próximo.';
+          }
         } else if (first) {
           reason = `Tocando primeiro para ${first.entregador.nome} (${first.distanciaKm.toFixed(2)} km — mais próximo da loja).`;
         }
-        waitingOtherOrFar.push({ pedido, loja, reason, queueSummary });
+        waitingOtherOrFar.push({ pedido, loja, reason, queueSummary, retryAtMs });
       }
     }
 
@@ -1062,8 +1026,12 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   );
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const hasPendingAloneRetry = dispatchOverview.waitingOtherOrFar.some(
+    (item) => item.retryAtMs !== null
+  );
   const needsLiveTicker =
     dispatchOverview.ringingForMe.length > 0 ||
+    hasPendingAloneRetry ||
     Boolean(activeRun && (!activeRun.coletadoLojaEm || activeRun.chegouClienteEm));
 
   useEffect(() => {
@@ -1103,9 +1071,37 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     onTimeoutOrder,
   ]);
 
+  // Se o entregador não atender e não houver outro entregador, o pedido volta automaticamente em 1 minuto
+  const triggeredRetryKeysRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!activeEntregador || !isOnline) return;
+    for (const { pedido, retryAtMs } of dispatchOverview.waitingOtherOrFar) {
+      if (retryAtMs === null) continue;
+      if (nowMs < retryAtMs) continue;
+      const retryKey = `${pedido.id}:${retryAtMs}:${activeEntregador.id}`;
+      if (triggeredRetryKeysRef.current.has(retryKey)) continue;
+      triggeredRetryKeysRef.current.add(retryKey);
+      void apiFetch(`/api/pedidos/${pedido.id}/reconvocar-entregador`, {
+        method: 'POST',
+        body: JSON.stringify({ entregadorId: activeEntregador.id }),
+      })
+        .then(() => onRefresh())
+        .catch(() => {
+          triggeredRetryKeysRef.current.delete(retryKey);
+        });
+    }
+  }, [
+    dispatchOverview.waitingOtherOrFar,
+    nowMs,
+    activeEntregador,
+    isOnline,
+    apiFetch,
+    onRefresh,
+  ]);
+
   const pickupTimeoutRefreshRef = useRef<Set<number>>(new Set());
   useEffect(() => {
-    if (!activeRun || activeRun.coletadoLojaEm || !isOnline) return;
+    if (!activeRun || activeRun.chegouLojaEm || activeRun.coletadoLojaEm || !isOnline) return;
     const acceptedIso =
       activeRun.aceitoEntregadorEm ?? activeRun.updatedAt ?? activeRun.createdAt;
     const acceptedMs = new Date(acceptedIso).getTime();
@@ -1172,6 +1168,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
 
   void simulatingGpsForId;
   void onToggleSimulatingGps;
+  void onDeclineOrder;
 
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-gradient-to-b from-[#FFF1E5] via-[#FFF7F0] to-[#FFECDD] pb-16">
@@ -1650,8 +1647,11 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                   <div>
                     <p className="text-sm font-bold">Entrega Confirmada</p>
                     <p className="text-xs text-emerald-800">
-                      Pedido #{entregaConfirmadaInfo.pedidoId} finalizado (+{' '}
-                      {formatBRL(entregaConfirmadaInfo.valor)} no seu saldo).{' '}
+                      Pedido #{entregaConfirmadaInfo.pedidoId} finalizado (
+                      {toCents(entregaConfirmadaInfo.taxaEsperaLoja) > 0
+                        ? `Entrega: ${formatBRL(entregaConfirmadaInfo.valor)} + Taxa de espera: ${formatBRL(entregaConfirmadaInfo.taxaEsperaLoja)} = + ${formatBRL(entregaConfirmadaInfo.totalRecebido ?? entregaConfirmadaInfo.valor)}`
+                        : `+ ${formatBRL(entregaConfirmadaInfo.valor)}`}{' '}
+                      no seu saldo).{' '}
                       {entregaConfirmadaInfo.offlinePending
                         ? 'Salvo no celular e será enviado automaticamente assim que o sinal voltar!'
                         : 'Você já está liberado para o próximo pedido!'}
@@ -1672,7 +1672,62 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
             {isShowingDeliveryScreen && activeRun && (() => {
               const lojaAtual = lojaById[activeRun.lojaId];
               const indoParaLoja = !activeRun.coletadoLojaEm;
+              const chegouNaLoja = Boolean(activeRun.chegouLojaEm);
               const chegouNoCliente = Boolean(activeRun.chegouClienteEm);
+
+              const liveLat =
+                liveDriverGps?.lat ??
+                (isValidGeoCoord(activeEntregador.lat, activeEntregador.lng)
+                  ? activeEntregador.lat
+                  : null);
+              const liveLng =
+                liveDriverGps?.lng ??
+                (isValidGeoCoord(activeEntregador.lat, activeEntregador.lng)
+                  ? activeEntregador.lng
+                  : null);
+              const hasLiveDriverCoords = isValidGeoCoord(liveLat, liveLng);
+
+              const storeCoordsValid =
+                lojaAtual !== undefined && isValidGeoCoord(lojaAtual.lat, lojaAtual.lng);
+              const storeDistanceMeters =
+                hasLiveDriverCoords && storeCoordsValid && liveLat !== null && liveLng !== null
+                  ? Math.round(haversineKm(liveLat, liveLng, lojaAtual.lat, lojaAtual.lng) * 1000)
+                  : null;
+              const canMarkArrivedAtStore =
+                !storeCoordsValid ||
+                (storeDistanceMeters !== null &&
+                  storeDistanceMeters <= DRIVER_GPS_ACTION_RADIUS_METERS);
+
+              const customerCoordsValid = isValidGeoCoord(
+                activeRun.destinoLat,
+                activeRun.destinoLng
+              );
+              const customerDistanceMeters =
+                hasLiveDriverCoords &&
+                customerCoordsValid &&
+                liveLat !== null &&
+                liveLng !== null
+                  ? Math.round(
+                      haversineKm(liveLat, liveLng, activeRun.destinoLat, activeRun.destinoLng) *
+                        1000
+                    )
+                  : null;
+              const canMarkAtCustomer =
+                !customerCoordsValid ||
+                (customerDistanceMeters !== null &&
+                  customerDistanceMeters <= DRIVER_GPS_ACTION_RADIUS_METERS);
+
+              // Cronômetro de espera na loja (só aparece no app do entregador; sem exibir valor durante a espera)
+              const storeWaitStartMs = activeRun.chegouLojaEm
+                ? new Date(activeRun.chegouLojaEm).getTime()
+                : null;
+              const storeWaitElapsedSec =
+                storeWaitStartMs !== null && Number.isFinite(storeWaitStartMs)
+                  ? Math.max(0, Math.floor((nowMs - storeWaitStartMs) / 1000))
+                  : 0;
+              const storeWaitMin = Math.floor(storeWaitElapsedSec / 60);
+              const storeWaitSec = storeWaitElapsedSec % 60;
+              const storeWaitClock = `${String(storeWaitMin).padStart(2, '0')}:${String(storeWaitSec).padStart(2, '0')}`;
 
               const destinoAddressRaw = indoParaLoja
                 ? lojaAtual?.endereco || lojaAtual?.nome || 'Endereço da loja'
@@ -1692,7 +1747,9 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
               const navTargets = buildExternalNavUrls(
                 destinoAddressRaw,
                 indoParaLoja ? lojaAtual?.lat : activeRun.destinoLat,
-                indoParaLoja ? lojaAtual?.lng : activeRun.destinoLng
+                indoParaLoja ? lojaAtual?.lng : activeRun.destinoLng,
+                liveLat,
+                liveLng
               );
 
               const waitTotalMs =
@@ -1729,71 +1786,117 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                         <h2 className="text-lg sm:text-xl font-black text-neutral-950 leading-snug break-words">
                           Endereço: {destinoHeadline}
                         </h2>
-                        <p className="text-xs sm:text-sm font-bold text-neutral-600">
-                          {indoParaLoja
-                            ? `Pedido #${activeRun.id}`
-                            : `${activeRun.clienteNome} · Pedido #${activeRun.id}`}
+                        <p className="text-xs sm:text-sm font-bold text-neutral-700">
+                          Cliente: {activeRun.clienteNome || 'Cliente'} · Pedido #{activeRun.id}
                         </p>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => openExternalGpsNavigation(navTargets)}
-                        className="w-full h-11 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.99] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+                      <a
+                        href={navTargets.googleMapsWebUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="relative z-20 w-full h-11 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.99] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer no-underline"
                       >
                         <Compass className="w-4 h-4 shrink-0" />
                         Abrir GPS
-                      </button>
+                      </a>
                     </div>
 
                     {/* 2. PRÉVIA DO MAPA MAIOR E LIMPA (SEM BOTÕES EXTRAS) */}
                     <EntregadorRunMap
                       pedido={activeRun}
                       loja={lojaAtual}
-                      entregador={activeEntregador}
+                      entregador={
+                        hasLiveDriverCoords && liveLat !== null && liveLng !== null
+                          ? { ...activeEntregador, lat: liveLat, lng: liveLng }
+                          : activeEntregador
+                      }
                       isOnline={isOnline}
                     />
 
                     {/* 3. BOTÃO DE AÇÃO EMBAIXO, MENOR */}
-                    {indoParaLoja ? (
-                      <button
-                        type="button"
-                        disabled={busy || arrivingStoreBusy}
-                        onClick={async () => {
-                          if (onConfirmPickup) {
-                            await onConfirmPickup(activeRun.id, activeEntregador.id);
-                          } else {
-                            await handleArrivedAtStore();
-                          }
-                        }}
-                        className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        {busy || arrivingStoreBusy
-                          ? 'Confirmando...'
-                          : 'Cheguei na Loja'}
-                      </button>
+                    {indoParaLoja && !chegouNaLoja ? (
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          disabled={busy || arrivingStoreBusy || !canMarkArrivedAtStore}
+                          onClick={async () => {
+                            if (!canMarkArrivedAtStore) return;
+                            await handleArrivedAtStore(liveLat, liveLng);
+                          }}
+                          className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          {busy || arrivingStoreBusy
+                            ? 'Confirmando...'
+                            : 'Cheguei na Loja'}
+                        </button>
+                        {!canMarkArrivedAtStore && (
+                          <p className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center">
+                            {DRIVER_GPS_STORE_BLOCKED_MSG}
+                          </p>
+                        )}
+                      </div>
+                    ) : indoParaLoja && chegouNaLoja ? (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA]">
+                          <span className="text-xs font-extrabold text-[#FF6A00] inline-flex items-center gap-1.5">
+                            <Clock className="w-4 h-4 shrink-0" />
+                            Tempo de espera na loja
+                          </span>
+                          <span className="text-base font-mono-num font-black text-neutral-950">
+                            {storeWaitClock}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            if (onConfirmPickup) {
+                              await onConfirmPickup(activeRun.id, activeEntregador.id);
+                            }
+                          }}
+                          className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          {busy ? 'Confirmando...' : 'Pedido Coletado · Sair para Entrega'}
+                        </button>
+                      </div>
                     ) : !chegouNoCliente ? (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          if (onArrivedAtCustomer) {
-                            void onArrivedAtCustomer(
-                              activeRun.id,
-                              activeEntregador.id
-                            );
-                          }
-                        }}
-                        className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        {busy ? 'Registrando...' : 'Cheguei no Cliente'}
-                      </button>
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          disabled={busy || !canMarkAtCustomer}
+                          onClick={() => {
+                            if (!canMarkAtCustomer) return;
+                            if (onArrivedAtCustomer) {
+                              void onArrivedAtCustomer(
+                                activeRun.id,
+                                activeEntregador.id,
+                                liveLat,
+                                liveLng
+                              );
+                            }
+                          }}
+                          className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          {busy ? 'Registrando...' : 'Cheguei no Cliente'}
+                        </button>
+                        {!canMarkAtCustomer && (
+                          <p className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center">
+                            {DRIVER_GPS_CUSTOMER_BLOCKED_MSG}
+                          </p>
+                        )}
+                      </div>
                     ) : (
                       <form
                         onSubmit={async (e) => {
                           e.preventDefault();
+                          if (!canMarkAtCustomer) {
+                            setCodigoErro(DRIVER_GPS_CUSTOMER_BLOCKED_MSG);
+                            return;
+                          }
                           const trimmed = codigoInput.trim();
                           if (
                             activeRun.codigoEntrega &&
@@ -1809,12 +1912,28 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                           const ok = await onDeliverOrder(
                             activeRun.id,
                             activeEntregador.id,
-                            trimmed
+                            trimmed,
+                            liveLat,
+                            liveLng
                           );
                           if (ok) {
+                            const waitFeeCents =
+                              toCents(activeRun.taxaEsperaLoja) > 0
+                                ? toCents(activeRun.taxaEsperaLoja)
+                                : activeRun.chegouLojaEm && activeRun.coletadoLojaEm
+                                ? calculateStoreWaitFee(
+                                    activeRun.chegouLojaEm,
+                                    activeRun.coletadoLojaEm
+                                  ).feeCents
+                                : 0;
+                            const totalCents =
+                              Math.max(0, toCents(activeRun.valorEntregador)) +
+                              Math.max(0, waitFeeCents);
                             setEntregaConfirmadaInfo({
                               pedidoId: activeRun.id,
                               valor: activeRun.valorEntregador,
+                              taxaEsperaLoja: fromCents(waitFeeCents).toFixed(2),
+                              totalRecebido: fromCents(totalCents).toFixed(2),
                               offlinePending: !isOnline,
                             });
                             setCodigoInput('');
@@ -1850,12 +1969,17 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                         )}
                         <button
                           type="submit"
-                          disabled={busy}
-                          className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+                          disabled={busy || !canMarkAtCustomer}
+                          className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                         >
                           <CheckCircle2 className="w-4 h-4 shrink-0" />
                           {busy ? 'Finalizando...' : 'Entrega Concluída'}
                         </button>
+                        {!canMarkAtCustomer && (
+                          <p className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center">
+                            {DRIVER_GPS_CUSTOMER_BLOCKED_MSG}
+                          </p>
+                        )}
                       </form>
                     )}
                   </div>
@@ -2216,15 +2340,23 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                               </div>
                             </div>
 
-                            <div className="bg-[#FFF0E6] rounded-xl p-3 text-xs space-y-1.5">
-                              <div className="px-2.5 py-1.5 rounded-lg bg-white border border-[#FF6A00]/30 font-extrabold text-[#FF6A00]">
-                                Para pegar o pedido na loja, fale o NÚMERO DO PEDIDO: #{pedido.id}
+                            <div className="bg-[#FFF0E6] rounded-xl p-3 text-xs space-y-2">
+                              <div className="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-white border border-[#FFD6BA]">
+                                <User className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                                <div className="min-w-0">
+                                  <span className="block text-[10px] font-bold uppercase tracking-wide text-neutral-500 leading-none">
+                                    Cliente
+                                  </span>
+                                  <span className="block text-sm sm:text-base font-black text-neutral-950 truncate leading-tight mt-0.5">
+                                    {pedido.clienteNome || 'Cliente'}
+                                  </span>
+                                </div>
                               </div>
                               <div className="flex items-start gap-1.5 text-neutral-800">
                                 <MapPin className="w-3.5 h-3.5 text-[#FF6A00] shrink-0 mt-0.5" />
                                 <span>
                                   <strong>Endereço do cliente:</strong>{' '}
-                                  {pedido.enderecoEntrega} ({pedido.clienteNome})
+                                  {pedido.enderecoEntrega}
                                 </span>
                               </div>
                               <p className="text-neutral-600 pl-5">
@@ -2233,6 +2365,9 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                   {Number(pedido.distanciaKm ?? 0).toFixed(1)} km
                                 </strong>
                               </p>
+                              <p className="text-[10px] font-medium text-neutral-500 leading-snug pt-0.5">
+                                Para pegar o pedido na loja, fale o número do pedido (#{pedido.id}).
+                              </p>
                             </div>
 
                             <SwipeDecisionSlider
@@ -2240,10 +2375,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                               onAccept={() => {
                                 stopDriverAlert();
                                 void onAcceptOrder(pedido.id, activeEntregador.id);
-                              }}
-                              onDecline={() => {
-                                stopDriverAlert();
-                                void onDeclineOrder(pedido.id, activeEntregador.id);
                               }}
                             />
                           </div>
@@ -2259,24 +2390,38 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                       Outros pedidos prontos no alcance de {activeVehicleLabel} (até {activeEffectiveRadiusKm} km · tocando para entregador mais próximo):
                     </p>
                     {dispatchOverview.waitingOtherOrFar.map(
-                      ({ pedido, loja, reason, queueSummary }) => (
-                        <div
-                          key={pedido.id}
-                          className="text-xs text-neutral-700 space-y-0.5 border-t border-[#FFD6BA] pt-2 first:border-t-0 first:pt-0"
-                        >
-                          <div className="flex flex-col sm:flex-row sm:justify-between gap-1">
-                            <span>
-                              <strong className="text-[#FF6A00]">
-                                #{pedido.id} {loja?.nome}
-                              </strong>
-                            </span>
-                            <span className="text-neutral-600">{reason}</span>
+                      ({ pedido, loja, reason, queueSummary, retryAtMs }) => {
+                        const retryRemainingSec =
+                          retryAtMs !== null
+                            ? Math.max(0, Math.ceil((retryAtMs - nowMs) / 1000))
+                            : null;
+                        const displayReason =
+                          retryRemainingSec !== null
+                            ? retryRemainingSec > 0
+                              ? `Sem outro entregador disponível — volta para você em ${retryRemainingSec}s.`
+                              : 'Retornando pedido para você agora...'
+                            : reason;
+                        return (
+                          <div
+                            key={pedido.id}
+                            className="text-xs text-neutral-700 space-y-0.5 border-t border-[#FFD6BA] pt-2 first:border-t-0 first:pt-0"
+                          >
+                            <div className="flex flex-col sm:flex-row sm:justify-between gap-1">
+                              <span>
+                                <strong className="text-[#FF6A00]">
+                                  #{pedido.id} {loja?.nome}
+                                </strong>
+                              </span>
+                              <span className="text-neutral-600">
+                                {displayReason}
+                              </span>
+                            </div>
+                            <p className="text-[11px] font-mono-num text-neutral-500">
+                              Ordem por proximidade: {queueSummary}
+                            </p>
                           </div>
-                          <p className="text-[11px] font-mono-num text-neutral-500">
-                            Ordem por proximidade: {queueSummary}
-                          </p>
-                        </div>
-                      )
+                        );
+                      }
                     )}
                   </div>
                 )}
@@ -2464,14 +2609,21 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
               cm.tipo === 'PAGAMENTO_ENTREGADOR' ? -toCents(cm.valor) : toCents(cm.valor),
           })),
           ...entDelivered.map((p) => {
+            const esperaCents = Math.max(0, toCents(p.taxaEsperaLoja));
             const ganhoCents =
-              Math.max(0, toCents(p.valorEntregador)) + Math.max(0, toCents(p.gorjetaEntregador));
+              Math.max(0, toCents(p.valorEntregador)) +
+              esperaCents +
+              Math.max(0, toCents(p.gorjetaEntregador));
             const lojaNome = lojaById[p.lojaId]?.nome || `Loja #${p.lojaId}`;
             return {
               id: `run-${p.id}`,
               dataHora: p.entregueEm || p.updatedAt || p.createdAt,
               titulo: `Entrega concluída — Pedido #${p.id}`,
               detalhe: `${lojaNome} · Corrida: ${formatBRL(p.valorEntregador)}${
+                esperaCents > 0
+                  ? ` + Taxa de espera: ${formatBRL(p.taxaEsperaLoja)}`
+                  : ''
+              }${
                 toCents(p.gorjetaEntregador) > 0
                   ? ` + Gorjeta: ${formatBRL(p.gorjetaEntregador)}`
                   : ''

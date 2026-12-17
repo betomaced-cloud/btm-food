@@ -71,7 +71,11 @@ import {
   DELIVERY_AUTO_CONFIRM_MS,
   DELIVERY_OWN_DRIVER_COMMISSION_PCT,
   DRIVER_CALL_TIMEOUT_MS,
+  DRIVER_GPS_ACTION_RADIUS_METERS,
+  DRIVER_GPS_CUSTOMER_BLOCKED_MSG,
+  DRIVER_RETRY_ALONE_MS,
   type EntregadorOrigem,
+  haversineKm,
   evaluateOrderWeightRules,
   fromCents,
   generateRandomBtmPixKey,
@@ -1400,6 +1404,41 @@ export async function processOrderDispatchTimeouts() {
         destinoLng: pedido.destinoLng,
         nowMs,
       });
+
+      // Se nenhum outro entregador está disponível porque o único disponível não atendeu,
+      // após 1 minuto limpa recusadoPorIds e volta o pedido automaticamente para ele.
+      if (queue.length === 0 && currentRecusados.length > 0) {
+        const lastUpdateMs = pedido.updatedAt?.getTime() ?? 0;
+        if (lastUpdateMs > 0 && nowMs - lastUpdateMs >= DRIVER_RETRY_ALONE_MS) {
+          const freshQueue = await findEligibleProximityDriversForPedido({
+            loja,
+            entregadoresList: allEntregadores,
+            recusadoPorIds: [],
+            tipoEntrega: pedido.tipoEntrega,
+            entregadorOrigem: pedido.entregadorOrigem,
+            destinoLat: pedido.destinoLat,
+            destinoLng: pedido.destinoLng,
+            nowMs,
+          });
+          const retryDriver = freshQueue[0]?.entregador ?? null;
+          if (retryDriver) {
+            await db
+              .update(pedidos)
+              .set({
+                recusadoPorIds: [],
+                chamadaEntregadorId: retryDriver.id,
+                chamadaIniciadaEm: now,
+                updatedAt: now,
+              })
+              .where(eq(pedidos.id, pedido.id));
+            await logRegistro(
+              'DESPACHO_RECONVOCACAO',
+              `Pedido #${pedido.id}: sem outro entregador disponível após 1 minuto; tocando novamente para ${retryDriver.nome}.`
+            );
+          }
+        }
+        continue;
+      }
 
       const currentCalledIsEligible =
         pedido.chamadaEntregadorId !== null &&
@@ -5561,51 +5600,129 @@ export async function timeoutAceitePedido(
 
     const shouldRevertToPronto =
       pedido.status === 'AGUARDANDO_ENTREGADOR' &&
+      !nextDriver &&
       now.getTime() - startedMs >= DRIVER_CALL_TIMEOUT_MS - 1000;
 
     const [updated] = await db
       .update(pedidos)
-      .set(
-        shouldRevertToPronto
-          ? {
-              status: 'PRONTO',
-              recusadoPorIds: [],
-              chamadaEntregadorId: null,
-              chamadaIniciadaEm: null,
-              updatedAt: now,
-            }
-          : {
-              recusadoPorIds: nextList,
-              chamadaEntregadorId: nextDriver?.id ?? null,
-              chamadaIniciadaEm:
-                pedido.status === 'AGUARDANDO_ENTREGADOR'
-                  ? pedido.chamadaIniciadaEm ?? now
-                  : nextDriver
-                  ? now
-                  : null,
-              updatedAt: now,
-            }
-      )
+      .set({
+        ...(shouldRevertToPronto ? { status: 'PRONTO' as const } : {}),
+        recusadoPorIds: nextList,
+        chamadaEntregadorId: nextDriver?.id ?? null,
+        chamadaIniciadaEm: nextDriver ? now : null,
+        updatedAt: now,
+      })
       .where(eq(pedidos.id, pedidoId))
       .returning();
 
     const expiredDriverName =
       allEnts.find((e) => e.id === entregadorId)?.nome ??
       `Entregador #${entregadorId}`;
+    const proximaTentativaEm = !nextDriver
+      ? new Date(now.getTime() + DRIVER_RETRY_ALONE_MS).toISOString()
+      : null;
     await logRegistro(
       'DESPACHO_TIMEOUT',
       `Pedido #${pedidoId}: tempo de ${acceptSeconds}s expirou para ${expiredDriverName}; ${
         nextDriver
           ? `tocando imediatamente para ${nextDriver.nome}`
-          : 'aguardando próximo entregador online'
+          : 'sem outro entregador disponível — volta automaticamente em 1 minuto'
       }.`
     );
-    return updated;
+    return { ...updated, proximaTentativaEm };
   } catch (error) {
     console.error('Failed to process timeout aceite:', error);
     throw new Error('Erro ao repassar corrida por tempo esgotado.', {
       cause: error,
     });
+  }
+}
+
+export async function reconvocarEntregadorPedido(
+  pedidoId: number,
+  entregadorId: number
+) {
+  try {
+    const [pedido] = await db
+      .select()
+      .from(pedidos)
+      .where(eq(pedidos.id, pedidoId));
+    if (!pedido) return null;
+
+    if (
+      pedido.entregadorId !== null ||
+      (pedido.status !== 'PRONTO' && pedido.status !== 'AGUARDANDO_ENTREGADOR')
+    ) {
+      return pedido;
+    }
+
+    const now = new Date();
+    const lastUpdateMs = pedido.updatedAt?.getTime() ?? 0;
+    if (lastUpdateMs > 0 && now.getTime() + 1500 < lastUpdateMs + DRIVER_RETRY_ALONE_MS) {
+      return pedido;
+    }
+
+    const [[lojaRow], allEnts] = await Promise.all([
+      db.select().from(lojas).where(eq(lojas.id, pedido.lojaId)),
+      db.select().from(entregadores),
+    ]);
+    const currentRecusados = Array.isArray(pedido.recusadoPorIds)
+      ? pedido.recusadoPorIds
+      : [];
+    const otherQueue = await findEligibleProximityDriversForPedido({
+      loja: lojaRow,
+      entregadoresList: allEnts,
+      recusadoPorIds: currentRecusados,
+      tipoEntrega: pedido.tipoEntrega,
+      entregadorOrigem: pedido.entregadorOrigem,
+      destinoLat: pedido.destinoLat,
+      destinoLng: pedido.destinoLng,
+      nowMs: now.getTime(),
+    });
+    if (otherQueue.length > 0) {
+      const [updated] = await db
+        .update(pedidos)
+        .set({
+          chamadaEntregadorId: otherQueue[0].entregador.id,
+          chamadaIniciadaEm: now,
+          updatedAt: now,
+        })
+        .where(eq(pedidos.id, pedidoId))
+        .returning();
+      return { ...updated, proximaTentativaEm: null };
+    }
+
+    const freshQueue = await findEligibleProximityDriversForPedido({
+      loja: lojaRow,
+      entregadoresList: allEnts,
+      recusadoPorIds: [],
+      tipoEntrega: pedido.tipoEntrega,
+      entregadorOrigem: pedido.entregadorOrigem,
+      destinoLat: pedido.destinoLat,
+      destinoLng: pedido.destinoLng,
+      nowMs: now.getTime(),
+    });
+    const targetDriverId =
+      freshQueue[0]?.entregador.id ?? (entregadorId > 0 ? entregadorId : null);
+    const [updated] = await db
+      .update(pedidos)
+      .set({
+        recusadoPorIds: [],
+        chamadaEntregadorId: targetDriverId,
+        chamadaIniciadaEm: targetDriverId ? now : null,
+        updatedAt: now,
+      })
+      .where(eq(pedidos.id, pedidoId))
+      .returning();
+
+    await logRegistro(
+      'DESPACHO_RECONVOCACAO',
+      `Pedido #${pedidoId}: sem outro entregador após 1 minuto — reenviado automaticamente para entregador #${targetDriverId ?? entregadorId}.`
+    );
+    return { ...updated, proximaTentativaEm: null };
+  } catch (error) {
+    console.error('Failed to reconvocar entregador:', error);
+    throw new Error('Erro ao reconvocar entregador.', { cause: error });
   }
 }
 
@@ -5872,7 +5989,8 @@ export async function resolverTrocaVeiculoSuporte(input: {
 
 export async function marcarChegadaClientePedido(
   pedidoId: number,
-  callerEntregadorId?: number | null
+  callerEntregadorId?: number | null,
+  driverCoords?: { lat?: number | null; lng?: number | null }
 ) {
   try {
     const [pedido] = await db
@@ -5893,6 +6011,23 @@ export async function marcarChegadaClientePedido(
     }
     if (pedido.chegouClienteEm) {
       return pedido;
+    }
+
+    if (
+      isValidNonZeroCoords(pedido.destinoLat, pedido.destinoLng) &&
+      driverCoords &&
+      typeof driverCoords.lat === 'number' &&
+      typeof driverCoords.lng === 'number' &&
+      Number.isFinite(driverCoords.lat) &&
+      Number.isFinite(driverCoords.lng)
+    ) {
+      const distMeters = Math.round(
+        haversineKm(pedido.destinoLat, pedido.destinoLng, driverCoords.lat, driverCoords.lng) *
+          1000
+      );
+      if (distMeters > DRIVER_GPS_ACTION_RADIUS_METERS) {
+        throw new ValidationError(DRIVER_GPS_CUSTOMER_BLOCKED_MSG);
+      }
     }
 
     const now = new Date();

@@ -3412,11 +3412,15 @@ export async function confirmarChegadaEntregadorNaLoja(input: {
   ) {
     const distKm = haversineKmServer(loja.lat, loja.lng, input.lat, input.lng);
     distMeters = Math.round(distKm * 1000);
-    if (distMeters > 50) {
+    if (distMeters > 100) {
       throw new ValidationError(
-        `Aproxime-se a menos de 50 metros da loja para marcar Cheguei (distância atual: ${distMeters} m).`
+        'Você precisa estar na loja para marcar chegada'
       );
     }
+  } else {
+    throw new ValidationError(
+      'Você precisa estar na loja para marcar chegada'
+    );
   }
 
   await createNotificationInternal({

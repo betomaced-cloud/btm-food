@@ -28,8 +28,10 @@ import {
   Mail,
   MapPin,
   PackageCheck,
+  PauseCircle,
   Pencil,
   Phone,
+  PlayCircle,
   Plus,
   QrCode,
   RefreshCw,
@@ -77,12 +79,14 @@ import {
   Entregador,
   EntregadorOrigem,
   LOJA_LOCKED_BY_DRIVER_ERROR,
+  LOJA_WAIT_OVER_15_MIN_WARNING,
   Loja,
   MenuCustomizationOption,
   MenuItem,
   Pedido,
   PedidoStatus,
   STORE_CATEGORY_PRESETS,
+  calculateStoreWaitFee,
   formatBRL,
   formatCentsBRL,
   formatClimaDeclaracaoLabel,
@@ -102,6 +106,20 @@ import {
   parseAtendimentoSaldoMovs,
   parseCaixaMovimentacoes,
   parseGfoodPlatformRules,
+  DEFAULT_LOJA_HORARIOS_SEMANA,
+  LOJA_DIAS_SEMANA_LIST,
+  LOJA_FORA_HORARIO_CONFIRM_MSG,
+  LOJA_INACTIVITY_TIMEOUT_MS,
+  LOJA_ORDER_RING_TIMEOUT_MS,
+  LOJA_PAUSA_MOTIVO_FORA_HORARIO,
+  LOJA_PAUSA_MOTIVO_INATIVIDADE,
+  LOJA_PAUSA_MOTIVO_NAO_ATENDEU,
+  LojaHorariosSemana,
+  formatLojaCountdownMMSS,
+  getTodayLojaScheduleLabel,
+  hasConfiguredLojaSchedule,
+  isWithinLojaSchedule,
+  sanitizeLojaHorariosSemana,
   sanitizePublicPixKey,
   toCents,
 } from '../types/btm.ts';
@@ -172,7 +190,11 @@ interface LojaAppProps {
   onToggleLoja: (
     id: number,
     ativa: boolean,
-    climaDeclarado?: 'TEMPO_BOM' | 'MAU_TEMPO'
+    climaDeclarado?: 'TEMPO_BOM' | 'MAU_TEMPO',
+    options?: {
+      abertaForaDoHorario?: boolean;
+      pausaMotivo?: string;
+    }
   ) => Promise<void>;
   onUpdateLojaConfig?: (
     id: number,
@@ -191,6 +213,8 @@ interface LojaAppProps {
       taxaEntregaModo?: 'FIXO';
       taxaEntregaValor?: number;
       cardapio?: MenuItem[];
+      horariosSemana?: LojaHorariosSemana | null;
+      abertaForaDoHorario?: boolean;
     }
   ) => Promise<void>;
   onVerifyEmailCode: (payload: {
@@ -326,6 +350,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   type LojaSectionKey =
     | 'home'
     | 'pedidos'
+    | 'horario'
     | 'cardapio'
     | 'entrega'
     | 'taxas'
@@ -395,8 +420,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const requestProtectedSection = useCallback(
     async (next: LojaSectionKey, afterUnlock?: () => void) => {
-      // Pedidos e Home nunca pedem PIN
-      if (next === 'home' || next === 'pedidos' || !loja?.id) {
+      // Pedidos, Horário da Loja e Home nunca pedem PIN
+      if (
+        next === 'home' ||
+        next === 'pedidos' ||
+        next === 'horario' ||
+        !loja?.id
+      ) {
         navigateToSection(next);
         afterUnlock?.();
         return;
@@ -452,6 +482,27 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   );
 
   const [openStoreWeatherModal, setOpenStoreWeatherModal] = useState(false);
+  const [outOfHoursConfirmModal, setOutOfHoursConfirmModal] = useState(false);
+  const [horariosDraft, setHorariosDraft] = useState<LojaHorariosSemana>(() => ({
+    ...DEFAULT_LOJA_HORARIOS_SEMANA,
+  }));
+  const [horariosSaving, setHorariosSaving] = useState(false);
+  const [localPauseReason, setLocalPauseReason] = useState<string | null>(null);
+  const [inactivityRemainingMs, setInactivityRemainingMs] = useState<number>(
+    LOJA_INACTIVITY_TIMEOUT_MS
+  );
+  const [orderRingMinRemainingMs, setOrderRingMinRemainingMs] = useState<
+    number | null
+  >(null);
+  const [scheduleClockNowMs, setScheduleClockNowMs] = useState<number>(() =>
+    Date.now()
+  );
+  const lastActivityMsRef = useRef<number>(Date.now());
+  const storeOpenedLocalMsRef = useRef<number>(0);
+  const localOverrideOpenUntilRef = useRef<number>(0);
+  const autoPauseInFlightRef = useRef<boolean>(false);
+  const prevAtivaRef = useRef<boolean>(false);
+  const ringWatchStartByOrderRef = useRef<Map<number, number>>(new Map());
   const [selectedStoreClima, setSelectedStoreClima] = useState<
     '' | 'TEMPO_BOM' | 'MAU_TEMPO'
   >('');
@@ -1264,12 +1315,96 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     });
   }, [data.entregadores, data.lojas, loja]);
 
+  const handlePauseLoja = useCallback(
+    async (pausaMotivo?: string) => {
+      if (!loja) return;
+      stopLojaOrderBellAlert();
+      const motivoFinal = pausaMotivo || 'Loja pausada manualmente';
+      setLocalPauseReason(motivoFinal);
+      localOverrideOpenUntilRef.current = 0;
+      ringWatchStartByOrderRef.current.clear();
+      setOrderRingMinRemainingMs(null);
+      await onToggleLoja(loja.id, false, undefined, {
+        abertaForaDoHorario: false,
+        pausaMotivo: motivoFinal,
+      });
+    },
+    [loja, onToggleLoja]
+  );
+
+  const handleRequestOpenLoja = useCallback(() => {
+    if (!loja) return;
+    unlockLojaBellAudio();
+    if (notifPerm === 'default') {
+      void requestLojaNotificationPermission().then((perm) => setNotifPerm(perm));
+    }
+    const outsideSchedule =
+      hasConfiguredLojaSchedule(loja.horariosSemana) &&
+      !isWithinLojaSchedule(loja.horariosSemana, new Date());
+    if (outsideSchedule) {
+      setOutOfHoursConfirmModal(true);
+      return;
+    }
+    setSelectedStoreClima('');
+    setOpenStoreWeatherModal(true);
+  }, [loja, notifPerm]);
+
+  const handleConfirmOpenOutOfHours = useCallback(async () => {
+    if (!loja) return;
+    setOutOfHoursConfirmModal(false);
+    unlockLojaBellAudio();
+    const now = Date.now();
+    localOverrideOpenUntilRef.current = now + 10_000;
+    storeOpenedLocalMsRef.current = now;
+    lastActivityMsRef.current = now;
+    ringWatchStartByOrderRef.current.clear();
+    setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+    setLocalPauseReason(null);
+    await onToggleLoja(
+      loja.id,
+      true,
+      loja.climaDeclarado || 'TEMPO_BOM',
+      { abertaForaDoHorario: true }
+    );
+  }, [loja, onToggleLoja]);
+
   const handleConfirmOpenStoreWithWeather = async () => {
     if (!loja || !selectedStoreClima) return;
     const chosen = selectedStoreClima;
     setOpenStoreWeatherModal(false);
     setSelectedStoreClima('');
-    await onToggleLoja(loja.id, true, chosen);
+    if (!loja.ativa) {
+      const now = Date.now();
+      storeOpenedLocalMsRef.current = now;
+      lastActivityMsRef.current = now;
+      ringWatchStartByOrderRef.current.clear();
+      setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+      setLocalPauseReason(null);
+      await onToggleLoja(loja.id, true, chosen, { abertaForaDoHorario: false });
+    } else {
+      await onToggleLoja(loja.id, true, chosen, {
+        abertaForaDoHorario: Boolean(loja.abertaForaDoHorario),
+      });
+    }
+  };
+
+  const handleSaveHorariosSemana = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loja || !onUpdateLojaConfig || horariosSaving) return;
+    setHorariosSaving(true);
+    try {
+      await onUpdateLojaConfig(loja.id, {
+        horariosSemana: horariosDraft,
+      });
+      onNotify?.('ok', 'Horário da loja salvo com sucesso!');
+    } catch (err: unknown) {
+      onNotify?.(
+        'err',
+        err instanceof Error ? err.message : 'Erro ao salvar horário da loja.'
+      );
+    } finally {
+      setHorariosSaving(false);
+    }
   };
 
   const handleUnlockClientEstradaChao = async () => {
@@ -1427,6 +1562,218 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   >(new Map());
   const initializedOrdersWatchRef = useRef(false);
 
+  // Sincroniza o rascunho de horários semanais ao carregar/trocar de loja
+  useEffect(() => {
+    if (!loja) return;
+    const saved = sanitizeLojaHorariosSemana(loja.horariosSemana);
+    setHorariosDraft(
+      saved
+        ? {
+            '0': { ...saved['0'] },
+            '1': { ...saved['1'] },
+            '2': { ...saved['2'] },
+            '3': { ...saved['3'] },
+            '4': { ...saved['4'] },
+            '5': { ...saved['5'] },
+            '6': { ...saved['6'] },
+          }
+        : {
+            '0': { ...DEFAULT_LOJA_HORARIOS_SEMANA['0'] },
+            '1': { ...DEFAULT_LOJA_HORARIOS_SEMANA['1'] },
+            '2': { ...DEFAULT_LOJA_HORARIOS_SEMANA['2'] },
+            '3': { ...DEFAULT_LOJA_HORARIOS_SEMANA['3'] },
+            '4': { ...DEFAULT_LOJA_HORARIOS_SEMANA['4'] },
+            '5': { ...DEFAULT_LOJA_HORARIOS_SEMANA['5'] },
+            '6': { ...DEFAULT_LOJA_HORARIOS_SEMANA['6'] },
+          }
+    );
+  }, [loja?.id, loja?.horariosSemana]);
+
+  // Reinicia cronômetro de inatividade e marca abertura quando a loja passa para aberta
+  useEffect(() => {
+    const isOpen = Boolean(loja?.ativa);
+    if (isOpen && !prevAtivaRef.current) {
+      const now = Date.now();
+      storeOpenedLocalMsRef.current = now;
+      lastActivityMsRef.current = now;
+      ringWatchStartByOrderRef.current.clear();
+      setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+      setLocalPauseReason(null);
+      autoPauseInFlightRef.current = false;
+    } else if (!isOpen && prevAtivaRef.current) {
+      ringWatchStartByOrderRef.current.clear();
+      setOrderRingMinRemainingMs(null);
+      autoPauseInFlightRef.current = false;
+    }
+    prevAtivaRef.current = isOpen;
+  }, [loja?.id, loja?.ativa]);
+
+  // Cronômetro regressivo de inatividade (15 minutos) — vale SEMPRE que a loja estiver aberta, inclusive fora do horário
+  useEffect(() => {
+    if (!loja?.id || !loja.ativa) {
+      setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+      return;
+    }
+    lastActivityMsRef.current = Date.now();
+    setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+
+    let lastPassiveResetAt = 0;
+    const resetActivityImmediate = () => {
+      const now = Date.now();
+      lastActivityMsRef.current = now;
+      setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+    };
+    const resetActivityThrottled = () => {
+      const now = Date.now();
+      if (now - lastPassiveResetAt < 500) return;
+      lastPassiveResetAt = now;
+      lastActivityMsRef.current = now;
+      setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+    };
+
+    const immediateEvents: Array<keyof WindowEventMap> = [
+      'pointerdown',
+      'touchstart',
+      'click',
+      'keydown',
+      'input',
+    ];
+    const passiveEvents: Array<keyof WindowEventMap> = [
+      'mousemove',
+      'scroll',
+      'wheel',
+    ];
+    immediateEvents.forEach((ev) =>
+      window.addEventListener(ev, resetActivityImmediate, { passive: true })
+    );
+    passiveEvents.forEach((ev) =>
+      window.addEventListener(ev, resetActivityThrottled, { passive: true })
+    );
+
+    const timer = window.setInterval(() => {
+      const elapsed = Date.now() - lastActivityMsRef.current;
+      const remaining = Math.max(0, LOJA_INACTIVITY_TIMEOUT_MS - elapsed);
+      setInactivityRemainingMs(remaining);
+      if (remaining <= 0 && !autoPauseInFlightRef.current) {
+        autoPauseInFlightRef.current = true;
+        void handlePauseLoja(LOJA_PAUSA_MOTIVO_INATIVIDADE).finally(() => {
+          window.setTimeout(() => {
+            autoPauseInFlightRef.current = false;
+          }, 2000);
+        });
+      }
+    }, 1000);
+
+    return () => {
+      window.clearInterval(timer);
+      immediateEvents.forEach((ev) =>
+        window.removeEventListener(ev, resetActivityImmediate)
+      );
+      passiveEvents.forEach((ev) =>
+        window.removeEventListener(ev, resetActivityThrottled)
+      );
+    };
+  }, [loja?.id, loja?.ativa, handlePauseLoja]);
+
+  // Controle automático de horário cadastrado: fecha sozinha fora do horário (exceto quando confirmada fora do horário)
+  useEffect(() => {
+    if (!loja?.id) return;
+    const checkSchedule = () => {
+      const now = new Date();
+      setScheduleClockNowMs(now.getTime());
+      if (!loja.ativa || !hasConfiguredLojaSchedule(loja.horariosSemana)) {
+        return;
+      }
+      const withinSchedule = isWithinLojaSchedule(loja.horariosSemana, now);
+      if (!withinSchedule) {
+        if (
+          !loja.abertaForaDoHorario &&
+          Date.now() > localOverrideOpenUntilRef.current &&
+          !autoPauseInFlightRef.current
+        ) {
+          autoPauseInFlightRef.current = true;
+          void handlePauseLoja(LOJA_PAUSA_MOTIVO_FORA_HORARIO).finally(() => {
+            window.setTimeout(() => {
+              autoPauseInFlightRef.current = false;
+            }, 2000);
+          });
+        }
+      } else if (
+        loja.abertaForaDoHorario &&
+        Date.now() > localOverrideOpenUntilRef.current
+      ) {
+        // Entrou no horário normal: limpa a flag silenciosamente para que feche normalmente no fim do expediente
+        void apiFetch(`/api/lojas/${loja.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ abertaForaDoHorario: false }),
+        }).catch(() => {});
+      }
+    };
+
+    checkSchedule();
+    const interval = window.setInterval(checkSchedule, 5000);
+    return () => window.clearInterval(interval);
+  }, [
+    loja?.id,
+    loja?.ativa,
+    loja?.abertaForaDoHorario,
+    loja?.horariosSemana,
+    apiFetch,
+    handlePauseLoja,
+  ]);
+
+  // Auto-pausa se tocar pedido novo e a loja não atender/aceitar no tempo do toque
+  useEffect(() => {
+    if (!loja?.id || !loja.ativa || pedidosNovos.length === 0) {
+      ringWatchStartByOrderRef.current.clear();
+      setOrderRingMinRemainingMs(null);
+      return;
+    }
+
+    const activeIds = new Set(pedidosNovos.map((p) => p.id));
+    for (const existingId of Array.from(ringWatchStartByOrderRef.current.keys())) {
+      if (!activeIds.has(existingId)) {
+        ringWatchStartByOrderRef.current.delete(existingId);
+      }
+    }
+
+    const openedFromDbMs = Date.parse(loja.abertaEm || '') || 0;
+    const effectiveOpenedMs = Math.max(
+      openedFromDbMs,
+      storeOpenedLocalMsRef.current
+    );
+
+    const evaluateUnansweredOrders = () => {
+      const now = Date.now();
+      let minRemaining = LOJA_ORDER_RING_TIMEOUT_MS;
+      for (const p of pedidosNovos) {
+        let startMs = ringWatchStartByOrderRef.current.get(p.id);
+        if (startMs === undefined) {
+          const createdMs = Date.parse(p.createdAt || '') || now;
+          startMs = Math.max(createdMs, effectiveOpenedMs || now);
+          ringWatchStartByOrderRef.current.set(p.id, startMs);
+        }
+        const rem = Math.max(0, LOJA_ORDER_RING_TIMEOUT_MS - (now - startMs));
+        if (rem < minRemaining) {
+          minRemaining = rem;
+        }
+      }
+      setOrderRingMinRemainingMs(minRemaining);
+      if (minRemaining <= 0 && !autoPauseInFlightRef.current) {
+        autoPauseInFlightRef.current = true;
+        void handlePauseLoja(LOJA_PAUSA_MOTIVO_NAO_ATENDEU).finally(() => {
+          window.setTimeout(() => {
+            autoPauseInFlightRef.current = false;
+          }, 2000);
+        });
+      }
+    };
+
+    evaluateUnansweredOrders();
+    const timer = window.setInterval(evaluateUnansweredOrders, 1000);
+    return () => window.clearInterval(timer);
+  }, [loja?.id, loja?.ativa, loja?.abertaEm, pedidosNovos, handlePauseLoja]);
+
   const runOrderAction = async (
     pedidoId: number,
     retryLabel: string,
@@ -1519,6 +1866,20 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     [lojaPedidos, callingDriverMap]
   );
 
+  const hasDriverWaitingAtStoreOrders = useMemo(
+    () =>
+      lojaPedidos.some(
+        (p) =>
+          Boolean(p.chegouLojaEm) &&
+          !p.coletadoLojaEm &&
+          p.status !== 'ENTREGUE' &&
+          p.status !== 'CANCELADO' &&
+          p.status !== 'DEVOLVIDO' &&
+          p.status !== 'NAO_DEVOLVIDO'
+      ),
+    [lojaPedidos]
+  );
+
   const hasActiveOrders = useMemo(
     () =>
       lojaPedidos.some(
@@ -1532,13 +1893,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   );
 
   useEffect(() => {
-    if (!hasAwaitingDriverOrders) return;
+    if (!hasAwaitingDriverOrders && !hasDriverWaitingAtStoreOrders) return;
     setDispatchNowMs(Date.now());
     const id = window.setInterval(() => {
       setDispatchNowMs(Date.now());
     }, 1000);
     return () => window.clearInterval(id);
-  }, [hasAwaitingDriverOrders]);
+  }, [hasAwaitingDriverOrders, hasDriverWaitingAtStoreOrders]);
 
   useEffect(() => {
     if (!deleteConfirmPedido) return;
@@ -2271,6 +2632,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           ? `${totalPedidosAtivos} em andamento · Atualização em tempo real`
           : 'Acompanhe e gerencie os pedidos da loja',
     },
+    horario: {
+      title: 'Horário da Loja',
+      subtitle: 'Defina o horário de abrir e fechar de cada dia da semana',
+    },
     cardapio: {
       title: `Cardápio (${cardapioDraft.length})`,
       subtitle: 'Adicione, edite preços e organize seus produtos',
@@ -2298,6 +2663,20 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       subtitle: 'Troque de cidade ou adicione outra loja da sua rede',
     },
   };
+
+  const lojaScheduleConfigured = hasConfiguredLojaSchedule(loja.horariosSemana);
+  const lojaWithinScheduleNow = lojaScheduleConfigured
+    ? isWithinLojaSchedule(loja.horariosSemana, new Date(scheduleClockNowMs))
+    : true;
+  const lojaTodayScheduleLabel = getTodayLojaScheduleLabel(
+    loja.horariosSemana,
+    new Date(scheduleClockNowMs)
+  );
+  const activePauseReason = !loja.ativa
+    ? localPauseReason || loja.pausaMotivo || null
+    : null;
+  const isPausedByUnansweredOrder =
+    activePauseReason === LOJA_PAUSA_MOTIVO_NAO_ATENDEU;
 
   const freteAtualHome = getLojaFreteProprio(loja);
 
@@ -2354,17 +2733,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       type="button"
                       disabled={busy}
                       onClick={() => {
-                        unlockLojaBellAudio();
-                        if (notifPerm === 'default') {
-                          void requestLojaNotificationPermission().then(
-                            (perm) => setNotifPerm(perm)
-                          );
-                        }
                         if (loja.ativa) {
-                          void onToggleLoja(loja.id, false);
+                          void handlePauseLoja();
                         } else {
-                          setSelectedStoreClima('');
-                          setOpenStoreWeatherModal(true);
+                          handleRequestOpenLoja();
                         }
                       }}
                       className={`flex-1 sm:flex-none min-h-[44px] py-2 px-4 rounded-xl text-xs font-extrabold leading-tight text-center transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap ${
@@ -2373,7 +2745,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           : 'bg-white text-[#FF6A00] hover:bg-[#FFF0E6] shadow-sm'
                       }`}
                     >
-                      {loja.ativa ? 'Aberta · Fechar' : 'Fechada · Abrir'}
+                      {loja.ativa ? 'Aberta · Pausar' : 'Fechada · Abrir'}
                     </button>
 
                     <button
@@ -2426,6 +2798,142 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
           {/* Conteúdo Central da Tela Inicial — Limpo e Organizado em Páginas */}
           <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-5 space-y-4 w-full overflow-x-clip">
+            {/* Controle Principal: PAUSAR LOJA / ABRIR LOJA + Cronômetro de Inatividade (15 min) */}
+            <div
+              className={`rounded-3xl p-4 sm:p-5 border-2 shadow-xs space-y-3.5 ${
+                loja.ativa
+                  ? 'bg-white border-emerald-300'
+                  : isPausedByUnansweredOrder
+                  ? 'bg-red-50 border-red-400'
+                  : 'bg-white border-[#FFD6BA]'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-3 h-3 rounded-full shrink-0 ${
+                      loja.ativa ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'
+                    }`}
+                  />
+                  <p className="text-sm sm:text-base font-extrabold text-neutral-900">
+                    {loja.ativa ? 'Loja Aberta' : 'Loja Pausada / Fechada'}
+                  </p>
+                  {loja.ativa && loja.abertaForaDoHorario && (
+                    <span className="px-2 py-0.5 rounded-lg bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-extrabold">
+                      Fora do horário normal
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => navigateToSection('horario')}
+                  className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#FF6A00] hover:text-[#E55F00] bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] px-3 py-1.5 rounded-xl cursor-pointer transition-colors"
+                >
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <span>{lojaTodayScheduleLabel}</span>
+                </button>
+              </div>
+
+              {!loja.ativa && activePauseReason && (
+                <div
+                  className={`rounded-2xl px-4 py-3 flex items-start gap-2.5 text-xs sm:text-sm font-bold ${
+                    isPausedByUnansweredOrder
+                      ? 'bg-red-600 text-white shadow-sm'
+                      : 'bg-amber-50 border border-amber-300 text-amber-950'
+                  }`}
+                >
+                  <AlertTriangle
+                    className={`w-5 h-5 shrink-0 mt-0.5 ${
+                      isPausedByUnansweredOrder ? 'text-white' : 'text-amber-600'
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <p className="font-extrabold leading-snug">
+                      {activePauseReason}
+                    </p>
+                    <p
+                      className={`text-[11px] mt-0.5 ${
+                        isPausedByUnansweredOrder
+                          ? 'text-white/90'
+                          : 'text-amber-800'
+                      }`}
+                    >
+                      Para voltar a receber pedidos, aperte em ABRIR LOJA abaixo.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (loja.ativa) {
+                    void handlePauseLoja();
+                  } else {
+                    handleRequestOpenLoja();
+                  }
+                }}
+                className={`w-full min-h-[60px] py-3.5 px-5 rounded-2xl text-base sm:text-lg font-black tracking-wide flex items-center justify-center gap-3 shadow-md transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer ${
+                  loja.ativa
+                    ? 'bg-red-600 hover:bg-red-700 text-white shadow-red-600/25'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/25'
+                }`}
+              >
+                {loja.ativa ? (
+                  <>
+                    <PauseCircle className="w-6 h-6 shrink-0" />
+                    <span>PAUSAR LOJA</span>
+                  </>
+                ) : (
+                  <>
+                    <PlayCircle className="w-6 h-6 shrink-0" />
+                    <span>ABRIR LOJA</span>
+                  </>
+                )}
+              </button>
+
+              {loja.ativa ? (
+                <div
+                  className={`rounded-2xl px-4 py-3 border flex items-center justify-between gap-3 ${
+                    inactivityRemainingMs <= 2 * 60 * 1000
+                      ? 'bg-red-50 border-red-300 text-red-900'
+                      : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold flex items-center gap-1.5">
+                      <Clock
+                        className={`w-4 h-4 shrink-0 ${
+                          inactivityRemainingMs <= 2 * 60 * 1000
+                            ? 'text-red-600'
+                            : 'text-[#FF6A00]'
+                        }`}
+                      />
+                      <span>Cronômetro de inatividade (15 min)</span>
+                    </p>
+                    <p className="text-[11px] text-neutral-600 mt-0.5 leading-snug">
+                      Se ninguém mexer na tela, a loja pausa sozinha. Qualquer toque reinicia para 15:00.
+                    </p>
+                  </div>
+                  <div
+                    className={`px-3.5 py-2 rounded-xl font-mono-num tabular-nums text-lg sm:text-xl font-black shrink-0 ${
+                      inactivityRemainingMs <= 2 * 60 * 1000
+                        ? 'bg-red-600 text-white animate-pulse'
+                        : 'bg-[#FF6A00] text-white'
+                    }`}
+                  >
+                    {formatLojaCountdownMMSS(inactivityRemainingMs)}
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-neutral-600 text-center">
+                  Enquanto pausada, sua loja não recebe pedidos.
+                </p>
+              )}
+            </div>
+
             {totalPedidosAcaoUrgente > 0 && (
               <button
                 type="button"
@@ -2446,7 +2954,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         : `${totalPedidosAcaoUrgente} pedidos aguardando sua ação`}
                     </p>
                     <p className="text-xs text-white/90 mt-0.5">
-                      Toque aqui para abrir Pedidos e aceitar agora
+                      {orderRingMinRemainingMs !== null
+                        ? `Aceite em ${formatLojaCountdownMMSS(orderRingMinRemainingMs)} ou a loja será pausada automaticamente`
+                        : 'Toque aqui para abrir Pedidos e aceitar agora'}
                     </p>
                   </div>
                 </div>
@@ -2706,6 +3216,31 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   </p>
                 </div>
               </button>
+              {/* 7. Horário da Loja (SEM PIN) */}
+              <button
+                type="button"
+                onClick={() => navigateToSection('horario')}
+                className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
+                    <Clock className="w-5 h-5" />
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform mt-1 shrink-0" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
+                    Horário da Loja
+                  </p>
+                  <p className="text-xs text-neutral-500 mt-1 leading-snug truncate">
+                    {lojaScheduleConfigured
+                      ? lojaWithinScheduleNow
+                        ? `${lojaTodayScheduleLabel} · No horário`
+                        : `${lojaTodayScheduleLabel} · Fora do horário`
+                      : 'Configurar dias e horários'}
+                  </p>
+                </div>
+              </button>
             </div>
           </div>
         </>
@@ -2734,29 +3269,84 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  if (loja.ativa) {
-                    void onToggleLoja(loja.id, false);
-                  } else {
-                    setSelectedStoreClima('');
-                    setOpenStoreWeatherModal(true);
-                  }
-                }}
-                className={`h-10 px-3 rounded-xl text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  loja.ativa
-                    ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100'
-                    : 'bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] hover:bg-[#FFE3D1]'
-                }`}
-              >
-                {loja.ativa ? 'Aberta' : 'Fechada'}
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {loja.ativa && (
+                  <div
+                    title="Cronômetro de inatividade (15 minutos)"
+                    className={`h-10 px-2.5 rounded-xl font-mono-num tabular-nums text-xs font-extrabold inline-flex items-center gap-1 border ${
+                      inactivityRemainingMs <= 2 * 60 * 1000
+                        ? 'bg-red-50 border-red-300 text-red-700 animate-pulse'
+                        : 'bg-[#FFF8F3] border-[#FFD6BA] text-[#FF6A00]'
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                    <span>{formatLojaCountdownMMSS(inactivityRemainingMs)}</span>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    if (loja.ativa) {
+                      void handlePauseLoja();
+                    } else {
+                      handleRequestOpenLoja();
+                    }
+                  }}
+                  className={`h-10 px-3 rounded-xl text-[11px] font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    loja.ativa
+                      ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                      : 'bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] hover:bg-[#FFE3D1]'
+                  }`}
+                >
+                  {loja.ativa ? 'Aberta · Pausar' : 'Pausada · Abrir'}
+                </button>
+              </div>
             </div>
           </div>
 
           <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-5 space-y-5 w-full overflow-x-clip">
+            {!loja.ativa && activePauseReason && (
+              <div
+                className={`rounded-2xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm font-bold ${
+                  isPausedByUnansweredOrder
+                    ? 'bg-red-600 text-white shadow-sm'
+                    : 'bg-amber-50 border border-amber-300 text-amber-950'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <AlertTriangle
+                    className={`w-5 h-5 shrink-0 mt-0.5 ${
+                      isPausedByUnansweredOrder ? 'text-white' : 'text-amber-600'
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <p className="font-extrabold leading-snug">
+                      {activePauseReason}
+                    </p>
+                    <p
+                      className={`text-[11px] mt-0.5 ${
+                        isPausedByUnansweredOrder
+                          ? 'text-white/90'
+                          : 'text-amber-800'
+                      }`}
+                    >
+                      Para abrir de novo, aperte em ABRIR LOJA.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleRequestOpenLoja}
+                  className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black tracking-wide inline-flex items-center gap-1.5 shrink-0 shadow-sm cursor-pointer"
+                >
+                  <PlayCircle className="w-4 h-4 shrink-0" />
+                  <span>ABRIR LOJA</span>
+                </button>
+              </div>
+            )}
             {activeSection === 'entrega' ? (
               <div className="space-y-4">
                 <div className="bg-white border border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xs">
@@ -3250,6 +3840,184 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   )}
                 </div>
               </div>
+            ) : activeSection === 'horario' ? (
+              <form onSubmit={handleSaveHorariosSemana} className="space-y-4">
+                <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xs">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
+                        <Clock className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h2 className="text-base sm:text-lg font-extrabold text-neutral-900">
+                          Horário de Funcionamento
+                        </h2>
+                        <p className="text-xs text-neutral-600 mt-0.5">
+                          Edite o horário de abrir e fechar de cada dia da semana. Fora desse horário, a loja fecha automaticamente.
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const seg = horariosDraft['1'];
+                        setHorariosDraft({
+                          '0': { ...seg },
+                          '1': { ...seg },
+                          '2': { ...seg },
+                          '3': { ...seg },
+                          '4': { ...seg },
+                          '5': { ...seg },
+                          '6': { ...seg },
+                        });
+                      }}
+                      className="h-9 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold cursor-pointer transition-colors"
+                    >
+                      Copiar Segunda para todos
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {LOJA_DIAS_SEMANA_LIST.map((dia) => {
+                      const cfg = horariosDraft[dia.key];
+                      const isToday =
+                        String(new Date(scheduleClockNowMs).getDay()) === dia.key;
+                      return (
+                        <div
+                          key={dia.key}
+                          className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                            cfg.ativo
+                              ? isToday
+                                ? 'bg-[#FFF8F3] border-[#FF6A00]/60'
+                                : 'bg-white border-[#FFD6BA]'
+                              : 'bg-neutral-50 border-neutral-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between sm:justify-start gap-3 min-w-[180px]">
+                            <div>
+                              <p className="text-sm font-extrabold text-neutral-900 flex items-center gap-1.5">
+                                <span>{dia.label}</span>
+                                {isToday && (
+                                  <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-[#FF6A00] text-white">
+                                    Hoje
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-[11px] text-neutral-500">
+                                {cfg.ativo
+                                  ? `${cfg.abre} às ${cfg.fecha}`
+                                  : 'Fechada neste dia'}
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setHorariosDraft((prev) => ({
+                                  ...prev,
+                                  [dia.key]: {
+                                    ...prev[dia.key],
+                                    ativo: !prev[dia.key].ativo,
+                                  },
+                                }))
+                              }
+                              className={`h-9 px-3 rounded-xl text-xs font-extrabold border transition-colors cursor-pointer shrink-0 ${
+                                cfg.ativo
+                                  ? 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700'
+                                  : 'bg-white border-neutral-300 text-neutral-600 hover:bg-neutral-100'
+                              }`}
+                            >
+                              {cfg.ativo ? 'Abre' : 'Fechado'}
+                            </button>
+                          </div>
+
+                          {cfg.ativo && (
+                            <div className="grid grid-cols-2 gap-2.5 sm:flex sm:items-center sm:gap-3">
+                              <label className="flex flex-col gap-1 text-[11px] font-bold text-neutral-600">
+                                <span>Abre às</span>
+                                <input
+                                  type="time"
+                                  required
+                                  value={cfg.abre}
+                                  onChange={(ev) => {
+                                    const val = ev.target.value;
+                                    setHorariosDraft((prev) => ({
+                                      ...prev,
+                                      [dia.key]: {
+                                        ...prev[dia.key],
+                                        abre: val,
+                                      },
+                                    }));
+                                  }}
+                                  className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-extrabold text-neutral-900 font-mono-num focus:outline-none focus:border-[#FF6A00]"
+                                />
+                              </label>
+
+                              <label className="flex flex-col gap-1 text-[11px] font-bold text-neutral-600">
+                                <span>Fecha às</span>
+                                <input
+                                  type="time"
+                                  required
+                                  value={cfg.fecha}
+                                  onChange={(ev) => {
+                                    const val = ev.target.value;
+                                    setHorariosDraft((prev) => ({
+                                      ...prev,
+                                      [dia.key]: {
+                                        ...prev[dia.key],
+                                        fecha: val,
+                                      },
+                                    }));
+                                  }}
+                                  className="h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-extrabold text-neutral-900 font-mono-num focus:outline-none focus:border-[#FF6A00]"
+                                />
+                              </label>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-3.5 text-xs text-neutral-700 space-y-1">
+                    <p className="font-extrabold text-[#FF6A00]">
+                      Como funciona o controle automático:
+                    </p>
+                    <p>
+                      • Fora do horário cadastrado acima, a loja fecha automaticamente.
+                    </p>
+                    <p>
+                      • Se quiser abrir fora do horário normal, basta apertar <strong>ABRIR LOJA</strong> e confirmar o aviso.
+                    </p>
+                    <p>
+                      • O cronômetro de 15 minutos de inatividade continua valendo sempre que a loja estiver aberta.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => navigateToSection('home')}
+                      className="h-11 px-4 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-xs font-extrabold cursor-pointer"
+                    >
+                      Voltar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={busy || horariosSaving || !onUpdateLojaConfig}
+                      className="h-11 px-6 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold shadow-sm shadow-[#FF6A00]/20 disabled:opacity-50 inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      {horariosSaving ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Check className="w-4 h-4" />
+                      )}
+                      <span>Salvar Horário da Loja</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
             ) : activeSection === 'minhas_lojas' ? (
               <div className="space-y-4">
                 <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xs">
@@ -5829,6 +6597,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   Pedidos Novos ({pedidosNovos.length})
                 </h2>
                 <div className="flex flex-wrap items-center gap-2">
+                  {pedidosNovos.length > 0 && orderRingMinRemainingMs !== null && (
+                    <span className="h-8 px-3 rounded-xl bg-red-600 text-white text-xs font-extrabold inline-flex items-center gap-1.5 font-mono-num tabular-nums">
+                      <Clock className="w-3.5 h-3.5" />
+                      Aceite em {formatLojaCountdownMMSS(orderRingMinRemainingMs)}
+                    </span>
+                  )}
                   {pedidosNovos.length > 0 && (
                     <button
                       type="button"
@@ -5880,8 +6654,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                 </span>
                               )}
                             </div>
-                            <p className="text-xs text-neutral-500 mt-0.5">
-                              {p.clienteNome} · {formatDateTime(p.createdAt)}
+                            <p className="text-xs text-neutral-600 mt-1">
+                              <strong className="text-neutral-900 font-bold">
+                                Cliente: {p.clienteNome || 'Cliente'}
+                              </strong>{' '}
+                              · {formatDateTime(p.createdAt)}
                             </p>
                           </div>
                           <div className="text-right">
@@ -6098,8 +6875,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               )}
                               {renderTipoEnderecoBadge(p)}
                             </div>
-                            <p className="text-xs text-neutral-500 mt-0.5">
-                              {p.clienteNome} · {p.formaPagamento}
+                            <p className="text-xs text-neutral-600 mt-1">
+                              <strong className="text-neutral-900 font-bold">
+                                Cliente: {p.clienteNome || 'Cliente'}
+                              </strong>{' '}
+                              · {p.formaPagamento}
                             </p>
                           </div>
                           <span className="font-mono-num font-bold text-[#FF6A00]">
@@ -6169,89 +6949,98 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                         {renderOrderActionError(p.id)}
 
-                        <div className="flex flex-col sm:flex-row sm:items-center flex-wrap gap-2">
-                          {isProprio && !isRetirada ? (
+                        {!isPedidoLockedByAppDriver(p) ? (
+                          <div className="flex flex-col sm:flex-row sm:items-center flex-wrap gap-2">
+                            {isProprio && !isRetirada ? (
+                              <button
+                                type="button"
+                                disabled={Boolean(orderBusyById[p.id])}
+                                onClick={() =>
+                                  void runOrderAction(
+                                    p.id,
+                                    'Enviar para entrega',
+                                    () =>
+                                      onUpdatePedidoStatus(
+                                        p.id,
+                                        'EM_ENTREGA',
+                                        'PROPRIO'
+                                      )
+                                  )
+                                }
+                                className="w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50"
+                              >
+                                <Bike className="w-4 h-4 text-white shrink-0" />
+                                {orderBusyById[p.id]
+                                  ? 'Atualizando...'
+                                  : 'Saiu para entrega (Meu Entregador)'}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={
+                                  Boolean(orderBusyById[p.id]) ||
+                                  (!isRetirada && Boolean(callingDriverMap[p.id]))
+                                }
+                                onClick={() =>
+                                  isRetirada
+                                    ? void runOrderAction(
+                                        p.id,
+                                        'Marcar pronto',
+                                        () => onUpdatePedidoStatus(p.id, 'PRONTO')
+                                      )
+                                    : void handleChamarEntregadorClick(p)
+                                }
+                                className={`w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50 ${
+                                  !isRetirada && Boolean(callingDriverMap[p.id])
+                                    ? 'bg-neutral-200 border border-neutral-300 text-neutral-500 cursor-not-allowed'
+                                    : 'bg-[#FF6A00] hover:bg-[#E55F00] text-white'
+                                }`}
+                              >
+                                {!isRetirada && Boolean(callingDriverMap[p.id]) ? (
+                                  <>
+                                    <Clock className="w-4 h-4 shrink-0" />
+                                    Aguardando Entregador...
+                                  </>
+                                ) : (
+                                  <>
+                                    <PackageCheck className="w-4 h-4 text-white shrink-0" />
+                                    {isRetirada
+                                      ? 'MARCAR PRONTO P/ RETIRADA'
+                                      : 'Chamar Entregador'}
+                                  </>
+                                )}
+                              </button>
+                            )}
                             <button
                               type="button"
                               disabled={Boolean(orderBusyById[p.id])}
                               onClick={() =>
-                                void runOrderAction(
-                                  p.id,
-                                  'Enviar para entrega',
-                                  () =>
-                                    onUpdatePedidoStatus(
-                                      p.id,
-                                      'EM_ENTREGA',
-                                      'PROPRIO'
-                                    )
+                                void runOrderAction(p.id, 'Cancelar pedido', () =>
+                                  onUpdatePedidoStatus(p.id, 'CANCELADO')
                                 )
                               }
-                              className="w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50"
+                              className="w-full sm:w-auto h-11 px-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
                             >
-                              <Bike className="w-4 h-4 text-white shrink-0" />
-                              {orderBusyById[p.id]
-                                ? 'Atualizando...'
-                                : 'Saiu para entrega (Meu Entregador)'}
+                              Cancelar
                             </button>
-                          ) : (
                             <button
                               type="button"
-                              disabled={
-                                Boolean(orderBusyById[p.id]) ||
-                                (!isRetirada && Boolean(callingDriverMap[p.id]))
-                              }
-                              onClick={() =>
-                                isRetirada
-                                  ? void runOrderAction(
-                                      p.id,
-                                      'Marcar pronto',
-                                      () => onUpdatePedidoStatus(p.id, 'PRONTO')
-                                    )
-                                  : void handleChamarEntregadorClick(p)
-                              }
-                              className={`w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50 ${
-                                !isRetirada && Boolean(callingDriverMap[p.id])
-                                  ? 'bg-neutral-200 border border-neutral-300 text-neutral-500 cursor-not-allowed'
-                                  : 'bg-[#FF6A00] hover:bg-[#E55F00] text-white'
-                              }`}
+                              disabled={Boolean(orderBusyById[p.id])}
+                              onClick={() => setDeleteConfirmPedido(p)}
+                              className="w-full sm:w-auto h-11 px-4 rounded-xl bg-[#FFF0E6] border border-[#FF6A00]/30 text-[#FF6A00] hover:bg-[#FFE3D1] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
                             >
-                              {!isRetirada && Boolean(callingDriverMap[p.id]) ? (
-                                <>
-                                  <Clock className="w-4 h-4 shrink-0" />
-                                  Aguardando Entregador...
-                                </>
-                              ) : (
-                                <>
-                                  <PackageCheck className="w-4 h-4 text-white shrink-0" />
-                                  {isRetirada
-                                    ? 'MARCAR PRONTO P/ RETIRADA'
-                                    : 'Chamar Entregador'}
-                                </>
-                              )}
+                              <Trash2 className="w-4 h-4 shrink-0" />
+                              Excluir
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            disabled={Boolean(orderBusyById[p.id])}
-                            onClick={() =>
-                              void runOrderAction(p.id, 'Cancelar pedido', () =>
-                                onUpdatePedidoStatus(p.id, 'CANCELADO')
-                              )
-                            }
-                            className="w-full sm:w-auto h-11 px-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
-                          >
-                            Cancelar
-                          </button>
-                          <button
-                            type="button"
-                            disabled={Boolean(orderBusyById[p.id])}
-                            onClick={() => setDeleteConfirmPedido(p)}
-                            className="w-full sm:w-auto h-11 px-4 rounded-xl bg-[#FFF0E6] border border-[#FF6A00]/30 text-[#FF6A00] hover:bg-[#FFE3D1] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
-                          >
-                            <Trash2 className="w-4 h-4 shrink-0" />
-                            Excluir
-                          </button>
-                        </div>
+                          </div>
+                        ) : (
+                          <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs font-extrabold text-emerald-800 inline-flex items-center gap-1.5">
+                            <Bike className="w-4 h-4 shrink-0" />
+                            {p.chegouLojaEm && !p.coletadoLojaEm
+                              ? 'Entregador chegou na loja — não é mais possível trocar ou cancelar'
+                              : 'Com o entregador'}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -6285,6 +7074,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   const isAwaitingDriver =
                     !isRetirada &&
                     !isProprio &&
+                    !p.entregadorId &&
+                    !p.chegouLojaEm &&
                     (p.status === 'AGUARDANDO_ENTREGADOR' ||
                       (p.status === 'PRONTO' && Boolean(optimisticCallTs)));
                   const effectiveStatus: PedidoStatus = isAwaitingDriver
@@ -6559,6 +7350,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       </div>
 
                       {renderOrderActionError(p.id)}
+
+                      {Boolean(p.chegouLojaEm) &&
+                        !p.coletadoLojaEm &&
+                        p.status !== 'ENTREGUE' &&
+                        p.status !== 'CANCELADO' &&
+                        calculateStoreWaitFee(p.chegouLojaEm, dispatchNowMs).overFreeLimit && (
+                          <div className="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs font-extrabold text-amber-900 flex items-center gap-2">
+                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                            <span>{LOJA_WAIT_OVER_15_MIN_WARNING}</span>
+                          </div>
+                        )}
 
                       {isAwaitingDriver && (
                         <div className="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs text-amber-950 space-y-1">
@@ -6886,6 +7688,62 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     {loja.ativa
                       ? 'Confirmar e Atualizar Clima'
                       : 'Confirmar Clima e Abrir Loja'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal de Confirmação: Abrir Loja fora do horário normal */}
+        {outOfHoursConfirmModal && loja && (
+          <div
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setOutOfHoursConfirmModal(false)}
+          >
+            <div
+              className="w-full max-w-md bg-white border-2 border-[#FF6A00] rounded-3xl shadow-2xl overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="bg-[#FF6A00] px-5 py-4 flex items-center justify-between gap-2 text-white">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Clock className="w-5 h-5 shrink-0" />
+                  <h3 className="text-sm sm:text-base font-extrabold leading-tight">
+                    Fora do horário normal
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOutOfHoursConfirmModal(false)}
+                  className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-snug">
+                  {LOJA_FORA_HORARIO_CONFIRM_MSG}
+                </p>
+                <p className="text-xs text-neutral-600 leading-relaxed">
+                  Horário cadastrado ({lojaTodayScheduleLabel}). O cronômetro de 15 minutos de inatividade continuará valendo normalmente.
+                </p>
+
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setOutOfHoursConfirmModal(false)}
+                    className="h-12 rounded-2xl bg-neutral-100 hover:bg-neutral-200 border border-neutral-300 text-neutral-800 text-sm font-black cursor-pointer"
+                  >
+                    NÃO
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleConfirmOpenOutOfHours()}
+                    className="h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-sm disabled:opacity-50 cursor-pointer"
+                  >
+                    SIM
                   </button>
                 </div>
               </div>

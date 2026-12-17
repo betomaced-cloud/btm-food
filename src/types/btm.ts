@@ -444,6 +444,11 @@ export interface Loja {
   bloqueadaAdm?: boolean;
   onlineHeartbeatMs?: number | null;
   bellTestAt?: number | null;
+  horariosSemana?: LojaHorariosSemana | null;
+  abertaForaDoHorario?: boolean;
+  pausaMotivo?: string | null;
+  pausadaEm?: string | null;
+  abertaEm?: string | null;
   climaDeclarado?: ClimaDeclaracaoTipo;
   climaDeclaradoEm?: string | null;
   usaEntregadorProprio?: boolean;
@@ -465,6 +470,171 @@ export interface Loja {
   /** Raio máximo específico (km) de cobertura/radar de entrega desta loja. Null/undefined usa padrão global ADM. */
   coberturaEntregaKm?: number | null;
   createdAt: string;
+}
+
+export type LojaDiaSemanaKey = '0' | '1' | '2' | '3' | '4' | '5' | '6';
+
+export interface LojaDiaHorario {
+  ativo: boolean;
+  abre: string;
+  fecha: string;
+}
+
+export type LojaHorariosSemana = Record<LojaDiaSemanaKey, LojaDiaHorario>;
+
+export const LOJA_DIAS_SEMANA_LIST: ReadonlyArray<{
+  key: LojaDiaSemanaKey;
+  label: string;
+  shortLabel: string;
+}> = [
+  { key: '1', label: 'Segunda-feira', shortLabel: 'Seg' },
+  { key: '2', label: 'Terça-feira', shortLabel: 'Ter' },
+  { key: '3', label: 'Quarta-feira', shortLabel: 'Qua' },
+  { key: '4', label: 'Quinta-feira', shortLabel: 'Qui' },
+  { key: '5', label: 'Sexta-feira', shortLabel: 'Sex' },
+  { key: '6', label: 'Sábado', shortLabel: 'Sáb' },
+  { key: '0', label: 'Domingo', shortLabel: 'Dom' },
+];
+
+export const DEFAULT_LOJA_HORARIOS_SEMANA: LojaHorariosSemana = {
+  '0': { ativo: true, abre: '08:00', fecha: '22:00' },
+  '1': { ativo: true, abre: '08:00', fecha: '22:00' },
+  '2': { ativo: true, abre: '08:00', fecha: '22:00' },
+  '3': { ativo: true, abre: '08:00', fecha: '22:00' },
+  '4': { ativo: true, abre: '08:00', fecha: '22:00' },
+  '5': { ativo: true, abre: '08:00', fecha: '22:00' },
+  '6': { ativo: true, abre: '08:00', fecha: '22:00' },
+};
+
+export const LOJA_INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000;
+export const LOJA_ORDER_RING_TIMEOUT_MS = 2 * 60 * 1000;
+export const LOJA_PAUSA_MOTIVO_NAO_ATENDEU =
+  'Loja pausada por não atender pedido';
+export const LOJA_PAUSA_MOTIVO_INATIVIDADE =
+  'Loja pausada por inatividade (15 minutos sem atividade na tela)';
+export const LOJA_PAUSA_MOTIVO_FORA_HORARIO =
+  'Loja fechada automaticamente fora do horário cadastrado';
+export const LOJA_FORA_HORARIO_CONFIRM_MSG =
+  'Você está fora do seu horário normal. Deseja abrir mesmo assim?';
+
+function isValidHHMM(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const match = value.trim().match(/^(\d{2}):(\d{2})$/);
+  if (!match) return false;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  return hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59;
+}
+
+function parseHHMMToMinutes(value: string): number {
+  const [hhStr, mmStr] = value.split(':');
+  const hh = Number(hhStr);
+  const mm = Number(mmStr);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return 0;
+  return hh * 60 + mm;
+}
+
+export function sanitizeLojaHorariosSemana(
+  raw: unknown
+): LojaHorariosSemana | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const src = raw as Record<string, unknown>;
+  const keys: LojaDiaSemanaKey[] = ['0', '1', '2', '3', '4', '5', '6'];
+  let hasAnyKey = false;
+  const out = {} as LojaHorariosSemana;
+  for (const key of keys) {
+    const entry = src[key];
+    if (entry && typeof entry === 'object') {
+      hasAnyKey = true;
+      const e = entry as Record<string, unknown>;
+      const fallback = DEFAULT_LOJA_HORARIOS_SEMANA[key];
+      out[key] = {
+        ativo: e.ativo !== false,
+        abre: isValidHHMM(e.abre) ? e.abre.trim() : fallback.abre,
+        fecha: isValidHHMM(e.fecha) ? e.fecha.trim() : fallback.fecha,
+      };
+    } else {
+      out[key] = { ...DEFAULT_LOJA_HORARIOS_SEMANA[key] };
+    }
+  }
+  return hasAnyKey ? out : null;
+}
+
+export function hasConfiguredLojaSchedule(
+  horarios: LojaHorariosSemana | null | undefined
+): horarios is LojaHorariosSemana {
+  return sanitizeLojaHorariosSemana(horarios) !== null;
+}
+
+/**
+ * Verifica se a data/hora informada está dentro do horário de funcionamento da semana.
+ * Suporta tanto horários no mesmo dia (ex.: 08:00–22:00) quanto horários que passam da meia-noite (ex.: 18:00–02:00).
+ */
+export function isWithinLojaSchedule(
+  horarios: LojaHorariosSemana | null | undefined,
+  nowDate: Date = new Date()
+): boolean {
+  const normalized = sanitizeLojaHorariosSemana(horarios);
+  if (!normalized) return true;
+
+  const dayIdx = nowDate.getDay();
+  const nowMin = nowDate.getHours() * 60 + nowDate.getMinutes();
+
+  const todayKey = String(dayIdx) as LojaDiaSemanaKey;
+  const todayCfg = normalized[todayKey];
+  if (todayCfg?.ativo) {
+    const openMin = parseHHMMToMinutes(todayCfg.abre);
+    const closeMin = parseHHMMToMinutes(todayCfg.fecha);
+    if (openMin === closeMin) {
+      return true;
+    }
+    if (openMin < closeMin) {
+      if (nowMin >= openMin && nowMin < closeMin) {
+        return true;
+      }
+    } else {
+      // Horário atravessa a meia-noite (ex: 18:00 até 02:00)
+      if (nowMin >= openMin) {
+        return true;
+      }
+    }
+  }
+
+  // Verifica se o dia anterior teve turno que atravessou a meia-noite para hoje
+  const prevIdx = (dayIdx + 6) % 7;
+  const prevKey = String(prevIdx) as LojaDiaSemanaKey;
+  const prevCfg = normalized[prevKey];
+  if (prevCfg?.ativo) {
+    const prevOpen = parseHHMMToMinutes(prevCfg.abre);
+    const prevClose = parseHHMMToMinutes(prevCfg.fecha);
+    if (prevOpen > prevClose && nowMin < prevClose) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function formatLojaCountdownMMSS(ms: number): string {
+  const safeSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const mins = Math.floor(safeSeconds / 60);
+  const secs = safeSeconds % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function getTodayLojaScheduleLabel(
+  horarios: LojaHorariosSemana | null | undefined,
+  nowDate: Date = new Date()
+): string {
+  const normalized = sanitizeLojaHorariosSemana(horarios);
+  if (!normalized) return 'Sem horário fixo cadastrado';
+  const todayKey = String(nowDate.getDay()) as LojaDiaSemanaKey;
+  const todayInfo = LOJA_DIAS_SEMANA_LIST.find((d) => d.key === todayKey);
+  const cfg = normalized[todayKey];
+  if (!cfg || !cfg.ativo) {
+    return `${todayInfo?.shortLabel ?? 'Hoje'}: Fechada`;
+  }
+  return `${todayInfo?.shortLabel ?? 'Hoje'}: ${cfg.abre} às ${cfg.fecha}`;
 }
 
 export function normalizeOptionalCoverageKm(raw: unknown): number | null {
@@ -757,6 +927,78 @@ export type PedidoStatus =
   | 'CANCELADO';
 
 export const DRIVER_CALL_TIMEOUT_MS = 2 * 60 * 1000;
+export const DRIVER_RETRY_ALONE_MS = 60 * 1000;
+export const STORE_WAIT_FREE_MINUTES = 15;
+export const STORE_WAIT_FEE_PER_MIN_CENTS = 40;
+export const STORE_WAIT_FEE_MAX_CENTS = 1000;
+export const DRIVER_GPS_ACTION_RADIUS_METERS = 100;
+export const DRIVER_GPS_STORE_BLOCKED_MSG =
+  'Você precisa estar na loja para marcar chegada';
+export const DRIVER_GPS_CUSTOMER_BLOCKED_MSG =
+  'Você precisa estar no endereço do cliente para finalizar';
+export const LOJA_WAIT_OVER_15_MIN_WARNING =
+  'Entregador aguardando há mais de 15 min, taxa de espera será aplicada no final';
+
+export interface StoreWaitFeeCalculation {
+  elapsedSeconds: number;
+  totalMinutes: number;
+  extraMinutes: number;
+  overFreeLimit: boolean;
+  feeCents: number;
+  feeStr: string;
+}
+
+export function calculateStoreWaitFee(
+  chegouLojaEm: string | null | undefined,
+  endTime?: string | number | null
+): StoreWaitFeeCalculation {
+  if (!chegouLojaEm) {
+    return {
+      elapsedSeconds: 0,
+      totalMinutes: 0,
+      extraMinutes: 0,
+      overFreeLimit: false,
+      feeCents: 0,
+      feeStr: '0.00',
+    };
+  }
+  const startMs = new Date(chegouLojaEm).getTime();
+  const resolvedEndMs =
+    typeof endTime === 'number'
+      ? endTime
+      : typeof endTime === 'string' && endTime
+      ? new Date(endTime).getTime()
+      : Date.now();
+  if (!Number.isFinite(startMs) || !Number.isFinite(resolvedEndMs)) {
+    return {
+      elapsedSeconds: 0,
+      totalMinutes: 0,
+      extraMinutes: 0,
+      overFreeLimit: false,
+      feeCents: 0,
+      feeStr: '0.00',
+    };
+  }
+  const elapsedSeconds = Math.max(0, Math.floor((resolvedEndMs - startMs) / 1000));
+  const totalMinutes = Math.floor(elapsedSeconds / 60);
+  const freeSeconds = STORE_WAIT_FREE_MINUTES * 60;
+  const overFreeLimit = elapsedSeconds > freeSeconds;
+  const extraMinutes = overFreeLimit
+    ? Math.ceil((elapsedSeconds - freeSeconds) / 60)
+    : 0;
+  const feeCents = Math.min(
+    STORE_WAIT_FEE_MAX_CENTS,
+    extraMinutes * STORE_WAIT_FEE_PER_MIN_CENTS
+  );
+  return {
+    elapsedSeconds,
+    totalMinutes,
+    extraMinutes,
+    overFreeLimit,
+    feeCents,
+    feeStr: (feeCents / 100).toFixed(2),
+  };
+}
 
 export type TipoEntrega = 'ENTREGA' | 'RETIRADA';
 export type EntregadorOrigem = 'APP' | 'PROPRIO';
@@ -815,10 +1057,13 @@ export interface Pedido {
   pagoEntregador: boolean;
   chamadaEntregadorId?: number | null;
   chamadaIniciadaEm?: string | null;
+  proximaTentativaEm?: string | null;
   aceitoEntregadorEm?: string | null;
   chegouLojaEm?: string | null;
   coletadoLojaEm?: string | null;
   chegouClienteEm?: string | null;
+  esperaLojaMinutos?: number;
+  taxaEsperaLoja?: string;
   devolucaoStatus?:
     | ''
     | 'AGUARDANDO_DEVOLUCAO'
@@ -3790,7 +4035,12 @@ export function isPedidoLockedByAppDriver(
   pedido:
     | Pick<
         Pedido,
-        'status' | 'tipoEntrega' | 'entregadorOrigem' | 'entregadorId' | 'coletadoLojaEm'
+        | 'status'
+        | 'tipoEntrega'
+        | 'entregadorOrigem'
+        | 'entregadorId'
+        | 'coletadoLojaEm'
+        | 'chegouLojaEm'
       >
     | null
     | undefined
@@ -3807,7 +4057,11 @@ export function isPedidoLockedByAppDriver(
   }
   const hasAppDriverAssigned =
     pedido.entregadorId !== null && pedido.entregadorId !== undefined;
-  if (hasAppDriverAssigned || Boolean(pedido.coletadoLojaEm)) {
+  if (
+    hasAppDriverAssigned ||
+    Boolean(pedido.chegouLojaEm) ||
+    Boolean(pedido.coletadoLojaEm)
+  ) {
     return true;
   }
   if (pedido.entregadorOrigem === 'PROPRIO') return false;

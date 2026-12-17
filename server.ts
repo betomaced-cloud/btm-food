@@ -199,6 +199,7 @@ import {
   pagarTodasLojas,
   pagarTodosEntregadores,
   recordEntregadorFailedPassword,
+  reconvocarEntregadorPedido,
   recusarPedidoEntregador,
   registerPortalAccount,
   requestEntregadorSensitiveChange,
@@ -5590,6 +5591,27 @@ app.post('/api/pedidos/:id/timeout-aceite', requireAuth, requireVerifiedEmail, a
   }
 });
 
+app.post('/api/pedidos/:id/reconvocar-entregador', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    const entregadorId = Number(req.body?.entregadorId ?? 0);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'Pedido inválido.' });
+      return;
+    }
+    const updated = await reconvocarEntregadorPedido(id, entregadorId);
+    if (!updated) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    res.json(updated);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao reconvocar entregador.';
+    res.status(500).json({ error: message });
+  }
+});
+
 app.post('/api/pedidos/:id/coletado', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
@@ -5697,9 +5719,15 @@ app.post('/api/pedidos/:id/chegou-cliente', requireAuth, requireVerifiedEmail, a
       res.status(400).json({ error: 'ID de pedido inválido.' });
       return;
     }
+    const rawLat = req.body?.lat;
+    const rawLng = req.body?.lng;
     const updated = await marcarChegadaClientePedido(
       id,
-      entregadorId && Number.isInteger(entregadorId) ? entregadorId : null
+      entregadorId && Number.isInteger(entregadorId) ? entregadorId : null,
+      {
+        lat: typeof rawLat === 'number' ? rawLat : null,
+        lng: typeof rawLng === 'number' ? rawLng : null,
+      }
     );
     if (!updated) {
       res.status(404).json({ error: 'Pedido não encontrado.' });

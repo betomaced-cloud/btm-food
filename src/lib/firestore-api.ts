@@ -93,6 +93,7 @@ import {
   getAvailableDriversForStore,
   getDriverVehicleDisplayLabel,
   getEffectiveLojaCoverageKm,
+  sanitizeLojaHorariosSemana,
   getPlatformPixConfig,
   getProximityDispatchQueue,
   isAguaEGasCategory,
@@ -105,6 +106,12 @@ import {
   parseDeliveryPricingRules,
   parseDriverVehicleChangeRequests,
   parseGfoodPlatformRules,
+  DRIVER_GPS_ACTION_RADIUS_METERS,
+  DRIVER_GPS_CUSTOMER_BLOCKED_MSG,
+  DRIVER_GPS_STORE_BLOCKED_MSG,
+  STORE_WAIT_FEE_MAX_CENTS,
+  calculateStoreWaitFee,
+  haversineKm,
   parseGiftCardsBtm,
   toCents,
   validateStrongPassword,
@@ -4651,10 +4658,38 @@ export async function executeFirestoreApi<T = unknown>(
     if (patch.climaDeclarado !== undefined) {
       patch.climaDeclaradoEm = nowIso();
     }
+    if ('horariosSemana' in patch) {
+      if (patch.horariosSemana === null) {
+        patch.horariosSemana = null;
+      } else {
+        const sanitizedSchedule = sanitizeLojaHorariosSemana(patch.horariosSemana);
+        if (!sanitizedSchedule) {
+          throw new Error('Horário semanal inválido. Verifique os horários informados.');
+        }
+        patch.horariosSemana = sanitizedSchedule;
+      }
+    }
     if (patch.ativa === true) {
       patch.onlineHeartbeatMs = Date.now();
+      patch.abertaEm = nowIso();
+      patch.pausaMotivo = null;
+      patch.pausadaEm = null;
+      if (body.abertaForaDoHorario !== undefined) {
+        patch.abertaForaDoHorario = Boolean(body.abertaForaDoHorario);
+      } else if (!found.data.ativa) {
+        patch.abertaForaDoHorario = false;
+      }
     } else if (patch.ativa === false) {
       patch.onlineHeartbeatMs = null;
+      patch.abertaForaDoHorario = false;
+      patch.pausadaEm = nowIso();
+      const rawMotivo =
+        typeof body.pausaMotivo === 'string' ? body.pausaMotivo.trim() : '';
+      patch.pausaMotivo = rawMotivo
+        ? rawMotivo.slice(0, 180)
+        : 'Loja pausada manualmente';
+    } else if (body.abertaForaDoHorario !== undefined) {
+      patch.abertaForaDoHorario = Boolean(body.abertaForaDoHorario);
     }
     await putDoc('lojas', found.docId, patch);
     if (editingStoreCoverage) {
@@ -7582,6 +7617,31 @@ export async function executeFirestoreApi<T = unknown>(
         ) {
           throw new Error('Código de entrega de 4 dígitos incorreto.');
         }
+
+        // Validação de GPS em tempo real (até 100m do cliente) quando o entregador finaliza
+        const reqOrigin = String(body.origem ?? '').toUpperCase();
+        if (
+          reqOrigin === 'ENTREGADOR' &&
+          pedido.tipoEntrega !== 'RETIRADA' &&
+          isValidRouteCoord(pedido.destinoLat, pedido.destinoLng)
+        ) {
+          const driverLat =
+            typeof body.lat === 'number' && Number.isFinite(body.lat)
+              ? body.lat
+              : null;
+          const driverLng =
+            typeof body.lng === 'number' && Number.isFinite(body.lng)
+              ? body.lng
+              : null;
+          if (driverLat !== null && driverLng !== null && isValidRouteCoord(driverLat, driverLng)) {
+            const distMeters =
+              haversineKm(pedido.destinoLat, pedido.destinoLng, driverLat, driverLng) * 1000;
+            if (distMeters > DRIVER_GPS_ACTION_RADIUS_METERS) {
+              throw new Error(DRIVER_GPS_CUSTOMER_BLOCKED_MSG);
+            }
+          }
+        }
+
         patch.entregueEm = pedido.entregueEm || nowIso();
         patch.clienteConfirmouRecebimento = Boolean(
           pedido.clienteConfirmouRecebimento
@@ -7608,6 +7668,35 @@ export async function executeFirestoreApi<T = unknown>(
             entRef ? tx.get(entRef) : Promise.resolve(null),
           ]);
           const txPedidoPatch: Record<string, unknown> = { ...patch };
+
+          // Taxa de espera na loja (15 min grátis, R$ 0,40/min extra, máximo R$ 10,00)
+          // Aplicada somente na finalização da corrida: +entregador, -loja (saldo zero no caixa)
+          const savedWaitCents = Math.min(
+            STORE_WAIT_FEE_MAX_CENTS,
+            Math.max(0, toCents(freshP.taxaEsperaLoja))
+          );
+          const computedWait =
+            savedWaitCents > 0
+              ? {
+                  feeCents: savedWaitCents,
+                  totalMinutes: Number(freshP.esperaLojaMinutos ?? 0),
+                }
+              : freshP.chegouLojaEm && freshP.coletadoLojaEm
+              ? calculateStoreWaitFee(freshP.chegouLojaEm, freshP.coletadoLojaEm)
+              : { feeCents: 0, totalMinutes: 0 };
+          const waitFeeCents =
+            freshP.entregadorId && freshP.entregadorOrigem !== 'PROPRIO'
+              ? Math.min(STORE_WAIT_FEE_MAX_CENTS, Math.max(0, computedWait.feeCents))
+              : 0;
+          if (waitFeeCents > 0) {
+            txPedidoPatch.taxaEsperaLoja = fromCents(waitFeeCents).toFixed(2);
+            txPedidoPatch.esperaLojaMinutos =
+              freshP.esperaLojaMinutos ?? computedWait.totalMinutes;
+            patch.taxaEsperaLoja = fromCents(waitFeeCents).toFixed(2);
+            patch.esperaLojaMinutos =
+              freshP.esperaLojaMinutos ?? computedWait.totalMinutes;
+          }
+
           const totalPedidoCents = getPedidoEffectiveTotalCents(freshP);
           const creditoUsadoCents = Math.max(0, toCents(freshP.creditoUsado));
           const cashCollectedCents = isPedidoCashInDriverHand(freshP)
@@ -7626,7 +7715,7 @@ export async function executeFirestoreApi<T = unknown>(
             const valorLojaCents = Math.max(0, toCents(freshP.valorLoja));
             if (isStoreDirectCash) {
               // Loja já recebeu em dinheiro na mão: abate do repasse e lança comissão do app em saldoDevedor
-              const netStoreCents = valorLojaCents - cashCollectedCents;
+              const netStoreCents = valorLojaCents - cashCollectedCents - waitFeeCents;
               tx.set(
                 lojaRef,
                 {
@@ -7640,10 +7729,13 @@ export async function executeFirestoreApi<T = unknown>(
                 { merge: true }
               );
             } else {
+              const netStoreAfterWaitCents = valorLojaCents - waitFeeCents;
               tx.set(
                 lojaRef,
                 {
-                  saldoReceber: fromCents(curLojaReceber + valorLojaCents).toFixed(2),
+                  ...(netStoreAfterWaitCents >= 0
+                    ? { saldoReceber: fromCents(curLojaReceber + netStoreAfterWaitCents).toFixed(2) }
+                    : { saldoDevedor: fromCents(curLojaDevedor + Math.abs(netStoreAfterWaitCents)).toFixed(2) }),
                 },
                 { merge: true }
               );
@@ -7655,9 +7747,9 @@ export async function executeFirestoreApi<T = unknown>(
             const eData = eSnap.data() as Entregador;
             const curEntReceber = Math.max(0, toCents(eData.saldoReceber));
             const curEntDevedor = Math.max(0, toCents(eData.saldoDevedor));
-            const valorEntCents = Math.max(0, toCents(freshP.valorEntregador));
+            const valorEntCents = Math.max(0, toCents(freshP.valorEntregador)) + waitFeeCents;
             if (cashCollectedCents > 0 && !isStoreDirectCash) {
-              // Entregador do App recebeu em dinheiro na mão: desconta o frete dele e lança a diferença em saldoDevedor
+              // Entregador do App recebeu em dinheiro na mão: desconta o frete + espera dele e lança a diferença em saldoDevedor
               const netDriverCents = valorEntCents - cashCollectedCents;
               tx.set(
                 entRef,
@@ -7707,6 +7799,9 @@ export async function executeFirestoreApi<T = unknown>(
       if (!callerCall.authenticated || (!callerCall.isAdm && !ownsStoreForCall)) {
         throw new Error('Acesso negado: apenas a loja titular ou o ADM pode chamar entregador.');
       }
+      if (!callerCall.isAdm && isPedidoLockedByAppDriver(pedido)) {
+        throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
+      }
       if (pedido.status === 'AGUARDANDO_CONFIRMACAO' || !isPedidoConfirmedPaid(pedido)) {
         throw new Error(
           'Pagamento ainda não confirmado pelo cliente. Não é possível chamar entregador para este pedido.'
@@ -7744,6 +7839,9 @@ export async function executeFirestoreApi<T = unknown>(
         action === 'timeout-aceite') &&
       method === 'POST'
     ) {
+      if (action === 'expirar-chamada' && isPedidoLockedByAppDriver(pedido)) {
+        throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
+      }
       const driverId = Number(body.entregadorId ?? pedido.chamadaEntregadorId ?? 0);
       const recusados =
         action === 'expirar-chamada'
@@ -7751,14 +7849,105 @@ export async function executeFirestoreApi<T = unknown>(
           : driverId
           ? Array.from(new Set([...(pedido.recusadoPorIds || []), driverId]))
           : pedido.recusadoPorIds || [];
+
+      const [entregadores, loja, cfgs] = await Promise.all([
+        listCollection<Entregador>('entregadores', 200),
+        findDocById<Loja>('lojas', pedido.lojaId),
+        getConfiguracoesFirestore(),
+      ]);
+      const platformRules = parseGfoodPlatformRules(cfgs);
+      const nextQueue = getProximityDispatchQueue(
+        { ...pedido, recusadoPorIds: recusados },
+        loja?.data,
+        entregadores,
+        platformRules
+      );
+      const nextDriver = nextQueue[0]?.entregador ?? null;
       const shouldRevertToPronto =
-        pedido.status === 'AGUARDANDO_ENTREGADOR' && !pedido.entregadorId;
+        pedido.status === 'AGUARDANDO_ENTREGADOR' && !pedido.entregadorId && !nextDriver;
+      const nowStamp = nowIso();
+      const proximaTentativaEm =
+        action !== 'expirar-chamada' && !nextDriver && recusados.length > 0
+          ? new Date(Date.now() + 60 * 1000).toISOString()
+          : null;
+
       const patch = {
         ...(shouldRevertToPronto ? { status: 'PRONTO' as const } : {}),
         recusadoPorIds: recusados,
-        chamadaEntregadorId: null,
-        chamadaIniciadaEm: null,
-        updatedAt: nowIso(),
+        chamadaEntregadorId: nextDriver ? nextDriver.id : null,
+        chamadaIniciadaEm: nextDriver ? nowStamp : null,
+        proximaTentativaEm,
+        updatedAt: nowStamp,
+      };
+      await putDoc('pedidos', found.docId, patch);
+      return { ...pedido, ...patch } as T;
+    }
+
+    if (action === 'reconvocar-entregador' && method === 'POST') {
+      const callerRetry = await resolveCallerAuthContext();
+      const requestedDriverId = Number(body.entregadorId ?? 0);
+      const ownsRequested =
+        requestedDriverId > 0 && callerRetry.ownedEntregadorIds.has(requestedDriverId);
+      if (
+        !callerRetry.authenticated ||
+        (!callerRetry.isAdm && !ownsRequested && callerRetry.ownedEntregadorIds.size === 0)
+      ) {
+        throw new Error('Acesso negado para reconvocar entregador.');
+      }
+      if (
+        pedido.entregadorId !== null ||
+        (pedido.status !== 'PRONTO' && pedido.status !== 'AGUARDANDO_ENTREGADOR')
+      ) {
+        return pedido as T;
+      }
+
+      const retrySourceIso = pedido.proximaTentativaEm ?? null;
+      const retryTargetMs = retrySourceIso
+        ? new Date(retrySourceIso).getTime()
+        : new Date(pedido.updatedAt ?? pedido.createdAt).getTime() + 60 * 1000;
+      if (Number.isFinite(retryTargetMs) && Date.now() + 1500 < retryTargetMs) {
+        return pedido as T;
+      }
+
+      const [entregadores, loja, cfgs] = await Promise.all([
+        listCollection<Entregador>('entregadores', 200),
+        findDocById<Loja>('lojas', pedido.lojaId),
+        getConfiguracoesFirestore(),
+      ]);
+      const platformRules = parseGfoodPlatformRules(cfgs);
+      const otherAvail = getProximityDispatchQueue(
+        pedido,
+        loja?.data,
+        entregadores,
+        platformRules
+      );
+      if (otherAvail.length > 0) {
+        const nowStamp = nowIso();
+        const patch = {
+          chamadaEntregadorId: otherAvail[0].entregador.id,
+          chamadaIniciadaEm: nowStamp,
+          proximaTentativaEm: null,
+          updatedAt: nowStamp,
+        };
+        await putDoc('pedidos', found.docId, patch);
+        return { ...pedido, ...patch } as T;
+      }
+
+      const freshQueue = getProximityDispatchQueue(
+        { ...pedido, recusadoPorIds: [] },
+        loja?.data,
+        entregadores,
+        platformRules
+      );
+      const targetDriverId =
+        freshQueue[0]?.entregador.id ?? (requestedDriverId > 0 ? requestedDriverId : null);
+      const nowStamp = nowIso();
+      const patch = {
+        recusadoPorIds: [] as number[],
+        chamadaEntregadorId: targetDriverId,
+        chamadaIniciadaEm: targetDriverId ? nowStamp : null,
+        proximaTentativaEm: null,
+        updatedAt: nowStamp,
       };
       await putDoc('pedidos', found.docId, patch);
       return { ...pedido, ...patch } as T;
@@ -7781,10 +7970,20 @@ export async function executeFirestoreApi<T = unknown>(
       if (pedido.status === 'CANCELADO' || pedido.status === 'ENTREGUE') {
         throw new Error(`Pedido em status ${pedido.status} não pode ser coletado.`);
       }
+      const coletadoTs = nowIso();
+      const waitCalc = pedido.chegouLojaEm
+        ? calculateStoreWaitFee(pedido.chegouLojaEm, coletadoTs)
+        : null;
       const patch = {
         status: 'EM_ENTREGA' as const,
-        coletadoLojaEm: nowIso(),
-        updatedAt: nowIso(),
+        coletadoLojaEm: pedido.coletadoLojaEm || coletadoTs,
+        ...(waitCalc
+          ? {
+              esperaLojaMinutos: waitCalc.totalMinutes,
+              taxaEsperaLoja: waitCalc.feeStr,
+            }
+          : {}),
+        updatedAt: coletadoTs,
       };
       await putDoc('pedidos', found.docId, patch);
       return { ...pedido, ...patch } as T;
@@ -7802,12 +8001,38 @@ export async function executeFirestoreApi<T = unknown>(
       if (pedido.status === 'AGUARDANDO_CONFIRMACAO' || !isPedidoConfirmedPaid(pedido)) {
         throw new Error('Pagamento ainda não confirmado pelo cliente.');
       }
+      const lojaDoc = await findDocById<Loja>('lojas', pedido.lojaId);
+      const lojaData = lojaDoc?.data;
+      let distMeters: number | null = null;
+      if (lojaData && isValidRouteCoord(lojaData.lat, lojaData.lng)) {
+        const dLat =
+          typeof body.lat === 'number' && Number.isFinite(body.lat) ? body.lat : null;
+        const dLng =
+          typeof body.lng === 'number' && Number.isFinite(body.lng) ? body.lng : null;
+        if (dLat === null || dLng === null || !isValidRouteCoord(dLat, dLng)) {
+          throw new Error(DRIVER_GPS_STORE_BLOCKED_MSG);
+        }
+        distMeters = Math.round(haversineKm(lojaData.lat, lojaData.lng, dLat, dLng) * 1000);
+        if (distMeters > DRIVER_GPS_ACTION_RADIUS_METERS) {
+          throw new Error(DRIVER_GPS_STORE_BLOCKED_MSG);
+        }
+      }
       const tsArr = nowIso();
+      const chegouLojaEm = pedido.chegouLojaEm || tsArr;
       await putDoc('pedidos', found.docId, {
-        chegouLojaEm: pedido.chegouLojaEm || tsArr,
+        chegouLojaEm,
         updatedAt: tsArr,
       });
-      return { ok: true, arrived: true, chegouLojaEm: pedido.chegouLojaEm || tsArr } as T;
+      return {
+        ok: true,
+        arrived: true,
+        chegou: true,
+        pedidoId: pedido.id,
+        clienteNome: pedido.clienteNome,
+        lojaNome: lojaData?.nome ?? '',
+        distanciaMetros: distMeters,
+        chegouLojaEm,
+      } as T;
     }
 
     if (action === 'chegou-cliente' && method === 'POST') {
@@ -7822,8 +8047,23 @@ export async function executeFirestoreApi<T = unknown>(
       if (pedido.status === 'AGUARDANDO_CONFIRMACAO' || !isPedidoConfirmedPaid(pedido)) {
         throw new Error('Pagamento ainda não confirmado pelo cliente.');
       }
+      if (isValidRouteCoord(pedido.destinoLat, pedido.destinoLng)) {
+        const dLat =
+          typeof body.lat === 'number' && Number.isFinite(body.lat) ? body.lat : null;
+        const dLng =
+          typeof body.lng === 'number' && Number.isFinite(body.lng) ? body.lng : null;
+        if (dLat === null || dLng === null || !isValidRouteCoord(dLat, dLng)) {
+          throw new Error(DRIVER_GPS_CUSTOMER_BLOCKED_MSG);
+        }
+        const distMeters = Math.round(
+          haversineKm(pedido.destinoLat, pedido.destinoLng, dLat, dLng) * 1000
+        );
+        if (distMeters > DRIVER_GPS_ACTION_RADIUS_METERS) {
+          throw new Error(DRIVER_GPS_CUSTOMER_BLOCKED_MSG);
+        }
+      }
       await putDoc('pedidos', found.docId, {
-        chegouClienteEm: nowIso(),
+        chegouClienteEm: pedido.chegouClienteEm || nowIso(),
         updatedAt: nowIso(),
       });
       return { ok: true } as T;

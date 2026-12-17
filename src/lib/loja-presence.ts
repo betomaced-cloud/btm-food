@@ -17,27 +17,47 @@ import {
   FIREBASE_PROJECT_ID,
   OperationType,
 } from './firebase.ts';
-import type { Loja, Pedido } from '../types/btm.ts';
+import {
+  hasConfiguredLojaSchedule,
+  isWithinLojaSchedule,
+  type Loja,
+  type Pedido,
+} from '../types/btm.ts';
 
 const SENTINEL_DOC_ID = '_init';
 const lojaDocIdCache = new Map<number, string>();
 
 /**
- * Verifica se a loja está aberta.
- * A loja permanece aberta inclusive em segundo plano enquanto o lojista estiver logado,
- * fechando automaticamente somente ao clicar em Sair ou quando não estiver logado.
+ * Verifica se a loja está aberta e apta a receber pedidos.
+ * Respeita o horário semanal cadastrado (fechando fora do horário),
+ * exceto quando o lojista confirmou abertura fora do horário normal (`abertaForaDoHorario: true`).
  */
 export function isLojaOnlineAndOpen(
-  loja: Pick<Loja, 'ativa' | 'onlineHeartbeatMs'> | null | undefined
+  loja:
+    | Pick<
+        Loja,
+        'ativa' | 'onlineHeartbeatMs' | 'horariosSemana' | 'abertaForaDoHorario'
+      >
+    | null
+    | undefined,
+  nowDate: Date = new Date()
 ): boolean {
-  return Boolean(loja?.ativa);
+  if (!loja?.ativa) return false;
+  if (
+    hasConfiguredLojaSchedule(loja.horariosSemana) &&
+    !loja.abertaForaDoHorario &&
+    !isWithinLojaSchedule(loja.horariosSemana, nowDate)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 /**
  * Mantém a assinatura de normalização compatível com o restante do app.
  */
 export function normalizeLojaOnlineStatus<T extends Loja>(loja: T): T {
-  const effectiveOpen = Boolean(loja.ativa);
+  const effectiveOpen = isLojaOnlineAndOpen(loja);
   if (loja.ativa === effectiveOpen) {
     return loja;
   }
@@ -99,6 +119,7 @@ export async function closeLojaNowFirestore(lojaId: number): Promise<void> {
       doc(db, 'lojas', docId),
       {
         ativa: false,
+        abertaForaDoHorario: false,
         onlineHeartbeatMs: null,
       },
       { merge: true }
@@ -139,6 +160,7 @@ export function closeLojaImmediatelyKeepalive(params: {
     )}/documents/lojas/${encodeURIComponent(resolvedDocId)}`;
     const paramsQs = new URLSearchParams();
     paramsQs.append('updateMask.fieldPaths', 'ativa');
+    paramsQs.append('updateMask.fieldPaths', 'abertaForaDoHorario');
     paramsQs.append('updateMask.fieldPaths', 'onlineHeartbeatMs');
     if (FIREBASE_API_KEY) {
       paramsQs.append('key', FIREBASE_API_KEY);
@@ -158,6 +180,7 @@ export function closeLojaImmediatelyKeepalive(params: {
         body: JSON.stringify({
           fields: {
             ativa: { booleanValue: false },
+            abertaForaDoHorario: { booleanValue: false },
             onlineHeartbeatMs: { nullValue: null },
           },
         }),
@@ -173,6 +196,7 @@ export function closeLojaImmediatelyKeepalive(params: {
       doc(db, 'lojas', resolvedDocId),
       {
         ativa: false,
+        abertaForaDoHorario: false,
         onlineHeartbeatMs: null,
       },
       { merge: true }
