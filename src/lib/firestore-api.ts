@@ -99,6 +99,9 @@ import {
   sanitizeLojaHorariosSemana,
   getPlatformPixConfig,
   getProximityDispatchQueue,
+  getDriverActiveBatchOrders,
+  canDriverAcceptBatchOrder,
+  calculateBatchAdditionalOrderPayout,
   isAguaEGasCategory,
   isDeliveryCategory,
   isMercadoPagoProdToken,
@@ -7534,7 +7537,7 @@ export async function executeFirestoreApi<T = unknown>(
         patch.entregadorId = null;
       }
       if (nextStatus === 'CANCELADO' && pedido.status !== 'CANCELADO') {
-        const [entFound, cliFound, lojaFound] = await Promise.all([
+        const [entFound, cliFound, lojaFound, allPedidosCancel] = await Promise.all([
           pedido.entregadorId
             ? findDocById<Entregador>('entregadores', pedido.entregadorId)
             : Promise.resolve(null),
@@ -7542,7 +7545,15 @@ export async function executeFirestoreApi<T = unknown>(
             ? resolveClienteDocForSaldo(pedido.clienteId)
             : Promise.resolve(null),
           findDocById<Loja>('lojas', pedido.lojaId),
+          pedido.entregadorId
+            ? listCollection<Pedido>('pedidos', 500)
+            : Promise.resolve([] as Pedido[]),
         ]);
+        const hasOtherActiveAfterCancel = pedido.entregadorId
+          ? getDriverActiveBatchOrders(pedido.entregadorId, allPedidosCancel).some(
+              (o) => o.id !== pedido.id
+            )
+          : false;
 
         const pedidoRef = doc(db, 'pedidos', found.docId);
         const estornoLockRef = doc(db, 'transacoesSaldo', `estorno_pedido_${pedido.id}`);
@@ -7675,7 +7686,7 @@ export async function executeFirestoreApi<T = unknown>(
           if (entRef && eSnap?.exists()) {
             const eData = eSnap.data() as Entregador;
             const entPatch: Record<string, unknown> = {};
-            if (eData.status === 'EM_ROTA') {
+            if (eData.status === 'EM_ROTA' && !hasOtherActiveAfterCancel) {
               entPatch.status = 'ONLINE';
             }
             const driverReversalCents =
@@ -7698,6 +7709,25 @@ export async function executeFirestoreApi<T = unknown>(
           tx.set(pedidoRef, txPedidoPatch, { merge: true });
         });
 
+        // Se o pedido cancelado fazia parte de um lote ativo, reordena as paradas restantes para manter 1ª parada íntegra
+        if (pedido.entregadorId && hasOtherActiveAfterCancel) {
+          const remainingBatch = getDriverActiveBatchOrders(
+            pedido.entregadorId,
+            allPedidosCancel
+          ).filter((o) => o.id !== pedido.id);
+          await Promise.all(
+            remainingBatch.map(async (rem, idx) => {
+              const remDoc = await findDocById<Pedido>('pedidos', rem.id);
+              if (!remDoc) return;
+              await putDoc('pedidos', remDoc.docId, {
+                rotaOrdem: idx + 1,
+                rotaTotalPedidos: remainingBatch.length,
+                updatedAt: tsCancel,
+              }).catch(() => {});
+            })
+          );
+        }
+
         // Remove eventual entrada no Caixa somente se não houve pagamento Pix/Cartão confirmado;
         // se o cliente pagou Pix/Cartão, o valor permanece no Caixa até o ADM concluir a devolução.
         if (!didPedidoReceiveOnlinePayment(pedido)) {
@@ -7710,12 +7740,67 @@ export async function executeFirestoreApi<T = unknown>(
       if (nextStatus === 'EM_ENTREGA' && body.entregadorId) {
         const driverId = Number(body.entregadorId);
         const tsAccept = nowIso();
+        const [ent, allPedidosAccept, cfgsAccept] = await Promise.all([
+          findDocById<Entregador>('entregadores', driverId),
+          listCollection<Pedido>('pedidos', 500),
+          getConfiguracoesFirestore(),
+        ]);
+        const existingActiveBatch = getDriverActiveBatchOrders(
+          driverId,
+          allPedidosAccept
+        ).filter((o) => o.id !== pedido.id);
+
+        const batchEligibility = canDriverAcceptBatchOrder(
+          pedido,
+          existingActiveBatch
+        );
+        if (!batchEligibility.allowed) {
+          throw new Error(
+            batchEligibility.reason ||
+              'Não é possível acumular este pedido na rota atual.'
+          );
+        }
+
         patch.aceitoEntregadorEm = pedido.aceitoEntregadorEm || tsAccept;
         patch.entregadorOrigem = 'APP';
         patch.entregadorId = driverId;
 
+        let batchGroupId = `rota_${pedido.id}`;
+        let nextTotalInBatch = 1;
+        if (existingActiveBatch.length > 0) {
+          const platformRulesAccept = parseGfoodPlatformRules(cfgsAccept);
+          const batchPayout = calculateBatchAdditionalOrderPayout({
+            originalValorEntregadorCents: toCents(pedido.valorEntregador),
+            originalValorAppCents: toCents(pedido.valorApp),
+            legKm: batchEligibility.legKm,
+            includeRouteBonus: true,
+            platformRules: platformRulesAccept,
+          });
+          batchGroupId =
+            existingActiveBatch[0].rotaGrupoId || `rota_${existingActiveBatch[0].id}`;
+          nextTotalInBatch = existingActiveBatch.length + 1;
+          patch.valorEntregador = fromCents(batchPayout.valorEntregadorCents).toFixed(2);
+          patch.valorApp = fromCents(batchPayout.valorAppCents).toFixed(2);
+          patch.rotaGrupoId = batchGroupId;
+          patch.rotaOrdem = nextTotalInBatch;
+          patch.rotaTotalPedidos = nextTotalInBatch;
+          patch.rotaBonusEntregador = fromCents(batchPayout.bonusRotaCents).toFixed(2);
+          patch.rotaTrechoKm = batchPayout.legKm;
+          patch.rotaEconomiaApp = fromCents(batchPayout.economiaAppCents).toFixed(2);
+          // Se o entregador já registrou chegada nesta loja em outro pedido do lote, sincroniza chegada
+          const existingArrivalIso = existingActiveBatch.find((o) => o.chegouLojaEm)?.chegouLojaEm;
+          if (existingArrivalIso && !pedido.chegouLojaEm) {
+            patch.chegouLojaEm = existingArrivalIso;
+          }
+        } else {
+          patch.rotaGrupoId = pedido.rotaGrupoId || batchGroupId;
+          patch.rotaOrdem = pedido.rotaOrdem || 1;
+          patch.rotaTotalPedidos = Math.max(1, Number(pedido.rotaTotalPedidos ?? 1));
+          patch.rotaBonusEntregador = pedido.rotaBonusEntregador ?? '0.00';
+          patch.rotaEconomiaApp = pedido.rotaEconomiaApp ?? '0.00';
+        }
+
         const pedidoRef = doc(db, 'pedidos', found.docId);
-        const ent = await findDocById<Entregador>('entregadores', driverId);
         const entRef = ent ? doc(db, 'entregadores', ent.docId) : null;
 
         await runTransaction(db, async (tx) => {
@@ -7753,6 +7838,22 @@ export async function executeFirestoreApi<T = unknown>(
             tx.set(entRef, { status: 'EM_ROTA', updatedAt: tsAccept }, { merge: true });
           }
         });
+
+        // Sincroniza metadados do lote nos demais pedidos ativos da mesma loja
+        if (existingActiveBatch.length > 0) {
+          await Promise.all(
+            existingActiveBatch.map(async (other, idx) => {
+              const otherDoc = await findDocById<Pedido>('pedidos', other.id);
+              if (!otherDoc) return;
+              await putDoc('pedidos', otherDoc.docId, {
+                rotaGrupoId: batchGroupId,
+                rotaOrdem: other.rotaOrdem ?? idx + 1,
+                rotaTotalPedidos: nextTotalInBatch,
+                updatedAt: tsAccept,
+              }).catch(() => {});
+            })
+          );
+        }
 
         const updatedAcceptPedido = { ...pedido, ...patch } as Pedido;
         if (isPedidoConfirmedPaid(updatedAcceptPedido)) {
@@ -7808,10 +7909,23 @@ export async function executeFirestoreApi<T = unknown>(
         );
         // Credita repasses para loja e entregador em transação (impede crédito duplicado)
         const pedidoRef = doc(db, 'pedidos', found.docId);
-        const lojaDoc = await findDocById<Loja>('lojas', pedido.lojaId);
-        const entDoc = pedido.entregadorId
-          ? await findDocById<Entregador>('entregadores', pedido.entregadorId)
-          : null;
+        const [lojaDoc, entDoc, allPedidosDeliver] = await Promise.all([
+          findDocById<Loja>('lojas', pedido.lojaId),
+          pedido.entregadorId
+            ? findDocById<Entregador>('entregadores', pedido.entregadorId)
+            : Promise.resolve(null),
+          pedido.entregadorId
+            ? listCollection<Pedido>('pedidos', 500)
+            : Promise.resolve([] as Pedido[]),
+        ]);
+        const hasOtherActiveAfterDeliver = pedido.entregadorId
+          ? getDriverActiveBatchOrders(pedido.entregadorId, allPedidosDeliver).some(
+              (o) => o.id !== pedido.id
+            )
+          : false;
+        const nextDriverStatusAfterDeliver = hasOtherActiveAfterDeliver
+          ? 'EM_ROTA'
+          : 'ONLINE';
         await runTransaction(db, async (tx) => {
           const pSnap = await tx.get(pedidoRef);
           const freshP = (pSnap.exists() ? pSnap.data() : pedido) as Pedido;
@@ -7827,25 +7941,34 @@ export async function executeFirestoreApi<T = unknown>(
           const txPedidoPatch: Record<string, unknown> = { ...patch };
 
           // Taxa de espera na loja (15 min grátis, R$ 0,40/min extra, máximo R$ 10,00)
-          // Aplicada somente na finalização da corrida: +entregador, -loja (saldo zero no caixa)
-          const savedWaitCents = Math.min(
-            STORE_WAIT_FEE_MAX_CENTS,
-            Math.max(0, toCents(freshP.taxaEsperaLoja))
-          );
-          const computedWait =
-            savedWaitCents > 0
-              ? {
-                  feeCents: savedWaitCents,
-                  totalMinutes: Number(freshP.esperaLojaMinutos ?? 0),
-                }
-              : freshP.chegouLojaEm && freshP.coletadoLojaEm
-              ? calculateStoreWaitFee(freshP.chegouLojaEm, freshP.coletadoLojaEm)
-              : { feeCents: 0, totalMinutes: 0 };
+          // Em rota múltipla (2º e 3º pedido da mesma loja), não cobra espera duplicada da loja.
+          const isSecondaryBatchOrder = Number(freshP.rotaOrdem ?? 1) > 1;
+          const savedWaitCents = isSecondaryBatchOrder
+            ? 0
+            : Math.min(
+                STORE_WAIT_FEE_MAX_CENTS,
+                Math.max(0, toCents(freshP.taxaEsperaLoja))
+              );
+          const computedWait = isSecondaryBatchOrder
+            ? { feeCents: 0, totalMinutes: 0 }
+            : savedWaitCents > 0
+            ? {
+                feeCents: savedWaitCents,
+                totalMinutes: Number(freshP.esperaLojaMinutos ?? 0),
+              }
+            : freshP.chegouLojaEm && freshP.coletadoLojaEm
+            ? calculateStoreWaitFee(freshP.chegouLojaEm, freshP.coletadoLojaEm)
+            : { feeCents: 0, totalMinutes: 0 };
           const waitFeeCents =
-            freshP.entregadorId && freshP.entregadorOrigem !== 'PROPRIO'
+            !isSecondaryBatchOrder &&
+            freshP.entregadorId &&
+            freshP.entregadorOrigem !== 'PROPRIO'
               ? Math.min(STORE_WAIT_FEE_MAX_CENTS, Math.max(0, computedWait.feeCents))
               : 0;
-          if (waitFeeCents > 0) {
+          if (isSecondaryBatchOrder) {
+            txPedidoPatch.taxaEsperaLoja = '0.00';
+            patch.taxaEsperaLoja = '0.00';
+          } else if (waitFeeCents > 0) {
             txPedidoPatch.taxaEsperaLoja = fromCents(waitFeeCents).toFixed(2);
             txPedidoPatch.esperaLojaMinutos =
               freshP.esperaLojaMinutos ?? computedWait.totalMinutes;
@@ -7911,7 +8034,7 @@ export async function executeFirestoreApi<T = unknown>(
               tx.set(
                 entRef,
                 {
-                  status: 'ONLINE',
+                  status: nextDriverStatusAfterDeliver,
                   ...(netDriverCents > 0
                     ? { saldoReceber: fromCents(curEntReceber + netDriverCents).toFixed(2) }
                     : {}),
@@ -7925,7 +8048,7 @@ export async function executeFirestoreApi<T = unknown>(
               tx.set(
                 entRef,
                 {
-                  status: 'ONLINE',
+                  status: nextDriverStatusAfterDeliver,
                   saldoReceber: fromCents(curEntReceber + valorEntCents).toFixed(2),
                 },
                 { merge: true }
@@ -7933,6 +8056,8 @@ export async function executeFirestoreApi<T = unknown>(
             }
             txPedidoPatch.pagoEntregador = true;
             patch.pagoEntregador = true;
+          } else if (freshP.entregadorId && entRef && eSnap?.exists()) {
+            tx.set(entRef, { status: nextDriverStatusAfterDeliver }, { merge: true });
           }
           tx.set(pedidoRef, txPedidoPatch, { merge: true });
         });
@@ -7964,17 +8089,19 @@ export async function executeFirestoreApi<T = unknown>(
           'Pagamento ainda não confirmado pelo cliente. Não é possível chamar entregador para este pedido.'
         );
       }
-      const [entregadores, loja, cfgs] = await Promise.all([
+      const [entregadores, loja, cfgs, allPedidosCall] = await Promise.all([
         listCollection<Entregador>('entregadores', 200),
         findDocById<Loja>('lojas', pedido.lojaId),
         getConfiguracoesFirestore(),
+        listCollection<Pedido>('pedidos', 500),
       ]);
       const platformRules = parseGfoodPlatformRules(cfgs);
       const avail = getProximityDispatchQueue(
         pedido,
         loja?.data,
         entregadores,
-        platformRules
+        platformRules,
+        allPedidosCall
       );
       const nextDriverId = body.entregadorId
         ? Number(body.entregadorId)
@@ -8022,17 +8149,19 @@ export async function executeFirestoreApi<T = unknown>(
           ? Array.from(new Set([...(pedido.recusadoPorIds || []), driverId]))
           : pedido.recusadoPorIds || [];
 
-      const [entregadores, loja, cfgs] = await Promise.all([
+      const [entregadores, loja, cfgs, allPedidosNext] = await Promise.all([
         listCollection<Entregador>('entregadores', 200),
         findDocById<Loja>('lojas', pedido.lojaId),
         getConfiguracoesFirestore(),
+        listCollection<Pedido>('pedidos', 500),
       ]);
       const platformRules = parseGfoodPlatformRules(cfgs);
       const nextQueue = getProximityDispatchQueue(
         { ...pedido, recusadoPorIds: recusados },
         loja?.data,
         entregadores,
-        platformRules
+        platformRules,
+        allPedidosNext
       );
       const nextDriver = nextQueue[0]?.entregador ?? null;
       const shouldRevertToPronto =
@@ -8081,17 +8210,19 @@ export async function executeFirestoreApi<T = unknown>(
         return pedido as T;
       }
 
-      const [entregadores, loja, cfgs] = await Promise.all([
+      const [entregadores, loja, cfgs, allPedidosRetry] = await Promise.all([
         listCollection<Entregador>('entregadores', 200),
         findDocById<Loja>('lojas', pedido.lojaId),
         getConfiguracoesFirestore(),
+        listCollection<Pedido>('pedidos', 500),
       ]);
       const platformRules = parseGfoodPlatformRules(cfgs);
       const otherAvail = getProximityDispatchQueue(
         pedido,
         loja?.data,
         entregadores,
-        platformRules
+        platformRules,
+        allPedidosRetry
       );
       if (otherAvail.length > 0) {
         const nowStamp = nowIso();
@@ -8109,7 +8240,8 @@ export async function executeFirestoreApi<T = unknown>(
         { ...pedido, recusadoPorIds: [] },
         loja?.data,
         entregadores,
-        platformRules
+        platformRules,
+        allPedidosRetry
       );
       const targetDriverId =
         freshQueue[0]?.entregador.id ?? (requestedDriverId > 0 ? requestedDriverId : null);
@@ -8144,7 +8276,9 @@ export async function executeFirestoreApi<T = unknown>(
       }
       const coletadoTs = nowIso();
       const effectiveColetadoTs = pedido.coletadoLojaEm || coletadoTs;
+      const isSecondaryBatchPickup = Number(pedido.rotaOrdem ?? 1) > 1;
       const shouldComputeWait =
+        !isSecondaryBatchPickup &&
         Boolean(pedido.chegouLojaEm) &&
         (!pedido.coletadoLojaEm || pedido.taxaEsperaLoja == null);
       const waitCalc = shouldComputeWait && pedido.chegouLojaEm
@@ -8153,7 +8287,9 @@ export async function executeFirestoreApi<T = unknown>(
       const patch = {
         status: 'EM_ENTREGA' as const,
         coletadoLojaEm: effectiveColetadoTs,
-        ...(waitCalc
+        ...(isSecondaryBatchPickup
+          ? { taxaEsperaLoja: '0.00' }
+          : waitCalc
           ? {
               esperaLojaMinutos: waitCalc.totalMinutes,
               taxaEsperaLoja: waitCalc.feeStr,
@@ -8199,6 +8335,33 @@ export async function executeFirestoreApi<T = unknown>(
         chegouLojaEm,
         updatedAt: tsArr,
       });
+      // Sincroniza chegada na loja em outros pedidos do mesmo lote (mesmo entregador + mesma loja)
+      if (pedido.entregadorId) {
+        const allPedidosArr = await listCollection<Pedido>('pedidos', 500);
+        const siblingOrders = getDriverActiveBatchOrders(
+          pedido.entregadorId,
+          allPedidosArr
+        ).filter(
+          (o) =>
+            o.id !== pedido.id &&
+            o.lojaId === pedido.lojaId &&
+            !o.coletadoLojaEm &&
+            !o.chegouLojaEm
+        );
+        if (siblingOrders.length > 0) {
+          await Promise.all(
+            siblingOrders.map(async (sib) => {
+              const sibDoc = await findDocById<Pedido>('pedidos', sib.id);
+              if (sibDoc) {
+                await putDoc('pedidos', sibDoc.docId, {
+                  chegouLojaEm,
+                  updatedAt: tsArr,
+                }).catch(() => {});
+              }
+            })
+          );
+        }
+      }
       return {
         ok: true,
         arrived: true,
@@ -8310,9 +8473,20 @@ export async function executeFirestoreApi<T = unknown>(
         rawOutcome === 'NAO_DEVOLVIDO' ? 'NAO_DEVOLVIDO' : 'DEVOLVIDO';
       const ts = nowIso();
       const pedidoRef = doc(db, 'pedidos', found.docId);
-      const entDoc = pedido.entregadorId
-        ? await findDocById<Entregador>('entregadores', pedido.entregadorId)
-        : null;
+      const [entDoc, allPedidosDev] = await Promise.all([
+        pedido.entregadorId
+          ? findDocById<Entregador>('entregadores', pedido.entregadorId)
+          : Promise.resolve(null),
+        pedido.entregadorId
+          ? listCollection<Pedido>('pedidos', 500)
+          : Promise.resolve([] as Pedido[]),
+      ]);
+      const hasOtherActiveAfterDev = pedido.entregadorId
+        ? getDriverActiveBatchOrders(pedido.entregadorId, allPedidosDev).some(
+            (o) => o.id !== pedido.id
+          )
+        : false;
+      const nextDriverStatusAfterDev = hasOtherActiveAfterDev ? 'EM_ROTA' : 'ONLINE';
       const entRef = entDoc ? doc(db, 'entregadores', entDoc.docId) : null;
 
       await runTransaction(db, async (tx) => {
@@ -8341,22 +8515,22 @@ export async function executeFirestoreApi<T = unknown>(
               tx.set(
                 entRef,
                 {
-                  status: 'ONLINE',
+                  status: nextDriverStatusAfterDev,
                   saldoReceber: fromCents(curEntReceber + payout75Cents).toFixed(2),
                 },
                 { merge: true }
               );
               txPedidoPatch.pagoEntregador = true;
             } else {
-              tx.set(entRef, { status: 'ONLINE' }, { merge: true });
+              tx.set(entRef, { status: nextDriverStatusAfterDev }, { merge: true });
             }
           }
         } else {
-          // NAO_DEVOLVIDO: entregador não recebe pela corrida e fica livre
+          // NAO_DEVOLVIDO: entregador não recebe pela corrida e fica livre (se não houver outra parada ativa)
           txPedidoPatch.valorEntregador = '0.00';
           txPedidoPatch.pagoEntregador = false;
           if (freshP.entregadorId && entRef && eSnap?.exists()) {
-            tx.set(entRef, { status: 'ONLINE' }, { merge: true });
+            tx.set(entRef, { status: nextDriverStatusAfterDev }, { merge: true });
           }
         }
 
@@ -8669,10 +8843,23 @@ export async function executeFirestoreApi<T = unknown>(
       }
       const ts = nowIso();
       const pedidoRef = doc(db, 'pedidos', found.docId);
-      const lojaDoc = await findDocById<Loja>('lojas', pedido.lojaId);
-      const entDoc = pedido.entregadorId
-        ? await findDocById<Entregador>('entregadores', pedido.entregadorId)
-        : null;
+      const [lojaDoc, entDoc, allPedidosAdmFin] = await Promise.all([
+        findDocById<Loja>('lojas', pedido.lojaId),
+        pedido.entregadorId
+          ? findDocById<Entregador>('entregadores', pedido.entregadorId)
+          : Promise.resolve(null),
+        pedido.entregadorId
+          ? listCollection<Pedido>('pedidos', 500)
+          : Promise.resolve([] as Pedido[]),
+      ]);
+      const hasOtherActiveAfterAdmFin = pedido.entregadorId
+        ? getDriverActiveBatchOrders(pedido.entregadorId, allPedidosAdmFin).some(
+            (o) => o.id !== pedido.id
+          )
+        : false;
+      const nextDriverStatusAfterAdmFin = hasOtherActiveAfterAdmFin
+        ? 'EM_ROTA'
+        : 'ONLINE';
       const basePatch: Record<string, unknown> = {
         status: 'ENTREGUE',
         entregueEm: pedido.entregueEm || ts,
@@ -8744,7 +8931,7 @@ export async function executeFirestoreApi<T = unknown>(
               tx.set(
                 entRef,
                 {
-                  status: 'ONLINE',
+                  status: nextDriverStatusAfterAdmFin,
                   ...(netDriverCents > 0
                     ? { saldoReceber: fromCents(curEntReceber + netDriverCents).toFixed(2) }
                     : {}),
@@ -8758,7 +8945,7 @@ export async function executeFirestoreApi<T = unknown>(
               tx.set(
                 entRef,
                 {
-                  status: 'ONLINE',
+                  status: nextDriverStatusAfterAdmFin,
                   saldoReceber: fromCents(curEntReceber + valorEntCents).toFixed(2),
                 },
                 { merge: true }
@@ -8767,7 +8954,7 @@ export async function executeFirestoreApi<T = unknown>(
             txPedidoPatch.pagoEntregador = true;
             basePatch.pagoEntregador = true;
           } else {
-            tx.set(entRef, { status: 'ONLINE' }, { merge: true });
+            tx.set(entRef, { status: nextDriverStatusAfterAdmFin }, { merge: true });
           }
         }
         tx.set(pedidoRef, txPedidoPatch, { merge: true });

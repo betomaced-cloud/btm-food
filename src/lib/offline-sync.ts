@@ -399,8 +399,18 @@ export function applyOfflineQueueToBootstrap(
           ent.saldoReceber = (currentSaldo + ganho).toFixed(2);
           if (typeof item.lat === 'number') ent.lat = item.lat;
           if (typeof item.lng === 'number') ent.lng = item.lng;
+          const hasOtherActiveOrders = pedidos.some(
+            (p) =>
+              p.id !== pedido.id &&
+              p.entregadorId === item.entregadorId &&
+              p.status === 'EM_ENTREGA'
+          );
           if (ent.status !== 'RESERVA') {
-            ent.status = ent.gpsAtivo ? 'ONLINE' : 'OFFLINE';
+            ent.status = hasOtherActiveOrders
+              ? 'EM_ROTA'
+              : ent.gpsAtivo
+              ? 'ONLINE'
+              : 'OFFLINE';
           }
         }
       }

@@ -1021,6 +1021,10 @@ export const STORE_WAIT_FREE_MINUTES = 15;
 export const STORE_WAIT_FEE_PER_MIN_CENTS = 40;
 export const STORE_WAIT_FEE_MAX_CENTS = 1000;
 export const DRIVER_GPS_ACTION_RADIUS_METERS = 100;
+export const MAX_DRIVER_BATCH_ORDERS = 3;
+export const MAX_BATCH_DELIVERY_DISTANCE_KM = 3;
+export const BATCH_ROUTE_DRIVER_BONUS_REAIS = 2;
+export const BATCH_ROUTE_DRIVER_BONUS_CENTS = 200;
 export const DRIVER_GPS_STORE_BLOCKED_MSG =
   'Você precisa estar na loja para marcar chegada';
 export const DRIVER_GPS_CUSTOMER_BLOCKED_MSG =
@@ -1153,6 +1157,12 @@ export interface Pedido {
   chegouClienteEm?: string | null;
   esperaLojaMinutos?: number;
   taxaEsperaLoja?: string;
+  rotaGrupoId?: string | null;
+  rotaOrdem?: number | null;
+  rotaTotalPedidos?: number | null;
+  rotaBonusEntregador?: string | null;
+  rotaTrechoKm?: number | null;
+  rotaEconomiaApp?: string | null;
   devolucaoStatus?:
     | ''
     | 'AGUARDANDO_DEVOLUCAO'
@@ -2875,12 +2885,302 @@ export interface ProximityCandidate {
   vehicleMaxKm?: number;
 }
 
+export function hasValidBatchCoords(
+  lat: number | null | undefined,
+  lng: number | null | undefined
+): boolean {
+  return (
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    (lat !== 0 || lng !== 0)
+  );
+}
+
+export function getDriverActiveBatchOrders(
+  driverId: number,
+  pedidosList: Pedido[]
+): Pedido[] {
+  return pedidosList
+    .filter(
+      (p) =>
+        p.entregadorId === driverId &&
+        p.status === 'EM_ENTREGA' &&
+        p.tipoEntrega !== 'RETIRADA' &&
+        p.entregadorOrigem !== 'PROPRIO'
+    )
+    .sort((a, b) => {
+      const ordA = a.rotaOrdem ?? 99;
+      const ordB = b.rotaOrdem ?? 99;
+      if (ordA !== ordB) return ordA - ordB;
+      const timeA = a.aceitoEntregadorEm ? Date.parse(a.aceitoEntregadorEm) : 0;
+      const timeB = b.aceitoEntregadorEm ? Date.parse(b.aceitoEntregadorEm) : 0;
+      if (timeA !== timeB) return timeA - timeB;
+      return a.id - b.id;
+    });
+}
+
+export interface BatchEligibilityResult {
+  allowed: boolean;
+  isBatch: boolean;
+  reason?: string;
+  legKm: number;
+  maxPairDistanceKm: number;
+}
+
+export function canDriverAcceptBatchOrder(
+  candidate: Pick<
+    Pedido,
+    'lojaId' | 'destinoLat' | 'destinoLng' | 'tipoEntrega' | 'entregadorOrigem'
+  >,
+  activeDriverOrders: Array<
+    Pick<
+      Pedido,
+      'id' | 'lojaId' | 'destinoLat' | 'destinoLng' | 'coletadoLojaEm' | 'chegouClienteEm'
+    >
+  >
+): BatchEligibilityResult {
+  if (candidate.tipoEntrega === 'RETIRADA' || candidate.entregadorOrigem === 'PROPRIO') {
+    return {
+      allowed: false,
+      isBatch: false,
+      reason: 'Este pedido não usa entregador do app.',
+      legKm: 0,
+      maxPairDistanceKm: 0,
+    };
+  }
+  if (activeDriverOrders.length === 0) {
+    return { allowed: true, isBatch: false, legKm: 0, maxPairDistanceKm: 0 };
+  }
+  if (activeDriverOrders.length >= MAX_DRIVER_BATCH_ORDERS) {
+    return {
+      allowed: false,
+      isBatch: true,
+      reason: `Limite máximo de ${MAX_DRIVER_BATCH_ORDERS} pedidos simultâneos por rota atingido.`,
+      legKm: 0,
+      maxPairDistanceKm: 0,
+    };
+  }
+  if (!activeDriverOrders.every((o) => o.lojaId === candidate.lojaId)) {
+    return {
+      allowed: false,
+      isBatch: true,
+      reason: 'Você só pode acumular até 3 pedidos quando forem da mesma loja.',
+      legKm: 0,
+      maxPairDistanceKm: 0,
+    };
+  }
+  if (activeDriverOrders.some((o) => Boolean(o.coletadoLojaEm))) {
+    return {
+      allowed: false,
+      isBatch: true,
+      reason:
+        'Você já saiu da loja com o pedido atual. Finalize a rota antes de aceitar novas entregas.',
+      legKm: 0,
+      maxPairDistanceKm: 0,
+    };
+  }
+  if (!hasValidBatchCoords(candidate.destinoLat, candidate.destinoLng)) {
+    return {
+      allowed: false,
+      isBatch: true,
+      reason:
+        'Não foi possível validar a distância de até 3 km entre as entregas (coordenadas do destino ausentes).',
+      legKm: 0,
+      maxPairDistanceKm: 0,
+    };
+  }
+  let maxPairDistanceKm = 0;
+  let minPairDistanceKm = Infinity;
+  for (const existing of activeDriverOrders) {
+    if (!hasValidBatchCoords(existing.destinoLat, existing.destinoLng)) {
+      return {
+        allowed: false,
+        isBatch: true,
+        reason:
+          'Coordenadas da entrega ativa ausentes para validar a distância máxima de 3 km.',
+        legKm: 0,
+        maxPairDistanceKm: 0,
+      };
+    }
+    const pairDist = haversineKm(
+      existing.destinoLat,
+      existing.destinoLng,
+      candidate.destinoLat,
+      candidate.destinoLng
+    );
+    if (pairDist > maxPairDistanceKm) maxPairDistanceKm = pairDist;
+    if (pairDist < minPairDistanceKm) minPairDistanceKm = pairDist;
+    if (pairDist > MAX_BATCH_DELIVERY_DISTANCE_KM) {
+      return {
+        allowed: false,
+        isBatch: true,
+        reason: `A entrega está a ${pairDist.toFixed(1)} km da outra parada (máximo permitido: ${MAX_BATCH_DELIVERY_DISTANCE_KM} km).`,
+        legKm: roundMoney(pairDist),
+        maxPairDistanceKm: roundMoney(pairDist),
+      };
+    }
+  }
+  const nearestDistKm = Number.isFinite(minPairDistanceKm) ? minPairDistanceKm : 0.1;
+  const legKm = Math.max(0.1, Math.round(nearestDistKm * 10) / 10);
+  return {
+    allowed: true,
+    isBatch: true,
+    legKm,
+    maxPairDistanceKm: roundMoney(maxPairDistanceKm),
+  };
+}
+
+export interface OrderedBatchStop {
+  pedido: Pedido;
+  stopNumber: number;
+  legKm: number;
+}
+
+/**
+ * Ordena os pedidos da mesma loja pela rota mais curta a partir da loja
+ * (Loja -> Entrega 1 -> Entrega 2 -> Entrega 3), mantendo no topo paradas
+ * onde o entregador já registrou chegada no cliente.
+ */
+export function orderBatchDeliveriesByProximity(
+  orders: Pedido[],
+  loja?: Pick<Loja, 'lat' | 'lng'> | null
+): OrderedBatchStop[] {
+  if (orders.length <= 1) {
+    return orders.map((p, idx) => ({
+      pedido: p,
+      stopNumber: idx + 1,
+      legKm: Math.max(0, roundMoney(Number(p.distanciaKm ?? 0))),
+    }));
+  }
+
+  const remaining = [...orders];
+  const result: OrderedBatchStop[] = [];
+  let curLat = hasValidBatchCoords(loja?.lat, loja?.lng)
+    ? (loja!.lat as number)
+    : remaining[0].destinoLat;
+  let curLng = hasValidBatchCoords(loja?.lat, loja?.lng)
+    ? (loja!.lng as number)
+    : remaining[0].destinoLng;
+
+  while (remaining.length > 0) {
+    // Se algum pedido já está com "Cheguei no cliente" ativo, prioriza-o primeiro
+    let bestIdx = remaining.findIndex((p) => Boolean(p.chegouClienteEm));
+    let bestDist = 0;
+
+    if (bestIdx === -1) {
+      bestIdx = 0;
+      bestDist = Infinity;
+      for (let i = 0; i < remaining.length; i++) {
+        const p = remaining[i];
+        const d =
+          hasValidBatchCoords(curLat, curLng) &&
+          hasValidBatchCoords(p.destinoLat, p.destinoLng)
+            ? haversineKm(curLat, curLng, p.destinoLat, p.destinoLng)
+            : Number(p.distanciaKm ?? 0) || i;
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+    } else {
+      const p = remaining[bestIdx];
+      bestDist =
+        hasValidBatchCoords(curLat, curLng) &&
+        hasValidBatchCoords(p.destinoLat, p.destinoLng)
+          ? haversineKm(curLat, curLng, p.destinoLat, p.destinoLng)
+          : Number(p.distanciaKm ?? 0);
+    }
+
+    const [chosen] = remaining.splice(bestIdx, 1);
+    const legKm =
+      result.length === 0
+        ? Math.max(0, roundMoney(Number(chosen.distanciaKm ?? bestDist) || 0))
+        : Math.max(0.1, Math.round((Number.isFinite(bestDist) ? bestDist : 0.1) * 10) / 10);
+    result.push({
+      pedido: chosen,
+      stopNumber: result.length + 1,
+      legKm,
+    });
+    if (hasValidBatchCoords(chosen.destinoLat, chosen.destinoLng)) {
+      curLat = chosen.destinoLat;
+      curLng = chosen.destinoLng;
+    }
+  }
+  return result;
+}
+
+export interface BatchPayoutCalculation {
+  valorEntregadorCents: number;
+  valorAppCents: number;
+  economiaAppCents: number;
+  bonusRotaCents: number;
+  legKm: number;
+}
+
+/**
+ * Regra de repasse para pedidos adicionais (2º e 3º) na mesma rota da mesma loja:
+ * - O entregador recebe a taxa inicial do 1º pedido (mantido intacto) + os kms até entregar a última + R$ 2,00 de bônus em cada parada adicional (2ª e 3ª).
+ * - O restante da taxa inicial do 2º e 3º pedidos fica com o App, mantendo fechamento contábil exato (Zero Prejuízo).
+ */
+export function calculateBatchAdditionalOrderPayout(params: {
+  originalValorEntregadorCents: number;
+  originalValorAppCents: number;
+  legKm: number;
+  includeRouteBonus?: boolean;
+  platformRules?: GfoodPlatformRules;
+}): BatchPayoutCalculation {
+  const origDriver = Math.max(0, Math.round(params.originalValorEntregadorCents));
+  const origApp = Math.max(0, Math.round(params.originalValorAppCents));
+  const safeLegKm = Math.max(
+    0.1,
+    Math.round(Math.max(0.1, Number(params.legKm) || 0.1) * 10) / 10
+  );
+  const valorKm =
+    params.platformRules && Number.isFinite(Number(params.platformRules.entregadorAppValorKm))
+      ? Math.max(0, Number(params.platformRules.entregadorAppValorKm))
+      : DEFAULT_ENTREGADOR_APP_VALOR_KM;
+  const taxaEntregadorAppPct = Math.min(
+    100,
+    Math.max(
+      0,
+      params.platformRules && Number.isFinite(Number(params.platformRules.taxaEntregadorAppPct))
+        ? Number(params.platformRules.taxaEntregadorAppPct)
+        : DEFAULT_TAXA_ENTREGADOR_APP_PCT
+    )
+  );
+  const grossKmCents = Math.max(0, toCents(roundMoney(safeLegKm * valorKm)));
+  const kmAppCutCents = Math.round((grossKmCents * taxaEntregadorAppPct) / 100);
+  const netKmDriverCents = Math.max(0, grossKmCents - kmAppCutCents);
+  const bonusRotaCents =
+    params.includeRouteBonus !== false ? BATCH_ROUTE_DRIVER_BONUS_CENTS : 0;
+
+  // Garante que o repasse nunca exceda o valor original do entregador (Zero Prejuízo)
+  const valorEntregadorCents = Math.min(origDriver, netKmDriverCents + bonusRotaCents);
+  const economiaAppCents = Math.max(0, origDriver - valorEntregadorCents);
+  const valorAppCents = origApp + economiaAppCents;
+
+  return {
+    valorEntregadorCents,
+    valorAppCents,
+    economiaAppCents,
+    bonusRotaCents: Math.min(bonusRotaCents, valorEntregadorCents),
+    legKm: safeLegKm,
+  };
+}
+
 export function getAvailableDriversForStore(
   loja: Loja | undefined,
   entregadores: Entregador[],
   recusadoPorIds: number[] = [],
   platformRules?: GfoodPlatformRules,
-  routeDistanceKm?: number | null
+  routeDistanceKm?: number | null,
+  activeOrdersList?: Pedido[],
+  candidatePedido?: Pick<
+    Pedido,
+    'lojaId' | 'destinoLat' | 'destinoLng' | 'tipoEntrega' | 'entregadorOrigem'
+  >
 ): ProximityCandidate[] {
   if (!loja) return [];
   const recusados = new Set(recusadoPorIds);
@@ -2894,14 +3194,23 @@ export function getAvailableDriversForStore(
     .filter((e) => {
       const inativoCooldown =
         e.inativoAte && new Date(e.inativoAte).getTime() > now;
-      return (
-        !inativoCooldown &&
-        e.status === 'ONLINE' &&
-        e.gpsAtivo &&
-        e.lat !== null &&
-        e.lng !== null &&
-        !recusados.has(e.id)
-      );
+      if (
+        inativoCooldown ||
+        !e.gpsAtivo ||
+        e.lat === null ||
+        e.lng === null ||
+        recusados.has(e.id)
+      ) {
+        return false;
+      }
+      if (e.status === 'ONLINE') return true;
+      if (e.status === 'EM_ROTA' && activeOrdersList && candidatePedido) {
+        const driverActive = getDriverActiveBatchOrders(e.id, activeOrdersList);
+        if (driverActive.length > 0) {
+          return canDriverAcceptBatchOrder(candidatePedido, driverActive).allowed;
+        }
+      }
+      return false;
     })
     .map((e) => {
       const reach = getEffectiveDriverMaxKm(e, loja, platformRules);
@@ -2930,7 +3239,8 @@ export function getProximityDispatchQueue(
   pedido: Pedido,
   loja: Loja | undefined,
   entregadores: Entregador[],
-  platformRules?: GfoodPlatformRules
+  platformRules?: GfoodPlatformRules,
+  activeOrdersList?: Pedido[]
 ): ProximityCandidate[] {
   if (!loja) return [];
   if (pedido.tipoEntrega === 'RETIRADA' || pedido.entregadorOrigem === 'PROPRIO') {
@@ -2954,7 +3264,9 @@ export function getProximityDispatchQueue(
     entregadores,
     pedido.recusadoPorIds ?? [],
     platformRules,
-    routeKm
+    routeKm,
+    activeOrdersList,
+    pedido
   ).filter((item) => {
     if (item.distanciaKm > item.maxKm) return false;
     if (routeKm > 0 && routeKm > item.maxKm) return false;

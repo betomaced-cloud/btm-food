@@ -197,6 +197,7 @@ import {
   TERMS_CONFIG_KEY_LOJA,
   type SignatureReviewRecord,
   formatBRL,
+  fromCents,
   getDriverVehicleDisplayLabel,
   resolveTermsClauses,
   isOwnerBypassEmail,
@@ -209,6 +210,7 @@ import {
   maskCpfOrCnpj,
   setMoneyValuesHidden,
   stripDocumentDigits,
+  toCents,
   validateAdultBirthDate,
   validateStrongPassword,
 } from './types/btm.ts';
@@ -7904,18 +7906,44 @@ const BtmfoodWorkspace: React.FC = () => {
                         }),
                       }
                     );
+                    let totalRunCents = Math.max(0, toCents(updated.valorEntregador));
+                    let totalRunCount = 1;
                     setData((prev) => {
                       if (!prev) return prev;
+                      const nextPedidos = prev.pedidos.map((p) =>
+                        p.id === updated.id ? { ...p, ...updated } : p
+                      );
+                      const activeForDriver = nextPedidos.filter(
+                        (p) =>
+                          p.entregadorId === entregadorId &&
+                          p.status === 'EM_ENTREGA' &&
+                          p.tipoEntrega !== 'RETIRADA' &&
+                          p.entregadorOrigem !== 'PROPRIO'
+                      );
+                      if (activeForDriver.length > 0) {
+                        totalRunCount = activeForDriver.length;
+                        totalRunCents = activeForDriver.reduce(
+                          (sum, p) => sum + Math.max(0, toCents(p.valorEntregador)),
+                          0
+                        );
+                      }
                       const nextData: BootstrapData = {
                         ...prev,
-                        pedidos: prev.pedidos.map((p) =>
-                          p.id === updated.id ? { ...p, ...updated } : p
+                        pedidos: nextPedidos,
+                        entregadores: prev.entregadores.map((e) =>
+                          e.id === entregadorId ? { ...e, status: 'EM_ROTA' } : e
                         ),
                       };
                       latestDataRef.current = nextData;
                       return nextData;
                     });
-                    notify('ok', acceptedMessage);
+                    const totalRunLabel = formatBRL(fromCents(totalRunCents));
+                    notify(
+                      'ok',
+                      totalRunCount > 1
+                        ? `Pedido #${pedidoId} adicionado à rota (${totalRunCount} pedidos)! Valor total da corrida: ${totalRunLabel}`
+                        : `Você aceitou o pedido #${pedidoId}! Valor total da corrida: ${totalRunLabel}`
+                    );
                     void silentRefresh();
                   } catch (err: unknown) {
                     if (isNetworkUnavailableError(err)) {

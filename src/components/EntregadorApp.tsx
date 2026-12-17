@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import {
   ALEGRE_ES_CENTER,
+  BATCH_ROUTE_DRIVER_BONUS_REAIS,
   BTMFOOD_ICON_ENTREGADOR_URL,
   BootstrapData,
   DRIVER_CALL_TIMEOUT_MS,
@@ -42,12 +43,17 @@ import {
   DriverVehicleType,
   Entregador,
   Loja,
+  MAX_BATCH_DELIVERY_DISTANCE_KM,
   MAX_DISPATCH_RADIUS_KM,
+  MAX_DRIVER_BATCH_ORDERS,
   Pedido,
+  calculateBatchAdditionalOrderPayout,
   calculateStoreWaitFee,
+  canDriverAcceptBatchOrder,
   formatBRL,
   formatDateTime,
   fromCents,
+  getDriverActiveBatchOrders,
   getDriverVehicleDisplayLabel,
   getEffectiveDriverMaxKm,
   getProximityDispatchQueue,
@@ -59,6 +65,7 @@ import {
   isValidEmail,
   maskCpf,
   normalizeDriverVehicleType,
+  orderBatchDeliveriesByProximity,
   parseAtendimentoSaldoMovs,
   parseCaixaMovimentacoes,
   parseDispatchTimeoutRules,
@@ -529,15 +536,46 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     return map;
   }, [data.lojas]);
 
-  const activeRun = useMemo(() => {
-    if (!activeEntregador) return null;
-    return (
-      data.pedidos.find(
-        (p) =>
-          p.entregadorId === activeEntregador.id && p.status === 'EM_ENTREGA'
-      ) ?? null
-    );
+  const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
+  const [batchPickupBusy, setBatchPickupBusy] = useState(false);
+
+  const activeBatchOrders = useMemo(() => {
+    if (!activeEntregador) return [] as Pedido[];
+    return getDriverActiveBatchOrders(activeEntregador.id, data.pedidos);
   }, [data.pedidos, activeEntregador]);
+
+  const activeBatchStops = useMemo(() => {
+    if (activeBatchOrders.length === 0) return [];
+    const batchLoja = lojaById[activeBatchOrders[0].lojaId];
+    return orderBatchDeliveriesByProximity(activeBatchOrders, batchLoja);
+  }, [activeBatchOrders, lojaById]);
+
+  useEffect(() => {
+    if (activeBatchStops.length === 0) {
+      setSelectedRunId(null);
+      return;
+    }
+    if (
+      selectedRunId === null ||
+      !activeBatchStops.some((s) => s.pedido.id === selectedRunId)
+    ) {
+      setSelectedRunId(activeBatchStops[0].pedido.id);
+    }
+  }, [activeBatchStops, selectedRunId]);
+
+  const activeRun = useMemo(() => {
+    if (activeBatchStops.length === 0) return null;
+    if (selectedRunId !== null) {
+      const found = activeBatchStops.find((s) => s.pedido.id === selectedRunId);
+      if (found) return found.pedido;
+    }
+    return activeBatchStops[0].pedido;
+  }, [activeBatchStops, selectedRunId]);
+
+  const activeStopMeta = useMemo(() => {
+    if (!activeRun) return null;
+    return activeBatchStops.find((s) => s.pedido.id === activeRun.id) ?? null;
+  }, [activeBatchStops, activeRun]);
 
   const activeRunRef = useRef<Pedido | null>(null);
   activeRunRef.current = activeRun;
@@ -887,6 +925,13 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
       loja?: Loja;
       distanciaKm: number;
       queueLength: number;
+      batchPreview?: {
+        legKm: number;
+        maxPairDistanceKm: number;
+        valorEntregadorCents: number;
+        bonusRotaCents: number;
+        nextStopNumber: number;
+      } | null;
     }> = [];
     const waitingOtherOrFar: Array<{
       pedido: (typeof readyOrders)[0];
@@ -900,14 +945,25 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
       return { ringingForMe, waitingOtherOrFar };
     }
 
+    const canAcceptBatchMore =
+      activeEntregador.status === 'EM_ROTA' &&
+      activeBatchOrders.length > 0 &&
+      activeBatchOrders.length < MAX_DRIVER_BATCH_ORDERS &&
+      !activeBatchOrders.some((o) => Boolean(o.coletadoLojaEm));
+
     for (const pedido of readyOrders) {
       const loja = lojaById[pedido.lojaId];
       if (!loja) continue;
 
+      const isBatchCandidate = canAcceptBatchMore
+        ? canDriverAcceptBatchOrder(pedido, activeBatchOrders)
+        : null;
+
       // Regra de raio configurável pelo ADM: quem estiver fora da cobertura não vê o pedido
       if (
         !activeEntregador.gpsAtivo ||
-        activeEntregador.status !== 'ONLINE' ||
+        (activeEntregador.status !== 'ONLINE' &&
+          !(isBatchCandidate && isBatchCandidate.allowed)) ||
         activeEntregador.lat === null ||
         activeEntregador.lng === null
       ) {
@@ -964,7 +1020,8 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
         pedido,
         loja,
         data.entregadores,
-        platformRules
+        platformRules,
+        data.pedidos
       );
       const first = queue[0];
       const queueSummary =
@@ -977,12 +1034,45 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
               .join(' · ')
           : `Nenhum entregador ONLINE compatível no raio de ${myMaxKm} km`;
 
-      if (first && first.entregador.id === activeEntregador.id) {
+      const inQueueAsBatch =
+        Boolean(isBatchCandidate?.allowed) &&
+        queue.some((q) => q.entregador.id === activeEntregador.id) &&
+        (pedido.chamadaEntregadorId === null ||
+          pedido.chamadaEntregadorId === undefined ||
+          pedido.chamadaEntregadorId === activeEntregador.id);
+
+      if ((first && first.entregador.id === activeEntregador.id) || inQueueAsBatch) {
+        const myQueueEntry =
+          queue.find((q) => q.entregador.id === activeEntregador.id) ?? first;
+        let batchPreview: {
+          legKm: number;
+          maxPairDistanceKm: number;
+          valorEntregadorCents: number;
+          bonusRotaCents: number;
+          nextStopNumber: number;
+        } | null = null;
+        if (isBatchCandidate?.allowed && activeBatchOrders.length > 0) {
+          const calc = calculateBatchAdditionalOrderPayout({
+            originalValorEntregadorCents: toCents(pedido.valorEntregador),
+            originalValorAppCents: toCents(pedido.valorApp),
+            legKm: isBatchCandidate.legKm,
+            includeRouteBonus: true,
+            platformRules,
+          });
+          batchPreview = {
+            legKm: calc.legKm,
+            maxPairDistanceKm: isBatchCandidate.maxPairDistanceKm,
+            valorEntregadorCents: calc.valorEntregadorCents,
+            bonusRotaCents: calc.bonusRotaCents,
+            nextStopNumber: activeBatchOrders.length + 1,
+          };
+        }
         ringingForMe.push({
           pedido,
           loja,
-          distanciaKm: first.distanciaKm,
+          distanciaKm: myQueueEntry?.distanciaKm ?? myDistStore,
           queueLength: queue.length,
+          batchPreview,
         });
       } else {
         let reason = `Aguardando fila no alcance de ${myReach.vehicleLabel} (${myMaxKm} km).`;
@@ -1018,7 +1108,14 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     }
 
     return { ringingForMe, waitingOtherOrFar };
-  }, [data.pedidos, data.entregadores, lojaById, activeEntregador, platformRules]);
+  }, [
+    data.pedidos,
+    data.entregadores,
+    lojaById,
+    activeEntregador,
+    platformRules,
+    activeBatchOrders,
+  ]);
 
   const dispatchTimeouts = useMemo(
     () => parseDispatchTimeoutRules(data.configuracoes),
@@ -1032,7 +1129,9 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   const needsLiveTicker =
     dispatchOverview.ringingForMe.length > 0 ||
     hasPendingAloneRetry ||
-    Boolean(activeRun && (!activeRun.coletadoLojaEm || activeRun.chegouClienteEm));
+    activeBatchStops.some(
+      (s) => !s.pedido.coletadoLojaEm || Boolean(s.pedido.chegouClienteEm)
+    );
 
   useEffect(() => {
     if (!needsLiveTicker) return;
@@ -1046,7 +1145,11 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   const triggeredTimeoutKeysRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!activeEntregador || !isOnline || !onTimeoutOrder) return;
-    for (const { pedido, queueLength } of dispatchOverview.ringingForMe) {
+    for (const { pedido, queueLength, batchPreview } of dispatchOverview.ringingForMe) {
+      // Oferta extra de rota múltipla que não está tocando exclusivamente para este entregador não sofre auto-recusa silenciosa
+      if (batchPreview && pedido.chamadaEntregadorId !== activeEntregador.id) {
+        continue;
+      }
       const startedIso = pedido.chamadaIniciadaEm ?? pedido.updatedAt ?? pedido.createdAt;
       const startedMs = new Date(startedIso).getTime();
       if (!Number.isFinite(startedMs)) continue;
@@ -1316,7 +1419,18 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
             >
               <div className="min-w-0 flex-1">
                 <p className="text-sm sm:text-base font-black leading-snug">
-                  📦 Entrega em andamento - Pedido #{activeRun.id} - Toque aqui para voltar
+                  {activeBatchStops.length > 1
+                    ? `📦 Rota Múltipla (${activeBatchStops.length} pedidos) · Total: ${formatBRL(
+                        fromCents(
+                          activeBatchStops.reduce(
+                            (sum, s) => sum + Math.max(0, toCents(s.pedido.valorEntregador)),
+                            0
+                          )
+                        )
+                      )} · Toque para voltar`
+                    : `📦 Entrega em andamento (#${activeRun.id}) · Total: ${formatBRL(
+                        activeRun.valorEntregador
+                      )} · Toque para voltar`}
                 </p>
                 <p className="text-[11px] font-semibold text-white/90 mt-0.5 truncate">
                   {!activeRun.coletadoLojaEm
@@ -1639,13 +1753,17 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
         activeEntregador &&
         activeEntregador.status !== 'RESERVA' && (
           <div className="space-y-6">
-            {/* Mensagem de Entrega Confirmada após finalizar corrida */}
-            {!isShowingDeliveryScreen && entregaConfirmadaInfo && (
+            {/* Mensagem de Entrega Confirmada após finalizar parada/corrida (visível também entre paradas de rota múltipla) */}
+            {entregaConfirmadaInfo && (
               <div className="bg-emerald-50 border-2 border-emerald-500 text-emerald-900 rounded-2xl p-4 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
                   <div>
-                    <p className="text-sm font-bold">Entrega Confirmada</p>
+                    <p className="text-sm font-bold">
+                      {activeBatchStops.length > 0
+                        ? `Parada #${entregaConfirmadaInfo.pedidoId} Entregue!`
+                        : 'Entrega Confirmada'}
+                    </p>
                     <p className="text-xs text-emerald-800">
                       Pedido #{entregaConfirmadaInfo.pedidoId} finalizado (
                       {toCents(entregaConfirmadaInfo.taxaEsperaLoja) > 0
@@ -1654,6 +1772,8 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                       no seu saldo).{' '}
                       {entregaConfirmadaInfo.offlinePending
                         ? 'Salvo no celular e será enviado automaticamente assim que o sinal voltar!'
+                        : activeBatchStops.length > 0
+                        ? `Faltam ${activeBatchStops.length} ${activeBatchStops.length === 1 ? 'entrega' : 'entregas'} nesta rota — próxima parada selecionada abaixo!`
                         : 'Você já está liberado para o próximo pedido!'}
                     </p>
                   </div>
@@ -1774,21 +1894,200 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
               );
               const waitCompleted = arrivedMs !== null && remainingWaitMs <= 0;
 
+              const isMultiBatch = activeBatchStops.length > 1;
+              const uncollectedBatchStops = activeBatchStops.filter(
+                (s) => !s.pedido.coletadoLojaEm
+              );
+              const batchTotalDriverCents = activeBatchStops.reduce(
+                (sum, s) => sum + Math.max(0, toCents(s.pedido.valorEntregador)),
+                0
+              );
+              const batchTotalBonusCents = activeBatchStops.reduce(
+                (sum, s) => sum + Math.max(0, toCents(s.pedido.rotaBonusEntregador)),
+                0
+              );
+              const compatibleBatchOffers = dispatchOverview.ringingForMe.filter(
+                (offer) => Boolean(offer.batchPreview)
+              );
+
               return (
                 <div className="space-y-3.5">
+                  {/* PAINEL FIXO: SEMPRE MOSTRA O VALOR TOTAL DA CORRIDA ASSIM QUE O ENTREGADOR PEGAR A ENTREGA */}
+                  <div className="bg-neutral-950 text-white rounded-3xl p-4 space-y-3 border-2 border-[#FF6A00] shadow-md">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-black uppercase tracking-wider text-[#FF8C3B]">
+                          {isMultiBatch
+                            ? `Rota Múltipla · Mesma Loja (${activeBatchStops.length}/${MAX_DRIVER_BATCH_ORDERS} pedidos)`
+                            : `Corrida Ativa · Pedido #${activeRun.id} (1/${MAX_DRIVER_BATCH_ORDERS})`}
+                        </p>
+                        <p className="text-xs text-neutral-300 font-semibold mt-0.5">
+                          {isMultiBatch
+                            ? 'Siga a ordem das paradas abaixo para não confundir as sacolas.'
+                            : indoParaLoja
+                            ? 'Você pode levar até 3 pedidos desta loja (até 3 km) com +R$ 2,00 em cada parada extra.'
+                            : `Loja: ${lojaAtual?.nome ?? 'Loja'} · Entrega em andamento`}
+                        </p>
+                      </div>
+                      <div className="text-right bg-[#FF6A00]/20 border border-[#FF6A00]/60 rounded-2xl px-3.5 py-2 shrink-0">
+                        <p className="text-[10px] font-extrabold uppercase tracking-wide text-[#FFB076]">
+                          Valor total da corrida
+                        </p>
+                        <p className="text-xl sm:text-2xl font-black font-mono-num text-white leading-tight">
+                          {formatBRL(fromCents(batchTotalDriverCents))}
+                        </p>
+                        {batchTotalBonusCents > 0 && (
+                          <p className="text-[10px] font-extrabold text-emerald-300 mt-0.5">
+                            Inclui +{formatBRL(fromCents(batchTotalBonusCents))} bônus de rota
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {isMultiBatch && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {activeBatchStops.map((stop) => {
+                          const isSelected = stop.pedido.id === activeRun.id;
+                          const stopStageLabel = !stop.pedido.coletadoLojaEm
+                            ? stop.pedido.chegouLojaEm
+                              ? 'Na loja · Coletar'
+                              : 'Ir à loja'
+                            : stop.pedido.chegouClienteEm
+                            ? 'No cliente · Entregar'
+                            : 'A caminho';
+                          const stopBonusCents = Math.max(
+                            0,
+                            toCents(stop.pedido.rotaBonusEntregador)
+                          );
+                          return (
+                            <button
+                              key={stop.pedido.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedRunId(stop.pedido.id);
+                                setCodigoInput('');
+                                setCodigoErro(null);
+                              }}
+                              className={`text-left rounded-2xl p-3 border-2 transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#FF6A00] border-white text-white shadow-sm'
+                                  : 'bg-white/10 border-white/15 text-neutral-100 hover:bg-white/15'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span
+                                  className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-lg ${
+                                    isSelected
+                                      ? 'bg-neutral-950/30 text-white'
+                                      : 'bg-[#FF6A00]/25 text-[#FF9B52]'
+                                  }`}
+                                >
+                                  {stop.stopNumber}ª Parada · #{stop.pedido.id}
+                                </span>
+                                <span className="text-[11px] font-mono-num font-black">
+                                  {formatBRL(stop.pedido.valorEntregador)}
+                                </span>
+                              </div>
+                              <p className="text-sm font-black mt-1.5 truncate">
+                                {stop.pedido.clienteNome || 'Cliente'}
+                              </p>
+                              <p
+                                className={`text-[11px] font-semibold truncate mt-0.5 ${
+                                  isSelected ? 'text-white/90' : 'text-neutral-300'
+                                }`}
+                              >
+                                {stop.pedido.enderecoEntrega}
+                              </p>
+                              <div className="flex items-center justify-between gap-1 mt-1.5 text-[10px] font-extrabold">
+                                <span
+                                  className={
+                                    isSelected ? 'text-white' : 'text-emerald-300'
+                                  }
+                                >
+                                  {stopStageLabel}
+                                  {stopBonusCents > 0 ? ' · +R$ 2' : ''}
+                                </span>
+                                <span className="opacity-85">
+                                  {stop.stopNumber === 1
+                                    ? `${stop.legKm.toFixed(1)} km`
+                                    : `+${stop.legKm.toFixed(1)} km`}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
                   <div className="bg-white border-2 border-[#FF6A00] rounded-3xl p-4 sm:p-5 space-y-4 shadow-md">
                     {/* 1. ENDEREÇO + BOTÃO ÚNICO DE ABRIR GPS */}
                     <div className="space-y-2.5">
                       <div className="space-y-1">
-                        <p className="text-[11px] font-black uppercase tracking-wider text-[#FF6A00]">
-                          {indoParaLoja ? 'Coleta na Loja' : 'Entrega ao Cliente'}
-                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[11px] font-black uppercase tracking-wider text-[#FF6A00]">
+                            {isMultiBatch
+                              ? `Parada ${activeStopMeta?.stopNumber ?? 1} de ${activeBatchStops.length} · ${
+                                  indoParaLoja ? 'Coleta na Loja' : 'Entrega ao Cliente'
+                                }`
+                              : indoParaLoja
+                              ? 'Coleta na Loja'
+                              : 'Entrega ao Cliente'}
+                          </p>
+                          <span className="text-xs font-mono-num font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-lg">
+                            Ganho: {formatBRL(activeRun.valorEntregador)}
+                          </span>
+                        </div>
                         <h2 className="text-lg sm:text-xl font-black text-neutral-950 leading-snug break-words">
                           Endereço: {destinoHeadline}
                         </h2>
                         <p className="text-xs sm:text-sm font-bold text-neutral-700">
                           Cliente: {activeRun.clienteNome || 'Cliente'} · Pedido #{activeRun.id}
                         </p>
+                      </div>
+
+                      {/* CONFERÊNCIA DA SACOLA (evita troca de pedido em entregas múltiplas) */}
+                      <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-3 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-black uppercase tracking-wider text-[#E55600] inline-flex items-center gap-1.5">
+                            <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                            Conferir Sacola · Pedido #{activeRun.id} ({activeRun.clienteNome || 'Cliente'})
+                          </span>
+                          <span
+                            className={`text-[10px] font-black px-2 py-0.5 rounded-lg ${
+                              activeRun.formaPagamento === 'DINHEIRO'
+                                ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                            }`}
+                          >
+                            {activeRun.formaPagamento === 'DINHEIRO'
+                              ? `Cobrar Dinheiro: ${formatBRL(
+                                  Math.max(
+                                    0,
+                                    fromCents(
+                                      Math.max(
+                                        0,
+                                        toCents(activeRun.valorTotal) -
+                                          toCents(activeRun.creditoUsado)
+                                      )
+                                    )
+                                  )
+                                )}`
+                              : 'Pago no App (Não cobrar)'}
+                          </span>
+                        </div>
+                        {Array.isArray(activeRun.itens) && activeRun.itens.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-0.5">
+                            {activeRun.itens.map((it, idx) => (
+                              <span
+                                key={`${activeRun.id}-item-${idx}`}
+                                className="text-xs font-bold text-neutral-900 bg-white border border-[#FFE2CC] rounded-lg px-2 py-0.5"
+                              >
+                                {it.qtd}x {it.nome}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       <a
@@ -1829,6 +2128,8 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                           <CheckCircle2 className="w-4 h-4 shrink-0" />
                           {busy || arrivingStoreBusy
                             ? 'Confirmando...'
+                            : isMultiBatch
+                            ? `Cheguei na Loja (${activeBatchStops.length} pedidos)`
                             : 'Cheguei na Loja'}
                         </button>
                         {!canMarkArrivedAtStore && (
@@ -1848,19 +2149,66 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                             {storeWaitClock}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={async () => {
-                            if (onConfirmPickup) {
-                              await onConfirmPickup(activeRun.id, activeEntregador.id);
-                            }
-                          }}
-                          className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          {busy ? 'Confirmando...' : 'Pedido Coletado · Sair para Entrega'}
-                        </button>
+                        {uncollectedBatchStops.length > 1 ? (
+                          <div className="space-y-2">
+                            <button
+                              type="button"
+                              disabled={busy || batchPickupBusy}
+                              onClick={async () => {
+                                if (!onConfirmPickup || batchPickupBusy) return;
+                                setBatchPickupBusy(true);
+                                try {
+                                  for (const stop of uncollectedBatchStops) {
+                                    await onConfirmPickup(
+                                      stop.pedido.id,
+                                      activeEntregador.id
+                                    );
+                                  }
+                                } finally {
+                                  setBatchPickupBusy(false);
+                                }
+                              }}
+                              className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-4 h-4 shrink-0" />
+                              {busy || batchPickupBusy
+                                ? 'Confirmando coleta...'
+                                : `Coletar Todos os ${uncollectedBatchStops.length} Pedidos e Sair`}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy || batchPickupBusy}
+                              onClick={async () => {
+                                if (onConfirmPickup) {
+                                  await onConfirmPickup(
+                                    activeRun.id,
+                                    activeEntregador.id
+                                  );
+                                }
+                              }}
+                              className="w-full h-10 px-4 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-900 text-xs font-extrabold flex items-center justify-center gap-2 transition-all disabled:opacity-50 cursor-pointer"
+                            >
+                              Coletar só Pedido #{activeRun.id}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              if (onConfirmPickup) {
+                                await onConfirmPickup(
+                                  activeRun.id,
+                                  activeEntregador.id
+                                );
+                              }
+                            }}
+                            className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-4 h-4 shrink-0" />
+                            {busy ? 'Confirmando...' : 'Pedido Coletado · Sair para Entrega'}
+                          </button>
+                        )}
                       </div>
                     ) : !chegouNoCliente ? (
                       <div className="space-y-2">
@@ -1917,15 +2265,17 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                             liveLng
                           );
                           if (ok) {
-                            const waitFeeCents =
-                              toCents(activeRun.taxaEsperaLoja) > 0
-                                ? toCents(activeRun.taxaEsperaLoja)
-                                : activeRun.chegouLojaEm && activeRun.coletadoLojaEm
-                                ? calculateStoreWaitFee(
-                                    activeRun.chegouLojaEm,
-                                    activeRun.coletadoLojaEm
-                                  ).feeCents
-                                : 0;
+                            const isSecondaryStop = Number(activeRun.rotaOrdem ?? 1) > 1;
+                            const waitFeeCents = isSecondaryStop
+                              ? 0
+                              : toCents(activeRun.taxaEsperaLoja) > 0
+                              ? toCents(activeRun.taxaEsperaLoja)
+                              : activeRun.chegouLojaEm && activeRun.coletadoLojaEm
+                              ? calculateStoreWaitFee(
+                                  activeRun.chegouLojaEm,
+                                  activeRun.coletadoLojaEm
+                                ).feeCents
+                              : 0;
                             const totalCents =
                               Math.max(0, toCents(activeRun.valorEntregador)) +
                               Math.max(0, waitFeeCents);
@@ -2193,6 +2543,101 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                         )}
                     </div>
                   )}
+
+                  {/* OFERTA DE ROTA MÚLTIPLA: MESMA LOJA + ATÉ 3 KM (ANTES DE SAIR DA LOJA) */}
+                  {activeBatchStops.length < MAX_DRIVER_BATCH_ORDERS &&
+                    !activeBatchStops.some((s) => Boolean(s.pedido.coletadoLojaEm)) &&
+                    compatibleBatchOffers.length > 0 && (
+                      <section className="bg-[#FFF8F3] border-2 border-[#FF6A00] rounded-3xl p-4 space-y-3 shadow-sm">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-black uppercase tracking-wider text-[#FF6A00] inline-flex items-center gap-1.5">
+                              <BellRing className="w-4 h-4 shrink-0" />
+                              Adicionar à Rota · Mesma Loja (até {MAX_BATCH_DELIVERY_DISTANCE_KM} km)
+                            </p>
+                            <p className="text-[11px] font-semibold text-neutral-700 mt-0.5">
+                              Você pode levar até {MAX_DRIVER_BATCH_ORDERS} pedidos desta loja. Ganha os kms extras +{' '}
+                              {formatBRL(BATCH_ROUTE_DRIVER_BONUS_REAIS)} de bônus na 2ª e na 3ª parada.
+                            </p>
+                          </div>
+                          <span className="text-xs font-black px-2.5 py-1 rounded-xl bg-[#FF6A00] text-white shrink-0">
+                            {activeBatchStops.length}/{MAX_DRIVER_BATCH_ORDERS}
+                          </span>
+                        </div>
+
+                        <div className="space-y-2.5">
+                          {compatibleBatchOffers.map(({ pedido, batchPreview }) => {
+                            const projectedTotalCents =
+                              batchTotalDriverCents +
+                              (batchPreview?.valorEntregadorCents ?? 0);
+                            return (
+                            <div
+                              key={`batch-offer-${pedido.id}`}
+                              className="bg-white border border-[#FFD6BA] rounded-2xl p-3.5 space-y-2.5 shadow-xs"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="text-sm font-black text-neutral-950 truncate">
+                                    Pedido #{pedido.id} · {pedido.clienteNome || 'Cliente'}
+                                  </p>
+                                  <p className="text-xs font-semibold text-neutral-600 mt-0.5 break-words">
+                                    {pedido.enderecoEntrega}
+                                  </p>
+                                  {batchPreview && (
+                                    <p className="text-[11px] font-bold text-[#E55600] mt-1">
+                                      Trecho extra: +{batchPreview.legKm.toFixed(1)} km · Máx. entre entregas:{' '}
+                                      {batchPreview.maxPairDistanceKm.toFixed(1)} km
+                                    </p>
+                                  )}
+                                </div>
+                                {batchPreview && (
+                                  <div className="text-right shrink-0">
+                                    <p className="text-[10px] font-bold uppercase text-neutral-500">
+                                      Você ganha +
+                                    </p>
+                                    <p className="text-base font-black font-mono-num text-emerald-700">
+                                      {formatBRL(fromCents(batchPreview.valorEntregadorCents))}
+                                    </p>
+                                    {batchPreview.bonusRotaCents > 0 && (
+                                      <p className="text-[10px] font-extrabold text-[#FF6A00]">
+                                        inclui +{formatBRL(fromCents(batchPreview.bonusRotaCents))} bônus
+                                      </p>
+                                    )}
+                                    <p className="text-[10px] font-black text-neutral-900 mt-0.5">
+                                      Total corrida: {formatBRL(fromCents(projectedTotalCents))}
+                                    </p>
+                                  </div>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    void onAcceptOrder(pedido.id, activeEntregador.id);
+                                  }}
+                                  className="flex-1 h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+                                >
+                                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                  Adicionar {batchPreview ? `${batchPreview.nextStopNumber}ª Parada` : 'à Rota'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    void onDeclineOrder(pedido.id, activeEntregador.id);
+                                  }}
+                                  className="h-10 px-3.5 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-xs font-extrabold transition-colors disabled:opacity-50 cursor-pointer"
+                                >
+                                  Recusar
+                                </button>
+                              </div>
+                            </div>
+                          );
+                          })}
+                        </div>
+                      </section>
+                    )}
                 </div>
               );
             })()}

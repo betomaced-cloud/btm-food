@@ -63,8 +63,10 @@ import {
   CAIXA_MOVIMENTACOES_CONFIG_KEY,
   CAIXA_PIN_CONFIG_KEY,
   LOJA_LOCKED_BY_DRIVER_ERROR,
+  calculateBatchAdditionalOrderPayout,
   calculateOrderPricing,
   canClienteCancelPedido,
+  canDriverAcceptBatchOrder,
   isPedidoLockedByAppDriver,
   type ClientPricingQuote,
   DEFAULT_GFOOD_STORE_FEE_TABLE,
@@ -1191,6 +1193,17 @@ export async function expireStaleOnlineEntregadores(nowMs: number = Date.now()) 
 }
 
 
+async function hasOtherActiveDriverOrdersDb(
+  driverId: number,
+  excludePedidoId: number
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: pedidos.id })
+    .from(pedidos)
+    .where(and(eq(pedidos.entregadorId, driverId), eq(pedidos.status, 'EM_ENTREGA')));
+  return rows.some((r) => r.id !== excludePedidoId);
+}
+
 async function findEligibleProximityDriversForPedido(params: {
   loja: typeof lojas.$inferSelect | undefined;
   entregadoresList: Array<typeof entregadores.$inferSelect>;
@@ -1238,19 +1251,66 @@ async function findEligibleProximityDriversForPedido(params: {
       )
     : 0;
 
+  const activeDeliveryRows = await db
+    .select({
+      id: pedidos.id,
+      lojaId: pedidos.lojaId,
+      entregadorId: pedidos.entregadorId,
+      destinoLat: pedidos.destinoLat,
+      destinoLng: pedidos.destinoLng,
+      coletadoLojaEm: pedidos.coletadoLojaEm,
+      chegouClienteEm: pedidos.chegouClienteEm,
+      tipoEntrega: pedidos.tipoEntrega,
+      entregadorOrigem: pedidos.entregadorOrigem,
+    })
+    .from(pedidos)
+    .where(eq(pedidos.status, 'EM_ENTREGA'));
+
   const recusados = new Set(recusadoPorIds);
   return entregadoresList
     .filter((e) => {
       const inativoCooldown = e.inativoAte && e.inativoAte.getTime() > nowMs;
-      return (
-        !inativoCooldown &&
-        e.status === 'ONLINE' &&
-        e.gpsAtivo &&
-        isDriverHeartbeatFresh(e.gpsUpdatedAt, nowMs) &&
-        e.lat !== null &&
-        e.lng !== null &&
-        !recusados.has(e.id)
-      );
+      if (
+        inativoCooldown ||
+        !e.gpsAtivo ||
+        !isDriverHeartbeatFresh(e.gpsUpdatedAt, nowMs) ||
+        e.lat === null ||
+        e.lng === null ||
+        recusados.has(e.id)
+      ) {
+        return false;
+      }
+      if (e.status === 'ONLINE') return true;
+      if (e.status === 'EM_ROTA' && hasValidDestino) {
+        const driverActive = activeDeliveryRows
+          .filter(
+            (r) =>
+              r.entregadorId === e.id &&
+              r.tipoEntrega !== 'RETIRADA' &&
+              r.entregadorOrigem !== 'PROPRIO'
+          )
+          .map((r) => ({
+            id: r.id,
+            lojaId: r.lojaId,
+            destinoLat: Number(r.destinoLat ?? 0),
+            destinoLng: Number(r.destinoLng ?? 0),
+            coletadoLojaEm: r.coletadoLojaEm ? r.coletadoLojaEm.toISOString() : null,
+            chegouClienteEm: r.chegouClienteEm ? r.chegouClienteEm.toISOString() : null,
+          }));
+        if (driverActive.length > 0) {
+          return canDriverAcceptBatchOrder(
+            {
+              lojaId: loja.id,
+              destinoLat: destinoLat as number,
+              destinoLng: destinoLng as number,
+              tipoEntrega: tipoEntrega === 'RETIRADA' ? 'RETIRADA' : 'ENTREGA',
+              entregadorOrigem: entregadorOrigem === 'PROPRIO' ? 'PROPRIO' : 'APP',
+            },
+            driverActive
+          ).allowed;
+        }
+      }
+      return false;
     })
     .map((e) => {
       const reach = getEffectiveDriverMaxKm(
@@ -4823,6 +4883,57 @@ export async function updatePedidoStatus(input: {
           }
         }
       }
+
+      // Validação de rota múltipla (até 3 pedidos da mesma loja a até 3 km entre si, antes de sair da loja)
+      const activeBatchRows = await db
+        .select({
+          id: pedidos.id,
+          lojaId: pedidos.lojaId,
+          destinoLat: pedidos.destinoLat,
+          destinoLng: pedidos.destinoLng,
+          coletadoLojaEm: pedidos.coletadoLojaEm,
+          chegouClienteEm: pedidos.chegouClienteEm,
+          tipoEntrega: pedidos.tipoEntrega,
+          entregadorOrigem: pedidos.entregadorOrigem,
+        })
+        .from(pedidos)
+        .where(
+          and(
+            eq(pedidos.entregadorId, nextEntregadorId),
+            eq(pedidos.status, 'EM_ENTREGA')
+          )
+        );
+      const otherActiveBatch = activeBatchRows
+        .filter(
+          (r) =>
+            r.id !== pedido.id &&
+            r.tipoEntrega !== 'RETIRADA' &&
+            r.entregadorOrigem !== 'PROPRIO'
+        )
+        .map((r) => ({
+          id: r.id,
+          lojaId: r.lojaId,
+          destinoLat: Number(r.destinoLat ?? 0),
+          destinoLng: Number(r.destinoLng ?? 0),
+          coletadoLojaEm: r.coletadoLojaEm ? r.coletadoLojaEm.toISOString() : null,
+          chegouClienteEm: r.chegouClienteEm ? r.chegouClienteEm.toISOString() : null,
+        }));
+      const batchCheck = canDriverAcceptBatchOrder(
+        {
+          lojaId: pedido.lojaId,
+          destinoLat: Number(pedido.destinoLat ?? 0),
+          destinoLng: Number(pedido.destinoLng ?? 0),
+          tipoEntrega: 'ENTREGA',
+          entregadorOrigem: nextEntregadorOrigem,
+        },
+        otherActiveBatch
+      );
+      if (!batchCheck.allowed) {
+        throw new ValidationError(
+          batchCheck.reason ||
+            'Não é possível acumular este pedido na rota atual.'
+        );
+      }
     }
 
     // Validação do código de 4 dígitos ao finalizar entrega pelo entregador (entregador próprio da loja não exige código)
@@ -4900,6 +5011,76 @@ export async function updatePedidoStatus(input: {
       nextValorAppStr = toMoneyString(recalculated.ganhoAppTotal);
     }
 
+    // Regra de rota múltipla (2º e 3º pedidos da mesma loja <= 3 km):
+    // Entregador recebe kms do trecho + R$ 2,00 de bônus na rota (no 2º pedido), e o restante da taxa inicial fica para o App.
+    if (
+      nextStatus === 'EM_ENTREGA' &&
+      prevStatus !== 'EM_ENTREGA' &&
+      tipoEntrega === 'ENTREGA' &&
+      nextEntregadorOrigem === 'APP' &&
+      nextEntregadorId
+    ) {
+      const siblingActive = await db
+        .select({
+          id: pedidos.id,
+          lojaId: pedidos.lojaId,
+          destinoLat: pedidos.destinoLat,
+          destinoLng: pedidos.destinoLng,
+          coletadoLojaEm: pedidos.coletadoLojaEm,
+          chegouClienteEm: pedidos.chegouClienteEm,
+          tipoEntrega: pedidos.tipoEntrega,
+          entregadorOrigem: pedidos.entregadorOrigem,
+        })
+        .from(pedidos)
+        .where(
+          and(
+            eq(pedidos.entregadorId, nextEntregadorId),
+            eq(pedidos.status, 'EM_ENTREGA')
+          )
+        );
+      const otherBatch = siblingActive
+        .filter(
+          (r) =>
+            r.id !== pedido.id &&
+            r.tipoEntrega !== 'RETIRADA' &&
+            r.entregadorOrigem !== 'PROPRIO'
+        )
+        .map((r) => ({
+          id: r.id,
+          lojaId: r.lojaId,
+          destinoLat: Number(r.destinoLat ?? 0),
+          destinoLng: Number(r.destinoLng ?? 0),
+          coletadoLojaEm: r.coletadoLojaEm ? r.coletadoLojaEm.toISOString() : null,
+          chegouClienteEm: r.chegouClienteEm ? r.chegouClienteEm.toISOString() : null,
+        }));
+      if (otherBatch.length > 0) {
+        const batchCheckPayout = canDriverAcceptBatchOrder(
+          {
+            lojaId: pedido.lojaId,
+            destinoLat: Number(pedido.destinoLat ?? 0),
+            destinoLng: Number(pedido.destinoLng ?? 0),
+            tipoEntrega: 'ENTREGA',
+            entregadorOrigem: 'APP',
+          },
+          otherBatch
+        );
+        if (batchCheckPayout.allowed) {
+          const cfgsBatch = await db.select().from(configuracoes);
+          const batchPayout = calculateBatchAdditionalOrderPayout({
+            originalValorEntregadorCents: toCents(nextValorEntregadorStr),
+            originalValorAppCents: toCents(nextValorAppStr),
+            legKm: batchCheckPayout.legKm,
+            includeRouteBonus: true,
+            platformRules: parseGfoodPlatformRules(cfgsBatch),
+          });
+          nextValorEntregadorStr = toMoneyString(
+            fromCents(batchPayout.valorEntregadorCents)
+          );
+          nextValorAppStr = toMoneyString(fromCents(batchPayout.valorAppCents));
+        }
+      }
+    }
+
     // Credita loja quando o pedido passa de AGUARDANDO_CONFIRMACAO/NOVO para ACEITO / PRONTO / EM_ENTREGA / ENTREGUE pela primeira vez
     const preAccepted =
       prevStatus === 'AGUARDANDO_CONFIRMACAO' || prevStatus === 'NOVO';
@@ -4964,10 +5145,16 @@ export async function updatePedidoStatus(input: {
         }
       }
       if (pedido.entregadorId) {
-        await db
-          .update(entregadores)
-          .set({ status: 'ONLINE' })
-          .where(eq(entregadores.id, pedido.entregadorId));
+        const stillHasActive = await hasOtherActiveDriverOrdersDb(
+          pedido.entregadorId,
+          pedido.id
+        );
+        if (!stillHasActive) {
+          await db
+            .update(entregadores)
+            .set({ status: 'ONLINE' })
+            .where(eq(entregadores.id, pedido.entregadorId));
+        }
       }
     }
 
@@ -5041,11 +5228,19 @@ export async function updatePedidoStatus(input: {
         .select()
         .from(entregadores)
         .where(eq(entregadores.id, nextEntregadorId));
+      const stillHasOtherActive = await hasOtherActiveDriverOrdersDb(
+        nextEntregadorId,
+        pedido.id
+      );
       const valorEntregador = parseMoney(nextValorEntregadorStr);
       await db
         .update(entregadores)
         .set({
-          status: ent?.gpsAtivo ? 'ONLINE' : 'OFFLINE',
+          status: stillHasOtherActive
+            ? 'EM_ROTA'
+            : ent?.gpsAtivo
+            ? 'ONLINE'
+            : 'OFFLINE',
           ultimaAtividadeEm: new Date(),
           avisoInatividadeEm: null,
           saldoReceber: sql`${entregadores.saldoReceber} + ${toMoneyString(valorEntregador)}::numeric`,
@@ -6201,10 +6396,18 @@ export async function confirmarDevolucaoPedido(input: {
           .select()
           .from(entregadores)
           .where(eq(entregadores.id, driverId));
+        const stillHasOtherActiveDev = await hasOtherActiveDriverOrdersDb(
+          driverId,
+          pedido.id
+        );
         await db
           .update(entregadores)
           .set({
-            status: ent?.gpsAtivo ? 'ONLINE' : 'OFFLINE',
+            status: stillHasOtherActiveDev
+              ? 'EM_ROTA'
+              : ent?.gpsAtivo
+              ? 'ONLINE'
+              : 'OFFLINE',
             ultimaAtividadeEm: now,
             avisoInatividadeEm: null,
             saldoReceber: sql`${entregadores.saldoReceber} + ${payout75Str}::numeric`,
@@ -6333,9 +6536,19 @@ export async function deletePedido(id: number) {
         .select()
         .from(entregadores)
         .where(eq(entregadores.id, pedido.entregadorId));
+      const stillHasOtherActiveDel = await hasOtherActiveDriverOrdersDb(
+        pedido.entregadorId,
+        pedido.id
+      );
       await db
         .update(entregadores)
-        .set({ status: ent?.gpsAtivo ? 'ONLINE' : 'OFFLINE' })
+        .set({
+          status: stillHasOtherActiveDel
+            ? 'EM_ROTA'
+            : ent?.gpsAtivo
+            ? 'ONLINE'
+            : 'OFFLINE',
+        })
         .where(eq(entregadores.id, pedido.entregadorId));
     }
 
