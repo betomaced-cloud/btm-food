@@ -60,6 +60,7 @@ import {
   stopLojaOrderBellAlert,
   unlockLojaBellAudio,
 } from '../lib/lojaOrderBellAudio.ts';
+import lojaDeliveryBackdrop from '../assets/images/loja_delivery_backdrop_1797469935563.jpg';
 import {
   REAL_WEATHER_REFRESH_MS,
   RealWeatherIconKind,
@@ -2702,94 +2703,143 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const freteAtualHome = getLojaFreteProprio(loja);
 
   return (
-    <div className="pb-8 bg-[#FFF9F5] min-h-[calc(100vh-56px)]">
+    <div
+      className={
+        activeSection === 'home'
+          ? 'bg-[#FFF9F5] min-h-[calc(100vh-56px)]'
+          : 'pb-8 bg-[#FFF9F5] min-h-[calc(100vh-56px)]'
+      }
+    >
       {activeSection === 'home' ? (
-        <>
-          {/* Cabeçalho Principal Laranja Profissional */}
-          <div className="bg-gradient-to-br from-[#FF6A00] via-[#FF5C00] to-[#E64D00] text-white pt-3 pb-5 sm:pb-6 px-3.5 sm:px-6 rounded-b-3xl shadow-lg shadow-[#FF6A00]/20">
-            <div className="max-w-5xl mx-auto space-y-3.5">
-              {/* Faixa informativa da cidade atual (sem botão, não clicável) */}
-              <div className="flex items-center gap-2 bg-black/15 border border-white/20 rounded-2xl px-3 py-2">
-                <MapPin className="w-3.5 h-3.5 text-white shrink-0" />
-                <p className="text-[11px] sm:text-xs font-bold text-white/95 truncate">
-                  Você está em{' '}
-                  <strong className="font-extrabold text-white">
-                    {loja.cidade?.trim() || loja.nome}
-                  </strong>
-                </p>
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-white/15 border border-white/30 p-1.5 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
-                    {isSafeImageSrc(loja.imagemUrl) ? (
-                      <img
-                        src={loja.imagemUrl}
-                        alt={loja.nome}
-                        className="w-full h-full object-cover rounded-xl"
-                      />
-                    ) : (
-                      <img
-                        src={BTMFOOD_ICON_LOJA_URL}
-                        alt="BTM Para seus Negócios"
-                        className="w-full h-full object-contain drop-shadow-sm"
-                      />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <h1 className="text-lg sm:text-2xl font-extrabold text-white truncate leading-tight">
-                      {loja.nome}
-                    </h1>
-                    <p className="text-[11px] font-semibold text-white/90 truncate mt-0.5">
-                      {loja.ativa
-                        ? 'Loja online'
-                        : 'Loja pausada · Use o botão abaixo para abrir'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Resumo Rápido de Saldos e Fila (2 cards lado a lado) */}
-              <div className="grid grid-cols-2 gap-2.5 sm:gap-3 pt-3 border-t border-white/20">
-                <div className="text-left bg-white rounded-2xl px-3.5 py-3 sm:px-4 sm:py-3.5 text-neutral-800 shadow-sm min-w-0 flex flex-col justify-between h-full">
-                  <div className="flex items-center justify-between gap-1.5 text-[11px] sm:text-xs text-neutral-500 font-bold">
-                    <span className="truncate">A receber</span>
-                    <Wallet className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
-                  </div>
-                  <p className="text-base sm:text-lg font-extrabold text-[#FF6A00] font-mono-num tabular-nums truncate mt-1 leading-snug">
-                    {formatBRL(loja.saldoReceber)}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => navigateToSection('pedidos')}
-                  className="text-left bg-white/15 hover:bg-white/25 backdrop-blur-xs border border-white/25 rounded-2xl px-3.5 py-3 sm:px-4 sm:py-3.5 text-white transition-colors min-w-0 flex flex-col justify-between h-full cursor-pointer"
-                >
-                  <p className="text-[11px] sm:text-xs text-white/90 font-semibold truncate">
-                    Ativos agora
-                  </p>
-                  <p className="text-base sm:text-lg font-extrabold text-white font-mono-num tabular-nums mt-1 leading-snug">
-                    {totalPedidosAtivos}
-                    <span className="text-[11px] sm:text-xs font-semibold text-white/85 ml-1">
-                      {totalPedidosAtivos === 1 ? 'pedido' : 'pedidos'}
-                    </span>
-                  </p>
-                </button>
-              </div>
-            </div>
+        <div className="relative min-h-[calc(100vh-56px)] overflow-hidden bg-gradient-to-b from-[#FFE6D1] via-[#FFF4EA] to-[#FFEDE0]">
+          {/* Imagem representativa de fundo (delivery / lanche / moto) com filtro laranja suave */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none select-none absolute inset-0 z-0 overflow-hidden"
+          >
+            <img
+              src={lojaDeliveryBackdrop}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-center scale-[1.02]"
+            />
+            {/* Filtro laranja suave + véu claro translúcido para manter leitura perfeita */}
+            <div className="absolute inset-0 bg-[#FF6A00]/22" />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#FFF3E8]/68 via-[#FFF6EE]/76 to-[#FFF4EA]/86 backdrop-blur-[1px]" />
           </div>
 
-          {/* Conteúdo Central da Tela Inicial — Limpo, Laranja e Compatível com Celular */}
-          <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-4 sm:pt-5 space-y-4 w-full overflow-x-clip">
-            {/* Controle Principal: PAUSAR LOJA / ABRIR LOJA + Cronômetro de Inatividade (15 min) */}
-            <div
-              className={`rounded-3xl p-4 sm:p-5 bg-white shadow-sm space-y-3.5 transition-colors ${
-                loja.ativa
-                  ? 'border-2 border-[#FF6A00]/45 shadow-[#FF6A00]/10'
-                  : 'border-2 border-red-500 shadow-red-500/10'
-              }`}
-            >
+          <div className="relative z-10 pb-8">
+            {/* Cabeçalho Principal Laranja Profissional */}
+            <div className="bg-gradient-to-br from-[#FF6A00]/96 via-[#F25600]/96 to-[#CC3E00]/96 backdrop-blur-xs text-white pt-3 pb-5 sm:pb-6 px-3.5 sm:px-6 rounded-b-[28px] shadow-xl shadow-black/15 border-b border-white/15">
+              <div className="max-w-5xl mx-auto space-y-3.5">
+                {/* Faixa informativa da cidade atual (sem botão, não clicável) */}
+                <div className="flex items-center gap-2 bg-black/25 border border-white/20 rounded-2xl px-3 py-2">
+                  <MapPin className="w-3.5 h-3.5 text-white shrink-0" />
+                  <p className="text-[11px] sm:text-xs font-bold text-white/95 truncate">
+                    Você está em{' '}
+                    <strong className="font-extrabold text-white">
+                      {loja.cidade?.trim() || loja.nome}
+                    </strong>
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-white/15 border border-white/30 p-1.5 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
+                      {isSafeImageSrc(loja.imagemUrl) ? (
+                        <img
+                          src={loja.imagemUrl}
+                          alt={loja.nome}
+                          className="w-full h-full object-cover rounded-xl"
+                        />
+                      ) : (
+                        <img
+                          src={BTMFOOD_ICON_LOJA_URL}
+                          alt="BTM Para seus Negócios"
+                          className="w-full h-full object-contain drop-shadow-sm"
+                        />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <h1 className="text-lg sm:text-2xl font-extrabold text-white truncate leading-tight">
+                        {loja.nome}
+                      </h1>
+                      <p className="text-[11px] font-semibold text-white/90 truncate mt-0.5">
+                        {loja.ativa
+                          ? 'Loja online'
+                          : 'Loja pausada · Use o botão abaixo para abrir'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Resumo Rápido de Saldos e Fila (Cartão Premium A receber + Ativos agora) */}
+                <div className="grid grid-cols-12 gap-2.5 sm:gap-3 pt-3 border-t border-white/20">
+                  {/* Card "A receber" em visual de cartão premium laranja */}
+                  <div className="col-span-7 relative overflow-hidden text-left rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 bg-gradient-to-br from-[#FF8F26] via-[#FF5E00] to-[#B83200] border-2 border-white/80 shadow-[0_14px_30px_-8px_rgba(0,0,0,0.45)] ring-1 ring-black/15 min-w-0 flex flex-col justify-between h-full">
+                    {/* Reflexos sutis de cartão premium */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-10 -right-8 w-28 h-28 rounded-full bg-white/25 blur-xl"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -bottom-10 -left-8 w-28 h-28 rounded-full bg-black/25 blur-lg"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-black/15 via-white/10 to-white/20"
+                    />
+
+                    <div className="relative z-10 flex items-center justify-between gap-2">
+                      <span className="text-[11px] sm:text-xs uppercase tracking-wider text-white/95 font-black truncate">
+                        A receber
+                      </span>
+                      <div className="w-8 h-8 rounded-xl bg-black/85 border border-white/30 text-[#FF8533] flex items-center justify-center shadow-sm shrink-0">
+                        <Wallet className="w-4 h-4" />
+                      </div>
+                    </div>
+
+                    <div className="relative z-10 mt-2">
+                      <p className="text-lg sm:text-2xl font-black text-white font-mono-num tabular-nums tracking-tight drop-shadow-xs truncate leading-tight">
+                        {formatBRL(loja.saldoReceber)}
+                      </p>
+                      <div
+                        aria-hidden="true"
+                        className="mt-2 h-1 w-10 rounded-full bg-white/85"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => navigateToSection('pedidos')}
+                    className="col-span-5 text-left bg-black/75 hover:bg-black/85 backdrop-blur-xs border border-white/25 rounded-2xl px-3.5 py-3.5 sm:px-4 sm:py-4 text-white shadow-lg shadow-black/25 transition-colors min-w-0 flex flex-col justify-between h-full cursor-pointer"
+                  >
+                    <p className="text-[11px] sm:text-xs text-white/85 font-bold truncate">
+                      Ativos agora
+                    </p>
+                    <p className="text-lg sm:text-2xl font-black text-white font-mono-num tabular-nums mt-2 leading-tight">
+                      {totalPedidosAtivos}
+                      <span className="block sm:inline text-[11px] sm:text-xs font-semibold text-[#FF8533] sm:ml-1.5">
+                        {totalPedidosAtivos === 1 ? 'pedido' : 'pedidos'}
+                      </span>
+                    </p>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Conteúdo Central da Tela Inicial — Limpo, Laranja e Compatível com Celular */}
+            <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-4 sm:pt-5 space-y-4 w-full overflow-x-clip">
+              {/* Controle Principal: PAUSAR LOJA / ABRIR LOJA + Cronômetro de Inatividade (15 min) */}
+              <div
+                className={`rounded-3xl p-4 sm:p-5 bg-white/95 backdrop-blur-xs shadow-lg space-y-3.5 transition-colors ${
+                  loja.ativa
+                    ? 'border-2 border-[#FF6A00]/45 shadow-black/10'
+                    : 'border-2 border-red-500 shadow-red-500/15'
+                }`}
+              >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
@@ -2983,19 +3033,19 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-between pt-1">
-              <div>
-                <h2 className="text-base sm:text-lg font-extrabold text-neutral-900">
+            <div className="flex items-center justify-between pt-2">
+              <div className="border-l-4 border-[#FF6A00] pl-3">
+                <h2 className="text-base sm:text-lg font-black text-neutral-950 tracking-tight leading-tight">
                   Menu da Loja
                 </h2>
-                <p className="text-xs text-neutral-500">
+                <p className="text-xs font-semibold text-neutral-800 mt-0.5">
                   Escolha uma opção para abrir em tela dedicada
                 </p>
               </div>
             </div>
 
-            {/* Grade de Páginas Separadas — Grid uniforme de 2 colunas */}
-            <div className="grid grid-cols-2 gap-3 sm:gap-4">
+            {/* Grade de Páginas Separadas — Cards Laranja, Branco e Preto com Sombra, Cantos Arredondados e Ícones Maiores */}
+            <div className="grid grid-cols-2 gap-3.5 sm:gap-4">
               {/* 1. Pedidos (SEM PIN) */}
               <button
                 type="button"
@@ -3003,24 +3053,30 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   setPedidosViewTab('ativos');
                   navigateToSection('pedidos');
                 }}
-                className="group bg-white hover:bg-[#FFF5EE] border-2 border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-xs hover:shadow-md hover:shadow-[#FF6A00]/15 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+                className="group relative overflow-hidden bg-white/95 hover:bg-white border-2 border-[#FF6A00]/25 hover:border-[#FF6A00] rounded-3xl p-4 sm:p-5 text-left shadow-lg shadow-black/10 hover:shadow-xl hover:shadow-[#FF6A00]/25 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[148px] sm:min-h-[156px] cursor-pointer"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#E64D00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/30 shrink-0">
-                    <ShoppingBag className="w-5 h-5" />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-[#FF6A00]/10 group-hover:bg-[#FF6A00]/16 transition-colors"
+                />
+                <div className="relative z-10 flex items-start justify-between gap-2">
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#FF6A00] via-[#F25C00] to-[#CC4100] text-white flex items-center justify-center shadow-md shadow-[#FF6A00]/35 ring-1 ring-black/5 group-hover:scale-105 transition-transform shrink-0">
+                    <ShoppingBag className="w-7 h-7" />
                   </div>
-                  <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform shrink-0 mt-1" />
+                  <div className="w-8 h-8 rounded-full bg-[#FFF3EA] group-hover:bg-[#FF6A00] text-[#FF6A00] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
+                    <ChevronRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
+                <div className="relative z-10 min-w-0">
+                  <p className="text-[15px] sm:text-base font-black text-neutral-950 tracking-tight leading-tight">
                     Pedidos
                   </p>
-                  <p className="text-xs text-neutral-500 mt-1 leading-snug">
-                    <strong className="text-[#FF6A00] font-mono-num tabular-nums">
+                  <p className="text-xs text-neutral-600 font-medium mt-1 leading-snug">
+                    <strong className="text-[#FF6A00] font-extrabold font-mono-num tabular-nums">
                       {totalPedidosAtivos}
                     </strong>{' '}
                     ativos ·{' '}
-                    <span className="font-mono-num tabular-nums">
+                    <span className="text-neutral-900 font-bold font-mono-num tabular-nums">
                       {lojaPedidos.length}
                     </span>{' '}
                     no total
@@ -3032,23 +3088,29 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               <button
                 type="button"
                 onClick={() => void requestProtectedSection('cardapio')}
-                className="group bg-white hover:bg-[#FFF5EE] border-2 border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-xs hover:shadow-md hover:shadow-[#FF6A00]/15 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+                className="group relative overflow-hidden bg-white/95 hover:bg-white border-2 border-[#FF6A00]/25 hover:border-[#FF6A00] rounded-3xl p-4 sm:p-5 text-left shadow-lg shadow-black/10 hover:shadow-xl hover:shadow-[#FF6A00]/25 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[148px] sm:min-h-[156px] cursor-pointer"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#E64D00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/30 shrink-0">
-                    <UtensilsCrossed className="w-5 h-5" />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-[#FF6A00]/10 group-hover:bg-[#FF6A00]/16 transition-colors"
+                />
+                <div className="relative z-10 flex items-start justify-between gap-2">
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#FF6A00] via-[#F25C00] to-[#CC4100] text-white flex items-center justify-center shadow-md shadow-[#FF6A00]/35 ring-1 ring-black/5 group-hover:scale-105 transition-transform shrink-0">
+                    <UtensilsCrossed className="w-7 h-7" />
                   </div>
-                  <div className="flex items-center gap-1 mt-1 shrink-0">
-                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/75" />
-                    <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform" />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Lock className="w-3.5 h-3.5 text-neutral-900/65" />
+                    <div className="w-8 h-8 rounded-full bg-[#FFF3EA] group-hover:bg-[#FF6A00] text-[#FF6A00] group-hover:text-white flex items-center justify-center transition-colors">
+                      <ChevronRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
+                    </div>
                   </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
+                <div className="relative z-10 min-w-0">
+                  <p className="text-[15px] sm:text-base font-black text-neutral-950 tracking-tight leading-tight">
                     Cardápio
                   </p>
-                  <p className="text-xs text-neutral-500 mt-1 leading-snug">
-                    <strong className="text-[#FF6A00] font-mono-num tabular-nums">
+                  <p className="text-xs text-neutral-600 font-medium mt-1 leading-snug">
+                    <strong className="text-[#FF6A00] font-extrabold font-mono-num tabular-nums">
                       {cardapioDraft.length}
                     </strong>{' '}
                     {cardapioDraft.length === 1 ? 'produto' : 'produtos'} · Adicionar e editar
@@ -3060,22 +3122,28 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               <button
                 type="button"
                 onClick={() => void requestProtectedSection('entrega')}
-                className="group bg-white hover:bg-[#FFF5EE] border-2 border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-xs hover:shadow-md hover:shadow-[#FF6A00]/15 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+                className="group relative overflow-hidden bg-white/95 hover:bg-white border-2 border-[#FF6A00]/25 hover:border-[#FF6A00] rounded-3xl p-4 sm:p-5 text-left shadow-lg shadow-black/10 hover:shadow-xl hover:shadow-[#FF6A00]/25 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[148px] sm:min-h-[156px] cursor-pointer"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#E64D00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/30 shrink-0">
-                    <Bike className="w-5 h-5" />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-[#FF6A00]/10 group-hover:bg-[#FF6A00]/16 transition-colors"
+                />
+                <div className="relative z-10 flex items-start justify-between gap-2">
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#FF6A00] via-[#F25C00] to-[#CC4100] text-white flex items-center justify-center shadow-md shadow-[#FF6A00]/35 ring-1 ring-black/5 group-hover:scale-105 transition-transform shrink-0">
+                    <Bike className="w-7 h-7" />
                   </div>
-                  <div className="flex items-center gap-1 mt-1 shrink-0">
-                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/75" />
-                    <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform" />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Lock className="w-3.5 h-3.5 text-neutral-900/65" />
+                    <div className="w-8 h-8 rounded-full bg-[#FFF3EA] group-hover:bg-[#FF6A00] text-[#FF6A00] group-hover:text-white flex items-center justify-center transition-colors">
+                      <ChevronRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
+                    </div>
                   </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
+                <div className="relative z-10 min-w-0">
+                  <p className="text-[15px] sm:text-base font-black text-neutral-950 tracking-tight leading-tight">
                     Entrega e Frete
                   </p>
-                  <p className="text-xs text-neutral-500 mt-1 leading-snug truncate">
+                  <p className="text-xs text-neutral-600 font-medium mt-1 leading-snug truncate">
                     {lojaIsDeliveryOwnDriver
                       ? `Própria · ${formatBRL(freteAtualHome.valor_inicial)} + ${formatBRL(freteAtualHome.valor_por_km)}/km`
                       : lojaIsAguaGas
@@ -3089,29 +3157,35 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               <button
                 type="button"
                 onClick={() => navigateToSection('clima')}
-                className="group bg-white hover:bg-[#FFF5EE] border-2 border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-xs hover:shadow-md hover:shadow-[#FF6A00]/15 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+                className="group relative overflow-hidden bg-white/95 hover:bg-white border-2 border-[#FF6A00]/25 hover:border-[#FF6A00] rounded-3xl p-4 sm:p-5 text-left shadow-lg shadow-black/10 hover:shadow-xl hover:shadow-[#FF6A00]/25 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[148px] sm:min-h-[156px] cursor-pointer"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#E64D00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/30 shrink-0">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-[#FF6A00]/10 group-hover:bg-[#FF6A00]/16 transition-colors"
+                />
+                <div className="relative z-10 flex items-start justify-between gap-2">
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#FF6A00] via-[#F25C00] to-[#CC4100] text-white flex items-center justify-center shadow-md shadow-[#FF6A00]/35 ring-1 ring-black/5 group-hover:scale-105 transition-transform shrink-0">
                     {realWeather ? (
-                      renderRealWeatherIcon(realWeather.current.icon, 'w-5 h-5')
+                      renderRealWeatherIcon(realWeather.current.icon, 'w-7 h-7')
                     ) : loja.climaDeclarado === 'MAU_TEMPO' ||
                       regionalWeather.totalMauTempoDrivers > 0 ? (
-                      <CloudRain className="w-5 h-5" />
+                      <CloudRain className="w-7 h-7" />
                     ) : (
-                      <Sun className="w-5 h-5" />
+                      <Sun className="w-7 h-7" />
                     )}
                   </div>
-                  <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform mt-1 shrink-0" />
+                  <div className="w-8 h-8 rounded-full bg-[#FFF3EA] group-hover:bg-[#FF6A00] text-[#FF6A00] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
+                    <ChevronRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
+                <div className="relative z-10 min-w-0">
+                  <p className="text-[15px] sm:text-base font-black text-neutral-950 tracking-tight leading-tight">
                     Clima Sincronizado
                   </p>
-                  <p className="text-xs text-neutral-500 mt-1 leading-snug truncate">
+                  <p className="text-xs text-neutral-600 font-medium mt-1 leading-snug truncate">
                     {realWeather ? (
                       <>
-                        <strong className="text-[#FF6A00] font-mono-num tabular-nums">
+                        <strong className="text-[#FF6A00] font-extrabold font-mono-num tabular-nums">
                           {realWeather.current.tempC}°C
                         </strong>{' '}
                         · {realWeather.current.conditionLabel}
@@ -3129,22 +3203,28 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               <button
                 type="button"
                 onClick={() => void requestProtectedSection('horario')}
-                className="group bg-white hover:bg-[#FFF5EE] border-2 border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-xs hover:shadow-md hover:shadow-[#FF6A00]/15 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+                className="group relative overflow-hidden bg-white/95 hover:bg-white border-2 border-[#FF6A00]/25 hover:border-[#FF6A00] rounded-3xl p-4 sm:p-5 text-left shadow-lg shadow-black/10 hover:shadow-xl hover:shadow-[#FF6A00]/25 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[148px] sm:min-h-[156px] cursor-pointer"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#E64D00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/30 shrink-0">
-                    <Clock className="w-5 h-5" />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-[#FF6A00]/10 group-hover:bg-[#FF6A00]/16 transition-colors"
+                />
+                <div className="relative z-10 flex items-start justify-between gap-2">
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#FF6A00] via-[#F25C00] to-[#CC4100] text-white flex items-center justify-center shadow-md shadow-[#FF6A00]/35 ring-1 ring-black/5 group-hover:scale-105 transition-transform shrink-0">
+                    <Clock className="w-7 h-7" />
                   </div>
-                  <div className="flex items-center gap-1 mt-1 shrink-0">
-                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/75" />
-                    <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform" />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Lock className="w-3.5 h-3.5 text-neutral-900/65" />
+                    <div className="w-8 h-8 rounded-full bg-[#FFF3EA] group-hover:bg-[#FF6A00] text-[#FF6A00] group-hover:text-white flex items-center justify-center transition-colors">
+                      <ChevronRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
+                    </div>
                   </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
+                <div className="relative z-10 min-w-0">
+                  <p className="text-[15px] sm:text-base font-black text-neutral-950 tracking-tight leading-tight">
                     Horário da Loja
                   </p>
-                  <p className="text-xs text-neutral-500 mt-1 leading-snug truncate">
+                  <p className="text-xs text-neutral-600 font-medium mt-1 leading-snug truncate">
                     {lojaScheduleConfigured
                       ? lojaWithinScheduleNow
                         ? `${lojaTodayScheduleLabel} · No horário`
@@ -3158,23 +3238,29 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               <button
                 type="button"
                 onClick={() => void requestProtectedSection('minhas_lojas')}
-                className="group bg-white hover:bg-[#FFF5EE] border-2 border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-xs hover:shadow-md hover:shadow-[#FF6A00]/15 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+                className="group relative overflow-hidden bg-white/95 hover:bg-white border-2 border-[#FF6A00]/25 hover:border-[#FF6A00] rounded-3xl p-4 sm:p-5 text-left shadow-lg shadow-black/10 hover:shadow-xl hover:shadow-[#FF6A00]/25 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[148px] sm:min-h-[156px] cursor-pointer"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#E64D00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/30 shrink-0">
-                    <Building2 className="w-5 h-5" />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-[#FF6A00]/10 group-hover:bg-[#FF6A00]/16 transition-colors"
+                />
+                <div className="relative z-10 flex items-start justify-between gap-2">
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#FF6A00] via-[#F25C00] to-[#CC4100] text-white flex items-center justify-center shadow-md shadow-[#FF6A00]/35 ring-1 ring-black/5 group-hover:scale-105 transition-transform shrink-0">
+                    <Building2 className="w-7 h-7" />
                   </div>
-                  <div className="flex items-center gap-1 mt-1 shrink-0">
-                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/75" />
-                    <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform" />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Lock className="w-3.5 h-3.5 text-neutral-900/65" />
+                    <div className="w-8 h-8 rounded-full bg-[#FFF3EA] group-hover:bg-[#FF6A00] text-[#FF6A00] group-hover:text-white flex items-center justify-center transition-colors">
+                      <ChevronRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
+                    </div>
                   </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
+                <div className="relative z-10 min-w-0">
+                  <p className="text-[15px] sm:text-base font-black text-neutral-950 tracking-tight leading-tight">
                     Minhas Lojas
                   </p>
-                  <p className="text-xs text-neutral-500 mt-1 leading-snug">
-                    <strong className="text-[#FF6A00] font-mono-num tabular-nums">
+                  <p className="text-xs text-neutral-600 font-medium mt-1 leading-snug">
+                    <strong className="text-[#FF6A00] font-extrabold font-mono-num tabular-nums">
                       {myOwnerLojas.length}
                     </strong>{' '}
                     {myOwnerLojas.length === 1
@@ -3186,7 +3272,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </button>
             </div>
           </div>
-        </>
+          </div>
+        </div>
       ) : (
         <>
           {/* Barra Superior de Página Interna com Setinha Laranja para Voltar */}
