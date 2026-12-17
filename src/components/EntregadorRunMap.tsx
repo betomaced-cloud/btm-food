@@ -3,9 +3,13 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   AlertTriangle,
+  ArrowUp,
   Box,
   Compass,
+  CornerUpLeft,
+  CornerUpRight,
   Download,
+  Flag,
   LocateFixed,
   Maximize2,
   Minimize2,
@@ -13,6 +17,7 @@ import {
   Moon,
   Navigation,
   Plus,
+  RotateCcw,
   Sun,
   WifiOff,
   X,
@@ -26,9 +31,12 @@ import {
 } from '../types/btm.ts';
 import {
   type DriverMapTheme,
+  type RouteNavigationStep,
   buildBtmMapStyle,
   fetchOrLoadCachedRoute,
+  formatManeuverDistance,
   getSavedDriverMapTheme,
+  prepareMapLibreWorker,
   registerBtmMapProtocols,
   saveDriverMapTheme,
 } from '../lib/offline-map-packs.ts';
@@ -401,6 +409,10 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const [nextRouteCoords, setNextRouteCoords] = useState<[number, number][]>(
     []
   );
+  const [activeRouteSteps, setActiveRouteSteps] = useState<
+    RouteNavigationStep[]
+  >([]);
+  const [mapReady, setMapReady] = useState(false);
   const [routeMetrics, setRouteMetrics] = useState<{
     toStoreKm: number | null;
     toCustomerKm: number | null;
@@ -573,78 +585,110 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     };
   }, [driverSpeed, driverHeading]);
 
-  // Inicializa o mapa MapLibre 3D com protocolo offline-first
+  // Inicializa o mapa MapLibre 3D com Web Worker garantido (online e offline) e ResizeObserver
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
-    registerBtmMapProtocols();
+    let disposed = false;
+    let resizeObserver: ResizeObserver | null = null;
+    let mapInstance: maplibregl.Map | null = null;
 
-    const map = new maplibregl.Map({
-      container,
-      style: buildBtmMapStyle(themeRef.current),
-      center: [driverPos.lng, driverPos.lat],
-      zoom: 16.6,
-      pitch: is3DRef.current ? 58 : 0,
-      bearing: headingRef.current,
-      maxPitch: 75,
-      minZoom: 10,
-      maxZoom: 20,
-      dragRotate: true,
-      touchZoomRotate: true,
-      touchPitch: true,
-      pitchWithRotate: true,
-      attributionControl: false,
-    });
+    const bootMap = async () => {
+      registerBtmMapProtocols();
+      await prepareMapLibreWorker();
+      if (disposed || !containerRef.current) return;
 
-    mapRef.current = map;
-    lastStyleThemeRef.current = themeRef.current;
+      const map = new maplibregl.Map({
+        container: containerRef.current,
+        style: buildBtmMapStyle(themeRef.current),
+        center: [driverPos.lng, driverPos.lat],
+        zoom: 16.4,
+        pitch: is3DRef.current ? 58 : 0,
+        bearing: headingRef.current,
+        maxPitch: 75,
+        minZoom: 5,
+        maxZoom: 20,
+        dragRotate: true,
+        touchZoomRotate: true,
+        touchPitch: true,
+        pitchWithRotate: true,
+        attributionControl: false,
+      });
 
-    // Pausa o modo seguir automaticamente quando o dedo do entregador arrasta ou gira o mapa
-    const pauseFollowOnUserGesture = (e: { originalEvent?: unknown }) => {
-      if (e.originalEvent && followModeRef.current) {
-        followModeRef.current = false;
-        setFollowMode(false);
+      mapInstance = map;
+      mapRef.current = map;
+      lastStyleThemeRef.current = themeRef.current;
+
+      // Pausa o modo seguir automaticamente quando o dedo do entregador arrasta ou gira o mapa
+      const pauseFollowOnUserGesture = (e: { originalEvent?: unknown }) => {
+        if (e.originalEvent && followModeRef.current) {
+          followModeRef.current = false;
+          setFollowMode(false);
+        }
+      };
+      map.on('dragstart', pauseFollowOnUserGesture);
+      map.on('rotatestart', pauseFollowOnUserGesture);
+      map.on('pitchstart', pauseFollowOnUserGesture);
+
+      const syncLayers = () => {
+        if (disposed) return;
+        setMapReady(true);
+        ensureRouteLayers(
+          map,
+          themeRef.current,
+          activeCoordsRef.current,
+          nextCoordsRef.current
+        );
+      };
+
+      map.on('load', syncLayers);
+      map.on('style.load', syncLayers);
+      map.on('error', () => {
+        // Evita erro silencioso quebrar o GPS em caso de oscilação de rede
+      });
+
+      // Marcador da Motinha Laranja com Caixinha de Entrega (gira no mapa junto com o entregador!)
+      const motoEl = createMotoMarkerElement();
+      const motoMarker = new maplibregl.Marker({
+        element: motoEl,
+        anchor: 'center',
+        rotationAlignment: 'map',
+        pitchAlignment: 'map',
+      })
+        .setLngLat([driverPos.lng, driverPos.lat])
+        .setRotation(headingRef.current)
+        .addTo(map);
+      motoMarkerRef.current = motoMarker;
+
+      // Garante que o canvas WebGL sempre ocupe 100% do container (nunca trava em 0x0)
+      if (typeof ResizeObserver !== 'undefined') {
+        resizeObserver = new ResizeObserver(() => {
+          if (!disposed) {
+            map.resize();
+          }
+        });
+        resizeObserver.observe(containerRef.current);
       }
-    };
-    map.on('dragstart', pauseFollowOnUserGesture);
-    map.on('rotatestart', pauseFollowOnUserGesture);
-    map.on('pitchstart', pauseFollowOnUserGesture);
-
-    const syncLayers = () => {
-      ensureRouteLayers(
-        map,
-        themeRef.current,
-        activeCoordsRef.current,
-        nextCoordsRef.current
-      );
+      window.setTimeout(() => {
+        if (!disposed) map.resize();
+      }, 120);
     };
 
-    map.on('load', syncLayers);
-    map.on('style.load', syncLayers);
-
-    // Marcador da Motinha Laranja com Caixinha de Entrega (gira no mapa junto com o entregador!)
-    const motoEl = createMotoMarkerElement();
-    const motoMarker = new maplibregl.Marker({
-      element: motoEl,
-      anchor: 'center',
-      rotationAlignment: 'map',
-      pitchAlignment: 'map',
-    })
-      .setLngLat([driverPos.lng, driverPos.lat])
-      .setRotation(headingRef.current)
-      .addTo(map);
-    motoMarkerRef.current = motoMarker;
+    void bootMap();
 
     return () => {
+      disposed = true;
+      resizeObserver?.disconnect();
       motoMarkerRef.current?.remove();
       motoMarkerRef.current = null;
       storeMarkerRef.current?.remove();
       storeMarkerRef.current = null;
       customerMarkerRef.current?.remove();
       customerMarkerRef.current = null;
-      map.remove();
+      mapInstance?.remove();
       mapRef.current = null;
+      setMapReady(false);
     };
   }, []);
 
@@ -732,6 +776,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         .addTo(map);
     }
   }, [
+    mapReady,
     storePos?.lat,
     storePos?.lng,
     loja?.nome,
@@ -749,6 +794,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     if (!pedido || !customerPos) {
       setActiveRouteCoords([]);
       setNextRouteCoords([]);
+      setActiveRouteSteps([]);
       return;
     }
 
@@ -773,6 +819,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         if (cancelled) return;
         setActiveRouteCoords(legStore.coordinates);
         setNextRouteCoords(legCustomer.coordinates);
+        setActiveRouteSteps(legStore.steps);
         setRouteMetrics({
           toStoreKm: legStore.distanceKm,
           toCustomerKm: legCustomer.distanceKm,
@@ -789,6 +836,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         if (cancelled) return;
         setActiveRouteCoords(legCustomer.coordinates);
         setNextRouteCoords([]);
+        setActiveRouteSteps(legCustomer.steps);
         setRouteMetrics({
           toStoreKm: null,
           toCustomerKm: legCustomer.distanceKm,
@@ -809,7 +857,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     const map = mapRef.current;
     if (!map) return;
     ensureRouteLayers(map, theme, activeRouteCoords, nextRouteCoords);
-  }, [activeRouteCoords, nextRouteCoords, theme]);
+  }, [mapReady, activeRouteCoords, nextRouteCoords, theme]);
 
   const handleToggleTheme = () => {
     const next: DriverMapTheme = theme === 'light' ? 'dark' : 'light';
@@ -889,11 +937,61 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const activeEtaMin =
     routeMetrics.etaMin ?? Math.max(1, Math.round(activeDistKm * 2.8));
 
+  // Próxima manobra curva a curva (estilo GPS 99 / Waze)
+  const nextManeuver = useMemo(() => {
+    if (!pedido || activeRouteSteps.length === 0) return null;
+    // Procura a próxima manobra relevante além do ponto inicial de partida
+    const upcoming =
+      activeRouteSteps.find((step, idx) => {
+        if (idx === 0 && step.maneuverType === 'depart' && activeRouteSteps.length > 1) {
+          return false;
+        }
+        const distMeters =
+          haversineKm(driverPos.lat, driverPos.lng, step.location[1], step.location[0]) *
+          1000;
+        return distMeters > 18 || step.maneuverType === 'arrive';
+      }) ?? activeRouteSteps[activeRouteSteps.length - 1];
+
+    const distToTurnMeters =
+      haversineKm(
+        driverPos.lat,
+        driverPos.lng,
+        upcoming.location[1],
+        upcoming.location[0]
+      ) * 1000;
+
+    return {
+      step: upcoming,
+      distanceLabel: formatManeuverDistance(distToTurnMeters),
+    };
+  }, [pedido, activeRouteSteps, driverPos.lat, driverPos.lng]);
+
+  const speedKmh = useMemo(() => {
+    if (typeof driverSpeed === 'number' && Number.isFinite(driverSpeed) && driverSpeed > 0.3) {
+      return Math.round(driverSpeed * 3.6);
+    }
+    return 0;
+  }, [driverSpeed]);
+
+  const renderManeuverIcon = (type: string, modifier: string) => {
+    if (type === 'arrive') return <Flag className="w-5 h-5 text-white" />;
+    if (modifier === 'uturn' || type === 'roundabout' || type === 'rotary') {
+      return <RotateCcw className="w-5 h-5 text-white" />;
+    }
+    if (modifier.includes('left')) {
+      return <CornerUpLeft className="w-5 h-5 text-white" />;
+    }
+    if (modifier.includes('right')) {
+      return <CornerUpRight className="w-5 h-5 text-white" />;
+    }
+    return <ArrowUp className="w-5 h-5 text-white" />;
+  };
+
   const destinoTitulo = pedido
     ? goingToStore
       ? loja?.nome || 'Ir até a loja'
       : pedido.clienteNome || 'Entregar ao cliente'
-    : 'Mapa 3D BTMFood';
+    : 'GPS 3D BTMFood';
 
   const destinoSubtitulo = pedido
     ? goingToStore
@@ -911,15 +1009,15 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
 
   return (
     <div className={wrapperClass}>
-      {/* Barra superior estilo 99 (no topo em tela cheia ou cabeçalho compacto embutido) */}
+      {/* Barra superior estilo GPS 99 */}
       <div
-        className={`px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0 ${
+        className={`px-3 py-2.5 flex items-center justify-between gap-2 shrink-0 ${
           isDarkTheme
             ? 'bg-[#1D1924] text-white border-b border-[#FF6A00]/35'
             : 'bg-gradient-to-r from-[#FF6A00] to-[#E85900] text-white'
         }`}
       >
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <div className="w-8 h-8 rounded-xl bg-white/18 flex items-center justify-center shrink-0">
             <Navigation className="w-4 h-4 text-white" />
           </div>
@@ -947,6 +1045,17 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
               Offline
             </span>
           )}
+          {onOpenOfflineMaps && (
+            <button
+              type="button"
+              onClick={onOpenOfflineMaps}
+              title="Filtrar e baixar mapa offline de qualquer cidade do Brasil"
+              className="h-8 px-2.5 rounded-lg bg-white text-[#FF6A00] hover:bg-[#FFF3E8] text-[11px] font-black inline-flex items-center gap-1 shadow-xs cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xs:inline">Cidades BR</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setFullscreen(!isFullscreen)}
@@ -973,7 +1082,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       {/* Área interativa do Mapa 3D MapLibre */}
       <div
         className={`relative w-full overflow-hidden ${
-          isFullscreen ? 'flex-1' : 'h-[320px] sm:h-[380px]'
+          isFullscreen ? 'flex-1' : 'h-[340px] sm:h-[400px]'
         } ${isDarkTheme ? 'bg-[#15131B]' : 'bg-[#FFF8F2]'}`}
       >
         <div
@@ -982,8 +1091,42 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           style={{ touchAction: 'none' }}
         />
 
-        {/* Aviso no topo se houver pacote offline com mais de 7 dias */}
-        {hasOutdatedMapPack && onOpenOfflineMaps && (
+        {/* Banner de Navegação GPS Curva a Curva (estilo 99 / Waze) */}
+        {nextManeuver ? (
+          <div className="absolute top-3 left-3 right-16 z-20 pointer-events-none">
+            <div className="bg-[#1A1622]/95 border-2 border-[#FF6A00] text-white rounded-2xl px-3 py-2 shadow-xl backdrop-blur-xs flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-xl bg-[#FF6A00] flex items-center justify-center shrink-0 shadow-md">
+                {renderManeuverIcon(
+                  nextManeuver.step.maneuverType,
+                  nextManeuver.step.modifier
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline gap-1.5">
+                  <span className="font-mono-num text-sm font-black text-[#FF9447] shrink-0">
+                    {nextManeuver.distanceLabel}
+                  </span>
+                  <span className="text-[10px] font-bold text-white/70 truncate">
+                    {goingToStore ? 'até a loja' : 'até o cliente'}
+                  </span>
+                </div>
+                <p className="text-xs font-extrabold text-white truncate leading-snug">
+                  {nextManeuver.step.instruction}
+                </p>
+              </div>
+            </div>
+            {hasOutdatedMapPack && onOpenOfflineMaps && (
+              <button
+                type="button"
+                onClick={onOpenOfflineMaps}
+                className="mt-1.5 pointer-events-auto bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-black px-2.5 py-1 rounded-lg shadow-lg inline-flex items-center gap-1 cursor-pointer"
+              >
+                <AlertTriangle className="w-3 h-3 shrink-0" />
+                <span>Mapa desatualizado, atualizar</span>
+              </button>
+            )}
+          </div>
+        ) : hasOutdatedMapPack && onOpenOfflineMaps ? (
           <div className="absolute top-3 left-3 right-16 z-20 pointer-events-auto">
             <button
               type="button"
@@ -994,10 +1137,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
               <span className="truncate">Mapa desatualizado, atualizar</span>
             </button>
           </div>
-        )}
-
-        {/* Badges informativos no canto superior esquerdo */}
-        {!hasOutdatedMapPack && (
+        ) : (
           <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 pointer-events-none">
             <span
               className={`px-2.5 py-1 rounded-xl text-[10px] font-black shadow-md backdrop-blur-xs border ${
@@ -1006,7 +1146,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                   : 'bg-white/95 text-[#FF6A00] border-[#FFD6BA]'
               }`}
             >
-              {is3D ? '3D ATIVO' : '2D'} ·{' '}
+              {is3D ? 'GPS 3D ATIVO' : 'GPS 2D'} ·{' '}
               {followMode ? 'Seguindo moto' : 'Mapa livre'}
             </span>
             {!isOnline && downloadedPacksCount > 0 && (
@@ -1111,28 +1251,44 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           )}
         </div>
 
-        {/* Barra flutuante inferior esquerda/direita: Seguir Moto + Baixar Mapa Offline */}
-        <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
-          {onOpenOfflineMaps ? (
-            <button
-              type="button"
-              onClick={onOpenOfflineMaps}
-              className={`pointer-events-auto h-9 px-3 rounded-xl shadow-lg border text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+        {/* Barra flutuante inferior esquerda/direita: Velocímetro GPS + Baixar Cidades BR + Seguir Moto */}
+        <div className="absolute bottom-3 left-3 right-3 z-20 flex items-end justify-between gap-2 pointer-events-none">
+          <div className="flex items-center gap-2 pointer-events-auto">
+            {/* Velocímetro em tempo real (km/h) estilo GPS profissional */}
+            <div
+              className={`w-12 h-12 rounded-2xl shadow-lg border-2 flex flex-col items-center justify-center leading-none ${
                 isDarkTheme
-                  ? 'bg-[#241F2D]/95 border-[#FF6A00]/50 text-[#FFB27A]'
-                  : 'bg-white/95 border-[#FFD6BA] text-[#FF6A00]'
+                  ? 'bg-[#1D1924]/95 border-[#FF6A00] text-white'
+                  : 'bg-white/95 border-[#FF6A00] text-neutral-900'
               }`}
             >
-              <Download className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {downloadedPacksCount > 0
-                  ? `Mapas offline (${downloadedPacksCount})`
-                  : 'Baixar mapa'}
+              <span className="font-mono-num text-base font-black leading-none">
+                {speedKmh}
               </span>
-            </button>
-          ) : (
-            <div />
-          )}
+              <span className="text-[8px] font-black text-[#FF6A00] uppercase mt-0.5">
+                km/h
+              </span>
+            </div>
+
+            {onOpenOfflineMaps && (
+              <button
+                type="button"
+                onClick={onOpenOfflineMaps}
+                className={`h-10 px-3 rounded-xl shadow-lg border text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                  isDarkTheme
+                    ? 'bg-[#241F2D]/95 border-[#FF6A00]/50 text-[#FFB27A]'
+                    : 'bg-white/95 border-[#FFD6BA] text-[#FF6A00]'
+                }`}
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {downloadedPacksCount > 0
+                    ? `Offline (${downloadedPacksCount})`
+                    : 'Baixar mapa'}
+                </span>
+              </button>
+            )}
+          </div>
 
           <button
             type="button"

@@ -105,14 +105,19 @@ export function hasRealAddressText(params: {
 
 /**
  * Tempo máximo sem batimento real de GPS para um entregador ser considerado ONLINE.
- * O app do entregador envia heartbeat a cada 10s enquanto está ativo.
- * 75s tolera oscilações breves de rede móvel sem piscar status, e tira do mapa
- * rapidamente qualquer entregador que fechou o app ou perdeu sinal.
+ * O app do entregador envia heartbeat contínuo (10s em primeiro plano e keep-alive ao voltar/em pausa breve).
+ * 5 minutos tolera tela bloqueada, troca de app e oscilações de sinal 4G/interior sem derrubar o entregador para OFFLINE nos outros apps.
  */
-export const DRIVER_ONLINE_HEARTBEAT_TTL_MS = 75_000;
+export const DRIVER_ONLINE_HEARTBEAT_TTL_MS = 5 * 60 * 1000;
 
 export function parseTimestampToMs(
-  value: string | Date | number | null | undefined
+  value:
+    | string
+    | Date
+    | number
+    | { toMillis?: () => number; toDate?: () => Date; seconds?: number; nanoseconds?: number }
+    | null
+    | undefined
 ): number | null {
   if (value === null || value === undefined) return null;
   if (typeof value === 'number') {
@@ -126,22 +131,44 @@ export function parseTimestampToMs(
     const parsed = Date.parse(value);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
   }
+  if (typeof value === 'object') {
+    if (typeof value.toMillis === 'function') {
+      const ms = value.toMillis();
+      return Number.isFinite(ms) && ms > 0 ? ms : null;
+    }
+    if (typeof value.toDate === 'function') {
+      const ms = value.toDate().getTime();
+      return Number.isFinite(ms) && ms > 0 ? ms : null;
+    }
+    if (typeof value.seconds === 'number' && Number.isFinite(value.seconds)) {
+      const ms =
+        value.seconds * 1000 +
+        Math.floor((typeof value.nanoseconds === 'number' ? value.nanoseconds : 0) / 1e6);
+      return Number.isFinite(ms) && ms > 0 ? ms : null;
+    }
+  }
   return null;
 }
 
 /**
  * Retorna true somente se o último batimento de GPS estiver dentro da janela ativa.
- * Permite até 30s de folga futura para pequenas diferenças de relógio entre cliente e servidor.
+ * Permite até 3 min de folga futura para diferenças de relógio entre celular do entregador e painel ADM/Loja.
  */
 export function isDriverHeartbeatFresh(
-  updatedAt: string | Date | number | null | undefined,
+  updatedAt:
+    | string
+    | Date
+    | number
+    | { toMillis?: () => number; toDate?: () => Date; seconds?: number; nanoseconds?: number }
+    | null
+    | undefined,
   nowMs: number = Date.now(),
   ttlMs: number = DRIVER_ONLINE_HEARTBEAT_TTL_MS
 ): boolean {
   const ts = parseTimestampToMs(updatedAt);
   if (ts === null) return false;
   const ageMs = nowMs - ts;
-  return ageMs >= -30_000 && ageMs <= ttlMs;
+  return ageMs >= -180_000 && ageMs <= ttlMs;
 }
 
 export type EffectiveDriverPresenceStatus =
@@ -160,16 +187,18 @@ export function getEffectiveDriverStatus(
     status: string;
     gpsAtivo?: boolean | null;
     gpsUpdatedAt?: string | Date | number | null;
+    ultimaAtividadeEm?: string | Date | number | null;
   },
   nowMs: number = Date.now(),
   ttlMs: number = DRIVER_ONLINE_HEARTBEAT_TTL_MS
 ): EffectiveDriverPresenceStatus {
   if (ent.status === 'RESERVA') return 'RESERVA';
   if (ent.status === 'EM_ROTA') return 'EM_ROTA';
+  const latestBeat = ent.gpsUpdatedAt ?? ent.ultimaAtividadeEm ?? null;
   if (
     ent.status === 'ONLINE' &&
     Boolean(ent.gpsAtivo) &&
-    isDriverHeartbeatFresh(ent.gpsUpdatedAt, nowMs, ttlMs)
+    isDriverHeartbeatFresh(latestBeat, nowMs, ttlMs)
   ) {
     return 'ONLINE';
   }

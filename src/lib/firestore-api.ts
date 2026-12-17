@@ -5075,10 +5075,20 @@ export async function executeFirestoreApi<T = unknown>(
     if (!caller.isAdm && (nextStatus === 'RESERVA' || found.data.status === 'RESERVA')) {
       throw new Error('Apenas administradores podem alterar o status de reserva.');
     }
+    const isNowOnline = nextStatus === 'ONLINE' || nextStatus === 'EM_ROTA';
+    const stamp = nowIso();
     await putDoc('entregadores', found.docId, {
       status: nextStatus,
-      gpsAtivo: nextStatus === 'ONLINE' || nextStatus === 'EM_ROTA',
-      ultimaAtividadeEm: nowIso(),
+      gpsAtivo: isNowOnline,
+      ...(isNowOnline ? { gpsUpdatedAt: stamp } : {}),
+      ultimaAtividadeEm: stamp,
+    });
+    void syncDriverGpsToFirestore({
+      entregadorId: id,
+      online: isNowOnline,
+      lat: found.data.lat ?? null,
+      lng: found.data.lng ?? null,
+      nome: found.data.nome,
     });
     return { ok: true, status: nextStatus } as T;
   }
@@ -6416,16 +6426,26 @@ export async function executeFirestoreApi<T = unknown>(
 
   if (pathname === '/api/suporte' && method === 'POST') {
     const id = generateNumericId();
+    const assuntoClean = String(body.assunto ?? 'Suporte BTMFood').trim().slice(0, 160);
+    const isRobotResolved =
+      body.status === 'RESOLVIDO' && assuntoClean.startsWith('[RESOLVIDO ROBÔ');
     const chamado: ChamadoSuporte = {
       id,
       origem: (body.origem as ChamadoSuporte['origem']) || 'CLIENTE',
       remetenteNome: String(
         body.remetenteNome || auth.currentUser?.displayName || 'Usuário'
       ).trim(),
-      assunto: String(body.assunto ?? 'Suporte BTMFood').trim(),
-      mensagem: String(body.mensagem ?? '').trim(),
-      status: 'ABERTO',
-      respostaAdm: '',
+      assunto: assuntoClean,
+      mensagem: String(body.mensagem ?? '').trim().slice(0, 2000),
+      status: isRobotResolved ? 'RESOLVIDO' : 'ABERTO',
+      respostaAdm: isRobotResolved
+        ? String(
+            body.respostaAdm ??
+              'Atendimento concluído automaticamente pelo Robô BTMFood.'
+          )
+            .trim()
+            .slice(0, 500)
+        : '',
       createdAt: nowIso(),
     };
     await putDoc(

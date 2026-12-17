@@ -925,7 +925,9 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
       if (ent.status === 'RESERVA') continue;
 
       const live = firestoreDrivers[ent.id];
-      const serverUpdatedMs = parseTimestampToMs(ent.gpsUpdatedAt);
+      const serverUpdatedMs = parseTimestampToMs(
+        ent.gpsUpdatedAt ?? ent.ultimaAtividadeEm ?? null
+      );
       const firestoreUpdatedMs = live?.atualizadoEmMs ?? null;
 
       const firestoreIsFresh = Boolean(
@@ -958,7 +960,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
             lat: ent.lat,
             lng: ent.lng,
             gpsAtivo: ent.gpsAtivo,
-            gpsUpdatedAt: ent.gpsUpdatedAt,
+            gpsUpdatedAt: ent.gpsUpdatedAt ?? ent.ultimaAtividadeEm ?? null,
           })
       );
 

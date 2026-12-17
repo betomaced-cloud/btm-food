@@ -1381,17 +1381,17 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                             <button
                               type="button"
                               onClick={() => setStandaloneMapOpen(true)}
-                              className="inline-flex items-center gap-1.5 rounded-full bg-white/20 hover:bg-white/30 text-white border border-white/35 px-2.5 h-7 text-[10px] font-extrabold transition-all active:scale-95 cursor-pointer shrink-0"
+                              className="inline-flex items-center gap-1 rounded-full bg-white/20 hover:bg-white/30 text-white border border-white/35 px-2.5 h-7 text-[10px] font-extrabold transition-all active:scale-95 cursor-pointer shrink-0"
                             >
                               <Navigation className="w-3 h-3 shrink-0" />
-                              Mapa 3D
+                              GPS 3D
                             </button>
                           )}
 
                           <button
                             type="button"
                             onClick={() => setOfflineMapsModalOpen(true)}
-                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 h-7 text-[10px] font-extrabold transition-all active:scale-95 cursor-pointer shrink-0 border ${
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 h-7 text-[10px] font-extrabold transition-all active:scale-95 cursor-pointer shrink-0 border ${
                               outdatedMapPacks.length > 0
                                 ? 'bg-amber-300 text-amber-950 border-amber-100 animate-pulse'
                                 : 'bg-white/20 hover:bg-white/30 text-white border-white/35'
@@ -1401,8 +1401,8 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                             {outdatedMapPacks.length > 0
                               ? 'Atualizar mapa'
                               : downloadedMapPacks.length > 0
-                              ? `Mapa offline (${downloadedMapPacks.length})`
-                              : 'Baixar mapa da minha região'}
+                              ? `Mapas (${downloadedMapPacks.length})`
+                              : 'Baixar mapas'}
                           </button>
                         </div>
                       </div>

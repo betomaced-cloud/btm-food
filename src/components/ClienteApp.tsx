@@ -9,6 +9,7 @@ import {
   Bell,
   BellOff,
   Bike,
+  Bot,
   Briefcase,
   Check,
   CheckCircle2,
@@ -35,7 +36,6 @@ import {
   QrCode,
   Scale,
   Search,
-  Send,
   ShoppingBag,
   Square,
   Star,
@@ -126,6 +126,10 @@ import {
   EmailVerificationModal,
   PendingEmailVerification,
 } from './EmailVerificationModal.tsx';
+import {
+  SupportRobotChat,
+  type SupportTicketSubmission,
+} from './SupportRobotChat.tsx';
 import {
   isLegacyStorePlaceholderCoords,
   isValidNonZeroCoords,
@@ -766,10 +770,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const [search, setSearch] = useState('');
   const [supportChatOpen, setSupportChatOpen] = useState<boolean>(false);
-  const [supportChatInput, setSupportChatInput] = useState('');
-  const [supportChatSending, setSupportChatSending] = useState(false);
-  const [supportChatError, setSupportChatError] = useState<string | null>(null);
-  const supportChatEndRef = useRef<HTMLDivElement | null>(null);
   const [selectedCategory, setSelectedCategory] = useState('Todas');
   const [selectedMenuCategory, setSelectedMenuCategory] = useState('Todos');
   const [selectedLoja, setSelectedLoja] = useState<Loja | null>(
@@ -4921,41 +4921,36 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       .sort((a, b) => a.id - b.id);
   }, [data.chamadosSuporte, activeCliente?.nome, userName, userEmail]);
 
-  useEffect(() => {
-    if (supportChatOpen) {
-      supportChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [supportChatOpen, mySupportTickets.length]);
-
-  const handleSendSupportChatMessage = async (rawText: string) => {
-    const clean = rawText.trim();
-    if (!clean || supportChatSending) return;
-    setSupportChatError(null);
-    setSupportChatSending(true);
-    try {
-      const remetente =
+  const clientSupportContext = useMemo(() => {
+    const lojaById = new Map<number, string>(
+      data.lojas.map((l) => [l.id, l.nome])
+    );
+    return {
+      origem: 'CLIENTE' as const,
+      nome:
         (activeCliente?.nome || userName || 'Cliente BTMFood').trim() ||
-        'Cliente BTMFood';
-      await apiFetch('/api/suporte', {
-        method: 'POST',
-        body: JSON.stringify({
-          origem: 'CLIENTE',
-          remetenteNome: remetente,
-          assunto: 'Chat do Cliente',
-          mensagem: clean,
-        }),
-      });
-      setSupportChatInput('');
-      await onRefresh();
-    } catch (err: unknown) {
-      setSupportChatError(
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível enviar sua mensagem agora.'
-      );
-    } finally {
-      setSupportChatSending(false);
-    }
+        'Cliente BTMFood',
+      saldoCarteira: activeCliente?.saldoCreditos,
+      pedidosRecentes: clientOrders.slice(0, 5).map((p) => ({
+        id: p.id,
+        status: p.status,
+        lojaNome: lojaById.get(p.lojaId),
+        valorTotal: p.valorTotal,
+        formaPagamento: p.formaPagamento,
+        tipoEntrega: p.tipoEntrega,
+        createdAt: p.createdAt,
+      })),
+    };
+  }, [activeCliente?.nome, activeCliente?.saldoCreditos, userName, clientOrders, data.lojas]);
+
+  const handleSubmitClientSupportTicket = async (
+    payload: SupportTicketSubmission
+  ) => {
+    await apiFetch('/api/suporte', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    await onRefresh();
   };
 
   return (
@@ -10977,7 +10972,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         </div>
       )}
 
-      {/* Tela cheia do Chat de Atendimento */}
+      {/* Tela cheia do Chat de Atendimento com Robô BTMFood */}
       {supportChatOpen && (
         <div className="fixed inset-0 z-50 bg-[#FFF8F3] flex flex-col w-full h-[100dvh]">
           <header className="bg-[#FF6A00] text-white px-3 sm:px-5 py-3 shadow-sm shrink-0">
@@ -10995,14 +10990,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   </button>
                 )}
                 <div className="w-9 h-9 rounded-full bg-white/20 border border-white/40 flex items-center justify-center shrink-0">
-                  <MessageCircle className="w-5 h-5 text-white" />
+                  <Bot className="w-5 h-5 text-white" />
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-black text-white leading-tight truncate">
-                    Chat · Atendimento BTMFood
+                    Suporte BTMFood · Robô
                   </p>
                   <p className="text-[11px] font-semibold text-white/90 truncate">
-                    Fale diretamente com a equipe do BTMFood
+                    Atendimento imediato e encaminhamento organizado
                   </p>
                 </div>
               </div>
@@ -11017,88 +11012,16 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             </div>
           </header>
 
-          <div className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 bg-[#FFF8F3]">
-            <div className="max-w-2xl w-full mx-auto space-y-3">
-              {mySupportTickets.length === 0 ? (
-                <div className="bg-white border border-[#FFD6BA] rounded-2xl p-5 text-center space-y-2 shadow-xs">
-                  <div className="w-12 h-12 mx-auto rounded-full bg-[#FFF0E6] text-[#FF6A00] flex items-center justify-center">
-                    <MessageCircle className="w-6 h-6" />
-                  </div>
-                  <p className="text-sm font-extrabold text-neutral-900">
-                    Chat do BTMFood
-                  </p>
-                  <p className="text-xs text-neutral-600">
-                    Escreva sua mensagem abaixo. Nossa equipe responde diretamente por aqui.
-                  </p>
-                </div>
-              ) : (
-                mySupportTickets.map((ticket) => (
-                  <div key={ticket.id} className="space-y-2">
-                    <div className="flex justify-end">
-                      <div className="max-w-[82%] rounded-2xl rounded-tr-sm px-3.5 py-2.5 bg-[#FF6A00] text-white text-xs sm:text-sm font-semibold shadow-xs">
-                        <p className="whitespace-pre-line">{ticket.mensagem}</p>
-                        <p className="text-[10px] text-white/80 mt-1 text-right">
-                          {formatDateTime(ticket.createdAt)} ·{' '}
-                          {ticket.status === 'RESOLVIDO'
-                            ? 'Resolvido'
-                            : ticket.status === 'EM_ATENDIMENTO'
-                            ? 'Em atendimento'
-                            : 'Enviado'}
-                        </p>
-                      </div>
-                    </div>
-                    {ticket.respostaAdm && ticket.respostaAdm.trim() && (
-                      <div className="flex justify-start">
-                        <div className="max-w-[82%] rounded-2xl rounded-tl-sm px-3.5 py-2.5 bg-white text-neutral-800 border border-[#FFD6BA] text-xs sm:text-sm font-medium shadow-xs">
-                          <p className="text-[10px] font-black text-[#FF6A00] mb-1">
-                            Atendimento BTMFood
-                          </p>
-                          <p className="whitespace-pre-line">{ticket.respostaAdm}</p>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))
-              )}
-
-              {supportChatError && (
-                <div className="px-3 py-2 rounded-2xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
-                  {supportChatError}
-                </div>
-              )}
-
-              <div ref={supportChatEndRef} />
-            </div>
+          <div className="flex-1 min-h-0 flex flex-col max-w-2xl w-full mx-auto">
+            <SupportRobotChat
+              origem="CLIENTE"
+              remetenteNome={clientSupportContext.nome}
+              userContext={clientSupportContext}
+              myTickets={mySupportTickets}
+              onSubmitTicket={handleSubmitClientSupportTicket}
+              onClose={() => setSupportChatOpen(false)}
+            />
           </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              void handleSendSupportChatMessage(supportChatInput);
-            }}
-            className="px-3 sm:px-5 py-3 bg-white border-t border-[#FFD6BA] shrink-0"
-          >
-            <div className="max-w-2xl w-full mx-auto flex items-center gap-2">
-              <input
-                type="text"
-                value={supportChatInput}
-                disabled={supportChatSending}
-                onChange={(e) => setSupportChatInput(e.target.value)}
-                placeholder="Digite sua mensagem no chat..."
-                className="flex-1 min-w-0 h-11 px-3.5 rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] text-xs sm:text-sm text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#FF6A00] disabled:opacity-60"
-              />
-              <button
-                type="submit"
-                disabled={supportChatSending || !supportChatInput.trim()}
-                aria-label="Enviar mensagem no chat"
-                className="h-11 px-4 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-45 shrink-0 cursor-pointer"
-              >
-                <Send className="w-4 h-4" />
-                {supportChatSending ? '...' : 'Enviar'}
-              </button>
-            </div>
-          </form>
         </div>
       )}
 

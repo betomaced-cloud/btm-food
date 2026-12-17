@@ -2128,6 +2128,54 @@ const BtmfoodWorkspace: React.FC = () => {
     [stopGpsWatch, notify, apiFetch, silentRefresh]
   );
 
+  const sendDriverKeepAliveHeartbeat = useCallback(
+    async (entregadorId: number) => {
+      const ent = latestDataRef.current?.entregadores.find(
+        (e) => e.id === entregadorId
+      );
+      if (ent && ent.status === 'RESERVA') return;
+      const fallbackLat =
+        lastLocalGpsRef.current?.lat ??
+        (typeof ent?.lat === 'number' && Number.isFinite(ent.lat) ? ent.lat : null);
+      const fallbackLng =
+        lastLocalGpsRef.current?.lng ??
+        (typeof ent?.lng === 'number' && Number.isFinite(ent.lng) ? ent.lng : null);
+      if (fallbackLat === null || fallbackLng === null) return;
+
+      const now = Date.now();
+      hardwareGpsActiveRef.current[entregadorId] = now;
+      lastGpsPushRef.current = now;
+
+      void syncDriverGpsToFirestore({
+        entregadorId,
+        online: true,
+        lat: fallbackLat,
+        lng: fallbackLng,
+        nome: ent?.nome,
+      });
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return;
+      }
+
+      try {
+        await apiFetch(`/api/entregadores/${entregadorId}/gps`, {
+          method: 'POST',
+          body: JSON.stringify({
+            gpsAtivo: true,
+            lat: fallbackLat,
+            lng: fallbackLng,
+            mocked: false,
+            isSimulated: false,
+          }),
+        });
+      } catch {
+        // Rede oscilando: tenta novamente no próximo batimento sem derrubar o entregador
+      }
+    },
+    [apiFetch]
+  );
+
   const startRealGpsTracking = useCallback(
     (entregadorId: number) => {
       if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -2141,7 +2189,9 @@ const BtmfoodWorkspace: React.FC = () => {
           void pushHardwareGpsPosition(entregadorId, pos);
         },
         (err) => {
-          if (err.code === 1 || err.code === 2) {
+          // Somente PERMISSION_DENIED (code === 1) derruba o entregador.
+          // POSITION_UNAVAILABLE (2) e TIMEOUT (3) são quedas temporárias de satélite/ambiente fechado.
+          if (err.code === 1) {
             void forceOfflineDueToGpsUnavailable(entregadorId);
           }
         },
@@ -2149,7 +2199,8 @@ const BtmfoodWorkspace: React.FC = () => {
       );
       gpsWatchRef.current = { entregadorId, watchId };
 
-      // Garante atualização contínua a cada 10 segundos mesmo com o app aberto parado
+      // Garante atualização contínua a cada 15s (com fallback de baixa precisão + keep-alive real)
+      // para que o entregador NUNCA apareça OFFLINE nos outros apps enquanto estiver ligado.
       const intervalId = window.setInterval(() => {
         if (!navigator.geolocation) return;
         navigator.geolocation.getCurrentPosition(
@@ -2157,16 +2208,33 @@ const BtmfoodWorkspace: React.FC = () => {
             void pushHardwareGpsPosition(entregadorId, pos, true);
           },
           (err) => {
-            if (err.code === 1 || err.code === 2) {
+            if (err.code === 1) {
               void forceOfflineDueToGpsUnavailable(entregadorId);
+              return;
             }
+            // Fallback rápido sem exigir satélite de alta precisão (Wi-Fi/torre de celular)
+            navigator.geolocation.getCurrentPosition(
+              (lowPos) => {
+                void pushHardwareGpsPosition(entregadorId, lowPos, true);
+              },
+              () => {
+                // Mantém o batimento ativo com a última coordenada real válida até o sinal voltar
+                void sendDriverKeepAliveHeartbeat(entregadorId);
+              },
+              { enableHighAccuracy: false, maximumAge: 30000, timeout: 8000 }
+            );
           },
-          { enableHighAccuracy: true, maximumAge: 8000, timeout: 10000 }
+          { enableHighAccuracy: true, maximumAge: 10000, timeout: 10000 }
         );
-      }, 10_000);
+      }, 15_000);
       gpsHeartbeatRef.current = { entregadorId, intervalId };
     },
-    [stopGpsWatch, pushHardwareGpsPosition, forceOfflineDueToGpsUnavailable]
+    [
+      stopGpsWatch,
+      pushHardwareGpsPosition,
+      forceOfflineDueToGpsUnavailable,
+      sendDriverKeepAliveHeartbeat,
+    ]
   );
 
   const handleToggleGps = useCallback(
@@ -2244,15 +2312,32 @@ const BtmfoodWorkspace: React.FC = () => {
         realPos = await new Promise<GeolocationPosition>((resolve, reject) => {
           navigator.geolocation.getCurrentPosition(resolve, reject, {
             enableHighAccuracy: true,
-            timeout: 12000,
-            maximumAge: 5000,
+            timeout: 10000,
+            maximumAge: 10000,
           });
         });
-      } catch {
-        setBusy(false);
-        setGpsWarningMessage(gpsRequiredWarning);
-        notify('err', gpsRequiredWarning);
-        return;
+      } catch (firstErr) {
+        const geoErr = firstErr as GeolocationPositionError | undefined;
+        if (geoErr && geoErr.code === 1) {
+          setBusy(false);
+          setGpsWarningMessage(gpsRequiredWarning);
+          notify('err', gpsRequiredWarning);
+          return;
+        }
+        try {
+          realPos = await new Promise<GeolocationPosition>((resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: false,
+              timeout: 10000,
+              maximumAge: 60000,
+            });
+          });
+        } catch {
+          setBusy(false);
+          setGpsWarningMessage(gpsRequiredWarning);
+          notify('err', gpsRequiredWarning);
+          return;
+        }
       }
 
       const spoof = evaluateGpsPositionForSpoofing(
@@ -2402,34 +2487,62 @@ const BtmfoodWorkspace: React.FC = () => {
     startRealGpsTracking(candidate.id);
   }, [enteredPortal, data, verifiedEntregadorId, startRealGpsTracking]);
 
-  // Ao fechar a aba ou sair do app do entregador, envia sinal imediato para ficar OFFLINE
-  // (exceto quando o entregador está EM_ROTA em uma entrega ativa).
+  // Ao voltar para o app do entregador (desbloquear tela, voltar de outro app ou reconectar rede),
+  // dispara batimento imediato de GPS para manter status ONLINE 100% sincronizado nos outros apps.
+  // Não desligamos em pagehide porque no celular minimizar/bloquear a tela dispara pagehide mesmo com entregador ativo.
   useEffect(() => {
     if (enteredPortal !== 'ENTREGADOR') return;
 
-    const handleDriverPageHide = () => {
+    const refreshHeartbeatNow = () => {
       const activeId =
         gpsWatchRef.current?.entregadorId ?? verifiedEntregadorId ?? null;
       if (!activeId) return;
       const currentEnt = latestDataRef.current?.entregadores.find(
         (e) => e.id === activeId
       );
-      if (!currentEnt || !currentEnt.gpsAtivo || currentEnt.status === 'EM_ROTA') {
+      if (
+        !currentEnt ||
+        currentEnt.status === 'RESERVA' ||
+        (!currentEnt.gpsAtivo && currentEnt.status === 'OFFLINE')
+      ) {
         return;
       }
 
-      void syncDriverGpsToFirestore({
-        entregadorId: activeId,
-        online: false,
-        nome: currentEnt.nome,
-      });
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            void pushHardwareGpsPosition(activeId, pos, true);
+          },
+          () => {
+            void sendDriverKeepAliveHeartbeat(activeId);
+          },
+          { enableHighAccuracy: false, maximumAge: 20000, timeout: 8000 }
+        );
+      } else {
+        void sendDriverKeepAliveHeartbeat(activeId);
+      }
     };
 
-    window.addEventListener('pagehide', handleDriverPageHide);
-    return () => {
-      window.removeEventListener('pagehide', handleDriverPageHide);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshHeartbeatNow();
+      }
     };
-  }, [enteredPortal, verifiedEntregadorId]);
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', refreshHeartbeatNow);
+    window.addEventListener('online', refreshHeartbeatNow);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', refreshHeartbeatNow);
+      window.removeEventListener('online', refreshHeartbeatNow);
+    };
+  }, [
+    enteredPortal,
+    verifiedEntregadorId,
+    pushHardwareGpsPosition,
+    sendDriverKeepAliveHeartbeat,
+  ]);
 
   // Sincronização em tempo real do status aberta/fechada das lojas
   useEffect(() => {
@@ -8247,6 +8360,108 @@ const BtmfoodWorkspace: React.FC = () => {
         onClose={() => setSupportModal((s) => ({ ...s, open: false }))}
         origem={supportModal.origem}
         defaultNome={supportModal.nome}
+        userContext={(() => {
+          const allLojas = data?.lojas ?? [];
+          const allPedidos = data?.pedidos ?? [];
+          const lojaNameById = new Map<number, string>(
+            allLojas.map((l) => [l.id, l.nome])
+          );
+          if (supportModal.origem === 'ENTREGADOR') {
+            const drv =
+              data?.entregadores.find((e) => e.id === customSession?.targetId) ??
+              data?.entregadores.find(
+                (e) =>
+                  e.nome.trim().toLowerCase() ===
+                  supportModal.nome.trim().toLowerCase()
+              );
+            const drvPedidos = drv
+              ? allPedidos
+                  .filter((p) => p.entregadorId === drv.id)
+                  .sort((a, b) => b.id - a.id)
+                  .slice(0, 5)
+              : [];
+            return {
+              origem: 'ENTREGADOR' as const,
+              nome: drv?.nome || supportModal.nome || 'Entregador BTMFood',
+              saldoReceber: drv?.saldoReceber,
+              statusConta: drv?.status,
+              veiculo: drv?.tipoVeiculo,
+              pedidosRecentes: drvPedidos.map((p) => ({
+                id: p.id,
+                status: p.status,
+                lojaNome: lojaNameById.get(p.lojaId),
+                valorEntregador: p.valorEntregador,
+                formaPagamento: p.formaPagamento,
+                tipoEntrega: p.tipoEntrega,
+                createdAt: p.createdAt,
+              })),
+            };
+          }
+          if (supportModal.origem === 'LOJA') {
+            const store =
+              allLojas.find((l) => l.id === customSession?.targetId) ??
+              allLojas.find(
+                (l) =>
+                  l.nome.trim().toLowerCase() ===
+                  supportModal.nome.trim().toLowerCase()
+              );
+            const storePedidos = store
+              ? allPedidos
+                  .filter((p) => p.lojaId === store.id)
+                  .sort((a, b) => b.id - a.id)
+                  .slice(0, 5)
+              : [];
+            return {
+              origem: 'LOJA' as const,
+              nome: store?.nome || supportModal.nome || 'Loja BTMFood',
+              lojaNome: store?.nome,
+              lojaAberta: store?.ativa,
+              saldoReceber: store?.saldoReceber,
+              pedidosRecentes: storePedidos.map((p) => ({
+                id: p.id,
+                status: p.status,
+                lojaNome: store?.nome,
+                valorTotal: p.valorTotal,
+                formaPagamento: p.formaPagamento,
+                tipoEntrega: p.tipoEntrega,
+                createdAt: p.createdAt,
+              })),
+            };
+          }
+          const cli =
+            data?.clientes.find((c) => c.id === customSession?.targetId) ??
+            data?.clientes.find(
+              (c) =>
+                c.nome.trim().toLowerCase() ===
+                supportModal.nome.trim().toLowerCase()
+            );
+          const cliPedidos = cli
+            ? allPedidos
+                .filter((p) => p.clienteId === cli.id)
+                .sort((a, b) => b.id - a.id)
+                .slice(0, 5)
+            : [];
+          return {
+            origem: 'CLIENTE' as const,
+            nome: cli?.nome || supportModal.nome || 'Cliente BTMFood',
+            saldoCarteira: cli?.saldoCreditos,
+            pedidosRecentes: cliPedidos.map((p) => ({
+              id: p.id,
+              status: p.status,
+              lojaNome: lojaNameById.get(p.lojaId),
+              valorTotal: p.valorTotal,
+              formaPagamento: p.formaPagamento,
+              tipoEntrega: p.tipoEntrega,
+              createdAt: p.createdAt,
+            })),
+          };
+        })()}
+        myTickets={(data?.chamadosSuporte ?? []).filter((t) => {
+          if (t.origem !== supportModal.origem) return false;
+          const targetName = supportModal.nome.trim().toLowerCase();
+          if (!targetName) return false;
+          return t.remetenteNome.trim().toLowerCase() === targetName;
+        })}
         onSubmit={async (payload) => {
           await runAction(
             () =>
@@ -8254,7 +8469,9 @@ const BtmfoodWorkspace: React.FC = () => {
                 method: 'POST',
                 body: JSON.stringify(payload),
               }),
-            'Chamado enviado ao suporte do BTMFood!'
+            payload.status === 'RESOLVIDO'
+              ? 'Atendimento concluído pelo Robô BTMFood!'
+              : 'Chamado organizado e enviado à equipe do BTMFood!'
           );
         }}
       />

@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  Filter,
+  Globe2,
   HardDrive,
   Loader2,
   MapPin,
@@ -14,16 +16,18 @@ import {
 } from 'lucide-react';
 import { type Loja } from '../types/btm.ts';
 import {
-  type OfflineCityRegion,
+  BRAZIL_STATES,
+  type BrazilCityEntry,
   type OfflineDownloadProgress,
   type OfflineMapPackMeta,
   buildAvailableOfflineCities,
   downloadCityMapPack,
-  estimateCityTileCount,
+  fetchAllBrazilCities,
   formatBytesShort,
   isMapPackOutdated,
   listDownloadedMapPacks,
   removeCityMapPack,
+  resolveCityToOfflineRegion,
 } from '../lib/offline-map-packs.ts';
 
 interface OfflineRegionMapModalProps {
@@ -48,6 +52,16 @@ function formatShortDate(ts: number): string {
   }
 }
 
+function normalizeSearchText(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+const PAGE_SIZE = 45;
+
 export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
   open,
   onClose,
@@ -55,17 +69,25 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
   lojas,
   onPacksChanged,
 }) => {
+  const [selectedUf, setSelectedUf] = useState<string>('ALL');
   const [search, setSearch] = useState('');
+  const [activeTab, setActiveTab] = useState<'all' | 'downloaded'>('all');
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+
+  const [allBrazilCities, setAllBrazilCities] = useState<BrazilCityEntry[]>([]);
+  const [loadingCatalog, setLoadingCatalog] = useState(false);
+
   const [packs, setPacks] = useState<OfflineMapPackMeta[]>([]);
   const [loadingPacks, setLoadingPacks] = useState(true);
   const [downloadingCityId, setDownloadingCityId] = useState<string | null>(
     null
   );
+  const [resolvingCityId, setResolvingCityId] = useState<string | null>(null);
   const [progress, setProgress] = useState<OfflineDownloadProgress | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const cities = useMemo(() => buildAvailableOfflineCities(lojas), [lojas]);
+  const priorityCities = useMemo(() => buildAvailableOfflineCities(lojas), [lojas]);
 
   const packsById = useMemo(() => {
     const map = new Map<string, OfflineMapPackMeta>();
@@ -86,20 +108,112 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     setErrorMsg(null);
     setSuccessMsg(null);
+    setVisibleLimit(PAGE_SIZE);
     void reloadPacks();
-  }, [open]);
+
+    const loadBrazilDirectory = async () => {
+      setLoadingCatalog(true);
+      try {
+        const list = await fetchAllBrazilCities(priorityCities);
+        if (!cancelled) {
+          setAllBrazilCities(list);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingCatalog(false);
+        }
+      }
+    };
+    void loadBrazilDirectory();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, priorityCities]);
+
+  // Sempre que mudar filtro de UF, busca ou aba, reseta paginação
+  useEffect(() => {
+    setVisibleLimit(PAGE_SIZE);
+  }, [selectedUf, search, activeTab]);
+
+  // Junta cidades IBGE + pacotes já baixados (caso algum pacote não esteja no catálogo carregado offline)
+  const mergedCities = useMemo<BrazilCityEntry[]>(() => {
+    const byId = new Map<string, BrazilCityEntry>();
+    for (const p of packs) {
+      byId.set(p.cityId, {
+        id: p.cityId,
+        name: p.name,
+        state: p.state,
+        lat: p.lat,
+        lng: p.lng,
+        radiusKm: p.radiusKm,
+      });
+    }
+    const base =
+      allBrazilCities.length > 0
+        ? allBrazilCities
+        : priorityCities.map((c) => ({
+            id: c.id,
+            name: c.name,
+            state: c.state,
+            lat: c.lat,
+            lng: c.lng,
+            radiusKm: c.radiusKm,
+          }));
+
+    for (const c of base) {
+      if (!byId.has(c.id)) {
+        byId.set(c.id, c);
+      }
+    }
+    return Array.from(byId.values());
+  }, [allBrazilCities, priorityCities, packs]);
 
   const filteredCities = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return cities;
-    return cities.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.state.toLowerCase().includes(q)
-    );
-  }, [cities, search]);
+    const q = normalizeSearchText(search);
+    const list = mergedCities.filter((c) => {
+      if (activeTab === 'downloaded' && !packsById.has(c.id)) {
+        return false;
+      }
+      if (selectedUf !== 'ALL' && c.state !== selectedUf) {
+        return false;
+      }
+      if (!q) return true;
+      const normName = normalizeSearchText(c.name);
+      const normFull = `${normName} ${c.state.toLowerCase()}`;
+      return normName.includes(q) || normFull.includes(q);
+    });
+
+    // Ordenação inteligente: 1) já baixadas primeiro, 2) match exato/começa com busca, 3) cidades da região prioritária, 4) alfabética
+    const priorityIds = new Set(priorityCities.map((c) => c.id));
+    list.sort((a, b) => {
+      const aDown = packsById.has(a.id) ? 0 : 1;
+      const bDown = packsById.has(b.id) ? 0 : 1;
+      if (aDown !== bDown) return aDown - bDown;
+
+      if (q) {
+        const aStarts = normalizeSearchText(a.name).startsWith(q) ? 0 : 1;
+        const bStarts = normalizeSearchText(b.name).startsWith(q) ? 0 : 1;
+        if (aStarts !== bStarts) return aStarts - bStarts;
+      } else if (selectedUf === 'ALL') {
+        const aPri = priorityIds.has(a.id) ? 0 : 1;
+        const bPri = priorityIds.has(b.id) ? 0 : 1;
+        if (aPri !== bPri) return aPri - bPri;
+      }
+
+      return a.name.localeCompare(b.name, 'pt-BR');
+    });
+
+    return list;
+  }, [mergedCities, activeTab, selectedUf, search, packsById, priorityCities]);
+
+  const visibleCities = useMemo(
+    () => filteredCities.slice(0, visibleLimit),
+    [filteredCities, visibleLimit]
+  );
 
   const totalStorageBytes = useMemo(
     () => packs.reduce((sum, p) => sum + (p.sizeBytes || 0), 0),
@@ -111,26 +225,35 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
     [packs]
   );
 
-  const handleDownload = async (city: OfflineCityRegion) => {
-    if (downloadingCityId) return;
+  const handleDownload = async (cityEntry: BrazilCityEntry) => {
+    if (downloadingCityId || resolvingCityId) return;
     setErrorMsg(null);
     setSuccessMsg(null);
-    setDownloadingCityId(city.id);
-    setProgress({
-      cityId: city.id,
-      done: 0,
-      total: estimateCityTileCount(city),
-      percent: 1,
-      sizeBytes: 0,
-      phase: 'preparing',
-    });
+    setResolvingCityId(cityEntry.id);
+
     try {
-      const saved = await downloadCityMapPack(city, (p) => setProgress(p));
+      const resolvedRegion = await resolveCityToOfflineRegion(cityEntry);
+      setResolvingCityId(null);
+      setDownloadingCityId(resolvedRegion.id);
+      setProgress({
+        cityId: resolvedRegion.id,
+        done: 0,
+        total: 1,
+        percent: 2,
+        sizeBytes: 0,
+        phase: 'preparing',
+      });
+
+      const saved = await downloadCityMapPack(resolvedRegion, (p) =>
+        setProgress(p)
+      );
       const updatedList = await listDownloadedMapPacks();
       setPacks(updatedList);
       onPacksChanged?.(updatedList);
       setSuccessMsg(
-        `Mapa de ${saved.name} (${formatBytesShort(saved.sizeBytes)}) baixado e pronto para funcionar sem internet!`
+        `Mapa 3D de ${saved.name} - ${saved.state} (${formatBytesShort(
+          saved.sizeBytes
+        )}) baixado e pronto para funcionar sem internet!`
       );
     } catch (err: unknown) {
       setErrorMsg(
@@ -139,13 +262,14 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
           : 'Erro ao baixar pacote do mapa. Tente novamente.'
       );
     } finally {
+      setResolvingCityId(null);
       setDownloadingCityId(null);
       setProgress(null);
     }
   };
 
   const handleRemove = async (cityId: string, cityName: string) => {
-    if (downloadingCityId) return;
+    if (downloadingCityId || resolvingCityId) return;
     setErrorMsg(null);
     setSuccessMsg(null);
     await removeCityMapPack(cityId);
@@ -156,36 +280,37 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
   };
 
   const handleUpdateAllOutdated = async () => {
-    if (downloadingCityId || outdatedPacks.length === 0) return;
+    if (downloadingCityId || resolvingCityId || outdatedPacks.length === 0) {
+      return;
+    }
     for (const pack of outdatedPacks) {
-      const city = cities.find((c) => c.id === pack.cityId) ?? {
+      await handleDownload({
         id: pack.cityId,
         name: pack.name,
         state: pack.state,
         lat: pack.lat,
         lng: pack.lng,
-        radiusKm: pack.radiusKm || 7.5,
-        minZoom: 11,
-        maxZoom: 14,
-      };
-      await handleDownload(city);
+        radiusKm: pack.radiusKm || 8.0,
+      });
     }
   };
 
   if (!open) return null;
 
+  const isBusy = Boolean(downloadingCityId || resolvingCityId);
+
   return (
     <div className="fixed inset-0 z-[90] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className="bg-white w-full sm:max-w-xl max-h-[92vh] sm:rounded-3xl rounded-t-3xl overflow-hidden shadow-2xl border-2 border-[#FF6A00] flex flex-col">
         {/* Topo Laranja */}
-        <div className="bg-gradient-to-r from-[#FF6A00] to-[#E55600] text-white px-4 sm:px-5 py-4 flex items-center justify-between gap-3 shrink-0">
+        <div className="bg-gradient-to-r from-[#FF6A00] to-[#E55600] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <h2 className="text-base sm:text-lg font-black leading-tight flex items-center gap-2">
               <Download className="w-5 h-5 shrink-0" />
               Baixar mapa da minha região
             </h2>
             <p className="text-[11px] font-semibold text-white/90 mt-0.5">
-              Tema laranja 3D funciona igual com ou sem internet · Atualização automática 1x por semana
+              Todas as cidades do Brasil · Tema laranja 3D online e offline · Atualiza 1x/semana
             </p>
           </div>
           <button
@@ -198,27 +323,108 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
           </button>
         </div>
 
+        {/* FILTRO FIXO NO TOPO: Estado (UF) + Busca por qualquer cidade do Brasil + Abas */}
+        <div className="bg-[#FFF8F3] border-b border-[#FFD6BA] px-4 sm:px-5 py-3 space-y-2.5 shrink-0">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-black text-[#CC5200] uppercase tracking-wide inline-flex items-center gap-1.5">
+              <Filter className="w-3.5 h-3.5" />
+              Filtro de cidades do Brasil
+            </span>
+            <span className="text-[11px] font-bold text-neutral-500 font-mono-num">
+              {loadingCatalog
+                ? 'Carregando IBGE...'
+                : `${filteredCities.length.toLocaleString('pt-BR')} cidades`}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+            {/* Filtro de Estado (UF) */}
+            <div className="sm:col-span-5">
+              <select
+                value={selectedUf}
+                onChange={(e) => setSelectedUf(e.target.value)}
+                aria-label="Filtrar por estado"
+                className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs sm:text-sm font-bold text-neutral-800 focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/20 cursor-pointer"
+              >
+                <option value="ALL">Todos os estados (BR)</option>
+                {BRAZIL_STATES.map((st) => (
+                  <option key={st.uf} value={st.uf}>
+                    {st.uf} — {st.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Busca por qualquer cidade do Brasil */}
+            <div className="sm:col-span-7 relative">
+              <Search className="w-4 h-4 text-[#FF6A00] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Digite qualquer cidade do Brasil..."
+                className="w-full h-10 pl-9 pr-8 rounded-xl border border-[#FFD6BA] bg-white text-xs sm:text-sm font-semibold text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/20"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label="Limpar busca"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Abas rápidas + resumo de armazenamento */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <div className="inline-flex rounded-xl bg-white p-0.5 border border-[#FFD6BA]">
+              <button
+                type="button"
+                onClick={() => setActiveTab('all')}
+                className={`h-7 px-3 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                  activeTab === 'all'
+                    ? 'bg-[#FF6A00] text-white shadow-xs'
+                    : 'text-neutral-600 hover:text-neutral-900'
+                }`}
+              >
+                <Globe2 className="w-3 h-3" />
+                Todas do Brasil
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('downloaded')}
+                className={`h-7 px-3 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                  activeTab === 'downloaded'
+                    ? 'bg-[#FF6A00] text-white shadow-xs'
+                    : 'text-neutral-600 hover:text-neutral-900'
+                }`}
+              >
+                <HardDrive className="w-3 h-3" />
+                Baixadas ({packs.length})
+              </button>
+            </div>
+
+            <span className="text-[11px] font-bold text-neutral-600 font-mono-num">
+              {packs.length > 0
+                ? `Espaço: ${formatBytesShort(totalStorageBytes)}`
+                : 'Nenhuma cidade baixada'}
+            </span>
+          </div>
+        </div>
+
         {/* Corpo rolável */}
-        <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
-          {/* Resumo de espaço ocupado */}
-          <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 text-neutral-800 font-bold">
-              <HardDrive className="w-4 h-4 text-[#FF6A00] shrink-0" />
+        <div className="p-4 sm:p-5 space-y-3 overflow-y-auto flex-1">
+          {!isOnline && (
+            <div className="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs font-bold text-amber-900 flex items-center gap-2">
+              <WifiOff className="w-4 h-4 shrink-0" />
               <span>
-                {packs.length === 0
-                  ? 'Nenhuma cidade baixada ainda'
-                  : `${packs.length} ${
-                      packs.length === 1 ? 'cidade baixada' : 'cidades baixadas'
-                    } · ${formatBytesShort(totalStorageBytes)}`}
+                Sem internet agora — os mapas já baixados funcionam normalmente em 3D.
               </span>
             </div>
-            {!isOnline && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 font-extrabold text-[11px]">
-                <WifiOff className="w-3.5 h-3.5" />
-                Sem internet (usando mapas baixados)
-              </span>
-            )}
-          </div>
+          )}
 
           {/* Aviso de mapa desatualizado (> 7 dias) */}
           {outdatedPacks.length > 0 && (
@@ -237,14 +443,12 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
               </div>
               <button
                 type="button"
-                disabled={!isOnline || Boolean(downloadingCityId)}
+                disabled={!isOnline || isBusy}
                 onClick={() => void handleUpdateAllOutdated()}
                 className="h-9 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
               >
                 <RefreshCw
-                  className={`w-3.5 h-3.5 ${
-                    downloadingCityId ? 'animate-spin' : ''
-                  }`}
+                  className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`}
                 />
                 Atualizar agora
               </button>
@@ -264,28 +468,17 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
             </div>
           )}
 
-          {/* Busca de cidade */}
-          <div className="relative">
-            <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar cidade (ex: Divino de São Lourenço, Irupi, Ibatiba)..."
-              className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#FFD6BA] bg-[#FFFDFB] text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/20"
-            />
-          </div>
-
           {/* Lista de cidades */}
-          {loadingPacks ? (
+          {loadingPacks && mergedCities.length === 0 ? (
             <div className="py-10 flex items-center justify-center gap-2 text-sm font-bold text-neutral-500">
               <Loader2 className="w-4 h-4 animate-spin text-[#FF6A00]" />
-              Carregando cidades...
+              Carregando cidades do Brasil...
             </div>
           ) : (
             <div className="space-y-2.5">
-              {filteredCities.map((city) => {
+              {visibleCities.map((city) => {
                 const pack = packsById.get(city.id);
+                const isResolvingThis = resolvingCityId === city.id;
                 const isDownloadingThis = downloadingCityId === city.id;
                 const outdated = pack ? isMapPackOutdated(pack) : false;
 
@@ -306,8 +499,8 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
                           <MapPin className="w-4 h-4 text-[#FF6A00] shrink-0" />
                           <p className="text-sm font-extrabold text-neutral-900 truncate">
                             {city.name}{' '}
-                            <span className="text-neutral-400 font-bold">
-                              - {city.state}
+                            <span className="text-[#FF6A00] font-black text-xs">
+                              {city.state}
                             </span>
                           </p>
                         </div>
@@ -336,7 +529,8 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
                           </div>
                         ) : (
                           <p className="mt-1 text-[11px] text-neutral-500 font-medium">
-                            Ruas 3D + prédios em 3D · Raio de {city.radiusKm} km
+                            GPS 3D offline · Ruas laranja + prédios em 3D · Raio ~
+                            {city.radiusKm ?? 8} km
                           </p>
                         )}
                       </div>
@@ -346,7 +540,7 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
                           <>
                             <button
                               type="button"
-                              disabled={!isOnline || Boolean(downloadingCityId)}
+                              disabled={!isOnline || isBusy}
                               onClick={() => void handleDownload(city)}
                               className={`h-9 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer ${
                                 outdated
@@ -356,14 +550,20 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
                             >
                               <RefreshCw
                                 className={`w-3.5 h-3.5 ${
-                                  isDownloadingThis ? 'animate-spin' : ''
+                                  isDownloadingThis || isResolvingThis
+                                    ? 'animate-spin'
+                                    : ''
                                 }`}
                               />
-                              {isDownloadingThis ? 'Baixando...' : 'Atualizar'}
+                              {isDownloadingThis
+                                ? `${progress?.percent ?? 0}%`
+                                : isResolvingThis
+                                ? 'Localizando...'
+                                : 'Atualizar'}
                             </button>
                             <button
                               type="button"
-                              disabled={Boolean(downloadingCityId)}
+                              disabled={isBusy}
                               onClick={() =>
                                 void handleRemove(city.id, city.name)
                               }
@@ -376,11 +576,16 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
                         ) : (
                           <button
                             type="button"
-                            disabled={!isOnline || Boolean(downloadingCityId)}
+                            disabled={!isOnline || isBusy}
                             onClick={() => void handleDownload(city)}
                             className="h-9 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
                           >
-                            {isDownloadingThis ? (
+                            {isResolvingThis ? (
+                              <>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                Localizando...
+                              </>
+                            ) : isDownloadingThis ? (
                               <>
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                 {progress?.percent ?? 0}%
@@ -423,9 +628,27 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
                 );
               })}
 
+              {filteredCities.length > visibleLimit && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((prev) => prev + PAGE_SIZE)}
+                  className="w-full h-10 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFEEE2] text-[#CC5200] text-xs font-extrabold cursor-pointer transition-colors"
+                >
+                  Mostrar mais cidades (restam{' '}
+                  {(filteredCities.length - visibleLimit).toLocaleString(
+                    'pt-BR'
+                  )}
+                  )
+                </button>
+              )}
+
               {filteredCities.length === 0 && (
-                <p className="text-center text-xs text-neutral-500 py-6">
-                  Nenhuma cidade encontrada para &ldquo;{search}&rdquo;.
+                <p className="text-center text-xs text-neutral-500 py-8">
+                  {activeTab === 'downloaded'
+                    ? 'Você ainda não baixou nenhum mapa offline. Use o filtro acima para escolher qualquer cidade do Brasil.'
+                    : `Nenhuma cidade encontrada para "${search}"${
+                        selectedUf !== 'ALL' ? ` em ${selectedUf}` : ''
+                      }.`}
                 </p>
               )}
             </div>

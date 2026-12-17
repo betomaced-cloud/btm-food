@@ -4,6 +4,7 @@ import {
   Award,
   Bell,
   Bike,
+  Bot,
   Check,
   CheckCheck,
   CheckCircle2,
@@ -43,6 +44,11 @@ import {
   formatDateTime,
   validateStrongPassword,
 } from '../types/btm.ts';
+import {
+  SUPPORT_PRIORITY_LABELS,
+  SUPPORT_PRIORITY_RANK,
+  parseSupportTicketMeta,
+} from '../lib/support-triage.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -1418,22 +1424,67 @@ export const AdmSupportMessagesModal: React.FC<{
   const [originFilter, setOriginFilter] = useState<
     'TODOS' | 'CLIENTE' | 'LOJA' | 'ENTREGADOR'
   >('TODOS');
+  const [statusFilter, setStatusFilter] = useState<
+    'FILA_HUMANA' | 'TODOS' | 'RESOLVIDO_ROBO' | 'RESOLVIDO'
+  >('FILA_HUMANA');
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [savingId, setSavingId] = useState<number | null>(null);
 
+  const enrichedChamados = useMemo(() => {
+    return chamados.map((c) => ({
+      ticket: c,
+      meta: parseSupportTicketMeta(c.assunto, c.mensagem),
+    }));
+  }, [chamados]);
+
+  const counts = useMemo(() => {
+    let filaHumana = 0;
+    let resolvidoRobo = 0;
+    let resolvidoTotal = 0;
+    for (const item of enrichedChamados) {
+      if (item.ticket.status !== 'RESOLVIDO') {
+        filaHumana += 1;
+      } else {
+        resolvidoTotal += 1;
+        if (item.meta.resolvedByRobot) resolvidoRobo += 1;
+      }
+    }
+    return {
+      filaHumana,
+      resolvidoRobo,
+      resolvidoTotal,
+      total: enrichedChamados.length,
+    };
+  }, [enrichedChamados]);
+
   const filteredChamados = useMemo(() => {
-    const list =
-      originFilter === 'TODOS'
-        ? chamados
-        : chamados.filter((c) => c.origem === originFilter);
-    return [...list].sort((a, b) => {
-      const rank = (s: ChamadoSuporte['status']) =>
-        s === 'ABERTO' ? 0 : s === 'EM_ATENDIMENTO' ? 1 : 2;
-      const diff = rank(a.status) - rank(b.status);
-      if (diff !== 0) return diff;
-      return b.id - a.id;
+    const byStatus = enrichedChamados.filter(({ ticket, meta }) => {
+      if (statusFilter === 'FILA_HUMANA') return ticket.status !== 'RESOLVIDO';
+      if (statusFilter === 'RESOLVIDO_ROBO') {
+        return ticket.status === 'RESOLVIDO' && meta.resolvedByRobot;
+      }
+      if (statusFilter === 'RESOLVIDO') return ticket.status === 'RESOLVIDO';
+      return true;
     });
-  }, [chamados, originFilter]);
+
+    const byOrigin =
+      originFilter === 'TODOS'
+        ? byStatus
+        : byStatus.filter(({ ticket }) => ticket.origem === originFilter);
+
+    return [...byOrigin].sort((a, b) => {
+      const statusRank = (s: ChamadoSuporte['status']) =>
+        s === 'ABERTO' ? 0 : s === 'EM_ATENDIMENTO' ? 1 : 2;
+      const sDiff = statusRank(a.ticket.status) - statusRank(b.ticket.status);
+      if (sDiff !== 0) return sDiff;
+
+      const pA = a.meta.priority ? SUPPORT_PRIORITY_RANK[a.meta.priority] : 2;
+      const pB = b.meta.priority ? SUPPORT_PRIORITY_RANK[b.meta.priority] : 2;
+      if (pA !== pB) return pA - pB;
+
+      return b.ticket.id - a.ticket.id;
+    });
+  }, [enrichedChamados, originFilter, statusFilter]);
 
   if (!open) return null;
 
@@ -1453,16 +1504,16 @@ export const AdmSupportMessagesModal: React.FC<{
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4">
-      <div className="max-w-2xl w-full bg-white rounded-3xl border border-[#FFD6BA] shadow-2xl apk-modal-card">
+      <div className="max-w-3xl w-full bg-white rounded-3xl border border-[#FFD6BA] shadow-2xl apk-modal-card">
         <div className="bg-[#FF6A00] text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <MessageSquare className="w-5 h-5" />
-            <div>
-              <h3 className="text-base font-extrabold leading-tight">
-                Mensagens / Suporte
+          <div className="flex items-center gap-2.5 min-w-0">
+            <MessageSquare className="w-5 h-5 shrink-0" />
+            <div className="min-w-0">
+              <h3 className="text-base font-extrabold leading-tight truncate">
+                Central de Suporte · Triagem Robô + Humano
               </h3>
-              <p className="text-[11px] text-white/90">
-                Pedidos de ajuda enviados por clientes, lojas e entregadores
+              <p className="text-[11px] text-white/90 truncate">
+                O Robô BTMFood resolve o máximo sozinho e organiza por prioridade o que precisa de você
               </p>
             </div>
           </div>
@@ -1470,52 +1521,90 @@ export const AdmSupportMessagesModal: React.FC<{
             type="button"
             onClick={onClose}
             aria-label="Fechar mensagens de suporte"
-            className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
+            className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="px-4 sm:px-5 py-3 bg-[#FFF8F3] border-b border-[#FFE5D4] flex flex-wrap items-center gap-2 shrink-0">
-          {(
-            [
-              { id: 'TODOS', label: `Todos (${chamados.length})` },
-              {
-                id: 'CLIENTE',
-                label: `Clientes (${chamados.filter((c) => c.origem === 'CLIENTE').length})`,
-              },
-              {
-                id: 'LOJA',
-                label: `Lojas (${chamados.filter((c) => c.origem === 'LOJA').length})`,
-              },
-              {
-                id: 'ENTREGADOR',
-                label: `Entregadores (${chamados.filter((c) => c.origem === 'ENTREGADOR').length})`,
-              },
-            ] as const
-          ).map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setOriginFilter(f.id)}
-              className={`h-8 px-3 rounded-lg text-xs font-bold transition-colors ${
-                originFilter === f.id
-                  ? 'bg-[#FF6A00] text-white'
-                  : 'bg-white border border-[#FFD6BA] text-neutral-700 hover:bg-[#FFF0E6]'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
+        {/* Filtros de fila (Humana vs Robô) + Origem */}
+        <div className="px-4 sm:px-5 py-3 bg-[#FFF8F3] border-b border-[#FFE5D4] space-y-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                {
+                  id: 'FILA_HUMANA',
+                  label: `Aguardando Humano (${counts.filaHumana})`,
+                },
+                {
+                  id: 'RESOLVIDO_ROBO',
+                  label: `Resolvidos pelo Robô (${counts.resolvidoRobo})`,
+                },
+                {
+                  id: 'RESOLVIDO',
+                  label: `Todos Resolvidos (${counts.resolvidoTotal})`,
+                },
+                { id: 'TODOS', label: `Todos (${counts.total})` },
+              ] as const
+            ).map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setStatusFilter(s.id)}
+                className={`h-8 px-3 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
+                  statusFilter === s.id
+                    ? 'bg-neutral-900 text-white'
+                    : 'bg-white border border-[#FFD6BA] text-neutral-700 hover:bg-[#FFF0E6]'
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'TODOS', label: `Todos (${chamados.length})` },
+                {
+                  id: 'CLIENTE',
+                  label: `Clientes (${chamados.filter((c) => c.origem === 'CLIENTE').length})`,
+                },
+                {
+                  id: 'LOJA',
+                  label: `Lojas (${chamados.filter((c) => c.origem === 'LOJA').length})`,
+                },
+                {
+                  id: 'ENTREGADOR',
+                  label: `Entregadores (${chamados.filter((c) => c.origem === 'ENTREGADOR').length})`,
+                },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setOriginFilter(f.id)}
+                className={`h-7 px-2.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  originFilter === f.id
+                    ? 'bg-[#FF6A00] text-white'
+                    : 'bg-white border border-[#FFD6BA] text-neutral-700 hover:bg-[#FFF0E6]'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="p-4 sm:p-5 apk-modal-scroll space-y-3.5 bg-white">
           {filteredChamados.length === 0 ? (
             <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-8 text-center text-xs font-bold text-[#FF6A00]">
-              Nenhuma mensagem de ajuda encontrada.
+              {statusFilter === 'FILA_HUMANA'
+                ? 'Nenhum chamado aguardando atendimento humano no momento!'
+                : 'Nenhuma mensagem encontrada nesse filtro.'}
             </div>
           ) : (
-            filteredChamados.map((t) => {
+            filteredChamados.map(({ ticket: t, meta }) => {
               const draft = drafts[t.id] ?? t.respostaAdm ?? '';
               const isSaving = savingId === t.id || busy;
               const origemLabel =
@@ -1525,22 +1614,51 @@ export const AdmSupportMessagesModal: React.FC<{
                   ? 'Loja'
                   : 'Entregador';
 
+              const priorityStyle =
+                meta.priority === 'URGENTE'
+                  ? 'bg-red-600 text-white'
+                  : meta.priority === 'ALTA'
+                  ? 'bg-[#FF6A00] text-white'
+                  : meta.priority === 'MEDIA'
+                  ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                  : 'bg-neutral-100 text-neutral-700 border border-neutral-200';
+
               return (
                 <div
                   key={t.id}
                   className="bg-white border border-[#FFD6BA] rounded-2xl p-4 space-y-3 shadow-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <span className="font-mono-num text-[11px] font-black text-neutral-400">
+                        #{t.id}
+                      </span>
                       <span className="px-2 py-0.5 rounded-md bg-[#FFF0E6] text-[#FF6A00] font-extrabold">
                         {origemLabel}
                       </span>
-                      <span className="font-extrabold text-neutral-900">
-                        {t.remetenteNome}
-                      </span>
-                      <span className="text-[11px] text-neutral-400 font-mono-num">
-                        {formatDateTime(t.createdAt)}
-                      </span>
+                      {meta.priority && !meta.resolvedByRobot && (
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${priorityStyle}`}
+                        >
+                          {SUPPORT_PRIORITY_LABELS[meta.priority]}
+                        </span>
+                      )}
+                      {meta.categoryLabel && (
+                        <span className="px-2 py-0.5 rounded-md bg-neutral-100 text-neutral-800 text-[10px] font-extrabold">
+                          {meta.categoryLabel}
+                        </span>
+                      )}
+                      {meta.relatedOrder && (
+                        <span className="px-2 py-0.5 rounded-md bg-orange-50 border border-orange-200 text-[#D94D00] text-[10px] font-black">
+                          Pedido {meta.relatedOrder}
+                        </span>
+                      )}
+                      {meta.resolvedByRobot && (
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold inline-flex items-center gap-1">
+                          <Bot className="w-3 h-3" />
+                          Resolvido pelo Robô
+                        </span>
+                      )}
                     </div>
                     <span
                       className={`text-[11px] font-extrabold px-2 py-0.5 rounded-md ${
@@ -1557,18 +1675,44 @@ export const AdmSupportMessagesModal: React.FC<{
                     </span>
                   </div>
 
-                  <div className="bg-[#FFF8F3] border border-[#FFE5D4] rounded-xl p-3 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="font-extrabold text-neutral-900">
+                      {t.remetenteNome}
+                    </span>
+                    <span className="text-[11px] text-neutral-400 font-mono-num">
+                      · {formatDateTime(t.createdAt)}
+                    </span>
+                  </div>
+
+                  <div className="bg-[#FFF8F3] border border-[#FFE5D4] rounded-xl p-3 space-y-1.5">
                     <p className="text-xs font-extrabold text-[#FF6A00]">
-                      {t.assunto}
+                      {meta.cleanAssunto}
                     </p>
                     <p className="text-xs text-neutral-800 leading-relaxed whitespace-pre-wrap">
-                      {t.mensagem}
+                      {meta.plainMessage}
                     </p>
+                    {meta.escalationReason && (
+                      <p className="text-[11px] font-bold text-[#B84700] bg-white border border-[#FFD6BA] rounded-lg px-2.5 py-1.5">
+                        Motivo do encaminhamento: {meta.escalationReason}
+                      </p>
+                    )}
+                    {meta.transcript && (
+                      <details className="pt-1">
+                        <summary className="text-[11px] font-extrabold text-neutral-600 hover:text-[#FF6A00] cursor-pointer select-none">
+                          Ver conversa completa com o Robô BTMFood
+                        </summary>
+                        <pre className="mt-1.5 p-2.5 rounded-lg bg-white border border-[#FFE5D4] text-[11px] text-neutral-700 whitespace-pre-wrap font-sans leading-relaxed max-h-48 overflow-y-auto">
+                          {meta.transcript}
+                        </pre>
+                      </details>
+                    )}
                   </div>
 
                   {t.respostaAdm && (
                     <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-2.5 text-xs text-emerald-900">
-                      <strong className="font-extrabold">Sua resposta: </strong>
+                      <strong className="font-extrabold">
+                        {meta.resolvedByRobot ? 'Robô BTMFood: ' : 'Sua resposta: '}
+                      </strong>
                       {t.respostaAdm}
                     </div>
                   )}
@@ -1588,7 +1732,7 @@ export const AdmSupportMessagesModal: React.FC<{
                         type="button"
                         disabled={isSaving || !draft.trim()}
                         onClick={() => void handleSend(t, 'EM_ATENDIMENTO')}
-                        className="h-9 px-3.5 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold hover:bg-[#FFE3D1] disabled:opacity-40 inline-flex items-center gap-1.5"
+                        className="h-9 px-3.5 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold hover:bg-[#FFE3D1] disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <Send className="w-3.5 h-3.5" />
                         Responder
@@ -1597,7 +1741,7 @@ export const AdmSupportMessagesModal: React.FC<{
                         type="button"
                         disabled={isSaving || !draft.trim()}
                         onClick={() => void handleSend(t, 'RESOLVIDO')}
-                        className="h-9 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold disabled:opacity-40 inline-flex items-center gap-1.5"
+                        className="h-9 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         Responder e Resolver

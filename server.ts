@@ -59,6 +59,13 @@ import {
   computeRouteDistancesMatrixServer,
   isValidServerRouteCoord,
 } from './src/lib/server-routes.ts';
+import { runSupportRobotTurn } from './src/lib/support-robot.ts';
+import type {
+  SupportCategoryId,
+  SupportChatTurn,
+  SupportPortalOrigin,
+  SupportUserContext,
+} from './src/lib/support-triage.ts';
 import {
   decideSignatureReviewByAdm,
   getSignatureReviewForEntity,
@@ -6329,6 +6336,132 @@ app.post('/api/configuracoes', requireAuth, requireVerifiedEmail, async (req: Au
     const message =
       error instanceof Error ? error.message : 'Erro ao salvar configurações.';
     res.status(500).json({ error: message });
+  }
+});
+
+// SUPORTE — ROBÔ INTELIGENTE (GEMINI SERVER-SIDE)
+const supportRobotRateBucket = new Map<string, { count: number; resetAt: number }>();
+
+app.post('/api/suporte/robo', async (req, res) => {
+  try {
+    const clientIp =
+      String(req.headers['x-forwarded-for'] ?? req.socket?.remoteAddress ?? 'local')
+        .split(',')[0]
+        .trim() || 'local';
+    const now = Date.now();
+    const bucket = supportRobotRateBucket.get(clientIp);
+    if (bucket && bucket.resetAt > now) {
+      if (bucket.count >= 35) {
+        res.status(429).json({
+          error:
+            'Muitas mensagens em pouco tempo. Aguarde alguns instantes ou fale com a equipe humana.',
+        });
+        return;
+      }
+      bucket.count += 1;
+    } else {
+      supportRobotRateBucket.set(clientIp, { count: 1, resetAt: now + 5 * 60 * 1000 });
+      if (supportRobotRateBucket.size > 500) {
+        for (const [k, v] of supportRobotRateBucket.entries()) {
+          if (v.resetAt <= now) supportRobotRateBucket.delete(k);
+        }
+      }
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const message = String(body.message ?? '').trim();
+    if (!message || message.length > 1500) {
+      res.status(400).json({ error: 'Escreva uma mensagem válida para o robô de suporte.' });
+      return;
+    }
+
+    const rawOrigem = String(body.origem ?? 'CLIENTE').toUpperCase();
+    const origem: SupportPortalOrigin =
+      rawOrigem === 'LOJA' || rawOrigem === 'ENTREGADOR' ? rawOrigem : 'CLIENTE';
+
+    const rawCtx = (body.contexto && typeof body.contexto === 'object'
+      ? body.contexto
+      : {}) as Record<string, unknown>;
+
+    const pedidosRecentes = Array.isArray(rawCtx.pedidosRecentes)
+      ? rawCtx.pedidosRecentes
+          .slice(0, 6)
+          .map((item) => {
+            const o = (item && typeof item === 'object'
+              ? item
+              : {}) as Record<string, unknown>;
+            return {
+              id: Number(o.id) || 0,
+              status: String(o.status ?? '').slice(0, 40),
+              lojaNome: o.lojaNome ? String(o.lojaNome).slice(0, 80) : undefined,
+              valorTotal:
+                o.valorTotal !== undefined ? String(o.valorTotal).slice(0, 20) : undefined,
+              valorEntregador:
+                o.valorEntregador !== undefined
+                  ? String(o.valorEntregador).slice(0, 20)
+                  : undefined,
+              formaPagamento: o.formaPagamento
+                ? String(o.formaPagamento).slice(0, 30)
+                : undefined,
+              tipoEntrega: o.tipoEntrega ? String(o.tipoEntrega).slice(0, 20) : undefined,
+            };
+          })
+          .filter((p) => p.id > 0)
+      : undefined;
+
+    const context: SupportUserContext = {
+      origem,
+      nome: String(body.nome ?? rawCtx.nome ?? 'Usuário BTMFood').trim().slice(0, 100),
+      saldoCarteira:
+        rawCtx.saldoCarteira !== undefined
+          ? String(rawCtx.saldoCarteira).slice(0, 20)
+          : undefined,
+      saldoReceber:
+        rawCtx.saldoReceber !== undefined
+          ? String(rawCtx.saldoReceber).slice(0, 20)
+          : undefined,
+      statusConta: rawCtx.statusConta ? String(rawCtx.statusConta).slice(0, 40) : undefined,
+      veiculo: rawCtx.veiculo ? String(rawCtx.veiculo).slice(0, 40) : undefined,
+      lojaAberta:
+        typeof rawCtx.lojaAberta === 'boolean' ? rawCtx.lojaAberta : undefined,
+      lojaNome: rawCtx.lojaNome ? String(rawCtx.lojaNome).slice(0, 80) : undefined,
+      pedidosRecentes,
+    };
+
+    const history: SupportChatTurn[] = Array.isArray(body.history)
+      ? body.history
+          .slice(-12)
+          .map((item) => {
+            const t = (item && typeof item === 'object'
+              ? item
+              : {}) as Record<string, unknown>;
+            const role: 'user' | 'bot' = t.role === 'bot' ? 'bot' : 'user';
+            return {
+              role,
+              text: String(t.text ?? '').trim().slice(0, 700),
+            };
+          })
+          .filter((t) => t.text.length > 0)
+      : [];
+
+    const selectedCategory =
+      typeof body.selectedCategory === 'string'
+        ? (body.selectedCategory.toUpperCase() as SupportCategoryId)
+        : undefined;
+
+    const result = await runSupportRobotTurn({
+      context,
+      history,
+      message,
+      selectedCategory,
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Não foi possível consultar o robô de suporte agora.';
+    res.status(502).json({ error: message });
   }
 });
 

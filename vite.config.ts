@@ -62,11 +62,21 @@ export default defineConfig(({mode}) => {
             fs.renameSync(builtEntryHtml, builtIndex);
           }
 
-          // 3. Ensure manifest copies exist in dist/
+          // 3. Ensure manifest copies & MapLibre Web Worker exist in dist/ and root
           const publicManifestCliente = path.resolve(rootDir, 'public/manifest-cliente.json');
           if (fs.existsSync(publicManifestCliente)) {
             fs.copyFileSync(publicManifestCliente, path.resolve(distDir, 'manifest-cliente.json'));
             fs.copyFileSync(publicManifestCliente, path.resolve(distDir, 'manifest.json'));
+          }
+          const maplibreWorkerSrc = path.resolve(
+            rootDir,
+            'node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs'
+          );
+          if (fs.existsSync(maplibreWorkerSrc)) {
+            for (const fileName of ['maplibre-gl-worker.js', 'maplibre-gl-worker.mjs']) {
+              fs.copyFileSync(maplibreWorkerSrc, path.resolve(distDir, fileName));
+              fs.copyFileSync(maplibreWorkerSrc, path.resolve(rootDir, fileName));
+            }
           }
 
           // 4. Populate compiled production HTML in dist/ and repository root

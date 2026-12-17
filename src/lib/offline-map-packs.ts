@@ -39,12 +39,66 @@ export interface OfflineDownloadProgress {
   phase: 'preparing' | 'fonts' | 'tiles' | 'saving';
 }
 
+export interface RouteNavigationStep {
+  instruction: string;
+  roadName: string;
+  maneuverType: string;
+  modifier: string;
+  distanceMeters: number;
+  location: [number, number]; // [lng, lat]
+}
+
 export interface CachedRouteResult {
   coordinates: [number, number][];
   distanceKm: number;
   durationMin: number;
+  steps: RouteNavigationStep[];
   source: 'osrm' | 'cache' | 'fallback';
 }
+
+export interface BrazilStateOption {
+  uf: string;
+  name: string;
+}
+
+export interface BrazilCityEntry {
+  id: string;
+  name: string;
+  state: string;
+  lat?: number;
+  lng?: number;
+  radiusKm?: number;
+}
+
+export const BRAZIL_STATES: BrazilStateOption[] = [
+  { uf: 'AC', name: 'Acre' },
+  { uf: 'AL', name: 'Alagoas' },
+  { uf: 'AP', name: 'Amapá' },
+  { uf: 'AM', name: 'Amazonas' },
+  { uf: 'BA', name: 'Bahia' },
+  { uf: 'CE', name: 'Ceará' },
+  { uf: 'DF', name: 'Distrito Federal' },
+  { uf: 'ES', name: 'Espírito Santo' },
+  { uf: 'GO', name: 'Goiás' },
+  { uf: 'MA', name: 'Maranhão' },
+  { uf: 'MT', name: 'Mato Grosso' },
+  { uf: 'MS', name: 'Mato Grosso do Sul' },
+  { uf: 'MG', name: 'Minas Gerais' },
+  { uf: 'PA', name: 'Pará' },
+  { uf: 'PB', name: 'Paraíba' },
+  { uf: 'PR', name: 'Paraná' },
+  { uf: 'PE', name: 'Pernambuco' },
+  { uf: 'PI', name: 'Piauí' },
+  { uf: 'RJ', name: 'Rio de Janeiro' },
+  { uf: 'RN', name: 'Rio Grande do Norte' },
+  { uf: 'RS', name: 'Rio Grande do Sul' },
+  { uf: 'RO', name: 'Rondônia' },
+  { uf: 'RR', name: 'Roraima' },
+  { uf: 'SC', name: 'Santa Catarina' },
+  { uf: 'SP', name: 'São Paulo' },
+  { uf: 'SE', name: 'Sergipe' },
+  { uf: 'TO', name: 'Tocantins' },
+];
 
 export const MAP_PACK_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 1 semana
 const MAP_THEME_STORAGE_KEY = 'btm_driver_map_theme_v1';
@@ -215,13 +269,293 @@ export const BTM_OFFLINE_CITIES: OfflineCityRegion[] = [
   },
 ];
 
-function slugifyCityId(name: string, state: string): string {
+export function slugifyCityId(name: string, state: string): string {
   return `${name}-${state}`
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
+}
+
+const BRAZIL_CITIES_CACHE_KEY = 'btm_ibge_brazil_cities_v1';
+const BRAZIL_CITIES_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const RESOLVED_CITY_COORDS_KEY = 'btm_resolved_city_coords_v1';
+let brazilCitiesMemoryCache: BrazilCityEntry[] | null = null;
+let brazilCitiesFetchPromise: Promise<BrazilCityEntry[]> | null = null;
+
+function readResolvedCityCoordsCache(): Record<string, { lat: number; lng: number }> {
+  try {
+    const raw = window.localStorage.getItem(RESOLVED_CITY_COORDS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, { lat: number; lng: number }>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveResolvedCityCoord(cityId: string, lat: number, lng: number): void {
+  try {
+    const current = readResolvedCityCoordsCache();
+    current[cityId] = { lat, lng };
+    window.localStorage.setItem(RESOLVED_CITY_COORDS_KEY, JSON.stringify(current));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+/**
+ * Carrega TODOS os ~5.570 municípios do Brasil via API oficial do IBGE,
+ * com cache local de 30 dias para filtragem instantânea por Estado (UF) e nome.
+ */
+export async function fetchAllBrazilCities(
+  priorityCities: OfflineCityRegion[] = BTM_OFFLINE_CITIES
+): Promise<BrazilCityEntry[]> {
+  const knownCoords = new Map<string, OfflineCityRegion>();
+  for (const c of priorityCities) {
+    knownCoords.set(c.id, c);
+  }
+  const cachedCoords = readResolvedCityCoordsCache();
+
+  const attachCoords = (entries: BrazilCityEntry[]): BrazilCityEntry[] => {
+    const byId = new Map<string, BrazilCityEntry>();
+    for (const c of priorityCities) {
+      byId.set(c.id, {
+        id: c.id,
+        name: c.name,
+        state: c.state,
+        lat: c.lat,
+        lng: c.lng,
+        radiusKm: c.radiusKm,
+      });
+    }
+    for (const item of entries) {
+      const existing = byId.get(item.id);
+      const saved = cachedCoords[item.id];
+      byId.set(item.id, {
+        id: item.id,
+        name: item.name,
+        state: item.state,
+        lat: existing?.lat ?? item.lat ?? saved?.lat,
+        lng: existing?.lng ?? item.lng ?? saved?.lng,
+        radiusKm: existing?.radiusKm ?? item.radiusKm ?? 8.0,
+      });
+    }
+    return Array.from(byId.values());
+  };
+
+  if (brazilCitiesMemoryCache && brazilCitiesMemoryCache.length > 100) {
+    return attachCoords(brazilCitiesMemoryCache);
+  }
+
+  // 1. Tenta cache localStorage (30 dias)
+  try {
+    const raw = window.localStorage.getItem(BRAZIL_CITIES_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { savedAt?: number; rows?: string[] };
+      if (
+        parsed &&
+        Array.isArray(parsed.rows) &&
+        parsed.rows.length > 500 &&
+        typeof parsed.savedAt === 'number' &&
+        Date.now() - parsed.savedAt < BRAZIL_CITIES_CACHE_TTL_MS
+      ) {
+        const list: BrazilCityEntry[] = [];
+        for (const row of parsed.rows) {
+          const sep = row.lastIndexOf('|');
+          if (sep <= 0) continue;
+          const name = row.slice(0, sep);
+          const state = row.slice(sep + 1);
+          const id = slugifyCityId(name, state);
+          list.push({ id, name, state });
+        }
+        brazilCitiesMemoryCache = list;
+        return attachCoords(list);
+      }
+    }
+  } catch {
+    // ignore corrupt cache
+  }
+
+  // 2. Se estiver offline, retorna as cidades locais já conhecidas
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return attachCoords([]);
+  }
+
+  // 3. Busca os 5.570 municípios oficiais do IBGE
+  if (!brazilCitiesFetchPromise) {
+    brazilCitiesFetchPromise = (async () => {
+      try {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 12000);
+        const res = await fetch(
+          'https://servicodados.ibge.gov.br/api/v1/localidades/municipios?orderBy=nome',
+          { signal: controller.signal }
+        );
+        window.clearTimeout(timer);
+        if (!res.ok) return [];
+        const rawList = (await res.json()) as Array<{
+          nome?: string;
+          microrregiao?: { mesorregiao?: { UF?: { sigla?: string } } };
+          'regiao-imediata'?: { 'regiao-intermediaria'?: { UF?: { sigla?: string } } };
+        }>;
+        const rows: string[] = [];
+        const entries: BrazilCityEntry[] = [];
+        const seen = new Set<string>();
+        for (const item of rawList) {
+          const name = String(item?.nome ?? '').trim();
+          const state = String(
+            item?.microrregiao?.mesorregiao?.UF?.sigla ??
+              item?.['regiao-imediata']?.['regiao-intermediaria']?.UF?.sigla ??
+              ''
+          )
+            .trim()
+            .toUpperCase();
+          if (!name || state.length !== 2) continue;
+          const id = slugifyCityId(name, state);
+          if (seen.has(id)) continue;
+          seen.add(id);
+          rows.push(`${name}|${state}`);
+          entries.push({ id, name, state });
+        }
+        if (entries.length > 500) {
+          brazilCitiesMemoryCache = entries;
+          try {
+            window.localStorage.setItem(
+              BRAZIL_CITIES_CACHE_KEY,
+              JSON.stringify({ savedAt: Date.now(), rows })
+            );
+          } catch {
+            // ignore storage quota errors
+          }
+        }
+        return entries;
+      } catch {
+        return [];
+      } finally {
+        brazilCitiesFetchPromise = null;
+      }
+    })();
+  }
+
+  const fetched = await brazilCitiesFetchPromise;
+  return attachCoords(fetched);
+}
+
+/**
+ * Resolve as coordenadas exatas (lat, lng) de qualquer cidade do Brasil
+ * antes de baixar o pacote offline de blocos vetoriais.
+ */
+export async function resolveCityToOfflineRegion(
+  city: BrazilCityEntry
+): Promise<OfflineCityRegion> {
+  if (
+    typeof city.lat === 'number' &&
+    typeof city.lng === 'number' &&
+    Number.isFinite(city.lat) &&
+    Number.isFinite(city.lng) &&
+    (Math.abs(city.lat) > 0.01 || Math.abs(city.lng) > 0.01)
+  ) {
+    return {
+      id: city.id,
+      name: city.name,
+      state: city.state,
+      lat: city.lat,
+      lng: city.lng,
+      radiusKm: city.radiusKm ?? 8.0,
+      minZoom: 11,
+      maxZoom: 14,
+    };
+  }
+
+  const cached = readResolvedCityCoordsCache()[city.id];
+  if (cached && Number.isFinite(cached.lat) && Number.isFinite(cached.lng)) {
+    return {
+      id: city.id,
+      name: city.name,
+      state: city.state,
+      lat: cached.lat,
+      lng: cached.lng,
+      radiusKm: city.radiusKm ?? 8.0,
+      minZoom: 11,
+      maxZoom: 14,
+    };
+  }
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw new Error(
+      `Conecte-se à internet para localizar ${city.name} - ${city.state} e baixar o mapa.`
+    );
+  }
+
+  const stateName =
+    BRAZIL_STATES.find((s) => s.uf === city.state)?.name || city.state;
+
+  const queries = [
+    `https://nominatim.openstreetmap.org/search?city=${encodeURIComponent(
+      city.name
+    )}&state=${encodeURIComponent(stateName)}&country=Brazil&format=json&limit=1`,
+    `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
+      `${city.name}, ${city.state}, Brasil`
+    )}&format=json&limit=1`,
+  ];
+
+  for (const url of queries) {
+    try {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 8000);
+      const res = await fetch(url, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      window.clearTimeout(timer);
+      if (!res.ok) continue;
+      const items = (await res.json()) as Array<{
+        lat?: string;
+        lon?: string;
+        boundingbox?: [string, string, string, string];
+      }>;
+      const first = items?.[0];
+      const lat = Number(first?.lat);
+      const lng = Number(first?.lon);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        saveResolvedCityCoord(city.id, lat, lng);
+        let radiusKm = city.radiusKm ?? 8.0;
+        if (Array.isArray(first?.boundingbox) && first.boundingbox.length === 4) {
+          const sLat = Number(first.boundingbox[0]);
+          const nLat = Number(first.boundingbox[1]);
+          const wLng = Number(first.boundingbox[2]);
+          const eLng = Number(first.boundingbox[3]);
+          if (
+            Number.isFinite(sLat) &&
+            Number.isFinite(nLat) &&
+            Number.isFinite(wLng) &&
+            Number.isFinite(eLng)
+          ) {
+            const spanKm = haversineKm(sLat, wLng, nLat, eLng) / 2;
+            radiusKm = Math.max(6.5, Math.min(11.5, Math.round(spanKm * 10) / 10));
+          }
+        }
+        return {
+          id: city.id,
+          name: city.name,
+          state: city.state,
+          lat,
+          lng,
+          radiusKm,
+          minZoom: 11,
+          maxZoom: 14,
+        };
+      }
+    } catch {
+      // tenta próxima consulta
+    }
+  }
+
+  throw new Error(
+    `Não foi possível localizar as coordenadas de ${city.name} - ${city.state}. Tente novamente em alguns segundos.`
+  );
 }
 
 /** Combina a lista padrão com quaisquer cidades extras onde existam lojas cadastradas */
@@ -412,6 +746,7 @@ interface StoredRouteRecord {
   coordinates: [number, number][];
   distanceKm: number;
   durationMin: number;
+  steps?: RouteNavigationStep[];
   updatedAt: number;
 }
 
@@ -534,12 +869,96 @@ export async function resolveOpenFreeMapTileTemplate(
 }
 
 // ============================================================================
-// MapLibre Custom Offline-First Protocols (btm-vector:// & btm-glyphs://)
+// MapLibre v6 Web Worker + Custom Offline-First Protocols (btm-vector:// & btm-glyphs://)
 // ============================================================================
 
+const WORKER_SCRIPT_IDB_KEY = '__maplibre_gl_worker_v6__';
+const DEFAULT_MAPLIBRE_WORKER_URL = '/maplibre-gl-worker.js';
 let protocolsRegistered = false;
+let workerPrepared = false;
+let cachedWorkerBlobUrl: string | null = null;
+
+/**
+ * Garante que o Web Worker do MapLibre v6 carregue com 100% de confiabilidade
+ * tanto online (/maplibre-gl-worker.js) quanto totalmente offline (via IndexedDB Blob URL).
+ * Sem setWorkerUrl, o MapLibre v6 tenta carregar /assets/maplibre-gl-worker.mjs (404),
+ * deixando o mapa em branco com apenas a motinha no meio!
+ */
+export async function prepareMapLibreWorker(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  if (!workerPrepared) {
+    try {
+      maplibregl.setWorkerUrl(
+        cachedWorkerBlobUrl ||
+          new URL(DEFAULT_MAPLIBRE_WORKER_URL, window.location.origin).href
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  // Se estiver offline, tenta carregar o worker salvo no IndexedDB como Blob URL
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if (!cachedWorkerBlobUrl) {
+      const saved = await idbGet<StoredGlyphRecord>(
+        STORE_GLYPHS,
+        WORKER_SCRIPT_IDB_KEY
+      );
+      if (saved?.buffer && saved.buffer.byteLength > 10_000) {
+        cachedWorkerBlobUrl = URL.createObjectURL(
+          new Blob([saved.buffer], { type: 'application/javascript' })
+        );
+        try {
+          maplibregl.setWorkerUrl(cachedWorkerBlobUrl);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    workerPrepared = true;
+    return;
+  }
+
+  if (workerPrepared) return;
+  workerPrepared = true;
+
+  // Online: guarda uma cópia do worker no IndexedDB para funcionar mesmo sem internet depois
+  try {
+    const existing = await idbGet<StoredGlyphRecord>(
+      STORE_GLYPHS,
+      WORKER_SCRIPT_IDB_KEY
+    );
+    if (!existing || Date.now() - existing.updatedAt > 7 * 24 * 60 * 60 * 1000) {
+      const res = await fetch(DEFAULT_MAPLIBRE_WORKER_URL);
+      if (res.ok) {
+        const buf = await res.arrayBuffer();
+        if (buf.byteLength > 10_000) {
+          await idbPut<StoredGlyphRecord>(STORE_GLYPHS, {
+            key: WORKER_SCRIPT_IDB_KEY,
+            buffer: buf,
+            updatedAt: Date.now(),
+          });
+        }
+      }
+    }
+  } catch {
+    // ignore background worker cache failure
+  }
+}
 
 export function registerBtmMapProtocols(): void {
+  if (typeof window !== 'undefined') {
+    try {
+      maplibregl.setWorkerUrl(
+        cachedWorkerBlobUrl ||
+          new URL(DEFAULT_MAPLIBRE_WORKER_URL, window.location.origin).href
+      );
+    } catch {
+      // ignore
+    }
+    void prepareMapLibreWorker();
+  }
+
   if (protocolsRegistered) return;
   protocolsRegistered = true;
 
@@ -556,7 +975,7 @@ export function registerBtmMapProtocols(): void {
 
         // 1. Tenta ler do pacote offline / cache em IndexedDB primeiro (funciona 100% sem internet)
         const cached = await idbGet<StoredTileRecord>(STORE_TILES, key);
-        if (cached && cached.buffer) {
+        if (cached && cached.buffer && cached.buffer.byteLength > 0) {
           return { data: cached.buffer.slice(0) };
         }
 
@@ -566,24 +985,33 @@ export function registerBtmMapProtocols(): void {
         }
 
         // 3. Online: busca da OpenFreeMap e salva oportunisticamente no IndexedDB
-        try {
-          const tpl = await resolveOpenFreeMapTileTemplate(false);
+        const fetchTileWithTemplate = async (forceRefresh: boolean) => {
+          const tpl = await resolveOpenFreeMapTileTemplate(forceRefresh);
           const url = tpl
             .replace('{z}', z)
             .replace('{x}', x)
             .replace('{y}', y);
-          const res = await fetch(url, { signal: abortController.signal });
-          if (!res.ok) {
+          return fetch(url, { signal: abortController.signal });
+        };
+
+        try {
+          let res = await fetchTileWithTemplate(false);
+          if (res.status === 404 || res.status === 410) {
+            res = await fetchTileWithTemplate(true);
+          }
+          if (!res.ok || res.status === 204) {
             return { data: new ArrayBuffer(0) };
           }
           const buf = await res.arrayBuffer();
-          void idbPut<StoredTileRecord>(STORE_TILES, {
-            key,
-            buffer: buf.slice(0),
-            packIds: ['runtime-cache'],
-            updatedAt: Date.now(),
-            size: buf.byteLength,
-          });
+          if (buf.byteLength > 0) {
+            void idbPut<StoredTileRecord>(STORE_TILES, {
+              key,
+              buffer: buf.slice(0),
+              packIds: ['runtime-cache'],
+              updatedAt: Date.now(),
+              size: buf.byteLength,
+            });
+          }
           return { data: buf };
         } catch {
           return { data: new ArrayBuffer(0) };
@@ -597,7 +1025,7 @@ export function registerBtmMapProtocols(): void {
         // params.url = "btm-glyphs://Noto%20Sans%20Regular/0-255"
         const key = params.url.replace(/^btm-glyphs:\/\//, '').split('?')[0];
         const cached = await idbGet<StoredGlyphRecord>(STORE_GLYPHS, key);
-        if (cached && cached.buffer) {
+        if (cached && cached.buffer && cached.buffer.byteLength > 0) {
           return { data: cached.buffer.slice(0) };
         }
 
@@ -612,11 +1040,13 @@ export function registerBtmMapProtocols(): void {
             return { data: new ArrayBuffer(0) };
           }
           const buf = await res.arrayBuffer();
-          void idbPut<StoredGlyphRecord>(STORE_GLYPHS, {
-            key,
-            buffer: buf.slice(0),
-            updatedAt: Date.now(),
-          });
+          if (buf.byteLength > 0) {
+            void idbPut<StoredGlyphRecord>(STORE_GLYPHS, {
+              key,
+              buffer: buf.slice(0),
+              updatedAt: Date.now(),
+            });
+          }
           return { data: buf };
         } catch {
           return { data: new ArrayBuffer(0) };
@@ -880,6 +1310,38 @@ function buildFallbackCoordinates(
   return coords;
 }
 
+function translateOsrmManeuverPt(
+  type: string,
+  modifier: string,
+  roadName: string
+): string {
+  const streetSuffix = roadName ? ` na ${roadName}` : '';
+  if (type === 'arrive') return 'Você chegou ao destino';
+  if (type === 'depart') {
+    return roadName ? `Siga pela ${roadName}` : 'Siga pela via indicada';
+  }
+  if (type === 'roundabout' || type === 'rotary') {
+    return roadName ? `Na rotatória, saia na ${roadName}` : 'Entre na rotatória';
+  }
+  if (modifier === 'uturn') return `Faça retorno${streetSuffix}`;
+  if (modifier === 'sharp left') return `Vire acentuado à esquerda${streetSuffix}`;
+  if (modifier === 'left') return `Vire à esquerda${streetSuffix}`;
+  if (modifier === 'slight left') return `Mantenha-se à esquerda${streetSuffix}`;
+  if (modifier === 'sharp right') return `Vire acentuado à direita${streetSuffix}`;
+  if (modifier === 'right') return `Vire à direita${streetSuffix}`;
+  if (modifier === 'slight right') return `Mantenha-se à direita${streetSuffix}`;
+  return roadName ? `Siga em frente pela ${roadName}` : 'Siga em frente';
+}
+
+export function formatManeuverDistance(meters: number): string {
+  if (!Number.isFinite(meters) || meters < 15) return 'Agora';
+  if (meters < 1000) {
+    const rounded = meters < 100 ? Math.round(meters / 10) * 10 : Math.round(meters / 50) * 50;
+    return `${Math.max(10, rounded)} m`;
+  }
+  return `${(meters / 1000).toFixed(1)} km`;
+}
+
 export async function fetchOrLoadCachedRoute(params: {
   cacheKey: string;
   origin: { lat: number; lng: number };
@@ -894,16 +1356,16 @@ export async function fetchOrLoadCachedRoute(params: {
     destination.lng
   );
 
-  // Tenta OSRM real pelas ruas quando online
+  // Tenta OSRM real pelas ruas com manobras curva a curva (steps=true) quando online
   if (isOnline && (typeof navigator === 'undefined' || navigator.onLine)) {
     try {
       const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 5500);
+      const timeout = window.setTimeout(() => controller.abort(), 6000);
       const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng.toFixed(
         6
       )},${origin.lat.toFixed(6)};${destination.lng.toFixed(
         6
-      )},${destination.lat.toFixed(6)}?overview=full&geometries=geojson`;
+      )},${destination.lat.toFixed(6)}?overview=full&geometries=geojson&steps=true`;
       const res = await fetch(url, { signal: controller.signal });
       window.clearTimeout(timeout);
       if (res.ok) {
@@ -912,6 +1374,17 @@ export async function fetchOrLoadCachedRoute(params: {
             distance?: number;
             duration?: number;
             geometry?: { coordinates?: [number, number][] };
+            legs?: Array<{
+              steps?: Array<{
+                name?: string;
+                distance?: number;
+                maneuver?: {
+                  type?: string;
+                  modifier?: string;
+                  location?: [number, number];
+                };
+              }>;
+            }>;
           }>;
         };
         const first = json.routes?.[0];
@@ -926,11 +1399,36 @@ export async function fetchOrLoadCachedRoute(params: {
               ? Math.max(1, Math.round(first.duration / 60))
               : Math.max(1, Math.round(distanceKm * 2.8));
 
+          const rawSteps = first?.legs?.[0]?.steps ?? [];
+          const steps: RouteNavigationStep[] = rawSteps
+            .filter(
+              (s) =>
+                Array.isArray(s.maneuver?.location) &&
+                s.maneuver.location.length === 2
+            )
+            .map((s) => {
+              const mType = String(s.maneuver?.type ?? 'continue');
+              const mMod = String(s.maneuver?.modifier ?? 'straight');
+              const roadName = String(s.name ?? '').trim();
+              return {
+                instruction: translateOsrmManeuverPt(mType, mMod, roadName),
+                roadName,
+                maneuverType: mType,
+                modifier: mMod,
+                distanceMeters:
+                  typeof s.distance === 'number' && Number.isFinite(s.distance)
+                    ? s.distance
+                    : 0,
+                location: s.maneuver!.location as [number, number],
+              };
+            });
+
           void idbPut<StoredRouteRecord>(STORE_ROUTES, {
             key: cacheKey,
             coordinates: coords,
             distanceKm,
             durationMin,
+            steps,
             updatedAt: Date.now(),
           });
 
@@ -938,6 +1436,7 @@ export async function fetchOrLoadCachedRoute(params: {
             coordinates: coords,
             distanceKm,
             durationMin,
+            steps,
             source: 'osrm',
           };
         }
@@ -947,16 +1446,16 @@ export async function fetchOrLoadCachedRoute(params: {
     }
   }
 
-  // Offline ou OSRM indisponível: tenta a última rota de ruas salva em IndexedDB
+  // Offline ou OSRM indisponível: tenta a última rota de ruas + manobras salva em IndexedDB
   const cached = await idbGet<StoredRouteRecord>(STORE_ROUTES, cacheKey);
   if (cached && Array.isArray(cached.coordinates) && cached.coordinates.length >= 2) {
-    // Atualiza o ponto inicial para a posição atual do entregador para acompanhar o movimento offline
     const trimmed = [...cached.coordinates];
     trimmed[0] = [origin.lng, origin.lat];
     return {
       coordinates: trimmed,
       distanceKm: Math.max(0.05, directKm),
       durationMin: Math.max(1, Math.round(directKm * 2.8)),
+      steps: Array.isArray(cached.steps) ? cached.steps : [],
       source: 'cache',
     };
   }
@@ -966,6 +1465,16 @@ export async function fetchOrLoadCachedRoute(params: {
     coordinates: buildFallbackCoordinates(origin, destination),
     distanceKm: directKm,
     durationMin: Math.max(1, Math.round(directKm * 2.8)),
+    steps: [
+      {
+        instruction: 'Siga em direção ao destino marcado no mapa',
+        roadName: '',
+        maneuverType: 'continue',
+        modifier: 'straight',
+        distanceMeters: Math.round(directKm * 1000),
+        location: [destination.lng, destination.lat],
+      },
+    ],
     source: 'fallback',
   };
 }
@@ -1278,13 +1787,13 @@ export function buildBtmMapStyle(theme: DriverMapTheme): StyleSpecification {
           'text-halo-width': 1.8,
         },
       },
-      // Nomes de cidades e bairros
+      // Nomes de cidades e bairros (visível em todo o Brasil desde zoom 5)
       {
         id: 'place-labels',
         type: 'symbol',
         source: 'openmaptiles',
         'source-layer': 'place',
-        minzoom: 9,
+        minzoom: 5,
         layout: {
           'text-field': ['coalesce', ['get', 'name:pt'], ['get', 'name']],
           'text-font': ['Noto Sans Bold'],
