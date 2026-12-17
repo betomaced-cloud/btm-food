@@ -246,10 +246,70 @@ function isOfficialPublicDomainRequest(req: express.Request): boolean {
   return OFFICIAL_PUBLIC_HOSTS.has(getRequestHostName(req));
 }
 
+const ADM_SECRET_PATH = '/administracaobtm1234567';
+
+function isBlockedLegacyAdmPath(pathname: string, queryApp?: unknown): boolean {
+  const clean = (pathname || '/').replace(/\/+$/, '').toLowerCase();
+  if (
+    clean === '/adm' ||
+    clean.startsWith('/adm/') ||
+    clean === '/admin' ||
+    clean.startsWith('/admin/') ||
+    clean === '/painel' ||
+    clean.startsWith('/painel/')
+  ) {
+    return true;
+  }
+  const appVal = typeof queryApp === 'string' ? queryApp.trim().toLowerCase() : '';
+  return appVal === 'adm' || appVal === 'admin' || appVal === 'painel';
+}
+
+function isNoIndexPrivatePath(pathname: string): boolean {
+  const clean = (pathname || '/').replace(/\/+$/, '').toLowerCase();
+  return (
+    clean === ADM_SECRET_PATH ||
+    clean.startsWith(`${ADM_SECRET_PATH}/`) ||
+    clean === '/adm' ||
+    clean.startsWith('/adm/') ||
+    clean === '/admin' ||
+    clean.startsWith('/admin/') ||
+    clean === '/painel' ||
+    clean.startsWith('/painel/') ||
+    clean === '/entregador' ||
+    clean.startsWith('/entregador/') ||
+    clean === '/delivery' ||
+    clean.startsWith('/delivery/')
+  );
+}
+
+const NOT_FOUND_HTML = `<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>404 - Página não encontrada</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="googlebot" content="noindex, nofollow" />
+    <style>
+      body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,sans-serif;background:#fff;color:#171717;padding:24px;text-align:center}
+      main{max-width:420px}
+      h1{font-size:56px;line-height:1;margin:0 0 12px;font-weight:900}
+      h2{font-size:20px;margin:0 0 8px;font-weight:700}
+      p{font-size:14px;color:#737373;margin:0}
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>404</h1>
+      <h2>Página não encontrada</h2>
+      <p>O endereço que você tentou acessar não existe ou foi removido.</p>
+    </main>
+  </body>
+</html>
+`;
+
 function applyHtmlRobotsMeta(html: string, allowIndex: boolean): string {
-  const robotsValue = allowIndex
-    ? 'index, follow'
-    : 'noindex, nofollow, noarchive, nosnippet';
+  const robotsValue = allowIndex ? 'index, follow' : 'noindex, nofollow';
   let out = html;
   if (/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i.test(out)) {
     out = out.replace(
@@ -321,10 +381,24 @@ app.get('/firebase-messaging-sw.js', (_req, res, next) => {
 });
 
 // Bloqueia indexação no Google e buscadores em qualquer link de publish/preview/staging
-// (ex.: *.run.app, ais-pre-*, ais-dev-*, *.ai.studio). Apenas o domínio oficial btmfood.com.br é público.
+// (ex.: *.run.app, ais-pre-*, ais-dev-*, *.ai.studio) e nas rotas privadas.
+// Também retorna 404 imediato para /adm, /admin e /painel como se nada existisse.
 app.use((req, res, next) => {
   if (!isOfficialPublicDomainRequest(req)) {
     res.setHeader('X-Robots-Tag', PRIVATE_PUBLISH_ROBOTS_CONTENT);
+  } else if (isNoIndexPrivatePath(req.path)) {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  }
+  if (
+    (req.method === 'GET' || req.method === 'HEAD') &&
+    !req.path.startsWith('/api/') &&
+    isBlockedLegacyAdmPath(req.path, req.query?.app)
+  ) {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.status(404).send(req.method === 'HEAD' ? '' : NOT_FOUND_HTML);
+    return;
   }
   next();
 });
@@ -340,7 +414,34 @@ app.get('/robots.txt', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=3600');
   res
     .status(200)
-    .send('User-agent: *\nAllow: /\nDisallow: /adm\nDisallow: /admin\nDisallow: /api/\n');
+    .send(
+      'User-agent: *\nDisallow: /adm\nDisallow: /adm/\nDisallow: /admin\nDisallow: /admin/\nDisallow: /painel\nDisallow: /painel/\nDisallow: /entregador\nDisallow: /entregador/\n\nSitemap: https://btmfood.com.br/sitemap.xml\n'
+    );
+});
+
+app.get('/sitemap.xml', (req, res) => {
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  if (!isOfficialPublicDomainRequest(req)) {
+    res.setHeader('X-Robots-Tag', PRIVATE_PUBLISH_ROBOTS_CONTENT);
+    res.setHeader('Cache-Control', 'no-store');
+  } else {
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+  }
+  res.status(200).send(
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+      '  <url>\n' +
+      '    <loc>https://btmfood.com.br/cliente</loc>\n' +
+      '    <changefreq>daily</changefreq>\n' +
+      '    <priority>1.0</priority>\n' +
+      '  </url>\n' +
+      '  <url>\n' +
+      '    <loc>https://btmfood.com.br/loja</loc>\n' +
+      '    <changefreq>weekly</changefreq>\n' +
+      '    <priority>0.8</priority>\n' +
+      '  </url>\n' +
+      '</urlset>\n'
+  );
 });
 
 app.use(express.json({ limit: '16mb' }));
@@ -1606,8 +1707,12 @@ function recordWrongPasswordAttempt(
   const nextAttempts = highestAttempts + 1;
   if (nextAttempts >= ANTI_HACK_MAX_ATTEMPTS) {
     const nextStrikes = highestStrikes + 1;
-    const cooldownMs =
-      nextStrikes >= 2 ? ANTI_HACK_REPEAT_COOLDOWN_MS : ANTI_HACK_FIRST_COOLDOWN_MS;
+    const isAdmPortal = String(portal || '').trim().toUpperCase() === 'ADM';
+    const cooldownMs = isAdmPortal
+      ? 15 * 60 * 1000
+      : nextStrikes >= 2
+      ? ANTI_HACK_REPEAT_COOLDOWN_MS
+      : ANTI_HACK_FIRST_COOLDOWN_MS;
     const lockedUntil = now + cooldownMs;
     for (const key of keys) {
       setAntiHackRecord(key, {
@@ -6667,9 +6772,7 @@ async function startServer() {
         const rawTemplate = fs.readFileSync(templatePath, 'utf8');
         const cleanDevPath = (req.path || '/').replace(/\/+$/, '').toLowerCase();
         const allowDevIndex =
-          isOfficialPublicDomainRequest(req) &&
-          cleanDevPath !== '/adm' &&
-          cleanDevPath !== '/admin';
+          isOfficialPublicDomainRequest(req) && !isNoIndexPrivatePath(cleanDevPath);
         const transformed = injectRuntimeFirebaseApiKey(
           applyHtmlRobotsMeta(
             await vite.transformIndexHtml(req.originalUrl, rawTemplate),
@@ -6794,11 +6897,14 @@ async function startServer() {
         pageTitle = 'BTM Food — Apps';
         appIcon = '/icon-192.png';
         canonicalPath = '/apps';
-      } else if (cleanPath === '/adm' || cleanPath === '/admin') {
+      } else if (
+        cleanPath === ADM_SECRET_PATH ||
+        cleanPath.startsWith(`${ADM_SECRET_PATH}/`)
+      ) {
         manifestHref = '/manifest-adm.json';
         pageTitle = 'BTM Food ADM';
         appIcon = '/pwa-adm-192x192.png';
-        canonicalPath = cleanPath === '/admin' ? '/admin' : '/adm';
+        canonicalPath = ADM_SECRET_PATH;
       } else if (
         cleanPath === '/business' ||
         cleanPath === '/negocios' ||
@@ -6807,7 +6913,12 @@ async function startServer() {
         manifestHref = '/manifest-negocios.json';
         pageTitle = 'BTM Food Negócios';
         appIcon = '/pwa-negocios-192x192.png';
-        canonicalPath = cleanPath === '/business' ? '/business' : '/negocios';
+        canonicalPath =
+          cleanPath === '/loja'
+            ? '/loja'
+            : cleanPath === '/business'
+            ? '/business'
+            : '/negocios';
       } else if (cleanPath === '/delivery' || cleanPath === '/entregador') {
         manifestHref = '/manifest-entregador.json';
         pageTitle = 'BTM Food Entregador';
@@ -6821,9 +6932,7 @@ async function startServer() {
       }
 
       const allowProdIndex =
-        isOfficialPublicDomainRequest(req) &&
-        cleanPath !== '/adm' &&
-        cleanPath !== '/admin';
+        isOfficialPublicDomainRequest(req) && !isNoIndexPrivatePath(cleanPath);
 
       const html = injectRuntimeFirebaseApiKey(
         applyHtmlRobotsMeta(

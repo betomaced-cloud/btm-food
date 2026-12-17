@@ -108,9 +108,21 @@
           var p = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase();
           var h = (window.location.hostname || '').toLowerCase();
           var isOfficialHost = h === 'btmfood.com.br' || h === 'www.btmfood.com.br';
-          var isPrivatePage = p === '/adm' || p === '/admin';
+          var isPrivatePage =
+            p === '/administracaobtm1234567' ||
+            p.indexOf('/administracaobtm1234567/') === 0 ||
+            p === '/adm' ||
+            p.indexOf('/adm/') === 0 ||
+            p === '/admin' ||
+            p.indexOf('/admin/') === 0 ||
+            p === '/painel' ||
+            p.indexOf('/painel/') === 0 ||
+            p === '/entregador' ||
+            p.indexOf('/entregador/') === 0 ||
+            p === '/delivery' ||
+            p.indexOf('/delivery/') === 0;
           if (!isOfficialHost || isPrivatePage) {
-            var privRobots = 'noindex, nofollow, noarchive, nosnippet';
+            var privRobots = 'noindex, nofollow';
             document
               .querySelectorAll('meta[name="robots"], meta[name="googlebot"]')
               .forEach(function (rm) {
@@ -119,7 +131,10 @@
           }
           var m = document.querySelector('link[rel="manifest"]');
           if (m) {
-            if (p === '/adm' || p === '/admin') {
+            if (
+              p === '/administracaobtm1234567' ||
+              p.indexOf('/administracaobtm1234567/') === 0
+            ) {
               m.setAttribute('href', '/manifest-adm.json');
             } else if (p === '/negocios' || p === '/business' || p === '/loja') {
               m.setAttribute('href', '/manifest-negocios.json');
@@ -169,22 +184,29 @@
             appQueryParam === 'entregador' ||
             appQueryParam === 'delivery';
           var isAdmRoute =
-            p === '/adm' ||
-            p === '/admin' ||
-            appQueryParam === 'adm' ||
-            appQueryParam === 'admin';
+            p === '/administracaobtm1234567' ||
+            p.indexOf('/administracaobtm1234567/') === 0 ||
+            appQueryParam === 'administracaobtm1234567';
           var shouldClearStorageOnLifecycle = isEntregadorRoute || isAdmRoute;
 
-          if (!isNativeGoogleBridge && shouldClearStorageOnLifecycle) {
+          var clearStoragePreservingLockout = function () {
             try {
+              var savedLockout = window.localStorage.getItem('btmfood_login_lockout_v4');
               window.localStorage.clear();
+              if (savedLockout) {
+                window.localStorage.setItem('btmfood_login_lockout_v4', savedLockout);
+              }
             } catch (_) {}
+          };
+
+          if (!isNativeGoogleBridge && shouldClearStorageOnLifecycle) {
+            clearStoragePreservingLockout();
             window.addEventListener('pagehide', function () {
               try {
                 if (window.sessionStorage.getItem('btm_native_google_auth') === '1') {
                   return;
                 }
-                window.localStorage.clear();
+                clearStoragePreservingLockout();
                 window.sessionStorage.clear();
               } catch (_) {}
               if ('caches' in window) {

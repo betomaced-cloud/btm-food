@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Delete, KeyRound, Lock, ShieldCheck, X } from 'lucide-react';
 
 export type LojaPinModalMode = 'create' | 'verify' | 'change';
@@ -35,6 +35,9 @@ export interface LojaPinModalProps {
   onSuccess: (result: { mode: LojaPinModalMode }) => void;
 }
 
+type PinSlots = [string, string, string, string];
+const EMPTY_SLOTS: PinSlots = ['', '', '', ''];
+
 function formatCountdown(ms: number): string {
   const totalSec = Math.max(0, Math.ceil(ms / 1000));
   const mins = Math.floor(totalSec / 60);
@@ -61,7 +64,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
   const [step, setStep] = useState<'verify' | 'current' | 'new' | 'confirm'>(
     mode === 'create' ? 'new' : mode === 'change' ? 'current' : 'verify'
   );
-  const [digits, setDigits] = useState('');
+  const [pinSlots, setPinSlots] = useState<PinSlots>(EMPTY_SLOTS);
   const [currentPinSaved, setCurrentPinSaved] = useState('');
   const [firstNewPin, setFirstNewPin] = useState('');
   const [busy, setBusy] = useState(false);
@@ -70,11 +73,38 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
   const [lockedUntilMs, setLockedUntilMs] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
+  const inputRefs = useRef<Array<HTMLInputElement | null>>([null, null, null, null]);
+  const pinSlotsRef = useRef<PinSlots>(EMPTY_SLOTS);
+  const submittingRef = useRef(false);
+
+  const digits = pinSlots.join('');
+
+  const updateSlots = useCallback((next: PinSlots) => {
+    pinSlotsRef.current = next;
+    setPinSlots(next);
+  }, []);
+
+  const focusSlot = useCallback((index: number) => {
+    const clamped = Math.max(0, Math.min(3, index));
+    window.requestAnimationFrame(() => {
+      const el = inputRefs.current[clamped];
+      if (el && !el.disabled) {
+        el.focus();
+        try {
+          el.select();
+        } catch {
+          // ignore selection errors on restricted input types
+        }
+      }
+    });
+  }, []);
+
   useEffect(() => {
     if (!open) return;
+    submittingRef.current = false;
     setEffectiveMode(mode);
     setStep(mode === 'create' ? 'new' : mode === 'change' ? 'current' : 'verify');
-    setDigits('');
+    updateSlots([...EMPTY_SLOTS] as PinSlots);
     setCurrentPinSaved('');
     setFirstNewPin('');
     setBusy(false);
@@ -88,7 +118,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
       setLockedUntilMs(null);
     }
     setNowMs(Date.now());
-  }, [open, mode, lojaId, initialLockedUntil]);
+  }, [open, mode, lojaId, initialLockedUntil, updateSlots]);
 
   useEffect(() => {
     if (!open || !lockedUntilMs) return;
@@ -108,64 +138,186 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
     lockedUntilMs && lockedUntilMs > nowMs ? lockedUntilMs - nowMs : 0;
   const isLocked = remainingLockMs > 0;
 
+  useEffect(() => {
+    if (!open || busy || isLocked) return;
+    if (pinSlotsRef.current.every((slot) => !slot)) {
+      const timer = window.setTimeout(() => {
+        const el = inputRefs.current[0];
+        if (el && !el.disabled) {
+          el.focus();
+        }
+      }, 40);
+      return () => window.clearTimeout(timer);
+    }
+  }, [open, busy, isLocked, step, digits]);
+
   const submitFourDigits = useCallback(
     async (pinValue: string) => {
-      if (busy || isLocked || pinValue.length !== 4) return;
+      if (submittingRef.current || busy || isLocked || pinValue.length !== 4) return;
+      submittingRef.current = true;
       setErrorMsg(null);
 
-      if (effectiveMode === 'create') {
+      try {
+        if (effectiveMode === 'create') {
+          if (step === 'new') {
+            setFirstNewPin(pinValue);
+            updateSlots([...EMPTY_SLOTS] as PinSlots);
+            setStep('confirm');
+            focusSlot(0);
+            return;
+          }
+          if (pinValue !== firstNewPin) {
+            setErrorMsg('Os dois PINs não coincidem. Digite o novo PIN novamente.');
+            setFirstNewPin('');
+            updateSlots([...EMPTY_SLOTS] as PinSlots);
+            setStep('new');
+            focusSlot(0);
+            return;
+          }
+          setBusy(true);
+          try {
+            await apiFetch<{ ok: boolean; hasPin: boolean }>(
+              `/api/lojas/${lojaId}/pin/create`,
+              {
+                method: 'POST',
+                body: JSON.stringify({ pin: pinValue }),
+              }
+            );
+            onSuccess({ mode: 'create' });
+          } catch (err: unknown) {
+            setErrorMsg(
+              err instanceof Error ? err.message : 'Erro ao criar o PIN da loja.'
+            );
+            updateSlots([...EMPTY_SLOTS] as PinSlots);
+            focusSlot(0);
+          } finally {
+            setBusy(false);
+          }
+          return;
+        }
+
+        if (effectiveMode === 'verify') {
+          setBusy(true);
+          try {
+            const res = await apiFetch<LojaPinVerifyResponse>(
+              `/api/lojas/${lojaId}/pin/verify`,
+              {
+                method: 'POST',
+                body: JSON.stringify({ pin: pinValue }),
+              }
+            );
+            if (res.ok && res.verified) {
+              onSuccess({ mode: 'verify' });
+              return;
+            }
+            if (res.needsSetup) {
+              setEffectiveMode('create');
+              setStep('new');
+              updateSlots([...EMPTY_SLOTS] as PinSlots);
+              focusSlot(0);
+              return;
+            }
+            if (res.locked && res.lockedUntil) {
+              const parsed = Date.parse(res.lockedUntil);
+              if (Number.isFinite(parsed)) {
+                setLockedUntilMs(parsed);
+                setNowMs(Date.now());
+              }
+            }
+            setAttemptsLeft(
+              typeof res.attemptsLeft === 'number' ? res.attemptsLeft : null
+            );
+            setErrorMsg(res.error || 'PIN incorreto, tente novamente');
+            updateSlots([...EMPTY_SLOTS] as PinSlots);
+            if (!res.locked) focusSlot(0);
+          } catch (err: unknown) {
+            setErrorMsg(
+              err instanceof Error ? err.message : 'PIN incorreto, tente novamente'
+            );
+            updateSlots([...EMPTY_SLOTS] as PinSlots);
+            focusSlot(0);
+          } finally {
+            setBusy(false);
+          }
+          return;
+        }
+
+        // mode === 'change'
+        if (step === 'current') {
+          setBusy(true);
+          try {
+            const res = await apiFetch<LojaPinVerifyResponse>(
+              `/api/lojas/${lojaId}/pin/verify`,
+              {
+                method: 'POST',
+                body: JSON.stringify({ pin: pinValue }),
+              }
+            );
+            if (res.ok && res.verified) {
+              setCurrentPinSaved(pinValue);
+              updateSlots([...EMPTY_SLOTS] as PinSlots);
+              setAttemptsLeft(null);
+              setErrorMsg(null);
+              setStep('new');
+              focusSlot(0);
+              return;
+            }
+            if (res.locked && res.lockedUntil) {
+              const parsed = Date.parse(res.lockedUntil);
+              if (Number.isFinite(parsed)) {
+                setLockedUntilMs(parsed);
+                setNowMs(Date.now());
+              }
+            }
+            setAttemptsLeft(
+              typeof res.attemptsLeft === 'number' ? res.attemptsLeft : null
+            );
+            setErrorMsg(res.error || 'PIN incorreto, tente novamente');
+            updateSlots([...EMPTY_SLOTS] as PinSlots);
+            if (!res.locked) focusSlot(0);
+          } catch (err: unknown) {
+            setErrorMsg(
+              err instanceof Error ? err.message : 'PIN incorreto, tente novamente'
+            );
+            updateSlots([...EMPTY_SLOTS] as PinSlots);
+            focusSlot(0);
+          } finally {
+            setBusy(false);
+          }
+          return;
+        }
+
         if (step === 'new') {
           setFirstNewPin(pinValue);
-          setDigits('');
+          updateSlots([...EMPTY_SLOTS] as PinSlots);
           setStep('confirm');
+          focusSlot(0);
           return;
         }
+
         if (pinValue !== firstNewPin) {
-          setErrorMsg('Os dois PINs não coincidem. Digite o novo PIN novamente.');
+          setErrorMsg('Os novos PINs não coincidem. Digite o novo PIN novamente.');
           setFirstNewPin('');
-          setDigits('');
+          updateSlots([...EMPTY_SLOTS] as PinSlots);
           setStep('new');
+          focusSlot(0);
           return;
         }
-        setBusy(true);
-        try {
-          await apiFetch<{ ok: boolean; hasPin: boolean }>(
-            `/api/lojas/${lojaId}/pin/create`,
-            {
-              method: 'POST',
-              body: JSON.stringify({ pin: pinValue }),
-            }
-          );
-          onSuccess({ mode: 'create' });
-        } catch (err: unknown) {
-          setErrorMsg(
-            err instanceof Error ? err.message : 'Erro ao criar o PIN da loja.'
-          );
-          setDigits('');
-        } finally {
-          setBusy(false);
-        }
-        return;
-      }
 
-      if (effectiveMode === 'verify') {
         setBusy(true);
         try {
           const res = await apiFetch<LojaPinVerifyResponse>(
-            `/api/lojas/${lojaId}/pin/verify`,
+            `/api/lojas/${lojaId}/pin/change`,
             {
               method: 'POST',
-              body: JSON.stringify({ pin: pinValue }),
+              body: JSON.stringify({
+                currentPin: currentPinSaved,
+                newPin: pinValue,
+              }),
             }
           );
-          if (res.ok && res.verified) {
-            onSuccess({ mode: 'verify' });
-            return;
-          }
-          if (res.needsSetup) {
-            setEffectiveMode('create');
-            setStep('new');
-            setDigits('');
+          if (res.ok) {
+            onSuccess({ mode: 'change' });
             return;
           }
           if (res.locked && res.lockedUntil) {
@@ -175,164 +327,295 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
               setNowMs(Date.now());
             }
           }
-          setAttemptsLeft(
-            typeof res.attemptsLeft === 'number' ? res.attemptsLeft : null
-          );
           setErrorMsg(res.error || 'PIN incorreto, tente novamente');
-          setDigits('');
+          updateSlots([...EMPTY_SLOTS] as PinSlots);
+          setStep('current');
+          if (!res.locked) focusSlot(0);
         } catch (err: unknown) {
           setErrorMsg(
-            err instanceof Error ? err.message : 'PIN incorreto, tente novamente'
+            err instanceof Error ? err.message : 'Erro ao trocar o PIN da loja.'
           );
-          setDigits('');
+          updateSlots([...EMPTY_SLOTS] as PinSlots);
+          focusSlot(0);
         } finally {
           setBusy(false);
         }
-        return;
-      }
-
-      // mode === 'change'
-      if (step === 'current') {
-        setBusy(true);
-        try {
-          const res = await apiFetch<LojaPinVerifyResponse>(
-            `/api/lojas/${lojaId}/pin/verify`,
-            {
-              method: 'POST',
-              body: JSON.stringify({ pin: pinValue }),
-            }
-          );
-          if (res.ok && res.verified) {
-            setCurrentPinSaved(pinValue);
-            setDigits('');
-            setAttemptsLeft(null);
-            setErrorMsg(null);
-            setStep('new');
-            return;
-          }
-          if (res.locked && res.lockedUntil) {
-            const parsed = Date.parse(res.lockedUntil);
-            if (Number.isFinite(parsed)) {
-              setLockedUntilMs(parsed);
-              setNowMs(Date.now());
-            }
-          }
-          setAttemptsLeft(
-            typeof res.attemptsLeft === 'number' ? res.attemptsLeft : null
-          );
-          setErrorMsg(res.error || 'PIN incorreto, tente novamente');
-          setDigits('');
-        } catch (err: unknown) {
-          setErrorMsg(
-            err instanceof Error ? err.message : 'PIN incorreto, tente novamente'
-          );
-          setDigits('');
-        } finally {
-          setBusy(false);
-        }
-        return;
-      }
-
-      if (step === 'new') {
-        setFirstNewPin(pinValue);
-        setDigits('');
-        setStep('confirm');
-        return;
-      }
-
-      if (pinValue !== firstNewPin) {
-        setErrorMsg('Os novos PINs não coincidem. Digite o novo PIN novamente.');
-        setFirstNewPin('');
-        setDigits('');
-        setStep('new');
-        return;
-      }
-
-      setBusy(true);
-      try {
-        const res = await apiFetch<LojaPinVerifyResponse>(
-          `/api/lojas/${lojaId}/pin/change`,
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              currentPin: currentPinSaved,
-              newPin: pinValue,
-            }),
-          }
-        );
-        if (res.ok) {
-          onSuccess({ mode: 'change' });
-          return;
-        }
-        if (res.locked && res.lockedUntil) {
-          const parsed = Date.parse(res.lockedUntil);
-          if (Number.isFinite(parsed)) {
-            setLockedUntilMs(parsed);
-            setNowMs(Date.now());
-          }
-        }
-        setErrorMsg(res.error || 'PIN incorreto, tente novamente');
-        setDigits('');
-        setStep('current');
-      } catch (err: unknown) {
-        setErrorMsg(
-          err instanceof Error ? err.message : 'Erro ao trocar o PIN da loja.'
-        );
-        setDigits('');
       } finally {
-        setBusy(false);
+        submittingRef.current = false;
       }
     },
-    [apiFetch, busy, currentPinSaved, firstNewPin, isLocked, lojaId, mode, onSuccess, step]
+    [
+      apiFetch,
+      busy,
+      currentPinSaved,
+      effectiveMode,
+      firstNewPin,
+      focusSlot,
+      isLocked,
+      lojaId,
+      onSuccess,
+      step,
+      updateSlots,
+    ]
+  );
+
+  const scheduleSubmitIfComplete = useCallback(
+    (next: PinSlots) => {
+      if (next.every((d) => d.length === 1)) {
+        const fullPin = next.join('');
+        window.setTimeout(() => {
+          void submitFourDigits(fullPin);
+        }, 80);
+      }
+    },
+    [submitFourDigits]
+  );
+
+  const setDigitAt = useCallback(
+    (index: number, digit: string, shouldFocusNext = true) => {
+      if (busy || isLocked || !/^[0-9]$/.test(digit)) return;
+      if (errorMsg && !isLocked) setErrorMsg(null);
+      const next: PinSlots = [...pinSlotsRef.current] as PinSlots;
+      next[index] = digit;
+      updateSlots(next);
+
+      if (next.every((d) => d.length === 1)) {
+        scheduleSubmitIfComplete(next);
+        return;
+      }
+
+      if (shouldFocusNext) {
+        if (index < 3) {
+          focusSlot(index + 1);
+        } else {
+          const firstEmpty = next.findIndex((d) => !d);
+          if (firstEmpty !== -1) focusSlot(firstEmpty);
+        }
+      }
+    },
+    [busy, errorMsg, focusSlot, isLocked, scheduleSubmitIfComplete, updateSlots]
+  );
+
+  const applyPastedText = useCallback(
+    (rawText: string, startIndex = 0) => {
+      if (busy || isLocked) return;
+      const cleaned = rawText.replace(/\D/g, '').slice(0, 4);
+      if (!cleaned) return;
+      if (errorMsg && !isLocked) setErrorMsg(null);
+
+      const next: PinSlots = [...pinSlotsRef.current] as PinSlots;
+      // Ao colar 4 dígitos (PIN completo), sempre preenche os 4 quadradinhos a partir do primeiro
+      const origin = cleaned.length >= 4 ? 0 : startIndex;
+      for (let i = 0; i < cleaned.length && origin + i < 4; i++) {
+        next[origin + i] = cleaned[i];
+      }
+      updateSlots(next);
+
+      if (next.every((d) => d.length === 1)) {
+        focusSlot(3);
+        scheduleSubmitIfComplete(next);
+      } else {
+        const nextFocusIdx = Math.min(3, origin + cleaned.length);
+        focusSlot(nextFocusIdx);
+      }
+    },
+    [busy, errorMsg, focusSlot, isLocked, scheduleSubmitIfComplete, updateSlots]
   );
 
   const handleDigitPress = useCallback(
     (d: string) => {
       if (busy || isLocked) return;
-      if (errorMsg && !isLocked) setErrorMsg(null);
-      setDigits((prev) => {
-        if (prev.length >= 4) return prev;
-        const next = `${prev}${d}`;
-        if (next.length === 4) {
-          window.setTimeout(() => {
-            void submitFourDigits(next);
-          }, 80);
-        }
-        return next;
-      });
+      const firstEmpty = pinSlotsRef.current.findIndex((slot) => !slot);
+      if (firstEmpty === -1) return;
+      setDigitAt(firstEmpty, d, false);
     },
-    [busy, errorMsg, isLocked, submitFourDigits]
+    [busy, isLocked, setDigitAt]
   );
 
   const handleBackspace = useCallback(() => {
     if (busy || isLocked) return;
-    setDigits((prev) => prev.slice(0, -1));
-  }, [busy, isLocked]);
+    const next: PinSlots = [...pinSlotsRef.current] as PinSlots;
+    for (let i = 3; i >= 0; i--) {
+      if (next[i]) {
+        next[i] = '';
+        updateSlots(next);
+        return;
+      }
+    }
+  }, [busy, isLocked, updateSlots]);
 
   const handleClear = useCallback(() => {
     if (busy || isLocked) return;
-    setDigits('');
-  }, [busy, isLocked]);
+    updateSlots([...EMPTY_SLOTS] as PinSlots);
+    focusSlot(0);
+  }, [busy, focusSlot, isLocked, updateSlots]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
+  const handleSlotChange = useCallback(
+    (index: number, rawValue: string) => {
+      if (busy || isLocked) return;
+      const cleaned = rawValue.replace(/\D/g, '');
+      const prevVal = pinSlotsRef.current[index];
+
+      if (cleaned.length === 0) {
+        const next: PinSlots = [...pinSlotsRef.current] as PinSlots;
+        next[index] = '';
+        updateSlots(next);
+        return;
+      }
+
+      if (cleaned.length >= 3) {
+        applyPastedText(cleaned, 0);
+        return;
+      }
+
+      if (cleaned.length === 2) {
+        // Caso o usuário digite por cima de um dígito já preenchido (teclado mobile)
+        const newChar =
+          prevVal && cleaned[0] === prevVal
+            ? cleaned[1]
+            : prevVal && cleaned[1] === prevVal
+            ? cleaned[0]
+            : cleaned[cleaned.length - 1];
+        setDigitAt(index, newChar, true);
+        return;
+      }
+
+      setDigitAt(index, cleaned[0], true);
+    },
+    [applyPastedText, busy, isLocked, setDigitAt, updateSlots]
+  );
+
+  const handleSlotKeyDown = useCallback(
+    (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
       if (e.key === 'Escape' && !busy) {
         e.preventDefault();
         onClose();
         return;
       }
+
+      // Permitir atalhos do sistema (Ctrl+V / Cmd+V / Ctrl+A / Ctrl+C)
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+
+      if (busy || isLocked) {
+        if (e.key !== 'Tab') e.preventDefault();
+        return;
+      }
+
       if (/^[0-9]$/.test(e.key)) {
         e.preventDefault();
-        handleDigitPress(e.key);
+        setDigitAt(index, e.key, true);
+        return;
+      }
+
+      if (e.key === 'Backspace' || e.keyCode === 8) {
+        e.preventDefault();
+        const next: PinSlots = [...pinSlotsRef.current] as PinSlots;
+        if (next[index]) {
+          next[index] = '';
+          updateSlots(next);
+        } else if (index > 0) {
+          next[index - 1] = '';
+          updateSlots(next);
+          focusSlot(index - 1);
+        }
+        return;
+      }
+
+      if (e.key === 'Delete') {
+        e.preventDefault();
+        const next: PinSlots = [...pinSlotsRef.current] as PinSlots;
+        next[index] = '';
+        updateSlots(next);
+        return;
+      }
+
+      if (e.key === 'ArrowLeft' && index > 0) {
+        e.preventDefault();
+        focusSlot(index - 1);
+        return;
+      }
+
+      if (e.key === 'ArrowRight' && index < 3) {
+        e.preventDefault();
+        focusSlot(index + 1);
+        return;
+      }
+
+      // Bloqueia letras e símbolos inválidos
+      if (e.key.length === 1) {
+        e.preventDefault();
+      }
+    },
+    [busy, focusSlot, isLocked, onClose, setDigitAt, updateSlots]
+  );
+
+  const handleSlotPaste = useCallback(
+    (index: number, e: React.ClipboardEvent<HTMLInputElement>) => {
+      const text = e.clipboardData?.getData('text') || '';
+      const cleaned = text.replace(/\D/g, '');
+      if (!cleaned) return;
+      e.preventDefault();
+      applyPastedText(cleaned, index);
+    },
+    [applyPastedText]
+  );
+
+  useEffect(() => {
+    if (!open) return;
+
+    const onWindowKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+
+      // Se o foco já está em um dos 4 quadradinhos do PIN, o próprio input trata o evento
+      const target = e.target as Node | null;
+      if (target && inputRefs.current.some((el) => el === target)) {
+        return;
+      }
+
+      if (e.ctrlKey || e.metaKey || e.altKey || busy || isLocked) return;
+
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        const firstEmpty = pinSlotsRef.current.findIndex((slot) => !slot);
+        const targetIndex = firstEmpty === -1 ? 3 : firstEmpty;
+        setDigitAt(targetIndex, e.key, true);
       } else if (e.key === 'Backspace') {
         e.preventDefault();
-        handleBackspace();
+        const next: PinSlots = [...pinSlotsRef.current] as PinSlots;
+        for (let i = 3; i >= 0; i--) {
+          if (next[i]) {
+            next[i] = '';
+            updateSlots(next);
+            focusSlot(i);
+            return;
+          }
+        }
+        focusSlot(0);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, busy, onClose, handleDigitPress, handleBackspace]);
+
+    const onWindowPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented || busy || isLocked) return;
+      const text = e.clipboardData?.getData('text') || '';
+      const cleaned = text.replace(/\D/g, '');
+      if (!cleaned) return;
+      e.preventDefault();
+      applyPastedText(cleaned, 0);
+    };
+
+    window.addEventListener('keydown', onWindowKeyDown);
+    window.addEventListener('paste', onWindowPaste);
+    return () => {
+      window.removeEventListener('keydown', onWindowKeyDown);
+      window.removeEventListener('paste', onWindowPaste);
+    };
+  }, [open, busy, isLocked, onClose, setDigitAt, updateSlots, focusSlot, applyPastedText]);
 
   if (!open) return null;
 
@@ -414,27 +697,52 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
             </p>
           </div>
 
-          {/* 4 bolinhas indicadoras do PIN */}
-          <div className="flex items-center justify-center gap-3.5 py-1">
+          {/* 4 quadradinhos interativos do PIN — digitação direta pelo teclado, auto-avanço, Backspace e Ctrl+V */}
+          <div className="flex items-center justify-center gap-3 sm:gap-3.5 py-1.5">
             {[0, 1, 2, 3].map((idx) => {
-              const filled = idx < digits.length;
+              const value = pinSlots[idx];
+              const filled = value.length > 0;
               return (
-                <div
+                <input
                   key={idx}
-                  className={`w-12 h-12 rounded-2xl border-2 flex items-center justify-center transition-all ${
+                  ref={(el) => {
+                    inputRefs.current[idx] = el;
+                  }}
+                  type="password"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                  enterKeyHint={idx === 3 ? 'done' : 'next'}
+                  maxLength={4}
+                  value={value}
+                  disabled={busy || isLocked}
+                  aria-label={`Dígito ${idx + 1} do PIN`}
+                  onFocus={(e) => {
+                    try {
+                      e.currentTarget.select();
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  onClick={(e) => {
+                    e.currentTarget.focus();
+                    try {
+                      e.currentTarget.select();
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  onChange={(e) => handleSlotChange(idx, e.target.value)}
+                  onKeyDown={(e) => handleSlotKeyDown(idx, e)}
+                  onPaste={(e) => handleSlotPaste(idx, e)}
+                  className={`w-15 h-16 sm:w-16 sm:h-17 rounded-2xl border-2 text-center text-2xl sm:text-3xl font-black font-mono-num caret-[#FF6A00] outline-none transition-all cursor-text disabled:cursor-not-allowed ${
                     isLocked
-                      ? 'border-red-300 bg-red-50'
+                      ? 'border-red-300 bg-red-50 text-red-500'
                       : filled
-                      ? 'border-[#FF6A00] bg-[#FFF0E6] shadow-xs'
-                      : 'border-[#FFD6BA] bg-[#FFF8F3]'
+                      ? 'border-[#FF6A00] bg-[#FFF0E6] text-[#FF6A00] shadow-sm focus:bg-white focus:ring-4 focus:ring-[#FF6A00]/20'
+                      : 'border-[#FFD6BA] bg-[#FFF8F3] text-neutral-900 hover:border-[#FF6A00]/65 focus:border-[#FF6A00] focus:bg-white focus:ring-4 focus:ring-[#FF6A00]/20'
                   }`}
-                >
-                  <span
-                    className={`w-3.5 h-3.5 rounded-full transition-transform ${
-                      filled ? 'bg-[#FF6A00] scale-100' : 'bg-transparent scale-50'
-                    }`}
-                  />
-                </div>
+                />
               );
             })}
           </div>

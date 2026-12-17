@@ -1,9 +1,9 @@
 {
-  "id": "/adm",
+  "id": "/administracaobtm1234567",
   "name": "BTM Food ADM",
   "short_name": "BTM ADM",
   "description": "Controle completo de lojas, entregadores, clientes e operação no BTM Food.",
-  "start_url": "/adm",
+  "start_url": "/administracaobtm1234567",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],

@@ -153,6 +153,7 @@ import {
   clearAccountLockoutAllPortals,
   clearForcedPasswordResetState,
   formatLockoutCountdown,
+  getAccountLockoutMinutes,
   getAccountLockoutStatus,
   hashPasswordForHistory,
   isPasswordReusedInHistory,
@@ -302,26 +303,51 @@ const PORTAL_ENTRIES: (PortalEntryMeta & {
     loginButton: 'Entrar na BTM Área Administrativa',
     headerLabel: '',
     appIconUrl: BTMFOOD_ICON_ADM_URL,
-    routePath: '/admin',
+    routePath: '/administracaobtm1234567',
     manifestUrl: '/manifest-adm.json',
     icon: <LayoutDashboard className="w-4 h-4" />,
   },
 ];
 
+const ADM_SECRET_PATH = '/administracaobtm1234567';
+
+function isBlockedLegacyAdmPath(pathname: string, search = ''): boolean {
+  const clean = (pathname || '/').replace(/\/+$/, '').toLowerCase();
+  if (
+    clean === '/adm' ||
+    clean.startsWith('/adm/') ||
+    clean === '/admin' ||
+    clean.startsWith('/admin/') ||
+    clean === '/painel' ||
+    clean.startsWith('/painel/')
+  ) {
+    return true;
+  }
+  if (search) {
+    try {
+      const appParam = new URLSearchParams(search)
+        .get('app')
+        ?.trim()
+        .toLowerCase();
+      if (appParam === 'adm' || appParam === 'admin' || appParam === 'painel') {
+        return true;
+      }
+    } catch {
+      // ignore search parse errors
+    }
+  }
+  return false;
+}
+
 function parseAppModeParam(value: string | null): AppMode | null {
   if (!value) return null;
   const upper = value.trim().toUpperCase();
-  if (
-    upper === 'CLIENTE' ||
-    upper === 'LOJA' ||
-    upper === 'ENTREGADOR' ||
-    upper === 'ADM'
-  ) {
+  if (upper === 'CLIENTE' || upper === 'LOJA' || upper === 'ENTREGADOR') {
     return upper;
   }
   if (upper === 'BUSINESS' || upper === 'NEGOCIOS' || upper === 'NEGÓCIOS') return 'LOJA';
   if (upper === 'DELIVERY') return 'ENTREGADOR';
-  if (upper === 'ADMIN') return 'ADM';
+  if (upper === 'ADMINISTRACAOBTM1234567') return 'ADM';
   return null;
 }
 
@@ -332,32 +358,36 @@ function getAppRoutePath(mode: AppMode): string {
 function resolveDedicatedAppFromLocation(): {
   app: AppMode | null;
   isLauncher: boolean;
+  isNotFound: boolean;
 } {
   if (typeof window === 'undefined') {
-    return { app: 'CLIENTE', isLauncher: false };
+    return { app: 'CLIENTE', isLauncher: false, isNotFound: false };
   }
   const path = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  if (isBlockedLegacyAdmPath(path, window.location.search)) {
+    return { app: null, isLauncher: false, isNotFound: true };
+  }
   if (path === '/apps') {
-    return { app: null, isLauncher: true };
+    return { app: null, isLauncher: true, isNotFound: false };
   }
   if (path === '/business' || path === '/negocios' || path === '/loja') {
-    return { app: 'LOJA', isLauncher: false };
+    return { app: 'LOJA', isLauncher: false, isNotFound: false };
   }
   if (path === '/delivery' || path === '/entregador') {
-    return { app: 'ENTREGADOR', isLauncher: false };
+    return { app: 'ENTREGADOR', isLauncher: false, isNotFound: false };
   }
-  if (path === '/adm' || path === '/admin') {
-    return { app: 'ADM', isLauncher: false };
+  if (path === ADM_SECRET_PATH || path.startsWith(`${ADM_SECRET_PATH}/`)) {
+    return { app: 'ADM', isLauncher: false, isNotFound: false };
   }
   if (path === '/cliente') {
-    return { app: 'CLIENTE', isLauncher: false };
+    return { app: 'CLIENTE', isLauncher: false, isNotFound: false };
   }
   if (
     path.includes('manutencao') ||
     path.includes('maintenance')
   ) {
     window.history.replaceState({}, '', '/');
-    return { app: 'CLIENTE', isLauncher: false };
+    return { app: 'CLIENTE', isLauncher: false, isNotFound: false };
   }
   const params = new URLSearchParams(window.location.search);
   if (params.has('manutencao') || params.has('maintenance')) {
@@ -372,9 +402,9 @@ function resolveDedicatedAppFromLocation(): {
   }
   const queryApp = parseAppModeParam(params.get('app'));
   if (queryApp) {
-    return { app: queryApp, isLauncher: false };
+    return { app: queryApp, isLauncher: false, isNotFound: false };
   }
-  return { app: 'CLIENTE', isLauncher: false };
+  return { app: 'CLIENTE', isLauncher: false, isNotFound: false };
 }
 
 const EMPTY_BOOTSTRAP_FALLBACK: BootstrapData = {
@@ -425,12 +455,15 @@ const BtmfoodWorkspace: React.FC = () => {
   } = useAuth();
 
   const isEditMode = isAiStudioEditMode();
+  const [isNotFoundPage, setIsNotFoundPage] = useState<boolean>(
+    () => resolveDedicatedAppFromLocation().isNotFound
+  );
   const [dedicatedApp, setDedicatedApp] = useState<AppMode | null>(
     () => resolveDedicatedAppFromLocation().app
   );
   const [selectedPortal, setSelectedPortal] = useState<AppMode | null>(() => {
     const resolved = resolveDedicatedAppFromLocation();
-    if (resolved.isLauncher) return null;
+    if (resolved.isLauncher || resolved.isNotFound) return null;
     if (
       resolved.app === 'LOJA' ||
       resolved.app === 'ENTREGADOR' ||
@@ -594,6 +627,15 @@ const BtmfoodWorkspace: React.FC = () => {
       }
 
       const resolved = resolveDedicatedAppFromLocation();
+      if (resolved.isNotFound) {
+        setIsNotFoundPage(true);
+        setDedicatedApp(null);
+        setShowPortalLauncher(false);
+        setSelectedPortal(null);
+        setEnteredPortal(null);
+        return;
+      }
+      setIsNotFoundPage(false);
       if (!isEditMode && !resolved.isLauncher && !showPortalLauncher) {
         if (typeof window !== 'undefined' && window.history) {
           const currentPath =
@@ -704,7 +746,46 @@ const BtmfoodWorkspace: React.FC = () => {
         manifestLink.setAttribute('href', resolvedManifestUrl);
       }
     }
-  }, [enteredPortal, selectedPortal, dedicatedApp]);
+
+    if (typeof window !== 'undefined') {
+      if (isNotFoundPage) {
+        document.title = '404 - Página não encontrada';
+      }
+      const currentPath = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+      const host = (window.location.hostname || '').toLowerCase();
+      const isOfficialHost = host === 'btmfood.com.br' || host === 'www.btmfood.com.br';
+      const isPrivatePortal =
+        isNotFoundPage ||
+        activeAppMode === 'ADM' ||
+        activeAppMode === 'ENTREGADOR' ||
+        currentPath === ADM_SECRET_PATH ||
+        currentPath.startsWith(`${ADM_SECRET_PATH}/`) ||
+        currentPath === '/adm' ||
+        currentPath.startsWith('/adm/') ||
+        currentPath === '/admin' ||
+        currentPath.startsWith('/admin/') ||
+        currentPath === '/painel' ||
+        currentPath.startsWith('/painel/') ||
+        currentPath === '/entregador' ||
+        currentPath.startsWith('/entregador/') ||
+        currentPath === '/delivery' ||
+        currentPath.startsWith('/delivery/');
+      const desiredRobots =
+        isOfficialHost && !isPrivatePortal ? 'index, follow' : 'noindex, nofollow';
+
+      (['robots', 'googlebot'] as const).forEach((metaName) => {
+        let tag = document.querySelector<HTMLMetaElement>(`meta[name="${metaName}"]`);
+        if (!tag) {
+          tag = document.createElement('meta');
+          tag.name = metaName;
+          document.head.appendChild(tag);
+        }
+        if (tag.getAttribute('content') !== desiredRobots) {
+          tag.setAttribute('content', desiredRobots);
+        }
+      });
+    }
+  }, [enteredPortal, selectedPortal, dedicatedApp, isNotFoundPage]);
 
   // Chrome & menu signals across portals
   const [menuSignal, setMenuSignal] = useState<PortalMenuSignal | null>(null);
@@ -809,13 +890,13 @@ const BtmfoodWorkspace: React.FC = () => {
     setFirstAdmNotRobot(false);
   }, [portalAuthView, selectedPortal, enteredPortal, admSubMode]);
 
-  // Atualiza contagem regressiva de 5 minutos em tempo real quando a conta estiver inativa por 3 erros de senha
+  // Atualiza contagem regressiva em tempo real quando a conta estiver bloqueada por 3 erros de senha (15 min no ADM, 5 min nos demais)
   const currentLoginLockedUntil = (() => {
     void forcedResetTick;
     if (portalAuthView !== 'login' || enteredPortal) return 0;
     const portalForLock: AppMode = selectedPortal ?? dedicatedApp ?? 'CLIENTE';
     const cleanEmail = loginIdentifier.trim().toLowerCase();
-    if (!isValidEmail(cleanEmail)) return 0;
+    if (portalForLock !== 'ADM' && !isValidEmail(cleanEmail)) return 0;
     const status = getAccountLockoutStatus(portalForLock, cleanEmail);
     return status.locked ? status.lockedUntil : 0;
   })();
@@ -2820,10 +2901,13 @@ const BtmfoodWorkspace: React.FC = () => {
       return;
     }
 
+    const lockoutMinutes = getAccountLockoutMinutes(portal);
     const currentLockout = getAccountLockoutStatus(portal, normalizedIdentifier);
     if (currentLockout.locked && currentLockout.remainingMs > 0) {
       setPortalFormError(
-        `Conta inativa por 5 minutos devido a 3 erros seguidos de senha. Tente novamente em ${formatLockoutCountdown(currentLockout.remainingMs)}.`
+        portal === 'ADM'
+          ? `Acesso bloqueado por ${lockoutMinutes} minutos devido a 3 tentativas de senha incorreta. Tente novamente em ${formatLockoutCountdown(currentLockout.remainingMs)}.`
+          : `Conta inativa por ${lockoutMinutes} minutos devido a 3 erros seguidos de senha. Tente novamente em ${formatLockoutCountdown(currentLockout.remainingMs)}.`
       );
       setForcedResetTick((t) => t + 1);
       return;
@@ -4007,6 +4091,24 @@ const BtmfoodWorkspace: React.FC = () => {
   }, [antiHackLockout?.active]);
 
   // Tela cheia de erro na página (Proteção Anti-Hack — obriga reiniciar o app)
+  if (isNotFoundPage) {
+    return (
+      <div className="min-h-screen w-full bg-white text-neutral-900 flex items-center justify-center p-6">
+        <div className="max-w-md w-full text-center space-y-3">
+          <p className="text-6xl font-black tracking-tight text-neutral-900 font-mono-num">
+            404
+          </p>
+          <h1 className="text-xl font-bold text-neutral-900">
+            Página não encontrada
+          </h1>
+          <p className="text-sm text-neutral-500">
+            O endereço que você tentou acessar não existe ou foi removido.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   if (antiHackLockout?.active) {
     const handleForceRestartApp = () => {
       try {
@@ -4343,46 +4445,51 @@ const BtmfoodWorkspace: React.FC = () => {
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-            {PORTAL_ENTRIES.map((portal) => (
-              <a
-                key={portal.id}
-                href={portal.routePath}
-                onClick={(e) => handleHubCardClick(e, portal.id)}
-                className="group rounded-3xl bg-white border border-[#FF6600]/15 hover:border-[#FF6600] shadow-lg shadow-[#FF6600]/10 hover:shadow-xl hover:shadow-[#FF6600]/20 transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between p-5 sm:p-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6600]"
-              >
-                <div className="flex items-start gap-4">
-                  <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#E54D00] p-2 shrink-0 shadow-md shadow-[#FF6600]/25 ring-1 ring-inset ring-white/20 flex items-center justify-center">
-                    <img
-                      src={portal.appIconUrl}
-                      alt={portal.homeTitle}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-contain"
-                    />
+            {PORTAL_ENTRIES.filter(
+              (portal) => portal.id === 'CLIENTE' || portal.id === 'LOJA'
+            ).map((portal) => {
+              const publicHref = portal.id === 'LOJA' ? '/loja' : '/cliente';
+              return (
+                <a
+                  key={portal.id}
+                  href={publicHref}
+                  onClick={(e) => handleHubCardClick(e, portal.id)}
+                  className="group rounded-3xl bg-white border border-[#FF6600]/15 hover:border-[#FF6600] shadow-lg shadow-[#FF6600]/10 hover:shadow-xl hover:shadow-[#FF6600]/20 transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between p-5 sm:p-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6600]"
+                >
+                  <div className="flex items-start gap-4">
+                    <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#E54D00] p-2 shrink-0 shadow-md shadow-[#FF6600]/25 ring-1 ring-inset ring-white/20 flex items-center justify-center">
+                      <img
+                        src={portal.appIconUrl}
+                        alt={portal.homeTitle}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1 pt-0.5">
+                      <p className="text-xs font-bold text-[#FF6600] tracking-wide">
+                        {portalOrderLabels[portal.id]}
+                      </p>
+                      <h2 className="mt-1 font-display text-lg sm:text-xl font-extrabold tracking-tight text-neutral-900 leading-snug group-hover:text-[#FF6600] transition-colors">
+                        {portal.homeTitle}
+                      </h2>
+                      <p className="mt-1.5 text-sm text-neutral-600 leading-relaxed">
+                        {portal.homeSubtitle}
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0 flex-1 pt-0.5">
-                    <p className="text-xs font-bold text-[#FF6600] tracking-wide">
-                      {portalOrderLabels[portal.id]}
-                    </p>
-                    <h2 className="mt-1 font-display text-lg sm:text-xl font-extrabold tracking-tight text-neutral-900 leading-snug group-hover:text-[#FF6600] transition-colors">
-                      {portal.homeTitle}
-                    </h2>
-                    <p className="mt-1.5 text-sm text-neutral-600 leading-relaxed">
-                      {portal.homeSubtitle}
-                    </p>
-                  </div>
-                </div>
 
-                <div className="mt-5 pt-4 border-t border-neutral-100 flex items-center justify-between gap-3">
-                  <span className="text-xs font-mono font-bold text-[#FF6600]/80 bg-[#FFF0E6] px-2.5 py-1 rounded-lg">
-                    {portal.routePath}
-                  </span>
-                  <span className="min-h-[42px] px-5 py-2 rounded-xl bg-[#FF6600] group-hover:bg-[#E55A00] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-[#FF6600]/25 transition-all whitespace-nowrap">
-                    Acessar app
-                    <ChevronRight className="w-4 h-4 shrink-0" />
-                  </span>
-                </div>
-              </a>
-            ))}
+                  <div className="mt-5 pt-4 border-t border-neutral-100 flex items-center justify-between gap-3">
+                    <span className="text-xs font-mono font-bold text-[#FF6600]/80 bg-[#FFF0E6] px-2.5 py-1 rounded-lg">
+                      {publicHref}
+                    </span>
+                    <span className="min-h-[42px] px-5 py-2 rounded-xl bg-[#FF6600] group-hover:bg-[#E55A00] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-[#FF6600]/25 transition-all whitespace-nowrap">
+                      Acessar app
+                      <ChevronRight className="w-4 h-4 shrink-0" />
+                    </span>
+                  </div>
+                </a>
+              );
+            })}
           </div>
 
           <footer className="mt-8 pt-5 border-t border-[#FF6600]/15 text-center">
@@ -4896,12 +5003,17 @@ const BtmfoodWorkspace: React.FC = () => {
                       const normalizedEmailInput = loginIdentifier
                         .trim()
                         .toLowerCase();
-                      const lockoutStatus = isValidEmail(normalizedEmailInput)
-                        ? getAccountLockoutStatus(
-                            activePortalMeta.id,
-                            normalizedEmailInput
-                          )
-                        : null;
+                      const lockoutMinutes = getAccountLockoutMinutes(
+                        activePortalMeta.id
+                      );
+                      const lockoutStatus =
+                        activePortalMeta.id === 'ADM' ||
+                        isValidEmail(normalizedEmailInput)
+                          ? getAccountLockoutStatus(
+                              activePortalMeta.id,
+                              normalizedEmailInput
+                            )
+                          : null;
                       const isAccountLocked = Boolean(
                         lockoutStatus?.locked && lockoutStatus.remainingMs > 0
                       );
@@ -4924,10 +5036,16 @@ const BtmfoodWorkspace: React.FC = () => {
                             <div className="p-3.5 rounded-2xl bg-red-50 border-2 border-red-300 text-xs text-red-800 space-y-2 text-center">
                               <div className="flex items-center justify-center gap-1.5 font-extrabold text-red-700">
                                 <ShieldAlert className="w-4 h-4 shrink-0" />
-                                <span>Conta inativa por 5 minutos</span>
+                                <span>
+                                  {activePortalMeta.id === 'ADM'
+                                    ? `Bloqueado por ${lockoutMinutes} minutos`
+                                    : `Conta inativa por ${lockoutMinutes} minutos`}
+                                </span>
                               </div>
                               <p className="font-semibold leading-relaxed">
-                                Você errou a senha 3 vezes seguidas. Aguarde o tempo acabar para tentar entrar novamente.
+                                {activePortalMeta.id === 'ADM'
+                                  ? `Você errou a senha 3 vezes seguidas. Por segurança, o acesso foi bloqueado por ${lockoutMinutes} minutos. Aguarde o tempo acabar para tentar novamente.`
+                                  : 'Você errou a senha 3 vezes seguidas. Aguarde o tempo acabar para tentar entrar novamente.'}
                               </p>
                               <div className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600 text-white font-black text-sm tabular-nums shadow-xs">
                                 <Clock className="w-4 h-4" />

@@ -1,5 +1,11 @@
 User-agent: *
-Allow: /
 Disallow: /adm
+Disallow: /adm/
 Disallow: /admin
-Disallow: /api/
+Disallow: /admin/
+Disallow: /painel
+Disallow: /painel/
+Disallow: /entregador
+Disallow: /entregador/
+
+Sitemap: https://btmfood.com.br/sitemap.xml

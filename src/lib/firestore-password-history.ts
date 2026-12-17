@@ -238,11 +238,23 @@ export function clearFailedAttemptsForEmail(email: string): void {
 }
 
 export const MAX_WRONG_PASSWORD_ATTEMPTS = 3;
-export const ACCOUNT_LOCKOUT_DURATION_MS = 5 * 60 * 1000; // 5 minutos
+export const ACCOUNT_LOCKOUT_DURATION_MS = 5 * 60 * 1000; // 5 minutos (padrão)
+export const ADM_ACCOUNT_LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutos (ADM)
 export const ACCOUNT_LOCKOUT_STORAGE_KEY = 'btmfood_login_lockout_v4';
+const ADM_GLOBAL_LOCKOUT_KEY = 'ADM:__global__';
 const ATTEMPT_WINDOW_MS = 15 * 60 * 1000; // reinicia contagem antiga se passar 15 min sem errar
 
 export type LockoutPortal = 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
+
+export function getAccountLockoutDurationMs(portal: LockoutPortal): number {
+  return portal === 'ADM'
+    ? ADM_ACCOUNT_LOCKOUT_DURATION_MS
+    : ACCOUNT_LOCKOUT_DURATION_MS;
+}
+
+export function getAccountLockoutMinutes(portal: LockoutPortal): number {
+  return Math.round(getAccountLockoutDurationMs(portal) / (60 * 1000));
+}
 
 interface AccountLockoutRecord {
   attempts: number;
@@ -279,31 +291,22 @@ export function formatLockoutCountdown(remainingMs: number): string {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
-export function getAccountLockoutStatus(
-  portal: LockoutPortal,
-  email: string,
-  nowMs = Date.now()
-): AccountLockoutStatus {
-  const cleanEmail = normalizeEmail(email);
-  if (!cleanEmail) {
-    return {
-      locked: false,
-      attempts: 0,
-      remainingAttempts: MAX_WRONG_PASSWORD_ATTEMPTS,
-      lockedUntil: 0,
-      remainingMs: 0,
-    };
-  }
-  const key = buildLockoutStorageKey(portal, cleanEmail);
-  const map = readJsonMap<AccountLockoutRecord>(ACCOUNT_LOCKOUT_STORAGE_KEY);
+function evaluateSingleLockoutKey(
+  map: Record<string, AccountLockoutRecord>,
+  key: string,
+  nowMs: number
+): { status: AccountLockoutStatus; dirty: boolean } {
   const entry = map[key];
   if (!entry || typeof entry !== 'object') {
     return {
-      locked: false,
-      attempts: 0,
-      remainingAttempts: MAX_WRONG_PASSWORD_ATTEMPTS,
-      lockedUntil: 0,
-      remainingMs: 0,
+      status: {
+        locked: false,
+        attempts: 0,
+        remainingAttempts: MAX_WRONG_PASSWORD_ATTEMPTS,
+        lockedUntil: 0,
+        remainingMs: 0,
+      },
+      dirty: false,
     };
   }
 
@@ -311,33 +314,76 @@ export function getAccountLockoutStatus(
   const updatedAt = Number(entry.updatedAt) || 0;
   const attempts = Number(entry.attempts) || 0;
 
-  // Se o bloqueio de 5 minutos já expirou, libera a conta automaticamente
   if (lockedUntil > 0 && lockedUntil <= nowMs) {
     delete map[key];
-    writeJsonMap(ACCOUNT_LOCKOUT_STORAGE_KEY, map);
     return {
-      locked: false,
-      attempts: 0,
-      remainingAttempts: MAX_WRONG_PASSWORD_ATTEMPTS,
-      lockedUntil: 0,
-      remainingMs: 0,
+      status: {
+        locked: false,
+        attempts: 0,
+        remainingAttempts: MAX_WRONG_PASSWORD_ATTEMPTS,
+        lockedUntil: 0,
+        remainingMs: 0,
+      },
+      dirty: true,
     };
   }
 
   if (lockedUntil > nowMs) {
     return {
-      locked: true,
-      attempts: MAX_WRONG_PASSWORD_ATTEMPTS,
-      remainingAttempts: 0,
-      lockedUntil,
-      remainingMs: lockedUntil - nowMs,
+      status: {
+        locked: true,
+        attempts: MAX_WRONG_PASSWORD_ATTEMPTS,
+        remainingAttempts: 0,
+        lockedUntil,
+        remainingMs: lockedUntil - nowMs,
+      },
+      dirty: false,
     };
   }
 
-  // Se houve tentativas antigas que já expiraram fora da janela
   if (updatedAt > 0 && nowMs - updatedAt > ATTEMPT_WINDOW_MS) {
     delete map[key];
-    writeJsonMap(ACCOUNT_LOCKOUT_STORAGE_KEY, map);
+    return {
+      status: {
+        locked: false,
+        attempts: 0,
+        remainingAttempts: MAX_WRONG_PASSWORD_ATTEMPTS,
+        lockedUntil: 0,
+        remainingMs: 0,
+      },
+      dirty: true,
+    };
+  }
+
+  return {
+    status: {
+      locked: false,
+      attempts,
+      remainingAttempts: Math.max(0, MAX_WRONG_PASSWORD_ATTEMPTS - attempts),
+      lockedUntil: 0,
+      remainingMs: 0,
+    },
+    dirty: false,
+  };
+}
+
+export function getAccountLockoutStatus(
+  portal: LockoutPortal,
+  email: string,
+  nowMs = Date.now()
+): AccountLockoutStatus {
+  const cleanEmail = normalizeEmail(email);
+  const map = readJsonMap<AccountLockoutRecord>(ACCOUNT_LOCKOUT_STORAGE_KEY);
+  const keysToCheck: string[] = [];
+
+  if (cleanEmail) {
+    keysToCheck.push(buildLockoutStorageKey(portal, cleanEmail));
+  }
+  if (portal === 'ADM') {
+    keysToCheck.push(ADM_GLOBAL_LOCKOUT_KEY);
+  }
+
+  if (keysToCheck.length === 0) {
     return {
       locked: false,
       attempts: 0,
@@ -347,10 +393,34 @@ export function getAccountLockoutStatus(
     };
   }
 
+  let dirty = false;
+  let bestLocked: AccountLockoutStatus | null = null;
+  let maxAttempts = 0;
+
+  for (const key of keysToCheck) {
+    const res = evaluateSingleLockoutKey(map, key, nowMs);
+    if (res.dirty) dirty = true;
+    if (res.status.locked) {
+      if (!bestLocked || res.status.lockedUntil > bestLocked.lockedUntil) {
+        bestLocked = res.status;
+      }
+    } else if (res.status.attempts > maxAttempts) {
+      maxAttempts = res.status.attempts;
+    }
+  }
+
+  if (dirty) {
+    writeJsonMap(ACCOUNT_LOCKOUT_STORAGE_KEY, map);
+  }
+
+  if (bestLocked) {
+    return bestLocked;
+  }
+
   return {
     locked: false,
-    attempts,
-    remainingAttempts: Math.max(0, MAX_WRONG_PASSWORD_ATTEMPTS - attempts),
+    attempts: maxAttempts,
+    remainingAttempts: Math.max(0, MAX_WRONG_PASSWORD_ATTEMPTS - maxAttempts),
     lockedUntil: 0,
     remainingMs: 0,
   };
@@ -382,11 +452,15 @@ export async function checkAccountLockoutWithRemote(
         const map = readJsonMap<AccountLockoutRecord>(
           ACCOUNT_LOCKOUT_STORAGE_KEY
         );
-        map[key] = {
+        const lockRec: AccountLockoutRecord = {
           attempts: MAX_WRONG_PASSWORD_ATTEMPTS,
           lockedUntil: remoteLockedUntil,
           updatedAt: Number(data?.updatedAt) || now,
         };
+        map[key] = lockRec;
+        if (portal === 'ADM') {
+          map[ADM_GLOBAL_LOCKOUT_KEY] = lockRec;
+        }
         writeJsonMap(ACCOUNT_LOCKOUT_STORAGE_KEY, map);
         return {
           locked: true,
@@ -410,7 +484,7 @@ export async function recordAccountPasswordFailure(
 ): Promise<AccountLockoutStatus> {
   const cleanEmail = normalizeEmail(email);
   const now = Date.now();
-  if (!cleanEmail) {
+  if (!cleanEmail && portal !== 'ADM') {
     return {
       locked: false,
       attempts: 1,
@@ -425,32 +499,44 @@ export async function recordAccountPasswordFailure(
     return current;
   }
 
+  const durationMs = getAccountLockoutDurationMs(portal);
   const nextAttempts = current.attempts + 1;
-  const key = buildLockoutStorageKey(portal, cleanEmail);
   const map = readJsonMap<AccountLockoutRecord>(ACCOUNT_LOCKOUT_STORAGE_KEY);
+  const keysToWrite: string[] = [];
+  if (cleanEmail) {
+    keysToWrite.push(buildLockoutStorageKey(portal, cleanEmail));
+  }
+  if (portal === 'ADM') {
+    keysToWrite.push(ADM_GLOBAL_LOCKOUT_KEY);
+  }
 
   if (nextAttempts >= MAX_WRONG_PASSWORD_ATTEMPTS) {
-    const lockedUntil = now + ACCOUNT_LOCKOUT_DURATION_MS;
-    map[key] = {
+    const lockedUntil = now + durationMs;
+    const lockRec: AccountLockoutRecord = {
       attempts: MAX_WRONG_PASSWORD_ATTEMPTS,
       lockedUntil,
       updatedAt: now,
     };
+    for (const key of keysToWrite) {
+      map[key] = lockRec;
+    }
     writeJsonMap(ACCOUNT_LOCKOUT_STORAGE_KEY, map);
 
-    try {
-      const docId = await buildRemoteLockoutDocId(portal, cleanEmail);
-      await setDoc(
-        doc(db, 'configuracoes', docId),
-        {
-          attempts: MAX_WRONG_PASSWORD_ATTEMPTS,
-          lockedUntil,
-          updatedAt: now,
-        },
-        { merge: true }
-      );
-    } catch {
-      // Fallback silencioso caso regras impeçam escrita sem sessão
+    if (cleanEmail) {
+      try {
+        const docId = await buildRemoteLockoutDocId(portal, cleanEmail);
+        await setDoc(
+          doc(db, 'configuracoes', docId),
+          {
+            attempts: MAX_WRONG_PASSWORD_ATTEMPTS,
+            lockedUntil,
+            updatedAt: now,
+          },
+          { merge: true }
+        );
+      } catch {
+        // Fallback silencioso caso regras impeçam escrita sem sessão
+      }
     }
 
     return {
@@ -458,15 +544,18 @@ export async function recordAccountPasswordFailure(
       attempts: MAX_WRONG_PASSWORD_ATTEMPTS,
       remainingAttempts: 0,
       lockedUntil,
-      remainingMs: ACCOUNT_LOCKOUT_DURATION_MS,
+      remainingMs: durationMs,
     };
   }
 
-  map[key] = {
+  const attemptRec: AccountLockoutRecord = {
     attempts: nextAttempts,
     lockedUntil: 0,
     updatedAt: now,
   };
+  for (const key of keysToWrite) {
+    map[key] = attemptRec;
+  }
   writeJsonMap(ACCOUNT_LOCKOUT_STORAGE_KEY, map);
 
   return {
@@ -483,18 +572,29 @@ export async function clearAccountLockout(
   email: string
 ): Promise<void> {
   const cleanEmail = normalizeEmail(email);
-  if (!cleanEmail) return;
-  const key = buildLockoutStorageKey(portal, cleanEmail);
   const map = readJsonMap<AccountLockoutRecord>(ACCOUNT_LOCKOUT_STORAGE_KEY);
-  if (key in map) {
-    delete map[key];
+  let changed = false;
+  if (cleanEmail) {
+    const key = buildLockoutStorageKey(portal, cleanEmail);
+    if (key in map) {
+      delete map[key];
+      changed = true;
+    }
+  }
+  if (portal === 'ADM' && ADM_GLOBAL_LOCKOUT_KEY in map) {
+    delete map[ADM_GLOBAL_LOCKOUT_KEY];
+    changed = true;
+  }
+  if (changed) {
     writeJsonMap(ACCOUNT_LOCKOUT_STORAGE_KEY, map);
   }
-  try {
-    const docId = await buildRemoteLockoutDocId(portal, cleanEmail);
-    await deleteDoc(doc(db, 'configuracoes', docId));
-  } catch {
-    // ignore remote cleanup error
+  if (cleanEmail) {
+    try {
+      const docId = await buildRemoteLockoutDocId(portal, cleanEmail);
+      await deleteDoc(doc(db, 'configuracoes', docId));
+    } catch {
+      // ignore remote cleanup error
+    }
   }
 }
 

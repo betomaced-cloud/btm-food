@@ -38,6 +38,7 @@ import {
   clearFailedAttemptsForEmail,
   clearForcedPasswordResetState,
   formatLockoutCountdown,
+  getAccountLockoutMinutes,
   hashPasswordForHistory,
   markForcedResetEmailSent,
   recordAccountPasswordFailure,
@@ -325,7 +326,12 @@ type PortalType = CustomPortalSessionInfo['portal'];
 function resolvePortalFromPathname(): PortalType {
   if (typeof window === 'undefined') return 'CLIENTE';
   const path = window.location.pathname.replace(/\/+$/, '').toLowerCase();
-  if (path === '/adm' || path === '/admin') return 'ADM';
+  if (
+    path === '/administracaobtm1234567' ||
+    path.startsWith('/administracaobtm1234567/')
+  ) {
+    return 'ADM';
+  }
   if (path === '/business' || path === '/negocios' || path === '/loja') return 'LOJA';
   if (path === '/delivery' || path === '/entregador') return 'ENTREGADOR';
   if (path === '/cliente') return 'CLIENTE';
@@ -334,7 +340,7 @@ function resolvePortalFromPathname(): PortalType {
       .get('app')
       ?.trim()
       .toLowerCase();
-    if (appParam === 'adm' || appParam === 'admin') return 'ADM';
+    if (appParam === 'administracaobtm1234567') return 'ADM';
     if (
       appParam === 'business' ||
       appParam === 'negocios' ||
@@ -1221,14 +1227,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         return null;
       }
 
-      // Verifica se a conta está inativa por 5 minutos após 3 erros seguidos de senha
+      // Verifica se a conta está bloqueada após 3 erros seguidos de senha (15 min no ADM, 5 min nos demais)
+      const lockoutMinutes = getAccountLockoutMinutes(payload.portal);
       const activeLock = await checkAccountLockoutWithRemote(
         payload.portal,
         cleanEmail
       );
       if (activeLock.locked && activeLock.remainingMs > 0) {
         setAuthError(
-          `Conta inativa por 5 minutos devido a 3 erros seguidos de senha. Tente novamente em ${formatLockoutCountdown(activeLock.remainingMs)}.`
+          payload.portal === 'ADM'
+            ? `Acesso bloqueado por ${lockoutMinutes} minutos devido a 3 tentativas de senha incorreta. Tente novamente em ${formatLockoutCountdown(activeLock.remainingMs)}.`
+            : `Conta inativa por ${lockoutMinutes} minutos devido a 3 erros seguidos de senha. Tente novamente em ${formatLockoutCountdown(activeLock.remainingMs)}.`
         );
         return null;
       }
@@ -1441,9 +1450,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         return fbSession;
       } catch (err: unknown) {
         const fbCode = getFirebaseErrorCode(err);
+        const lockoutMinutes = getAccountLockoutMinutes(payload.portal);
         if (
           fbCode === 'auth/invalid-credential' ||
-          fbCode === 'auth/wrong-password'
+          fbCode === 'auth/wrong-password' ||
+          (payload.portal === 'ADM' && fbCode === 'auth/user-not-found')
         ) {
           const failureStatus = await recordAccountPasswordFailure(
             payload.portal,
@@ -1451,15 +1462,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           );
           if (failureStatus.locked) {
             setAuthError(
-              `Você errou a senha 3 vezes seguidas. Sua conta ficou inativa por 5 minutos. Tente novamente em ${formatLockoutCountdown(failureStatus.remainingMs)}.`
+              payload.portal === 'ADM'
+                ? `Você errou a senha 3 vezes seguidas. Por segurança, o acesso foi bloqueado por ${lockoutMinutes} minutos. Tente novamente em ${formatLockoutCountdown(failureStatus.remainingMs)}.`
+                : `Você errou a senha 3 vezes seguidas. Sua conta ficou inativa por ${lockoutMinutes} minutos. Tente novamente em ${formatLockoutCountdown(failureStatus.remainingMs)}.`
             );
           } else if (failureStatus.remainingAttempts === 1) {
             setAuthError(
-              'E-mail ou senha incorretos. Atenção: resta apenas 1 tentativa antes da conta ficar inativa por 5 minutos.'
+              `E-mail ou senha incorretos. Atenção: resta apenas 1 tentativa antes do bloqueio de ${lockoutMinutes} minutos.`
             );
           } else {
             setAuthError(
-              `E-mail ou senha incorretos. Restam ${failureStatus.remainingAttempts} tentativas antes da conta ficar inativa por 5 minutos.`
+              `E-mail ou senha incorretos. Restam ${failureStatus.remainingAttempts} tentativas antes do bloqueio de ${lockoutMinutes} minutos.`
             );
           }
           return null;
@@ -1502,14 +1515,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           return { session: null, message: msg };
         }
 
-        // Respeita bloqueio temporário de 5 minutos caso a conta esteja inativa por 3 erros de senha
+        // Respeita bloqueio temporário após 3 erros seguidos de senha (15 min no ADM, 5 min nos demais)
+        const googleLockoutMinutes = getAccountLockoutMinutes(payload.portal);
         const activeGoogleLock = await checkAccountLockoutWithRemote(
           payload.portal,
           googleEmail
         );
         if (activeGoogleLock.locked && activeGoogleLock.remainingMs > 0) {
           await firebaseSignOut(auth).catch(() => {});
-          const msg = `Conta inativa por 5 minutos devido a 3 erros seguidos de senha. Tente novamente em ${formatLockoutCountdown(activeGoogleLock.remainingMs)}.`;
+          const msg =
+            payload.portal === 'ADM'
+              ? `Acesso bloqueado por ${googleLockoutMinutes} minutos devido a 3 tentativas de senha incorreta. Tente novamente em ${formatLockoutCountdown(activeGoogleLock.remainingMs)}.`
+              : `Conta inativa por ${googleLockoutMinutes} minutos devido a 3 erros seguidos de senha. Tente novamente em ${formatLockoutCountdown(activeGoogleLock.remainingMs)}.`;
           setAuthError(msg);
           return { session: null, message: msg };
         }

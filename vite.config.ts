@@ -71,21 +71,96 @@ export default defineConfig(({mode}) => {
 
           // 4. Populate compiled production HTML in dist/ and repository root
           if (fs.existsSync(builtIndex)) {
-            const subpaths = ['cliente', 'entregador', 'negocios', 'adm'];
-            for (const sub of subpaths) {
+            const builtHtml = fs.readFileSync(builtIndex, 'utf8');
+            const noIndexHtml = builtHtml
+              .replace(
+                /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+                '<meta name="robots" content="noindex, nofollow" />'
+              )
+              .replace(
+                /<meta\s+name="googlebot"\s+content="[^"]*"\s*\/?>/i,
+                '<meta name="googlebot" content="noindex, nofollow" />'
+              );
+            const staticNotFoundHtml = `<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>404 - Página não encontrada</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="googlebot" content="noindex, nofollow" />
+    <style>
+      body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,sans-serif;background:#fff;color:#171717;padding:24px;text-align:center}
+      main{max-width:420px}
+      h1{font-size:56px;line-height:1;margin:0 0 12px;font-weight:900}
+      h2{font-size:20px;margin:0 0 8px;font-weight:700}
+      p{font-size:14px;color:#737373;margin:0}
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>404</h1>
+      <h2>Página não encontrada</h2>
+      <p>O endereço que você tentou acessar não existe ou foi removido.</p>
+    </main>
+  </body>
+</html>
+`;
+
+            const publicSubpaths = ['cliente', 'loja', 'negocios'];
+            for (const sub of publicSubpaths) {
               const distSubDir = path.resolve(distDir, sub);
               fs.mkdirSync(distSubDir, {recursive: true});
-              fs.copyFileSync(builtIndex, path.resolve(distSubDir, 'index.html'));
+              fs.writeFileSync(path.resolve(distSubDir, 'index.html'), builtHtml, 'utf8');
             }
+
+            const privateNoIndexSubpaths = [
+              'administracaobtm1234567',
+              'entregador',
+              'delivery',
+            ];
+            for (const sub of privateNoIndexSubpaths) {
+              const distSubDir = path.resolve(distDir, sub);
+              fs.mkdirSync(distSubDir, {recursive: true});
+              fs.writeFileSync(path.resolve(distSubDir, 'index.html'), noIndexHtml, 'utf8');
+            }
+
+            const blockedLegacyAdmSubpaths = ['adm', 'admin', 'painel'];
+            for (const sub of blockedLegacyAdmSubpaths) {
+              const distSubDir = path.resolve(distDir, sub);
+              fs.mkdirSync(distSubDir, {recursive: true});
+              fs.writeFileSync(
+                path.resolve(distSubDir, 'index.html'),
+                staticNotFoundHtml,
+                'utf8'
+              );
+            }
+
             fs.copyFileSync(builtIndex, path.resolve(distDir, '404.html'));
 
             // Mirror exact compiled production HTML to root: index.html === app.html === 404.html
             fs.copyFileSync(builtIndex, path.resolve(rootDir, 'app.html'));
             fs.copyFileSync(builtIndex, path.resolve(rootDir, 'index.html'));
             fs.copyFileSync(builtIndex, path.resolve(rootDir, '404.html'));
-            const rootClienteDir = path.resolve(rootDir, 'cliente');
-            fs.mkdirSync(rootClienteDir, {recursive: true});
-            fs.copyFileSync(builtIndex, path.resolve(rootClienteDir, 'index.html'));
+            for (const sub of ['cliente', 'loja']) {
+              const rootPublicDir = path.resolve(rootDir, sub);
+              fs.mkdirSync(rootPublicDir, {recursive: true});
+              fs.writeFileSync(path.resolve(rootPublicDir, 'index.html'), builtHtml, 'utf8');
+            }
+            for (const sub of ['administracaobtm1234567', 'entregador']) {
+              const rootPrivateDir = path.resolve(rootDir, sub);
+              fs.mkdirSync(rootPrivateDir, {recursive: true});
+              fs.writeFileSync(path.resolve(rootPrivateDir, 'index.html'), noIndexHtml, 'utf8');
+            }
+            for (const sub of blockedLegacyAdmSubpaths) {
+              const rootBlockedDir = path.resolve(rootDir, sub);
+              fs.mkdirSync(rootBlockedDir, {recursive: true});
+              fs.writeFileSync(
+                path.resolve(rootBlockedDir, 'index.html'),
+                staticNotFoundHtml,
+                'utf8'
+              );
+            }
           }
 
           // 5. Mirror compiled JS/CSS + static assets from dist/assets -> /assets
