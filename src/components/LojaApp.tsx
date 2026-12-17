@@ -107,6 +107,7 @@ import {
   parseGfoodPlatformRules,
   DEFAULT_LOJA_HORARIOS_SEMANA,
   LOJA_DIAS_SEMANA_LIST,
+  LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS,
   LOJA_FORA_HORARIO_CONFIRM_MSG,
   LOJA_INACTIVITY_TIMEOUT_MS,
   LOJA_ORDER_RING_TIMEOUT_MS,
@@ -115,6 +116,7 @@ import {
   LOJA_PAUSA_MOTIVO_NAO_ATENDEU,
   LojaHorariosSemana,
   formatLojaCountdownMMSS,
+  getLojaDeliverySwitchCooldown,
   getTodayLojaScheduleLabel,
   hasConfiguredLojaSchedule,
   isWithinLojaSchedule,
@@ -481,6 +483,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const [openStoreWeatherModal, setOpenStoreWeatherModal] = useState(false);
   const [outOfHoursConfirmModal, setOutOfHoursConfirmModal] = useState(false);
+  const [pendingDeliverySwitchOwnDriver, setPendingDeliverySwitchOwnDriver] =
+    useState<boolean | null>(null);
   const [horariosDraft, setHorariosDraft] = useState<LojaHorariosSemana>(() => ({
     ...DEFAULT_LOJA_HORARIOS_SEMANA,
   }));
@@ -2122,17 +2126,22 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const activeCommissionPct = lojaIsAguaGas
     ? AGUA_E_GAS_COMMISSION_PCT
     : platformRules.taxaLojaAppPct;
-  const podeTrocarEntregaHoje = loja?.podeTrocarEntregaHoje !== false;
+  const deliverySwitchCooldown = useMemo(
+    () => getLojaDeliverySwitchCooldown(loja, scheduleClockNowMs),
+    [loja, scheduleClockNowMs]
+  );
+  const podeTrocarEntregaAgora = !deliverySwitchCooldown.locked;
   const proximaTrocaEntregaTexto =
-    loja?.proximaTrocaEntregaTexto || 'amanhã a partir das 00:00';
+    deliverySwitchCooldown.nextAllowedLabel || 'daqui a 36 horas';
 
-  const handleQuickToggleDeliveryMode = async (nextOwnDriver: boolean) => {
-    if (!loja || !onUpdateLojaConfig || !lojaIsDelivery) return;
+  const executeToggleDeliveryMode = async (nextOwnDriver: boolean) => {
+    if (!loja || !onUpdateLojaConfig || lojaIsAguaGas) return;
     const currentOwn = Boolean(loja.usaEntregadorProprio);
     if (currentOwn === nextOwnDriver) return;
     setDeliverySwitchNotice(null);
-    if (!podeTrocarEntregaHoje) {
-      const msg = `Você só pode trocar 1 vez por dia. Você poderá trocar novamente ${proximaTrocaEntregaTexto}.`;
+    const liveCooldown = getLojaDeliverySwitchCooldown(loja, Date.now());
+    if (liveCooldown.locked) {
+      const msg = `Troca bloqueada! Você só poderá trocar o modo de entrega novamente em ${liveCooldown.nextAllowedLabel} (faltam ${liveCooldown.remainingLabel}). Caso precise trocar antes, solicite ao Suporte.`;
       setDeliverySwitchNotice(msg);
       onNotify?.('err', msg);
       return;
@@ -2143,16 +2152,31 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       });
       setConfigProprio(nextOwnDriver);
       const okMsg = nextOwnDriver
-        ? 'Modo alterado para Entrega PRÓPRIA! Configure seu Frete inicial (R$) e Valor por Km (R$). Você poderá trocar novamente amanhã.'
-        : 'Modo alterado para Entrega do APP! Você poderá trocar novamente amanhã.';
+        ? `Modo alterado para Entrega PRÓPRIA! Você só poderá trocar novamente daqui a ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas.`
+        : `Modo alterado para Entrega do APP! Você só poderá trocar novamente daqui a ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas.`;
       setDeliverySwitchNotice(okMsg);
     } catch (err: unknown) {
       const errMsg =
         err instanceof Error
           ? err.message
-          : `Você só pode trocar 1 vez por dia. Você poderá trocar novamente ${proximaTrocaEntregaTexto}.`;
+          : `Você só poderá trocar o modo de entrega novamente daqui a ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas.`;
       setDeliverySwitchNotice(errMsg);
     }
+  };
+
+  const handleQuickToggleDeliveryMode = (nextOwnDriver: boolean) => {
+    if (!loja || !onUpdateLojaConfig || lojaIsAguaGas) return;
+    const currentOwn = Boolean(loja.usaEntregadorProprio);
+    if (currentOwn === nextOwnDriver) return;
+    setDeliverySwitchNotice(null);
+    const liveCooldown = getLojaDeliverySwitchCooldown(loja, Date.now());
+    if (liveCooldown.locked) {
+      const msg = `Troca bloqueada! Você só poderá trocar o modo de entrega novamente em ${liveCooldown.nextAllowedLabel} (faltam ${liveCooldown.remainingLabel}). Caso precise trocar antes, solicite ao Suporte.`;
+      setDeliverySwitchNotice(msg);
+      onNotify?.('err', msg);
+      return;
+    }
+    setPendingDeliverySwitchOwnDriver(nextOwnDriver);
   };
 
   const handleSaveQuickOwnDeliveryFee = async (e: React.FormEvent) => {
@@ -2195,12 +2219,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     const isDeliveryNext = isDeliveryCategory(configCategoria);
     const nextProprio = isAguaGasNext ? true : configProprio;
 
+    const liveCooldown = getLojaDeliverySwitchCooldown(loja, Date.now());
     if (
-      isDeliveryNext &&
+      !isAguaGasNext &&
       nextProprio !== Boolean(loja.usaEntregadorProprio) &&
-      !podeTrocarEntregaHoje
+      liveCooldown.locked
     ) {
-      const msg = `Você só pode trocar 1 vez por dia. Você poderá trocar novamente ${proximaTrocaEntregaTexto}.`;
+      const msg = `Troca bloqueada! Você só poderá trocar o modo de entrega novamente em ${liveCooldown.nextAllowedLabel} (faltam ${liveCooldown.remainingLabel}). Caso precise trocar antes, solicite ao Suporte.`;
       setConfigFeedback(msg);
       onNotify?.('err', msg);
       return;
@@ -2712,17 +2737,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     )}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-[11px] sm:text-xs text-white/85 font-semibold truncate">
-                      Painel Parceiro
-                      {loja.cidade ? ` · ${loja.cidade}` : ''}
-                      {loja.documento ? ` · ${loja.documento}` : ''}
-                    </p>
                     <h1 className="text-lg sm:text-2xl font-extrabold text-white truncate leading-tight">
                       {loja.nome}
                     </h1>
                     <p className="text-[11px] font-semibold text-white/90 truncate mt-0.5">
                       {loja.ativa
-                        ? 'Loja online · Campainha ativa'
+                        ? 'Loja online'
                         : 'Loja pausada · Use o botão abaixo para abrir'}
                     </p>
                   </div>
@@ -3271,43 +3291,87 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     </div>
                   </div>
 
-                  {lojaIsDelivery && onUpdateLojaConfig ? (
-                    <div className="space-y-2.5">
+                  {!lojaIsAguaGas && onUpdateLojaConfig ? (
+                    <div className="space-y-3">
                       <div className="grid grid-cols-2 p-1.5 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] gap-1.5">
                         <button
                           type="button"
-                          disabled={busy}
-                          onClick={() => void handleQuickToggleDeliveryMode(false)}
-                          className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold transition-all whitespace-nowrap cursor-pointer ${
+                          disabled={
+                            busy ||
+                            (!podeTrocarEntregaAgora && Boolean(loja.usaEntregadorProprio))
+                          }
+                          onClick={() => handleQuickToggleDeliveryMode(false)}
+                          className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${
                             !loja.usaEntregadorProprio
-                              ? 'bg-[#FF6A00] text-white shadow-sm'
-                              : 'text-neutral-700 hover:bg-white/70'
+                              ? 'bg-[#FF6A00] text-white shadow-sm cursor-default'
+                              : !podeTrocarEntregaAgora
+                              ? 'bg-neutral-100 text-neutral-400 cursor-not-allowed'
+                              : 'text-neutral-700 hover:bg-white/80 cursor-pointer'
                           }`}
                         >
-                          Entrega do APP
+                          {!podeTrocarEntregaAgora && Boolean(loja.usaEntregadorProprio) && (
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>Entrega do APP</span>
                         </button>
                         <button
                           type="button"
-                          disabled={busy}
-                          onClick={() => void handleQuickToggleDeliveryMode(true)}
-                          className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold transition-all whitespace-nowrap cursor-pointer ${
+                          disabled={
+                            busy ||
+                            (!podeTrocarEntregaAgora && !loja.usaEntregadorProprio)
+                          }
+                          onClick={() => handleQuickToggleDeliveryMode(true)}
+                          className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${
                             loja.usaEntregadorProprio
-                              ? 'bg-[#FF6A00] text-white shadow-sm'
-                              : 'text-neutral-700 hover:bg-white/70'
+                              ? 'bg-[#FF6A00] text-white shadow-sm cursor-default'
+                              : !podeTrocarEntregaAgora
+                              ? 'bg-neutral-100 text-neutral-400 cursor-not-allowed'
+                              : 'text-neutral-700 hover:bg-white/80 cursor-pointer'
                           }`}
                         >
-                          Entrega PRÓPRIA
+                          {!podeTrocarEntregaAgora && !loja.usaEntregadorProprio && (
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>Entrega PRÓPRIA</span>
                         </button>
                       </div>
-                      <p className="text-xs font-semibold text-neutral-600 px-1">
-                        {!podeTrocarEntregaHoje
-                          ? `Troca 1x/dia usada · Próxima alteração: ${proximaTrocaEntregaTexto}`
-                          : loja.usaEntregadorProprio
-                          ? 'Entrega PRÓPRIA ativa · Troca permitida 1x/dia'
-                          : availableDrivers.length > 0
-                          ? `${availableDrivers.length} entregador(es) online no raio · Troca permitida 1x/dia`
-                          : 'Entrega do APP ativa · Troca permitida 1x/dia'}
-                      </p>
+
+                      {!podeTrocarEntregaAgora ? (
+                        <div className="rounded-2xl bg-white border-2 border-red-500 px-4 py-3 flex items-start gap-2.5 text-xs">
+                          <Lock className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                          <div className="space-y-0.5">
+                            <p className="font-extrabold text-red-700">
+                              Troca travada por {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas
+                            </p>
+                            <p className="text-neutral-700 font-semibold leading-snug">
+                              Você só poderá trocar o modo de entrega novamente em{' '}
+                              <strong className="text-neutral-900">
+                                {proximaTrocaEntregaTexto}
+                              </strong>{' '}
+                              (faltam{' '}
+                              <strong className="text-red-700 font-mono-num">
+                                {deliverySwitchCooldown.remainingLabel}
+                              </strong>
+                              ). Caso precise trocar antes, solicite ao Suporte.
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFB885] px-4 py-3 flex items-start gap-2.5 text-xs">
+                          <AlertTriangle className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
+                          <p className="text-neutral-700 font-semibold leading-snug">
+                            <strong className="text-[#CC5200]">Aviso importante:</strong>{' '}
+                            se você trocar o modo de entrega, você só poderá trocar novamente daqui a{' '}
+                            <strong className="text-[#FF6A00]">
+                              {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas
+                            </strong>
+                            .
+                            {!loja.usaEntregadorProprio && availableDrivers.length > 0
+                              ? ` (${availableDrivers.length} entregador(es) online no raio agora.)`
+                              : ''}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl px-4 py-3 text-xs font-bold text-[#FF6A00]">
@@ -5079,66 +5143,86 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 <div>
                   <label className="block text-xs font-bold text-[#FF6A00] mb-1">
                     Modelo de Entregador Padrão{' '}
-                    {configIsDelivery ? '(troca 1x por dia)' : ''}
+                    {!configIsAguaGas
+                      ? `(trava de ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS}h após trocar)`
+                      : ''}
                   </label>
                   {configIsAguaGas ? (
                     <div className="min-h-[44px] py-2 px-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-900 text-xs font-extrabold flex items-center justify-center text-center">
                       Entrega Própria Obrigatória (Sem entregador do app)
                     </div>
                   ) : (
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
+                          disabled={
+                            !podeTrocarEntregaAgora && Boolean(loja.usaEntregadorProprio)
+                          }
                           onClick={() => {
                             if (
-                              configIsDelivery &&
                               Boolean(loja.usaEntregadorProprio) &&
-                              !podeTrocarEntregaHoje
+                              !podeTrocarEntregaAgora
                             ) {
-                              const msg = `Você só pode trocar 1 vez por dia. Você poderá trocar novamente ${proximaTrocaEntregaTexto}.`;
+                              const msg = `Troca bloqueada! Você só poderá trocar novamente em ${proximaTrocaEntregaTexto} (faltam ${deliverySwitchCooldown.remainingLabel}).`;
                               setConfigFeedback(msg);
                               onNotify?.('err', msg);
                               return;
                             }
                             setConfigProprio(false);
                           }}
-                          className={`min-h-[44px] py-1.5 px-2.5 rounded-xl border text-xs font-extrabold leading-tight text-center transition-colors ${
+                          className={`min-h-[44px] py-1.5 px-2.5 rounded-xl border text-xs font-extrabold leading-tight text-center transition-colors inline-flex items-center justify-center gap-1.5 ${
                             !configProprio
                               ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                              : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA]'
+                              : !podeTrocarEntregaAgora
+                              ? 'bg-neutral-100 text-neutral-400 border-neutral-200 cursor-not-allowed'
+                              : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA] cursor-pointer'
                           }`}
                         >
-                          Entrega do APP
+                          {!podeTrocarEntregaAgora && Boolean(loja.usaEntregadorProprio) && (
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>Entrega do APP</span>
                         </button>
                         <button
                           type="button"
+                          disabled={
+                            !podeTrocarEntregaAgora && !Boolean(loja.usaEntregadorProprio)
+                          }
                           onClick={() => {
                             if (
-                              configIsDelivery &&
                               !Boolean(loja.usaEntregadorProprio) &&
-                              !podeTrocarEntregaHoje
+                              !podeTrocarEntregaAgora
                             ) {
-                              const msg = `Você só pode trocar 1 vez por dia. Você poderá trocar novamente ${proximaTrocaEntregaTexto}.`;
+                              const msg = `Troca bloqueada! Você só poderá trocar novamente em ${proximaTrocaEntregaTexto} (faltam ${deliverySwitchCooldown.remainingLabel}).`;
                               setConfigFeedback(msg);
                               onNotify?.('err', msg);
                               return;
                             }
                             setConfigProprio(true);
                           }}
-                          className={`min-h-[44px] py-1.5 px-2.5 rounded-xl border text-xs font-extrabold leading-tight text-center transition-colors ${
+                          className={`min-h-[44px] py-1.5 px-2.5 rounded-xl border text-xs font-extrabold leading-tight text-center transition-colors inline-flex items-center justify-center gap-1.5 ${
                             configProprio
                               ? 'bg-emerald-600 text-white border-emerald-600'
-                              : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA]'
+                              : !podeTrocarEntregaAgora
+                              ? 'bg-neutral-100 text-neutral-400 border-neutral-200 cursor-not-allowed'
+                              : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA] cursor-pointer'
                           }`}
                         >
-                          Entrega PRÓPRIA
+                          {!podeTrocarEntregaAgora && !Boolean(loja.usaEntregadorProprio) && (
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>Entrega PRÓPRIA</span>
                         </button>
                       </div>
-                      {configIsDelivery && !podeTrocarEntregaHoje && (
-                        <p className="text-[11px] font-bold text-amber-800">
-                          Você só pode trocar 1 vez por dia · Próxima troca:{' '}
-                          {proximaTrocaEntregaTexto}.
+                      {!podeTrocarEntregaAgora ? (
+                        <p className="text-[11px] font-bold text-red-700">
+                          Troca travada por {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS}h · Próxima troca em{' '}
+                          {proximaTrocaEntregaTexto} (faltam {deliverySwitchCooldown.remainingLabel}). Caso precise antes, fale com o Suporte.
+                        </p>
+                      ) : (
+                        <p className="text-[11px] font-semibold text-neutral-600">
+                          Atenção: ao trocar o modo de entrega, você só poderá trocar novamente daqui a {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas.
                         </p>
                       )}
                     </div>
@@ -7651,6 +7735,76 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     className="h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-sm disabled:opacity-50 cursor-pointer"
                   >
                     SIM
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal de Confirmação: Troca do Modo de Entrega (trava de 36 horas) */}
+        {pendingDeliverySwitchOwnDriver !== null && loja && (
+          <div
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setPendingDeliverySwitchOwnDriver(null)}
+          >
+            <div
+              className="w-full max-w-md bg-white border-2 border-[#FF6A00] rounded-3xl shadow-2xl overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="bg-[#FF6A00] px-5 py-4 flex items-center justify-between gap-2 text-white">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <AlertTriangle className="w-5 h-5 shrink-0" />
+                  <h3 className="text-sm sm:text-base font-extrabold leading-tight">
+                    Atenção antes de trocar
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingDeliverySwitchOwnDriver(null)}
+                  className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-snug">
+                  Se você trocar para{' '}
+                  <span className="text-[#FF6A00]">
+                    {pendingDeliverySwitchOwnDriver
+                      ? 'Entrega PRÓPRIA'
+                      : 'Entrega do APP'}
+                  </span>
+                  , você só poderá trocar novamente daqui a{' '}
+                  <span className="text-[#FF6A00]">
+                    {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas
+                  </span>
+                  .
+                </p>
+                <p className="text-xs text-neutral-600 leading-relaxed">
+                  Deseja confirmar a troca do modo de entrega agora? Caso precise mudar antes das 36 horas, será necessário solicitar ao Suporte.
+                </p>
+
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setPendingDeliverySwitchOwnDriver(null)}
+                    className="h-12 rounded-2xl bg-neutral-100 hover:bg-neutral-200 border border-neutral-300 text-neutral-800 text-sm font-black cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      const target = pendingDeliverySwitchOwnDriver;
+                      setPendingDeliverySwitchOwnDriver(null);
+                      void executeToggleDeliveryMode(target);
+                    }}
+                    className="h-12 rounded-2xl bg-gradient-to-r from-[#FF6A00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white text-sm font-black shadow-sm disabled:opacity-50 cursor-pointer"
+                  >
+                    Sim, trocar
                   </button>
                 </div>
               </div>

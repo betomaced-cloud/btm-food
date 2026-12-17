@@ -517,6 +517,95 @@ export const LOJA_PAUSA_MOTIVO_FORA_HORARIO =
 export const LOJA_FORA_HORARIO_CONFIRM_MSG =
   'Você está fora do seu horário normal. Deseja abrir mesmo assim?';
 
+export const LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS = 36;
+export const LOJA_DELIVERY_SWITCH_COOLDOWN_MS =
+  LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS * 60 * 60 * 1000;
+
+export interface LojaDeliverySwitchCooldown {
+  locked: boolean;
+  remainingMs: number;
+  remainingLabel: string;
+  nextAllowedIso: string | null;
+  nextAllowedLabel: string | null;
+}
+
+export function formatDeliverySwitchUnlockLabel(targetMs: number): string {
+  const dt = new Date(targetMs);
+  if (!Number.isFinite(dt.getTime())) return 'daqui a 36 horas';
+  try {
+    const day = dt.toLocaleDateString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+    });
+    const hour = dt.toLocaleTimeString('pt-BR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    return `${day} às ${hour}`;
+  } catch {
+    return dt.toISOString();
+  }
+}
+
+export function formatDeliverySwitchRemainingLabel(remainingMs: number): string {
+  const safeMin = Math.max(1, Math.ceil(remainingMs / 60_000));
+  const hours = Math.floor(safeMin / 60);
+  const mins = safeMin % 60;
+  if (hours <= 0) return `${mins}min`;
+  if (mins === 0) return `${hours}h`;
+  return `${hours}h ${String(mins).padStart(2, '0')}min`;
+}
+
+export function getLojaDeliverySwitchCooldown(
+  loja:
+    | Pick<Loja, 'ultimaTrocaEntregaEm' | 'proximaTrocaEntregaEm'>
+    | null
+    | undefined,
+  nowMs: number = Date.now()
+): LojaDeliverySwitchCooldown {
+  if (!loja) {
+    return {
+      locked: false,
+      remainingMs: 0,
+      remainingLabel: '',
+      nextAllowedIso: null,
+      nextAllowedLabel: null,
+    };
+  }
+  const ultimaMs = loja.ultimaTrocaEntregaEm
+    ? Date.parse(loja.ultimaTrocaEntregaEm)
+    : Number.NaN;
+  const proximaStoredMs = loja.proximaTrocaEntregaEm
+    ? Date.parse(loja.proximaTrocaEntregaEm)
+    : Number.NaN;
+
+  let nextAllowedMs = Number.NaN;
+  if (Number.isFinite(ultimaMs) && ultimaMs > 0) {
+    nextAllowedMs = ultimaMs + LOJA_DELIVERY_SWITCH_COOLDOWN_MS;
+  } else if (Number.isFinite(proximaStoredMs) && proximaStoredMs > 0) {
+    nextAllowedMs = proximaStoredMs;
+  }
+
+  if (!Number.isFinite(nextAllowedMs) || nowMs >= nextAllowedMs) {
+    return {
+      locked: false,
+      remainingMs: 0,
+      remainingLabel: '',
+      nextAllowedIso: null,
+      nextAllowedLabel: null,
+    };
+  }
+
+  const remainingMs = nextAllowedMs - nowMs;
+  return {
+    locked: true,
+    remainingMs,
+    remainingLabel: formatDeliverySwitchRemainingLabel(remainingMs),
+    nextAllowedIso: new Date(nextAllowedMs).toISOString(),
+    nextAllowedLabel: formatDeliverySwitchUnlockLabel(nextAllowedMs),
+  };
+}
+
 function isValidHHMM(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const match = value.trim().match(/^(\d{2}):(\d{2})$/);

@@ -91,8 +91,11 @@ import {
   fromCents,
   generatePixBrCode,
   getAvailableDriversForStore,
+  LOJA_DELIVERY_SWITCH_COOLDOWN_MS,
+  formatDeliverySwitchUnlockLabel,
   getDriverVehicleDisplayLabel,
   getEffectiveLojaCoverageKm,
+  getLojaDeliverySwitchCooldown,
   sanitizeLojaHorariosSemana,
   getPlatformPixConfig,
   getProximityDispatchQueue,
@@ -4538,7 +4541,7 @@ export async function executeFirestoreApi<T = unknown>(
     const patch: Record<string, unknown> = stripUndefined({ ...body });
     delete patch.senha;
     delete patch.pin;
-    // Campos financeiros, de aprovação e cobertura só podem ser modificados pelo ADM
+    // Campos financeiros, de aprovação, cobertura e trava de 36h só podem ser modificados pelo ADM
     if (!caller.isAdm) {
       delete patch.saldoReceber;
       delete patch.saldoDevedor;
@@ -4550,6 +4553,47 @@ export async function executeFirestoreApi<T = unknown>(
       delete patch.emailVerificado;
       delete patch.raioEntregadorKm;
       delete patch.coberturaEntregaKm;
+      delete patch.ultimaTrocaEntregaEm;
+      delete patch.proximaTrocaEntregaEm;
+      delete patch.proximaTrocaEntregaTexto;
+      delete patch.podeTrocarEntregaHoje;
+      delete patch.resetTrocaEntregaTrava;
+    }
+    const admResettingDeliveryCooldown =
+      caller.isAdm && body.resetTrocaEntregaTrava === true;
+    delete patch.resetTrocaEntregaTrava;
+    if (admResettingDeliveryCooldown) {
+      patch.ultimaTrocaEntregaEm = null;
+      patch.proximaTrocaEntregaEm = null;
+      patch.proximaTrocaEntregaTexto = null;
+      patch.podeTrocarEntregaHoje = true;
+    }
+    if ('usaEntregadorProprio' in patch) {
+      const nextCategoria =
+        typeof patch.categoria === 'string' && patch.categoria.trim()
+          ? patch.categoria.trim()
+          : found.data.categoria;
+      if (isAguaEGasCategory(nextCategoria)) {
+        patch.usaEntregadorProprio = true;
+      } else {
+        const nextOwn = Boolean(patch.usaEntregadorProprio);
+        const currentOwn = Boolean(found.data.usaEntregadorProprio);
+        patch.usaEntregadorProprio = nextOwn;
+        if (nextOwn !== currentOwn && !caller.isAdm) {
+          const cooldown = getLojaDeliverySwitchCooldown(found.data, Date.now());
+          if (cooldown.locked) {
+            throw new Error(
+              `Troca bloqueada! Você só poderá trocar o modo de entrega novamente daqui a ${cooldown.remainingLabel} (em ${cooldown.nextAllowedLabel}). Caso precise trocar antes, solicite ao Suporte.`
+            );
+          }
+          const switchedAtMs = Date.now();
+          const unlockAtMs = switchedAtMs + LOJA_DELIVERY_SWITCH_COOLDOWN_MS;
+          patch.ultimaTrocaEntregaEm = new Date(switchedAtMs).toISOString();
+          patch.proximaTrocaEntregaEm = new Date(unlockAtMs).toISOString();
+          patch.proximaTrocaEntregaTexto = formatDeliverySwitchUnlockLabel(unlockAtMs);
+          patch.podeTrocarEntregaHoje = false;
+        }
+      }
     }
     const editingStoreCoverage =
       caller.isAdm &&
@@ -4692,6 +4736,12 @@ export async function executeFirestoreApi<T = unknown>(
       patch.abertaForaDoHorario = Boolean(body.abertaForaDoHorario);
     }
     await putDoc('lojas', found.docId, patch);
+    if (admResettingDeliveryCooldown) {
+      await appendRegistro(
+        'TRAVA_ENTREGA_LOJA_ZERADA',
+        `ADM zerou a trava de 36 horas de troca do modo de entrega da loja ${found.data.nome}.`
+      );
+    }
     if (editingStoreCoverage) {
       const entDesc =
         patch.raioEntregadorKm === null
@@ -4745,6 +4795,38 @@ export async function executeFirestoreApi<T = unknown>(
       onlineHeartbeatMs: null,
     });
     return { ok: true } as T;
+  }
+
+  const lojaResetDeliveryLockMatch = pathname.match(
+    /^\/api\/lojas\/(\d+)\/zerar-trava-entrega$/
+  );
+  if (lojaResetDeliveryLockMatch && method === 'POST') {
+    await requireAdmCaller(
+      'Apenas administradores podem zerar a trava de troca do modo de entrega.'
+    );
+    const id = Number(lojaResetDeliveryLockMatch[1]);
+    const found = await findDocById<Loja>('lojas', id);
+    if (!found) throw new Error('Loja não encontrada.');
+    await putDoc('lojas', found.docId, {
+      ultimaTrocaEntregaEm: null,
+      proximaTrocaEntregaEm: null,
+      proximaTrocaEntregaTexto: null,
+      podeTrocarEntregaHoje: true,
+    });
+    await appendRegistro(
+      'TRAVA_ENTREGA_LOJA_ZERADA',
+      `ADM zerou a trava de 36 horas de troca do modo de entrega da loja ${found.data.nome}.`
+    );
+    return {
+      ok: true,
+      loja: {
+        ...found.data,
+        ultimaTrocaEntregaEm: null,
+        proximaTrocaEntregaEm: null,
+        proximaTrocaEntregaTexto: null,
+        podeTrocarEntregaHoje: true,
+      },
+    } as T;
   }
 
   if (pathname === '/api/lojas/pagar-todas' && method === 'POST') {
