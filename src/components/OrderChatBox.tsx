@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, MessageCircle, Send } from 'lucide-react';
 import {
   PedidoClimaRegistro,
@@ -36,6 +36,8 @@ export const OrderChatBox: React.FC<OrderChatBoxProps> = ({
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const thread = useMemo(
     () =>
@@ -48,19 +50,33 @@ export const OrderChatBox: React.FC<OrderChatBoxProps> = ({
     [mensagens, pedidoId]
   );
 
+  useEffect(() => {
+    if (expanded) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [expanded, thread.length]);
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!onSendMessage || !draft.trim() || sending) return;
+    const cleaned = draft.trim().slice(0, 1000);
+    if (!onSendMessage || !cleaned || sending) return;
     setSending(true);
+    setSendError(null);
     try {
       await onSendMessage({
         pedidoId,
         remetenteTipo,
         remetenteNome: remetenteNome || remetenteTipo,
-        mensagem: draft.trim(),
+        mensagem: cleaned,
       });
       setDraft('');
       setExpanded(true);
+    } catch (err: unknown) {
+      setSendError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Não foi possível enviar a mensagem. Tente novamente.'
+      );
     } finally {
       setSending(false);
     }
@@ -101,48 +117,59 @@ export const OrderChatBox: React.FC<OrderChatBoxProps> = ({
               thread.map((msg) => {
                 const isMine = msg.remetenteTipo === remetenteTipo;
                 return (
-                    <div
-                      key={msg.id}
-                      className={`rounded-xl px-3 py-2 text-xs min-w-0 ${
-                        isMine
-                          ? 'bg-[#FF6A00] text-white ml-3 sm:ml-6'
-                          : 'bg-[#FFF0E6] text-neutral-800 mr-3 sm:mr-6'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] opacity-85 mb-0.5">
-                        <span className="font-extrabold break-words">
-                          {msg.remetenteNome} ({msg.remetenteTipo})
-                        </span>
-                        <span className="font-mono-num shrink-0">
-                          {formatDateTime(msg.createdAt)}
-                        </span>
-                      </div>
-                      <p className="leading-relaxed break-words">{msg.mensagem}</p>
+                  <div
+                    key={msg.id}
+                    className={`rounded-xl px-3 py-2 text-xs min-w-0 ${
+                      isMine
+                        ? 'bg-[#FF6A00] text-white ml-3 sm:ml-6'
+                        : 'bg-[#FFF0E6] text-neutral-800 mr-3 sm:mr-6'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] opacity-85 mb-0.5">
+                      <span className="font-extrabold break-words">
+                        {msg.remetenteNome} ({msg.remetenteTipo})
+                      </span>
+                      <span className="font-mono-num shrink-0">
+                        {formatDateTime(msg.createdAt)}
+                      </span>
                     </div>
-                  );
-                })
-              )}
-            </div>
-
-            {!readOnly && onSendMessage && (
-              <form onSubmit={handleSend} className="flex items-center gap-1.5 sm:gap-2 pt-1 min-w-0">
-                <input
-                  type="text"
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  placeholder="Digite uma mensagem..."
-                  className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-xs focus:outline-none focus:border-[#FF6A00]"
-                />
-                <button
-                  type="submit"
-                  disabled={sending || !draft.trim()}
-                  className="h-10 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1 disabled:opacity-45 shrink-0"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  Enviar
-                </button>
-              </form>
+                    <p className="leading-relaxed break-words">{msg.mensagem}</p>
+                  </div>
+                );
+              })
             )}
+            <div ref={messagesEndRef} />
+          </div>
+
+          {sendError && (
+            <p className="text-[11px] font-bold text-red-600 bg-red-50 border border-red-200 rounded-xl px-2.5 py-1.5">
+              {sendError}
+            </p>
+          )}
+
+          {!readOnly && onSendMessage && (
+            <form onSubmit={handleSend} className="flex items-center gap-1.5 sm:gap-2 pt-1 min-w-0">
+              <input
+                type="text"
+                value={draft}
+                maxLength={1000}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  if (sendError) setSendError(null);
+                }}
+                placeholder="Digite uma mensagem..."
+                className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-xs focus:outline-none focus:border-[#FF6A00]"
+              />
+              <button
+                type="submit"
+                disabled={sending || !draft.trim()}
+                className="h-10 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1 disabled:opacity-45 shrink-0"
+              >
+                <Send className="w-3.5 h-3.5" />
+                Enviar
+              </button>
+            </form>
+          )}
         </div>
       )}
     </div>

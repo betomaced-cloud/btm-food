@@ -4056,8 +4056,13 @@ export async function executeFirestoreApi<T = unknown>(
     }
     const rawMetodo = String(body.metodo ?? 'PIX').toUpperCase();
     const isCard = rawMetodo === 'CARTAO' || rawMetodo === 'CREDITO' || rawMetodo === 'DEBITO';
-    if (isCard && !String(body.cardToken ?? '').trim()) {
-      throw new Error('Token do cartão obrigatório para recarga via cartão.');
+    const cardTokenClean = String(body.cardToken ?? '').trim();
+    if (isCard && !/^[a-zA-Z0-9_-]{16,128}$/.test(cardTokenClean)) {
+      throw new Error('Token do cartão inválido ou ausente para recarga via cartão.');
+    }
+    const rawPayMethodId = String(body.paymentMethodId ?? '').trim().toLowerCase();
+    if (isCard && rawPayMethodId && !/^[a-z0-9_]{2,32}$/.test(rawPayMethodId)) {
+      throw new Error('Bandeira/método do cartão inválido.');
     }
     const metodo: 'PIX' | 'CARTAO' = isCard ? 'CARTAO' : 'PIX';
     const cfgs = await getConfiguracoesFirestore();
@@ -4125,11 +4130,22 @@ export async function executeFirestoreApi<T = unknown>(
 
   const recStatusMatch = pathname.match(/^\/api\/carteira\/recargas\/([^/]+)\/status$/);
   if (recStatusMatch && method === 'GET') {
+    const callerRecStatus = await resolveCallerAuthContext();
+    if (!callerRecStatus.authenticated) {
+      throw new Error('Acesso negado: faça login para consultar o status da recarga.');
+    }
     const recId = decodeURIComponent(recStatusMatch[1]);
     const existing = await readJsonConfigArray<WalletRechargeRecord & { expiraEm?: string }>(
       WALLET_TOPUPS_CONFIG_KEY
     );
     const found = existing.find((r) => r.id === recId) ?? null;
+    if (
+      found &&
+      !callerRecStatus.isAdm &&
+      !callerRecStatus.ownedClienteIds.has(Number(found.clienteId))
+    ) {
+      throw new Error('Acesso negado: você só pode consultar suas próprias recargas.');
+    }
     if (
       found &&
       found.status === 'PENDENTE' &&
@@ -4788,7 +4804,8 @@ export async function executeFirestoreApi<T = unknown>(
     const id = Number(lojaApproveMatch[1]);
     const found = await findDocById<Loja>('lojas', id);
     if (!found) throw new Error('Loja não encontrada.');
-    const aprovar = body.aprovar !== false;
+    const aprovar =
+      body.approved !== undefined ? Boolean(body.approved) : body.aprovar !== false;
     await putDoc('lojas', found.docId, {
       aprovadoAdm: aprovar,
       ativa: false,
@@ -5003,6 +5020,13 @@ export async function executeFirestoreApi<T = unknown>(
       delete patch.bloqueado;
       delete patch.dispensaReconhecimentoFacial;
       delete patch.emailVerificado;
+      delete patch.tipoVeiculo;
+      delete patch.veiculo;
+      delete patch.distanciaMaxKm;
+      delete patch.nivel;
+      delete patch.inativoAte;
+      delete patch.motivoSuspensao;
+      delete patch.naoDevolucoesCount;
       if (patch.status === 'RESERVA' || found.data.status === 'RESERVA') {
         delete patch.status;
       }
@@ -5067,13 +5091,16 @@ export async function executeFirestoreApi<T = unknown>(
     const gpsAtivo = Boolean(body.gpsAtivo);
     const lat = Number.isFinite(Number(body.lat)) ? Number(body.lat) : found?.data.lat ?? null;
     const lng = Number.isFinite(Number(body.lng)) ? Number(body.lng) : found?.data.lng ?? null;
-    const nextStatus = gpsAtivo
-      ? found?.data.status === 'EM_ROTA'
+    const nextStatus =
+      found?.data.status === 'RESERVA'
+        ? 'RESERVA'
+        : gpsAtivo
+        ? found?.data.status === 'EM_ROTA'
+          ? 'EM_ROTA'
+          : 'ONLINE'
+        : found?.data.status === 'EM_ROTA'
         ? 'EM_ROTA'
-        : 'ONLINE'
-      : found?.data.status === 'EM_ROTA'
-      ? 'EM_ROTA'
-      : 'OFFLINE';
+        : 'OFFLINE';
 
     if (found) {
       await putDoc('entregadores', found.docId, {
@@ -7091,6 +7118,14 @@ export async function executeFirestoreApi<T = unknown>(
     const pedido = found.data;
 
     if (action === 'pagamento/pix' && method === 'POST') {
+      const callerPix = await resolveCallerAuthContext();
+      const ownsOrderForPix =
+        pedido.clienteId !== null &&
+        pedido.clienteId !== undefined &&
+        callerPix.ownedClienteIds.has(Number(pedido.clienteId));
+      if (!callerPix.authenticated || (!callerPix.isAdm && !ownsOrderForPix)) {
+        throw new Error('Acesso negado: apenas o cliente do pedido pode gerar o PIX.');
+      }
       if (pedido.status === 'CANCELADO' || pedido.status === 'DEVOLVIDO' || pedido.status === 'NAO_DEVOLVIDO') {
         throw new Error('Este pedido foi cancelado e não pode mais ser pago.');
       }
@@ -7156,8 +7191,13 @@ export async function executeFirestoreApi<T = unknown>(
       if (!callerCard.authenticated || (!callerCard.isAdm && !ownsOrderForCard)) {
         throw new Error('Acesso negado: apenas o cliente do pedido pode realizar o pagamento.');
       }
-      if (!String(body.cardToken ?? '').trim()) {
+      const cardTokenClean = String(body.cardToken ?? '').trim();
+      if (!/^[a-zA-Z0-9_-]{16,128}$/.test(cardTokenClean)) {
         throw new Error('Token do cartão inválido. Preencha os dados do cartão novamente.');
+      }
+      const rawCardMethod = String(body.paymentMethodId ?? 'visa').trim().toLowerCase();
+      if (!/^[a-z0-9_]{2,32}$/.test(rawCardMethod)) {
+        throw new Error('Bandeira/método do cartão inválido.');
       }
       if (pedido.status === 'CANCELADO' || pedido.status === 'DEVOLVIDO' || pedido.status === 'NAO_DEVOLVIDO') {
         throw new Error('Este pedido foi cancelado e não pode mais ser pago.');
@@ -7191,6 +7231,45 @@ export async function executeFirestoreApi<T = unknown>(
         installmentDetails.parcelas > 1
           ? installmentDetails.totalComJuros
           : valorBase;
+      const approvedAt = nowIso();
+      const pedidoRef = doc(db, 'pedidos', found.docId);
+      const txResult = await runTransaction(db, async (tx) => {
+        const pSnap = await tx.get(pedidoRef);
+        const fresh = (pSnap.exists() ? pSnap.data() : pedido) as Pedido;
+        if (fresh.status === 'CANCELADO' || fresh.status === 'DEVOLVIDO' || fresh.status === 'NAO_DEVOLVIDO') {
+          throw new Error('Este pedido foi cancelado e não pode mais ser pago.');
+        }
+        if (fresh.pixConfirmado || fresh.status !== 'AGUARDANDO_CONFIRMACAO') {
+          return { transitioned: false, pedido: fresh };
+        }
+        const updatedPedido: Pedido = {
+          ...fresh,
+          formaPagamento: 'CARTAO',
+          parcelasCartao: installmentDetails.parcelas,
+          status: 'NOVO',
+          pixConfirmado: true,
+          updatedAt: approvedAt,
+        };
+        tx.set(
+          pedidoRef,
+          {
+            formaPagamento: 'CARTAO',
+            parcelasCartao: installmentDetails.parcelas,
+            status: 'NOVO',
+            pixConfirmado: true,
+            updatedAt: approvedAt,
+          },
+          { merge: true }
+        );
+        return { transitioned: true, pedido: updatedPedido };
+      });
+      if (!txResult.transitioned) {
+        const existingPaid = await readJsonConfigArray<OrderMercadoPagoPayment>(
+          ORDER_MP_PAYMENTS_CONFIG_KEY
+        );
+        const existingPay = existingPaid.find((p) => p.pedidoId === pedido.id) ?? null;
+        return { pedido: txResult.pedido, payment: existingPay } as T;
+      }
       const payment: OrderMercadoPagoPayment = {
         pedidoId: pedido.id,
         mpPaymentId: `CARD-${pedido.id}-${Date.now()}`,
@@ -7199,29 +7278,14 @@ export async function executeFirestoreApi<T = unknown>(
         status: 'APROVADO',
         mpStatus: 'approved',
         valor: valorCobrado,
-        cardLast4: String(body.last4 ?? '0000'),
-        paymentMethodId: String(body.paymentMethodId ?? 'visa'),
+        cardLast4: String(body.last4 ?? '0000').replace(/\D/g, '').slice(-4) || '0000',
+        paymentMethodId: rawCardMethod,
         installments: installmentDetails.parcelas,
-        criadoEm: nowIso(),
-        atualizadoEm: nowIso(),
-        aprovadoEm: nowIso(),
+        criadoEm: approvedAt,
+        atualizadoEm: approvedAt,
+        aprovadoEm: approvedAt,
       };
-      const nextPedido: Pedido = {
-        ...pedido,
-        formaPagamento: 'CARTAO',
-        parcelasCartao: installmentDetails.parcelas,
-        status: 'NOVO',
-        pixConfirmado: true,
-        updatedAt: nowIso(),
-      };
-      await putDoc('pedidos', found.docId, {
-        formaPagamento: 'CARTAO',
-        parcelasCartao: installmentDetails.parcelas,
-        status: 'NOVO',
-        pixConfirmado: true,
-        updatedAt: nextPedido.updatedAt,
-      });
-      await ensurePedidoCaixaEntradaFirestore(nextPedido);
+      await ensurePedidoCaixaEntradaFirestore(txResult.pedido);
       const existing = await readJsonConfigArray<OrderMercadoPagoPayment>(
         ORDER_MP_PAYMENTS_CONFIG_KEY
       );
@@ -7229,10 +7293,20 @@ export async function executeFirestoreApi<T = unknown>(
         payment,
         ...existing.filter((p) => p.pedidoId !== pedido.id),
       ].slice(0, 150));
-      return { pedido: nextPedido, payment } as T;
+      return { pedido: txResult.pedido, payment } as T;
     }
 
     if (action === 'pagamento/status' && method === 'GET') {
+      const callerPayStatus = await resolveCallerAuthContext();
+      const canViewPayment =
+        callerPayStatus.isAdm ||
+        callerPayStatus.ownedLojaIds.has(Number(pedido.lojaId)) ||
+        (pedido.clienteId !== null &&
+          pedido.clienteId !== undefined &&
+          callerPayStatus.ownedClienteIds.has(Number(pedido.clienteId)));
+      if (!callerPayStatus.authenticated || !canViewPayment) {
+        throw new Error('Acesso negado: você não tem permissão para consultar este pagamento.');
+      }
       const existing = await readJsonConfigArray<OrderMercadoPagoPayment>(
         ORDER_MP_PAYMENTS_CONFIG_KEY
       );
@@ -7715,12 +7789,13 @@ export async function executeFirestoreApi<T = unknown>(
             typeof body.lng === 'number' && Number.isFinite(body.lng)
               ? body.lng
               : null;
-          if (driverLat !== null && driverLng !== null && isValidRouteCoord(driverLat, driverLng)) {
-            const distMeters =
-              haversineKm(pedido.destinoLat, pedido.destinoLng, driverLat, driverLng) * 1000;
-            if (distMeters > DRIVER_GPS_ACTION_RADIUS_METERS) {
-              throw new Error(DRIVER_GPS_CUSTOMER_BLOCKED_MSG);
-            }
+          if (driverLat === null || driverLng === null || !isValidRouteCoord(driverLat, driverLng)) {
+            throw new Error(DRIVER_GPS_CUSTOMER_BLOCKED_MSG);
+          }
+          const distMeters =
+            haversineKm(pedido.destinoLat, pedido.destinoLng, driverLat, driverLng) * 1000;
+          if (distMeters > DRIVER_GPS_ACTION_RADIUS_METERS) {
+            throw new Error(DRIVER_GPS_CUSTOMER_BLOCKED_MSG);
           }
         }
 
@@ -7921,10 +7996,25 @@ export async function executeFirestoreApi<T = unknown>(
         action === 'timeout-aceite') &&
       method === 'POST'
     ) {
-      if (action === 'expirar-chamada' && isPedidoLockedByAppDriver(pedido)) {
-        throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
-      }
+      const callerDisp = await resolveCallerAuthContext();
       const driverId = Number(body.entregadorId ?? pedido.chamadaEntregadorId ?? 0);
+      const ownsLojaDisp = callerDisp.ownedLojaIds.has(Number(pedido.lojaId));
+      const ownsDriverDisp =
+        (driverId > 0 && callerDisp.ownedEntregadorIds.has(driverId)) ||
+        (pedido.chamadaEntregadorId != null &&
+          callerDisp.ownedEntregadorIds.has(Number(pedido.chamadaEntregadorId)));
+      if (action === 'expirar-chamada') {
+        if (!callerDisp.authenticated || (!callerDisp.isAdm && !ownsLojaDisp)) {
+          throw new Error('Acesso negado: apenas a loja do pedido ou ADM pode expirar a chamada.');
+        }
+        if (isPedidoLockedByAppDriver(pedido)) {
+          throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
+        }
+      } else {
+        if (!callerDisp.authenticated || (!callerDisp.isAdm && !ownsLojaDisp && !ownsDriverDisp)) {
+          throw new Error('Acesso negado: você não tem permissão para recusar esta chamada.');
+        }
+      }
       const recusados =
         action === 'expirar-chamada'
           ? []
@@ -8053,12 +8143,16 @@ export async function executeFirestoreApi<T = unknown>(
         throw new Error(`Pedido em status ${pedido.status} não pode ser coletado.`);
       }
       const coletadoTs = nowIso();
-      const waitCalc = pedido.chegouLojaEm
-        ? calculateStoreWaitFee(pedido.chegouLojaEm, coletadoTs)
+      const effectiveColetadoTs = pedido.coletadoLojaEm || coletadoTs;
+      const shouldComputeWait =
+        Boolean(pedido.chegouLojaEm) &&
+        (!pedido.coletadoLojaEm || pedido.taxaEsperaLoja == null);
+      const waitCalc = shouldComputeWait && pedido.chegouLojaEm
+        ? calculateStoreWaitFee(pedido.chegouLojaEm, effectiveColetadoTs)
         : null;
       const patch = {
         status: 'EM_ENTREGA' as const,
-        coletadoLojaEm: pedido.coletadoLojaEm || coletadoTs,
+        coletadoLojaEm: effectiveColetadoTs,
         ...(waitCalc
           ? {
               esperaLojaMinutos: waitCalc.totalMinutes,
@@ -8708,15 +8802,48 @@ export async function executeFirestoreApi<T = unknown>(
       if (!cleanMsg) {
         throw new Error('Digite uma mensagem antes de enviar.');
       }
+      const ownsLojaMsg = callerMsg.ownedLojaIds.has(Number(pedido.lojaId));
+      const ownsClienteMsg =
+        pedido.clienteId !== null &&
+        pedido.clienteId !== undefined &&
+        callerMsg.ownedClienteIds.has(Number(pedido.clienteId));
+      const ownsEntregadorMsg =
+        pedido.entregadorId !== null &&
+        pedido.entregadorId !== undefined &&
+        callerMsg.ownedEntregadorIds.has(Number(pedido.entregadorId));
+      const requestedTipo = String(body.remetenteTipo ?? '').toUpperCase();
+      let resolvedTipo: PedidoMensagem['remetenteTipo'];
+      if (callerMsg.isAdm) {
+        resolvedTipo =
+          requestedTipo === 'CLIENTE' ||
+          requestedTipo === 'ENTREGADOR' ||
+          requestedTipo === 'LOJA' ||
+          requestedTipo === 'ADM'
+            ? requestedTipo
+            : 'ADM';
+      } else if (requestedTipo === 'LOJA' && ownsLojaMsg) {
+        resolvedTipo = 'LOJA';
+      } else if (requestedTipo === 'ENTREGADOR' && ownsEntregadorMsg) {
+        resolvedTipo = 'ENTREGADOR';
+      } else if (requestedTipo === 'CLIENTE' && ownsClienteMsg) {
+        resolvedTipo = 'CLIENTE';
+      } else if (ownsLojaMsg) {
+        resolvedTipo = 'LOJA';
+      } else if (ownsEntregadorMsg) {
+        resolvedTipo = 'ENTREGADOR';
+      } else {
+        resolvedTipo = 'CLIENTE';
+      }
       const msgId = generateNumericId();
       const msg: PedidoMensagem = {
         id: msgId,
         pedidoId,
-        remetenteTipo:
-          (body.remetenteTipo as PedidoMensagem['remetenteTipo']) || 'CLIENTE',
+        remetenteTipo: resolvedTipo,
         remetenteNome: String(
           body.remetenteNome || auth.currentUser?.displayName || 'Usuário'
-        ).trim(),
+        )
+          .trim()
+          .slice(0, 80),
         mensagem: cleanMsg.slice(0, 1000),
         createdAt: nowIso(),
       };

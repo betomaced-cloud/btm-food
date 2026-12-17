@@ -203,6 +203,7 @@ import {
   recusarPedidoEntregador,
   registerPortalAccount,
   requestEntregadorSensitiveChange,
+  resetDeliveryModeSwitchRecord,
   resolverTrocaVeiculoSuporte,
   reverterChamadaEntregadorSeExpirada,
   saveConfiguracoes,
@@ -3665,8 +3666,12 @@ app.post('/api/adm/sync-lojas-geo', requireAuth, requireVerifiedEmail, async (re
 
 app.post('/api/lojas/:id/aprovar-outro', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
+    if (!assertAdmPortalSession(req, res)) return;
     const id = Number(req.params.id);
-    const approved = Boolean(req.body?.approved);
+    const approved =
+      req.body?.approved !== undefined
+        ? Boolean(req.body.approved)
+        : req.body?.aprovar !== false;
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'ID de loja inválido.' });
       return;
@@ -3686,6 +3691,46 @@ app.post('/api/lojas/:id/aprovar-outro', requireAuth, requireVerifiedEmail, asyn
   } catch (error: unknown) {
     const message =
       error instanceof Error ? error.message : 'Erro ao aprovar loja.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/lojas/:id/zerar-trava-entrega', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'ID de loja inválido.' });
+      return;
+    }
+    const [existingLoja] = await db.select().from(lojas).where(eq(lojas.id, id)).limit(1);
+    if (!existingLoja) {
+      res.status(404).json({ error: 'Loja não encontrada.' });
+      return;
+    }
+    if (req.customSession?.isSocio) {
+      if (!assertSocioEntityCity(req, res, existingLoja.cidade, existingLoja.endereco)) {
+        return;
+      }
+    }
+    await resetDeliveryModeSwitchRecord(id);
+    await logRegistro(
+      'TRAVA_ENTREGA_LOJA_ZERADA',
+      `ADM (${getAdmActorName(req)}) zerou a trava de 36 horas de troca do modo de entrega da loja ${existingLoja.nome}.`
+    );
+    res.json({
+      ok: true,
+      loja: {
+        ...existingLoja,
+        ultimaTrocaEntregaEm: null,
+        proximaTrocaEntregaEm: null,
+        proximaTrocaEntregaTexto: null,
+        podeTrocarEntregaHoje: true,
+      },
+    });
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao zerar trava de troca de entrega.';
     res.status(500).json({ error: message });
   }
 });
@@ -3736,6 +3781,7 @@ app.post('/api/lojas/pagar-todas', requireAuth, requireVerifiedEmail, async (req
 
 app.post('/api/lojas/:id/pagar', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
+    if (!assertAdmPortalSession(req, res)) return;
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'ID de loja inválido.' });
@@ -4046,6 +4092,7 @@ app.post('/api/entregadores/pagar-todos', requireAuth, requireVerifiedEmail, asy
 
 app.post('/api/entregadores/:id/pagar', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
+    if (!assertAdmPortalSession(req, res)) return;
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'ID de entregador inválido.' });
@@ -4139,6 +4186,14 @@ app.post(
       const { novoTipoVeiculo, motivo } = req.body ?? {};
       if (!Number.isInteger(id) || id <= 0 || !novoTipoVeiculo) {
         res.status(400).json({ error: 'Informe o novo veículo desejado.' });
+        return;
+      }
+      const isSelfDriver =
+        req.customSession?.portal === 'ENTREGADOR' && req.customSession.targetId === id;
+      if (!isSelfDriver && !isAdmOrSocioSession(req)) {
+        res.status(403).json({
+          error: 'Acesso negado: você só pode solicitar troca de veículo do seu próprio cadastro.',
+        });
         return;
       }
 
@@ -4324,10 +4379,19 @@ app.patch('/api/entregadores/:id', requireAuth, requireVerifiedEmail, async (req
       res.status(400).json({ error: 'ID de entregador inválido.' });
       return;
     }
+    const isAdminCaller = isAdmOrSocioSession(req);
+    const isSelfDriver =
+      req.customSession?.portal === 'ENTREGADOR' && req.customSession.targetId === id;
+    if (!isAdminCaller && !isSelfDriver) {
+      res.status(403).json({
+        error: 'Acesso negado: você só pode editar seu próprio cadastro de entregador.',
+      });
+      return;
+    }
     const wantsVehicleChange =
       req.body &&
       (req.body.tipoVeiculo !== undefined || req.body.veiculo !== undefined);
-    if (wantsVehicleChange && !isAdmOrSocioSession(req)) {
+    if (wantsVehicleChange && !isAdminCaller) {
       res.status(403).json({ error: 'Veículo travado. Peça para o Admin trocar.' });
       return;
     }
@@ -4342,8 +4406,25 @@ app.patch('/api/entregadores/:id', requireAuth, requireVerifiedEmail, async (req
         return;
       }
     }
+    const safePayload: Record<string, unknown> = { ...(req.body ?? {}) };
+    if (!isAdminCaller) {
+      delete safePayload.saldoReceber;
+      delete safePayload.saldoDevedor;
+      delete safePayload.totalPago;
+      delete safePayload.bloqueado;
+      delete safePayload.dispensaReconhecimentoFacial;
+      delete safePayload.emailVerificado;
+      delete safePayload.tipoVeiculo;
+      delete safePayload.veiculo;
+      delete safePayload.distanciaMaxKm;
+      delete safePayload.nivel;
+      delete safePayload.inativoAte;
+      delete safePayload.motivoSuspensao;
+      delete safePayload.naoDevolucoesCount;
+      delete safePayload.status;
+    }
     const updated = await updateEntregadorAdmin(id, {
-      ...(req.body ?? {}),
+      ...safePayload,
       admNome: getAdmActorName(req),
     });
     if (!updated) {
@@ -4435,7 +4516,9 @@ app.post('/api/clientes', requireAuth, requireVerifiedEmail, async (req: AuthReq
       lat: typeof lat === 'number' && Number.isFinite(lat) ? lat : undefined,
       lng: typeof lng === 'number' && Number.isFinite(lng) ? lng : undefined,
       saldoCreditos:
-        typeof saldoCreditos === 'number' && Number.isFinite(saldoCreditos)
+        isAdmPortalSession(req) &&
+        typeof saldoCreditos === 'number' &&
+        Number.isFinite(saldoCreditos)
           ? Math.max(0, saldoCreditos)
           : 0,
       estradaDeChao: Boolean(estradaDeChao),
@@ -4462,6 +4545,14 @@ app.patch('/api/clientes/:id', requireAuth, requireVerifiedEmail, async (req: Au
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'ID de cliente inválido.' });
+      return;
+    }
+    const isSelfCliente =
+      req.customSession?.portal === 'CLIENTE' && req.customSession.targetId === id;
+    if (!isSelfCliente && !isAdmPortalSession(req)) {
+      res.status(403).json({
+        error: 'Acesso negado: você só pode editar seu próprio cadastro de cliente.',
+      });
       return;
     }
     const {
@@ -4523,6 +4614,14 @@ app.patch('/api/clientes/:id/flags', requireAuth, requireVerifiedEmail, async (r
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'ID de cliente inválido.' });
+      return;
+    }
+    const isSelfClienteFlags =
+      req.customSession?.portal === 'CLIENTE' && req.customSession.targetId === id;
+    if (!isSelfClienteFlags && !isAdmPortalSession(req)) {
+      res.status(403).json({
+        error: 'Acesso negado: você só pode alterar seu próprio endereço.',
+      });
       return;
     }
     const { estradaDeChao, cidadeCapital, enderecoPadrao, lat, lng } = req.body ?? {};
@@ -4695,6 +4794,14 @@ app.post('/api/clientes/:id/resgatar-fidelidade', requireAuth, requireVerifiedEm
       res.status(400).json({ error: 'ID de cliente inválido.' });
       return;
     }
+    const isSelfClienteFid =
+      req.customSession?.portal === 'CLIENTE' && req.customSession.targetId === id;
+    if (!isSelfClienteFid && !isAdmPortalSession(req)) {
+      res.status(403).json({
+        error: 'Acesso negado: você só pode resgatar sua própria fidelidade.',
+      });
+      return;
+    }
     const pedidoIds = Array.isArray(req.body?.pedidoIds)
       ? req.body.pedidoIds.map((v: unknown) => Number(v))
       : [];
@@ -4839,6 +4946,11 @@ app.post('/api/mercadopago/webhook', async (req, res) => {
 
 app.post('/api/carteira/recargas', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
+    const isAdm = isAdmPortalSession(req);
+    if (!isAdm && req.customSession?.portal !== 'CLIENTE') {
+      res.status(403).json({ error: 'Apenas o cliente titular ou ADM pode recarregar a carteira.' });
+      return;
+    }
     const clienteId =
       req.customSession?.portal === 'CLIENTE' && req.customSession.targetId
         ? req.customSession.targetId
@@ -4872,10 +4984,11 @@ app.post('/api/carteira/recargas', requireAuth, requireVerifiedEmail, async (req
 app.get('/api/carteira/recargas/:id/status', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     const paymentId = String(req.params.id ?? '').trim();
-    const isAdm =
-      isMainAdmSession(req) ||
-      req.customSession?.portal === 'ADM' ||
-      Boolean(req.customSession?.isAdmin);
+    const isAdm = isAdmPortalSession(req);
+    if (!isAdm && req.customSession?.portal !== 'CLIENTE') {
+      res.status(403).json({ error: 'Apenas o cliente titular ou ADM pode consultar esta recarga.' });
+      return;
+    }
     const clienteId =
       req.customSession?.portal === 'CLIENTE'
         ? req.customSession.targetId
@@ -4899,10 +5012,11 @@ app.get('/api/carteira/recargas/:id/status', requireAuth, requireVerifiedEmail, 
 app.post('/api/carteira/recargas/:id/confirmar-pix', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     const paymentId = String(req.params.id ?? '').trim();
-    const isAdm =
-      isMainAdmSession(req) ||
-      req.customSession?.portal === 'ADM' ||
-      Boolean(req.customSession?.isAdmin);
+    const isAdm = isAdmPortalSession(req);
+    if (!isAdm && req.customSession?.portal !== 'CLIENTE') {
+      res.status(403).json({ error: 'Apenas o cliente titular ou ADM pode confirmar esta recarga.' });
+      return;
+    }
     const clienteId =
       req.customSession?.portal === 'CLIENTE'
         ? req.customSession.targetId
@@ -4990,6 +5104,10 @@ app.patch('/api/cartoes-presente/:id/status', requireAuth, requireVerifiedEmail,
 
 app.post('/api/cartoes-presente/resgatar', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
+    if (!isAdmPortalSession(req) && req.customSession?.portal !== 'CLIENTE') {
+      res.status(403).json({ error: 'Apenas clientes podem resgatar Cartão Presente.' });
+      return;
+    }
     const clienteId =
       req.customSession?.portal === 'CLIENTE' && req.customSession.targetId
         ? req.customSession.targetId
@@ -5009,6 +5127,7 @@ app.post('/api/cartoes-presente/resgatar', requireAuth, requireVerifiedEmail, as
 
 app.patch('/api/clientes/:id/bloquear', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
+    if (!assertAdmPortalSession(req, res)) return;
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'ID de cliente inválido.' });
@@ -5271,9 +5390,15 @@ app.post('/api/pedidos', requireAuth, requireVerifiedEmail, async (req: AuthRequ
       return;
     }
 
+    const resolvedClienteId =
+      req.customSession?.portal === 'CLIENTE' && req.customSession.targetId
+        ? req.customSession.targetId
+        : isAdmPortalSession(req) && clienteId
+        ? Number(clienteId)
+        : null;
     const created = await createPedido({
       lojaId: Number(lojaId),
-      clienteId: clienteId ? Number(clienteId) : null,
+      clienteId: resolvedClienteId,
       clienteNome: String(clienteNome).trim(),
       enderecoEntrega: String(enderecoEntrega || 'Retirada no local').trim(),
       destinoLat:
@@ -5453,10 +5578,14 @@ app.post('/api/pedidos/:id/cancelar', requireAuth, requireVerifiedEmail, async (
       return;
     }
     const isClienteSession = req.customSession?.portal === 'CLIENTE';
+    const isAdmCaller = isAdmPortalSession(req);
+    if (!isAdmCaller && !isClienteSession) {
+      res.status(403).json({ error: 'Apenas o cliente do pedido ou ADM pode usar este cancelamento.' });
+      return;
+    }
     if (
       isClienteSession &&
-      req.customSession?.targetId &&
-      existing.clienteId !== req.customSession.targetId
+      (!req.customSession?.targetId || existing.clienteId !== req.customSession.targetId)
     ) {
       res.status(403).json({ error: 'Você só pode cancelar os seus próprios pedidos.' });
       return;
@@ -5464,7 +5593,7 @@ app.post('/api/pedidos/:id/cancelar', requireAuth, requireVerifiedEmail, async (
     const updated = await updatePedidoStatus({
       id,
       status: 'CANCELADO',
-      origem: 'CLIENTE',
+      origem: isAdmCaller ? 'ADM' : 'CLIENTE',
     });
     if (!updated) {
       res.status(404).json({ error: 'Pedido não encontrado.' });
@@ -5488,7 +5617,6 @@ app.patch('/api/pedidos/:id/status', requireAuth, requireVerifiedEmail, async (r
       entregadorOrigem,
       codigoConfirmacao,
       validarCodigo,
-      origem,
     } = req.body ?? {};
     const validStatuses = [
       'AGUARDANDO_CONFIRMACAO',
@@ -5505,37 +5633,86 @@ app.patch('/api/pedidos/:id/status', requireAuth, requireVerifiedEmail, async (r
       return;
     }
     const [beforePedido] = await db
-      .select({ status: pedidos.status, clienteId: pedidos.clienteId })
+      .select({
+        status: pedidos.status,
+        clienteId: pedidos.clienteId,
+        lojaId: pedidos.lojaId,
+        entregadorId: pedidos.entregadorId,
+      })
       .from(pedidos)
       .where(eq(pedidos.id, id))
       .limit(1);
 
+    if (!beforePedido) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+
     const resolvedOrigem =
-      req.customSession?.portal === 'CLIENTE' || String(origem ?? '').toUpperCase() === 'CLIENTE'
+      req.customSession?.portal === 'CLIENTE'
         ? 'CLIENTE'
         : req.customSession?.portal === 'LOJA'
         ? 'LOJA'
         : req.customSession?.portal === 'ENTREGADOR'
         ? 'ENTREGADOR'
-        : 'ADM';
+        : isAdmPortalSession(req)
+        ? 'ADM'
+        : null;
 
-    if (
-      resolvedOrigem === 'CLIENTE' &&
-      beforePedido &&
-      req.customSession?.targetId &&
-      beforePedido.clienteId !== req.customSession.targetId
-    ) {
-      res.status(403).json({ error: 'Você só pode alterar o seu próprio pedido.' });
+    if (!resolvedOrigem) {
+      res.status(403).json({ error: 'Sessão sem permissão para alterar status de pedido.' });
       return;
     }
+
+    if (resolvedOrigem === 'CLIENTE') {
+      if (
+        !req.customSession?.targetId ||
+        beforePedido.clienteId !== req.customSession.targetId
+      ) {
+        res.status(403).json({ error: 'Você só pode alterar o seu próprio pedido.' });
+        return;
+      }
+      if (status !== 'CANCELADO') {
+        res.status(403).json({ error: 'Clientes só podem cancelar seus próprios pedidos.' });
+        return;
+      }
+    } else if (resolvedOrigem === 'LOJA') {
+      if (
+        !req.customSession?.targetId ||
+        beforePedido.lojaId !== req.customSession.targetId
+      ) {
+        res.status(403).json({ error: 'Você só pode alterar pedidos da sua própria loja.' });
+        return;
+      }
+    } else if (resolvedOrigem === 'ENTREGADOR') {
+      if (!req.customSession?.targetId) {
+        res.status(403).json({ error: 'Sessão de entregador inválida.' });
+        return;
+      }
+      if (status !== 'EM_ENTREGA' && status !== 'ENTREGUE') {
+        res.status(403).json({ error: 'Entregadores só podem aceitar ou finalizar entregas.' });
+        return;
+      }
+      if (
+        beforePedido.entregadorId !== null &&
+        beforePedido.entregadorId !== req.customSession.targetId
+      ) {
+        res.status(403).json({ error: 'Este pedido está atribuído a outro entregador.' });
+        return;
+      }
+    }
+
+    const resolvedEntregadorId =
+      resolvedOrigem === 'ENTREGADOR' && req.customSession?.targetId
+        ? req.customSession.targetId
+        : entregadorId !== undefined && entregadorId !== null
+        ? Number(entregadorId)
+        : undefined;
 
     const updated = await updatePedidoStatus({
       id,
       status,
-      entregadorId:
-        entregadorId !== undefined && entregadorId !== null
-          ? Number(entregadorId)
-          : undefined,
+      entregadorId: resolvedEntregadorId,
       entregadorOrigem:
         entregadorOrigem === 'PROPRIO' || entregadorOrigem === 'APP'
           ? entregadorOrigem
@@ -5640,6 +5817,17 @@ app.post('/api/pedidos/:id/expirar-chamada', requireAuth, requireVerifiedEmail, 
       res.status(400).json({ error: 'ID de pedido inválido.' });
       return;
     }
+    const [existing] = await db.select({ lojaId: pedidos.lojaId }).from(pedidos).where(eq(pedidos.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    const ownsLoja =
+      req.customSession?.portal === 'LOJA' && req.customSession.targetId === existing.lojaId;
+    if (!isAdmPortalSession(req) && !ownsLoja) {
+      res.status(403).json({ error: 'Apenas a loja do pedido ou ADM pode expirar a chamada.' });
+      return;
+    }
     const force = Boolean(req.body?.force);
     const updated = await reverterChamadaEntregadorSeExpirada(id, force);
     if (!updated) {
@@ -5657,10 +5845,25 @@ app.post('/api/pedidos/:id/expirar-chamada', requireAuth, requireVerifiedEmail, 
 app.post('/api/pedidos/:id/recusar', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
-    const entregadorId = Number(req.body?.entregadorId);
+    const isDriver = req.customSession?.portal === 'ENTREGADOR' && Boolean(req.customSession.targetId);
+    const isLoja = req.customSession?.portal === 'LOJA' && Boolean(req.customSession.targetId);
+    if (!isAdmPortalSession(req) && !isDriver && !isLoja) {
+      res.status(403).json({ error: 'Sem permissão para recusar esta chamada.' });
+      return;
+    }
+    const entregadorId = isDriver
+      ? Number(req.customSession!.targetId)
+      : Number(req.body?.entregadorId);
     if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(entregadorId) || entregadorId <= 0) {
       res.status(400).json({ error: 'Pedido ou entregador inválido.' });
       return;
+    }
+    if (isLoja) {
+      const [p] = await db.select({ lojaId: pedidos.lojaId }).from(pedidos).where(eq(pedidos.id, id)).limit(1);
+      if (p && p.lojaId !== req.customSession!.targetId) {
+        res.status(403).json({ error: 'Acesso negado para pedido de outra loja.' });
+        return;
+      }
     }
     const updated = await recusarPedidoEntregador(id, entregadorId);
     if (!updated) {
@@ -5678,10 +5881,25 @@ app.post('/api/pedidos/:id/recusar', requireAuth, requireVerifiedEmail, async (r
 app.post('/api/pedidos/:id/timeout-aceite', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
-    const entregadorId = Number(req.body?.entregadorId);
+    const isDriver = req.customSession?.portal === 'ENTREGADOR' && Boolean(req.customSession.targetId);
+    const isLoja = req.customSession?.portal === 'LOJA' && Boolean(req.customSession.targetId);
+    if (!isAdmPortalSession(req) && !isDriver && !isLoja) {
+      res.status(403).json({ error: 'Sem permissão para repassar esta chamada.' });
+      return;
+    }
+    const entregadorId = isDriver
+      ? Number(req.customSession!.targetId)
+      : Number(req.body?.entregadorId);
     if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(entregadorId) || entregadorId <= 0) {
       res.status(400).json({ error: 'Pedido ou entregador inválido.' });
       return;
+    }
+    if (isLoja) {
+      const [p] = await db.select({ lojaId: pedidos.lojaId }).from(pedidos).where(eq(pedidos.id, id)).limit(1);
+      if (p && p.lojaId !== req.customSession!.targetId) {
+        res.status(403).json({ error: 'Acesso negado para pedido de outra loja.' });
+        return;
+      }
     }
     const updated = await timeoutAceitePedido(id, entregadorId);
     if (!updated) {
@@ -5699,7 +5917,15 @@ app.post('/api/pedidos/:id/timeout-aceite', requireAuth, requireVerifiedEmail, a
 app.post('/api/pedidos/:id/reconvocar-entregador', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
-    const entregadorId = Number(req.body?.entregadorId ?? 0);
+    const isDriver = req.customSession?.portal === 'ENTREGADOR' && Boolean(req.customSession.targetId);
+    const isLoja = req.customSession?.portal === 'LOJA' && Boolean(req.customSession.targetId);
+    if (!isAdmPortalSession(req) && !isDriver && !isLoja) {
+      res.status(403).json({ error: 'Sem permissão para reconvocar entregador.' });
+      return;
+    }
+    const entregadorId = isDriver
+      ? Number(req.customSession!.targetId)
+      : Number(req.body?.entregadorId ?? 0);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'Pedido inválido.' });
       return;
@@ -5720,15 +5946,29 @@ app.post('/api/pedidos/:id/reconvocar-entregador', requireAuth, requireVerifiedE
 app.post('/api/pedidos/:id/coletado', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
-    const rawEntregadorId = req.body?.entregadorId;
-    const entregadorId =
-      rawEntregadorId !== undefined && rawEntregadorId !== null
-        ? Number(rawEntregadorId)
-        : null;
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'ID de pedido inválido.' });
       return;
     }
+    const isDriver = req.customSession?.portal === 'ENTREGADOR' && Boolean(req.customSession.targetId);
+    const isLoja = req.customSession?.portal === 'LOJA' && Boolean(req.customSession.targetId);
+    if (!isAdmPortalSession(req) && !isDriver && !isLoja) {
+      res.status(403).json({ error: 'Apenas o entregador designado, a loja ou ADM pode confirmar coleta.' });
+      return;
+    }
+    if (isLoja) {
+      const [p] = await db.select({ lojaId: pedidos.lojaId }).from(pedidos).where(eq(pedidos.id, id)).limit(1);
+      if (p && p.lojaId !== req.customSession!.targetId) {
+        res.status(403).json({ error: 'Acesso negado para pedido de outra loja.' });
+        return;
+      }
+    }
+    const rawEntregadorId = req.body?.entregadorId;
+    const entregadorId = isDriver
+      ? Number(req.customSession!.targetId)
+      : rawEntregadorId !== undefined && rawEntregadorId !== null
+      ? Number(rawEntregadorId)
+      : null;
     const updated = await confirmarColetaPedidoLoja(
       id,
       entregadorId && Number.isInteger(entregadorId) ? entregadorId : null
@@ -5756,7 +5996,14 @@ app.post('/api/pedidos/:id/coletado', requireAuth, requireVerifiedEmail, async (
 app.post('/api/pedidos/:id/solicitar-troca-veiculo', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
-    const entregadorId = Number(req.body?.entregadorId);
+    const isDriver = req.customSession?.portal === 'ENTREGADOR' && Boolean(req.customSession.targetId);
+    if (!isAdmPortalSession(req) && !isDriver) {
+      res.status(403).json({ error: 'Apenas o entregador da corrida ou ADM pode solicitar repasse.' });
+      return;
+    }
+    const entregadorId = isDriver
+      ? Number(req.customSession!.targetId)
+      : Number(req.body?.entregadorId);
     const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo.trim() : '';
     if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(entregadorId) || entregadorId <= 0) {
       res.status(400).json({ error: 'Pedido ou entregador inválido.' });
@@ -5782,6 +6029,7 @@ app.post('/api/pedidos/:id/solicitar-troca-veiculo', requireAuth, requireVerifie
 
 app.post('/api/pedidos/:id/suporte-troca-veiculo', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
+    if (!assertAdmPortalSession(req, res)) return;
     const id = Number(req.params.id);
     const { acao, novoEntregadorId, observacao } = req.body ?? {};
     if (
@@ -5817,9 +6065,17 @@ app.post('/api/pedidos/:id/suporte-troca-veiculo', requireAuth, requireVerifiedE
 app.post('/api/pedidos/:id/chegou-cliente', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
+    const isDriver = req.customSession?.portal === 'ENTREGADOR' && Boolean(req.customSession.targetId);
+    if (!isAdmPortalSession(req) && !isDriver) {
+      res.status(403).json({ error: 'Apenas o entregador designado ou ADM pode registrar chegada.' });
+      return;
+    }
     const rawEnt = req.body?.entregadorId;
-    const entregadorId =
-      rawEnt !== undefined && rawEnt !== null ? Number(rawEnt) : null;
+    const entregadorId = isDriver
+      ? Number(req.customSession!.targetId)
+      : rawEnt !== undefined && rawEnt !== null
+      ? Number(rawEnt)
+      : null;
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'ID de pedido inválido.' });
       return;
@@ -5857,9 +6113,17 @@ app.post('/api/pedidos/:id/chegou-cliente', requireAuth, requireVerifiedEmail, a
 app.post('/api/pedidos/:id/iniciar-devolucao', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
+    const isDriver = req.customSession?.portal === 'ENTREGADOR' && Boolean(req.customSession.targetId);
+    if (!isAdmPortalSession(req) && !isDriver) {
+      res.status(403).json({ error: 'Apenas o entregador designado ou ADM pode iniciar devolução.' });
+      return;
+    }
     const rawEnt = req.body?.entregadorId;
-    const entregadorId =
-      rawEnt !== undefined && rawEnt !== null ? Number(rawEnt) : null;
+    const entregadorId = isDriver
+      ? Number(req.customSession!.targetId)
+      : rawEnt !== undefined && rawEnt !== null
+      ? Number(rawEnt)
+      : null;
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'ID de pedido inválido.' });
       return;
@@ -5893,6 +6157,17 @@ app.post('/api/pedidos/:id/resolver-devolucao', requireAuth, requireVerifiedEmai
       res.status(400).json({ error: 'Dados inválidos para encerrar devolução.' });
       return;
     }
+    const [existing] = await db.select({ lojaId: pedidos.lojaId }).from(pedidos).where(eq(pedidos.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    const ownsLoja =
+      req.customSession?.portal === 'LOJA' && req.customSession.targetId === existing.lojaId;
+    if (!isAdmPortalSession(req) && !ownsLoja) {
+      res.status(403).json({ error: 'Apenas a loja do pedido ou ADM pode resolver a devolução.' });
+      return;
+    }
     const updated = await confirmarDevolucaoPedido({
       pedidoId: id,
       resultado,
@@ -5919,8 +6194,17 @@ app.delete('/api/pedidos/:id', requireAuth, requireVerifiedEmail, async (req: Au
       return;
     }
     const [existing] = await db.select().from(pedidos).where(eq(pedidos.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    const ownsLoja =
+      req.customSession?.portal === 'LOJA' && req.customSession.targetId === existing.lojaId;
+    if (!isAdmPortalSession(req) && !ownsLoja) {
+      res.status(403).json({ error: 'Apenas a loja do pedido ou ADM pode excluir o pedido.' });
+      return;
+    }
     if (
-      existing &&
       req.customSession?.portal === 'LOJA' &&
       existing.tipoEntrega !== 'RETIRADA' &&
       existing.entregadorOrigem !== 'PROPRIO' &&
@@ -6119,14 +6403,20 @@ app.patch('/api/suporte/:id', requireAuth, requireVerifiedEmail, async (req: Aut
 app.post('/api/pedidos/:id/cheguei-loja', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
+    const isDriver = req.customSession?.portal === 'ENTREGADOR' && Boolean(req.customSession.targetId);
+    if (!isAdmPortalSession(req) && !isDriver) {
+      res.status(403).json({ error: 'Apenas o entregador designado ou ADM pode informar chegada na loja.' });
+      return;
+    }
     const { entregadorId, lat, lng } = req.body ?? {};
-    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(Number(entregadorId))) {
+    const resolvedEntId = isDriver ? Number(req.customSession!.targetId) : Number(entregadorId);
+    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(resolvedEntId) || resolvedEntId <= 0) {
       res.status(400).json({ error: 'Pedido ou entregador inválido.' });
       return;
     }
     const result = await confirmarChegadaEntregadorNaLoja({
       pedidoId: id,
-      entregadorId: Number(entregadorId),
+      entregadorId: resolvedEntId,
       lat: typeof lat === 'number' ? lat : null,
       lng: typeof lng === 'number' ? lng : null,
     });
@@ -6149,6 +6439,17 @@ app.post('/api/pedidos/:id/gerar-codigo-devolucao', requireAuth, requireVerified
       res.status(400).json({ error: 'Pedido inválido.' });
       return;
     }
+    const [existing] = await db.select({ lojaId: pedidos.lojaId }).from(pedidos).where(eq(pedidos.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    const ownsLoja =
+      req.customSession?.portal === 'LOJA' && req.customSession.targetId === existing.lojaId;
+    if (!isAdmPortalSession(req) && !ownsLoja) {
+      res.status(403).json({ error: 'Apenas a loja do pedido ou ADM pode gerar código de devolução.' });
+      return;
+    }
     const updated = await gerarCodigoDevolucaoLoja(id);
     if (!updated) {
       res.status(404).json({ error: 'Pedido não encontrado.' });
@@ -6164,14 +6465,28 @@ app.post('/api/pedidos/:id/gerar-codigo-devolucao', requireAuth, requireVerified
 app.post('/api/pedidos/:id/devolver-com-codigo', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     const id = Number(req.params.id);
+    const isDriver = req.customSession?.portal === 'ENTREGADOR' && Boolean(req.customSession.targetId);
+    const isLoja = req.customSession?.portal === 'LOJA' && Boolean(req.customSession.targetId);
+    if (!isAdmPortalSession(req) && !isDriver && !isLoja) {
+      res.status(403).json({ error: 'Sem permissão para confirmar devolução.' });
+      return;
+    }
     const { entregadorId, codigo } = req.body ?? {};
-    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(Number(entregadorId))) {
+    const resolvedEntId = isDriver ? Number(req.customSession!.targetId) : Number(entregadorId);
+    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(resolvedEntId) || resolvedEntId <= 0) {
       res.status(400).json({ error: 'Dados inválidos.' });
       return;
     }
+    if (isLoja) {
+      const [existing] = await db.select({ lojaId: pedidos.lojaId }).from(pedidos).where(eq(pedidos.id, id)).limit(1);
+      if (existing && existing.lojaId !== req.customSession!.targetId) {
+        res.status(403).json({ error: 'Acesso negado para pedido de outra loja.' });
+        return;
+      }
+    }
     const updated = await confirmarDevolucaoComCodigoLoja({
       pedidoId: id,
-      entregadorId: Number(entregadorId),
+      entregadorId: resolvedEntId,
       codigo: String(codigo ?? ''),
     });
     if (!updated) {
@@ -6190,15 +6505,60 @@ app.post('/api/pedidos/:id/mensagens', requireAuth, requireVerifiedEmail, async 
   try {
     const id = Number(req.params.id);
     const { remetenteTipo, remetenteNome, mensagem } = req.body ?? {};
-    if (!Number.isInteger(id) || id <= 0 || !['CLIENTE', 'ENTREGADOR', 'LOJA', 'ADM'].includes(remetenteTipo)) {
+    if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'Dados de mensagem inválidos.' });
+      return;
+    }
+    const [existing] = await db
+      .select({
+        lojaId: pedidos.lojaId,
+        clienteId: pedidos.clienteId,
+        entregadorId: pedidos.entregadorId,
+      })
+      .from(pedidos)
+      .where(eq(pedidos.id, id))
+      .limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    const isAdm = isAdmPortalSession(req);
+    const isOwningLoja =
+      req.customSession?.portal === 'LOJA' && req.customSession.targetId === existing.lojaId;
+    const isOwningCliente =
+      req.customSession?.portal === 'CLIENTE' &&
+      existing.clienteId !== null &&
+      req.customSession.targetId === existing.clienteId;
+    const isAssignedDriver =
+      req.customSession?.portal === 'ENTREGADOR' &&
+      existing.entregadorId !== null &&
+      req.customSession.targetId === existing.entregadorId;
+    if (!isAdm && !isOwningLoja && !isOwningCliente && !isAssignedDriver) {
+      res.status(403).json({ error: 'Acesso negado: você não participa do chat deste pedido.' });
+      return;
+    }
+    const requestedTipo = String(remetenteTipo ?? '').toUpperCase();
+    const resolvedTipo: 'CLIENTE' | 'ENTREGADOR' | 'LOJA' | 'ADM' = isAdm
+      ? (['CLIENTE', 'ENTREGADOR', 'LOJA', 'ADM'].includes(requestedTipo)
+          ? (requestedTipo as 'CLIENTE' | 'ENTREGADOR' | 'LOJA' | 'ADM')
+          : 'ADM')
+      : isOwningLoja
+      ? 'LOJA'
+      : isAssignedDriver
+      ? 'ENTREGADOR'
+      : 'CLIENTE';
+    const cleanMessage = String(mensagem ?? '').trim().slice(0, 1000);
+    if (!cleanMessage) {
+      res.status(400).json({ error: 'Digite uma mensagem antes de enviar.' });
       return;
     }
     const created = await addPedidoMensagem({
       pedidoId: id,
-      remetenteTipo,
-      remetenteNome: String(remetenteNome ?? remetenteTipo),
-      mensagem: String(mensagem ?? ''),
+      remetenteTipo: resolvedTipo,
+      remetenteNome: String(remetenteNome ?? req.customSession?.nome ?? resolvedTipo)
+        .trim()
+        .slice(0, 80),
+      mensagem: cleanMessage,
     });
     res.status(201).json(created);
   } catch (error: unknown) {
@@ -6256,9 +6616,33 @@ app.post('/api/pedidos/:id/receber-avaliar-gorjeta', requireAuth, requireVerifie
       res.status(400).json({ error: 'ID de pedido inválido.' });
       return;
     }
+    const isAdm = isAdmPortalSession(req);
+    const isCliente = req.customSession?.portal === 'CLIENTE' && Boolean(req.customSession.targetId);
+    if (!isAdm && !isCliente) {
+      res.status(403).json({ error: 'Apenas o cliente do pedido ou ADM pode avaliar e confirmar recebimento.' });
+      return;
+    }
+    const [existing] = await db
+      .select({ clienteId: pedidos.clienteId })
+      .from(pedidos)
+      .where(eq(pedidos.id, id))
+      .limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    if (isCliente && existing.clienteId !== req.customSession!.targetId) {
+      res.status(403).json({ error: 'Você só pode avaliar e dar gorjeta nos seus próprios pedidos.' });
+      return;
+    }
+    const resolvedClienteId = isCliente
+      ? Number(req.customSession!.targetId)
+      : clienteId
+      ? Number(clienteId)
+      : null;
     const updated = await confirmarRecebimentoAvaliarGorjeta({
       pedidoId: id,
-      clienteId: clienteId ? Number(clienteId) : null,
+      clienteId: resolvedClienteId,
       avaliacaoLoja:
         avaliacaoLoja !== undefined && avaliacaoLoja !== null
           ? Number(avaliacaoLoja)
@@ -6306,6 +6690,7 @@ app.post('/api/pedidos/:id/auto-confirmar-entrega', requireAuth, requireVerified
 
 app.post('/api/pedidos/:id/adm-finalizar', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
+    if (!assertAdmPortalSession(req, res)) return;
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'ID de pedido inválido.' });
@@ -6340,6 +6725,7 @@ app.post('/api/pedidos/:id/adm-finalizar', requireAuth, requireVerifiedEmail, as
 
 app.post('/api/cupons', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
+    if (!assertAdmPortalSession(req, res)) return;
     const {
       codigo,
       tipo,
@@ -6422,6 +6808,7 @@ app.post('/api/cupons', requireAuth, requireVerifiedEmail, async (req: AuthReque
 
 app.patch('/api/cupons/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
+    if (!assertAdmPortalSession(req, res)) return;
     const id = Number(req.params.id);
     const updated = await toggleCupom(id, Boolean(req.body?.ativo), getAdmActorName(req));
     if (!updated) {
@@ -6436,6 +6823,7 @@ app.patch('/api/cupons/:id', requireAuth, requireVerifiedEmail, async (req: Auth
 
 app.delete('/api/cupons/:id', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
+    if (!assertAdmPortalSession(req, res)) return;
     const id = Number(req.params.id);
     const deleted = await deleteCupom(id, getAdmActorName(req));
     if (!deleted) {
@@ -6452,6 +6840,18 @@ app.post('/api/notificacoes', requireAuth, requireVerifiedEmail, async (req: Aut
   try {
     const { portal, portals, targetId, cidade, durationDays, titulo, mensagem } =
       req.body ?? {};
+    const isAdm = isAdmPortalSession(req);
+    const isSelfTarget =
+      !Array.isArray(portals) &&
+      String(portal ?? '').toUpperCase() === req.customSession?.portal &&
+      Number(targetId) > 0 &&
+      Number(targetId) === req.customSession?.targetId;
+    if (!isAdm && !isSelfTarget) {
+      res.status(403).json({
+        error: 'Apenas o ADM pode enviar comunicados em massa ou para terceiros.',
+      });
+      return;
+    }
     let resolvedCidade = typeof cidade === 'string' ? cidade : '';
     if (req.customSession?.isSocio) {
       if (resolvedCidade.trim()) {

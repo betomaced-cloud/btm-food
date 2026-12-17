@@ -70,6 +70,8 @@ export type OfflineQueueItem =
       type: 'ARRIVED_CUSTOMER';
       pedidoId: number;
       entregadorId: number;
+      lat?: number;
+      lng?: number;
       createdAt: string;
     }
   | {
@@ -194,6 +196,8 @@ export type OfflineQueueInput =
       type: 'ARRIVED_CUSTOMER';
       pedidoId: number;
       entregadorId: number;
+      lat?: number;
+      lng?: number;
     }
   | {
       id?: string;
@@ -465,7 +469,12 @@ export async function flushOfflineQueue(
       } else if (item.type === 'ARRIVED_CUSTOMER') {
         await apiFetch(`/api/pedidos/${item.pedidoId}/chegou-cliente`, {
           method: 'POST',
-          body: JSON.stringify({ entregadorId: item.entregadorId }),
+          body: JSON.stringify({
+            entregadorId: item.entregadorId,
+            ...(typeof item.lat === 'number' && typeof item.lng === 'number'
+              ? { lat: item.lat, lng: item.lng }
+              : {}),
+          }),
         });
       } else if (item.type === 'DELIVER_ORDER') {
         if (typeof item.lat === 'number' && typeof item.lng === 'number') {
@@ -486,6 +495,9 @@ export async function flushOfflineQueue(
             codigoConfirmacao: item.codigoConfirmacao,
             validarCodigo: true,
             origem: 'ENTREGADOR',
+            ...(typeof item.lat === 'number' && typeof item.lng === 'number'
+              ? { lat: item.lat, lng: item.lng }
+              : {}),
           }),
         });
         syncedDeliveries += 1;

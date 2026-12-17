@@ -327,6 +327,9 @@ export function parseDeliveryModeSwitchMap(
   }
 }
 
+export const LOJA_DELIVERY_MODE_LOCK_HOURS = 36;
+const LOJA_DELIVERY_MODE_LOCK_MS = LOJA_DELIVERY_MODE_LOCK_HOURS * 60 * 60 * 1000;
+
 export function resolveDeliveryModeSwitchStatus(
   lojaId: number,
   switchMap: Record<string, LojaEntregaTrocaRecord>,
@@ -346,15 +349,25 @@ export function resolveDeliveryModeSwitchStatus(
       podeTrocarEntregaHoje: true,
     };
   }
-  const todayBrt = getBrazilDateKey(now);
-  if (rec.dataDiaBrt === todayBrt) {
-    const nextInfo = getNextBrazilDayInfo(todayBrt);
-    return {
-      ultimaTrocaEntregaEm: rec.ultimaTrocaEm,
-      proximaTrocaEntregaEm: nextInfo.nextSwitchIso,
-      proximaTrocaEntregaTexto: nextInfo.nextSwitchLabel,
-      podeTrocarEntregaHoje: false,
-    };
+  const lastMs = Date.parse(rec.ultimaTrocaEm);
+  if (Number.isFinite(lastMs)) {
+    const unlockMs = lastMs + LOJA_DELIVERY_MODE_LOCK_MS;
+    if (now.getTime() < unlockMs) {
+      const unlockDate = new Date(unlockMs);
+      const unlockLabel = new Intl.DateTimeFormat('pt-BR', {
+        timeZone: 'America/Sao_Paulo',
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(unlockDate);
+      return {
+        ultimaTrocaEntregaEm: rec.ultimaTrocaEm,
+        proximaTrocaEntregaEm: unlockDate.toISOString(),
+        proximaTrocaEntregaTexto: unlockLabel,
+        podeTrocarEntregaHoje: false,
+      };
+    }
   }
   return {
     ultimaTrocaEntregaEm: rec.ultimaTrocaEm,
@@ -375,6 +388,32 @@ export async function saveDeliveryModeSwitchRecord(
     .limit(1);
   const current = parseDeliveryModeSwitchMap(row ? [row] : []);
   current[String(lojaId)] = record;
+  const serialized = JSON.stringify(current);
+  const now = new Date();
+  await db
+    .insert(configuracoes)
+    .values({
+      chave: LOJA_DELIVERY_MODE_SWITCH_CONFIG_KEY,
+      valor: serialized,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: configuracoes.chave,
+      set: { valor: serialized, updatedAt: now },
+    });
+}
+
+export async function resetDeliveryModeSwitchRecord(
+  lojaId: number
+): Promise<void> {
+  const [row] = await db
+    .select()
+    .from(configuracoes)
+    .where(eq(configuracoes.chave, LOJA_DELIVERY_MODE_SWITCH_CONFIG_KEY))
+    .limit(1);
+  const current = parseDeliveryModeSwitchMap(row ? [row] : []);
+  if (!(String(lojaId) in current)) return;
+  delete current[String(lojaId)];
   const serialized = JSON.stringify(current);
   const now = new Date();
   await db
@@ -6013,14 +6052,16 @@ export async function marcarChegadaClientePedido(
       return pedido;
     }
 
-    if (
-      isValidNonZeroCoords(pedido.destinoLat, pedido.destinoLng) &&
-      driverCoords &&
-      typeof driverCoords.lat === 'number' &&
-      typeof driverCoords.lng === 'number' &&
-      Number.isFinite(driverCoords.lat) &&
-      Number.isFinite(driverCoords.lng)
-    ) {
+    if (isValidNonZeroCoords(pedido.destinoLat, pedido.destinoLng)) {
+      if (
+        !driverCoords ||
+        typeof driverCoords.lat !== 'number' ||
+        typeof driverCoords.lng !== 'number' ||
+        !Number.isFinite(driverCoords.lat) ||
+        !Number.isFinite(driverCoords.lng)
+      ) {
+        throw new ValidationError(DRIVER_GPS_CUSTOMER_BLOCKED_MSG);
+      }
       const distMeters = Math.round(
         haversineKm(pedido.destinoLat, pedido.destinoLng, driverCoords.lat, driverCoords.lng) *
           1000

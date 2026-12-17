@@ -7910,6 +7910,22 @@ export async function syncOrderMercadoPagoPaymentStatus(input: {
   }
 
   if (mp.status === 'approved') {
+    const expectedCents = Math.max(
+      0,
+      toCents(pedido.valorTotal) - toCents(pedido.creditoUsado)
+    );
+    const mpAmountCents = toCents(mp.transactionAmount);
+    const amountMatches =
+      expectedCents === 0 || Math.abs(expectedCents - mpAmountCents) <= 2;
+    const extRef = String(mp.externalReference || '').trim();
+    const refMatches = !extRef || extRef === `pedido_${pedido.id}`;
+    if (!amountMatches || !refMatches) {
+      return {
+        pedido,
+        payment: { ...latest, mpStatus: mp.status, mpStatusDetail: mp.statusDetail },
+        approvedNow: false,
+      };
+    }
     const res = await approveOrderPaymentInternal({
       pedidoId: pedido.id,
       mpPaymentId: latest.mpPaymentId,

@@ -8146,6 +8146,9 @@ const BtmfoodWorkspace: React.FC = () => {
                       type: 'ARRIVED_CUSTOMER',
                       pedidoId,
                       entregadorId,
+                      ...(resolvedCoords
+                        ? { lat: resolvedCoords.lat, lng: resolvedCoords.lng }
+                        : {}),
                     });
                     notify('ok', 'Chegada registrada offline! Cronômetro iniciado.');
                     return;
@@ -8172,6 +8175,9 @@ const BtmfoodWorkspace: React.FC = () => {
                         type: 'ARRIVED_CUSTOMER',
                         pedidoId,
                         entregadorId,
+                        ...(resolvedCoords
+                          ? { lat: resolvedCoords.lat, lng: resolvedCoords.lng }
+                          : {}),
                       });
                       notify('ok', 'Chegada registrada no celular.');
                     } else {
