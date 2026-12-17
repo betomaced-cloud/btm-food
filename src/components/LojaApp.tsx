@@ -20,7 +20,6 @@ import {
   CloudRain,
   CloudSun,
   Droplets,
-  Headphones,
   Image as ImageIcon,
   KeyRound,
   Loader2,
@@ -324,7 +323,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   onUpdateLojaConfig,
   onVerifyEmailCode,
   onResendEmailCode,
-  onOpenSupport,
 }) => {
   const emailMatchedLoja = useMemo(() => {
     const norm = String(userEmail ?? '').trim().toLowerCase();
@@ -412,7 +410,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const SECTION_PIN_LABELS: Partial<Record<LojaSectionKey, string>> = {
     cardapio: 'Cardápio',
     entrega: 'Entrega e Frete',
-    clima: 'Clima Sincronizado',
+    horario: 'Horário da Loja',
     perfil: 'Perfil da Loja',
     minhas_lojas: 'Minhas Lojas',
     taxas: 'Financeiro',
@@ -420,11 +418,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const requestProtectedSection = useCallback(
     async (next: LojaSectionKey, afterUnlock?: () => void) => {
-      // Pedidos, Horário da Loja e Home nunca pedem PIN
+      // Pedidos, Clima Sincronizado e Home nunca pedem PIN
       if (
         next === 'home' ||
         next === 'pedidos' ||
-        next === 'horario' ||
+        next === 'clima' ||
         !loja?.id
       ) {
         navigateToSection(next);
@@ -2675,8 +2673,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const activePauseReason = !loja.ativa
     ? localPauseReason || loja.pausaMotivo || null
     : null;
-  const isPausedByUnansweredOrder =
-    activePauseReason === LOJA_PAUSA_MOTIVO_NAO_ATENDEU;
 
   const freteAtualHome = getLojaFreteProprio(loja);
 
@@ -2698,9 +2694,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </p>
               </div>
 
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/15 border border-white/25 p-1.5 flex items-center justify-center shrink-0 overflow-hidden">
+                  <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-white/15 border border-white/30 p-1.5 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
                     {isSafeImageSrc(loja.imagemUrl) ? (
                       <img
                         src={loja.imagemUrl}
@@ -2724,50 +2720,18 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     <h1 className="text-lg sm:text-2xl font-extrabold text-white truncate leading-tight">
                       {loja.nome}
                     </h1>
+                    <p className="text-[11px] font-semibold text-white/90 truncate mt-0.5">
+                      {loja.ativa
+                        ? 'Loja online · Campainha ativa'
+                        : 'Loja pausada · Use o botão abaixo para abrir'}
+                    </p>
                   </div>
-                </div>
-
-                <div className="flex flex-col sm:items-end gap-1.5 w-full sm:w-auto">
-                  <div className="flex items-center gap-2 w-full sm:w-auto">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        if (loja.ativa) {
-                          void handlePauseLoja();
-                        } else {
-                          handleRequestOpenLoja();
-                        }
-                      }}
-                      className={`flex-1 sm:flex-none min-h-[44px] py-2 px-4 rounded-xl text-xs font-extrabold leading-tight text-center transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap ${
-                        loja.ativa
-                          ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm'
-                          : 'bg-white text-[#FF6A00] hover:bg-[#FFF0E6] shadow-sm'
-                      }`}
-                    >
-                      {loja.ativa ? 'Aberta · Pausar' : 'Fechada · Abrir'}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => onOpenSupport(loja.nome)}
-                      className="h-11 px-3 sm:px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
-                    >
-                      <Headphones className="w-4 h-4 text-white shrink-0" />
-                      <span className="hidden xs:inline sm:inline">Suporte</span>
-                    </button>
-                  </div>
-                  <p className="text-[11px] font-medium text-white/90 sm:text-right leading-tight">
-                    {loja.ativa
-                      ? 'Loja online em segundo plano · Campainha ativa'
-                      : 'Loja fechada · Toque em Abrir para receber pedidos'}
-                  </p>
                 </div>
               </div>
 
               {/* Resumo Rápido de Saldos e Fila (2 cards lado a lado) */}
               <div className="grid grid-cols-2 gap-2.5 sm:gap-3 pt-3 border-t border-white/20">
-                <div className="text-left bg-white rounded-2xl px-3.5 py-3 sm:px-4 sm:py-3.5 text-neutral-800 shadow-xs min-w-0 flex flex-col justify-between h-full">
+                <div className="text-left bg-white rounded-2xl px-3.5 py-3 sm:px-4 sm:py-3.5 text-neutral-800 shadow-sm min-w-0 flex flex-col justify-between h-full">
                   <div className="flex items-center justify-between gap-1.5 text-[11px] sm:text-xs text-neutral-500 font-bold">
                     <span className="truncate">A receber</span>
                     <Wallet className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
@@ -2780,14 +2744,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 <button
                   type="button"
                   onClick={() => navigateToSection('pedidos')}
-                  className="text-left bg-white/15 hover:bg-white/20 backdrop-blur-xs border border-white/20 rounded-2xl px-3.5 py-3 sm:px-4 sm:py-3.5 text-white transition-colors min-w-0 flex flex-col justify-between h-full cursor-pointer"
+                  className="text-left bg-white/15 hover:bg-white/25 backdrop-blur-xs border border-white/25 rounded-2xl px-3.5 py-3 sm:px-4 sm:py-3.5 text-white transition-colors min-w-0 flex flex-col justify-between h-full cursor-pointer"
                 >
-                  <p className="text-[11px] sm:text-xs text-white/85 font-semibold truncate">
+                  <p className="text-[11px] sm:text-xs text-white/90 font-semibold truncate">
                     Ativos agora
                   </p>
                   <p className="text-base sm:text-lg font-extrabold text-white font-mono-num tabular-nums mt-1 leading-snug">
                     {totalPedidosAtivos}
-                    <span className="text-[11px] sm:text-xs font-semibold text-white/80 ml-1">
+                    <span className="text-[11px] sm:text-xs font-semibold text-white/85 ml-1">
                       {totalPedidosAtivos === 1 ? 'pedido' : 'pedidos'}
                     </span>
                   </p>
@@ -2796,16 +2760,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             </div>
           </div>
 
-          {/* Conteúdo Central da Tela Inicial — Limpo e Organizado em Páginas */}
-          <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-5 space-y-4 w-full overflow-x-clip">
+          {/* Conteúdo Central da Tela Inicial — Limpo, Laranja e Compatível com Celular */}
+          <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-4 sm:pt-5 space-y-4 w-full overflow-x-clip">
             {/* Controle Principal: PAUSAR LOJA / ABRIR LOJA + Cronômetro de Inatividade (15 min) */}
             <div
-              className={`rounded-3xl p-4 sm:p-5 border-2 shadow-xs space-y-3.5 ${
+              className={`rounded-3xl p-4 sm:p-5 bg-white shadow-sm space-y-3.5 transition-colors ${
                 loja.ativa
-                  ? 'bg-white border-emerald-300'
-                  : isPausedByUnansweredOrder
-                  ? 'bg-red-50 border-red-400'
-                  : 'bg-white border-[#FFD6BA]'
+                  ? 'border-2 border-[#FF6A00]/45 shadow-[#FF6A00]/10'
+                  : 'border-2 border-red-500 shadow-red-500/10'
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2816,10 +2778,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     }`}
                   />
                   <p className="text-sm sm:text-base font-extrabold text-neutral-900">
-                    {loja.ativa ? 'Loja Aberta' : 'Loja Pausada / Fechada'}
+                    {loja.ativa ? 'Loja Aberta' : 'Loja Pausada'}
                   </p>
                   {loja.ativa && loja.abertaForaDoHorario && (
-                    <span className="px-2 py-0.5 rounded-lg bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-extrabold">
+                    <span className="px-2 py-0.5 rounded-lg bg-[#FFF0E6] border border-[#FF6A00]/40 text-[#CC5200] text-[11px] font-extrabold">
                       Fora do horário normal
                     </span>
                   )}
@@ -2827,38 +2789,23 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => navigateToSection('horario')}
-                  className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#FF6A00] hover:text-[#E55F00] bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] px-3 py-1.5 rounded-xl cursor-pointer transition-colors"
+                  onClick={() => void requestProtectedSection('horario')}
+                  className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#FF6A00] hover:text-[#E55F00] bg-[#FFF5EE] hover:bg-[#FFE6D4] border border-[#FFC69E] px-3 py-1.5 rounded-xl cursor-pointer transition-colors max-w-full"
                 >
                   <Clock className="w-3.5 h-3.5 shrink-0" />
-                  <span>{lojaTodayScheduleLabel}</span>
+                  <span className="truncate">{lojaTodayScheduleLabel}</span>
+                  <Lock className="w-3 h-3 text-[#FF6A00]/75 shrink-0" />
                 </button>
               </div>
 
               {!loja.ativa && activePauseReason && (
-                <div
-                  className={`rounded-2xl px-4 py-3 flex items-start gap-2.5 text-xs sm:text-sm font-bold ${
-                    isPausedByUnansweredOrder
-                      ? 'bg-red-600 text-white shadow-sm'
-                      : 'bg-amber-50 border border-amber-300 text-amber-950'
-                  }`}
-                >
-                  <AlertTriangle
-                    className={`w-5 h-5 shrink-0 mt-0.5 ${
-                      isPausedByUnansweredOrder ? 'text-white' : 'text-amber-600'
-                    }`}
-                  />
+                <div className="rounded-2xl px-4 py-3 bg-white border-2 border-red-500 text-red-700 flex items-start gap-2.5 text-xs sm:text-sm font-bold">
+                  <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
                   <div className="min-w-0">
-                    <p className="font-extrabold leading-snug">
+                    <p className="font-extrabold text-red-700 leading-snug">
                       {activePauseReason}
                     </p>
-                    <p
-                      className={`text-[11px] mt-0.5 ${
-                        isPausedByUnansweredOrder
-                          ? 'text-white/90'
-                          : 'text-amber-800'
-                      }`}
-                    >
+                    <p className="text-[11px] text-neutral-600 font-semibold mt-0.5">
                       Para voltar a receber pedidos, aperte em ABRIR LOJA abaixo.
                     </p>
                   </div>
@@ -2875,20 +2822,20 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     handleRequestOpenLoja();
                   }
                 }}
-                className={`w-full min-h-[60px] py-3.5 px-5 rounded-2xl text-base sm:text-lg font-black tracking-wide flex items-center justify-center gap-3 shadow-md transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer ${
+                className={`w-full min-h-[58px] py-3.5 px-5 rounded-2xl text-base sm:text-lg font-black tracking-wide flex items-center justify-center gap-2.5 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer ${
                   loja.ativa
-                    ? 'bg-red-600 hover:bg-red-700 text-white shadow-red-600/25'
-                    : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/25'
+                    ? 'bg-white hover:bg-red-50/60 border-2 border-red-500 text-red-600 shadow-xs'
+                    : 'bg-gradient-to-r from-[#FF6A00] via-[#FF5E00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white shadow-lg shadow-[#FF6A00]/30'
                 }`}
               >
                 {loja.ativa ? (
                   <>
-                    <PauseCircle className="w-6 h-6 shrink-0" />
+                    <PauseCircle className="w-6 h-6 text-red-600 shrink-0" />
                     <span>PAUSAR LOJA</span>
                   </>
                 ) : (
                   <>
-                    <PlayCircle className="w-6 h-6 shrink-0" />
+                    <PlayCircle className="w-6 h-6 text-white shrink-0" />
                     <span>ABRIR LOJA</span>
                   </>
                 )}
@@ -2896,10 +2843,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
               {loja.ativa ? (
                 <div
-                  className={`rounded-2xl px-4 py-3 border flex items-center justify-between gap-3 ${
+                  className={`rounded-2xl px-3.5 sm:px-4 py-3 border flex items-center justify-between gap-3 ${
                     inactivityRemainingMs <= 2 * 60 * 1000
-                      ? 'bg-red-50 border-red-300 text-red-900'
-                      : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800'
+                      ? 'bg-white border-2 border-red-500 text-red-800'
+                      : 'bg-gradient-to-r from-[#FFF7F0] to-[#FFF0E6] border-[#FFC69E] text-neutral-800'
                   }`}
                 >
                   <div className="min-w-0">
@@ -2911,7 +2858,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             : 'text-[#FF6A00]'
                         }`}
                       />
-                      <span>Cronômetro de inatividade (15 min)</span>
+                      <span className="truncate">Cronômetro de inatividade (15 min)</span>
                     </p>
                     <p className="text-[11px] text-neutral-600 mt-0.5 leading-snug">
                       Se ninguém mexer na tela, a loja pausa sozinha. Qualquer toque reinicia para 15:00.
@@ -2920,15 +2867,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   <div
                     className={`px-3.5 py-2 rounded-xl font-mono-num tabular-nums text-lg sm:text-xl font-black shrink-0 ${
                       inactivityRemainingMs <= 2 * 60 * 1000
-                        ? 'bg-red-600 text-white animate-pulse'
-                        : 'bg-[#FF6A00] text-white'
+                        ? 'bg-white border-2 border-red-500 text-red-600 animate-pulse'
+                        : 'bg-[#FF6A00] text-white shadow-xs shadow-[#FF6A00]/30'
                     }`}
                   >
                     {formatLojaCountdownMMSS(inactivityRemainingMs)}
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-neutral-600 text-center">
+                <p className="text-xs text-neutral-600 text-center font-medium">
                   Enquanto pausada, sua loja não recebe pedidos.
                 </p>
               )}
@@ -3036,10 +2983,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   setPedidosViewTab('ativos');
                   navigateToSection('pedidos');
                 }}
-                className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+                className="group bg-white hover:bg-[#FFF5EE] border-2 border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-xs hover:shadow-md hover:shadow-[#FF6A00]/15 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#E64D00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/30 shrink-0">
                     <ShoppingBag className="w-5 h-5" />
                   </div>
                   <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform shrink-0 mt-1" />
@@ -3065,14 +3012,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               <button
                 type="button"
                 onClick={() => void requestProtectedSection('cardapio')}
-                className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+                className="group bg-white hover:bg-[#FFF5EE] border-2 border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-xs hover:shadow-md hover:shadow-[#FF6A00]/15 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#E64D00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/30 shrink-0">
                     <UtensilsCrossed className="w-5 h-5" />
                   </div>
                   <div className="flex items-center gap-1 mt-1 shrink-0">
-                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/70" />
+                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/75" />
                     <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform" />
                   </div>
                 </div>
@@ -3093,14 +3040,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               <button
                 type="button"
                 onClick={() => void requestProtectedSection('entrega')}
-                className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+                className="group bg-white hover:bg-[#FFF5EE] border-2 border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-xs hover:shadow-md hover:shadow-[#FF6A00]/15 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#E64D00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/30 shrink-0">
                     <Bike className="w-5 h-5" />
                   </div>
                   <div className="flex items-center gap-1 mt-1 shrink-0">
-                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/70" />
+                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/75" />
                     <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform" />
                   </div>
                 </div>
@@ -3118,14 +3065,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </button>
 
-              {/* 4. Clima Sincronizado (COM PIN) */}
+              {/* 4. Clima Sincronizado (DESTRAVADO — SEM PIN) */}
               <button
                 type="button"
-                onClick={() => void requestProtectedSection('clima')}
-                className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+                onClick={() => navigateToSection('clima')}
+                className="group bg-white hover:bg-[#FFF5EE] border-2 border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-xs hover:shadow-md hover:shadow-[#FF6A00]/15 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#E64D00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/30 shrink-0">
                     {realWeather ? (
                       renderRealWeatherIcon(realWeather.current.icon, 'w-5 h-5')
                     ) : loja.climaDeclarado === 'MAU_TEMPO' ||
@@ -3135,10 +3082,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       <Sun className="w-5 h-5" />
                     )}
                   </div>
-                  <div className="flex items-center gap-1 mt-1 shrink-0">
-                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/70" />
-                    <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform" />
-                  </div>
+                  <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform mt-1 shrink-0" />
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
@@ -3161,27 +3105,31 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </button>
 
-              {/* 5. Perfil da Loja (COM PIN) */}
+              {/* 5. Horário da Loja (TRAVADO COM PIN) */}
               <button
                 type="button"
-                onClick={() => void requestProtectedSection('perfil')}
-                className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+                onClick={() => void requestProtectedSection('horario')}
+                className="group bg-white hover:bg-[#FFF5EE] border-2 border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-xs hover:shadow-md hover:shadow-[#FF6A00]/15 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
-                    <Store className="w-5 h-5" />
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#E64D00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/30 shrink-0">
+                    <Clock className="w-5 h-5" />
                   </div>
                   <div className="flex items-center gap-1 mt-1 shrink-0">
-                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/70" />
+                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/75" />
                     <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform" />
                   </div>
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
-                    Perfil da Loja
+                    Horário da Loja
                   </p>
                   <p className="text-xs text-neutral-500 mt-1 leading-snug truncate">
-                    Endereço, logo, categoria e PIX
+                    {lojaScheduleConfigured
+                      ? lojaWithinScheduleNow
+                        ? `${lojaTodayScheduleLabel} · No horário`
+                        : `${lojaTodayScheduleLabel} · Fora do horário`
+                      : 'Configurar dias e horários'}
                   </p>
                 </div>
               </button>
@@ -3190,14 +3138,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               <button
                 type="button"
                 onClick={() => void requestProtectedSection('minhas_lojas')}
-                className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
+                className="group bg-white hover:bg-[#FFF5EE] border-2 border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-xs hover:shadow-md hover:shadow-[#FF6A00]/15 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#E64D00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/30 shrink-0">
                     <Building2 className="w-5 h-5" />
                   </div>
                   <div className="flex items-center gap-1 mt-1 shrink-0">
-                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/70" />
+                    <Lock className="w-3.5 h-3.5 text-[#FF6A00]/75" />
                     <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform" />
                   </div>
                 </div>
@@ -3213,31 +3161,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       ? 'loja cadastrada'
                       : 'lojas cadastradas'}{' '}
                     - Adicionar outra
-                  </p>
-                </div>
-              </button>
-              {/* 7. Horário da Loja (SEM PIN) */}
-              <button
-                type="button"
-                onClick={() => navigateToSection('horario')}
-                className="group bg-white hover:bg-[#FFF5EE] border border-[#FFD6BA] hover:border-[#FF6A00] rounded-2xl p-4 sm:p-5 text-left shadow-2xs hover:shadow-md hover:shadow-[#FF6A00]/10 transition-all active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[132px] cursor-pointer"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#F25C00] text-white flex items-center justify-center shadow-sm shadow-[#FF6A00]/25 shrink-0">
-                    <Clock className="w-5 h-5" />
-                  </div>
-                  <ChevronRight className="w-5 h-5 text-[#FF6A00] group-hover:translate-x-0.5 transition-transform mt-1 shrink-0" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-tight">
-                    Horário da Loja
-                  </p>
-                  <p className="text-xs text-neutral-500 mt-1 leading-snug truncate">
-                    {lojaScheduleConfigured
-                      ? lojaWithinScheduleNow
-                        ? `${lojaTodayScheduleLabel} · No horário`
-                        : `${lojaTodayScheduleLabel} · Fora do horário`
-                      : 'Configurar dias e horários'}
                   </p>
                 </div>
               </button>
@@ -3308,30 +3231,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
           <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-5 space-y-5 w-full overflow-x-clip">
             {!loja.ativa && activePauseReason && (
-              <div
-                className={`rounded-2xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm font-bold ${
-                  isPausedByUnansweredOrder
-                    ? 'bg-red-600 text-white shadow-sm'
-                    : 'bg-amber-50 border border-amber-300 text-amber-950'
-                }`}
-              >
+              <div className="rounded-2xl px-4 py-3.5 bg-white border-2 border-red-500 text-red-700 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm font-bold shadow-xs">
                 <div className="flex items-start gap-2.5 min-w-0">
-                  <AlertTriangle
-                    className={`w-5 h-5 shrink-0 mt-0.5 ${
-                      isPausedByUnansweredOrder ? 'text-white' : 'text-amber-600'
-                    }`}
-                  />
+                  <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
                   <div className="min-w-0">
-                    <p className="font-extrabold leading-snug">
+                    <p className="font-extrabold text-red-700 leading-snug">
                       {activePauseReason}
                     </p>
-                    <p
-                      className={`text-[11px] mt-0.5 ${
-                        isPausedByUnansweredOrder
-                          ? 'text-white/90'
-                          : 'text-amber-800'
-                      }`}
-                    >
+                    <p className="text-[11px] text-neutral-600 font-semibold mt-0.5">
                       Para abrir de novo, aperte em ABRIR LOJA.
                     </p>
                   </div>
@@ -3340,7 +3247,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   type="button"
                   disabled={busy}
                   onClick={handleRequestOpenLoja}
-                  className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black tracking-wide inline-flex items-center gap-1.5 shrink-0 shadow-sm cursor-pointer"
+                  className="h-10 px-4 rounded-xl bg-gradient-to-r from-[#FF6A00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white text-xs font-black tracking-wide inline-flex items-center gap-1.5 shrink-0 shadow-sm shadow-[#FF6A00]/25 cursor-pointer"
                 >
                   <PlayCircle className="w-4 h-4 shrink-0" />
                   <span>ABRIR LOJA</span>
@@ -5062,7 +4969,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       PIN de Proteção da Loja ({loja.nome})
                     </h3>
                     <p className="text-xs text-neutral-500">
-                      Protege Cardápio, Entrega e Frete, Clima Sincronizado, Perfil da Loja e Minhas Lojas. A aba Pedidos permanece sempre liberada.
+                      Protege Cardápio, Entrega e Frete, Horário da Loja, Perfil da Loja e Minhas Lojas. As abas Pedidos e Clima Sincronizado permanecem sempre liberadas.
                     </p>
                   </div>
                 </div>
