@@ -1479,6 +1479,196 @@ export async function fetchOrLoadCachedRoute(params: {
   };
 }
 
+/**
+ * Baixa automaticamente os blocos (tiles) 3D do corredor loja -> cliente,
+ * fontes de nomes de ruas e as rotas OSRM no IndexedDB assim que o entregador
+ * aceita o pedido — garantindo navegação completa mesmo se a internet cair no trajeto.
+ */
+export async function prefetchDeliveryCorridorMapAndRoutes(params: {
+  pedidoId: number;
+  store: { lat: number; lng: number };
+  customer: { lat: number; lng: number };
+  driver?: { lat: number; lng: number } | null;
+}): Promise<{ tilesReady: number; routeCached: boolean }> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { tilesReady: 0, routeCached: false };
+  }
+
+  const validCoord = (c?: { lat: number; lng: number } | null): c is { lat: number; lng: number } =>
+    Boolean(
+      c &&
+        Number.isFinite(c.lat) &&
+        Number.isFinite(c.lng) &&
+        Math.abs(c.lat) <= 90 &&
+        Math.abs(c.lng) <= 180 &&
+        !(Math.abs(c.lat) < 0.001 && Math.abs(c.lng) < 0.001)
+    );
+
+  const points: Array<{ lat: number; lng: number }> = [];
+  if (validCoord(params.store)) points.push(params.store);
+  if (validCoord(params.customer)) points.push(params.customer);
+  if (validCoord(params.driver)) points.push(params.driver);
+
+  if (points.length === 0) {
+    return { tilesReady: 0, routeCached: false };
+  }
+
+  // 1. Pré-carrega e salva as rotas OSRM no IndexedDB com as mesmas chaves do EntregadorRunMap
+  let routeCached = false;
+  try {
+    const routeJobs: Promise<CachedRouteResult>[] = [];
+    if (validCoord(params.store) && validCoord(params.customer)) {
+      routeJobs.push(
+        fetchOrLoadCachedRoute({
+          cacheKey: `pedido_${params.pedidoId}_store_to_customer`,
+          origin: params.store,
+          destination: params.customer,
+          isOnline: true,
+        }),
+        fetchOrLoadCachedRoute({
+          cacheKey: `pedido_${params.pedidoId}_to_customer`,
+          origin: params.store,
+          destination: params.customer,
+          isOnline: true,
+        })
+      );
+    }
+    if (validCoord(params.driver) && validCoord(params.store)) {
+      routeJobs.push(
+        fetchOrLoadCachedRoute({
+          cacheKey: `pedido_${params.pedidoId}_to_store`,
+          origin: params.driver,
+          destination: params.store,
+          isOnline: true,
+        })
+      );
+    }
+    if (routeJobs.length > 0) {
+      const results = await Promise.allSettled(routeJobs);
+      routeCached = results.some(
+        (r) =>
+          r.status === 'fulfilled' &&
+          (r.value.source === 'osrm' || r.value.source === 'cache')
+      );
+    }
+  } catch {
+    // continua com tiles mesmo se OSRM demorar
+  }
+
+  // 2. Baixa fontes/glifo essenciais (pula os que já estão no IndexedDB)
+  const now = Date.now();
+  await Promise.allSettled(
+    ESSENTIAL_GLYPH_KEYS.map(async (glyphKey) => {
+      const existing = await idbGet<StoredGlyphRecord>(STORE_GLYPHS, glyphKey);
+      if (existing) return;
+      const res = await fetch(`${DEFAULT_OFM_GLYPHS_BASE}/${glyphKey}.pbf`);
+      if (res.ok) {
+        const buf = await res.arrayBuffer();
+        await idbPut<StoredGlyphRecord>(STORE_GLYPHS, {
+          key: glyphKey,
+          buffer: buf,
+          updatedAt: now,
+        });
+      }
+    })
+  );
+
+  // 3. Calcula corredor enxuto de tiles (zooms 12–15) cobrindo loja, trajeto e cliente
+  const minLat = Math.min(...points.map((p) => p.lat)) - 0.014;
+  const maxLat = Math.max(...points.map((p) => p.lat)) + 0.014;
+  const minLng = Math.min(...points.map((p) => p.lng)) - 0.014;
+  const maxLng = Math.max(...points.map((p) => p.lng)) + 0.014;
+
+  const tileKeySet = new Set<string>();
+  const tileList: Array<{ z: number; x: number; y: number }> = [];
+  const addTile = (z: number, x: number, y: number) => {
+    const key = `${z}/${x}/${y}`;
+    if (tileKeySet.has(key)) return;
+    tileKeySet.add(key);
+    tileList.push({ z, x, y });
+  };
+
+  for (const z of [12, 13, 14]) {
+    const nw = lngLatToTile(minLng, maxLat, z);
+    const se = lngLatToTile(maxLng, minLat, z);
+    const xStart = Math.min(nw.x, se.x);
+    const xEnd = Math.max(nw.x, se.x);
+    const yStart = Math.min(nw.y, se.y);
+    const yEnd = Math.max(nw.y, se.y);
+    // Limita grade para manter download ultrarrápido (2-4s)
+    if ((xEnd - xStart + 1) * (yEnd - yStart + 1) <= 64) {
+      for (let x = xStart; x <= xEnd; x++) {
+        for (let y = yStart; y <= yEnd; y++) {
+          addTile(z, x, y);
+        }
+      }
+    } else {
+      for (const pt of points) {
+        const center = lngLatToTile(pt.lng, pt.lat, z);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            addTile(z, center.x + dx, center.y + dy);
+          }
+        }
+      }
+    }
+  }
+
+  // Zoom 15 focado nos pontos (loja + cliente) para prédios 3D nítidos na chegada
+  for (const pt of points) {
+    const center = lngLatToTile(pt.lng, pt.lat, 15);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        addTile(15, center.x + dx, center.y + dy);
+      }
+    }
+  }
+
+  const cappedTiles = tileList.slice(0, 110);
+  const template = await resolveOpenFreeMapTileTemplate(false);
+  const packTag = `order_${params.pedidoId}`;
+  let tilesReady = 0;
+
+  const CONCURRENCY = 6;
+  for (let i = 0; i < cappedTiles.length; i += CONCURRENCY) {
+    const chunk = cappedTiles.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      chunk.map(async ({ z, x, y }) => {
+        const key = `${z}/${x}/${y}`;
+        try {
+          const existing = await idbGet<StoredTileRecord>(STORE_TILES, key);
+          if (existing?.buffer && existing.buffer.byteLength > 0) {
+            tilesReady += 1;
+            return;
+          }
+          const url = template
+            .replace('{z}', String(z))
+            .replace('{x}', String(x))
+            .replace('{y}', String(y));
+          const res = await fetch(url);
+          if (res.ok) {
+            const buf = await res.arrayBuffer();
+            if (buf.byteLength > 0) {
+              tilesReady += 1;
+              await idbPut<StoredTileRecord>(STORE_TILES, {
+                key,
+                buffer: buf,
+                packIds: [packTag],
+                updatedAt: now,
+                size: buf.byteLength,
+              });
+            }
+          }
+        } catch {
+          // ignora falha pontual
+        }
+      })
+    );
+  }
+
+  return { tilesReady, routeCached };
+}
+
 // ============================================================================
 // Custom BTMFood Orange 3D Vector Map Style (Online & Offline Identical!)
 // ============================================================================

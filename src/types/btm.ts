@@ -1135,6 +1135,8 @@ export interface Pedido {
   saldoAntesPedido?: string;
   saldoDepoisPedido?: string;
   codigoEntrega: string;
+  codigoEntregaHash?: string;
+  temCodigoEntrega?: boolean;
   codigoDevolucaoLoja?: string;
   clienteConfirmouRecebimento?: boolean;
   confirmadoAutomaticamenteApp?: boolean;

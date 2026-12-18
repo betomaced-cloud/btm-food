@@ -1,5 +1,11 @@
 import { BootstrapData } from '../types/btm.ts';
 import { normalizeLojaOnlineStatus } from './loja-presence.ts';
+import { sanitizePedidoForDriver } from './delivery-pin.ts';
+import {
+  clearOfflineDeliveryPackages,
+  removeOfflineDeliveryPackage,
+  STORAGE_OFFLINE_DELIVERY_PACKAGES_KEY,
+} from './offline-delivery-package.ts';
 
 export const STORAGE_BOOTSTRAP_CACHE_KEY = 'btm_bootstrap_cache_v1';
 export const STORAGE_OFFLINE_QUEUE_KEY = 'btm_offline_queue_v1';
@@ -13,11 +19,14 @@ const STALE_SESSION_STORAGE_KEYS = [
   STORAGE_BOOTSTRAP_CACHE_KEY,
   STORAGE_OFFLINE_QUEUE_KEY,
   STORAGE_DRIVER_SESSION_KEY,
+  STORAGE_OFFLINE_DELIVERY_PACKAGES_KEY,
 ] as const;
 
 export function clearStaleBrowserSessionData(options?: {
   keepAuthToken?: boolean;
 }): void {
+  inMemoryOfflineQueue = [];
+  clearOfflineDeliveryPackages();
   if (typeof window === 'undefined') return;
   const keysToClear: string[] = [...STALE_SESSION_STORAGE_KEYS];
   if (!options?.keepAuthToken) {
@@ -82,6 +91,8 @@ export type OfflineQueueItem =
       codigoConfirmacao: string;
       lat?: number;
       lng?: number;
+      entregueOffline?: boolean;
+      entregueOfflineEm?: string;
       createdAt: string;
     };
 
@@ -120,30 +131,92 @@ let inMemoryOfflineQueue: OfflineQueueItem[] = [];
 export function readPersistentBootstrapCache(): BootstrapData | null {
   if (typeof window === 'undefined') return null;
   try {
-    window.sessionStorage.removeItem(STORAGE_BOOTSTRAP_CACHE_KEY);
-    window.localStorage.removeItem(STORAGE_BOOTSTRAP_CACHE_KEY);
+    const raw = window.localStorage.getItem(STORAGE_BOOTSTRAP_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const normalized = normalizeBootstrapData(parsed);
+    if (!normalized) return null;
+    // Garante que nunca exista código em texto puro no cache offline
+    return {
+      ...normalized,
+      pedidos: normalized.pedidos.map((p) => sanitizePedidoForDriver(p)),
+    };
   } catch {
-    // ignore
+    return null;
   }
-  return null;
 }
 
-export function writePersistentBootstrapCache(_payload: BootstrapData | null) {
+export function writePersistentBootstrapCache(payload: BootstrapData | null) {
   if (typeof window === 'undefined') return;
   try {
     window.sessionStorage.removeItem(STORAGE_BOOTSTRAP_CACHE_KEY);
-    window.localStorage.removeItem(STORAGE_BOOTSTRAP_CACHE_KEY);
+    if (!payload) {
+      window.localStorage.removeItem(STORAGE_BOOTSTRAP_CACHE_KEY);
+      return;
+    }
+    // Só persiste cache offline enxuto para suportar entrega em andamento sem sinal,
+    // sem dados financeiros/administrativos e SEMPRE sem o código em texto puro.
+    const hasActiveDelivery = payload.pedidos.some(
+      (p) => p.status === 'EM_ENTREGA' && p.tipoEntrega !== 'RETIRADA'
+    );
+    if (!hasActiveDelivery) {
+      window.localStorage.removeItem(STORAGE_BOOTSTRAP_CACHE_KEY);
+      return;
+    }
+    const safeSnapshot: BootstrapData = {
+      lojas: payload.lojas.map((l) => ({
+        ...l,
+        cardapio: [],
+        saldoReceber: '0.00',
+        saldoDevedor: '0.00',
+        totalPago: '0.00',
+        pix: '',
+        cnpj: '',
+        cpf: '',
+      })),
+      entregadores: payload.entregadores,
+      entregadorLogins: [],
+      clientes: payload.clientes.map((c) => ({
+        ...c,
+        cpf: '',
+        saldoCreditos: '0.00',
+      })),
+      colaboradores: [],
+      pedidos: payload.pedidos
+        .filter((p) => p.status === 'EM_ENTREGA' || p.status === 'ENTREGUE')
+        .slice(-30)
+        .map((p) => sanitizePedidoForDriver(p)),
+      pedidoMensagens: payload.pedidoMensagens.slice(-40),
+      cupons: [],
+      notificacoes: [],
+      feedbacks: [],
+      socios: [],
+      registros: [],
+      configuracoes: payload.configuracoes,
+      chamadosSuporte: [],
+    };
+    window.localStorage.setItem(
+      STORAGE_BOOTSTRAP_CACHE_KEY,
+      JSON.stringify(safeSnapshot)
+    );
   } catch {
-    // ignore
+    // ignore storage quota errors
   }
 }
 
 export function readOfflineQueue(): OfflineQueueItem[] {
   if (typeof window !== 'undefined') {
     try {
-      window.localStorage.removeItem(STORAGE_OFFLINE_QUEUE_KEY);
+      const raw = window.localStorage.getItem(STORAGE_OFFLINE_QUEUE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          inMemoryOfflineQueue = parsed as OfflineQueueItem[];
+          return [...inMemoryOfflineQueue];
+        }
+      }
     } catch {
-      // ignore
+      // fallback para fila em memória
     }
   }
   return [...inMemoryOfflineQueue];
@@ -153,9 +226,16 @@ export function writeOfflineQueue(queue: OfflineQueueItem[]): void {
   inMemoryOfflineQueue = Array.isArray(queue) ? [...queue] : [];
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.removeItem(STORAGE_OFFLINE_QUEUE_KEY);
+    if (inMemoryOfflineQueue.length === 0) {
+      window.localStorage.removeItem(STORAGE_OFFLINE_QUEUE_KEY);
+    } else {
+      window.localStorage.setItem(
+        STORAGE_OFFLINE_QUEUE_KEY,
+        JSON.stringify(inMemoryOfflineQueue)
+      );
+    }
   } catch {
-    // ignore
+    // ignore storage quota errors
   }
 }
 
@@ -208,6 +288,8 @@ export type OfflineQueueInput =
       codigoConfirmacao: string;
       lat?: number;
       lng?: number;
+      entregueOffline?: boolean;
+      entregueOfflineEm?: string;
     };
 
 export function enqueueOfflineAction(
@@ -504,12 +586,15 @@ export async function flushOfflineQueue(
             entregadorId: item.entregadorId,
             codigoConfirmacao: item.codigoConfirmacao,
             validarCodigo: true,
+            entregueOffline: item.entregueOffline ?? true,
+            entregueOfflineEm: item.entregueOfflineEm ?? item.createdAt,
             origem: 'ENTREGADOR',
             ...(typeof item.lat === 'number' && typeof item.lng === 'number'
               ? { lat: item.lat, lng: item.lng }
               : {}),
           }),
         });
+        removeOfflineDeliveryPackage(item.pedidoId);
         syncedDeliveries += 1;
       }
 

@@ -11,6 +11,8 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  Volume2,
+  VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -29,6 +31,17 @@ import {
   removeCityMapPack,
   resolveCityToOfflineRegion,
 } from '../lib/offline-map-packs.ts';
+import {
+  GPS_FEMALE_VOICE_PROFILES,
+  type GpsFemaleVoiceStyle,
+  type GpsVoicePackConfig,
+  installOfflineFemaleVoicePack,
+  preloadFemaleGpsVoices,
+  readGpsVoiceConfig,
+  saveGpsVoiceConfig,
+  speakFemaleVoiceSample,
+  stopGpsVoiceSpeech,
+} from '../lib/gps-voice-navigation.ts';
 
 interface OfflineRegionMapModalProps {
   open: boolean;
@@ -86,6 +99,15 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
   const [progress, setProgress] = useState<OfflineDownloadProgress | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [voiceConfig, setVoiceConfig] = useState<GpsVoicePackConfig>(() =>
+    readGpsVoiceConfig()
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    preloadFemaleGpsVoices();
+    setVoiceConfig(readGpsVoiceConfig());
+  }, [open]);
 
   const priorityCities = useMemo(() => buildAvailableOfflineCities(lojas), [lojas]);
 
@@ -321,6 +343,82 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
           >
             <X className="w-5 h-5" />
           </button>
+        </div>
+
+        {/* Pacote de Voz Feminina do GPS (100% offline e online) */}
+        <div className="bg-white border-b border-[#FFD6BA] px-4 sm:px-5 py-3 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-black text-neutral-900 flex items-center gap-1.5">
+                {voiceConfig.enabled ? (
+                  <Volume2 className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                ) : (
+                  <VolumeX className="w-4 h-4 text-neutral-400 shrink-0" />
+                )}
+                Pacote de Voz Feminina no GPS (PT-BR Offline)
+              </p>
+              <p className="text-[11px] font-medium text-neutral-600 mt-0.5">
+                {voiceConfig.enabled
+                  ? `${GPS_FEMALE_VOICE_PROFILES[voiceConfig.style].name} · Ativa sem internet`
+                  : 'Voz silenciada — toque em Ativar para ouvir direções'}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => speakFemaleVoiceSample(voiceConfig.style)}
+                className="h-9 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] text-[#D94D00] text-[11px] font-black cursor-pointer"
+              >
+                Testar voz
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = saveGpsVoiceConfig({ enabled: !voiceConfig.enabled });
+                  setVoiceConfig(next);
+                  if (!next.enabled) stopGpsVoiceSpeech();
+                }}
+                className={`h-9 px-3 rounded-xl text-[11px] font-black cursor-pointer ${
+                  voiceConfig.enabled
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-neutral-200 text-neutral-700'
+                }`}
+              >
+                {voiceConfig.enabled ? 'Ativa' : 'Ativar'}
+              </button>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5 mt-2">
+            {(Object.keys(GPS_FEMALE_VOICE_PROFILES) as GpsFemaleVoiceStyle[]).map(
+              (styleKey) => {
+                const selected = voiceConfig.style === styleKey;
+                const shortLabel =
+                  styleKey === 'clara'
+                    ? 'Clara'
+                    : styleKey === 'sofia'
+                    ? 'Sofia'
+                    : 'Ana';
+                return (
+                  <button
+                    key={styleKey}
+                    type="button"
+                    onClick={() => {
+                      const next = installOfflineFemaleVoicePack(styleKey);
+                      setVoiceConfig(next);
+                      speakFemaleVoiceSample(styleKey);
+                    }}
+                    className={`h-9 rounded-xl text-xs font-black border transition-all cursor-pointer ${
+                      selected
+                        ? 'bg-[#FF6A00] border-[#FF6A00] text-white'
+                        : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800 hover:bg-[#FFEDE0]'
+                    }`}
+                  >
+                    {shortLabel}
+                  </button>
+                );
+              }
+            )}
+          </div>
         </div>
 
         {/* FILTRO FIXO NO TOPO: Estado (UF) + Busca por qualquer cidade do Brasil + Abas */}

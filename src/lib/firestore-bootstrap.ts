@@ -20,6 +20,7 @@ import {
   OperationType,
 } from './firebase.ts';
 import type { BootstrapData } from '../types/btm.ts';
+import { sanitizePedidoForDriver } from './delivery-pin.ts';
 
 type BootstrapCollectionKey =
   | 'lojas'
@@ -510,15 +511,17 @@ export function sanitizeBootstrapForPortal(
       }
       return false;
     })
-    .map((p) => ({
-      ...p,
-      valorApp: '0.00',
-      taxaLoja: '0.00',
-      taxaEntrega: '0.00',
-      valorLoja: '0.00',
-      subtotal: '0.00',
-      valorTotal: p.formaPagamento === 'DINHEIRO' ? p.valorTotal : '0.00',
-    }));
+    .map((p) =>
+      sanitizePedidoForDriver({
+        ...p,
+        valorApp: '0.00',
+        taxaLoja: '0.00',
+        taxaEntrega: '0.00',
+        valorLoja: '0.00',
+        subtotal: '0.00',
+        valorTotal: p.formaPagamento === 'DINHEIRO' ? p.valorTotal : '0.00',
+      })
+    );
 
   const scopedPedidoIds = new Set<number>(scopedPedidos.map((p) => Number(p.id)));
   const relatedClientIds = new Set<number>();

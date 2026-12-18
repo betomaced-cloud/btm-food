@@ -124,6 +124,10 @@ import {
   writeOfflineQueue,
   writePersistentBootstrapCache,
 } from './lib/offline-sync.ts';
+import {
+  prefetchDeliveryOfflinePackage,
+  removeOfflineDeliveryPackage,
+} from './lib/offline-delivery-package.ts';
 import { purgeAllBrowserCachesAndStorage } from './lib/local-media-cache.ts';
 import { syncDriverGpsToFirestore } from './lib/firestore-gps.ts';
 import {
@@ -1531,11 +1535,27 @@ const BtmfoodWorkspace: React.FC = () => {
     const onOffline = () => {
       setIsOnline(false);
     };
+    const onResume = () => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'hidden'
+      ) {
+        return;
+      }
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        setIsOnline(true);
+        void handleFlushOfflineQueue();
+      }
+    };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    window.addEventListener('focus', onResume);
+    document.addEventListener('visibilitychange', onResume);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      window.removeEventListener('focus', onResume);
+      document.removeEventListener('visibilitychange', onResume);
     };
   }, [handleFlushOfflineQueue]);
 
@@ -8397,12 +8417,38 @@ const BtmfoodWorkspace: React.FC = () => {
                 }}
                 onAcceptOrder={async (pedidoId, entregadorId) => {
                   const acceptedMessage = `Você aceitou! Vá até a loja buscar o pedido #${pedidoId}`;
+                  const triggerOfflinePackagePrefetch = (pedidoObj?: Pedido) => {
+                    const snapshot = latestDataRef.current;
+                    const resolvedPedido =
+                      pedidoObj ??
+                      snapshot?.pedidos.find((p) => p.id === pedidoId);
+                    if (!resolvedPedido) return;
+                    const resolvedLoja = snapshot?.lojas.find(
+                      (l) => l.id === resolvedPedido.lojaId
+                    );
+                    const driverRec = snapshot?.entregadores.find(
+                      (e) => e.id === entregadorId
+                    );
+                    const driverCoords =
+                      lastLocalGpsRef.current ??
+                      (driverRec?.lat != null && driverRec?.lng != null
+                        ? { lat: driverRec.lat, lng: driverRec.lng }
+                        : null);
+                    void prefetchDeliveryOfflinePackage({
+                      pedido: resolvedPedido,
+                      loja: resolvedLoja,
+                      entregadorId,
+                      driverCoords,
+                    });
+                  };
+
                   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
                     applyOfflineMutation({
                       type: 'ACCEPT_ORDER',
                       pedidoId,
                       entregadorId,
                     });
+                    triggerOfflinePackagePrefetch();
                     notify('ok', acceptedMessage);
                     return;
                   }
@@ -8448,14 +8494,17 @@ const BtmfoodWorkspace: React.FC = () => {
                         ),
                       };
                       latestDataRef.current = nextData;
+                      writePersistentBootstrapCache(nextData);
                       return nextData;
                     });
+                    // Baixa mapa, rota e endereço do cliente automaticamente para uso sem internet
+                    triggerOfflinePackagePrefetch(updated);
                     const totalRunLabel = formatBRL(fromCents(totalRunCents));
                     notify(
                       'ok',
                       totalRunCount > 1
-                        ? `Pedido #${pedidoId} adicionado à rota (${totalRunCount} pedidos)! Valor total da corrida: ${totalRunLabel}`
-                        : `Você aceitou o pedido #${pedidoId}! Valor total da corrida: ${totalRunLabel}`
+                        ? `Pedido #${pedidoId} adicionado à rota (${totalRunCount} pedidos)! Mapa e endereço salvos offline. Valor total: ${totalRunLabel}`
+                        : `Pedido #${pedidoId} aceito! Mapa e endereço salvos no celular. Valor: ${totalRunLabel}`
                     );
                     void silentRefresh();
                   } catch (err: unknown) {
@@ -8465,6 +8514,7 @@ const BtmfoodWorkspace: React.FC = () => {
                         pedidoId,
                         entregadorId,
                       });
+                      triggerOfflinePackagePrefetch();
                       notify('ok', acceptedMessage);
                     } else {
                       notify(
@@ -8604,8 +8654,10 @@ const BtmfoodWorkspace: React.FC = () => {
                       codigoConfirmacao,
                       lat: fallbackCoords?.lat,
                       lng: fallbackCoords?.lng,
+                      entregueOffline: true,
+                      entregueOfflineEm: new Date().toISOString(),
                     });
-                    notify('ok', 'Entrega salva offline! Sincroniza ao voltar o sinal.');
+                    notify('ok', 'Entrega concluída offline! Será enviada automaticamente ao voltar a internet.');
                     return true;
                   }
 
@@ -8624,8 +8676,9 @@ const BtmfoodWorkspace: React.FC = () => {
                           : {}),
                       }),
                     });
+                    removeOfflineDeliveryPackage(pedidoId);
                     await refreshAll();
-                    notify('ok', 'Entrega Confirmada');
+                    notify('ok', 'Entrega concluída com sucesso!');
                     return true;
                   } catch (err: unknown) {
                     if (isNetworkUnavailableError(err)) {
@@ -8636,8 +8689,10 @@ const BtmfoodWorkspace: React.FC = () => {
                         codigoConfirmacao,
                         lat: fallbackCoords?.lat,
                         lng: fallbackCoords?.lng,
+                        entregueOffline: true,
+                        entregueOfflineEm: new Date().toISOString(),
                       });
-                      notify('ok', 'Sinal caiu! Entrega confirmada localmente.');
+                      notify('ok', 'Sinal caiu! Entrega concluída e salva no celular.');
                       return true;
                     }
                     notify(

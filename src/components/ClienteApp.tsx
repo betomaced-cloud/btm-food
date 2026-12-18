@@ -5426,6 +5426,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
                           {p.codigoEntrega &&
                             p.status === 'EM_ENTREGA' &&
+                            !p.chegouClienteEm &&
                             (Boolean(p.coletadoLojaEm) ||
                               p.entregadorOrigem === 'PROPRIO') && (
                             <div className="bg-[#FF6A00] text-white rounded-2xl p-5 text-center space-y-2.5 shadow-md">
@@ -5449,7 +5450,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           {p.codigoEntrega &&
                             !(
                               p.status === 'EM_ENTREGA' &&
-                              (Boolean(p.coletadoLojaEm) ||
+                              (Boolean(p.chegouClienteEm) ||
+                                Boolean(p.coletadoLojaEm) ||
                                 p.entregadorOrigem === 'PROPRIO')
                             ) && (
                             <div className="bg-[#FFF4EC] border-2 border-[#FF6A00]/40 rounded-2xl p-4 text-center space-y-2">

@@ -4953,7 +4953,7 @@ export async function updatePedidoStatus(input: {
       const expectedCode = (pedido.codigoEntrega || '').trim();
       const providedCode = String(input.codigoConfirmacao ?? '').trim();
       if (!expectedCode || providedCode !== expectedCode) {
-        throw new Error('Código errado, peça o código correto ao cliente');
+        throw new Error('Código incorreto, tente novamente');
       }
     }
 

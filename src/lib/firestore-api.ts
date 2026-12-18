@@ -49,6 +49,13 @@ import {
   isValidNonZeroCoords,
 } from './geo-validation.ts';
 import {
+  DELIVERY_PIN_ERROR_MSG,
+  generateDeliveryPin4,
+  hashDeliveryPin,
+  sanitizePedidoForDriver,
+  verifyDeliveryPinHash,
+} from './delivery-pin.ts';
+import {
   fetchSingleRouteDistanceKm,
   isValidRouteCoord,
 } from './route-distance.ts';
@@ -107,6 +114,7 @@ import {
   getDriverActiveBatchOrders,
   canDriverAcceptBatchOrder,
   calculateBatchAdditionalOrderPayout,
+  orderBatchDeliveriesByProximity,
   isAguaEGasCategory,
   isDeliveryCategory,
   isMercadoPagoProdToken,
@@ -6861,7 +6869,8 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     const id = generateNumericId();
-    const codigoEntrega = String(Math.floor(1000 + Math.random() * 9000));
+    const codigoEntrega = generateDeliveryPin4();
+    const codigoEntregaHash = hashDeliveryPin(id, codigoEntrega);
     const ts = nowIso();
     const totalPedidoCents = Math.max(0, toCents(pricing.valorTotalCliente));
     const pedido: Pedido = {
@@ -6899,6 +6908,8 @@ export async function executeFirestoreApi<T = unknown>(
       valorPagoComSaldo: 0,
       statusPagamentoSaldo: '',
       codigoEntrega,
+      codigoEntregaHash,
+      temCodigoEntrega: true,
       pagoLoja: false,
       pagoEntregador: false,
       createdAt: ts,
@@ -7835,11 +7846,31 @@ export async function executeFirestoreApi<T = unknown>(
       if (nextStatus === 'EM_ENTREGA' && body.entregadorId) {
         const driverId = Number(body.entregadorId);
         const tsAccept = nowIso();
-        const [ent, allPedidosAccept, cfgsAccept] = await Promise.all([
+        const [ent, lojaAccept, allPedidosAccept, cfgsAccept] = await Promise.all([
           findDocById<Entregador>('entregadores', driverId),
+          findDocById<Loja>('lojas', pedido.lojaId),
           listCollection<Pedido>('pedidos', 500),
           getConfiguracoesFirestore(),
         ]);
+
+        if (!ent) {
+          throw new Error('Cadastro do entregador não encontrado.');
+        }
+        if (ent.data.status === 'RESERVA') {
+          throw new Error(
+            'Sua conta está em RESERVA. Aguarde liberação do administrador para aceitar corridas.'
+          );
+        }
+        if (
+          ent.data.inativoAte &&
+          Number.isFinite(Date.parse(ent.data.inativoAte)) &&
+          Date.parse(ent.data.inativoAte) > Date.now()
+        ) {
+          throw new Error(
+            'Sua conta está em pausa temporária e não pode aceitar novas corridas agora.'
+          );
+        }
+
         const existingActiveBatch = getDriverActiveBatchOrders(
           driverId,
           allPedidosAccept
@@ -7901,7 +7932,7 @@ export async function executeFirestoreApi<T = unknown>(
         }
 
         const pedidoRef = doc(db, 'pedidos', found.docId);
-        const entRef = ent ? doc(db, 'entregadores', ent.docId) : null;
+        const entRef = doc(db, 'entregadores', ent.docId);
 
         await runTransaction(db, async (tx) => {
           const pSnap = await tx.get(pedidoRef);
@@ -7924,6 +7955,18 @@ export async function executeFirestoreApi<T = unknown>(
               `Este pedido não está mais disponível para entrega (${freshP.status}).`
             );
           }
+          if (freshP.entregadorOrigem === 'PROPRIO' || freshP.tipoEntrega === 'RETIRADA') {
+            throw new Error('Este pedido não está disponível para entregador do app.');
+          }
+          if (
+            freshP.status !== 'PRONTO' &&
+            freshP.status !== 'AGUARDANDO_ENTREGADOR' &&
+            !(freshP.status === 'EM_ENTREGA' && Number(freshP.entregadorId) === driverId)
+          ) {
+            throw new Error(
+              'Este pedido ainda está em preparo na loja e não foi liberado para entrega.'
+            );
+          }
           if (
             freshP.entregadorId !== null &&
             freshP.entregadorId !== undefined &&
@@ -7934,54 +7977,94 @@ export async function executeFirestoreApi<T = unknown>(
             );
           }
           tx.set(pedidoRef, { ...patch, updatedAt: tsAccept }, { merge: true });
-          if (entRef) {
-            tx.set(entRef, { status: 'EM_ROTA', updatedAt: tsAccept }, { merge: true });
-          }
+          tx.set(
+            entRef,
+            {
+              status: 'EM_ROTA',
+              gpsAtivo: true,
+              gpsUpdatedAt: tsAccept,
+              ultimaAtividadeEm: tsAccept,
+              updatedAt: tsAccept,
+            },
+            { merge: true }
+          );
         });
 
-        // Sincroniza metadados do lote nos demais pedidos ativos da mesma loja
+        // Sincroniza ordem otimizada por proximidade (Loja -> 1ª -> 2ª -> 3ª parada) nos pedidos do lote
+        const updatedAcceptPedido = { ...pedido, ...patch } as Pedido;
         if (existingActiveBatch.length > 0) {
+          const orderedStops = orderBatchDeliveriesByProximity(
+            [...existingActiveBatch, updatedAcceptPedido],
+            lojaAccept?.data ?? null
+          );
+          const newStopForAccepted = orderedStops.find(
+            (s) => s.pedido.id === updatedAcceptPedido.id
+          );
+          if (newStopForAccepted) {
+            updatedAcceptPedido.rotaOrdem = newStopForAccepted.stopNumber;
+            updatedAcceptPedido.rotaTotalPedidos = orderedStops.length;
+          }
           await Promise.all(
-            existingActiveBatch.map(async (other, idx) => {
-              const otherDoc = await findDocById<Pedido>('pedidos', other.id);
-              if (!otherDoc) return;
-              await putDoc('pedidos', otherDoc.docId, {
+            orderedStops.map(async (stop) => {
+              const stopDoc = await findDocById<Pedido>('pedidos', stop.pedido.id);
+              if (!stopDoc) return;
+              await putDoc('pedidos', stopDoc.docId, {
                 rotaGrupoId: batchGroupId,
-                rotaOrdem: other.rotaOrdem ?? idx + 1,
-                rotaTotalPedidos: nextTotalInBatch,
+                rotaOrdem: stop.stopNumber,
+                rotaTotalPedidos: orderedStops.length,
                 updatedAt: tsAccept,
               }).catch(() => {});
             })
           );
         }
 
-        const updatedAcceptPedido = { ...pedido, ...patch } as Pedido;
         if (isPedidoConfirmedPaid(updatedAcceptPedido)) {
           await ensurePedidoCaixaEntradaFirestore(updatedAcceptPedido);
         }
-        return updatedAcceptPedido as T;
+        const acceptOrigin = String(body.origem ?? '').toUpperCase();
+        return (
+          acceptOrigin === 'ENTREGADOR'
+            ? sanitizePedidoForDriver(updatedAcceptPedido)
+            : updatedAcceptPedido
+        ) as T;
       }
       if (nextStatus === 'ENTREGUE') {
         const providedCode = String(
           body.codigoConfirmacao ?? body.codigoEntrega ?? ''
-        ).trim();
+        )
+          .replace(/\D/g, '')
+          .trim();
         const mustValidateCode =
           Boolean(body.validarCodigo) || providedCode.length > 0;
-        if (
-          mustValidateCode &&
-          pedido.codigoEntrega &&
-          providedCode !== String(pedido.codigoEntrega).trim()
-        ) {
-          throw new Error('Código de entrega de 4 dígitos incorreto.');
+        const expectedPlain = String(pedido.codigoEntrega ?? '').trim();
+        const hasExpectedCode = Boolean(expectedPlain || pedido.codigoEntregaHash);
+        const codeMatches =
+          providedCode.length === 4 &&
+          ((expectedPlain && providedCode === expectedPlain) ||
+            verifyDeliveryPinHash(pedido.id, providedCode, pedido.codigoEntregaHash));
+
+        if (mustValidateCode && hasExpectedCode && !codeMatches) {
+          throw new Error(DELIVERY_PIN_ERROR_MSG);
         }
 
-        // Validação de coleta + GPS em tempo real (até 100m do cliente) quando o entregador finaliza
+        // Se foi validado offline com o código real de 4 dígitos do cliente, o código
+        // prova presencialmente a entrega mesmo com eventual deriva de GPS interno ou
+        // atraso de sincronização quando o entregador volta para área com cobertura.
+        const isOfflineVerifiedDelivery =
+          Boolean(body.entregueOffline) && hasExpectedCode && codeMatches;
+        const offlineTs =
+          typeof body.entregueOfflineEm === 'string' && body.entregueOfflineEm.trim()
+            ? body.entregueOfflineEm.trim()
+            : nowIso();
+
+        // Validação de coleta + GPS em tempo real (até 100m do cliente) quando o entregador finaliza online
         const reqOrigin = String(body.origem ?? '').toUpperCase();
         if (
           reqOrigin === 'ENTREGADOR' &&
           pedido.tipoEntrega !== 'RETIRADA' &&
           pedido.entregadorOrigem !== 'PROPRIO' &&
-          !pedido.coletadoLojaEm
+          !pedido.coletadoLojaEm &&
+          !isOfflineVerifiedDelivery
         ) {
           throw new Error(
             'Confirme primeiro a retirada do pedido na loja antes de finalizar a entrega.'
@@ -7990,6 +8073,7 @@ export async function executeFirestoreApi<T = unknown>(
         if (
           reqOrigin === 'ENTREGADOR' &&
           pedido.tipoEntrega !== 'RETIRADA' &&
+          !isOfflineVerifiedDelivery &&
           isValidRouteCoord(pedido.destinoLat, pedido.destinoLng)
         ) {
           const driverLat =
@@ -8010,7 +8094,11 @@ export async function executeFirestoreApi<T = unknown>(
           }
         }
 
-        patch.entregueEm = pedido.entregueEm || nowIso();
+        if (isOfflineVerifiedDelivery) {
+          patch.coletadoLojaEm = pedido.coletadoLojaEm || offlineTs;
+          patch.chegouClienteEm = pedido.chegouClienteEm || offlineTs;
+        }
+        patch.entregueEm = pedido.entregueEm || (isOfflineVerifiedDelivery ? offlineTs : nowIso());
         patch.clienteConfirmouRecebimento = Boolean(
           pedido.clienteConfirmouRecebimento
         );
@@ -8036,6 +8124,15 @@ export async function executeFirestoreApi<T = unknown>(
         await runTransaction(db, async (tx) => {
           const pSnap = await tx.get(pedidoRef);
           const freshP = (pSnap.exists() ? pSnap.data() : pedido) as Pedido;
+          if (
+            freshP.status === 'CANCELADO' ||
+            freshP.status === 'DEVOLVIDO' ||
+            freshP.status === 'NAO_DEVOLVIDO'
+          ) {
+            throw new Error(
+              `Este pedido já foi encerrado (${freshP.status}) e não pode ser marcado como entregue.`
+            );
+          }
           if (isLojaAction && isPedidoLockedByAppDriver(freshP)) {
             throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
           }
@@ -8138,9 +8235,10 @@ export async function executeFirestoreApi<T = unknown>(
                 : hasOtherActiveAfterDeliver
                 ? 'EM_ROTA'
                 : Boolean(eData.gpsAtivo) &&
-                  isDriverHeartbeatFresh(
-                    eData.gpsUpdatedAt ?? eData.ultimaAtividadeEm ?? null
-                  )
+                  (isOfflineVerifiedDelivery ||
+                    isDriverHeartbeatFresh(
+                      eData.gpsUpdatedAt ?? eData.ultimaAtividadeEm ?? null
+                    ))
                 ? 'ONLINE'
                 : 'OFFLINE';
             const driverGpsPatchAfterDeliver =
@@ -8190,22 +8288,52 @@ export async function executeFirestoreApi<T = unknown>(
                 : hasOtherActiveAfterDeliver
                 ? 'EM_ROTA'
                 : Boolean(eData.gpsAtivo) &&
-                  isDriverHeartbeatFresh(
-                    eData.gpsUpdatedAt ?? eData.ultimaAtividadeEm ?? null
-                  )
+                  (isOfflineVerifiedDelivery ||
+                    isDriverHeartbeatFresh(
+                      eData.gpsUpdatedAt ?? eData.ultimaAtividadeEm ?? null
+                    ))
                 ? 'ONLINE'
                 : 'OFFLINE';
             tx.set(
               entRef,
               {
                 status: driverStillOnlineAfterDeliver,
-                ...(driverStillOnlineAfterDeliver === 'OFFLINE' ? { gpsAtivo: false } : {}),
+                ...(driverStillOnlineAfterDeliver === 'OFFLINE'
+                  ? { gpsAtivo: false }
+                  : driverStillOnlineAfterDeliver === 'ONLINE'
+                  ? { gpsAtivo: true, gpsUpdatedAt: nowIso(), ultimaAtividadeEm: nowIso() }
+                  : {}),
               },
               { merge: true }
             );
           }
           tx.set(pedidoRef, txPedidoPatch, { merge: true });
         });
+
+        // Em rota múltipla (2 ou 3 pedidos), reindexa as paradas restantes para manter 1/2, 2/2 sempre corretas
+        if (pedido.entregadorId && hasOtherActiveAfterDeliver) {
+          const remainingBatch = getDriverActiveBatchOrders(
+            pedido.entregadorId,
+            allPedidosDeliver
+          ).filter((o) => o.id !== pedido.id);
+          const reorderedRemaining = orderBatchDeliveriesByProximity(
+            remainingBatch,
+            lojaDoc?.data ?? null
+          );
+          const tsReindex = nowIso();
+          await Promise.all(
+            reorderedRemaining.map(async (stop) => {
+              const remDoc = await findDocById<Pedido>('pedidos', stop.pedido.id);
+              if (!remDoc) return;
+              await putDoc('pedidos', remDoc.docId, {
+                rotaOrdem: stop.stopNumber,
+                rotaTotalPedidos: reorderedRemaining.length,
+                updatedAt: tsReindex,
+              }).catch(() => {});
+            })
+          );
+        }
+
         const updatedPedido = { ...pedido, ...patch } as Pedido;
         if (isPedidoConfirmedPaid(updatedPedido)) {
           await ensurePedidoCaixaEntradaFirestore(updatedPedido);

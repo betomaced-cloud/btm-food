@@ -93,6 +93,19 @@ import {
   EmailVerificationModal,
   PendingEmailVerification,
 } from './EmailVerificationModal.tsx';
+import {
+  DeliverySuccessSummary,
+  OfflineDeliveryPinModal,
+} from './OfflineDeliveryPinModal.tsx';
+import {
+  DELIVERY_PIN_ERROR_MSG,
+  extractPedidoPinHash,
+} from '../lib/delivery-pin.ts';
+import {
+  OFFLINE_PACKAGE_UPDATED_EVENT,
+  getOfflineDeliveryPackage,
+  prefetchDeliveryOfflinePackage,
+} from '../lib/offline-delivery-package.ts';
 import { OrderChatBox } from './OrderChatBox.tsx';
 import { EntregadorRunMap } from './EntregadorRunMap.tsx';
 import { OfflineRegionMapModal } from './OfflineRegionMapModal.tsx';
@@ -387,8 +400,8 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   const mode = 'painel' as const;
   const [pendingVerify, setPendingVerify] =
     useState<PendingEmailVerification | null>(null);
-  const [codigoInput, setCodigoInput] = useState('');
-  const [codigoErro, setCodigoErro] = useState<string | null>(null);
+  const [pinModalPedido, setPinModalPedido] = useState<Pedido | null>(null);
+  const [offlinePkgVersion, setOfflinePkgVersion] = useState(0);
   const [entregaConfirmadaInfo, setEntregaConfirmadaInfo] = useState<{
     pedidoId: number;
     valor: string;
@@ -713,8 +726,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   };
 
   useEffect(() => {
-    setCodigoInput('');
-    setCodigoErro(null);
     setBreakdownOpen(false);
     setBreakdownMotivo('');
     setBreakdownErro(null);
@@ -1352,12 +1363,60 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     prevRingingKeyRef.current = ringingKey;
   }, [ringingKey, firstRingingSubtitle]);
 
+  useEffect(() => {
+    const onPkgUpdate = () => setOfflinePkgVersion((v) => v + 1);
+    window.addEventListener(OFFLINE_PACKAGE_UPDATED_EVENT, onPkgUpdate);
+    return () => {
+      window.removeEventListener(OFFLINE_PACKAGE_UPDATED_EVENT, onPkgUpdate);
+    };
+  }, []);
+
+  // Garante que qualquer entrega ativa tenha mapa, rota, endereço e hash do código salvos no celular
+  useEffect(() => {
+    if (!activeEntregador || activeBatchOrders.length === 0) return;
+    const driverCoords =
+      liveDriverGps && isValidGeoCoord(liveDriverGps.lat, liveDriverGps.lng)
+        ? { lat: liveDriverGps.lat, lng: liveDriverGps.lng }
+        : typeof activeEntregador.lat === 'number' &&
+          typeof activeEntregador.lng === 'number' &&
+          isValidGeoCoord(activeEntregador.lat, activeEntregador.lng)
+        ? { lat: activeEntregador.lat, lng: activeEntregador.lng }
+        : null;
+    for (const order of activeBatchOrders) {
+      const loja = lojaById[order.lojaId];
+      void prefetchDeliveryOfflinePackage({
+        pedido: order,
+        loja,
+        entregadorId: activeEntregador.id,
+        driverCoords,
+      });
+    }
+  }, [activeEntregador, activeBatchOrders, lojaById, liveDriverGps, isOnline]);
+
   void simulatingGpsForId;
   void onToggleSimulatingGps;
   void onDeclineOrder;
+  void offlinePkgVersion;
 
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-gradient-to-b from-[#FFF1E5] via-[#FFF7F0] to-[#FFECDD] pb-16">
+      {/* Faixa compacta VERMELHA no topo quando o sinal sumir — não trava o app */}
+      {!isOnline && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="sticky top-0 z-40 w-full bg-red-600 text-white px-3.5 py-2 shadow-sm border-b border-red-700/60"
+        >
+          <div className="max-w-4xl mx-auto flex items-center justify-center gap-2 text-center">
+            <WifiOff className="w-4 h-4 text-white shrink-0" />
+            <p className="text-xs sm:text-[13px] font-extrabold leading-snug tracking-tight">
+              Você está sem internet. Conclua a entrega e volte para área com
+              cobertura.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Cabeçalho do Entregador — vibrante, compacto e profissional para celular */}
       <div className="bg-gradient-to-br from-[#FF7D1F] via-[#FF6A00] to-[#D94D00] text-white pt-3.5 pb-5 px-4 sm:px-6 rounded-b-[28px] shadow-lg shadow-[#FF6A00]/25 border-b border-[#FF9447]/35">
         <div className="max-w-4xl mx-auto space-y-3">
@@ -1583,28 +1642,14 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           </div>
         )}
 
-      {!isOnline ? (
-        <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 flex items-start gap-3">
-          <WifiOff className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-          <div className="text-xs text-amber-950 space-y-0.5">
-            <p className="font-extrabold text-[#FF6A00]">
-              Sinal fraco / Sem cobertura — Sua entrega continua aberta
-            </p>
-            <p>
-              Você continua vendo pedido, endereço, nome do cliente e mapa normalmente. Pode finalizar a entrega sem sinal — quando a conexão voltar, localização, status e entrega atualizam sozinhos
-              {pendingSyncCount > 0 ? ` (${pendingSyncCount} na fila).` : '.'}
-            </p>
-          </div>
+      {isOnline && pendingSyncCount > 0 && (
+        <div className="bg-emerald-50 border border-emerald-300 rounded-2xl px-4 py-3 flex items-center gap-3 text-xs text-emerald-900 font-bold">
+          <Wifi className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>
+            Internet restabelecida! Enviando automaticamente {pendingSyncCount}{' '}
+            registro(s) concluído(s) offline...
+          </span>
         </div>
-      ) : (
-        pendingSyncCount > 0 && (
-          <div className="bg-emerald-50 border border-emerald-300 rounded-2xl px-4 py-3 flex items-center gap-3 text-xs text-emerald-900 font-bold">
-            <Wifi className="w-4 h-4 text-emerald-600 shrink-0 animate-pulse" />
-            <span>
-              Sinal restabelecido! Atualizando {pendingSyncCount} registro(s) salvo(s) offline...
-            </span>
-          </div>
-        )
       )}
 
       {outdatedMapPacks.length > 0 && (
@@ -1996,8 +2041,15 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                         1000
                     )
                   : null;
+              const savedOfflinePkg = getOfflineDeliveryPackage(activeRun.id);
+              const hasHiddenDeliveryPin = Boolean(
+                activeRun.temCodigoEntrega ||
+                  extractPedidoPinHash(activeRun) ||
+                  savedOfflinePkg?.codigoEntregaHash
+              );
               const canMarkAtCustomer =
                 !customerCoordsValid ||
+                (!isOnline && hasHiddenDeliveryPin) ||
                 (customerDistanceMeters !== null &&
                   customerDistanceMeters <= DRIVER_GPS_ACTION_RADIUS_METERS);
 
@@ -2121,8 +2173,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                               type="button"
                               onClick={() => {
                                 setSelectedRunId(stop.pedido.id);
-                                setCodigoInput('');
-                                setCodigoErro(null);
                               }}
                               className={`text-left rounded-2xl p-3 border-2 transition-all cursor-pointer ${
                                 isSelected
@@ -2278,6 +2328,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                     <EntregadorRunMap
                       pedido={activeRun}
                       loja={lojaAtual}
+                      batchStops={activeBatchStops}
                       entregador={
                         hasLiveDriverCoords && liveLat !== null && liveLng !== null
                           ? { ...activeEntregador, lat: liveLat, lng: liveLng }
@@ -2391,26 +2442,36 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                         )}
                       </div>
                     ) : !chegouNoCliente ? (
-                      <div className="space-y-2">
+                      <div className="space-y-2.5">
                         <button
                           type="button"
                           disabled={busy || !canMarkAtCustomer}
-                          onClick={() => {
+                          onClick={async () => {
                             if (!canMarkAtCustomer) return;
                             if (onArrivedAtCustomer) {
-                              void onArrivedAtCustomer(
+                              await onArrivedAtCustomer(
                                 activeRun.id,
                                 activeEntregador.id,
                                 liveLat,
                                 liveLng
                               );
                             }
+                            if (hasHiddenDeliveryPin) {
+                              setPinModalPedido(activeRun);
+                            }
                           }}
-                          className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                          className="w-full h-14 px-4 rounded-2xl bg-[#FF6A00] hover:bg-[#E65F00] active:scale-[0.99] text-white text-base font-black flex items-center justify-center gap-2 shadow-md shadow-[#FF6A00]/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                         >
-                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          <CheckCircle2 className="w-5 h-5 shrink-0" />
                           {busy ? 'Registrando...' : 'Cheguei no Cliente'}
                         </button>
+                        {savedOfflinePkg && (
+                          <p className="text-[11px] font-semibold text-neutral-600 text-center">
+                            {savedOfflinePkg.mapReady
+                              ? 'Mapa e endereço salvos no celular para entrega sem internet'
+                              : 'Endereço salvo no celular · preparando mapa offline...'}
+                          </p>
+                        )}
                         {!canMarkAtCustomer && (
                           <p className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center">
                             {DRIVER_GPS_CUSTOMER_BLOCKED_MSG}
@@ -2418,99 +2479,80 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                         )}
                       </div>
                     ) : (
-                      <form
-                        onSubmit={async (e) => {
-                          e.preventDefault();
-                          if (!canMarkAtCustomer) {
-                            setCodigoErro(DRIVER_GPS_CUSTOMER_BLOCKED_MSG);
-                            return;
-                          }
-                          const trimmed = codigoInput.trim();
-                          if (
-                            activeRun.codigoEntrega &&
-                            (trimmed.length !== 4 ||
-                              trimmed !== activeRun.codigoEntrega)
-                          ) {
-                            setCodigoErro(
-                              'Código errado, peça o código de 4 dígitos ao cliente'
-                            );
-                            return;
-                          }
-                          setCodigoErro(null);
-                          const ok = await onDeliverOrder(
-                            activeRun.id,
-                            activeEntregador.id,
-                            trimmed,
-                            liveLat,
-                            liveLng
-                          );
-                          if (ok) {
-                            const isSecondaryStop = Number(activeRun.rotaOrdem ?? 1) > 1;
-                            const waitFeeCents = isSecondaryStop
-                              ? 0
-                              : toCents(activeRun.taxaEsperaLoja) > 0
-                              ? toCents(activeRun.taxaEsperaLoja)
-                              : activeRun.chegouLojaEm && activeRun.coletadoLojaEm
-                              ? calculateStoreWaitFee(
-                                  activeRun.chegouLojaEm,
-                                  activeRun.coletadoLojaEm
-                                ).feeCents
-                              : 0;
-                            const totalCents =
-                              Math.max(0, toCents(activeRun.valorEntregador)) +
-                              Math.max(0, waitFeeCents);
-                            setEntregaConfirmadaInfo({
-                              pedidoId: activeRun.id,
-                              valor: activeRun.valorEntregador,
-                              taxaEsperaLoja: fromCents(waitFeeCents).toFixed(2),
-                              totalRecebido: fromCents(totalCents).toFixed(2),
-                              offlinePending: !isOnline,
-                            });
-                            setCodigoInput('');
-                            setCodigoErro(null);
-                          } else {
-                            setCodigoErro(
-                              'Código errado, peça o código de 4 dígitos ao cliente'
-                            );
-                          }
-                        }}
-                        className="space-y-2.5"
-                      >
-                        {activeRun.codigoEntrega && (
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            maxLength={4}
-                            value={codigoInput}
-                            onChange={(e) => {
-                              setCodigoInput(
-                                e.target.value.replace(/\D/g, '').slice(0, 4)
-                              );
-                              if (codigoErro) setCodigoErro(null);
+                      <div className="space-y-2.5">
+                        {hasHiddenDeliveryPin ? (
+                          <button
+                            type="button"
+                            disabled={busy || !canMarkAtCustomer}
+                            onClick={() => {
+                              if (!canMarkAtCustomer) return;
+                              setPinModalPedido(activeRun);
                             }}
-                            placeholder="Código de 4 dígitos do cliente"
-                            className="w-full h-12 px-4 rounded-xl border-2 border-[#FFD6BA] bg-[#FFF8F3] text-center text-lg font-mono-num font-black tracking-[0.25em] text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                          />
+                            className="w-full h-14 px-4 rounded-2xl bg-[#FF6A00] hover:bg-[#E65F00] active:scale-[0.99] text-white text-base font-black flex items-center justify-center gap-2 shadow-md shadow-[#FF6A00]/25 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            <Lock className="w-5 h-5 shrink-0" />
+                            Digitar Código de 4 Números
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy || !canMarkAtCustomer}
+                            onClick={async () => {
+                              if (!canMarkAtCustomer) return;
+                              const ok = await onDeliverOrder(
+                                activeRun.id,
+                                activeEntregador.id,
+                                '',
+                                liveLat,
+                                liveLng
+                              );
+                              if (ok) {
+                                const isSecondaryStop =
+                                  Number(activeRun.rotaOrdem ?? 1) > 1;
+                                const waitFeeCents = isSecondaryStop
+                                  ? 0
+                                  : toCents(activeRun.taxaEsperaLoja) > 0
+                                  ? toCents(activeRun.taxaEsperaLoja)
+                                  : activeRun.chegouLojaEm &&
+                                    activeRun.coletadoLojaEm
+                                  ? calculateStoreWaitFee(
+                                      activeRun.chegouLojaEm,
+                                      activeRun.coletadoLojaEm
+                                    ).feeCents
+                                  : 0;
+                                const totalCents =
+                                  Math.max(
+                                    0,
+                                    toCents(activeRun.valorEntregador)
+                                  ) + Math.max(0, waitFeeCents);
+                                setEntregaConfirmadaInfo({
+                                  pedidoId: activeRun.id,
+                                  valor: activeRun.valorEntregador,
+                                  taxaEsperaLoja:
+                                    fromCents(waitFeeCents).toFixed(2),
+                                  totalRecebido:
+                                    fromCents(totalCents).toFixed(2),
+                                  offlinePending: !isOnline,
+                                });
+                              }
+                            }}
+                            className="w-full h-14 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-base font-black flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-5 h-5 shrink-0" />
+                            {busy ? 'Finalizando...' : 'Entrega Concluída'}
+                          </button>
                         )}
-                        {codigoErro && (
-                          <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-center">
-                            {codigoErro}
-                          </p>
-                        )}
-                        <button
-                          type="submit"
-                          disabled={busy || !canMarkAtCustomer}
-                          className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          {busy ? 'Finalizando...' : 'Entrega Concluída'}
-                        </button>
+                        <p className="text-[11px] font-semibold text-neutral-600 text-center">
+                          {hasHiddenDeliveryPin
+                            ? 'Peça os 4 números na tela do cliente para liberar a entrega — funciona mesmo sem internet.'
+                            : 'Confirme ao entregar o pedido ao cliente.'}
+                        </p>
                         {!canMarkAtCustomer && (
                           <p className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center">
                             {DRIVER_GPS_CUSTOMER_BLOCKED_MSG}
                           </p>
                         )}
-                      </form>
+                      </div>
                     )}
                   </div>
 
@@ -3752,6 +3794,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
               ? data.lojas.find((l) => l.id === activeRun.lojaId)
               : undefined
           }
+          batchStops={activeBatchStops}
           entregador={
             liveDriverGps && isValidGeoCoord(liveDriverGps.lat, liveDriverGps.lng)
               ? {
@@ -3773,6 +3816,66 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           onOpenOfflineMaps={() => setOfflineMapsModalOpen(true)}
         />
       )}
+
+      <OfflineDeliveryPinModal
+        open={Boolean(pinModalPedido)}
+        pedido={pinModalPedido}
+        isOnline={isOnline}
+        busy={busy}
+        onClose={() => setPinModalPedido(null)}
+        onConfirmDelivery={async (pin4) => {
+          if (!pinModalPedido || !activeEntregador) {
+            return { ok: false, error: DELIVERY_PIN_ERROR_MSG };
+          }
+          const deliveryLat =
+            liveDriverGps?.lat ??
+            (isValidGeoCoord(activeEntregador.lat, activeEntregador.lng)
+              ? activeEntregador.lat
+              : null);
+          const deliveryLng =
+            liveDriverGps?.lng ??
+            (isValidGeoCoord(activeEntregador.lat, activeEntregador.lng)
+              ? activeEntregador.lng
+              : null);
+          const ok = await onDeliverOrder(
+            pinModalPedido.id,
+            activeEntregador.id,
+            pin4,
+            deliveryLat,
+            deliveryLng
+          );
+          if (!ok) {
+            return { ok: false, error: DELIVERY_PIN_ERROR_MSG };
+          }
+          const isSecondaryStop = Number(pinModalPedido.rotaOrdem ?? 1) > 1;
+          const waitFeeCents = isSecondaryStop
+            ? 0
+            : toCents(pinModalPedido.taxaEsperaLoja) > 0
+            ? toCents(pinModalPedido.taxaEsperaLoja)
+            : pinModalPedido.chegouLojaEm && pinModalPedido.coletadoLojaEm
+            ? calculateStoreWaitFee(
+                pinModalPedido.chegouLojaEm,
+                pinModalPedido.coletadoLojaEm
+              ).feeCents
+            : 0;
+          const totalCents =
+            Math.max(0, toCents(pinModalPedido.valorEntregador)) +
+            Math.max(0, waitFeeCents);
+          const remainingStopsCount = activeBatchStops.filter(
+            (s) => s.pedido.id !== pinModalPedido.id
+          ).length;
+          const summary: DeliverySuccessSummary = {
+            pedidoId: pinModalPedido.id,
+            clienteNome: pinModalPedido.clienteNome || 'Cliente',
+            valorEntregador: pinModalPedido.valorEntregador,
+            taxaEsperaLoja: fromCents(waitFeeCents).toFixed(2),
+            totalRecebido: fromCents(totalCents).toFixed(2),
+            offlinePending: !isOnline,
+            remainingStopsCount,
+          };
+          return { ok: true, summary };
+        }}
+      />
 
       <OfflineRegionMapModal
         open={offlineMapsModalOpen}

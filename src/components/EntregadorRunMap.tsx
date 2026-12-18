@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowUp,
   Box,
+  CheckCircle2,
   Compass,
   CornerUpLeft,
   CornerUpRight,
@@ -19,6 +20,8 @@ import {
   Plus,
   RotateCcw,
   Sun,
+  Volume2,
+  VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -26,6 +29,7 @@ import {
   ALEGRE_ES_CENTER,
   type Entregador,
   type Loja,
+  type OrderedBatchStop,
   type Pedido,
   haversineKm,
 } from '../types/btm.ts';
@@ -41,11 +45,28 @@ import {
   saveDriverMapTheme,
 } from '../lib/offline-map-packs.ts';
 import { isValidNonZeroCoords } from '../lib/geo-validation.ts';
+import {
+  GPS_FEMALE_VOICE_PROFILES,
+  GPS_VOICE_CONFIG_EVENT,
+  type GpsFemaleVoiceStyle,
+  type GpsVoicePackConfig,
+  buildNavigationVoicePhrase,
+  getActiveFemaleVoiceSummary,
+  installOfflineFemaleVoicePack,
+  preloadFemaleGpsVoices,
+  readGpsVoiceConfig,
+  saveGpsVoiceConfig,
+  speakFemaleGpsInstruction,
+  speakFemaleVoiceSample,
+  stopGpsVoiceSpeech,
+} from '../lib/gps-voice-navigation.ts';
 
 export interface EntregadorRunMapProps {
   pedido?: Pedido | null;
   loja?: Loja;
   entregador: Entregador;
+  /** Todas as paradas ativas da rota (1 a 3 pedidos) para exibir pins numerados e voz multi-parada */
+  batchStops?: OrderedBatchStop[];
   isOnline: boolean;
   /** Direção em graus (0 = Norte, 90 = Leste, 180 = Sul, 270 = Oeste) vinda do GPS */
   driverHeading?: number | null;
@@ -93,6 +114,23 @@ function lerpAngleDeg(current: number, target: number, factor: number): number {
   return normalizeDeg(current + diff * factor);
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function svgNode<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string>,
+  text?: string
+): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    node.setAttribute(k, v);
+  }
+  if (text !== undefined) {
+    node.textContent = text;
+  }
+  return node;
+}
+
 function createMotoMarkerElement(): HTMLDivElement {
   const el = document.createElement('div');
   el.className = 'btm-moto-marker';
@@ -102,52 +140,181 @@ function createMotoMarkerElement(): HTMLDivElement {
   el.style.alignItems = 'center';
   el.style.justifyContent = 'center';
   el.style.pointerEvents = 'none';
-  // Motinha laranja vista de cima com farol à frente e caixinha de entrega laranja atrás (zero pontinho azul!)
-  el.innerHTML = `
-    <svg width="54" height="64" viewBox="0 0 54 64" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 5px 8px rgba(0,0,0,0.38));">
-      <!-- Cone luminoso do farol indicando direção -->
-      <path d="M27 2 L14 19 L40 19 Z" fill="url(#btmHeadlightGlow)" />
-      <!-- Halo pulsante laranja da marca -->
-      <circle cx="27" cy="34" r="22" fill="#FF6A00" fill-opacity="0.16" stroke="#FF6A00" stroke-opacity="0.45" stroke-width="1.5" />
-      <!-- Pneu dianteiro -->
-      <rect x="24" y="10" width="6" height="11" rx="3" fill="#1F242D" stroke="#FFFFFF" stroke-width="1" />
-      <!-- Farol dianteiro brilhante -->
-      <ellipse cx="27" cy="17.5" rx="3.8" ry="2.2" fill="#FFF7D6" stroke="#FF6A00" stroke-width="1" />
-      <!-- Guidão + retrovisores -->
-      <path d="M14 23 C19 20, 35 20, 40 23" stroke="#1F242D" stroke-width="3.2" stroke-linecap="round" />
-      <circle cx="14" cy="23" r="2.2" fill="#FF6A00" stroke="#1F242D" stroke-width="1" />
-      <circle cx="40" cy="23" r="2.2" fill="#FF6A00" stroke="#1F242D" stroke-width="1" />
-      <!-- Carenagem frontal laranja -->
-      <path d="M20 21 C20 17, 34 17, 34 21 L33 35 C33 38, 21 38, 21 35 Z" fill="#FF6A00" stroke="#FFFFFF" stroke-width="1.4" />
-      <!-- Pneu traseiro -->
-      <rect x="23.5" y="49" width="7" height="11" rx="3.5" fill="#1F242D" stroke="#FFFFFF" stroke-width="1" />
-      <!-- Piloto (ombros escuros + capacete laranja/branco) -->
-      <ellipse cx="27" cy="31" rx="8.5" ry="5.5" fill="#262A34" stroke="#FFFFFF" stroke-width="1" />
-      <circle cx="27" cy="29.5" r="5.5" fill="#FF7D1F" stroke="#FFFFFF" stroke-width="1.4" />
-      <path d="M23.5 26.5 C25.5 25, 28.5 25, 30.5 26.5" stroke="#1F242D" stroke-width="2" stroke-linecap="round" />
-      <!-- Caixinha / baú de entrega laranja atrás da moto -->
-      <rect x="17" y="37" width="20" height="16" rx="3.5" fill="#FF5500" stroke="#FFFFFF" stroke-width="1.8" />
-      <!-- Faixa refletiva branca/amarela no baú -->
-      <rect x="19.5" y="40" width="15" height="2.6" rx="1.2" fill="#FFE066" />
-      <rect x="21" y="45" width="12" height="4.5" rx="1.4" fill="#FFFFFF" fill-opacity="0.92" />
-      <text x="27" y="48.5" text-anchor="middle" font-size="4.4" font-weight="900" font-family="system-ui, sans-serif" fill="#FF5500">BTM</text>
-      <defs>
-        <linearGradient id="btmHeadlightGlow" x1="27" y1="2" x2="27" y2="19" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stop-color="#FF9E44" stop-opacity="0" />
-          <stop offset="100%" stop-color="#FF6A00" stop-opacity="0.55" />
-        </linearGradient>
-      </defs>
-    </svg>
-  `;
+
+  // Motinha laranja construída via DOM SVG seguro (zero innerHTML, zero pontinho azul)
+  const svg = svgNode('svg', {
+    width: '54',
+    height: '64',
+    viewBox: '0 0 54 64',
+    fill: 'none',
+  });
+  svg.style.filter = 'drop-shadow(0 5px 8px rgba(0,0,0,0.38))';
+
+  const defs = svgNode('defs', {});
+  const grad = svgNode('linearGradient', {
+    id: 'btmHeadlightGlow',
+    x1: '27',
+    y1: '2',
+    x2: '27',
+    y2: '19',
+    gradientUnits: 'userSpaceOnUse',
+  });
+  grad.appendChild(
+    svgNode('stop', { offset: '0%', 'stop-color': '#FF9E44', 'stop-opacity': '0' })
+  );
+  grad.appendChild(
+    svgNode('stop', { offset: '100%', 'stop-color': '#FF6A00', 'stop-opacity': '0.55' })
+  );
+  defs.appendChild(grad);
+  svg.appendChild(defs);
+
+  svg.appendChild(svgNode('path', { d: 'M27 2 L14 19 L40 19 Z', fill: 'url(#btmHeadlightGlow)' }));
+  svg.appendChild(
+    svgNode('circle', {
+      cx: '27',
+      cy: '34',
+      r: '22',
+      fill: '#FF6A00',
+      'fill-opacity': '0.16',
+      stroke: '#FF6A00',
+      'stroke-opacity': '0.45',
+      'stroke-width': '1.5',
+    })
+  );
+  svg.appendChild(
+    svgNode('rect', {
+      x: '24',
+      y: '10',
+      width: '6',
+      height: '11',
+      rx: '3',
+      fill: '#1F242D',
+      stroke: '#FFFFFF',
+      'stroke-width': '1',
+    })
+  );
+  svg.appendChild(
+    svgNode('ellipse', {
+      cx: '27',
+      cy: '17.5',
+      rx: '3.8',
+      ry: '2.2',
+      fill: '#FFF7D6',
+      stroke: '#FF6A00',
+      'stroke-width': '1',
+    })
+  );
+  svg.appendChild(
+    svgNode('path', {
+      d: 'M14 23 C19 20, 35 20, 40 23',
+      stroke: '#1F242D',
+      'stroke-width': '3.2',
+      'stroke-linecap': 'round',
+    })
+  );
+  svg.appendChild(svgNode('circle', { cx: '14', cy: '23', r: '2.2', fill: '#FF6A00', stroke: '#1F242D', 'stroke-width': '1' }));
+  svg.appendChild(svgNode('circle', { cx: '40', cy: '23', r: '2.2', fill: '#FF6A00', stroke: '#1F242D', 'stroke-width': '1' }));
+  svg.appendChild(
+    svgNode('path', {
+      d: 'M20 21 C20 17, 34 17, 34 21 L33 35 C33 38, 21 38, 21 35 Z',
+      fill: '#FF6A00',
+      stroke: '#FFFFFF',
+      'stroke-width': '1.4',
+    })
+  );
+  svg.appendChild(
+    svgNode('rect', {
+      x: '23.5',
+      y: '49',
+      width: '7',
+      height: '11',
+      rx: '3.5',
+      fill: '#1F242D',
+      stroke: '#FFFFFF',
+      'stroke-width': '1',
+    })
+  );
+  svg.appendChild(
+    svgNode('ellipse', {
+      cx: '27',
+      cy: '31',
+      rx: '8.5',
+      ry: '5.5',
+      fill: '#262A34',
+      stroke: '#FFFFFF',
+      'stroke-width': '1',
+    })
+  );
+  svg.appendChild(
+    svgNode('circle', {
+      cx: '27',
+      cy: '29.5',
+      r: '5.5',
+      fill: '#FF7D1F',
+      stroke: '#FFFFFF',
+      'stroke-width': '1.4',
+    })
+  );
+  svg.appendChild(
+    svgNode('path', {
+      d: 'M23.5 26.5 C25.5 25, 28.5 25, 30.5 26.5',
+      stroke: '#1F242D',
+      'stroke-width': '2',
+      'stroke-linecap': 'round',
+    })
+  );
+  svg.appendChild(
+    svgNode('rect', {
+      x: '17',
+      y: '37',
+      width: '20',
+      height: '16',
+      rx: '3.5',
+      fill: '#FF5500',
+      stroke: '#FFFFFF',
+      'stroke-width': '1.8',
+    })
+  );
+  svg.appendChild(svgNode('rect', { x: '19.5', y: '40', width: '15', height: '2.6', rx: '1.2', fill: '#FFE066' }));
+  svg.appendChild(
+    svgNode('rect', {
+      x: '21',
+      y: '45',
+      width: '12',
+      height: '4.5',
+      rx: '1.4',
+      fill: '#FFFFFF',
+      'fill-opacity': '0.92',
+    })
+  );
+  svg.appendChild(
+    svgNode(
+      'text',
+      {
+        x: '27',
+        y: '48.5',
+        'text-anchor': 'middle',
+        'font-size': '4.4',
+        'font-weight': '900',
+        'font-family': 'system-ui, sans-serif',
+        fill: '#FF5500',
+      },
+      'BTM'
+    )
+  );
+
+  el.appendChild(svg);
   return el;
 }
 
 function createPinMarkerElement(params: {
   label: string;
-  variant: 'store' | 'customer';
+  variant: 'store' | 'customer' | 'upcoming';
+  stopBadge?: number;
 }): HTMLDivElement {
-  const { label, variant } = params;
+  const { label, variant, stopBadge } = params;
   const isStore = variant === 'store';
+  const isUpcoming = variant === 'upcoming';
   const el = document.createElement('div');
   el.style.display = 'flex';
   el.style.flexDirection = 'column';
@@ -156,8 +323,8 @@ function createPinMarkerElement(params: {
   el.style.transform = 'translateY(-14px)';
 
   const badge = document.createElement('span');
-  badge.textContent = label;
-  badge.style.maxWidth = '136px';
+  badge.textContent = stopBadge ? `${stopBadge}ª · ${label}` : label;
+  badge.style.maxWidth = '144px';
   badge.style.overflow = 'hidden';
   badge.style.textOverflow = 'ellipsis';
   badge.style.whiteSpace = 'nowrap';
@@ -171,6 +338,10 @@ function createPinMarkerElement(params: {
     badge.style.background = '#FFFFFF';
     badge.style.color = '#D94D00';
     badge.style.border = '1.5px solid #FF6A00';
+  } else if (isUpcoming) {
+    badge.style.background = '#FF6A00';
+    badge.style.color = '#FFFFFF';
+    badge.style.border = '1.5px solid #FFFFFF';
   } else {
     badge.style.background = '#059669';
     badge.style.color = '#FFFFFF';
@@ -185,14 +356,54 @@ function createPinMarkerElement(params: {
   pin.style.alignItems = 'center';
   pin.style.justifyContent = 'center';
   pin.style.boxShadow = '0 4px 12px rgba(0,0,0,0.34)';
+  pin.style.border = '2.5px solid #FFFFFF';
+
   if (isStore) {
     pin.style.background = '#FF6A00';
-    pin.style.border = '2.5px solid #FFFFFF';
-    pin.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"/></svg>`;
+    const icon = svgNode('svg', {
+      width: '15',
+      height: '15',
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: '#FFFFFF',
+      'stroke-width': '2.4',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    });
+    for (const d of [
+      'm2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7',
+      'M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8',
+      'M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4',
+      'M2 7h20',
+    ]) {
+      icon.appendChild(svgNode('path', { d }));
+    }
+    pin.appendChild(icon);
+  } else if (stopBadge) {
+    pin.style.background = isUpcoming ? '#FF6A00' : '#059669';
+    pin.style.color = '#FFFFFF';
+    pin.style.fontSize = '13px';
+    pin.style.fontWeight = '900';
+    pin.textContent = String(stopBadge);
   } else {
     pin.style.background = '#059669';
-    pin.style.border = '2.5px solid #FFFFFF';
-    pin.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
+    const icon = svgNode('svg', {
+      width: '15',
+      height: '15',
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: '#FFFFFF',
+      'stroke-width': '2.4',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    });
+    icon.appendChild(svgNode('path', { d: 'M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8' }));
+    icon.appendChild(
+      svgNode('path', {
+        d: 'M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+      })
+    );
+    pin.appendChild(icon);
   }
 
   const tip = document.createElement('div');
@@ -200,7 +411,7 @@ function createPinMarkerElement(params: {
   tip.style.height = '0';
   tip.style.borderLeft = '6px solid transparent';
   tip.style.borderRight = '6px solid transparent';
-  tip.style.borderTop = isStore ? '8px solid #FF6A00' : '8px solid #059669';
+  tip.style.borderTop = isStore || isUpcoming ? '8px solid #FF6A00' : '8px solid #059669';
   tip.style.marginTop = '-1px';
 
   el.appendChild(badge);
@@ -374,6 +585,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   pedido = null,
   loja,
   entregador,
+  batchStops = [],
   isOnline,
   driverHeading = null,
   driverSpeed = null,
@@ -401,6 +613,10 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const [theme, setTheme] = useState<DriverMapTheme>(() =>
     getSavedDriverMapTheme()
   );
+  const [voiceConfig, setVoiceConfig] = useState<GpsVoicePackConfig>(() =>
+    readGpsVoiceConfig()
+  );
+  const [voicePanelOpen, setVoicePanelOpen] = useState(false);
   const [is3D, setIs3D] = useState(true);
   const [followMode, setFollowMode] = useState(true);
   const [headingDeg, setHeadingDeg] = useState<number>(0);
@@ -430,7 +646,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const motoMarkerRef = useRef<maplibregl.Marker | null>(null);
   const storeMarkerRef = useRef<maplibregl.Marker | null>(null);
-  const customerMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const customerMarkersRef = useRef<maplibregl.Marker[]>([]);
   const prevPosRef = useRef<{ lat: number; lng: number } | null>(null);
   const headingRef = useRef<number>(0);
   const followModeRef = useRef<boolean>(true);
@@ -439,6 +655,18 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const activeCoordsRef = useRef<[number, number][]>([]);
   const nextCoordsRef = useRef<[number, number][]>([]);
   const lastStyleThemeRef = useRef<DriverMapTheme>(theme);
+  const lastVoiceRouteKeyRef = useRef<string>('');
+  const lastVoiceArrivalKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    preloadFemaleGpsVoices();
+    const onVoiceCfg = () => setVoiceConfig(readGpsVoiceConfig());
+    window.addEventListener(GPS_VOICE_CONFIG_EVENT, onVoiceCfg);
+    return () => {
+      window.removeEventListener(GPS_VOICE_CONFIG_EVENT, onVoiceCfg);
+      stopGpsVoiceSpeech();
+    };
+  }, []);
 
   useEffect(() => {
     followModeRef.current = followMode;
@@ -674,8 +902,11 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       motoMarkerRef.current = null;
       storeMarkerRef.current?.remove();
       storeMarkerRef.current = null;
-      customerMarkerRef.current?.remove();
-      customerMarkerRef.current = null;
+      for (const mk of customerMarkersRef.current) {
+        mk.remove();
+      }
+      customerMarkersRef.current = [];
+      stopGpsVoiceSpeech();
       mapInstance?.remove();
       mapRef.current = null;
       setMapReady(false);
@@ -731,7 +962,20 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     }
   }, [driverPos.lat, driverPos.lng, headingDeg]);
 
-  // Atualiza marcadores da Loja e do Cliente
+  const multiStopSignature = useMemo(
+    () =>
+      batchStops
+        .map(
+          (s) =>
+            `${s.stopNumber}:${s.pedido.id}:${s.pedido.destinoLat.toFixed(
+              5
+            )},${s.pedido.destinoLng.toFixed(5)}`
+        )
+        .join('|'),
+    [batchStops]
+  );
+
+  // Atualiza marcadores da Loja e de todos os Clientes (1 a 3 paradas numeradas)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -751,19 +995,42 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         .addTo(map);
     }
 
-    customerMarkerRef.current?.remove();
-    customerMarkerRef.current = null;
-    if (customerPos && pedido) {
+    for (const marker of customerMarkersRef.current) {
+      marker.remove();
+    }
+    customerMarkersRef.current = [];
+
+    if (batchStops.length > 1) {
+      for (const stop of batchStops) {
+        if (!isValidNonZeroCoords(stop.pedido.destinoLat, stop.pedido.destinoLng)) {
+          continue;
+        }
+        const isCurrent = pedido && stop.pedido.id === pedido.id;
+        const stopEl = createPinMarkerElement({
+          label: stop.pedido.clienteNome || `Cliente #${stop.pedido.id}`,
+          variant: isCurrent ? 'customer' : 'upcoming',
+          stopBadge: stop.stopNumber,
+        });
+        const marker = new maplibregl.Marker({
+          element: stopEl,
+          anchor: 'bottom',
+        })
+          .setLngLat([stop.pedido.destinoLng, stop.pedido.destinoLat])
+          .addTo(map);
+        customerMarkersRef.current.push(marker);
+      }
+    } else if (customerPos && pedido) {
       const cliEl = createPinMarkerElement({
         label: pedido.clienteNome || 'Cliente',
         variant: 'customer',
       });
-      customerMarkerRef.current = new maplibregl.Marker({
+      const marker = new maplibregl.Marker({
         element: cliEl,
         anchor: 'bottom',
       })
         .setLngLat([customerPos.lng, customerPos.lat])
         .addTo(map);
+      customerMarkersRef.current.push(marker);
     }
   }, [
     mapReady,
@@ -772,7 +1039,10 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     loja?.nome,
     customerPos?.lat,
     customerPos?.lng,
+    pedido?.id,
     pedido?.clienteNome,
+    multiStopSignature,
+    batchStops,
   ]);
 
   // Busca rota pelas ruas (online via OSRM + salva em IndexedDB; offline lê do cache ou linha direta)
@@ -824,8 +1094,27 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           isOnline,
         });
         if (cancelled) return;
+
+        // Em rota múltipla (2 ou 3 pedidos), traça também o preview pontilhado até as próximas paradas
+        const upcomingChain: [number, number][] = [];
+        if (batchStops.length > 1) {
+          const curIdx = batchStops.findIndex((s) => s.pedido.id === pedido.id);
+          const restStops =
+            curIdx >= 0
+              ? batchStops.slice(curIdx + 1)
+              : batchStops.filter((s) => s.pedido.id !== pedido.id);
+          if (restStops.length > 0) {
+            upcomingChain.push([customerPos.lng, customerPos.lat]);
+            for (const s of restStops) {
+              if (isValidNonZeroCoords(s.pedido.destinoLat, s.pedido.destinoLng)) {
+                upcomingChain.push([s.pedido.destinoLng, s.pedido.destinoLat]);
+              }
+            }
+          }
+        }
+
         setActiveRouteCoords(legCustomer.coordinates);
-        setNextRouteCoords([]);
+        setNextRouteCoords(upcomingChain);
         setActiveRouteSteps(legCustomer.steps);
         setRouteMetrics({
           toStoreKm: null,
@@ -840,7 +1129,16 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [pedido?.id, goingToStore, driverKey, storeKey, customerKey, isOnline]);
+  }, [
+    pedido?.id,
+    goingToStore,
+    driverKey,
+    storeKey,
+    customerKey,
+    isOnline,
+    multiStopSignature,
+    batchStops,
+  ]);
 
   // Sincroniza geometria das rotas nas camadas MapLibre
   useEffect(() => {
@@ -886,6 +1184,11 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     bounds.extend([driverPos.lng, driverPos.lat]);
     if (storePos) bounds.extend([storePos.lng, storePos.lat]);
     if (customerPos) bounds.extend([customerPos.lng, customerPos.lat]);
+    for (const s of batchStops) {
+      if (isValidNonZeroCoords(s.pedido.destinoLat, s.pedido.destinoLng)) {
+        bounds.extend([s.pedido.destinoLng, s.pedido.destinoLat]);
+      }
+    }
     map.fitBounds(bounds, {
       padding: 64,
       pitch: is3DRef.current ? 45 : 0,
@@ -952,9 +1255,128 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
 
     return {
       step: upcoming,
+      distanceMeters: distToTurnMeters,
       distanceLabel: formatManeuverDistance(distToTurnMeters),
     };
   }, [pedido, activeRouteSteps, driverPos.lat, driverPos.lng]);
+
+  const currentBatchStopNumber = useMemo(() => {
+    if (!pedido || batchStops.length <= 1) return 1;
+    const found = batchStops.find((s) => s.pedido.id === pedido.id);
+    return found?.stopNumber ?? 1;
+  }, [pedido, batchStops]);
+
+  // Pacote de Voz Feminina: anuncia início da rota, troca entre 1–3 paradas, manobras e chegada
+  useEffect(() => {
+    if (!voiceConfig.enabled || !pedido) return;
+    const totalStops = Math.max(1, batchStops.length);
+    const routeKey = `${pedido.id}:${goingToStore ? 'store' : 'customer'}:${currentBatchStopNumber}/${totalStops}`;
+    if (lastVoiceRouteKeyRef.current !== routeKey) {
+      const hadPrevious = lastVoiceRouteKeyRef.current !== '';
+      lastVoiceRouteKeyRef.current = routeKey;
+      const targetName = goingToStore
+        ? loja?.nome || 'a loja'
+        : pedido.clienteNome || 'o cliente';
+      const phrase = buildNavigationVoicePhrase({
+        event:
+          hadPrevious && !goingToStore && totalStops > 1
+            ? 'next_stop'
+            : 'route_start',
+        targetName,
+        stopNumber: currentBatchStopNumber,
+        totalStops,
+      });
+      speakFemaleGpsInstruction(phrase, {
+        dedupeKey: `start:${routeKey}`,
+        chime: 'turn',
+      });
+    }
+  }, [
+    voiceConfig.enabled,
+    pedido?.id,
+    pedido?.clienteNome,
+    goingToStore,
+    loja?.nome,
+    currentBatchStopNumber,
+    batchStops.length,
+  ]);
+
+  useEffect(() => {
+    if (!voiceConfig.enabled || !pedido) return;
+    const targetDistMeters = activeDistKm * 1000;
+    const arrivalKey = `${pedido.id}:${goingToStore ? 'arr_store' : 'arr_customer'}`;
+
+    if (
+      Number.isFinite(targetDistMeters) &&
+      targetDistMeters > 0 &&
+      targetDistMeters <= 55 &&
+      lastVoiceArrivalKeyRef.current !== arrivalKey
+    ) {
+      lastVoiceArrivalKeyRef.current = arrivalKey;
+      const phrase = buildNavigationVoicePhrase({
+        event: goingToStore ? 'arrive_store' : 'arrive_customer',
+        targetName: goingToStore ? loja?.nome : pedido.clienteNome,
+      });
+      speakFemaleGpsInstruction(phrase, {
+        dedupeKey: arrivalKey,
+        chime: 'arrive',
+      });
+      return;
+    }
+
+    if (!nextManeuver) return;
+    const mDist = nextManeuver.distanceMeters;
+    const stepSig = `${pedido.id}:${nextManeuver.step.maneuverType}:${nextManeuver.step.modifier}:${nextManeuver.step.roadName}`;
+    if (mDist <= 85 && mDist >= 15) {
+      const phrase = buildNavigationVoicePhrase({
+        event: 'turn_now',
+        instruction: nextManeuver.step.instruction,
+        distanceMeters: mDist,
+      });
+      speakFemaleGpsInstruction(phrase, {
+        dedupeKey: `now:${stepSig}`,
+        chime: 'turn',
+      });
+    } else if (mDist <= 320 && mDist >= 160) {
+      const phrase = buildNavigationVoicePhrase({
+        event: 'turn_advance',
+        instruction: nextManeuver.step.instruction,
+        distanceMeters: mDist,
+      });
+      speakFemaleGpsInstruction(phrase, {
+        dedupeKey: `adv:${stepSig}`,
+        chime: 'none',
+      });
+    }
+  }, [
+    voiceConfig.enabled,
+    pedido?.id,
+    pedido?.clienteNome,
+    goingToStore,
+    loja?.nome,
+    activeDistKm,
+    nextManeuver,
+  ]);
+
+  const handleToggleVoiceEnabled = () => {
+    const nextEnabled = !voiceConfig.enabled;
+    const updated = saveGpsVoiceConfig({ enabled: nextEnabled });
+    setVoiceConfig(updated);
+    if (nextEnabled) {
+      speakFemaleGpsInstruction('Voz feminina do GPS ativada.', {
+        force: true,
+        chime: 'turn',
+      });
+    } else {
+      stopGpsVoiceSpeech();
+    }
+  };
+
+  const handleSelectVoiceStyle = (style: GpsFemaleVoiceStyle) => {
+    const updated = installOfflineFemaleVoicePack(style);
+    setVoiceConfig(updated);
+    speakFemaleVoiceSample(style);
+  };
 
   const speedKmh = useMemo(() => {
     if (typeof driverSpeed === 'number' && Number.isFinite(driverSpeed) && driverSpeed > 0.3) {
@@ -999,6 +1421,19 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
 
   return (
     <div className={wrapperClass}>
+      {isFullscreen && !isOnline && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="w-full bg-red-600 text-white px-3.5 py-2 flex items-center justify-center gap-2 text-center shrink-0 border-b border-red-700/60"
+        >
+          <WifiOff className="w-4 h-4 text-white shrink-0" />
+          <p className="text-xs font-extrabold leading-snug tracking-tight">
+            Você está sem internet. Conclua a entrega e volte para área com
+            cobertura.
+          </p>
+        </div>
+      )}
       {/* Barra superior estilo GPS 99 */}
       <div
         className={`px-3 py-2.5 flex items-center justify-between gap-2 shrink-0 ${
@@ -1029,12 +1464,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {!isOnline && (
-            <span className="inline-flex items-center gap-1 bg-amber-300 text-amber-950 font-black px-2 py-1 rounded-lg text-[10px]">
-              <WifiOff className="w-3 h-3" />
-              Offline
-            </span>
-          )}
           {onOpenOfflineMaps && (
             <button
               type="button"
@@ -1149,6 +1578,30 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
 
         {/* Controles flutuantes na direita (estilo 99) */}
         <div className="absolute top-3 right-3 z-20 flex flex-col gap-2">
+          {/* Botão Voz Feminina do GPS (liga/desliga + seletor de pacote offline) */}
+          <button
+            type="button"
+            onClick={() => setVoicePanelOpen((prev) => !prev)}
+            title="Pacote de voz feminina do GPS (PT-BR offline)"
+            aria-label="Configurar voz feminina do GPS"
+            className={`w-11 h-11 rounded-xl shadow-lg border flex flex-col items-center justify-center cursor-pointer transition-all active:scale-95 ${
+              voiceConfig.enabled
+                ? 'bg-[#FF6A00] border-white text-white'
+                : isDarkTheme
+                ? 'bg-[#241F2D] border-[#FF6A00]/50 text-neutral-300'
+                : 'bg-white border-[#FFD6BA] text-neutral-500'
+            }`}
+          >
+            {voiceConfig.enabled ? (
+              <Volume2 className="w-4 h-4" />
+            ) : (
+              <VolumeX className="w-4 h-4" />
+            )}
+            <span className="text-[8px] font-black leading-none mt-0.5">
+              {voiceConfig.enabled ? 'VOZ' : 'MUDO'}
+            </span>
+          </button>
+
           {/* Modo Claro Laranja (Dia) / Escuro Laranja (Noite) */}
           <button
             type="button"
@@ -1158,7 +1611,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                 ? 'Trocar para modo claro laranja (dia)'
                 : 'Trocar para modo escuro laranja (noite)'
             }
-            className={`w-10 h-10 rounded-xl shadow-lg border flex flex-col items-center justify-center cursor-pointer transition-all active:scale-95 ${
+            className={`w-11 h-11 rounded-xl shadow-lg border flex flex-col items-center justify-center cursor-pointer transition-all active:scale-95 ${
               isDarkTheme
                 ? 'bg-[#241F2D] border-[#FF6A00]/60 text-[#FFB27A]'
                 : 'bg-white border-[#FFD6BA] text-[#FF6A00]'
@@ -1293,6 +1746,107 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
             <span>{followMode ? 'Seguindo' : 'Seguir moto'}</span>
           </button>
         </div>
+
+        {/* Painel rápido do Pacote de Voz Feminina PT-BR (Offline e Online) */}
+        {voicePanelOpen && (
+          <div
+            className={`absolute bottom-16 left-3 right-3 sm:left-auto sm:right-3 sm:w-80 z-30 rounded-2xl shadow-2xl border-2 p-3.5 space-y-3 ${
+              isDarkTheme
+                ? 'bg-[#1D1924] border-[#FF6A00] text-white'
+                : 'bg-white border-[#FF6A00] text-neutral-900'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-black text-[#FF6A00] flex items-center gap-1.5">
+                  <Volume2 className="w-4 h-4 shrink-0" />
+                  Pacote de Voz Feminina (PT-BR)
+                </p>
+                <p
+                  className={`text-[10px] font-semibold truncate ${
+                    isDarkTheme ? 'text-neutral-300' : 'text-neutral-500'
+                  }`}
+                >
+                  {getActiveFemaleVoiceSummary().voiceName} · Offline ativo
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVoicePanelOpen(false)}
+                aria-label="Fechar painel de voz"
+                className="w-8 h-8 rounded-lg bg-[#FF6A00]/15 text-[#FF6A00] flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              {(Object.keys(GPS_FEMALE_VOICE_PROFILES) as GpsFemaleVoiceStyle[]).map(
+                (styleKey) => {
+                  const prof = GPS_FEMALE_VOICE_PROFILES[styleKey];
+                  const selected = voiceConfig.style === styleKey;
+                  return (
+                    <button
+                      key={styleKey}
+                      type="button"
+                      onClick={() => handleSelectVoiceStyle(styleKey)}
+                      className={`w-full text-left rounded-xl px-3 py-2 border transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                        selected
+                          ? 'bg-[#FF6A00] border-[#FF6A00] text-white'
+                          : isDarkTheme
+                          ? 'bg-white/5 border-white/10 text-neutral-100 hover:bg-white/10'
+                          : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-900 hover:bg-[#FFEEE2]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-black leading-tight truncate">
+                          {prof.name}
+                        </p>
+                        <p
+                          className={`text-[10px] font-medium truncate ${
+                            selected
+                              ? 'text-white/90'
+                              : isDarkTheme
+                              ? 'text-neutral-300'
+                              : 'text-neutral-600'
+                          }`}
+                        >
+                          {prof.subtitle}
+                        </p>
+                      </div>
+                      {selected && (
+                        <CheckCircle2 className="w-4 h-4 text-white shrink-0" />
+                      )}
+                    </button>
+                  );
+                }
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => speakFemaleVoiceSample(voiceConfig.style)}
+                className="h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E65F00] text-white text-xs font-black cursor-pointer"
+              >
+                Testar voz
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleVoiceEnabled}
+                className={`h-10 rounded-xl text-xs font-black cursor-pointer border ${
+                  voiceConfig.enabled
+                    ? isDarkTheme
+                      ? 'bg-white/10 border-white/20 text-white'
+                      : 'bg-neutral-100 border-neutral-200 text-neutral-800'
+                    : 'bg-emerald-600 border-emerald-600 text-white'
+                }`}
+              >
+                {voiceConfig.enabled ? 'Silenciar GPS' : 'Ativar Voz'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Rodapé resumido em tela cheia para sair rapidamente sem perder a corrida */}
