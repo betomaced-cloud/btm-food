@@ -8571,7 +8571,12 @@ export async function executeFirestoreApi<T = unknown>(
         updatedAt: coletadoTs,
       };
       await putDoc('pedidos', found.docId, patch);
-      return { ...pedido, ...patch } as T;
+      const updatedColPedido = { ...pedido, ...patch } as Pedido;
+      return (
+        callerCol.isAdm
+          ? updatedColPedido
+          : sanitizePedidoForDriver(updatedColPedido)
+      ) as T;
     }
 
     if (action === 'cheguei-loja' && method === 'POST') {

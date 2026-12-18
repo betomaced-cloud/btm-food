@@ -1,5 +1,8 @@
 import type { Loja, OrderItem, Pedido } from '../types/btm.ts';
-import { extractPedidoPinHash } from './delivery-pin.ts';
+import {
+  canDriverSeeCustomerName,
+  extractPedidoPinHash,
+} from './delivery-pin.ts';
 
 export const STORAGE_OFFLINE_DELIVERY_PACKAGES_KEY =
   'btm_offline_delivery_packages_v1';
@@ -146,7 +149,9 @@ export async function prefetchDeliveryOfflinePackage(params: {
       typeof loja?.lng === 'number' && Number.isFinite(loja.lng)
         ? loja.lng
         : existing?.lojaLng ?? pedido.destinoLng,
-    clienteNome: pedido.clienteNome || existing?.clienteNome || 'Cliente',
+    clienteNome: canDriverSeeCustomerName(pedido)
+      ? pedido.clienteNome || existing?.clienteNome || 'Cliente'
+      : '',
     enderecoEntrega: pedido.enderecoEntrega || existing?.enderecoEntrega || '',
     destinoLat: pedido.destinoLat,
     destinoLng: pedido.destinoLng,

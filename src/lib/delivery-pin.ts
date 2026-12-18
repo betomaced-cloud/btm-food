@@ -160,16 +160,54 @@ export function extractPedidoPinHash(pedido: {
   return '';
 }
 
+export const DRIVER_HIDDEN_CUSTOMER_LABEL = 'Nome liberado na coleta';
+
 /**
- * Strips the plaintext 4-digit delivery code before sending an order to the
- * driver's device, keeping only the non-reversible salted hash for offline
- * verification.
+ * The driver may only see the customer's real name after arriving at the store
+ * pickup (chegouLojaEm) or after collecting/delivering the order.
+ */
+export function canDriverSeeCustomerName(
+  pedido:
+    | Pick<
+        Pedido,
+        | 'chegouLojaEm'
+        | 'coletadoLojaEm'
+        | 'chegouClienteEm'
+        | 'entregueEm'
+        | 'status'
+      >
+    | null
+    | undefined
+): boolean {
+  if (!pedido) return false;
+  return Boolean(
+    pedido.chegouLojaEm ||
+      pedido.coletadoLojaEm ||
+      pedido.chegouClienteEm ||
+      pedido.entregueEm ||
+      pedido.status === 'ENTREGUE' ||
+      pedido.status === 'DEVOLVIDO' ||
+      pedido.status === 'NAO_DEVOLVIDO'
+  );
+}
+
+/**
+ * Strips sensitive customer fields before sending an order to the driver's
+ * device:
+ * - Never exposes the plaintext 4-digit delivery code (keeps only salted hash).
+ * - Hides the customer's name until the driver arrives at pickup (chegouLojaEm / coletadoLojaEm).
  */
 export function sanitizePedidoForDriver<T extends Pedido>(pedido: T): T {
   const hash = extractPedidoPinHash(pedido);
-  const hasCode = Boolean(hash || pedido.temCodigoEntrega || normalizeDeliveryPin4(pedido.codigoEntrega).length === 4);
+  const hasCode = Boolean(
+    hash ||
+      pedido.temCodigoEntrega ||
+      normalizeDeliveryPin4(pedido.codigoEntrega).length === 4
+  );
+  const revealCustomerName = canDriverSeeCustomerName(pedido);
   return {
     ...pedido,
+    clienteNome: revealCustomerName ? pedido.clienteNome : '',
     codigoEntrega: '',
     codigoEntregaHash: hash,
     temCodigoEntrega: hasCode,

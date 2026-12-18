@@ -99,6 +99,8 @@ import {
 } from './OfflineDeliveryPinModal.tsx';
 import {
   DELIVERY_PIN_ERROR_MSG,
+  DRIVER_HIDDEN_CUSTOMER_LABEL,
+  canDriverSeeCustomerName,
   extractPedidoPinHash,
 } from '../lib/delivery-pin.ts';
 import {
@@ -2195,7 +2197,9 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                 </span>
                               </div>
                               <p className="text-sm font-black mt-1.5 truncate">
-                                {stop.pedido.clienteNome || 'Cliente'}
+                                {canDriverSeeCustomerName(stop.pedido)
+                                  ? stop.pedido.clienteNome || 'Cliente'
+                                  : DRIVER_HIDDEN_CUSTOMER_LABEL}
                               </p>
                               <p
                                 className={`text-[11px] font-semibold truncate mt-0.5 ${
@@ -2248,7 +2252,9 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                           Endereço: {destinoHeadline}
                         </h2>
                         <p className="text-xs sm:text-sm font-bold text-neutral-700">
-                          Cliente: {activeRun.clienteNome || 'Cliente'} · Pedido #{activeRun.id}
+                          {canDriverSeeCustomerName(activeRun)
+                            ? `Cliente: ${activeRun.clienteNome || 'Cliente'} · Pedido #${activeRun.id}`
+                            : `Pedido #${activeRun.id} · Nome do cliente liberado ao chegar na coleta`}
                         </p>
                       </div>
 
@@ -2257,7 +2263,10 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] font-black uppercase tracking-wider text-[#E55600] inline-flex items-center gap-1.5">
                             <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                            Conferir Sacola · Pedido #{activeRun.id} ({activeRun.clienteNome || 'Cliente'})
+                            Conferir Sacola · Pedido #{activeRun.id}
+                            {canDriverSeeCustomerName(activeRun)
+                              ? ` (${activeRun.clienteNome || 'Cliente'})`
+                              : ' · Nome liberado na coleta'}
                           </span>
                           <span
                             className={`text-[10px] font-black px-2 py-0.5 rounded-lg ${
@@ -2567,9 +2576,10 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                       onSendMessage={handleSendOrderChatMessage}
                       climaRegistro={activeRun.climaRegistro}
                       defaultExpanded={Boolean(activeRun.coletadoLojaEm)}
+                      hideCustomerName={!canDriverSeeCustomerName(activeRun)}
                       title={
-                        activeRun.coletadoLojaEm
-                          ? `Chat com o Cliente (${activeRun.clienteNome}) — Pedido #${activeRun.id}`
+                        activeRun.coletadoLojaEm && canDriverSeeCustomerName(activeRun)
+                          ? `Chat com o Cliente (${activeRun.clienteNome || 'Cliente'}) — Pedido #${activeRun.id}`
                           : `Chat do Pedido #${activeRun.id}`
                       }
                       subtitle={
@@ -2577,7 +2587,11 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                           ? 'Você já saiu da loja com a entrega. Envie uma mensagem ou toque em um aviso rápido abaixo.'
                           : 'Se precisar, envie uma mensagem para o cliente sobre a retirada.'
                       }
-                      placeholder={`Mensagem para ${activeRun.clienteNome}...`}
+                      placeholder={
+                        canDriverSeeCustomerName(activeRun)
+                          ? `Mensagem para ${activeRun.clienteNome || 'o cliente'}...`
+                          : `Mensagem para o cliente do pedido #${activeRun.id}...`
+                      }
                       quickMessages={
                         activeRun.coletadoLojaEm
                           ? [
@@ -2829,7 +2843,10 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
                                   <p className="text-sm font-black text-neutral-950 truncate">
-                                    Pedido #{pedido.id} · {pedido.clienteNome || 'Cliente'}
+                                    Pedido #{pedido.id} ·{' '}
+                                    {canDriverSeeCustomerName(pedido)
+                                      ? pedido.clienteNome || 'Cliente'
+                                      : DRIVER_HIDDEN_CUSTOMER_LABEL}
                                   </p>
                                   <p className="text-xs font-semibold text-neutral-600 mt-0.5 break-words">
                                     {pedido.enderecoEntrega}
@@ -3043,7 +3060,9 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                     Cliente
                                   </span>
                                   <span className="block text-sm sm:text-base font-black text-neutral-950 truncate leading-tight mt-0.5">
-                                    {pedido.clienteNome || 'Cliente'}
+                                    {canDriverSeeCustomerName(pedido)
+                                      ? pedido.clienteNome || 'Cliente'
+                                      : DRIVER_HIDDEN_CUSTOMER_LABEL}
                                   </span>
                                 </div>
                               </div>

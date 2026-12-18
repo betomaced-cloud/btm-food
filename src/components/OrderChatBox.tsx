@@ -25,6 +25,7 @@ interface OrderChatBoxProps {
   subtitle?: string;
   placeholder?: string;
   quickMessages?: string[];
+  hideCustomerName?: boolean;
 }
 
 export const OrderChatBox: React.FC<OrderChatBoxProps> = ({
@@ -40,6 +41,7 @@ export const OrderChatBox: React.FC<OrderChatBoxProps> = ({
   subtitle,
   placeholder,
   quickMessages,
+  hideCustomerName = false,
 }) => {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [draft, setDraft] = useState('');
@@ -146,7 +148,10 @@ export const OrderChatBox: React.FC<OrderChatBoxProps> = ({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] opacity-85 mb-0.5">
                       <span className="font-extrabold break-words">
-                        {msg.remetenteNome} ({msg.remetenteTipo})
+                        {hideCustomerName && msg.remetenteTipo === 'CLIENTE'
+                          ? 'Cliente'
+                          : msg.remetenteNome}{' '}
+                        ({msg.remetenteTipo})
                       </span>
                       <span className="font-mono-num shrink-0">
                         {formatDateTime(msg.createdAt)}

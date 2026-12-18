@@ -20,7 +20,10 @@ import {
   OperationType,
 } from './firebase.ts';
 import type { BootstrapData } from '../types/btm.ts';
-import { sanitizePedidoForDriver } from './delivery-pin.ts';
+import {
+  canDriverSeeCustomerName,
+  sanitizePedidoForDriver,
+} from './delivery-pin.ts';
 
 type BootstrapCollectionKey =
   | 'lojas'
@@ -524,9 +527,17 @@ export function sanitizeBootstrapForPortal(
     );
 
   const scopedPedidoIds = new Set<number>(scopedPedidos.map((p) => Number(p.id)));
+  const revealedPedidoIds = new Set<number>();
   const relatedClientIds = new Set<number>();
+  const revealedClientIds = new Set<number>();
   for (const p of scopedPedidos) {
-    if (p.clienteId) relatedClientIds.add(Number(p.clienteId));
+    const pid = Number(p.id);
+    const cid = p.clienteId ? Number(p.clienteId) : 0;
+    if (cid) relatedClientIds.add(cid);
+    if (canDriverSeeCustomerName(p)) {
+      revealedPedidoIds.add(pid);
+      if (cid) revealedClientIds.add(cid);
+    }
   }
 
   const scopedLojas = data.lojas.map((l) => ({
@@ -543,11 +554,26 @@ export function sanitizeBootstrapForPortal(
 
   const scopedClientes = data.clientes
     .filter((c) => relatedClientIds.has(Number(c.id)))
-    .map((c) => ({
-      ...c,
-      cpf: '',
-      saldoCreditos: '0.00',
-    }));
+    .map((c) => {
+      const canSee = revealedClientIds.has(Number(c.id));
+      return {
+        ...c,
+        nome: canSee ? c.nome : '',
+        telefone: canSee ? c.telefone : '',
+        email: canSee ? c.email : '',
+        cpf: '',
+        saldoCreditos: '0.00',
+      };
+    });
+
+  const scopedMensagens = data.pedidoMensagens
+    .filter((m) => scopedPedidoIds.has(Number(m.pedidoId)))
+    .map((m) =>
+      m.remetenteTipo === 'CLIENTE' &&
+      !revealedPedidoIds.has(Number(m.pedidoId))
+        ? { ...m, remetenteNome: 'Cliente' }
+        : m
+    );
 
   return {
     ...data,
@@ -557,9 +583,7 @@ export function sanitizeBootstrapForPortal(
     clientes: scopedClientes,
     colaboradores: [],
     pedidos: scopedPedidos,
-    pedidoMensagens: data.pedidoMensagens.filter((m) =>
-      scopedPedidoIds.has(Number(m.pedidoId))
-    ),
+    pedidoMensagens: scopedMensagens,
     socios: [],
     registros: [],
     configuracoes: safeConfigs,

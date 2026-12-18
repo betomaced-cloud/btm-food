@@ -51,6 +51,10 @@ import {
 import { createEmailVerificationToken, encryptAdmSecret } from '../middleware/auth.ts';
 import { AMBIENTE } from '../lib/ambiente.ts';
 import {
+  canDriverSeeCustomerName,
+  extractPedidoPinHash,
+} from '../lib/delivery-pin.ts';
+import {
   checkHeavyRainOpenMeteo,
   HEAVY_RAIN_DIRT_ROAD_MSG,
   summarizeRegionalWeather,
@@ -1948,18 +1952,75 @@ export async function getBootstrapData(
       scopedRegistros = [];
       allColaboradores = [];
       scopedSocios = [];
-    } else if (callerPortal === 'ENTREGADOR' && callerTargetId) {
-      const myDriver = allEntregadores.find((e) => e.id === callerTargetId);
-      const myName = String(myDriver?.nome ?? '').trim().toLowerCase();
-      const myEmail = String(myDriver?.email ?? '').trim().toLowerCase();
-      scopedChamados = allChamados.filter((ch) => {
-        if (ch.origem !== 'ENTREGADOR') return false;
-        const rem = String(ch.remetenteNome ?? '').trim().toLowerCase();
-        return (
-          (Boolean(myName) && rem === myName) ||
-          (Boolean(myEmail) && rem.includes(myEmail))
-        );
+    } else if (callerPortal === 'ENTREGADOR') {
+      if (callerTargetId) {
+        const myDriver = allEntregadores.find((e) => e.id === callerTargetId);
+        const myName = String(myDriver?.nome ?? '').trim().toLowerCase();
+        const myEmail = String(myDriver?.email ?? '').trim().toLowerCase();
+        scopedChamados = allChamados.filter((ch) => {
+          if (ch.origem !== 'ENTREGADOR') return false;
+          const rem = String(ch.remetenteNome ?? '').trim().toLowerCase();
+          return (
+            (Boolean(myName) && rem === myName) ||
+            (Boolean(myEmail) && rem.includes(myEmail))
+          );
+        });
+      }
+      const revealedOrderIds = new Set<number>();
+      const revealedClientIds = new Set<number>();
+      allPedidos = allPedidos.map((p) => {
+        const checkObj = {
+          chegouLojaEm:
+            'chegouLojaEm' in p && p.chegouLojaEm
+              ? p.chegouLojaEm instanceof Date
+                ? p.chegouLojaEm.toISOString()
+                : String(p.chegouLojaEm)
+              : null,
+          coletadoLojaEm: p.coletadoLojaEm
+            ? p.coletadoLojaEm instanceof Date
+              ? p.coletadoLojaEm.toISOString()
+              : String(p.coletadoLojaEm)
+            : null,
+          chegouClienteEm:
+            'chegouClienteEm' in p && p.chegouClienteEm
+              ? p.chegouClienteEm instanceof Date
+                ? p.chegouClienteEm.toISOString()
+                : String(p.chegouClienteEm)
+              : null,
+          entregueEm: p.entregueEm ?? null,
+          status: p.status as 'EM_ENTREGA' | 'ENTREGUE' | 'DEVOLVIDO' | 'NAO_DEVOLVIDO' | 'PRONTO',
+        };
+        const canSee = canDriverSeeCustomerName(checkObj);
+        if (canSee) {
+          revealedOrderIds.add(p.id);
+          if (p.clienteId) revealedClientIds.add(p.clienteId);
+        }
+        const pinHash = extractPedidoPinHash({
+          id: p.id,
+          codigoEntrega: p.codigoEntrega,
+          codigoEntregaHash:
+            'codigoEntregaHash' in p
+              ? String((p as { codigoEntregaHash?: string | null }).codigoEntregaHash ?? '')
+              : null,
+        });
+        return {
+          ...p,
+          clienteNome: canSee ? p.clienteNome : '',
+          codigoEntrega: '',
+          codigoEntregaHash: pinHash,
+          temCodigoEntrega: Boolean(pinHash || p.codigoEntrega),
+        };
       });
+      allClientes = allClientes.map((c) =>
+        revealedClientIds.has(c.id)
+          ? c
+          : { ...c, nome: '', telefone: '', email: '' }
+      );
+      scopedMensagens = scopedMensagens.map((m) =>
+        m.remetenteTipo === 'CLIENTE' && !revealedOrderIds.has(m.pedidoId)
+          ? { ...m, remetenteNome: 'Cliente' }
+          : m
+      );
     }
 
     const maintenanceMode =

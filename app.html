@@ -6,7 +6,7 @@
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover, interactive-widget=resizes-content" />
-    <title>BTMFood</title>
+    <title>BTM Food - Delivery em todo Espírito Santo</title>
     <meta name="robots" content="index, follow" />
     <meta name="googlebot" content="index, follow" />
     <link rel="manifest" href="/manifest-cliente.json" />
@@ -18,14 +18,38 @@
     <meta name="apple-mobile-web-app-title" content="BTMFood" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta name="format-detection" content="telephone=no" />
-    <meta name="description" content="Peça comida nos melhores restaurantes da sua cidade" />
-    <meta property="og:title" content="BTMFood" />
-    <meta property="og:description" content="Peça comida nos melhores restaurantes da sua cidade" />
+    <meta name="description" content="BTM Food - Peça delivery na loja mais perto de você em todo Espírito Santo." />
+    <meta property="og:title" content="BTM Food - Delivery em todo Espírito Santo" />
+    <meta property="og:description" content="BTM Food - Peça delivery na loja mais perto de você em todo Espírito Santo." />
+    <meta property="og:site_name" content="BTM Food" />
     <meta property="og:url" content="https://btmfood.com.br/" />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="/icon-512.png?v=20261209" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="BTM Food - Delivery em todo Espírito Santo" />
+    <meta name="twitter:description" content="BTM Food - Peça delivery na loja mais perto de você em todo Espírito Santo." />
     <link rel="canonical" href="https://btmfood.com.br/" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "BTM Food - Delivery em todo Espírito Santo",
+        "alternateName": "BTM Food",
+        "url": "https://btmfood.com.br/",
+        "applicationCategory": "LifestyleApplication",
+        "operatingSystem": "All",
+        "description": "BTM Food - Peça delivery na loja mais perto de você em todo Espírito Santo.",
+        "areaServed": {
+          "@type": "State",
+          "name": "Espírito Santo"
+        },
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "BRL"
+        }
+      }
+    </script>
     <link rel="shortcut icon" href="/favicon.ico?v=20261209" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=20261209" />
     <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png?v=20261209" />
@@ -84,9 +108,21 @@
           var p = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase();
           var h = (window.location.hostname || '').toLowerCase();
           var isOfficialHost = h === 'btmfood.com.br' || h === 'www.btmfood.com.br';
-          var isPrivatePage = p === '/adm' || p === '/admin';
+          var isPrivatePage =
+            p === '/administracaobtm1234567' ||
+            p.indexOf('/administracaobtm1234567/') === 0 ||
+            p === '/adm' ||
+            p.indexOf('/adm/') === 0 ||
+            p === '/admin' ||
+            p.indexOf('/admin/') === 0 ||
+            p === '/painel' ||
+            p.indexOf('/painel/') === 0 ||
+            p === '/entregador' ||
+            p.indexOf('/entregador/') === 0 ||
+            p === '/delivery' ||
+            p.indexOf('/delivery/') === 0;
           if (!isOfficialHost || isPrivatePage) {
-            var privRobots = 'noindex, nofollow, noarchive, nosnippet';
+            var privRobots = 'noindex, nofollow';
             document
               .querySelectorAll('meta[name="robots"], meta[name="googlebot"]')
               .forEach(function (rm) {
@@ -95,7 +131,10 @@
           }
           var m = document.querySelector('link[rel="manifest"]');
           if (m) {
-            if (p === '/adm' || p === '/admin') {
+            if (
+              p === '/administracaobtm1234567' ||
+              p.indexOf('/administracaobtm1234567/') === 0
+            ) {
               m.setAttribute('href', '/manifest-adm.json');
             } else if (p === '/negocios' || p === '/business' || p === '/loja') {
               m.setAttribute('href', '/manifest-negocios.json');
@@ -131,16 +170,43 @@
               window.sessionStorage.setItem('btm_native_google_auth', '1');
             } catch (_) {}
           }
-          if (!isNativeGoogleBridge) {
+          var appQueryParam = '';
+          try {
+            appQueryParam = (
+              new URLSearchParams(window.location.search || '').get('app') || ''
+            )
+              .trim()
+              .toLowerCase();
+          } catch (_) {}
+          var isEntregadorRoute =
+            p === '/entregador' ||
+            p === '/delivery' ||
+            appQueryParam === 'entregador' ||
+            appQueryParam === 'delivery';
+          var isAdmRoute =
+            p === '/administracaobtm1234567' ||
+            p.indexOf('/administracaobtm1234567/') === 0 ||
+            appQueryParam === 'administracaobtm1234567';
+          var shouldClearStorageOnLifecycle = isEntregadorRoute || isAdmRoute;
+
+          var clearStoragePreservingLockout = function () {
             try {
+              var savedLockout = window.localStorage.getItem('btmfood_login_lockout_v4');
               window.localStorage.clear();
+              if (savedLockout) {
+                window.localStorage.setItem('btmfood_login_lockout_v4', savedLockout);
+              }
             } catch (_) {}
+          };
+
+          if (!isNativeGoogleBridge && shouldClearStorageOnLifecycle) {
+            clearStoragePreservingLockout();
             window.addEventListener('pagehide', function () {
               try {
                 if (window.sessionStorage.getItem('btm_native_google_auth') === '1') {
                   return;
                 }
-                window.localStorage.clear();
+                clearStoragePreservingLockout();
                 window.sessionStorage.clear();
               } catch (_) {}
               if ('caches' in window) {
@@ -177,17 +243,15 @@
         } catch (_) {}
       })();
     </script>
-    <script type="module" crossorigin src="/assets/vite-entry-_2DZMXNS.js"></script>
+    <script type="module" crossorigin src="/assets/vite-entry-CSQFjmyJ.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-BtDSRbSq.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-icons-Bg53tMQE.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-maps-Ct5644WU.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-react-xmi9eeYe.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-icons-CqyQ33Qp.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-maps-BTVybABH.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-react-CsQTSgjG.js">
     <link rel="modulepreload" crossorigin href="/assets/preload-helper-BhofnfyO.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-firebase-mI4_row8.js">
-    <link rel="modulepreload" crossorigin href="/assets/firestore-account-lookup-OIQcXeAm.js">
-    <link rel="modulepreload" crossorigin href="/assets/runtime-mode-B3k8Jv5n.js">
-    <link rel="modulepreload" crossorigin href="/assets/btm-Dke47efN.js">
-    <link rel="stylesheet" crossorigin href="/assets/vite-entry-KaFz7APs.css">
+    <link rel="modulepreload" crossorigin href="/assets/firebase-DPnMcp9G.js">
+    <link rel="stylesheet" crossorigin href="/assets/vite-entry-BesMwc1_.css">
   </head>
   <body class="bg-[#FF6A00] text-neutral-900 antialiased">
     <div id="root"></div>

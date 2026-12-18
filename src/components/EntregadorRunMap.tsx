@@ -45,6 +45,7 @@ import {
   saveDriverMapTheme,
 } from '../lib/offline-map-packs.ts';
 import { isValidNonZeroCoords } from '../lib/geo-validation.ts';
+import { canDriverSeeCustomerName } from '../lib/delivery-pin.ts';
 import {
   GPS_FEMALE_VOICE_PROFILES,
   GPS_VOICE_CONFIG_EVENT,
@@ -1007,7 +1008,9 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         }
         const isCurrent = pedido && stop.pedido.id === pedido.id;
         const stopEl = createPinMarkerElement({
-          label: stop.pedido.clienteNome || `Cliente #${stop.pedido.id}`,
+          label: canDriverSeeCustomerName(stop.pedido)
+            ? stop.pedido.clienteNome || `Cliente #${stop.pedido.id}`
+            : `Entrega #${stop.pedido.id}`,
           variant: isCurrent ? 'customer' : 'upcoming',
           stopBadge: stop.stopNumber,
         });
@@ -1021,7 +1024,9 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       }
     } else if (customerPos && pedido) {
       const cliEl = createPinMarkerElement({
-        label: pedido.clienteNome || 'Cliente',
+        label: canDriverSeeCustomerName(pedido)
+          ? pedido.clienteNome || 'Cliente'
+          : `Entrega #${pedido.id}`,
         variant: 'customer',
       });
       const marker = new maplibregl.Marker({
@@ -1041,6 +1046,8 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     customerPos?.lng,
     pedido?.id,
     pedido?.clienteNome,
+    pedido?.chegouLojaEm,
+    pedido?.coletadoLojaEm,
     multiStopSignature,
     batchStops,
   ]);
@@ -1276,7 +1283,9 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       lastVoiceRouteKeyRef.current = routeKey;
       const targetName = goingToStore
         ? loja?.nome || 'a loja'
-        : pedido.clienteNome || 'o cliente';
+        : canDriverSeeCustomerName(pedido)
+        ? pedido.clienteNome || 'o cliente'
+        : 'o cliente';
       const phrase = buildNavigationVoicePhrase({
         event:
           hadPrevious && !goingToStore && totalStops > 1
@@ -1295,6 +1304,8 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     voiceConfig.enabled,
     pedido?.id,
     pedido?.clienteNome,
+    pedido?.chegouLojaEm,
+    pedido?.coletadoLojaEm,
     goingToStore,
     loja?.nome,
     currentBatchStopNumber,
@@ -1315,7 +1326,11 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       lastVoiceArrivalKeyRef.current = arrivalKey;
       const phrase = buildNavigationVoicePhrase({
         event: goingToStore ? 'arrive_store' : 'arrive_customer',
-        targetName: goingToStore ? loja?.nome : pedido.clienteNome,
+        targetName: goingToStore
+          ? loja?.nome
+          : canDriverSeeCustomerName(pedido)
+          ? pedido.clienteNome
+          : '',
       });
       speakFemaleGpsInstruction(phrase, {
         dedupeKey: arrivalKey,
@@ -1402,7 +1417,9 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const destinoTitulo = pedido
     ? goingToStore
       ? loja?.nome || 'Ir até a loja'
-      : pedido.clienteNome || 'Entregar ao cliente'
+      : canDriverSeeCustomerName(pedido)
+      ? pedido.clienteNome || 'Entregar ao cliente'
+      : `Entrega #${pedido.id}`
     : 'GPS 3D BTMFood';
 
   const destinoSubtitulo = pedido
