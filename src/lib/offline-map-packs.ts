@@ -1,6 +1,10 @@
 import * as maplibregl from 'maplibre-gl';
 import type { RequestParameters, StyleSpecification } from 'maplibre-gl';
 import { type Loja, haversineKm } from '../types/btm.ts';
+import {
+  computeRemainingPolylineKm,
+  selectBestPavedOsrmRoute,
+} from './paved-route-selector.ts';
 
 export type DriverMapTheme = 'light' | 'dark';
 
@@ -54,6 +58,8 @@ export interface CachedRouteResult {
   durationMin: number;
   steps: RouteNavigationStep[];
   source: 'osrm' | 'cache' | 'fallback';
+  avoidedDirtRoad?: boolean;
+  hasDirtRoadWarning?: boolean;
 }
 
 export interface BrazilStateOption {
@@ -1365,7 +1371,7 @@ export async function fetchOrLoadCachedRoute(params: {
         6
       )},${origin.lat.toFixed(6)};${destination.lng.toFixed(
         6
-      )},${destination.lat.toFixed(6)}?overview=full&geometries=geojson&steps=true`;
+      )},${destination.lat.toFixed(6)}?overview=full&geometries=geojson&steps=true&alternatives=3`;
       const res = await fetch(url, { signal: controller.signal });
       window.clearTimeout(timeout);
       if (res.ok) {
@@ -1377,7 +1383,9 @@ export async function fetchOrLoadCachedRoute(params: {
             legs?: Array<{
               steps?: Array<{
                 name?: string;
+                ref?: string;
                 distance?: number;
+                duration?: number;
                 maneuver?: {
                   type?: string;
                   modifier?: string;
@@ -1387,7 +1395,10 @@ export async function fetchOrLoadCachedRoute(params: {
             }>;
           }>;
         };
-        const first = json.routes?.[0];
+        const routeSelection = selectBestPavedOsrmRoute(json.routes ?? [], {
+          avoidDirtRoads: true,
+        });
+        const first = routeSelection?.selectedRoute ?? json.routes?.[0];
         const coords = first?.geometry?.coordinates;
         if (Array.isArray(coords) && coords.length >= 2) {
           const distanceKm =
@@ -1438,6 +1449,8 @@ export async function fetchOrLoadCachedRoute(params: {
             durationMin,
             steps,
             source: 'osrm',
+            avoidedDirtRoad: Boolean(routeSelection?.avoidedDirtRoad),
+            hasDirtRoadWarning: Boolean(routeSelection?.hasDirtRoadWarning),
           };
         }
       }
@@ -1451,10 +1464,12 @@ export async function fetchOrLoadCachedRoute(params: {
   if (cached && Array.isArray(cached.coordinates) && cached.coordinates.length >= 2) {
     const trimmed = [...cached.coordinates];
     trimmed[0] = [origin.lng, origin.lat];
+    const remainingStreetKm = computeRemainingPolylineKm(cached.coordinates, origin);
+    const safeCachedKm = Math.max(0.05, remainingStreetKm || directKm);
     return {
       coordinates: trimmed,
-      distanceKm: Math.max(0.05, directKm),
-      durationMin: Math.max(1, Math.round(directKm * 2.8)),
+      distanceKm: safeCachedKm,
+      durationMin: Math.max(1, Math.round(safeCachedKm * 2.8)),
       steps: Array.isArray(cached.steps) ? cached.steps : [],
       source: 'cache',
     };

@@ -5005,9 +5005,10 @@ export async function updatePedidoStatus(input: {
       }
     }
 
-    // Validação do código de 4 dígitos ao finalizar entrega pelo entregador (entregador próprio da loja não exige código)
+    // Validação do código de 4 dígitos ao finalizar entrega pelo entregador (entregador próprio e retirada na loja não exigem código)
     if (
       nextStatus === 'ENTREGUE' &&
+      tipoEntrega !== 'RETIRADA' &&
       nextEntregadorOrigem !== 'PROPRIO' &&
       (input.validarCodigo || input.codigoConfirmacao !== undefined)
     ) {
@@ -5018,12 +5019,12 @@ export async function updatePedidoStatus(input: {
       }
     }
 
-    // Gera código de confirmação de 4 dígitos apenas quando usa entregador do app ou retirada
-    let nextCodigoEntrega = pedido.codigoEntrega || '';
+    // Gera código de confirmação de 4 dígitos apenas quando usa entregador do app (retirada na loja não usa código)
+    let nextCodigoEntrega = tipoEntrega === 'RETIRADA' ? '' : pedido.codigoEntrega || '';
     if (
+      tipoEntrega !== 'RETIRADA' &&
       nextEntregadorOrigem !== 'PROPRIO' &&
-      (nextStatus === 'EM_ENTREGA' ||
-        (tipoEntrega === 'RETIRADA' && nextStatus === 'PRONTO')) &&
+      nextStatus === 'EM_ENTREGA' &&
       !nextCodigoEntrega
     ) {
       nextCodigoEntrega = generateDeliveryCode();

@@ -1,6 +1,6 @@
 import { i as __toESM, n as __exportAll } from "./rolldown-runtime-BtDSRbSq.js";
 import { A as ShieldCheck, Bt as Download, It as ExternalLink, Ln as require_react, Mt as FileText, R as RefreshCw, _ as Upload, dt as LogOut, on as CircleCheck, tn as Clock, v as TriangleAlert } from "./vendor-icons-CqyQ33Qp.js";
-import { gn as getDriverVehicleDisplayLabel, o as downloadTermsPdf, s as readValidatedUploadFile } from "./vite-entry-CSQFjmyJ.js";
+import { gn as getDriverVehicleDisplayLabel, o as downloadTermsPdf, s as readValidatedUploadFile } from "./vite-entry-_fKD9Akn.js";
 import { t as require_jsx_runtime } from "./vendor-react-CsQTSgjG.js";
 // src/components/SignatureReviewGate.tsx
 var SignatureReviewGate_exports = /* @__PURE__ */ __exportAll({ SignatureReviewGate: () => SignatureReviewGate });

@@ -2,6 +2,8 @@
 // Utiliza a Google Maps Platform Routes API (computeRouteMatrix) via proxy server-side (evita CORS CF1 e APIs legadas):
 // https://developers.google.com/maps/documentation/routes/compute_route_matrix?utm_campaign=gmp_mcp_codeassist_v1_aistudio
 
+import { selectBestPavedOsrmRoute } from './paved-route-selector.ts';
+
 export interface RouteCoord {
   lat: number;
   lng: number;
@@ -17,6 +19,8 @@ export interface RouteDistanceResult {
   distanceKm: number;
   durationMin: number | null;
   source: 'google_routes' | 'osrm';
+  avoidedDirtRoad?: boolean;
+  hasDirtRoadWarning?: boolean;
 }
 
 export interface RouteMatrixResponse {
@@ -31,11 +35,24 @@ interface CacheEntry {
 }
 
 const ROUTE_CACHE_TTL_MS = 1000 * 60 * 10; // 10 min em memória
+const MAX_ROUTE_CACHE_ENTRIES = 5000;
 const GOOGLE_LATCH_COOLDOWN_MS = 1000 * 60 * 5; // 5 min sem insistir após 429/403
 const MAX_DESTS_PER_BATCH = 25;
 
 const pairRouteCache = new Map<string, CacheEntry>();
 let googleErrorLatchUntil = 0;
+
+function setBoundedPairRouteCache(key: string, entry: CacheEntry): void {
+  if (pairRouteCache.has(key)) {
+    pairRouteCache.delete(key);
+  } else if (pairRouteCache.size >= MAX_ROUTE_CACHE_ENTRIES) {
+    const oldestKey = pairRouteCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      pairRouteCache.delete(oldestKey);
+    }
+  }
+  pairRouteCache.set(key, entry);
+}
 
 export function isValidServerRouteCoord(lat: unknown, lng: unknown): boolean {
   const nLat = Number(lat);
@@ -259,6 +276,68 @@ async function queryOsrmTableBatch(
   }
 }
 
+async function queryOsrmPavedSingleRoute(
+  origin: RouteCoord,
+  destination: RouteCoord
+): Promise<RouteDistanceResult | null> {
+  const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng.toFixed(
+    6
+  )},${origin.lat.toFixed(6)};${destination.lng.toFixed(6)},${destination.lat.toFixed(
+    6
+  )}?overview=false&steps=true&alternatives=3`;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const response = await fetch(url, {
+      headers: {
+        'User-Agent': 'BTMFoodDelivery/1.0 (paved-route-distance)',
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!response.ok) return null;
+
+    const data = (await response.json()) as {
+      code?: string;
+      routes?: Array<{
+        distance?: number;
+        duration?: number;
+        legs?: Array<{
+          steps?: Array<{
+            name?: string;
+            ref?: string;
+            distance?: number;
+            duration?: number;
+          }>;
+        }>;
+      }>;
+    };
+    if (data.code !== 'Ok' || !Array.isArray(data.routes) || data.routes.length === 0) {
+      return null;
+    }
+
+    const picked = selectBestPavedOsrmRoute(data.routes, { avoidDirtRoads: true });
+    const chosen = picked?.selectedRoute ?? data.routes[0];
+    const meters = Number(chosen?.distance);
+    if (!Number.isFinite(meters) || meters < 0) return null;
+    const secs = Number(chosen?.duration);
+    const durationMin =
+      Number.isFinite(secs) && secs >= 0 ? Math.max(1, Math.round(secs / 60)) : null;
+
+    return {
+      distanceKm: roundDistanceKm(meters),
+      durationMin,
+      source: 'osrm',
+      avoidedDirtRoad: Boolean(picked?.avoidedDirtRoad),
+      hasDirtRoadWarning: Boolean(picked?.hasDirtRoadWarning),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Calcula a distância REAL por rota rodoviária de 1 origem (cliente) para N destinos (lojas).
  * Cada loja é calculada separadamente com a própria latitude/longitude cadastrada.
@@ -341,7 +420,7 @@ export async function computeRouteDistancesMatrixServer(
         const hit = batchRes.results[dest.id];
         if (hit) {
           results[dest.id] = hit;
-          pairRouteCache.set(makePairCacheKey(origin, dest), {
+          setBoundedPairRouteCache(makePairCacheKey(origin, dest), {
             value: hit,
             expiresAt: Date.now() + ROUTE_CACHE_TTL_MS,
           });
@@ -363,7 +442,7 @@ export async function computeRouteDistancesMatrixServer(
         const hit = osrmRes[dest.id];
         if (hit) {
           results[dest.id] = hit;
-          pairRouteCache.set(makePairCacheKey(origin, dest), {
+          setBoundedPairRouteCache(makePairCacheKey(origin, dest), {
             value: hit,
             expiresAt: Date.now() + ROUTE_CACHE_TTL_MS,
           });
@@ -381,6 +460,37 @@ export async function computeSingleRouteDistanceKmServer(
   origin: RouteCoord,
   destination: RouteCoord
 ): Promise<RouteDistanceResult | null> {
+  if (!isValidServerRouteCoord(origin.lat, origin.lng) || !isValidServerRouteCoord(destination.lat, destination.lng)) {
+    return null;
+  }
+  if (
+    Math.abs(origin.lat - destination.lat) < 0.00012 &&
+    Math.abs(origin.lng - destination.lng) < 0.00012
+  ) {
+    return {
+      distanceKm: 0.1,
+      durationMin: 1,
+      source: getGoogleMapsApiKey() ? 'google_routes' : 'osrm',
+      avoidedDirtRoad: false,
+      hasDirtRoadWarning: false,
+    };
+  }
+  const cacheKey = makePairCacheKey(origin, destination);
+  const cached = pairRouteCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
+  // Para cálculo individual de entrega em km, prioriza rota pavimentada evitando estrada de chão
+  const pavedOsrm = await queryOsrmPavedSingleRoute(origin, destination);
+  if (pavedOsrm) {
+    setBoundedPairRouteCache(cacheKey, {
+      value: pavedOsrm,
+      expiresAt: Date.now() + ROUTE_CACHE_TTL_MS,
+    });
+    return pavedOsrm;
+  }
+
   const matrix = await computeRouteDistancesMatrixServer(origin, [
     { id: 1, lat: destination.lat, lng: destination.lng },
   ]);

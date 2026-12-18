@@ -1,10 +1,11 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
 import { $ as Minus, A as ShieldCheck, An as ArrowUp, Bt as Download, Dt as HardDrive, Et as Headphones, Gt as CornerUpRight, Ht as Delete, Jt as Compass, Kt as CornerUpLeft, L as RotateCcw, Ln as require_react, Mn as ArrowRight, P as Search, Q as Moon, R as RefreshCw, Rt as Earth, Tn as BellRing, W as Plus, X as Navigation, Zt as CloudRain, a as Wifi, b as Trash2, c as Wallet, ct as MapPin, et as Minimize2, ft as Lock, gt as LoaderCircle, ht as LocateFixed, j as ShieldAlert, jt as Flag, k as ShoppingBag, kt as Funnel, l as VolumeX, m as User, mt as LocateOff, n as X, o as WifiOff, on as CircleCheck, ot as Maximize2, r as Wrench, tn as Clock, u as Volume2, ut as Mail, v as TriangleAlert, w as Sun, xn as Box, yn as Bug } from "./vendor-icons-CqyQ33Qp.js";
-import { $ as canDriverSeeCustomerName, $t as formatBRL, Cn as getPedidoAdmFinalizacaoInfo, Cr as isDriverHeartbeatFresh, Dn as getProximityDispatchQueue, Et as DRIVER_VEHICLE_OPTIONS, G as prefetchDeliveryOfflinePackage, St as DRIVER_CALL_TIMEOUT_MS, Tr as isValidNonZeroCoords, Tt as DRIVER_RETRY_ALONE_MS, U as OFFLINE_PACKAGE_UPDATED_EVENT, Un as isSafeExternalUrl, Vn as isPedidoConfirmedPaid, W as getOfflineDeliveryPackage, Wt as calculateBatchAdditionalOrderPayout, Yn as maskCpf, Yt as canDriverAcceptBatchOrder, Z as DELIVERY_PIN_ERROR_MSG, Zn as normalizeDriverVehicleType, _n as getEffectiveDriverMaxKm, cr as parseDispatchTimeoutRules, et as extractPedidoPinHash, gn as getDriverVehicleDisplayLabel, hn as getDriverActiveBatchOrders, in as formatDateTime, ir as parseCaixaMovimentacoes, jn as haversineKm, kn as getVehicleMaxKm, ln as fromCents, lr as parseDriverVehicleChangeRequests, mr as toCents, nr as parseAtendimentoSaldoMovs, nt as verifyDeliveryPinHash, qt as calculateStoreWaitFee, st as ALEGRE_ES_CENTER, tr as orderBatchDeliveriesByProximity, tt as normalizeDeliveryPin4, ur as parseGfoodPlatformRules, wt as DRIVER_GPS_STORE_BLOCKED_MSG, xr as getEffectiveDriverStatus } from "./vite-entry-CSQFjmyJ.js";
+import { $ as canDriverSeeCustomerName, $t as formatBRL, Cn as getPedidoAdmFinalizacaoInfo, Cr as isDriverHeartbeatFresh, Dn as getProximityDispatchQueue, Et as DRIVER_VEHICLE_OPTIONS, G as prefetchDeliveryOfflinePackage, St as DRIVER_CALL_TIMEOUT_MS, Tr as isValidNonZeroCoords, Tt as DRIVER_RETRY_ALONE_MS, U as OFFLINE_PACKAGE_UPDATED_EVENT, Un as isSafeExternalUrl, Vn as isPedidoConfirmedPaid, W as getOfflineDeliveryPackage, Wt as calculateBatchAdditionalOrderPayout, Yn as maskCpf, Yt as canDriverAcceptBatchOrder, Z as DELIVERY_PIN_ERROR_MSG, Zn as normalizeDriverVehicleType, _n as getEffectiveDriverMaxKm, cr as parseDispatchTimeoutRules, et as extractPedidoPinHash, gn as getDriverVehicleDisplayLabel, hn as getDriverActiveBatchOrders, in as formatDateTime, ir as parseCaixaMovimentacoes, jn as haversineKm, kn as getVehicleMaxKm, ln as fromCents, lr as parseDriverVehicleChangeRequests, mr as toCents, nr as parseAtendimentoSaldoMovs, nt as verifyDeliveryPinHash, qt as calculateStoreWaitFee, st as ALEGRE_ES_CENTER, tr as orderBatchDeliveriesByProximity, tt as normalizeDeliveryPin4, ur as parseGfoodPlatformRules, wt as DRIVER_GPS_STORE_BLOCKED_MSG, xr as getEffectiveDriverStatus } from "./vite-entry-_fKD9Akn.js";
 import { a as unlockDriverAudio, i as stopDriverAlert, n as playDriverNewRideAlert, r as preloadDriverAlertAudio } from "./driverAlertAudio-CVwVf5CL.js";
-import { BRAZIL_STATES, autoUpdateOutdatedMapPacksIfOnline, buildAvailableOfflineCities, buildBtmMapStyle, downloadCityMapPack, fetchAllBrazilCities, fetchOrLoadCachedRoute, formatBytesShort, formatManeuverDistance, getSavedDriverMapTheme, isMapPackOutdated, listDownloadedMapPacks, n as Zp, prepareMapLibreWorker, r as aA, registerBtmMapProtocols, removeCityMapPack, resolveCityToOfflineRegion, saveDriverMapTheme, t as Hk } from "./offline-map-packs-Bhs_qbXp.js";
-import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-DF8IVL2e.js";
+import { _ as resolveCityToOfflineRegion, a as downloadCityMapPack, b as Zp, c as formatBytesShort, d as isMapPackOutdated, f as listDownloadedMapPacks, g as removeCityMapPack, h as registerBtmMapProtocols, i as buildBtmMapStyle, l as formatManeuverDistance, m as prepareMapLibreWorker, n as autoUpdateOutdatedMapPacksIfOnline, o as fetchAllBrazilCities, r as buildAvailableOfflineCities, s as fetchOrLoadCachedRoute, t as BRAZIL_STATES, u as getSavedDriverMapTheme, v as saveDriverMapTheme, x as aA, y as Hk } from "./offline-map-packs-Dhc2wIjj.js";
+import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-bSWSJP6b.js";
 import { t as require_jsx_runtime } from "./vendor-react-CsQTSgjG.js";
+import { a as installOfflineFemaleVoicePack, c as saveGpsVoiceConfig, d as stopGpsVoiceSpeech, i as getActiveFemaleVoiceSummary, l as speakFemaleGpsInstruction, n as GPS_VOICE_CONFIG_EVENT, o as preloadFemaleGpsVoices, r as buildNavigationVoicePhrase, s as readGpsVoiceConfig, t as GPS_FEMALE_VOICE_PROFILES, u as speakFemaleVoiceSample } from "./gps-voice-navigation-ChUSkJx6.js";
 // src/components/OfflineDeliveryPinModal.tsx
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var import_jsx_runtime = require_jsx_runtime();
@@ -372,334 +373,6 @@ var OfflineDeliveryPinModal = ({ open, pedido, isOnline, busy = false, onClose, 
 		]
 	});
 };
-// src/lib/gps-voice-navigation.ts
-var GPS_VOICE_PACK_VERSION = "pt-BR-female-v1";
-var STORAGE_GPS_VOICE_PACK_KEY = "btm_gps_female_voice_pack_v1";
-var GPS_VOICE_CONFIG_EVENT = "btm:gps-voice-config-changed";
-var GPS_FEMALE_VOICE_PROFILES = {
-	clara: {
-		id: "clara",
-		name: "Clara (Feminina · Padrão)",
-		subtitle: "Clara, nítida e firme para pilotar no trânsito",
-		pitch: 1.12,
-		rate: 1.02,
-		sampleText: "Olá! Eu sou a Clara, a voz feminina do GPS BTM Food. Em 200 metros, vire à direita e siga até o cliente."
-	},
-	sofia: {
-		id: "sofia",
-		name: "Sofia (Feminina · Suave)",
-		subtitle: "Tom calmo e pausado, fácil de entender",
-		pitch: 1.07,
-		rate: .95,
-		sampleText: "Olá! Eu sou a Sofia do BTM Food. Siga em frente e mantenha-se à esquerda na próxima rua."
-	},
-	ana: {
-		id: "ana",
-		name: "Ana (Feminina · Rápida)",
-		subtitle: "Avisos diretos e ágeis para rotas com 2 ou 3 entregas",
-		pitch: 1.16,
-		rate: 1.09,
-		sampleText: "Olá! Eu sou a Ana do BTM Food. Parada 1 de 3 concluída. Seguindo para o próximo cliente."
-	}
-};
-var DEFAULT_VOICE_CONFIG = {
-	enabled: true,
-	style: "clara",
-	volume: 1,
-	packInstalled: true,
-	installedAt: null,
-	packVersion: GPS_VOICE_PACK_VERSION
-};
-var FEMALE_VOICE_HINTS = [
-	"luciana",
-	"francisca",
-	"maria",
-	"camila",
-	"vitoria",
-	"vitória",
-	"raquel",
-	"fernanda",
-	"leticia",
-	"letícia",
-	"thalita",
-	"yara",
-	"brenda",
-	"elza",
-	"giovanna",
-	"leila",
-	"manuela",
-	"heloisa",
-	"heloísa",
-	"joana",
-	"ines",
-	"inês",
-	"catarina",
-	"female",
-	"feminina",
-	"woman",
-	"pt-br-x-ptd",
-	"pt-br-x-pte",
-	"pt-br-x-afs",
-	"google português do brasil",
-	"google portugues do brasil"
-];
-var MALE_VOICE_HINTS = [
-	"daniel",
-	"felipe",
-	"antonio",
-	"antônio",
-	"fabio",
-	"fábio",
-	"humberto",
-	"donato",
-	"julio",
-	"júlio",
-	"nicolau",
-	"valerio",
-	"valério",
-	"ricardo",
-	"tiago",
-	"duarte",
-	"cristiano",
-	"pedro",
-	"carlos",
-	"paulo",
-	"rodrigo",
-	"male",
-	"masculin",
-	"man "
-];
-var cachedVoices = [];
-var voiceListenerBound = false;
-var lastSpokenKey = "";
-var lastSpokenAt = 0;
-function emitVoiceConfigChanged(cfg) {
-	if (typeof window === "undefined") return;
-	try {
-		window.dispatchEvent(new CustomEvent(GPS_VOICE_CONFIG_EVENT, { detail: cfg }));
-	} catch {}
-}
-function readGpsVoiceConfig() {
-	if (typeof window === "undefined") return { ...DEFAULT_VOICE_CONFIG };
-	try {
-		const raw = window.localStorage.getItem(STORAGE_GPS_VOICE_PACK_KEY);
-		if (!raw) return { ...DEFAULT_VOICE_CONFIG };
-		const parsed = JSON.parse(raw);
-		const style = parsed.style === "sofia" || parsed.style === "ana" ? parsed.style : "clara";
-		const volume = typeof parsed.volume === "number" && Number.isFinite(parsed.volume) ? Math.min(1, Math.max(.3, parsed.volume)) : 1;
-		return {
-			enabled: parsed.enabled !== false,
-			style,
-			volume,
-			packInstalled: parsed.packInstalled !== false,
-			installedAt: typeof parsed.installedAt === "string" ? parsed.installedAt : null,
-			packVersion: GPS_VOICE_PACK_VERSION
-		};
-	} catch {
-		return { ...DEFAULT_VOICE_CONFIG };
-	}
-}
-function saveGpsVoiceConfig(patch) {
-	const next = {
-		...readGpsVoiceConfig(),
-		...patch,
-		packVersion: GPS_VOICE_PACK_VERSION
-	};
-	if (typeof window !== "undefined") try {
-		window.localStorage.setItem(STORAGE_GPS_VOICE_PACK_KEY, JSON.stringify(next));
-	} catch {}
-	emitVoiceConfigChanged(next);
-	return next;
-}
-function scorePtBrFemaleVoice(voice) {
-	const nameLower = String(voice.name || "").toLowerCase();
-	const langLower = String(voice.lang || "").toLowerCase();
-	let score = 0;
-	if (langLower === "pt-br" || langLower.startsWith("pt_br") || langLower.startsWith("pt-br")) score += 120;
-	else if (langLower.startsWith("pt")) score += 65;
-	else return -500;
-	if (MALE_VOICE_HINTS.some((hint) => nameLower.includes(hint))) score -= 220;
-	if (FEMALE_VOICE_HINTS.some((hint) => nameLower.includes(hint))) score += 140;
-	if (voice.localService) score += 35;
-	if (nameLower.includes("natural") || nameLower.includes("neural") || nameLower.includes("luciana") || nameLower.includes("francisca") || nameLower.includes("google")) score += 25;
-	return score;
-}
-function pickBestPtBrFemaleVoice(voices) {
-	if (!Array.isArray(voices) || voices.length === 0) return null;
-	let best = null;
-	let bestScore = -Infinity;
-	for (const v of voices) {
-		const sc = scorePtBrFemaleVoice(v);
-		if (sc > bestScore) {
-			bestScore = sc;
-			best = v;
-		}
-	}
-	return bestScore > -100 ? best : null;
-}
-function preloadFemaleGpsVoices() {
-	if (typeof window === "undefined" || !("speechSynthesis" in window)) return [];
-	try {
-		const synth = window.speechSynthesis;
-		const refresh = () => {
-			const list = synth.getVoices();
-			if (list.length > 0) cachedVoices = list;
-		};
-		refresh();
-		if (!voiceListenerBound && typeof synth.addEventListener === "function") {
-			voiceListenerBound = true;
-			synth.addEventListener("voiceschanged", refresh);
-		}
-		return cachedVoices;
-	} catch {
-		return [];
-	}
-}
-function getActiveFemaleVoiceSummary() {
-	if (typeof window === "undefined" || !("speechSynthesis" in window)) return {
-		supported: false,
-		voiceName: "Sinal sonoro offline",
-		offlineReady: true
-	};
-	const best = pickBestPtBrFemaleVoice(preloadFemaleGpsVoices());
-	if (best) return {
-		supported: true,
-		voiceName: best.name,
-		offlineReady: Boolean(best.localService) || true
-	};
-	return {
-		supported: true,
-		voiceName: "Clara PT-BR (padrão do sistema)",
-		offlineReady: true
-	};
-}
-/**
-* Sinal sonoro curto e agradável (Web Audio API) antes de avisos críticos
-* e como fallback offline caso o WebView não tenha voz TTS instalada.
-*/
-function playNavigationSoftChime(kind = "turn", volume = .7) {
-	if (typeof window === "undefined") return;
-	try {
-		const AudioCtx = window.AudioContext || window.webkitAudioContext;
-		if (!AudioCtx) return;
-		const ctx = new AudioCtx();
-		const now = ctx.currentTime;
-		const gain = ctx.createGain();
-		const safeVol = Math.min(.28, Math.max(.06, volume * .18));
-		gain.gain.setValueAtTime(.001, now);
-		gain.gain.exponentialRampToValueAtTime(safeVol, now + .02);
-		gain.gain.exponentialRampToValueAtTime(8e-4, now + (kind === "arrive" ? .36 : .22));
-		gain.connect(ctx.destination);
-		const osc = ctx.createOscillator();
-		osc.type = "sine";
-		if (kind === "arrive") {
-			osc.frequency.setValueAtTime(659.25, now);
-			osc.frequency.setValueAtTime(880, now + .12);
-		} else {
-			osc.frequency.setValueAtTime(587.33, now);
-			osc.frequency.setValueAtTime(783.99, now + .08);
-		}
-		osc.connect(gain);
-		osc.start(now);
-		osc.stop(now + (kind === "arrive" ? .38 : .24));
-		osc.onended = () => {
-			ctx.close().catch(() => {});
-		};
-	} catch {}
-}
-function stopGpsVoiceSpeech() {
-	if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-	try {
-		window.speechSynthesis.cancel();
-	} catch {}
-}
-function speakFemaleGpsInstruction(text, options) {
-	const cleanText = String(text ?? "").replace(/\s+/g, " ").trim();
-	if (!cleanText) return false;
-	const cfg = readGpsVoiceConfig();
-	if (!cfg.enabled && !options?.force) return false;
-	const now = Date.now();
-	const key = options?.dedupeKey ?? cleanText;
-	if (!options?.force) {
-		if (key === lastSpokenKey && now - lastSpokenAt < 18e3) return false;
-		if (now - lastSpokenAt < 3800) return false;
-	}
-	lastSpokenKey = key;
-	lastSpokenAt = now;
-	if (options?.chime && options.chime !== "none") playNavigationSoftChime(options.chime, cfg.volume);
-	if (typeof window === "undefined" || !("speechSynthesis" in window)) return false;
-	try {
-		const synth = window.speechSynthesis;
-		const chosenVoice = pickBestPtBrFemaleVoice(cachedVoices.length > 0 ? cachedVoices : preloadFemaleGpsVoices());
-		const profile = GPS_FEMALE_VOICE_PROFILES[options?.overrideStyle ?? cfg.style] ?? GPS_FEMALE_VOICE_PROFILES.clara;
-		const utterance = new SpeechSynthesisUtterance(cleanText);
-		utterance.lang = chosenVoice?.lang || "pt-BR";
-		if (chosenVoice) utterance.voice = chosenVoice;
-		utterance.pitch = profile.pitch;
-		utterance.rate = profile.rate;
-		utterance.volume = cfg.volume;
-		if (synth.speaking || synth.pending) synth.cancel();
-		synth.speak(utterance);
-		return true;
-	} catch {
-		return false;
-	}
-}
-function installOfflineFemaleVoicePack(style) {
-	preloadFemaleGpsVoices();
-	return saveGpsVoiceConfig({
-		enabled: true,
-		packInstalled: true,
-		installedAt: (/* @__PURE__ */ new Date()).toISOString(),
-		...style ? { style } : {}
-	});
-}
-function speakFemaleVoiceSample(style) {
-	const cfg = readGpsVoiceConfig();
-	const activeStyle = style ?? cfg.style;
-	return speakFemaleGpsInstruction((GPS_FEMALE_VOICE_PROFILES[activeStyle] ?? GPS_FEMALE_VOICE_PROFILES.clara).sampleText, {
-		force: true,
-		chime: "turn",
-		overrideStyle: activeStyle
-	});
-}
-function formatVoiceDistanceMeters(meters) {
-	if (!Number.isFinite(meters) || meters < 25) return "";
-	if (meters < 1e3) {
-		const rounded = meters < 100 ? Math.round(meters / 10) * 10 : Math.round(meters / 50) * 50;
-		return `${Math.max(30, rounded)} metros`;
-	}
-	const roundedKm = Math.round(meters / 100) / 10;
-	if (Number.isInteger(roundedKm)) return roundedKm === 1 ? "1 quilômetro" : `${roundedKm} quilômetros`;
-	return `${roundedKm.toFixed(1).replace(".", " vírgula ")} quilômetros`;
-}
-/**
-* Monta frase natural em português feminino para anúncios de rota (1 ou até 3 paradas),
-* manobras antecipadas (250m), manobras imediatas (<80m) e chegada.
-*/
-function buildNavigationVoicePhrase(params) {
-	const { event, instruction = "", distanceMeters = 0, targetName = "", stopNumber = 1, totalStops = 1 } = params;
-	const cleanTarget = targetName.trim();
-	const stopPrefix = totalStops > 1 ? `Parada ${stopNumber} de ${totalStops}. ` : "";
-	if (event === "route_start") {
-		if (cleanTarget) return `${stopPrefix}Iniciando rota para ${cleanTarget}.`;
-		return `${stopPrefix}Iniciando rota.`;
-	}
-	if (event === "next_stop") {
-		if (cleanTarget) return `Próxima entrega: parada ${stopNumber} de ${totalStops}, seguindo para ${cleanTarget}.`;
-		return `Seguindo para a parada ${stopNumber} de ${totalStops}.`;
-	}
-	if (event === "arrive_store") return cleanTarget ? `Você chegou na loja ${cleanTarget}. Confirme a retirada do pedido.` : "Você chegou na loja. Confirme a retirada do pedido.";
-	if (event === "arrive_customer") return cleanTarget ? `Você chegou no endereço de ${cleanTarget}. Peça o código de 4 números ao cliente.` : "Você chegou ao endereço do cliente. Peça o código de 4 números.";
-	const cleanInstr = instruction.trim();
-	if (!cleanInstr) return "";
-	const lowerInstr = cleanInstr.charAt(0).toLowerCase() + cleanInstr.slice(1);
-	if (event === "turn_advance") {
-		const distLabel = formatVoiceDistanceMeters(distanceMeters);
-		return distLabel ? `Em ${distLabel}, ${lowerInstr}.` : `${cleanInstr}.`;
-	}
-	return `Agora, ${lowerInstr}.`;
-}
 // src/components/EntregadorRunMap.tsx
 var ROUTE_ACTIVE_SOURCE = "btm-route-active";
 var ROUTE_NEXT_SOURCE = "btm-route-next";
@@ -1647,12 +1320,13 @@ var EntregadorRunMap = ({ pedido = null, loja, entregador, batchStops = [], isOn
 			const hadPrevious = lastVoiceRouteKeyRef.current !== "";
 			lastVoiceRouteKeyRef.current = routeKey;
 			const targetName = goingToStore ? loja?.nome || "a loja" : canDriverSeeCustomerName(pedido) ? pedido.clienteNome || "o cliente" : "o cliente";
-			speakFemaleGpsInstruction(buildNavigationVoicePhrase({
+			const phrase = buildNavigationVoicePhrase({
 				event: hadPrevious && !goingToStore && totalStops > 1 ? "next_stop" : "route_start",
 				targetName,
 				stopNumber: currentBatchStopNumber,
 				totalStops
-			}), {
+			});
+			speakFemaleGpsInstruction(phrase, {
 				dedupeKey: `start:${routeKey}`,
 				chime: "turn"
 			});
@@ -1674,10 +1348,11 @@ var EntregadorRunMap = ({ pedido = null, loja, entregador, batchStops = [], isOn
 		const arrivalKey = `${pedido.id}:${goingToStore ? "arr_store" : "arr_customer"}`;
 		if (Number.isFinite(targetDistMeters) && targetDistMeters > 0 && targetDistMeters <= 55 && lastVoiceArrivalKeyRef.current !== arrivalKey) {
 			lastVoiceArrivalKeyRef.current = arrivalKey;
-			speakFemaleGpsInstruction(buildNavigationVoicePhrase({
+			const phrase = buildNavigationVoicePhrase({
 				event: goingToStore ? "arrive_store" : "arrive_customer",
 				targetName: goingToStore ? loja?.nome : canDriverSeeCustomerName(pedido) ? pedido.clienteNome : ""
-			}), {
+			});
+			speakFemaleGpsInstruction(phrase, {
 				dedupeKey: arrivalKey,
 				chime: "arrive"
 			});
@@ -1686,22 +1361,27 @@ var EntregadorRunMap = ({ pedido = null, loja, entregador, batchStops = [], isOn
 		if (!nextManeuver) return;
 		const mDist = nextManeuver.distanceMeters;
 		const stepSig = `${pedido.id}:${nextManeuver.step.maneuverType}:${nextManeuver.step.modifier}:${nextManeuver.step.roadName}`;
-		if (mDist <= 85 && mDist >= 15) speakFemaleGpsInstruction(buildNavigationVoicePhrase({
-			event: "turn_now",
-			instruction: nextManeuver.step.instruction,
-			distanceMeters: mDist
-		}), {
-			dedupeKey: `now:${stepSig}`,
-			chime: "turn"
-		});
-		else if (mDist <= 320 && mDist >= 160) speakFemaleGpsInstruction(buildNavigationVoicePhrase({
-			event: "turn_advance",
-			instruction: nextManeuver.step.instruction,
-			distanceMeters: mDist
-		}), {
-			dedupeKey: `adv:${stepSig}`,
-			chime: "none"
-		});
+		if (mDist <= 85 && mDist >= 15) {
+			const phrase = buildNavigationVoicePhrase({
+				event: "turn_now",
+				instruction: nextManeuver.step.instruction,
+				distanceMeters: mDist
+			});
+			speakFemaleGpsInstruction(phrase, {
+				dedupeKey: `now:${stepSig}`,
+				chime: "turn"
+			});
+		} else if (mDist <= 320 && mDist >= 160) {
+			const phrase = buildNavigationVoicePhrase({
+				event: "turn_advance",
+				instruction: nextManeuver.step.instruction,
+				distanceMeters: mDist
+			});
+			speakFemaleGpsInstruction(phrase, {
+				dedupeKey: `adv:${stepSig}`,
+				chime: "none"
+			});
+		}
 	}, [
 		voiceConfig.enabled,
 		pedido?.id,

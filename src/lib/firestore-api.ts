@@ -114,6 +114,7 @@ import {
   getDriverActiveBatchOrders,
   canDriverAcceptBatchOrder,
   calculateBatchAdditionalOrderPayout,
+  isSecondaryBatchPedido,
   orderBatchDeliveriesByProximity,
   isAguaEGasCategory,
   isDeliveryCategory,
@@ -6869,8 +6870,9 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     const id = generateNumericId();
-    const codigoEntrega = generateDeliveryPin4();
-    const codigoEntregaHash = hashDeliveryPin(id, codigoEntrega);
+    const isRetiradaOrder = quote.tipoEntrega === 'RETIRADA';
+    const codigoEntrega = isRetiradaOrder ? '' : generateDeliveryPin4();
+    const codigoEntregaHash = isRetiradaOrder ? '' : hashDeliveryPin(id, codigoEntrega);
     const ts = nowIso();
     const totalPedidoCents = Math.max(0, toCents(pricing.valorTotalCliente));
     const pedido: Pedido = {
@@ -6899,17 +6901,17 @@ export async function executeFirestoreApi<T = unknown>(
       descontoCupom: pricing.descontoCupom.toFixed(2),
       entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
       status:
-        formaPagamento === 'DINHEIRO' && quote.tipoEntrega === 'RETIRADA'
+        formaPagamento === 'DINHEIRO' && isRetiradaOrder
           ? 'NOVO'
           : 'AGUARDANDO_CONFIRMACAO',
-      pixConfirmado: formaPagamento === 'DINHEIRO' && quote.tipoEntrega === 'RETIRADA',
+      pixConfirmado: formaPagamento === 'DINHEIRO' && isRetiradaOrder,
       pixChaveUsada: pixCfg.chavePix,
       creditoUsado: '0.00',
       valorPagoComSaldo: 0,
       statusPagamentoSaldo: '',
       codigoEntrega,
       codigoEntregaHash,
-      temCodigoEntrega: true,
+      temCodigoEntrega: !isRetiradaOrder,
       pagoLoja: false,
       pagoEntregador: false,
       createdAt: ts,
@@ -7815,19 +7817,23 @@ export async function executeFirestoreApi<T = unknown>(
           tx.set(pedidoRef, txPedidoPatch, { merge: true });
         });
 
-        // Se o pedido cancelado fazia parte de um lote ativo, reordena as paradas restantes para manter 1ª parada íntegra
+        // Se o pedido cancelado fazia parte de um lote ativo, reordena as paradas restantes por proximidade
         if (pedido.entregadorId && hasOtherActiveAfterCancel) {
           const remainingBatch = getDriverActiveBatchOrders(
             pedido.entregadorId,
             allPedidosCancel
           ).filter((o) => o.id !== pedido.id);
+          const reorderedAfterCancel = orderBatchDeliveriesByProximity(
+            remainingBatch,
+            lojaFound?.data ?? null
+          );
           await Promise.all(
-            remainingBatch.map(async (rem, idx) => {
-              const remDoc = await findDocById<Pedido>('pedidos', rem.id);
+            reorderedAfterCancel.map(async (stop) => {
+              const remDoc = await findDocById<Pedido>('pedidos', stop.pedido.id);
               if (!remDoc) return;
               await putDoc('pedidos', remDoc.docId, {
-                rotaOrdem: idx + 1,
-                rotaTotalPedidos: remainingBatch.length,
+                rotaOrdem: stop.stopNumber,
+                rotaTotalPedidos: reorderedAfterCancel.length,
                 updatedAt: tsCancel,
               }).catch(() => {});
             })
@@ -8145,8 +8151,8 @@ export async function executeFirestoreApi<T = unknown>(
           const txPedidoPatch: Record<string, unknown> = { ...patch };
 
           // Taxa de espera na loja (15 min grátis, R$ 0,40/min extra, máximo R$ 10,00)
-          // Em rota múltipla (2º e 3º pedido da mesma loja), não cobra espera duplicada da loja.
-          const isSecondaryBatchOrder = Number(freshP.rotaOrdem ?? 1) > 1;
+          // Em rota múltipla (2º e 3º pedido da mesma loja), não cobra espera duplicada mesmo após reindexação de rotaOrdem.
+          const isSecondaryBatchOrder = isSecondaryBatchPedido(freshP);
           const savedWaitCents = isSecondaryBatchOrder
             ? 0
             : Math.min(
@@ -8549,7 +8555,7 @@ export async function executeFirestoreApi<T = unknown>(
       }
       const coletadoTs = nowIso();
       const effectiveColetadoTs = pedido.coletadoLojaEm || coletadoTs;
-      const isSecondaryBatchPickup = Number(pedido.rotaOrdem ?? 1) > 1;
+      const isSecondaryBatchPickup = isSecondaryBatchPedido(pedido);
       const shouldComputeWait =
         !isSecondaryBatchPickup &&
         Boolean(pedido.chegouLojaEm) &&
@@ -9238,7 +9244,7 @@ export async function executeFirestoreApi<T = unknown>(
           entRef ? tx.get(entRef) : Promise.resolve(null),
         ]);
         const txPedidoPatch: Record<string, unknown> = { ...basePatch };
-        const isSecondaryBatchOrderAdm = Number(freshP.rotaOrdem ?? 1) > 1;
+        const isSecondaryBatchOrderAdm = isSecondaryBatchPedido(freshP);
         const savedWaitCentsAdm = isSecondaryBatchOrderAdm
           ? 0
           : Math.min(

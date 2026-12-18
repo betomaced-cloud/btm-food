@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/vendor-firebase-mI4_row8.js","assets/rolldown-runtime-BtDSRbSq.js","assets/AdmApp-C-RaNIrC.js","assets/vendor-icons-CqyQ33Qp.js","assets/driverAlertAudio-CVwVf5CL.js","assets/esm-B4L6Ai2c.js","assets/firebase-DPnMcp9G.js","assets/preload-helper-BhofnfyO.js","assets/vendor-react-CsQTSgjG.js","assets/vendor-maps-BTVybABH.js","assets/SignatureReviewGate-DagqH7v9.js","assets/LojaApp-hg_RBS8L.js","assets/native-camera-DKIZbswB.js","assets/EmailVerificationModal-DF8IVL2e.js","assets/ClienteApp-CzGy1Xhq.js","assets/SupportRobotChat-CvSIdnQH.js","assets/EntregadorApp-DJThE7lC.js","assets/offline-map-packs-Bhs_qbXp.js","assets/EntregadorApp-DhVz5OEO.css","assets/EntregadorFaceGate-DjZglNj3.js","assets/FaceCameraCapture-B2jNWFKl.js","assets/SupportModal-DKagfwK4.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-Dhc2wIjj.js","assets/rolldown-runtime-BtDSRbSq.js","assets/vendor-firebase-mI4_row8.js","assets/AdmApp-Dro9QnNc.js","assets/vendor-icons-CqyQ33Qp.js","assets/driverAlertAudio-CVwVf5CL.js","assets/esm-B4L6Ai2c.js","assets/firebase-DPnMcp9G.js","assets/preload-helper-BhofnfyO.js","assets/vendor-react-CsQTSgjG.js","assets/vendor-maps-BTVybABH.js","assets/SignatureReviewGate-CJPCOAt-.js","assets/LojaApp-B-k_TUWc.js","assets/native-camera-DpB1cIoX.js","assets/EmailVerificationModal-bSWSJP6b.js","assets/ClienteApp-D6OMhhAG.js","assets/gps-voice-navigation-ChUSkJx6.js","assets/gps-voice-navigation-DhVz5OEO.css","assets/SupportRobotChat-Dym1zBic.js","assets/EntregadorApp-BXt3tDhm.js","assets/EntregadorFaceGate-Da6Vm_iQ.js","assets/FaceCameraCapture-xFMlZOct.js","assets/SupportModal-syGQLOrP.js"])))=>i.map(i=>d[i]);
 import { i as __toESM, n as __exportAll } from "./rolldown-runtime-BtDSRbSq.js";
 import { n as require_client, t as require_jsx_runtime } from "./vendor-react-CsQTSgjG.js";
 import { A as ShieldCheck, Bt as Download, Cn as Bike, Ct as House, E as Star, Et as Headphones, Ft as EyeOff, Ln as require_react, Lt as EllipsisVertical, Mt as FileText, N as Send, Nn as ArrowLeft, P as Search, Pt as Eye, R as RefreshCw, Sn as Bot, T as Store, Tn as BellRing, Ut as Crosshair, Wt as CreditCard, Zt as CloudRain, _ as Upload, cn as ChevronUp, ct as MapPin, dn as ChevronDown, dt as LogOut, f as UtensilsCrossed, ft as Lock, gt as LoaderCircle, ht as LocateFixed, it as MessageCircle, j as ShieldAlert, k as ShoppingBag, kn as Award, ln as ChevronRight, lt as MapPinOff, m as User, mn as CheckCheck, n as X, nn as ClipboardList, on as CircleCheck, pn as Check, r as Wrench, rn as CircleQuestionMark, rt as MessageSquareHeart, sn as CircleAlert, tn as Clock, tt as MessageSquare, un as ChevronLeft, ut as Mail, v as TriangleAlert, vt as LayoutDashboard, w as Sun, wn as Bell, yt as KeyRound } from "./vendor-icons-CqyQ33Qp.js";
@@ -548,7 +548,7 @@ var SystemBarsPluginWeb = class extends WebPlugin {
 };
 registerPlugin("SystemBars", { web: () => new SystemBarsPluginWeb() });
 // node_modules/@capacitor/splash-screen/dist/esm/index.js
-var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-DZimOrRo.js").then((m) => new m.SplashScreenWeb()), []) });
+var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-CFGnmnvg.js").then((m) => new m.SplashScreenWeb()), []) });
 // node_modules/@capacitor/status-bar/dist/esm/definitions.js
 var Style;
 (function(Style) {
@@ -677,9 +677,9 @@ async function sendFirebaseEmailVerificationLink(fbUser) {
 	}
 }
 // node_modules/@capacitor/app/dist/esm/index.js
-var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-COIeQLdK.js").then((m) => new m.AppWeb()), []) });
+var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-FA4yTTb4.js").then((m) => new m.AppWeb()), []) });
 // node_modules/@capacitor/browser/dist/esm/index.js
-var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-DpLtQdjG.js").then((m) => new m.BrowserWeb()), []) });
+var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-DB4Y3LlA.js").then((m) => new m.BrowserWeb()), []) });
 var NATIVE_AUTH_CALLBACK_URL = `com.btmfood.cliente://auth-callback`;
 var PUBLIC_BRIDGE_ORIGIN = "https://btmfood.com.br";
 var BRIDGE_QUERY_FLAG = "native_google_auth";
@@ -2735,8 +2735,8 @@ function getPlatformPixConfig(configs) {
 function formatOrderStatusLabel(status, pedido) {
 	switch (status) {
 		case "AGUARDANDO_CONFIRMACAO": return "Aguardando pagamento";
-		case "NOVO": return "Pagamento Aprovado";
-		case "ACEITO": return "Preparando o pedido";
+		case "NOVO": return pedido?.tipoEntrega === "RETIRADA" ? "Aguardando confirmação da loja" : "Pagamento Aprovado";
+		case "ACEITO": return pedido?.tipoEntrega === "RETIRADA" ? "Confirmado pela loja · Preparando" : "Preparando o pedido";
 		case "PRONTO": return pedido?.tipoEntrega === "RETIRADA" ? "Pronto para retirada na loja" : "Pronto para coleta";
 		case "AGUARDANDO_ENTREGADOR": return "Aguardando Entregador";
 		case "EM_ENTREGA":
@@ -2747,7 +2747,7 @@ function formatOrderStatusLabel(status, pedido) {
 				return "Entregador indo buscar na loja";
 			}
 			return "Entregador saiu para entrega";
-		case "ENTREGUE": return "Entregue";
+		case "ENTREGUE": return pedido?.tipoEntrega === "RETIRADA" ? "Retirado na loja" : "Entregue";
 		case "DEVOLVIDO": return "Devolvido à loja";
 		case "NAO_DEVOLVIDO": return "Não devolvido";
 		case "CANCELADO": return "Cancelado";
@@ -3263,6 +3263,17 @@ function calculateBatchAdditionalOrderPayout(params) {
 		bonusRotaCents: Math.min(bonusRotaCents, valorEntregadorCents),
 		legKm: safeLegKm
 	};
+}
+/**
+* Identifica de forma imutável se um pedido entrou como parada adicional (2ª ou 3ª)
+* em um lote da mesma loja — mesmo depois que a 1ª parada é entregue ou cancelada
+* e `rotaOrdem` das paradas restantes é reindexada para 1.
+*/
+function isSecondaryBatchPedido(pedido) {
+	if (toCents(pedido.rotaBonusEntregador) > 0 || toCents(pedido.rotaEconomiaApp) > 0) return true;
+	const groupId = String(pedido.rotaGrupoId ?? "").trim();
+	if (groupId && groupId !== `rota_${pedido.id}`) return true;
+	return false;
 }
 function getAvailableDriversForStore(loja, entregadores, recusadoPorIds = [], platformRules, routeDistanceKm, activeOrdersList, candidatePedido) {
 	if (!loja) return [];
@@ -9176,8 +9187,9 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 		const verifiedOrderItens = reconcileOrderItemsWithStoreMenu(Array.isArray(body.itens) ? body.itens : [], loja);
 		if (verifiedOrderItens.length === 0) throw new Error("Adicione pelo menos 1 item válido ao pedido.");
 		const id = generateNumericId();
-		const codigoEntrega = generateDeliveryPin4();
-		const codigoEntregaHash = hashDeliveryPin(id, codigoEntrega);
+		const isRetiradaOrder = quote.tipoEntrega === "RETIRADA";
+		const codigoEntrega = isRetiradaOrder ? "" : generateDeliveryPin4();
+		const codigoEntregaHash = isRetiradaOrder ? "" : hashDeliveryPin(id, codigoEntrega);
 		const ts = nowIso();
 		const totalPedidoCents = Math.max(0, toCents(pricing.valorTotalCliente));
 		const pedido = {
@@ -9205,15 +9217,15 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			cupomCodigo: quote.cupomValido ? quote.cupomCodigo : "",
 			descontoCupom: pricing.descontoCupom.toFixed(2),
 			entregadorOrigem: isOwnDriver ? "PROPRIO" : "APP",
-			status: formaPagamento === "DINHEIRO" && quote.tipoEntrega === "RETIRADA" ? "NOVO" : "AGUARDANDO_CONFIRMACAO",
-			pixConfirmado: formaPagamento === "DINHEIRO" && quote.tipoEntrega === "RETIRADA",
+			status: formaPagamento === "DINHEIRO" && isRetiradaOrder ? "NOVO" : "AGUARDANDO_CONFIRMACAO",
+			pixConfirmado: formaPagamento === "DINHEIRO" && isRetiradaOrder,
 			pixChaveUsada: pixCfg.chavePix,
 			creditoUsado: "0.00",
 			valorPagoComSaldo: 0,
 			statusPagamentoSaldo: "",
 			codigoEntrega,
 			codigoEntregaHash,
-			temCodigoEntrega: true,
+			temCodigoEntrega: !isRetiradaOrder,
 			pagoLoja: false,
 			pagoEntregador: false,
 			createdAt: ts,
@@ -9723,13 +9735,13 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 					tx.set(pedidoRef, txPedidoPatch, { merge: true });
 				});
 				if (pedido.entregadorId && hasOtherActiveAfterCancel) {
-					const remainingBatch = getDriverActiveBatchOrders(pedido.entregadorId, allPedidosCancel).filter((o) => o.id !== pedido.id);
-					await Promise.all(remainingBatch.map(async (rem, idx) => {
-						const remDoc = await findDocById("pedidos", rem.id);
+					const reorderedAfterCancel = orderBatchDeliveriesByProximity(getDriverActiveBatchOrders(pedido.entregadorId, allPedidosCancel).filter((o) => o.id !== pedido.id), lojaFound?.data ?? null);
+					await Promise.all(reorderedAfterCancel.map(async (stop) => {
+						const remDoc = await findDocById("pedidos", stop.pedido.id);
 						if (!remDoc) return;
 						await putDoc("pedidos", remDoc.docId, {
-							rotaOrdem: idx + 1,
-							rotaTotalPedidos: remainingBatch.length,
+							rotaOrdem: stop.stopNumber,
+							rotaTotalPedidos: reorderedAfterCancel.length,
 							updatedAt: tsCancel
 						}).catch(() => {});
 					}));
@@ -9880,7 +9892,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 					const entRef = entDoc ? doc(db, "entregadores", entDoc.docId) : null;
 					const [lSnap, eSnap] = await Promise.all([lojaRef ? tx.get(lojaRef) : Promise.resolve(null), entRef ? tx.get(entRef) : Promise.resolve(null)]);
 					const txPedidoPatch = { ...patch };
-					const isSecondaryBatchOrder = Number(freshP.rotaOrdem ?? 1) > 1;
+					const isSecondaryBatchOrder = isSecondaryBatchPedido(freshP);
 					const savedWaitCents = isSecondaryBatchOrder ? 0 : Math.min(STORE_WAIT_FEE_MAX_CENTS, Math.max(0, toCents(freshP.taxaEsperaLoja)));
 					const computedWait = isSecondaryBatchOrder ? {
 						feeCents: 0,
@@ -10114,7 +10126,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			if (pedido.status !== "EM_ENTREGA") throw new Error(`Pedido em status ${pedido.status} não pode ser coletado.`);
 			const coletadoTs = nowIso();
 			const effectiveColetadoTs = pedido.coletadoLojaEm || coletadoTs;
-			const isSecondaryBatchPickup = Number(pedido.rotaOrdem ?? 1) > 1;
+			const isSecondaryBatchPickup = isSecondaryBatchPedido(pedido);
 			const waitCalc = !isSecondaryBatchPickup && Boolean(pedido.chegouLojaEm) && (!pedido.coletadoLojaEm || pedido.taxaEsperaLoja == null) && pedido.chegouLojaEm ? calculateStoreWaitFee(pedido.chegouLojaEm, effectiveColetadoTs) : null;
 			const patch = {
 				status: "EM_ENTREGA",
@@ -10505,7 +10517,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 				const entRef = entDoc ? doc(db, "entregadores", entDoc.docId) : null;
 				const [lSnap, eSnap] = await Promise.all([lojaRef ? tx.get(lojaRef) : Promise.resolve(null), entRef ? tx.get(entRef) : Promise.resolve(null)]);
 				const txPedidoPatch = { ...basePatch };
-				const isSecondaryBatchOrderAdm = Number(freshP.rotaOrdem ?? 1) > 1;
+				const isSecondaryBatchOrderAdm = isSecondaryBatchPedido(freshP);
 				const savedWaitCentsAdm = isSecondaryBatchOrderAdm ? 0 : Math.min(STORE_WAIT_FEE_MAX_CENTS, Math.max(0, toCents(freshP.taxaEsperaLoja)));
 				const computedWaitAdm = isSecondaryBatchOrderAdm ? {
 					feeCents: 0,
@@ -10820,9 +10832,9 @@ async function prefetchDeliveryOfflinePackage(params) {
 	const task = (async () => {
 		try {
 			const { prefetchDeliveryCorridorMapAndRoutes } = await __vitePreload(async () => {
-				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-Bhs_qbXp.js");
+				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-Dhc2wIjj.js").then((n) => n.p);
 				return { prefetchDeliveryCorridorMapAndRoutes };
-			}, []);
+			}, __vite__mapDeps([0,1]));
 			const result = await prefetchDeliveryCorridorMapAndRoutes({
 				pedidoId: pedido.id,
 				store: {
@@ -16690,7 +16702,7 @@ async function enableClientPushNotifications(options) {
 			const { getToken } = await __vitePreload(async () => {
 				const { getToken } = await import("./vendor-firebase-mI4_row8.js").then((n) => n.t);
 				return { getToken };
-			}, __vite__mapDeps([0,1]));
+			}, __vite__mapDeps([2,1]));
 			const token = await getToken(messaging, {
 				...fcmVapidKey ? { vapidKey: fcmVapidKey } : {},
 				serviceWorkerRegistration: registration
@@ -16777,7 +16789,7 @@ function subscribeForegroundPushMessages(onMessageReceived) {
 			const { onMessage } = await __vitePreload(async () => {
 				const { onMessage } = await import("./vendor-firebase-mI4_row8.js").then((n) => n.t);
 				return { onMessage };
-			}, __vite__mapDeps([0,1]));
+			}, __vite__mapDeps([2,1]));
 			unsubscribeFcm = onMessage(messaging, (payload) => {
 				const title = payload.notification?.title || payload.data?.title || "BTMFood - Bora tá na Mesa!";
 				const body = payload.notification?.body || payload.data?.body || "Você tem uma atualização no BTMFood.";
@@ -17989,14 +18001,14 @@ function subscribeRealtimeOrderSync(handlers) {
 	};
 }
 // src/App.tsx
-var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-C-RaNIrC.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([2,1,3,4,5,0,6,7,8,9,10])));
-var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-hg_RBS8L.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([11,1,3,12,13,8,9])));
-var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-CzGy1Xhq.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([14,1,3,5,9,8,13,15])));
-var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-DJThE7lC.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([16,1,3,4,17,13,8,9,18])));
-var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate-DjZglNj3.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([19,1,3,7,20,12,8,9])));
-var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-B2jNWFKl.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([20,1,3,12,8,9])));
-var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-DagqH7v9.js").then((n) => n.n).then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([10,1,3,8,9])));
-var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-DKagfwK4.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([21,1,3,15,8,9])));
+var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-Dro9QnNc.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([3,1,4,5,6,2,7,8,9,10,11])));
+var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-B-k_TUWc.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([12,1,4,13,14,9,10])));
+var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-D6OMhhAG.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([15,1,4,6,10,9,0,16,17,14,18])));
+var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-BXt3tDhm.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([19,1,4,5,0,14,9,10,16,17])));
+var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate-Da6Vm_iQ.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([20,1,4,8,21,13,9,10])));
+var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-xFMlZOct.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([21,1,4,13,9,10])));
+var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-CJPCOAt-.js").then((n) => n.n).then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([11,1,4,9,10])));
+var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-syGQLOrP.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([22,1,4,18,9,10])));
 var PORTAL_ENTRIES = [
 	{
 		id: "CLIENTE",
@@ -19181,12 +19193,21 @@ var BtmfoodWorkspace = () => {
 			});
 			if (targets.length === 0) return;
 			await Promise.all(targets.map(async (ent) => {
-				const activeOrder = snapshot.pedidos.find((p) => p.entregadorId === ent.id && p.status === "EM_ENTREGA");
+				const driverBatch = getDriverActiveBatchOrders(ent.id, snapshot.pedidos);
+				if (driverBatch.length === 0) return;
+				const firstStore = snapshot.lojas.find((l) => l.id === driverBatch[0].lojaId);
+				const orderedStops = orderBatchDeliveriesByProximity(driverBatch, firstStore ?? null);
+				const activeOrder = (orderedStops.find((s) => !s.pedido.coletadoLojaEm) ?? orderedStops[0])?.pedido;
 				if (!activeOrder) return;
 				const curLat = ent.lat;
 				const curLng = ent.lng;
-				const dLat = activeOrder.destinoLat - curLat;
-				const dLng = activeOrder.destinoLng - curLng;
+				const goingToStore = !activeOrder.coletadoLojaEm;
+				const storeForOrder = firstStore && firstStore.id === activeOrder.lojaId ? firstStore : snapshot.lojas.find((l) => l.id === activeOrder.lojaId);
+				const targetLat = goingToStore && storeForOrder && isValidNonZeroCoords(storeForOrder.lat, storeForOrder.lng) ? storeForOrder.lat : activeOrder.destinoLat;
+				const targetLng = goingToStore && storeForOrder && isValidNonZeroCoords(storeForOrder.lat, storeForOrder.lng) ? storeForOrder.lng : activeOrder.destinoLng;
+				if (!isValidNonZeroCoords(targetLat, targetLng)) return;
+				const dLat = targetLat - curLat;
+				const dLng = targetLng - curLng;
 				if (Math.hypot(dLat, dLng) <= 35e-5) return;
 				const nextLat = curLat + dLat * .18;
 				const nextLng = curLng + dLng * .18;

@@ -119,6 +119,7 @@ import { fetchFreshClienteSaldoFromFirestore } from '../lib/firestore-api.ts';
 import { tokenizeCardWithMercadoPago } from '../lib/mercadopago-client.ts';
 import type { PortalMenuSignal } from '../App.tsx';
 import { ClienteTrackingMap } from './ClienteTrackingMap.tsx';
+import { ClientePickupGpsMap } from './ClientePickupGpsMap.tsx';
 import { AddressPinMap, PinCoords } from './AddressPinMap.tsx';
 import { OrderChatBox } from './OrderChatBox.tsx';
 import { WeatherResponsibilityWarningBox } from './WeatherAccountabilityBanner.tsx';
@@ -5313,6 +5314,13 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         ? entregadorById[p.entregadorId]
                         : null;
                       const isRetiradaPedido = p.tipoEntrega === 'RETIRADA';
+                      const isRetiradaAguardandoLoja =
+                        isRetiradaPedido && p.status === 'NOVO';
+                      const isRetiradaConfirmadaPelaLoja =
+                        isRetiradaPedido &&
+                        (p.status === 'ACEITO' ||
+                          p.status === 'PRONTO' ||
+                          p.status === 'EM_ENTREGA');
                       const showLiveMap =
                         !isRetiradaPedido &&
                         (p.status === 'EM_ENTREGA' ||
@@ -5348,10 +5356,13 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             <span
                               className={`text-xs font-bold px-2.5 py-1 rounded-lg ${
                                 p.status === 'AGUARDANDO_CONFIRMACAO' ||
+                                isRetiradaAguardandoLoja ||
                                 (p.status === 'EM_ENTREGA' &&
                                   p.entregadorOrigem !== 'PROPRIO' &&
                                   !p.coletadoLojaEm)
                                   ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                  : isRetiradaPedido && p.status === 'PRONTO'
+                                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                                   : 'bg-[#FFF0E6] text-[#FF6A00]'
                               }`}
                             >
@@ -5359,14 +5370,58 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             </span>
                           </div>
 
-                          {isRetiradaPedido && (
-                            <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs font-bold text-emerald-800 inline-flex items-center gap-2">
-                              <Store className="w-4 h-4 text-emerald-600 shrink-0" />
-                              Retirar no local · FRETE GRÁTIS
+                          {isRetiradaPedido &&
+                            p.status === 'AGUARDANDO_CONFIRMACAO' && (
+                              <div className="bg-amber-50/70 border border-amber-200 rounded-xl px-3 py-2 text-xs font-semibold text-amber-900 inline-flex items-center gap-2">
+                                <Store className="w-4 h-4 text-amber-600 shrink-0" />
+                                Retirada na loja · FRETE GRÁTIS · Liberado somente após a loja confirmar
+                              </div>
+                            )}
+
+                          {isRetiradaAguardandoLoja && (
+                            <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-3.5 sm:p-4 space-y-1.5">
+                              <div className="flex items-center gap-2 text-amber-950 font-extrabold text-xs sm:text-sm">
+                                <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                                <span>Aguardando confirmação da loja</span>
+                              </div>
+                              <p className="text-xs text-amber-900/90 leading-relaxed">
+                                Seu pedido para retirada foi enviado para{' '}
+                                <strong>{l?.nome ?? 'a loja'}</strong>. Aguarde a loja aceitar o pedido — assim que ela confirmar, o GPS até a loja será liberado automaticamente aqui.
+                              </p>
                             </div>
                           )}
 
-                          {p.status === 'EM_ENTREGA' && p.chegouClienteEm && (
+                          {isRetiradaConfirmadaPelaLoja && (
+                            <div
+                              className={`rounded-2xl p-3.5 border flex items-start gap-2.5 ${
+                                p.status === 'PRONTO'
+                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                  : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-900'
+                              }`}
+                            >
+                              {p.status === 'PRONTO' ? (
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                              ) : (
+                                <Store className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
+                              )}
+                              <div className="min-w-0 text-xs leading-relaxed">
+                                <p className="font-extrabold">
+                                  {p.status === 'PRONTO'
+                                    ? 'Pedido pronto para retirada no balcão!'
+                                    : 'Pedido confirmado pela loja · Preparando'}
+                                </p>
+                                <p className="text-[11px] opacity-85 mt-0.5">
+                                  {p.status === 'PRONTO'
+                                    ? `Siga o GPS abaixo até ${l?.nome ?? 'a loja'} e informe o Pedido #${p.id} no balcão.`
+                                    : `A loja já confirmou seu pedido. Você já pode acompanhar o trajeto até ${l?.nome ?? 'a loja'} pelo GPS abaixo.`}
+                                </p>
+                              </div>
+                            </div>
+                          )}
+
+                          {!isRetiradaPedido &&
+                            p.status === 'EM_ENTREGA' &&
+                            p.chegouClienteEm && (
                             <div className="bg-amber-50 border-2 border-amber-500 rounded-2xl p-4 text-center space-y-2 shadow-sm">
                               <p className="text-xs sm:text-sm font-extrabold text-amber-950">
                                 O entregador chegou ao endereço! Aguardando até 15 min.
@@ -5424,7 +5479,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             </div>
                           )}
 
-                          {p.codigoEntrega &&
+                          {!isRetiradaPedido &&
+                            p.codigoEntrega &&
                             p.status === 'EM_ENTREGA' &&
                             !p.chegouClienteEm &&
                             (Boolean(p.coletadoLojaEm) ||
@@ -5447,7 +5503,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             </div>
                           )}
 
-                          {p.codigoEntrega &&
+                          {!isRetiradaPedido &&
+                            p.codigoEntrega &&
                             !(
                               p.status === 'EM_ENTREGA' &&
                               (Boolean(p.chegouClienteEm) ||
@@ -5456,9 +5513,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             ) && (
                             <div className="bg-[#FFF4EC] border-2 border-[#FF6A00]/40 rounded-2xl p-4 text-center space-y-2">
                               <p className="text-xs font-extrabold text-neutral-800 uppercase tracking-wide">
-                                {isRetiradaPedido
-                                  ? 'Código para retirar no balcão'
-                                  : 'Seu código de entrega'}
+                                Seu código de entrega
                               </p>
                               <div className="inline-block bg-white border-2 border-[#FFD6BA] rounded-xl px-6 py-2.5">
                                 <span className="font-mono-num text-4xl sm:text-5xl font-black tracking-[0.25em] text-[#FF6A00] pl-[0.25em] select-all">
@@ -5466,9 +5521,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                                 </span>
                               </div>
                               <p className="text-[11px] font-medium text-neutral-600">
-                                {isRetiradaPedido
-                                  ? 'Apresente esse código no balcão ao retirar seu pedido'
-                                  : 'Guarde este código para passar ao entregador na entrega'}
+                                Guarde este código para passar ao entregador na entrega
                               </p>
                             </div>
                           )}
@@ -5497,11 +5550,34 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                                 <strong className="text-neutral-900 font-mono-num">
                                   {formatBRL(restantePix > 0 ? restantePix : Number(p.valorTotal))}
                                 </strong>{' '}
-                                for confirmado, o pedido muda sozinho para{' '}
-                                <strong className="text-emerald-700">Pagamento Aprovado</strong>{' '}
-                                e vai direto para a loja.
+                                {isRetiradaPedido ? (
+                                  <>
+                                    for confirmado, o pedido vai para a loja e{' '}
+                                    <strong className="text-amber-800">
+                                      aguarda a confirmação da loja
+                                    </strong>{' '}
+                                    para liberar o GPS de retirada.
+                                  </>
+                                ) : (
+                                  <>
+                                    for confirmado, o pedido muda sozinho para{' '}
+                                    <strong className="text-emerald-700">
+                                      Pagamento Aprovado
+                                    </strong>{' '}
+                                    e vai direto para a loja.
+                                  </>
+                                )}
                               </p>
                             </div>
+                          )}
+
+                          {isRetiradaConfirmadaPelaLoja && (
+                            <ClientePickupGpsMap
+                              pedido={p}
+                              loja={l}
+                              clienteLat={clientGpsCoords?.lat ?? destinoCoords.lat}
+                              clienteLng={clientGpsCoords?.lng ?? destinoCoords.lng}
+                            />
                           )}
 
                           {showLiveMap && (

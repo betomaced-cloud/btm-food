@@ -207,7 +207,9 @@ import {
   type SignatureReviewRecord,
   formatBRL,
   fromCents,
+  getDriverActiveBatchOrders,
   getDriverVehicleDisplayLabel,
+  orderBatchDeliveriesByProximity,
   resolveTermsClauses,
   isOwnerBypassEmail,
   isPedidoLockedByAppDriver,
@@ -1863,15 +1865,38 @@ const BtmfoodWorkspace: React.FC = () => {
 
       await Promise.all(
         targets.map(async (ent) => {
-          const activeOrder = snapshot.pedidos.find(
-            (p) => p.entregadorId === ent.id && p.status === 'EM_ENTREGA'
-          );
+          const driverBatch = getDriverActiveBatchOrders(ent.id, snapshot.pedidos);
+          if (driverBatch.length === 0) return;
+          const firstStore = snapshot.lojas.find((l) => l.id === driverBatch[0].lojaId);
+          const orderedStops = orderBatchDeliveriesByProximity(driverBatch, firstStore ?? null);
+          const activeStop =
+            orderedStops.find((s) => !s.pedido.coletadoLojaEm) ?? orderedStops[0];
+          const activeOrder = activeStop?.pedido;
           if (!activeOrder) return;
 
           const curLat = ent.lat as number;
           const curLng = ent.lng as number;
-          const dLat = activeOrder.destinoLat - curLat;
-          const dLng = activeOrder.destinoLng - curLng;
+          const goingToStore = !activeOrder.coletadoLojaEm;
+          const storeForOrder =
+            firstStore && firstStore.id === activeOrder.lojaId
+              ? firstStore
+              : snapshot.lojas.find((l) => l.id === activeOrder.lojaId);
+          const targetLat =
+            goingToStore &&
+            storeForOrder &&
+            isValidNonZeroCoords(storeForOrder.lat, storeForOrder.lng)
+              ? storeForOrder.lat
+              : activeOrder.destinoLat;
+          const targetLng =
+            goingToStore &&
+            storeForOrder &&
+            isValidNonZeroCoords(storeForOrder.lat, storeForOrder.lng)
+              ? storeForOrder.lng
+              : activeOrder.destinoLng;
+          if (!isValidNonZeroCoords(targetLat, targetLng)) return;
+
+          const dLat = targetLat - curLat;
+          const dLng = targetLng - curLng;
           if (Math.hypot(dLat, dLng) <= 0.00035) return;
 
           const nextLat = curLat + dLat * 0.18;

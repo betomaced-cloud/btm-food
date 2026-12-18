@@ -7309,7 +7309,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               </span>
                             )}
                             {renderTipoEnderecoBadge(p)}
-                            {p.codigoEntrega && !isProprio && (
+                            {p.codigoEntrega && !isProprio && !isRetirada && (
                               <>
                                 <span className="text-neutral-300">·</span>
                                 <span className="text-xs font-mono-num font-bold bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] px-2 py-0.5 rounded-md">

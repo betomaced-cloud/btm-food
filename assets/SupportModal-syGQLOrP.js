@@ -1,7 +1,7 @@
 import "./rolldown-runtime-BtDSRbSq.js";
 import { Ln as require_react, Nn as ArrowLeft, Sn as Bot, n as X } from "./vendor-icons-CqyQ33Qp.js";
-import { X as isAiStudioEditMode } from "./vite-entry-CSQFjmyJ.js";
-import { t as SupportRobotChat } from "./SupportRobotChat-CvSIdnQH.js";
+import { X as isAiStudioEditMode } from "./vite-entry-_fKD9Akn.js";
+import { t as SupportRobotChat } from "./SupportRobotChat-Dym1zBic.js";
 import { t as require_jsx_runtime } from "./vendor-react-CsQTSgjG.js";
 require_react();
 var import_jsx_runtime = require_jsx_runtime();

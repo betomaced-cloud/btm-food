@@ -2107,9 +2107,13 @@ export function formatOrderStatusLabel(
     case 'AGUARDANDO_CONFIRMACAO':
       return 'Aguardando pagamento';
     case 'NOVO':
-      return 'Pagamento Aprovado';
+      return pedido?.tipoEntrega === 'RETIRADA'
+        ? 'Aguardando confirmação da loja'
+        : 'Pagamento Aprovado';
     case 'ACEITO':
-      return 'Preparando o pedido';
+      return pedido?.tipoEntrega === 'RETIRADA'
+        ? 'Confirmado pela loja · Preparando'
+        : 'Preparando o pedido';
     case 'PRONTO':
       return pedido?.tipoEntrega === 'RETIRADA'
         ? 'Pronto para retirada na loja'
@@ -2131,7 +2135,7 @@ export function formatOrderStatusLabel(
       }
       return 'Entregador saiu para entrega';
     case 'ENTREGUE':
-      return 'Entregue';
+      return pedido?.tipoEntrega === 'RETIRADA' ? 'Retirado na loja' : 'Entregue';
     case 'DEVOLVIDO':
       return 'Devolvido à loja';
     case 'NAO_DEVOLVIDO':
@@ -3257,6 +3261,27 @@ export function calculateBatchAdditionalOrderPayout(params: {
     bonusRotaCents: Math.min(bonusRotaCents, valorEntregadorCents),
     legKm: safeLegKm,
   };
+}
+
+/**
+ * Identifica de forma imutável se um pedido entrou como parada adicional (2ª ou 3ª)
+ * em um lote da mesma loja — mesmo depois que a 1ª parada é entregue ou cancelada
+ * e `rotaOrdem` das paradas restantes é reindexada para 1.
+ */
+export function isSecondaryBatchPedido(
+  pedido: Pick<
+    Pedido,
+    'id' | 'rotaGrupoId' | 'rotaOrdem' | 'rotaBonusEntregador' | 'rotaEconomiaApp'
+  >
+): boolean {
+  if (toCents(pedido.rotaBonusEntregador) > 0 || toCents(pedido.rotaEconomiaApp) > 0) {
+    return true;
+  }
+  const groupId = String(pedido.rotaGrupoId ?? '').trim();
+  if (groupId && groupId !== `rota_${pedido.id}`) {
+    return true;
+  }
+  return false;
 }
 
 export function getAvailableDriversForStore(

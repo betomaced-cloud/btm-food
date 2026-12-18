@@ -1,9 +1,9 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/vendor-face-Dh1Hcabk.js","assets/rolldown-runtime-BtDSRbSq.js"])))=>i.map(i=>d[i]);
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
 import { A as ShieldCheck, Ln as require_react, Nn as ArrowLeft, R as RefreshCw, dt as LogOut, gn as Camera, h as UserPlus, on as CircleCheck, v as TriangleAlert } from "./vendor-icons-CqyQ33Qp.js";
-import { gn as getDriverVehicleDisplayLabel } from "./vite-entry-CSQFjmyJ.js";
+import { gn as getDriverVehicleDisplayLabel } from "./vite-entry-_fKD9Akn.js";
 import { t as __vitePreload } from "./preload-helper-BhofnfyO.js";
-import { FaceCameraCapture } from "./FaceCameraCapture-B2jNWFKl.js";
+import { FaceCameraCapture } from "./FaceCameraCapture-xFMlZOct.js";
 import { t as require_jsx_runtime } from "./vendor-react-CsQTSgjG.js";
 // src/lib/browser-face-match.ts
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);

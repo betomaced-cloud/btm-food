@@ -1,11 +1,13 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
-import { $ as Minus, At as Flame, C as Tag, Cn as Bike, Ct as House, Dn as Banknote, E as Star, En as BellOff, F as Scale, Ft as EyeOff, H as QrCode, K as Pencil, Ln as require_react, Nn as ArrowLeft, Ot as Gift, P as Search, Pt as Eye, Sn as Bot, T as Store, Ut as Crosshair, W as Plus, Wt as CreditCard, Zt as CloudRain, b as Trash2, bn as Briefcase, c as Wallet, ct as MapPin, dn as ChevronDown, ft as Lock, gt as LoaderCircle, ht as LocateFixed, k as ShoppingBag, kn as Award, n as X, on as CircleCheck, pn as Check, qt as Copy, sn as CircleAlert, tn as Clock, v as TriangleAlert, wn as Bell } from "./vendor-icons-CqyQ33Qp.js";
+import { $ as Minus, An as ArrowUp, At as Flame, C as Tag, Cn as Bike, Ct as House, Dn as Banknote, E as Star, En as BellOff, F as Scale, Ft as EyeOff, Gt as CornerUpRight, H as QrCode, Jt as Compass, K as Pencil, Kt as CornerUpLeft, L as RotateCcw, Ln as require_react, Nn as ArrowLeft, Ot as Gift, P as Search, Pt as Eye, Q as Moon, Sn as Bot, T as Store, Ut as Crosshair, W as Plus, Wt as CreditCard, X as Navigation, Zt as CloudRain, b as Trash2, bn as Briefcase, c as Wallet, ct as MapPin, dn as ChevronDown, et as Minimize2, ft as Lock, gt as LoaderCircle, ht as LocateFixed, jt as Flag, k as ShoppingBag, kn as Award, l as VolumeX, n as X, on as CircleCheck, ot as Maximize2, pn as Check, qt as Copy, sn as CircleAlert, tn as Clock, u as Volume2, v as TriangleAlert, w as Sun, wn as Bell, xn as Box } from "./vendor-icons-CqyQ33Qp.js";
 import { t as QRCodeSVG } from "./esm-B4L6Ai2c.js";
-import { $t as formatBRL, B as dish_torta_capixaba_1796686875542_default, Dr as subscribeDriverGpsFirestore, En as getPlatformPixConfig, F as dish_coxinha_brasileira_1796949513791_default, Fn as isDeliveryCategory, Gn as isSupermercadoCategory, Gt as calculateCustomerStoreFreight, Ht as areSameCity, I as dish_bebidas_geladas_1796949512176_default, J as getCachedStoreRouteDistance, Jt as canClienteCancelPedido, K as fetchFreshClienteSaldoFromFirestore, Kn as isValidCpf, Kt as calculateOrderLoyaltyPoints, L as dish_comida_japonesa_1796686877205_default, Ln as isFarmaciaCategory, Mn as isAguaEGasCategory, P as dish_churrasquinho_espetinho_1796949514421_default, Pn as isDeliveryAutoConfirmedByApp, Qt as evaluateOrderWeightRules, R as dish_acai_bowl_1796686875791_default, Rn as isOrderEligibleForLoyaltyPoints, Sn as getMaxCardInstallmentsForAmount, T as ClientFoodCarousel, Tr as isValidNonZeroCoords, V as dish_moqueca_capixaba_1796686872120_default, X as isAiStudioEditMode, Xt as computeCardInstallmentDetails, Y as isValidRouteCoord, Yn as maskCpf, _ as WeatherResponsibilityWarningBox, c as disableClientPushNotifications, cn as formatWeightKg, ct as BLOCKED_DELIVERED_CANCEL_LOG, d as getPushPermissionState, dn as getAvailableDriversForStore, dt as BTMFOOD_LOGO_URL, f as isLocalPushEnabled, in as formatDateTime, jn as haversineKm, l as enableClientPushNotifications, ln as fromCents, m as CepAddressInput, mr as toCents, on as formatOrderStatusLabel, p as AddressPinMap, pn as getDeliveryAutoConfirmRemainingMs, pr as stripDocumentDigits, q as fetchStoreRouteDistances, qn as isValidEmail, sr as parseDeliveryPricingRules, st as ALEGRE_ES_CENTER, u as fetchServerPushPreference, ur as parseGfoodPlatformRules, vn as getEffectiveLojaCoverageKm, vt as CARD_INSTALLMENT_RATES, wr as isLegacyStorePlaceholderCoords, y as PasswordInput, z as dish_pizza_artesanal_1796686874431_default, zn as isOrderRatedByCustomer } from "./vite-entry-CSQFjmyJ.js";
+import { $t as formatBRL, B as dish_torta_capixaba_1796686875542_default, Dr as subscribeDriverGpsFirestore, En as getPlatformPixConfig, F as dish_coxinha_brasileira_1796949513791_default, Fn as isDeliveryCategory, Gn as isSupermercadoCategory, Gt as calculateCustomerStoreFreight, Ht as areSameCity, I as dish_bebidas_geladas_1796949512176_default, J as getCachedStoreRouteDistance, Jt as canClienteCancelPedido, K as fetchFreshClienteSaldoFromFirestore, Kn as isValidCpf, Kt as calculateOrderLoyaltyPoints, L as dish_comida_japonesa_1796686877205_default, Ln as isFarmaciaCategory, Mn as isAguaEGasCategory, P as dish_churrasquinho_espetinho_1796949514421_default, Pn as isDeliveryAutoConfirmedByApp, Qt as evaluateOrderWeightRules, R as dish_acai_bowl_1796686875791_default, Rn as isOrderEligibleForLoyaltyPoints, Sn as getMaxCardInstallmentsForAmount, T as ClientFoodCarousel, Tr as isValidNonZeroCoords, V as dish_moqueca_capixaba_1796686872120_default, X as isAiStudioEditMode, Xt as computeCardInstallmentDetails, Y as isValidRouteCoord, Yn as maskCpf, _ as WeatherResponsibilityWarningBox, c as disableClientPushNotifications, cn as formatWeightKg, ct as BLOCKED_DELIVERED_CANCEL_LOG, d as getPushPermissionState, dn as getAvailableDriversForStore, dt as BTMFOOD_LOGO_URL, f as isLocalPushEnabled, in as formatDateTime, jn as haversineKm, l as enableClientPushNotifications, ln as fromCents, m as CepAddressInput, mr as toCents, on as formatOrderStatusLabel, p as AddressPinMap, pn as getDeliveryAutoConfirmRemainingMs, pr as stripDocumentDigits, q as fetchStoreRouteDistances, qn as isValidEmail, sr as parseDeliveryPricingRules, st as ALEGRE_ES_CENTER, u as fetchServerPushPreference, ur as parseGfoodPlatformRules, vn as getEffectiveLojaCoverageKm, vt as CARD_INSTALLMENT_RATES, wr as isLegacyStorePlaceholderCoords, y as PasswordInput, z as dish_pizza_artesanal_1796686874431_default, zn as isOrderRatedByCustomer } from "./vite-entry-_fKD9Akn.js";
 import { i as RenderingType, l as useApiLoadingStatus, o as useMap, r as Map$1, s as APILoadingStatus, t as AdvancedMarker, u as useMapsLibrary } from "./vendor-maps-BTVybABH.js";
 import { t as require_jsx_runtime } from "./vendor-react-CsQTSgjG.js";
-import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-DF8IVL2e.js";
-import { t as SupportRobotChat } from "./SupportRobotChat-CvSIdnQH.js";
+import { b as Zp, h as registerBtmMapProtocols, i as buildBtmMapStyle, l as formatManeuverDistance, m as prepareMapLibreWorker, s as fetchOrLoadCachedRoute, u as getSavedDriverMapTheme, v as saveDriverMapTheme, x as aA, y as Hk } from "./offline-map-packs-Dhc2wIjj.js";
+import { d as stopGpsVoiceSpeech, l as speakFemaleGpsInstruction, o as preloadFemaleGpsVoices, r as buildNavigationVoicePhrase } from "./gps-voice-navigation-ChUSkJx6.js";
+import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-bSWSJP6b.js";
+import { t as SupportRobotChat } from "./SupportRobotChat-Dym1zBic.js";
 // src/assets/images/store_acai_hero_1795286544887.jpg
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var store_acai_hero_1795286544887_default = "/assets/store_acai_hero_1795286544887-COV5E9OK.jpg";
@@ -627,6 +629,1035 @@ var ClienteTrackingMap = ({ pedido, loja, entregador }) => {
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleAlert, { className: "w-5 h-5 text-[#FF6A00]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 					className: "text-xs font-extrabold text-neutral-900",
 					children: "Google Maps indisponível neste ambiente."
+				})]
+			})
+		]
+	});
+};
+// src/components/ClientePickupGpsMap.tsx
+var ROUTE_SOURCE_ID = "btm-pickup-route-active";
+var SVG_NS = "http://www.w3.org/2000/svg";
+function quantizeCoord(coord) {
+	if (!coord || !Number.isFinite(coord.lat) || !Number.isFinite(coord.lng)) return "";
+	return `${Math.round(coord.lat * 2500) / 2500},${Math.round(coord.lng * 2500) / 2500}`;
+}
+function normalizeDeg(deg) {
+	return (deg % 360 + 360) % 360;
+}
+function computeBearingDeg(from, to) {
+	const lat1 = from.lat * Math.PI / 180;
+	const lat2 = to.lat * Math.PI / 180;
+	const dLng = (to.lng - from.lng) * Math.PI / 180;
+	const y = Math.sin(dLng) * Math.cos(lat2);
+	const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+	return normalizeDeg(Math.atan2(y, x) * 180 / Math.PI);
+}
+function lerpAngleDeg(current, target, factor) {
+	return normalizeDeg(current + (((target - current) % 360 + 540) % 360 - 180) * factor);
+}
+function svgNode(tag, attrs, text) {
+	const node = document.createElementNS(SVG_NS, tag);
+	for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+	if (text !== void 0) node.textContent = text;
+	return node;
+}
+/**
+* Marcador de setinha laranja direcional (exclusivo para o GPS do Cliente indo até a loja).
+* Construído com DOM SVG seguro (zero innerHTML).
+*/
+function createCustomerArrowMarkerElement(gradientSuffix) {
+	const el = document.createElement("div");
+	el.className = "btm-customer-arrow-marker";
+	el.style.width = "56px";
+	el.style.height = "64px";
+	el.style.display = "flex";
+	el.style.alignItems = "center";
+	el.style.justifyContent = "center";
+	el.style.pointerEvents = "none";
+	const svg = svgNode("svg", {
+		width: "56",
+		height: "64",
+		viewBox: "0 0 56 64",
+		fill: "none"
+	});
+	svg.style.filter = "drop-shadow(0 5px 10px rgba(0,0,0,0.36))";
+	const beamId = `btmPickupBeam_${gradientSuffix}`;
+	const arrowGradId = `btmPickupArrowGrad_${gradientSuffix}`;
+	const defs = svgNode("defs", {});
+	const beamGrad = svgNode("linearGradient", {
+		id: beamId,
+		x1: "28",
+		y1: "2",
+		x2: "28",
+		y2: "24",
+		gradientUnits: "userSpaceOnUse"
+	});
+	beamGrad.appendChild(svgNode("stop", {
+		offset: "0%",
+		"stop-color": "#FF9E44",
+		"stop-opacity": "0"
+	}));
+	beamGrad.appendChild(svgNode("stop", {
+		offset: "100%",
+		"stop-color": "#FF6A00",
+		"stop-opacity": "0.52"
+	}));
+	defs.appendChild(beamGrad);
+	const arrowGrad = svgNode("linearGradient", {
+		id: arrowGradId,
+		x1: "28",
+		y1: "17",
+		x2: "28",
+		y2: "47",
+		gradientUnits: "userSpaceOnUse"
+	});
+	arrowGrad.appendChild(svgNode("stop", {
+		offset: "0%",
+		"stop-color": "#FF7E1A"
+	}));
+	arrowGrad.appendChild(svgNode("stop", {
+		offset: "100%",
+		"stop-color": "#E64D00"
+	}));
+	defs.appendChild(arrowGrad);
+	svg.appendChild(defs);
+	svg.appendChild(svgNode("path", {
+		d: "M28 2 L12 24 L44 24 Z",
+		fill: `url(#${beamId})`
+	}));
+	svg.appendChild(svgNode("circle", {
+		cx: "28",
+		cy: "35",
+		r: "21",
+		fill: "#FF6A00",
+		"fill-opacity": "0.16",
+		stroke: "#FF6A00",
+		"stroke-opacity": "0.45",
+		"stroke-width": "1.5"
+	}));
+	svg.appendChild(svgNode("circle", {
+		cx: "28",
+		cy: "35",
+		r: "15.5",
+		fill: "#FFFFFF",
+		stroke: "#FF6A00",
+		"stroke-width": "2.4"
+	}));
+	svg.appendChild(svgNode("path", {
+		d: "M28 21.5 L37.8 43.2 C38.2 44.1 37.2 45 36.3 44.5 L28 40.2 L19.7 44.5 C18.8 45 17.8 44.1 18.2 43.2 L28 21.5 Z",
+		fill: `url(#${arrowGradId})`,
+		stroke: "#FFFFFF",
+		"stroke-width": "1.2",
+		"stroke-linejoin": "round"
+	}));
+	svg.appendChild(svgNode("path", {
+		d: "M28 23.2 L28 39.2 L20.4 43.1 Z",
+		fill: "#FFFFFF",
+		"fill-opacity": "0.24"
+	}));
+	el.appendChild(svg);
+	return el;
+}
+function createStorePinMarkerElement(label) {
+	const el = document.createElement("div");
+	el.style.display = "flex";
+	el.style.flexDirection = "column";
+	el.style.alignItems = "center";
+	el.style.pointerEvents = "none";
+	el.style.transform = "translateY(-14px)";
+	const badge = document.createElement("span");
+	badge.textContent = label || "Loja";
+	badge.style.maxWidth = "156px";
+	badge.style.overflow = "hidden";
+	badge.style.textOverflow = "ellipsis";
+	badge.style.whiteSpace = "nowrap";
+	badge.style.fontSize = "10px";
+	badge.style.fontWeight = "800";
+	badge.style.padding = "3px 8px";
+	badge.style.borderRadius = "8px";
+	badge.style.marginBottom = "4px";
+	badge.style.boxShadow = "0 3px 10px rgba(0,0,0,0.28)";
+	badge.style.background = "#FFFFFF";
+	badge.style.color = "#D94D00";
+	badge.style.border = "1.5px solid #FF6A00";
+	const pin = document.createElement("div");
+	pin.style.width = "32px";
+	pin.style.height = "32px";
+	pin.style.borderRadius = "10px";
+	pin.style.display = "flex";
+	pin.style.alignItems = "center";
+	pin.style.justifyContent = "center";
+	pin.style.boxShadow = "0 4px 12px rgba(0,0,0,0.34)";
+	pin.style.border = "2.5px solid #FFFFFF";
+	pin.style.background = "#FF6A00";
+	const icon = svgNode("svg", {
+		width: "16",
+		height: "16",
+		viewBox: "0 0 24 24",
+		fill: "none",
+		stroke: "#FFFFFF",
+		"stroke-width": "2.4",
+		"stroke-linecap": "round",
+		"stroke-linejoin": "round"
+	});
+	for (const d of [
+		"m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7",
+		"M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8",
+		"M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4",
+		"M2 7h20"
+	]) icon.appendChild(svgNode("path", { d }));
+	pin.appendChild(icon);
+	const tip = document.createElement("div");
+	tip.style.width = "0";
+	tip.style.height = "0";
+	tip.style.borderLeft = "6px solid transparent";
+	tip.style.borderRight = "6px solid transparent";
+	tip.style.borderTop = "8px solid #FF6A00";
+	tip.style.marginTop = "-1px";
+	el.appendChild(badge);
+	el.appendChild(pin);
+	el.appendChild(tip);
+	return el;
+}
+function ensurePickupRouteLayers(map, theme, coords) {
+	if (!map.isStyleLoaded()) return;
+	const isDark = theme === "dark";
+	const data = {
+		type: "FeatureCollection",
+		features: coords.length >= 2 ? [{
+			type: "Feature",
+			properties: {},
+			geometry: {
+				type: "LineString",
+				coordinates: coords
+			}
+		}] : []
+	};
+	const existing = map.getSource(ROUTE_SOURCE_ID);
+	if (existing) existing.setData(data);
+	else map.addSource(ROUTE_SOURCE_ID, {
+		type: "geojson",
+		data
+	});
+	const beforeBuildingsId = map.getLayer("buildings-3d") ? "buildings-3d" : void 0;
+	if (!map.getLayer("btm-pickup-route-shadow")) map.addLayer({
+		id: "btm-pickup-route-shadow",
+		type: "line",
+		source: ROUTE_SOURCE_ID,
+		layout: {
+			"line-join": "round",
+			"line-cap": "round"
+		},
+		paint: {
+			"line-color": isDark ? "#000000" : "#7A2800",
+			"line-width": [
+				"interpolate",
+				["linear"],
+				["zoom"],
+				12,
+				10,
+				17,
+				17
+			],
+			"line-opacity": isDark ? .55 : .28,
+			"line-blur": 4,
+			"line-translate": [0, 3.5]
+		}
+	}, beforeBuildingsId);
+	if (!map.getLayer("btm-pickup-route-casing")) map.addLayer({
+		id: "btm-pickup-route-casing",
+		type: "line",
+		source: ROUTE_SOURCE_ID,
+		layout: {
+			"line-join": "round",
+			"line-cap": "round"
+		},
+		paint: {
+			"line-color": isDark ? "#FFD2A6" : "#FFFFFF",
+			"line-width": [
+				"interpolate",
+				["linear"],
+				["zoom"],
+				12,
+				9,
+				17,
+				14.5
+			],
+			"line-opacity": .96
+		}
+	}, beforeBuildingsId);
+	if (!map.getLayer("btm-pickup-route-core")) map.addLayer({
+		id: "btm-pickup-route-core",
+		type: "line",
+		source: ROUTE_SOURCE_ID,
+		layout: {
+			"line-join": "round",
+			"line-cap": "round"
+		},
+		paint: {
+			"line-color": isDark ? "#FF6A00" : "#FF4800",
+			"line-width": [
+				"interpolate",
+				["linear"],
+				["zoom"],
+				12,
+				6,
+				17,
+				10
+			],
+			"line-opacity": 1
+		}
+	}, beforeBuildingsId);
+	if (!map.getLayer("btm-pickup-route-xray")) map.addLayer({
+		id: "btm-pickup-route-xray",
+		type: "line",
+		source: ROUTE_SOURCE_ID,
+		layout: {
+			"line-join": "round",
+			"line-cap": "round"
+		},
+		paint: {
+			"line-color": "#FF5500",
+			"line-width": [
+				"interpolate",
+				["linear"],
+				["zoom"],
+				12,
+				4,
+				17,
+				6.5
+			],
+			"line-opacity": .38
+		}
+	});
+}
+var ClientePickupGpsMap = ({ pedido, loja, clienteLat = null, clienteLng = null }) => {
+	const [isFullscreen, setIsFullscreen] = (0, import_react.useState)(false);
+	const [theme, setTheme] = (0, import_react.useState)(() => getSavedDriverMapTheme());
+	const [is3D, setIs3D] = (0, import_react.useState)(true);
+	const [followMode, setFollowMode] = (0, import_react.useState)(true);
+	const [voiceEnabled, setVoiceEnabled] = (0, import_react.useState)(false);
+	const [headingDeg, setHeadingDeg] = (0, import_react.useState)(0);
+	const [liveGpsPos, setLiveGpsPos] = (0, import_react.useState)(null);
+	const [gpsStatus, setGpsStatus] = (0, import_react.useState)("fallback");
+	const [gpsRetryTick, setGpsRetryTick] = (0, import_react.useState)(0);
+	const [isOnline, setIsOnline] = (0, import_react.useState)(() => typeof navigator === "undefined" ? true : navigator.onLine);
+	const [routeCoords, setRouteCoords] = (0, import_react.useState)([]);
+	const [routeSteps, setRouteSteps] = (0, import_react.useState)([]);
+	const [routeMetrics, setRouteMetrics] = (0, import_react.useState)({
+		distanceKm: null,
+		etaMin: null
+	});
+	const [mapReady, setMapReady] = (0, import_react.useState)(false);
+	const containerRef = (0, import_react.useRef)(null);
+	const mapRef = (0, import_react.useRef)(null);
+	const arrowMarkerRef = (0, import_react.useRef)(null);
+	const storeMarkerRef = (0, import_react.useRef)(null);
+	const prevPosRef = (0, import_react.useRef)(null);
+	const headingRef = (0, import_react.useRef)(0);
+	const followModeRef = (0, import_react.useRef)(true);
+	const is3DRef = (0, import_react.useRef)(true);
+	const themeRef = (0, import_react.useRef)(theme);
+	const routeCoordsRef = (0, import_react.useRef)([]);
+	const lastStyleThemeRef = (0, import_react.useRef)(theme);
+	const lastVoiceArrivalRef = (0, import_react.useRef)(false);
+	(0, import_react.useEffect)(() => {
+		preloadFemaleGpsVoices();
+		const onOnline = () => setIsOnline(true);
+		const onOffline = () => setIsOnline(false);
+		window.addEventListener("online", onOnline);
+		window.addEventListener("offline", onOffline);
+		return () => {
+			window.removeEventListener("online", onOnline);
+			window.removeEventListener("offline", onOffline);
+			stopGpsVoiceSpeech();
+		};
+	}, []);
+	(0, import_react.useEffect)(() => {
+		followModeRef.current = followMode;
+	}, [followMode]);
+	(0, import_react.useEffect)(() => {
+		is3DRef.current = is3D;
+	}, [is3D]);
+	(0, import_react.useEffect)(() => {
+		themeRef.current = theme;
+	}, [theme]);
+	(0, import_react.useEffect)(() => {
+		routeCoordsRef.current = routeCoords;
+	}, [routeCoords]);
+	(0, import_react.useEffect)(() => {
+		if (typeof navigator === "undefined" || !navigator.geolocation) {
+			setGpsStatus("fallback");
+			return;
+		}
+		let cancelled = false;
+		const watchId = navigator.geolocation.watchPosition((pos) => {
+			if (cancelled) return;
+			const { latitude, longitude, heading, speed } = pos.coords;
+			if (!isValidNonZeroCoords(latitude, longitude)) return;
+			setLiveGpsPos({
+				lat: latitude,
+				lng: longitude,
+				heading: typeof heading === "number" && Number.isFinite(heading) ? heading : null,
+				speed: typeof speed === "number" && Number.isFinite(speed) ? speed : null
+			});
+			setGpsStatus("tracking");
+		}, (err) => {
+			if (cancelled) return;
+			if (err.code === 1) setGpsStatus("denied");
+			else setGpsStatus("fallback");
+		}, {
+			enableHighAccuracy: true,
+			maximumAge: 3e3,
+			timeout: 12e3
+		});
+		return () => {
+			cancelled = true;
+			try {
+				navigator.geolocation.clearWatch(watchId);
+			} catch {}
+		};
+	}, [gpsRetryTick]);
+	const storePos = (0, import_react.useMemo)(() => {
+		if (loja && isValidNonZeroCoords(loja.lat, loja.lng)) return {
+			lat: Number(loja.lat),
+			lng: Number(loja.lng)
+		};
+		if (isValidNonZeroCoords(pedido.destinoLat, pedido.destinoLng)) return {
+			lat: Number(pedido.destinoLat),
+			lng: Number(pedido.destinoLng)
+		};
+		return ALEGRE_ES_CENTER;
+	}, [
+		loja?.lat,
+		loja?.lng,
+		pedido.destinoLat,
+		pedido.destinoLng
+	]);
+	const customerPos = (0, import_react.useMemo)(() => {
+		if (liveGpsPos && isValidNonZeroCoords(liveGpsPos.lat, liveGpsPos.lng)) return {
+			lat: liveGpsPos.lat,
+			lng: liveGpsPos.lng
+		};
+		if (isValidNonZeroCoords(clienteLat, clienteLng)) return {
+			lat: Number(clienteLat),
+			lng: Number(clienteLng)
+		};
+		if (isValidNonZeroCoords(pedido.destinoLat, pedido.destinoLng)) {
+			if (haversineKm(Number(pedido.destinoLat), Number(pedido.destinoLng), storePos.lat, storePos.lng) * 1e3 > 15) return {
+				lat: Number(pedido.destinoLat),
+				lng: Number(pedido.destinoLng)
+			};
+		}
+		return storePos;
+	}, [
+		liveGpsPos,
+		clienteLat,
+		clienteLng,
+		pedido.destinoLat,
+		pedido.destinoLng,
+		storePos
+	]);
+	(0, import_react.useEffect)(() => {
+		let nextHeading = null;
+		if (liveGpsPos && typeof liveGpsPos.heading === "number" && Number.isFinite(liveGpsPos.heading) && (liveGpsPos.speed === null || liveGpsPos.speed >= .4)) nextHeading = normalizeDeg(liveGpsPos.heading);
+		else if (prevPosRef.current) {
+			if (haversineKm(prevPosRef.current.lat, prevPosRef.current.lng, customerPos.lat, customerPos.lng) * 1e3 >= 3) nextHeading = computeBearingDeg(prevPosRef.current, customerPos);
+		} else if (haversineKm(customerPos.lat, customerPos.lng, storePos.lat, storePos.lng) * 1e3 >= 8) nextHeading = computeBearingDeg(customerPos, storePos);
+		prevPosRef.current = customerPos;
+		if (nextHeading !== null) {
+			const smoothed = lerpAngleDeg(headingRef.current, nextHeading, .45);
+			headingRef.current = smoothed;
+			setHeadingDeg(smoothed);
+		}
+	}, [
+		customerPos.lat,
+		customerPos.lng,
+		liveGpsPos?.heading,
+		liveGpsPos?.speed,
+		storePos.lat,
+		storePos.lng
+	]);
+	(0, import_react.useEffect)(() => {
+		if (typeof window === "undefined") return;
+		let lastCompassTs = 0;
+		const handleOrientation = (ev) => {
+			if (liveGpsPos && typeof liveGpsPos.speed === "number" && liveGpsPos.speed > 1.8 && typeof liveGpsPos.heading === "number" && Number.isFinite(liveGpsPos.heading)) return;
+			const now = Date.now();
+			if (now - lastCompassTs < 150) return;
+			const webkitHeading = ev.webkitCompassHeading;
+			let compassDeg = null;
+			if (typeof webkitHeading === "number" && Number.isFinite(webkitHeading)) compassDeg = normalizeDeg(webkitHeading);
+			else if (typeof ev.alpha === "number" && Number.isFinite(ev.alpha)) compassDeg = normalizeDeg(360 - ev.alpha);
+			if (compassDeg === null) return;
+			lastCompassTs = now;
+			const smoothed = lerpAngleDeg(headingRef.current, compassDeg, .35);
+			headingRef.current = smoothed;
+			setHeadingDeg(smoothed);
+		};
+		window.addEventListener("deviceorientationabsolute", handleOrientation);
+		window.addEventListener("deviceorientation", handleOrientation);
+		return () => {
+			window.removeEventListener("deviceorientationabsolute", handleOrientation);
+			window.removeEventListener("deviceorientation", handleOrientation);
+		};
+	}, [liveGpsPos?.speed, liveGpsPos?.heading]);
+	(0, import_react.useEffect)(() => {
+		if (!containerRef.current) return;
+		let disposed = false;
+		let resizeObserver = null;
+		let mapInstance = null;
+		const bootMap = async () => {
+			registerBtmMapProtocols();
+			await prepareMapLibreWorker();
+			if (disposed || !containerRef.current) return;
+			const map = new Hk({
+				container: containerRef.current,
+				style: buildBtmMapStyle(themeRef.current),
+				center: [customerPos.lng, customerPos.lat],
+				zoom: 16.2,
+				pitch: is3DRef.current ? 56 : 0,
+				bearing: headingRef.current,
+				maxPitch: 75,
+				minZoom: 5,
+				maxZoom: 20,
+				dragRotate: true,
+				touchZoomRotate: true,
+				touchPitch: true,
+				pitchWithRotate: true,
+				attributionControl: false
+			});
+			mapInstance = map;
+			mapRef.current = map;
+			lastStyleThemeRef.current = themeRef.current;
+			const pauseFollowOnUserGesture = (e) => {
+				if (e.originalEvent && followModeRef.current) {
+					followModeRef.current = false;
+					setFollowMode(false);
+				}
+			};
+			map.on("dragstart", pauseFollowOnUserGesture);
+			map.on("rotatestart", pauseFollowOnUserGesture);
+			map.on("pitchstart", pauseFollowOnUserGesture);
+			const syncLayers = () => {
+				if (disposed) return;
+				setMapReady(true);
+				ensurePickupRouteLayers(map, themeRef.current, routeCoordsRef.current);
+			};
+			map.on("load", syncLayers);
+			map.on("style.load", syncLayers);
+			map.on("error", () => {});
+			const arrowEl = createCustomerArrowMarkerElement(String(pedido.id));
+			const arrowMarker = new aA({
+				element: arrowEl,
+				anchor: "center",
+				rotationAlignment: "map",
+				pitchAlignment: "map"
+			}).setLngLat([customerPos.lng, customerPos.lat]).setRotation(headingRef.current).addTo(map);
+			arrowMarkerRef.current = arrowMarker;
+			if (typeof ResizeObserver !== "undefined") {
+				resizeObserver = new ResizeObserver(() => {
+					if (!disposed) map.resize();
+				});
+				resizeObserver.observe(containerRef.current);
+			}
+			window.setTimeout(() => {
+				if (!disposed) map.resize();
+			}, 120);
+		};
+		bootMap();
+		return () => {
+			disposed = true;
+			resizeObserver?.disconnect();
+			arrowMarkerRef.current?.remove();
+			arrowMarkerRef.current = null;
+			storeMarkerRef.current?.remove();
+			storeMarkerRef.current = null;
+			stopGpsVoiceSpeech();
+			mapInstance?.remove();
+			mapRef.current = null;
+			setMapReady(false);
+		};
+	}, [pedido.id]);
+	(0, import_react.useEffect)(() => {
+		const map = mapRef.current;
+		if (!map) return;
+		const t1 = window.setTimeout(() => map.resize(), 60);
+		const t2 = window.setTimeout(() => map.resize(), 260);
+		return () => {
+			window.clearTimeout(t1);
+			window.clearTimeout(t2);
+		};
+	}, [isFullscreen]);
+	(0, import_react.useEffect)(() => {
+		const map = mapRef.current;
+		if (!map || lastStyleThemeRef.current === theme) return;
+		lastStyleThemeRef.current = theme;
+		map.setStyle(buildBtmMapStyle(theme));
+	}, [theme]);
+	(0, import_react.useEffect)(() => {
+		const map = mapRef.current;
+		if (!map) return;
+		map.easeTo({
+			pitch: is3D ? 56 : 0,
+			duration: 450
+		});
+	}, [is3D]);
+	(0, import_react.useEffect)(() => {
+		const map = mapRef.current;
+		const arrowMarker = arrowMarkerRef.current;
+		if (arrowMarker) {
+			arrowMarker.setLngLat([customerPos.lng, customerPos.lat]);
+			arrowMarker.setRotation(headingDeg);
+		}
+		if (map && followModeRef.current) map.easeTo({
+			center: [customerPos.lng, customerPos.lat],
+			bearing: headingDeg,
+			pitch: is3DRef.current ? 56 : 0,
+			duration: 550,
+			essential: true
+		});
+	}, [
+		customerPos.lat,
+		customerPos.lng,
+		headingDeg
+	]);
+	(0, import_react.useEffect)(() => {
+		const map = mapRef.current;
+		if (!map) return;
+		storeMarkerRef.current?.remove();
+		storeMarkerRef.current = null;
+		const storeEl = createStorePinMarkerElement(loja?.nome || "Loja");
+		storeMarkerRef.current = new aA({
+			element: storeEl,
+			anchor: "bottom"
+		}).setLngLat([storePos.lng, storePos.lat]).addTo(map);
+	}, [
+		mapReady,
+		storePos.lat,
+		storePos.lng,
+		loja?.nome
+	]);
+	const customerKey = quantizeCoord(customerPos);
+	const storeKey = quantizeCoord(storePos);
+	(0, import_react.useEffect)(() => {
+		if (haversineKm(customerPos.lat, customerPos.lng, storePos.lat, storePos.lng) * 1e3 < 10) {
+			setRouteCoords([]);
+			setRouteSteps([]);
+			setRouteMetrics({
+				distanceKm: 0,
+				etaMin: 1
+			});
+			return;
+		}
+		let cancelled = false;
+		const loadRoute = async () => {
+			try {
+				const leg = await fetchOrLoadCachedRoute({
+					cacheKey: `retirada_cliente_${pedido.id}_to_store`,
+					origin: customerPos,
+					destination: storePos,
+					isOnline
+				});
+				if (cancelled) return;
+				setRouteCoords(leg.coordinates);
+				setRouteSteps(leg.steps);
+				setRouteMetrics({
+					distanceKm: leg.distanceKm,
+					etaMin: leg.durationMin
+				});
+			} catch {
+				if (cancelled) return;
+				setRouteCoords([[customerPos.lng, customerPos.lat], [storePos.lng, storePos.lat]]);
+				setRouteSteps([]);
+				const fallbackKm = haversineKm(customerPos.lat, customerPos.lng, storePos.lat, storePos.lng);
+				setRouteMetrics({
+					distanceKm: fallbackKm,
+					etaMin: Math.max(1, Math.round(fallbackKm * 3))
+				});
+			}
+		};
+		loadRoute();
+		return () => {
+			cancelled = true;
+		};
+	}, [
+		pedido.id,
+		customerKey,
+		storeKey,
+		isOnline
+	]);
+	(0, import_react.useEffect)(() => {
+		const map = mapRef.current;
+		if (!map) return;
+		ensurePickupRouteLayers(map, theme, routeCoords);
+	}, [
+		mapReady,
+		routeCoords,
+		theme
+	]);
+	const distanceToStoreKm = (0, import_react.useMemo)(() => {
+		if (routeMetrics.distanceKm !== null) return routeMetrics.distanceKm;
+		return haversineKm(customerPos.lat, customerPos.lng, storePos.lat, storePos.lng);
+	}, [
+		routeMetrics.distanceKm,
+		customerPos,
+		storePos
+	]);
+	const distanceToStoreMeters = Math.round(distanceToStoreKm * 1e3);
+	const arrivedAtStore = gpsStatus === "tracking" && distanceToStoreMeters <= 55;
+	const etaMin = routeMetrics.etaMin ?? Math.max(1, Math.round(distanceToStoreKm * 3));
+	const distanceDisplay = distanceToStoreMeters < 1e3 ? `${Math.max(0, distanceToStoreMeters)} m` : `${distanceToStoreKm.toFixed(1)} km`;
+	const nextManeuver = (0, import_react.useMemo)(() => {
+		if (routeSteps.length === 0) return null;
+		const upcoming = routeSteps.find((step, idx) => {
+			if (idx === 0 && step.maneuverType === "depart" && routeSteps.length > 1) return false;
+			return haversineKm(customerPos.lat, customerPos.lng, step.location[1], step.location[0]) * 1e3 > 18 || step.maneuverType === "arrive";
+		}) ?? routeSteps[routeSteps.length - 1];
+		const distToTurnMeters = haversineKm(customerPos.lat, customerPos.lng, upcoming.location[1], upcoming.location[0]) * 1e3;
+		return {
+			step: upcoming,
+			distanceMeters: distToTurnMeters,
+			distanceLabel: formatManeuverDistance(distToTurnMeters)
+		};
+	}, [
+		routeSteps,
+		customerPos.lat,
+		customerPos.lng
+	]);
+	(0, import_react.useEffect)(() => {
+		if (!voiceEnabled) return;
+		if (arrivedAtStore && !lastVoiceArrivalRef.current) {
+			lastVoiceArrivalRef.current = true;
+			const phrase = buildNavigationVoicePhrase({
+				event: "arrive_store",
+				targetName: loja?.nome || "a loja"
+			});
+			speakFemaleGpsInstruction(phrase, {
+				dedupeKey: `pickup-arrive-${pedido.id}`,
+				chime: "arrive"
+			});
+			return;
+		}
+		if (!nextManeuver) return;
+		const mDist = nextManeuver.distanceMeters;
+		const stepSig = `pickup:${pedido.id}:${nextManeuver.step.maneuverType}:${nextManeuver.step.modifier}:${nextManeuver.step.roadName}`;
+		if (mDist <= 85 && mDist >= 15) {
+			const phrase = buildNavigationVoicePhrase({
+				event: "turn_now",
+				instruction: nextManeuver.step.instruction,
+				distanceMeters: mDist
+			});
+			speakFemaleGpsInstruction(phrase, {
+				dedupeKey: `now:${stepSig}`,
+				chime: "turn"
+			});
+		} else if (mDist <= 320 && mDist >= 160) {
+			const phrase = buildNavigationVoicePhrase({
+				event: "turn_advance",
+				instruction: nextManeuver.step.instruction,
+				distanceMeters: mDist
+			});
+			speakFemaleGpsInstruction(phrase, {
+				dedupeKey: `adv:${stepSig}`,
+				chime: "none"
+			});
+		}
+	}, [
+		voiceEnabled,
+		arrivedAtStore,
+		loja?.nome,
+		pedido.id,
+		nextManeuver
+	]);
+	const handleToggleTheme = (0, import_react.useCallback)(() => {
+		const next = theme === "light" ? "dark" : "light";
+		setTheme(next);
+		saveDriverMapTheme(next);
+	}, [theme]);
+	const handleToggleVoice = (0, import_react.useCallback)(() => {
+		setVoiceEnabled((prev) => {
+			const next = !prev;
+			if (next) {
+				const phrase = buildNavigationVoicePhrase({
+					event: "route_start",
+					targetName: loja?.nome || "a loja"
+				});
+				speakFemaleGpsInstruction(phrase, {
+					force: true,
+					chime: "turn"
+				});
+			} else stopGpsVoiceSpeech();
+			return next;
+		});
+	}, [loja?.nome]);
+	const handleRecenterFollow = (0, import_react.useCallback)(() => {
+		setFollowMode(true);
+		followModeRef.current = true;
+		const map = mapRef.current;
+		if (!map) return;
+		map.easeTo({
+			center: [customerPos.lng, customerPos.lat],
+			bearing: headingRef.current,
+			pitch: is3DRef.current ? 56 : 0,
+			zoom: 16.8,
+			duration: 600
+		});
+	}, [customerPos.lat, customerPos.lng]);
+	const handleFitRoute = (0, import_react.useCallback)(() => {
+		const map = mapRef.current;
+		if (!map) return;
+		setFollowMode(false);
+		followModeRef.current = false;
+		const bounds = new Zp();
+		bounds.extend([customerPos.lng, customerPos.lat]);
+		bounds.extend([storePos.lng, storePos.lat]);
+		for (const c of routeCoordsRef.current) bounds.extend(c);
+		map.fitBounds(bounds, {
+			padding: 64,
+			pitch: is3DRef.current ? 42 : 0,
+			maxZoom: 16.5,
+			duration: 650
+		});
+	}, [
+		customerPos.lat,
+		customerPos.lng,
+		storePos.lat,
+		storePos.lng
+	]);
+	const handleZoom = (0, import_react.useCallback)((delta) => {
+		const map = mapRef.current;
+		if (!map) return;
+		map.zoomTo(Math.max(11, Math.min(19.5, map.getZoom() + delta)), { duration: 280 });
+	}, []);
+	const renderManeuverIcon = (type, modifier) => {
+		if (type === "arrive") return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Flag, { className: "w-5 h-5 text-white" });
+		if (modifier === "uturn" || type === "roundabout" || type === "rotary") return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-5 h-5 text-white" });
+		if (modifier.includes("left")) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CornerUpLeft, { className: "w-5 h-5 text-white" });
+		if (modifier.includes("right")) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CornerUpRight, { className: "w-5 h-5 text-white" });
+		return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUp, { className: "w-5 h-5 text-white" });
+	};
+	const isDarkTheme = theme === "dark";
+	const isReadyAtCounter = pedido.status === "PRONTO";
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: isFullscreen ? "fixed inset-0 z-[80] flex flex-col bg-[#15131B]" : "rounded-2xl overflow-hidden border-2 border-[#FF6A00]/50 bg-white shadow-sm",
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: `px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0 ${isDarkTheme ? "bg-[#1D1924] text-white border-b border-[#FF6A00]/35" : "bg-gradient-to-r from-[#FF6A00] to-[#E85900] text-white"}`,
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex items-center gap-2.5 min-w-0 flex-1",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "w-9 h-9 rounded-xl bg-white/18 flex items-center justify-center shrink-0",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Navigation, { className: "w-4 h-4 text-white" })
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "min-w-0 flex-1",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex flex-wrap items-center gap-1.5 min-w-0",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-xs sm:text-sm font-black tracking-tight leading-tight",
+								children: arrivedAtStore ? "Você chegou à loja" : "Indo até a loja"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "font-mono-num text-[11px] font-black bg-white text-[#FF6A00] px-1.5 py-0.5 rounded-md shrink-0",
+								children: [
+									distanceDisplay,
+									" · ~",
+									etaMin,
+									" min"
+								]
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+							className: "text-[11px] font-semibold text-white/90 truncate",
+							children: [loja?.nome || "Loja", loja?.endereco ? ` · ${loja.endereco}` : ""]
+						})]
+					})]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					type: "button",
+					onClick: () => setIsFullscreen((prev) => !prev),
+					"aria-label": isFullscreen ? "Sair da tela cheia" : "Abrir GPS em tela cheia",
+					className: "h-9 px-2.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer",
+					children: isFullscreen ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Minimize2, { className: "w-3.5 h-3.5" }), "Fechar"] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Maximize2, { className: "w-3.5 h-3.5" }), "Tela cheia"] })
+				})]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: `relative w-full overflow-hidden ${isFullscreen ? "flex-1" : "h-[320px] sm:h-[380px]"} ${isDarkTheme ? "bg-[#15131B]" : "bg-[#FFF8F2]"}`,
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						ref: containerRef,
+						className: "w-full h-full",
+						style: { touchAction: "none" }
+					}),
+					arrivedAtStore ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "absolute top-3 left-3 right-16 z-20 pointer-events-none",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "bg-emerald-700/95 border-2 border-emerald-300 text-white rounded-2xl px-3.5 py-2.5 shadow-xl backdrop-blur-xs flex items-center gap-2.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-5 h-5 text-white" })
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "min-w-0 flex-1",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "text-xs font-black leading-tight",
+									children: "Você chegou à loja!"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+									className: "text-[11px] font-semibold text-white/90 truncate",
+									children: [
+										"Informe o Pedido #",
+										pedido.id,
+										" no balcão para retirar"
+									]
+								})]
+							})]
+						})
+					}) : nextManeuver ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "absolute top-3 left-3 right-16 z-20 pointer-events-none",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "bg-[#1A1622]/95 border-2 border-[#FF6A00] text-white rounded-2xl px-3 py-2 shadow-xl backdrop-blur-xs flex items-center gap-2.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "w-10 h-10 rounded-xl bg-[#FF6A00] flex items-center justify-center shrink-0 shadow-md",
+								children: renderManeuverIcon(nextManeuver.step.maneuverType, nextManeuver.step.modifier)
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "min-w-0 flex-1",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-baseline gap-1.5",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "font-mono-num text-sm font-black text-[#FF9447] shrink-0",
+										children: nextManeuver.distanceLabel
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[10px] font-bold text-white/75 truncate",
+										children: "indo até a loja"
+									})]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "text-xs font-extrabold text-white truncate leading-snug",
+									children: nextManeuver.step.instruction
+								})]
+							})]
+						})
+					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "absolute top-3 left-3 right-16 z-20 pointer-events-none",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-black shadow-md backdrop-blur-xs border ${isDarkTheme ? "bg-[#1D1924]/92 text-[#FF9447] border-[#FF6A00]/40" : "bg-white/95 text-[#FF6A00] border-[#FFD6BA]"}`,
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Store, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: ["Indo até a loja · ", isReadyAtCounter ? "Pronto no balcão" : "Em preparo"] })]
+						})
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "absolute top-3 right-3 z-20 flex flex-col gap-2",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: handleToggleVoice,
+								title: voiceEnabled ? "Silenciar voz do GPS" : "Ativar voz feminina do GPS",
+								"aria-label": voiceEnabled ? "Silenciar voz do GPS" : "Ativar voz feminina do GPS",
+								className: `w-11 h-11 rounded-xl shadow-lg border flex flex-col items-center justify-center cursor-pointer transition-all active:scale-95 ${voiceEnabled ? "bg-[#FF6A00] border-white text-white" : isDarkTheme ? "bg-[#241F2D] border-[#FF6A00]/50 text-neutral-300" : "bg-white border-[#FFD6BA] text-neutral-500"}`,
+								children: [voiceEnabled ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Volume2, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VolumeX, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[8px] font-black leading-none mt-0.5",
+									children: voiceEnabled ? "VOZ" : "MUDO"
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: handleToggleTheme,
+								title: isDarkTheme ? "Trocar para modo claro laranja (dia)" : "Trocar para modo escuro laranja (noite)",
+								className: `w-11 h-11 rounded-xl shadow-lg border flex flex-col items-center justify-center cursor-pointer transition-all active:scale-95 ${isDarkTheme ? "bg-[#241F2D] border-[#FF6A00]/60 text-[#FFB27A]" : "bg-white border-[#FFD6BA] text-[#FF6A00]"}`,
+								children: [isDarkTheme ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sun, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Moon, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[8px] font-black leading-none mt-0.5",
+									children: isDarkTheme ? "DIA" : "NOITE"
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => setIs3D((prev) => !prev),
+								title: "Alternar visão 3D / 2D",
+								className: `w-11 h-11 rounded-xl shadow-lg border flex flex-col items-center justify-center cursor-pointer transition-all active:scale-95 ${is3D ? "bg-[#FF6A00] border-white text-white" : isDarkTheme ? "bg-[#241F2D] border-[#FF6A00]/50 text-white" : "bg-white border-[#FFD6BA] text-neutral-700"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Box, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[8px] font-black leading-none mt-0.5",
+									children: is3D ? "3D" : "2D"
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: `rounded-xl shadow-lg border overflow-hidden flex flex-col ${isDarkTheme ? "bg-[#241F2D] border-[#FF6A00]/50 text-white" : "bg-white border-[#FFD6BA] text-neutral-800"}`,
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => handleZoom(1),
+										"aria-label": "Aumentar zoom",
+										className: "w-11 h-10 flex items-center justify-center hover:bg-[#FF6A00]/15 cursor-pointer",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-4 h-4" })
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: `h-px ${isDarkTheme ? "bg-white/10" : "bg-[#FFE4D1]"}` }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => handleZoom(-1),
+										"aria-label": "Diminuir zoom",
+										className: "w-11 h-10 flex items-center justify-center hover:bg-[#FF6A00]/15 cursor-pointer",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Minus, { className: "w-4 h-4" })
+									})
+								]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: handleFitRoute,
+								title: "Ver trajeto completo até a loja",
+								"aria-label": "Ver trajeto completo até a loja",
+								className: `w-11 h-11 rounded-xl shadow-lg border flex items-center justify-center cursor-pointer transition-all active:scale-95 ${isDarkTheme ? "bg-[#241F2D] border-[#FF6A00]/50 text-[#FFB27A]" : "bg-white border-[#FFD6BA] text-[#FF6A00]"}`,
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Compass, { className: "w-4 h-4" })
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "absolute bottom-3 left-3 right-3 z-20 flex items-end justify-between gap-2 pointer-events-none",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "pointer-events-auto",
+							children: gpsStatus === "denied" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => setGpsRetryTick((t) => t + 1),
+								className: "h-10 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold shadow-lg inline-flex items-center gap-1.5 cursor-pointer",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MapPin, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Ativar GPS" })]
+							}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: `h-10 px-3 rounded-xl shadow-lg border text-[11px] font-extrabold inline-flex items-center gap-1.5 ${isDarkTheme ? "bg-[#1D1924]/95 border-[#FF6A00]/50 text-white" : "bg-white/95 border-[#FFD6BA] text-neutral-800"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: `w-2 h-2 rounded-full shrink-0 ${gpsStatus === "tracking" ? "bg-emerald-500" : "bg-[#FF6A00]"}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "truncate",
+									children: gpsStatus === "tracking" ? "GPS em tempo real" : "Rota até a loja"
+								})]
+							})
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: handleRecenterFollow,
+							className: `pointer-events-auto h-10 px-3.5 rounded-xl shadow-lg text-xs font-black inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${followMode ? "bg-[#FF6A00] text-white border-2 border-white" : "bg-neutral-950 text-white border-2 border-[#FF6A00]"}`,
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LocateFixed, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: followMode ? "Seguindo" : "Centralizar" })]
+						})]
+					})
+				]
+			}),
+			isFullscreen ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: `px-4 py-3 flex items-center justify-between gap-3 shrink-0 border-t ${isDarkTheme ? "bg-[#1D1924] border-[#FF6A00]/30 text-white" : "bg-white border-[#FFD6BA] text-neutral-900"}`,
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "min-w-0",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+						className: "text-[11px] font-bold text-[#FF6A00] uppercase",
+						children: ["Retirada na loja · Pedido #", pedido.id]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "text-xs font-extrabold truncate",
+						children: arrivedAtStore ? `Você chegou em ${loja?.nome || "loja"} · Retire no balcão` : `${loja?.nome || "Loja"} · ${distanceDisplay} (~${etaMin} min)`
+					})]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+					type: "button",
+					onClick: () => setIsFullscreen(false),
+					className: "h-11 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-4 h-4" }), "Voltar ao pedido"]
+				})]
+			}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: `px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs border-t ${isDarkTheme ? "bg-[#1D1924] border-[#FF6A00]/30 text-neutral-200" : "bg-[#FFF9F4] border-[#FFE1CC] text-neutral-700"}`,
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "min-w-0 flex items-center gap-2",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Store, { className: "w-4 h-4 text-[#FF6A00] shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						className: "font-bold truncate",
+						children: isReadyAtCounter ? `Pronto no balcão · Pedido #${pedido.id}` : `Confirmado pela loja · Retire o Pedido #${pedido.id} no balcão`
+					})]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					type: "button",
+					onClick: () => setIsFullscreen(true),
+					className: "text-[11px] font-black text-[#FF6A00] hover:underline shrink-0 cursor-pointer",
+					children: "Ampliar GPS"
 				})]
 			})
 		]
@@ -4194,6 +5225,8 @@ var ClienteApp = ({ data, busy, userEmail, userName, customSessionTargetId = nul
 										const l = lojaById[p.lojaId];
 										const ent = p.entregadorId ? entregadorById[p.entregadorId] : null;
 										const isRetiradaPedido = p.tipoEntrega === "RETIRADA";
+										const isRetiradaAguardandoLoja = isRetiradaPedido && p.status === "NOVO";
+										const isRetiradaConfirmadaPelaLoja = isRetiradaPedido && (p.status === "ACEITO" || p.status === "PRONTO" || p.status === "EM_ENTREGA");
 										const showLiveMap = !isRetiradaPedido && (p.status === "EM_ENTREGA" || p.status === "AGUARDANDO_ENTREGADOR" || p.status === "PRONTO" || p.status === "ACEITO" || p.status === "NOVO");
 										const restantePix = Math.max(0, Number(p.valorTotal || 0) - Number(p.creditoUsado || 0));
 										return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -4219,15 +5252,43 @@ var ClienteApp = ({ data, busy, userEmail, userName, customSessionTargetId = nul
 															})
 														]
 													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														className: `text-xs font-bold px-2.5 py-1 rounded-lg ${p.status === "AGUARDANDO_CONFIRMACAO" || p.status === "EM_ENTREGA" && p.entregadorOrigem !== "PROPRIO" && !p.coletadoLojaEm ? "bg-amber-50 text-amber-800 border border-amber-200" : "bg-[#FFF0E6] text-[#FF6A00]"}`,
+														className: `text-xs font-bold px-2.5 py-1 rounded-lg ${p.status === "AGUARDANDO_CONFIRMACAO" || isRetiradaAguardandoLoja || p.status === "EM_ENTREGA" && p.entregadorOrigem !== "PROPRIO" && !p.coletadoLojaEm ? "bg-amber-50 text-amber-800 border border-amber-200" : isRetiradaPedido && p.status === "PRONTO" ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-[#FFF0E6] text-[#FF6A00]"}`,
 														children: formatOrderStatusLabel(p.status, p)
 													})]
 												}),
-												isRetiradaPedido && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs font-bold text-emerald-800 inline-flex items-center gap-2",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Store, { className: "w-4 h-4 text-emerald-600 shrink-0" }), "Retirar no local · FRETE GRÁTIS"]
+												isRetiradaPedido && p.status === "AGUARDANDO_CONFIRMACAO" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "bg-amber-50/70 border border-amber-200 rounded-xl px-3 py-2 text-xs font-semibold text-amber-900 inline-flex items-center gap-2",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Store, { className: "w-4 h-4 text-amber-600 shrink-0" }), "Retirada na loja · FRETE GRÁTIS · Liberado somente após a loja confirmar"]
 												}),
-												p.status === "EM_ENTREGA" && p.chegouClienteEm && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												isRetiradaAguardandoLoja && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "bg-amber-50 border-2 border-amber-300 rounded-2xl p-3.5 sm:p-4 space-y-1.5",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex items-center gap-2 text-amber-950 font-extrabold text-xs sm:text-sm",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: "w-4 h-4 text-amber-600 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Aguardando confirmação da loja" })]
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+														className: "text-xs text-amber-900/90 leading-relaxed",
+														children: [
+															"Seu pedido para retirada foi enviado para",
+															" ",
+															/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: l?.nome ?? "a loja" }),
+															". Aguarde a loja aceitar o pedido — assim que ela confirmar, o GPS até a loja será liberado automaticamente aqui."
+														]
+													})]
+												}),
+												isRetiradaConfirmadaPelaLoja && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: `rounded-2xl p-3.5 border flex items-start gap-2.5 ${p.status === "PRONTO" ? "bg-emerald-50 border-emerald-200 text-emerald-900" : "bg-[#FFF8F3] border-[#FFD6BA] text-neutral-900"}`,
+													children: [p.status === "PRONTO" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-4 h-4 text-emerald-600 shrink-0 mt-0.5" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Store, { className: "w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "min-w-0 text-xs leading-relaxed",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+															className: "font-extrabold",
+															children: p.status === "PRONTO" ? "Pedido pronto para retirada no balcão!" : "Pedido confirmado pela loja · Preparando"
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+															className: "text-[11px] opacity-85 mt-0.5",
+															children: p.status === "PRONTO" ? `Siga o GPS abaixo até ${l?.nome ?? "a loja"} e informe o Pedido #${p.id} no balcão.` : `A loja já confirmou seu pedido. Você já pode acompanhar o trajeto até ${l?.nome ?? "a loja"} pelo GPS abaixo.`
+														})]
+													})]
+												}),
+												!isRetiradaPedido && p.status === "EM_ENTREGA" && p.chegouClienteEm && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 													className: "bg-amber-50 border-2 border-amber-500 rounded-2xl p-4 text-center space-y-2 shadow-sm",
 													children: [
 														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
@@ -4282,7 +5343,7 @@ var ClienteApp = ({ data, busy, userEmail, userName, customSessionTargetId = nul
 													className: "bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl px-3 py-2 text-xs font-bold text-[#FF6A00] inline-flex items-center gap-2",
 													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Bike, { className: "w-4 h-4 shrink-0" }), "Entrega sendo feita pelo entregador próprio da loja"]
 												}),
-												p.codigoEntrega && p.status === "EM_ENTREGA" && !p.chegouClienteEm && (Boolean(p.coletadoLojaEm) || p.entregadorOrigem === "PROPRIO") && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												!isRetiradaPedido && p.codigoEntrega && p.status === "EM_ENTREGA" && !p.chegouClienteEm && (Boolean(p.coletadoLojaEm) || p.entregadorOrigem === "PROPRIO") && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 													className: "bg-[#FF6A00] text-white rounded-2xl p-5 text-center space-y-2.5 shadow-md",
 													children: [
 														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
@@ -4306,12 +5367,12 @@ var ClienteApp = ({ data, busy, userEmail, userName, customSessionTargetId = nul
 														})
 													]
 												}),
-												p.codigoEntrega && !(p.status === "EM_ENTREGA" && (Boolean(p.chegouClienteEm) || Boolean(p.coletadoLojaEm) || p.entregadorOrigem === "PROPRIO")) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												!isRetiradaPedido && p.codigoEntrega && !(p.status === "EM_ENTREGA" && (Boolean(p.chegouClienteEm) || Boolean(p.coletadoLojaEm) || p.entregadorOrigem === "PROPRIO")) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 													className: "bg-[#FFF4EC] border-2 border-[#FF6A00]/40 rounded-2xl p-4 text-center space-y-2",
 													children: [
 														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 															className: "text-xs font-extrabold text-neutral-800 uppercase tracking-wide",
-															children: isRetiradaPedido ? "Código para retirar no balcão" : "Seu código de entrega"
+															children: "Seu código de entrega"
 														}),
 														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 															className: "inline-block bg-white border-2 border-[#FFD6BA] rounded-xl px-6 py-2.5",
@@ -4322,7 +5383,7 @@ var ClienteApp = ({ data, busy, userEmail, userName, customSessionTargetId = nul
 														}),
 														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 															className: "text-[11px] font-medium text-neutral-600",
-															children: isRetiradaPedido ? "Apresente esse código no balcão ao retirar seu pedido" : "Guarde este código para passar ao entregador na entrega"
+															children: "Guarde este código para passar ao entregador na entrega"
 														})
 													]
 												}),
@@ -4349,16 +5410,33 @@ var ClienteApp = ({ data, busy, userEmail, userName, customSessionTargetId = nul
 																children: formatBRL(restantePix > 0 ? restantePix : Number(p.valorTotal))
 															}),
 															" ",
-															"for confirmado, o pedido muda sozinho para",
-															" ",
-															/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-																className: "text-emerald-700",
-																children: "Pagamento Aprovado"
-															}),
-															" ",
-															"e vai direto para a loja."
+															isRetiradaPedido ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+																"for confirmado, o pedido vai para a loja e",
+																" ",
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+																	className: "text-amber-800",
+																	children: "aguarda a confirmação da loja"
+																}),
+																" ",
+																"para liberar o GPS de retirada."
+															] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+																"for confirmado, o pedido muda sozinho para",
+																" ",
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+																	className: "text-emerald-700",
+																	children: "Pagamento Aprovado"
+																}),
+																" ",
+																"e vai direto para a loja."
+															] })
 														]
 													})]
+												}),
+												isRetiradaConfirmadaPelaLoja && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ClientePickupGpsMap, {
+													pedido: p,
+													loja: l,
+													clienteLat: clientGpsCoords?.lat ?? destinoCoords.lat,
+													clienteLng: clientGpsCoords?.lng ?? destinoCoords.lng
 												}),
 												showLiveMap && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ClienteTrackingMap, {
 													pedido: p,
