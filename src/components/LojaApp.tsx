@@ -68,6 +68,7 @@ import {
   fetchRealWeatherForLoja,
   readCachedRealWeather,
 } from '../lib/real-weather.ts';
+import { validateStoreLogoImage } from '../lib/logo-moderation.ts';
 import {
   ALEGRE_ES_CENTER,
   BTMFOOD_ICON_LOJA_URL,
@@ -96,6 +97,7 @@ import {
   fromCents,
   getAvailableDriversForStore,
   getLojaFreteProprio,
+  getPedidoAdmFinalizacaoInfo,
   isAguaEGasCategory,
   isDeliveryCategory,
   isFarmaciaCategory,
@@ -584,6 +586,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     setBranchError(null);
     try {
       const dataUrl = await compressImageFileToDataUrl(file);
+      const check = await validateStoreLogoImage(dataUrl);
+      if (!check.approved) {
+        setBranchError(check.motivo);
+        return;
+      }
       setBranchForm((f) => ({ ...f, imagemUrl: dataUrl }));
     } catch (err: unknown) {
       setBranchError(
@@ -957,6 +964,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   );
   const [logoDraft, setLogoDraft] = useState<string>('');
   const [logoSaving, setLogoSaving] = useState(false);
+  const [logoValidating, setLogoValidating] = useState(false);
   const [logoFeedback, setLogoFeedback] = useState<{
     type: 'ok' | 'err';
     text: string;
@@ -1111,6 +1119,36 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     }
   };
 
+  const validateAndStageStoreLogo = async (dataUrl: string) => {
+    setLogoValidating(true);
+    setLogoFeedback(null);
+    try {
+      const check = await validateStoreLogoImage(dataUrl);
+      if (!check.approved) {
+        setLogoFeedback({
+          type: 'err',
+          text: check.motivo,
+        });
+        return;
+      }
+      setLogoDraft(dataUrl);
+      setLogoFeedback({
+        type: 'ok',
+        text: 'Logomarca verificada e aprovada! Clique em "Salvar Nova Logo" para confirmar.',
+      });
+    } catch (err: unknown) {
+      setLogoFeedback({
+        type: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível verificar a logomarca agora. Tente novamente.',
+      });
+    } finally {
+      setLogoValidating(false);
+    }
+  };
+
   const handleSelectStoreLogoFile = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
@@ -1127,7 +1165,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     setLogoFeedback(null);
     try {
       const dataUrl = await compressImageFileToDataUrl(file);
-      setLogoDraft(dataUrl);
+      await validateAndStageStoreLogo(dataUrl);
     } catch (err: unknown) {
       setLogoFeedback({
         type: 'err',
@@ -1151,6 +1189,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     setLogoSaving(true);
     setLogoFeedback(null);
     try {
+      const check = await validateStoreLogoImage(logoDraft.trim());
+      if (!check.approved) {
+        setLogoFeedback({
+          type: 'err',
+          text: check.motivo,
+        });
+        return;
+      }
       await onUpdateLojaConfig(loja.id, { imagemUrl: logoDraft.trim() });
       setLogoFeedback({
         type: 'ok',
@@ -1517,18 +1563,30 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     );
   };
 
-  const availableDrivers = useMemo(
-    () =>
-      loja
-        ? getAvailableDriversForStore(
-            loja,
-            data.entregadores,
-            [],
-            platformRules
-          )
-        : [],
-    [loja, data.entregadores, platformRules]
+  const [driverPresenceTick, setDriverPresenceTick] = useState<number>(() =>
+    Date.now()
   );
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        setDriverPresenceTick(Date.now());
+      }
+    }, 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const availableDrivers = useMemo(() => {
+    void driverPresenceTick;
+    return loja
+      ? getAvailableDriversForStore(
+          loja,
+          data.entregadores,
+          [],
+          platformRules
+        )
+      : [];
+  }, [loja, data.entregadores, platformRules, driverPresenceTick]);
 
   const pedidosNovos = lojaPedidos.filter(
     (p) => p.status === 'NOVO' && isPedidoConfirmedPaid(p)
@@ -4933,7 +4991,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       Logo da Loja
                     </h3>
                     <p className="text-xs text-neutral-500">
-                      Envie ou atualize a imagem que aparece para os clientes.
+                      Envie ou atualize a imagem que aparece para os clientes. Não são permitidas imagens com telefone/WhatsApp ou preços.
                     </p>
                   </div>
                 </div>
@@ -4954,6 +5012,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     {isNativeCameraAvailable() ? (
                       <button
                         type="button"
+                        disabled={logoValidating || logoSaving}
                         onClick={async () => {
                           try {
                             const dataUrl = await captureNativePhoto({
@@ -4962,8 +5021,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               maxWidth: 720,
                             });
                             if (dataUrl) {
-                              setLogoDraft(dataUrl);
-                              setLogoFeedback(null);
+                              await validateAndStageStoreLogo(dataUrl);
                             }
                           } catch (err) {
                             setLogoFeedback({
@@ -4975,17 +5033,26 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             });
                           }
                         }}
-                        className="w-full h-10 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                        className="w-full h-10 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
                       >
                         <Camera className="w-4 h-4 shrink-0" />
-                        <span>Tirar foto ou escolher logo</span>
+                        <span>
+                          {logoValidating
+                            ? 'Verificando logomarca...'
+                            : 'Tirar foto ou escolher logo'}
+                        </span>
                       </button>
                     ) : (
                       <label className="w-full h-10 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors">
                         <ImageIcon className="w-4 h-4 shrink-0" />
-                        <span>Escolher nova logo (PNG, JPG ou WEBP)</span>
+                        <span>
+                          {logoValidating
+                            ? 'Verificando logomarca...'
+                            : 'Escolher nova logo (PNG, JPG ou WEBP)'}
+                        </span>
                         <input
                           type="file"
+                          disabled={logoValidating || logoSaving}
                           accept="image/png,image/jpeg,image/webp"
                           onChange={(e) => void handleSelectStoreLogoFile(e)}
                           className="hidden"
@@ -4997,6 +5064,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       disabled={
                         busy ||
                         logoSaving ||
+                        logoValidating ||
                         !onUpdateLojaConfig ||
                         !logoDraft.trim() ||
                         logoDraft.trim() === (loja.imagemUrl || '').trim()
@@ -5005,17 +5073,21 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
                     >
                       <Check className="w-4 h-4" />
-                      {logoSaving ? 'Salvando logo...' : 'Salvar Nova Logo'}
+                      {logoValidating
+                        ? 'Verificando imagem...'
+                        : logoSaving
+                        ? 'Salvando logo...'
+                        : 'Salvar Nova Logo'}
                     </button>
                   </div>
                 </div>
 
                 {logoFeedback && (
                   <p
-                    className={`text-xs font-bold px-3 py-2 rounded-xl border ${
+                    className={`text-xs font-bold px-3 py-2.5 rounded-xl border leading-relaxed ${
                       logoFeedback.type === 'ok'
                         ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                        : 'bg-red-50 border-red-200 text-red-700'
+                        : 'bg-red-50 border-red-300 text-red-700'
                     }`}
                   >
                     {logoFeedback.text}
@@ -7219,6 +7291,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             >
                               {formatOrderStatusLabel(effectiveStatus, p)}
                             </span>
+                            {getPedidoAdmFinalizacaoInfo(p, data.registros).finalizadoPorAdm && (
+                              <span className="text-[10px] font-extrabold bg-amber-100 border border-amber-300 text-amber-900 px-2 py-0.5 rounded-md">
+                                Finalizado pelo ADM
+                              </span>
+                            )}
                             {isRetirada && (
                               <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md">
                                 RETIRAR NA LOJA · TAXA R$ 0,00

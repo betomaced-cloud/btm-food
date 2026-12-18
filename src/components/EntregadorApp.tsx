@@ -57,6 +57,7 @@ import {
   getDriverActiveBatchOrders,
   getDriverVehicleDisplayLabel,
   getEffectiveDriverMaxKm,
+  getPedidoAdmFinalizacaoInfo,
   getProximityDispatchQueue,
   getVehicleMaxKm,
   haversineKm,
@@ -95,6 +96,11 @@ import {
 import { OrderChatBox } from './OrderChatBox.tsx';
 import { EntregadorRunMap } from './EntregadorRunMap.tsx';
 import { OfflineRegionMapModal } from './OfflineRegionMapModal.tsx';
+import {
+  getEffectiveDriverStatus,
+  isDriverHeartbeatFresh,
+  isValidNonZeroCoords,
+} from '../lib/geo-validation.ts';
 
 interface SingleSwipeTrackProps {
   disabled?: boolean;
@@ -438,6 +444,19 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   const [bugReportOpen, setBugReportOpen] = useState(false);
   const [bugReportText, setBugReportText] = useState('');
   const [bugReportBusy, setBugReportBusy] = useState(false);
+  const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
+  const [togglePendingTarget, setTogglePendingTarget] = useState<
+    'ONLINE' | 'OFFLINE' | null
+  >(null);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        setPresenceNowMs(Date.now());
+      }
+    }, 10_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const platformRules = useMemo(
     () => parseGfoodPlatformRules(data.configuracoes),
@@ -628,10 +647,27 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   };
 
   const handleGoOnlineDirect = async () => {
-    if (!activeEntregador) return;
+    if (!activeEntregador || togglePendingTarget !== null) return;
     void preloadDriverAlertAudio();
     unlockDriverAudio();
-    await onToggleGps(activeEntregador.id, true);
+    setTogglePendingTarget('ONLINE');
+    try {
+      await onToggleGps(activeEntregador.id, true);
+      setPresenceNowMs(Date.now());
+    } finally {
+      setTogglePendingTarget(null);
+    }
+  };
+
+  const handleGoOfflineDirect = async () => {
+    if (!activeEntregador || togglePendingTarget !== null) return;
+    setTogglePendingTarget('OFFLINE');
+    try {
+      await onToggleGps(activeEntregador.id, false);
+      setPresenceNowMs(Date.now());
+    } finally {
+      setTogglePendingTarget(null);
+    }
   };
 
   const handleReportMudIncident = async () => {
@@ -983,13 +1019,19 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
         ? canDriverAcceptBatchOrder(pedido, activeBatchOrders)
         : null;
 
-      // Regra de raio configurável pelo ADM: quem estiver fora da cobertura não vê o pedido
+      // Regra de raio configurável pelo ADM: quem estiver offline, sem batimento fresco ou fora da cobertura não vê o pedido
+      const driverHeartbeatOk = isDriverHeartbeatFresh(
+        activeEntregador.gpsUpdatedAt ?? activeEntregador.ultimaAtividadeEm ?? null,
+        presenceNowMs
+      );
       if (
         !activeEntregador.gpsAtivo ||
+        !driverHeartbeatOk ||
         (activeEntregador.status !== 'ONLINE' &&
           !(isBatchCandidate && isBatchCandidate.allowed)) ||
         activeEntregador.lat === null ||
-        activeEntregador.lng === null
+        activeEntregador.lng === null ||
+        !isValidNonZeroCoords(activeEntregador.lat, activeEntregador.lng)
       ) {
         continue;
       }
@@ -1139,6 +1181,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     activeEntregador,
     platformRules,
     activeBatchOrders,
+    presenceNowMs,
   ]);
 
   const dispatchTimeouts = useMemo(
@@ -1254,20 +1297,36 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     };
   }, []);
 
+  // Fonte única de verdade de presença (idêntica ao Painel ADM e App da Loja)
+  const effectiveDriverStatus = useMemo(() => {
+    if (!activeEntregador) return 'OFFLINE' as const;
+    if (activeEntregador.status === 'RESERVA') return 'RESERVA' as const;
+    if (activeBatchOrders.length > 0) return 'EM_ROTA' as const;
+    // Se não há corrida ativa, um status EM_ROTA antigo é avaliado pelas mesmas regras reais de ONLINE + GPS fresco
+    const normalizedEnt =
+      activeEntregador.status === 'EM_ROTA'
+        ? { ...activeEntregador, status: 'ONLINE' }
+        : activeEntregador;
+    return getEffectiveDriverStatus(normalizedEnt, presenceNowMs);
+  }, [activeEntregador, activeBatchOrders.length, presenceNowMs]);
+
+  const isDriverEffectivelyOnline =
+    effectiveDriverStatus === 'ONLINE' || effectiveDriverStatus === 'EM_ROTA';
+
   // Pré-carrega o som na memória e solicita permissão de notificação assim que o entregador fica ONLINE
   useEffect(() => {
-    if (activeEntregador?.gpsAtivo || activeEntregador?.status === 'ONLINE') {
+    if (isDriverEffectivelyOnline) {
       void preloadDriverAlertAudio();
     }
     if (
-      activeEntregador?.gpsAtivo &&
+      isDriverEffectivelyOnline &&
       typeof window !== 'undefined' &&
       'Notification' in window &&
       Notification.permission === 'default'
     ) {
       void Notification.requestPermission().catch(() => {});
     }
-  }, [activeEntregador?.gpsAtivo, activeEntregador?.status]);
+  }, [isDriverEffectivelyOnline]);
 
   const ringingKey = dispatchOverview.ringingForMe
     .map((r) => `${r.pedido.id}:${r.pedido.chamadaIniciadaEm ?? ''}`)
@@ -1307,17 +1366,23 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
               <div className="min-w-0 flex-1">
                 {activeEntregador ? (
                   (() => {
-                    const isDriverOnline =
-                      activeEntregador.status === 'ONLINE' ||
-                      activeEntregador.status === 'EM_ROTA' ||
-                      Boolean(activeEntregador.gpsAtivo);
+                    const isDriverOnline = isDriverEffectivelyOnline;
+                    const isInActiveRoute = activeBatchOrders.length > 0;
                     const isDriverCooldownPaused = Boolean(
                       activeEntregador.inativoAte &&
                         new Date(activeEntregador.inativoAte).getTime() >
-                          Date.now()
+                          presenceNowMs
                     );
+                    const isSwitching = togglePendingTarget !== null;
+                    const displaySwitchOn =
+                      togglePendingTarget === 'ONLINE'
+                        ? true
+                        : togglePendingTarget === 'OFFLINE'
+                        ? false
+                        : isDriverOnline;
                     const isToggleDisabled =
                       busy ||
+                      isSwitching ||
                       activeEntregador.status === 'RESERVA' ||
                       (!isDriverOnline && isDriverCooldownPaused);
                     return (
@@ -1335,45 +1400,66 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                           <button
                             type="button"
                             role="switch"
-                            aria-checked={isDriverOnline}
+                            aria-checked={displaySwitchOn}
                             aria-label={
-                              isDriverOnline
+                              isInActiveRoute
+                                ? 'Em rota ativa'
+                                : displaySwitchOn
                                 ? 'Desligar status do entregador'
                                 : 'Ligar status do entregador'
                             }
                             disabled={isToggleDisabled}
                             onClick={() => {
+                              if (isInActiveRoute) {
+                                onNotify?.(
+                                  'err',
+                                  'Finalize a entrega em andamento antes de ficar OFFLINE.'
+                                );
+                                return;
+                              }
                               if (isDriverOnline) {
-                                void onToggleGps(activeEntregador.id, false);
+                                void handleGoOfflineDirect();
                               } else {
                                 void handleGoOnlineDirect();
                               }
                             }}
-                            className="inline-flex items-center gap-1.5 rounded-full bg-white/95 hover:bg-white pl-1 pr-2.5 h-7 shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer shrink-0"
+                            className="inline-flex items-center gap-1.5 rounded-full bg-white/95 hover:bg-white pl-1 pr-2.5 h-7 shadow-xs transition-all active:scale-95 disabled:opacity-60 cursor-pointer shrink-0"
                           >
                             <span
-                              className={`relative inline-flex h-5 w-8.5 shrink-0 items-center rounded-full transition-colors ${
-                                isDriverOnline
+                              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                                isInActiveRoute
+                                  ? 'bg-[#FF6A00]'
+                                  : displaySwitchOn
                                   ? 'bg-emerald-500'
                                   : 'bg-neutral-400'
                               }`}
                             >
                               <span
-                                className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
-                                  isDriverOnline
-                                    ? 'translate-x-4.5'
-                                    : 'translate-x-0.5'
+                                className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                                  displaySwitchOn
+                                    ? 'translate-x-[18px]'
+                                    : 'translate-x-[2px]'
                                 }`}
                               />
                             </span>
                             <span
-                              className={`text-[10px] font-black tracking-wide ${
-                                isDriverOnline
+                              className={`text-[10px] font-black tracking-wide inline-flex items-center gap-1 ${
+                                isInActiveRoute
+                                  ? 'text-[#D94D00]'
+                                  : displaySwitchOn
                                   ? 'text-emerald-700'
                                   : 'text-neutral-600'
                               }`}
                             >
-                              {isDriverOnline ? 'ONLINE' : 'OFFLINE'}
+                              {togglePendingTarget === 'ONLINE'
+                                ? 'LIGANDO...'
+                                : togglePendingTarget === 'OFFLINE'
+                                ? 'DESLIGANDO...'
+                                : isInActiveRoute
+                                ? 'EM ROTA'
+                                : displaySwitchOn
+                                ? 'ONLINE'
+                                : 'OFFLINE'}
                             </span>
                           </button>
 
@@ -2428,29 +2514,58 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                     )}
                   </div>
 
-                  {/* Opções secundárias recolhidas (só abre se precisar de Chat ou relatar problema) */}
+                  {/* Chat direto com o cliente (destacado e aberto automaticamente ao sair da loja) */}
+                  <div className="space-y-1.5">
+                    <OrderChatBox
+                      key={`driver-chat-${activeRun.id}-${Boolean(activeRun.coletadoLojaEm)}`}
+                      pedidoId={activeRun.id}
+                      mensagens={data.pedidoMensagens ?? []}
+                      remetenteTipo="ENTREGADOR"
+                      remetenteNome={activeEntregador.nome}
+                      onSendMessage={handleSendOrderChatMessage}
+                      climaRegistro={activeRun.climaRegistro}
+                      defaultExpanded={Boolean(activeRun.coletadoLojaEm)}
+                      title={
+                        activeRun.coletadoLojaEm
+                          ? `Chat com o Cliente (${activeRun.clienteNome}) — Pedido #${activeRun.id}`
+                          : `Chat do Pedido #${activeRun.id}`
+                      }
+                      subtitle={
+                        activeRun.coletadoLojaEm
+                          ? 'Você já saiu da loja com a entrega. Envie uma mensagem ou toque em um aviso rápido abaixo.'
+                          : 'Se precisar, envie uma mensagem para o cliente sobre a retirada.'
+                      }
+                      placeholder={`Mensagem para ${activeRun.clienteNome}...`}
+                      quickMessages={
+                        activeRun.coletadoLojaEm
+                          ? [
+                              'Já saí da loja e estou a caminho!',
+                              'Estou chegando no seu endereço!',
+                              'Cheguei! Estou na frente / portaria.',
+                            ]
+                          : [
+                              'Estou indo buscar seu pedido na loja.',
+                              'Já estou na loja aguardando o pedido ficar pronto.',
+                            ]
+                      }
+                    />
+                  </div>
+
+                  {/* Opções secundárias recolhidas (devolução / espera / troca de veículo) */}
                   <div className="text-center">
                     <button
                       type="button"
                       onClick={() => setDeliveryToolsOpen((v) => !v)}
-                      className="text-xs font-bold text-neutral-500 hover:text-[#FF6A00] underline underline-offset-2 py-1"
+                      className="text-xs font-bold text-neutral-500 hover:text-[#FF6A00] underline underline-offset-2 py-1 cursor-pointer"
                     >
                       {deliveryToolsOpen
-                        ? 'Ocultar opções extras'
-                        : 'Chat / Relatar problema'}
+                        ? 'Ocultar opções de ocorrência'
+                        : 'Relatar problema / Devolução'}
                     </button>
                   </div>
 
                   {deliveryToolsOpen && (
                     <div className="space-y-3">
-                      <OrderChatBox
-                        pedidoId={activeRun.id}
-                        mensagens={data.pedidoMensagens ?? []}
-                        remetenteTipo="ENTREGADOR"
-                        remetenteNome={activeEntregador.nome}
-                        onSendMessage={handleSendOrderChatMessage}
-                        climaRegistro={activeRun.climaRegistro}
-                      />
 
                       {activeRun.devolucaoStatus === 'AGUARDANDO_DEVOLUCAO' ? (
                         <div className="bg-amber-50 border-2 border-amber-500 rounded-2xl p-4 space-y-3 text-xs text-amber-950">
@@ -2753,8 +2868,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                   </button>
                 </div>
 
-                {activeEntregador.status === 'OFFLINE' ||
-                !activeEntregador.gpsAtivo ? (
+                {!isDriverEffectivelyOnline ? (
                   <div className="bg-gradient-to-br from-[#FFF1E5] to-[#FFE4CE] border border-[#FFBE8C] rounded-2xl p-6 text-center space-y-2">
                     <div className="w-11 h-11 rounded-2xl bg-[#FF6A00] text-white flex items-center justify-center mx-auto shadow-sm shadow-[#FF6A00]/30">
                       <LocateOff className="w-5 h-5" />
@@ -3154,10 +3268,13 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
               esperaCents +
               Math.max(0, toCents(p.gorjetaEntregador));
             const lojaNome = lojaById[p.lojaId]?.nome || `Loja #${p.lojaId}`;
+            const admFin = getPedidoAdmFinalizacaoInfo(p, data.registros);
             return {
               id: `run-${p.id}`,
               dataHora: p.entregueEm || p.updatedAt || p.createdAt,
-              titulo: `Entrega concluída — Pedido #${p.id}`,
+              titulo: admFin.finalizadoPorAdm
+                ? `Entrega concluída (Finalizado pelo ADM) — Pedido #${p.id}`
+                : `Entrega concluída — Pedido #${p.id}`,
               detalhe: `${lojaNome} · Corrida: ${formatBRL(p.valorEntregador)}${
                 esperaCents > 0
                   ? ` + Taxa de espera: ${formatBRL(p.taxaEsperaLoja)}`
@@ -3165,6 +3282,10 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
               }${
                 toCents(p.gorjetaEntregador) > 0
                   ? ` + Gorjeta: ${formatBRL(p.gorjetaEntregador)}`
+                  : ''
+              }${
+                admFin.finalizadoPorAdm
+                  ? ` · Finalizado manualmente pelo ADM (${admFin.admNome || 'ADM'})`
                   : ''
               }`,
               deltaCents: ganhoCents,
@@ -3392,14 +3513,17 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                   </span>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-black tracking-wide ${
-                      activeEntregador.status === 'ONLINE' || activeEntregador.status === 'EM_ROTA'
+                      effectiveDriverStatus === 'ONLINE' ||
+                      effectiveDriverStatus === 'EM_ROTA'
                         ? 'bg-emerald-100 text-emerald-700'
-                        : activeEntregador.status === 'RESERVA'
+                        : effectiveDriverStatus === 'RESERVA'
                         ? 'bg-amber-100 text-amber-800'
                         : 'bg-neutral-200 text-neutral-700'
                     }`}
                   >
-                    {activeEntregador.status}
+                    {effectiveDriverStatus === 'EM_ROTA'
+                      ? 'EM ROTA'
+                      : effectiveDriverStatus}
                   </span>
                 </div>
 

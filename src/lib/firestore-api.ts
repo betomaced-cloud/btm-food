@@ -43,6 +43,11 @@ import { isRegisteredAdmInFirestore } from './firestore-adm.ts';
 import {
   recordRegisteredAccountEmail,
 } from './firestore-account-lookup.ts';
+import { validateStoreLogoImage } from './logo-moderation.ts';
+import {
+  isDriverHeartbeatFresh,
+  isValidNonZeroCoords,
+} from './geo-validation.ts';
 import {
   fetchSingleRouteDistanceKm,
   isValidRouteCoord,
@@ -4560,13 +4565,19 @@ export async function executeFirestoreApi<T = unknown>(
     const patch: Record<string, unknown> = stripUndefined({ ...body });
     delete patch.senha;
     delete patch.pin;
+    delete patch.id;
+    delete patch.createdAt;
+    delete patch.ownerPinHash;
+    delete patch.ownerPinSalt;
     // Campos financeiros, de aprovação, cobertura e trava de 36h só podem ser modificados pelo ADM
     if (!caller.isAdm) {
+      delete patch.email;
       delete patch.saldoReceber;
       delete patch.saldoDevedor;
       delete patch.totalPago;
       delete patch.comissaoPct;
       delete patch.aprovadoAdm;
+      delete patch.categoriaOutroStatus;
       delete patch.planoMensalista;
       delete patch.bloqueado;
       delete patch.emailVerificado;
@@ -4577,6 +4588,28 @@ export async function executeFirestoreApi<T = unknown>(
       delete patch.proximaTrocaEntregaTexto;
       delete patch.podeTrocarEntregaHoje;
       delete patch.resetTrocaEntregaTrava;
+    }
+    if (patch.imagemUrl !== undefined) {
+      const nextLogo = typeof patch.imagemUrl === 'string' ? patch.imagemUrl.trim() : '';
+      if (nextLogo) {
+        const isSafeDataImg = /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(nextLogo);
+        const isSafeHttpsImg = /^https:\/\//i.test(nextLogo);
+        if (!isSafeDataImg && !isSafeHttpsImg) {
+          throw new Error(
+            'Formato de logomarca inválido. Envie apenas uma imagem PNG, JPG ou WEBP.'
+          );
+        }
+        if (nextLogo.length > 5_500_000) {
+          throw new Error('A imagem da logomarca é muito grande. Use um arquivo menor.');
+        }
+        if (!caller.isAdm && isSafeDataImg && nextLogo !== String(found.data.imagemUrl ?? '').trim()) {
+          const check = await validateStoreLogoImage(nextLogo);
+          if (!check.approved) {
+            throw new Error(check.motivo);
+          }
+        }
+      }
+      patch.imagemUrl = nextLogo;
     }
     const admResettingDeliveryCooldown =
       caller.isAdm && body.resetTrocaEntregaTrava === true;
@@ -5016,7 +5049,10 @@ export async function executeFirestoreApi<T = unknown>(
     if (!found) throw new Error('Entregador não encontrado.');
     const patch: Record<string, unknown> = stripUndefined({ ...body });
     delete patch.senha;
+    delete patch.id;
+    delete patch.createdAt;
     if (!caller.isAdm) {
+      delete patch.email;
       delete patch.saldoReceber;
       delete patch.saldoDevedor;
       delete patch.totalPago;
@@ -5027,6 +5063,9 @@ export async function executeFirestoreApi<T = unknown>(
       delete patch.veiculo;
       delete patch.distanciaMaxKm;
       delete patch.nivel;
+      delete patch.nivelAtualizadoEm;
+      delete patch.recusasSeguidas;
+      delete patch.suspensoAte;
       delete patch.inativoAte;
       delete patch.motivoSuspensao;
       delete patch.naoDevolucoesCount;
@@ -5100,42 +5139,59 @@ export async function executeFirestoreApi<T = unknown>(
     if (!caller.authenticated || (!caller.isAdm && !caller.ownedEntregadorIds.has(id))) {
       throw new Error('Acesso negado: apenas o entregador titular pode atualizar seu GPS.');
     }
-    const found = await findDocById<Entregador>('entregadores', id);
+    const [found, allPedidosGps] = await Promise.all([
+      findDocById<Entregador>('entregadores', id),
+      listCollection<Pedido>('pedidos', 500),
+    ]);
     const gpsAtivo = Boolean(body.gpsAtivo);
-    const lat = Number.isFinite(Number(body.lat)) ? Number(body.lat) : found?.data.lat ?? null;
-    const lng = Number.isFinite(Number(body.lng)) ? Number(body.lng) : found?.data.lng ?? null;
+    const hasActiveRun = getDriverActiveBatchOrders(id, allPedidosGps).length > 0;
+    const rawLat = Number(body.lat);
+    const rawLng = Number(body.lng);
+    const hasIncomingCoords =
+      body.lat !== undefined &&
+      body.lat !== null &&
+      body.lng !== undefined &&
+      body.lng !== null &&
+      isValidNonZeroCoords(rawLat, rawLng);
+    const lat = hasIncomingCoords ? rawLat : found?.data.lat ?? null;
+    const lng = hasIncomingCoords ? rawLng : found?.data.lng ?? null;
+    const stamp = nowIso();
     const nextStatus =
       found?.data.status === 'RESERVA'
         ? 'RESERVA'
-        : gpsAtivo
-        ? found?.data.status === 'EM_ROTA'
-          ? 'EM_ROTA'
-          : 'ONLINE'
-        : found?.data.status === 'EM_ROTA'
+        : hasActiveRun
         ? 'EM_ROTA'
+        : gpsAtivo
+        ? 'ONLINE'
         : 'OFFLINE';
 
+    const updatePatch: Record<string, unknown> = {
+      gpsAtivo: hasActiveRun ? true : gpsAtivo,
+      status: nextStatus,
+      lat,
+      lng,
+      ultimaAtividadeEm: stamp,
+      updatedAt: stamp,
+      ...(gpsAtivo || hasActiveRun ? { gpsUpdatedAt: stamp } : {}),
+      ...(body.climaDeclarado !== undefined
+        ? { climaDeclarado: body.climaDeclarado, climaDeclaradoEm: stamp }
+        : {}),
+    };
+
     if (found) {
-      await putDoc('entregadores', found.docId, {
-        gpsAtivo,
-        status: nextStatus,
-        lat,
-        lng,
-        gpsUpdatedAt: nowIso(),
-        ultimaAtividadeEm: nowIso(),
-        ...(body.climaDeclarado !== undefined
-          ? { climaDeclarado: body.climaDeclarado, climaDeclaradoEm: nowIso() }
-          : {}),
-      });
+      await putDoc('entregadores', found.docId, updatePatch);
     }
     void syncDriverGpsToFirestore({
       entregadorId: id,
-      online: gpsAtivo,
+      online: Boolean(updatePatch.gpsAtivo),
       lat,
       lng,
       nome: found?.data.nome,
     });
-    return { ok: true } as T;
+    return {
+      ok: true,
+      entregador: found ? { ...found.data, ...updatePatch } : null,
+    } as T;
   }
 
   const entVehReqMatch = pathname.match(
@@ -5559,9 +5615,15 @@ export async function executeFirestoreApi<T = unknown>(
     if (!found) throw new Error('Cliente não encontrado.');
     const patch = stripUndefined({ ...body });
     delete patch.senha;
+    delete patch.id;
+    delete patch.createdAt;
     if (!caller.isAdm) {
+      delete patch.email;
       delete patch.saldoCreditos;
       delete patch.saldoBTM;
+      delete patch.saldoCarteira;
+      delete patch.saldoAtual;
+      delete patch.pontosFidelidade;
       delete patch.bloqueado;
       delete patch.estradaDeChaoTravada;
       delete patch.emailVerificado;
@@ -7712,7 +7774,15 @@ export async function executeFirestoreApi<T = unknown>(
             const eData = eSnap.data() as Entregador;
             const entPatch: Record<string, unknown> = {};
             if (eData.status === 'EM_ROTA' && !hasOtherActiveAfterCancel) {
-              entPatch.status = 'ONLINE';
+              const stillLiveOnline =
+                Boolean(eData.gpsAtivo) &&
+                isDriverHeartbeatFresh(
+                  eData.gpsUpdatedAt ?? eData.ultimaAtividadeEm ?? null
+                );
+              entPatch.status = stillLiveOnline ? 'ONLINE' : 'OFFLINE';
+              if (!stillLiveOnline) {
+                entPatch.gpsAtivo = false;
+              }
             }
             const driverReversalCents =
               (freshP.pagoEntregador ? Math.max(0, toCents(freshP.valorEntregador)) : 0) +
@@ -7963,9 +8033,6 @@ export async function executeFirestoreApi<T = unknown>(
               (o) => o.id !== pedido.id
             )
           : false;
-        const nextDriverStatusAfterDeliver = hasOtherActiveAfterDeliver
-          ? 'EM_ROTA'
-          : 'ONLINE';
         await runTransaction(db, async (tx) => {
           const pSnap = await tx.get(pedidoRef);
           const freshP = (pSnap.exists() ? pSnap.data() : pedido) as Pedido;
@@ -8065,6 +8132,23 @@ export async function executeFirestoreApi<T = unknown>(
           }
           if (freshP.entregadorId && !freshP.pagoEntregador && entRef && eSnap?.exists()) {
             const eData = eSnap.data() as Entregador;
+            const driverStillOnlineAfterDeliver =
+              eData.status === 'RESERVA'
+                ? 'RESERVA'
+                : hasOtherActiveAfterDeliver
+                ? 'EM_ROTA'
+                : Boolean(eData.gpsAtivo) &&
+                  isDriverHeartbeatFresh(
+                    eData.gpsUpdatedAt ?? eData.ultimaAtividadeEm ?? null
+                  )
+                ? 'ONLINE'
+                : 'OFFLINE';
+            const driverGpsPatchAfterDeliver =
+              driverStillOnlineAfterDeliver === 'OFFLINE'
+                ? { gpsAtivo: false }
+                : driverStillOnlineAfterDeliver === 'ONLINE'
+                ? { gpsAtivo: true, gpsUpdatedAt: nowIso(), ultimaAtividadeEm: nowIso() }
+                : {};
             const curEntReceber = Math.max(0, toCents(eData.saldoReceber));
             const curEntDevedor = Math.max(0, toCents(eData.saldoDevedor));
             const valorEntCents = Math.max(0, toCents(freshP.valorEntregador)) + waitFeeCents;
@@ -8074,7 +8158,8 @@ export async function executeFirestoreApi<T = unknown>(
               tx.set(
                 entRef,
                 {
-                  status: nextDriverStatusAfterDeliver,
+                  status: driverStillOnlineAfterDeliver,
+                  ...driverGpsPatchAfterDeliver,
                   ...(netDriverCents > 0
                     ? { saldoReceber: fromCents(curEntReceber + netDriverCents).toFixed(2) }
                     : {}),
@@ -8088,7 +8173,8 @@ export async function executeFirestoreApi<T = unknown>(
               tx.set(
                 entRef,
                 {
-                  status: nextDriverStatusAfterDeliver,
+                  status: driverStillOnlineAfterDeliver,
+                  ...driverGpsPatchAfterDeliver,
                   saldoReceber: fromCents(curEntReceber + valorEntCents).toFixed(2),
                 },
                 { merge: true }
@@ -8097,7 +8183,26 @@ export async function executeFirestoreApi<T = unknown>(
             txPedidoPatch.pagoEntregador = true;
             patch.pagoEntregador = true;
           } else if (freshP.entregadorId && entRef && eSnap?.exists()) {
-            tx.set(entRef, { status: nextDriverStatusAfterDeliver }, { merge: true });
+            const eData = eSnap.data() as Entregador;
+            const driverStillOnlineAfterDeliver =
+              eData.status === 'RESERVA'
+                ? 'RESERVA'
+                : hasOtherActiveAfterDeliver
+                ? 'EM_ROTA'
+                : Boolean(eData.gpsAtivo) &&
+                  isDriverHeartbeatFresh(
+                    eData.gpsUpdatedAt ?? eData.ultimaAtividadeEm ?? null
+                  )
+                ? 'ONLINE'
+                : 'OFFLINE';
+            tx.set(
+              entRef,
+              {
+                status: driverStillOnlineAfterDeliver,
+                ...(driverStillOnlineAfterDeliver === 'OFFLINE' ? { gpsAtivo: false } : {}),
+              },
+              { merge: true }
+            );
           }
           tx.set(pedidoRef, txPedidoPatch, { merge: true });
         });
@@ -8541,7 +8646,6 @@ export async function executeFirestoreApi<T = unknown>(
             (o) => o.id !== pedido.id
           )
         : false;
-      const nextDriverStatusAfterDev = hasOtherActiveAfterDev ? 'EM_ROTA' : 'ONLINE';
       const entRef = entDoc ? doc(db, 'entregadores', entDoc.docId) : null;
 
       await runTransaction(db, async (tx) => {
@@ -8571,19 +8675,34 @@ export async function executeFirestoreApi<T = unknown>(
           txPedidoPatch.valorApp = '0.00';
           txPedidoPatch.valorEntregador = fromCents(payout75Cents).toFixed(2);
           if (freshP.entregadorId && entRef && eSnap?.exists()) {
-            const curEntReceber = Math.max(0, toCents((eSnap.data() as Entregador).saldoReceber));
+            const eDataDev = eSnap.data() as Entregador;
+            const resolvedDevStatus =
+              eDataDev.status === 'RESERVA'
+                ? 'RESERVA'
+                : hasOtherActiveAfterDev
+                ? 'EM_ROTA'
+                : Boolean(eDataDev.gpsAtivo) &&
+                  isDriverHeartbeatFresh(
+                    eDataDev.gpsUpdatedAt ?? eDataDev.ultimaAtividadeEm ?? null
+                  )
+                ? 'ONLINE'
+                : 'OFFLINE';
+            const devGpsPatch =
+              resolvedDevStatus === 'OFFLINE' ? { gpsAtivo: false } : {};
+            const curEntReceber = Math.max(0, toCents(eDataDev.saldoReceber));
             if (!freshP.pagoEntregador && payout75Cents > 0) {
               tx.set(
                 entRef,
                 {
-                  status: nextDriverStatusAfterDev,
+                  status: resolvedDevStatus,
+                  ...devGpsPatch,
                   saldoReceber: fromCents(curEntReceber + payout75Cents).toFixed(2),
                 },
                 { merge: true }
               );
               txPedidoPatch.pagoEntregador = true;
             } else {
-              tx.set(entRef, { status: nextDriverStatusAfterDev }, { merge: true });
+              tx.set(entRef, { status: resolvedDevStatus, ...devGpsPatch }, { merge: true });
             }
           }
         } else {
@@ -8591,7 +8710,26 @@ export async function executeFirestoreApi<T = unknown>(
           txPedidoPatch.valorEntregador = '0.00';
           txPedidoPatch.pagoEntregador = false;
           if (freshP.entregadorId && entRef && eSnap?.exists()) {
-            tx.set(entRef, { status: nextDriverStatusAfterDev }, { merge: true });
+            const eDataDev = eSnap.data() as Entregador;
+            const resolvedDevStatus =
+              eDataDev.status === 'RESERVA'
+                ? 'RESERVA'
+                : hasOtherActiveAfterDev
+                ? 'EM_ROTA'
+                : Boolean(eDataDev.gpsAtivo) &&
+                  isDriverHeartbeatFresh(
+                    eDataDev.gpsUpdatedAt ?? eDataDev.ultimaAtividadeEm ?? null
+                  )
+                ? 'ONLINE'
+                : 'OFFLINE';
+            tx.set(
+              entRef,
+              {
+                status: resolvedDevStatus,
+                ...(resolvedDevStatus === 'OFFLINE' ? { gpsAtivo: false } : {}),
+              },
+              { merge: true }
+            );
           }
         }
 
@@ -8922,6 +9060,13 @@ export async function executeFirestoreApi<T = unknown>(
         );
       }
       const ts = nowIso();
+      const rawAdmNome = String(body.admNome ?? '').trim();
+      const admNomeFinalizador = (
+        rawAdmNome ||
+        auth.currentUser?.displayName ||
+        auth.currentUser?.email ||
+        'ADM'
+      ).slice(0, 80);
       const pedidoRef = doc(db, 'pedidos', found.docId);
       const [lojaDoc, entDoc, allPedidosAdmFin] = await Promise.all([
         findDocById<Loja>('lojas', pedido.lojaId),
@@ -8937,12 +9082,12 @@ export async function executeFirestoreApi<T = unknown>(
             (o) => o.id !== pedido.id
           )
         : false;
-      const nextDriverStatusAfterAdmFin = hasOtherActiveAfterAdmFin
-        ? 'EM_ROTA'
-        : 'ONLINE';
       const basePatch: Record<string, unknown> = {
         status: 'ENTREGUE',
         entregueEm: pedido.entregueEm || ts,
+        finalizadoPorAdm: true,
+        finalizadoPorAdmNome: admNomeFinalizador,
+        finalizadoPorAdmEm: ts,
         updatedAt: ts,
       };
       await runTransaction(db, async (tx) => {
@@ -8960,6 +9105,41 @@ export async function executeFirestoreApi<T = unknown>(
           entRef ? tx.get(entRef) : Promise.resolve(null),
         ]);
         const txPedidoPatch: Record<string, unknown> = { ...basePatch };
+        const isSecondaryBatchOrderAdm = Number(freshP.rotaOrdem ?? 1) > 1;
+        const savedWaitCentsAdm = isSecondaryBatchOrderAdm
+          ? 0
+          : Math.min(
+              STORE_WAIT_FEE_MAX_CENTS,
+              Math.max(0, toCents(freshP.taxaEsperaLoja))
+            );
+        const computedWaitAdm = isSecondaryBatchOrderAdm
+          ? { feeCents: 0, totalMinutes: 0 }
+          : savedWaitCentsAdm > 0
+          ? {
+              feeCents: savedWaitCentsAdm,
+              totalMinutes: Number(freshP.esperaLojaMinutos ?? 0),
+            }
+          : freshP.chegouLojaEm && freshP.coletadoLojaEm
+          ? calculateStoreWaitFee(freshP.chegouLojaEm, freshP.coletadoLojaEm)
+          : { feeCents: 0, totalMinutes: 0 };
+        const waitFeeCentsAdm =
+          !isSecondaryBatchOrderAdm &&
+          freshP.entregadorId &&
+          freshP.entregadorOrigem !== 'PROPRIO'
+            ? Math.min(STORE_WAIT_FEE_MAX_CENTS, Math.max(0, computedWaitAdm.feeCents))
+            : 0;
+        if (isSecondaryBatchOrderAdm) {
+          txPedidoPatch.taxaEsperaLoja = '0.00';
+          basePatch.taxaEsperaLoja = '0.00';
+        } else if (waitFeeCentsAdm > 0) {
+          txPedidoPatch.taxaEsperaLoja = fromCents(waitFeeCentsAdm).toFixed(2);
+          txPedidoPatch.esperaLojaMinutos =
+            freshP.esperaLojaMinutos ?? computedWaitAdm.totalMinutes;
+          basePatch.taxaEsperaLoja = fromCents(waitFeeCentsAdm).toFixed(2);
+          basePatch.esperaLojaMinutos =
+            freshP.esperaLojaMinutos ?? computedWaitAdm.totalMinutes;
+        }
+
         const totalPedidoCents = getPedidoEffectiveTotalCents(freshP);
         const creditoUsadoCents = Math.max(0, toCents(freshP.creditoUsado));
         const cashCollectedCents = isPedidoCashInDriverHand(freshP)
@@ -8977,7 +9157,7 @@ export async function executeFirestoreApi<T = unknown>(
           const curLojaDevedor = Math.max(0, toCents(lData.saldoDevedor));
           const valorLojaCents = Math.max(0, toCents(freshP.valorLoja));
           if (isStoreDirectCash) {
-            const netStoreCents = valorLojaCents - cashCollectedCents;
+            const netStoreCents = valorLojaCents - cashCollectedCents - waitFeeCentsAdm;
             tx.set(
               lojaRef,
               {
@@ -8991,9 +9171,14 @@ export async function executeFirestoreApi<T = unknown>(
               { merge: true }
             );
           } else {
+            const netStoreAfterWaitCents = valorLojaCents - waitFeeCentsAdm;
             tx.set(
               lojaRef,
-              { saldoReceber: fromCents(curLojaReceber + valorLojaCents).toFixed(2) },
+              {
+                ...(netStoreAfterWaitCents >= 0
+                  ? { saldoReceber: fromCents(curLojaReceber + netStoreAfterWaitCents).toFixed(2) }
+                  : { saldoDevedor: fromCents(curLojaDevedor + Math.abs(netStoreAfterWaitCents)).toFixed(2) }),
+              },
               { merge: true }
             );
           }
@@ -9001,17 +9186,31 @@ export async function executeFirestoreApi<T = unknown>(
           basePatch.pagoLoja = true;
         }
         if (freshP.entregadorId && entRef && eSnap?.exists()) {
+          const eData = eSnap.data() as Entregador;
+          const resolvedAdmFinDriverStatus =
+            eData.status === 'RESERVA'
+              ? 'RESERVA'
+              : hasOtherActiveAfterAdmFin
+              ? 'EM_ROTA'
+              : Boolean(eData.gpsAtivo) &&
+                isDriverHeartbeatFresh(
+                  eData.gpsUpdatedAt ?? eData.ultimaAtividadeEm ?? null
+                )
+              ? 'ONLINE'
+              : 'OFFLINE';
+          const admFinGpsPatch =
+            resolvedAdmFinDriverStatus === 'OFFLINE' ? { gpsAtivo: false } : {};
           if (!freshP.pagoEntregador) {
-            const eData = eSnap.data() as Entregador;
             const curEntReceber = Math.max(0, toCents(eData.saldoReceber));
             const curEntDevedor = Math.max(0, toCents(eData.saldoDevedor));
-            const valorEntCents = Math.max(0, toCents(freshP.valorEntregador));
+            const valorEntCents = Math.max(0, toCents(freshP.valorEntregador)) + waitFeeCentsAdm;
             if (cashCollectedCents > 0 && !isStoreDirectCash) {
               const netDriverCents = valorEntCents - cashCollectedCents;
               tx.set(
                 entRef,
                 {
-                  status: nextDriverStatusAfterAdmFin,
+                  status: resolvedAdmFinDriverStatus,
+                  ...admFinGpsPatch,
                   ...(netDriverCents > 0
                     ? { saldoReceber: fromCents(curEntReceber + netDriverCents).toFixed(2) }
                     : {}),
@@ -9025,7 +9224,8 @@ export async function executeFirestoreApi<T = unknown>(
               tx.set(
                 entRef,
                 {
-                  status: nextDriverStatusAfterAdmFin,
+                  status: resolvedAdmFinDriverStatus,
+                  ...admFinGpsPatch,
                   saldoReceber: fromCents(curEntReceber + valorEntCents).toFixed(2),
                 },
                 { merge: true }
@@ -9034,7 +9234,11 @@ export async function executeFirestoreApi<T = unknown>(
             txPedidoPatch.pagoEntregador = true;
             basePatch.pagoEntregador = true;
           } else {
-            tx.set(entRef, { status: nextDriverStatusAfterAdmFin }, { merge: true });
+            tx.set(
+              entRef,
+              { status: resolvedAdmFinDriverStatus, ...admFinGpsPatch },
+              { merge: true }
+            );
           }
         }
         tx.set(pedidoRef, txPedidoPatch, { merge: true });
@@ -9046,9 +9250,9 @@ export async function executeFirestoreApi<T = unknown>(
       }
       await appendRegistro(
         'PEDIDO_FINALIZADO_ADM',
-        `Pedido #${pedido.id} finalizado pelo ADM com repasses contabilizados atomicamente.`
+        `Pedido #${pedido.id} finalizado manualmente pelo ADM (${admNomeFinalizador}) com repasses contabilizados atomicamente.`
       );
-      return { ok: true } as T;
+      return { ok: true, pedido: updatedPedido } as T;
     }
 
     if (action === 'mensagens' && method === 'POST') {

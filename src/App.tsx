@@ -83,6 +83,7 @@ import { NativeGoogleAuthBridge } from './components/NativeGoogleAuthBridge.tsx'
 import { isNativeGoogleAuthBridgePage } from './lib/native-google-custom-tab.ts';
 import { findPortalTargetByEmail } from './lib/firestore-api.ts';
 import { isValidNonZeroCoords } from './lib/geo-validation.ts';
+import { validateStoreLogoImage } from './lib/logo-moderation.ts';
 import {
   enableClientPushNotifications,
   getPushPermissionState,
@@ -125,6 +126,10 @@ import {
 } from './lib/offline-sync.ts';
 import { purgeAllBrowserCachesAndStorage } from './lib/local-media-cache.ts';
 import { syncDriverGpsToFirestore } from './lib/firestore-gps.ts';
+import {
+  getEffectiveDriverStatus,
+  isDriverHeartbeatFresh,
+} from './lib/geo-validation.ts';
 import {
   closeLojaImmediatelyKeepalive,
   closeLojaNowFirestore,
@@ -1140,6 +1145,8 @@ const BtmfoodWorkspace: React.FC = () => {
     'gps' | 'cep' | 'address' | 'pin' | null
   >(null);
   const [portalFormError, setPortalFormError] = useState<string | null>(null);
+  const [signupLogoChecking, setSignupLogoChecking] = useState(false);
+  const [signupLogoRejection, setSignupLogoRejection] = useState<string | null>(null);
   const [portalSubmitting, setPortalSubmitting] = useState(false);
   const [googleLoginBusy, setGoogleLoginBusy] = useState(false);
 
@@ -1195,6 +1202,11 @@ const BtmfoodWorkspace: React.FC = () => {
   const lastRealGpsSampleRef = useRef<GpsSample | null>(null);
   const lastLocalGpsRef = useRef<{ lat: number; lng: number } | null>(null);
   const hardwareGpsActiveRef = useRef<Record<number, number>>({});
+  const driverOnlineIntentRef = useRef<
+    Record<number, { desired: boolean; seq: number; updatedAt: number }>
+  >({});
+  const driverIntentSeqRef = useRef<number>(0);
+  const reconciledStaleDriverRef = useRef<Set<number>>(new Set());
   const simStepRef = useRef<number>(0);
   const silentFetchingRef = useRef<boolean>(false);
   const flushingOfflineRef = useRef<boolean>(false);
@@ -1933,39 +1945,74 @@ const BtmfoodWorkspace: React.FC = () => {
     []
   );
 
+  const patchDriverLocalState = useCallback(
+    (entregadorId: number, patch: Partial<Entregador>) => {
+      if (latestRealtimeSlicesRef.current.entregadores) {
+        latestRealtimeSlicesRef.current.entregadores =
+          latestRealtimeSlicesRef.current.entregadores.map((ent) =>
+            ent.id === entregadorId ? { ...ent, ...patch } : ent
+          );
+      }
+      setData((prev) => {
+        if (!prev) return prev;
+        const next: BootstrapData = {
+          ...prev,
+          entregadores: prev.entregadores.map((ent) =>
+            ent.id === entregadorId ? { ...ent, ...patch } : ent
+          ),
+        };
+        latestDataRef.current = next;
+        writePersistentBootstrapCache(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const isDriverIntentOffline = useCallback((entregadorId: number): boolean => {
+    const intent = driverOnlineIntentRef.current[entregadorId];
+    if (intent && intent.desired === false) return true;
+    const currentEnt = latestDataRef.current?.entregadores.find(
+      (e) => e.id === entregadorId
+    );
+    if (
+      currentEnt &&
+      !intent &&
+      !currentEnt.gpsAtivo &&
+      currentEnt.status === 'OFFLINE'
+    ) {
+      return true;
+    }
+    return false;
+  }, []);
+
   const triggerFakeGpsLock = useCallback(
     (entregadorId: number) => {
+      const nextSeq = ++driverIntentSeqRef.current;
+      driverOnlineIntentRef.current[entregadorId] = {
+        desired: false,
+        seq: nextSeq,
+        updatedAt: Date.now(),
+      };
       stopGpsWatch(entregadorId);
       delete hardwareGpsActiveRef.current[entregadorId];
       lastRealGpsSampleRef.current = null;
       setSimulatingGpsForId((curr) => (curr === entregadorId ? null : curr));
       setFakeGpsModalOpen(true);
 
-      setData((prev) => {
-        if (!prev) return prev;
-        const next: BootstrapData = {
-          ...prev,
-          entregadores: prev.entregadores.map((ent) =>
-            ent.id === entregadorId
-              ? {
-                  ...ent,
-                  gpsAtivo: false,
-                  status: ent.status === 'RESERVA' ? 'RESERVA' : 'OFFLINE',
-                }
-              : ent
-          ),
-        };
-        writePersistentBootstrapCache(next);
-        return next;
+      const currentEnt = latestDataRef.current?.entregadores.find(
+        (e) => e.id === entregadorId
+      );
+      patchDriverLocalState(entregadorId, {
+        gpsAtivo: false,
+        status: currentEnt?.status === 'RESERVA' ? 'RESERVA' : 'OFFLINE',
+        ultimaAtividadeEm: new Date().toISOString(),
       });
 
-      const driverNome = latestDataRef.current?.entregadores.find(
-        (e) => e.id === entregadorId
-      )?.nome;
       void syncDriverGpsToFirestore({
         entregadorId,
         online: false,
-        nome: driverNome,
+        nome: currentEnt?.nome,
       });
 
       if (typeof navigator === 'undefined' || navigator.onLine !== false) {
@@ -1975,15 +2022,25 @@ const BtmfoodWorkspace: React.FC = () => {
         }).catch(() => {});
       }
     },
-    [stopGpsWatch, apiFetch]
+    [stopGpsWatch, apiFetch, patchDriverLocalState]
   );
 
   const pushHardwareGpsPosition = useCallback(
     async (
       entregadorId: number,
       pos: GeolocationPosition,
-      forceImmediate = false
+      forceImmediate = false,
+      expectedSeq?: number
     ) => {
+      if (isDriverIntentOffline(entregadorId)) return;
+      if (
+        expectedSeq !== undefined &&
+        driverOnlineIntentRef.current[entregadorId] &&
+        driverOnlineIntentRef.current[entregadorId].seq !== expectedSeq
+      ) {
+        return;
+      }
+
       const spoof = evaluateGpsPositionForSpoofing(
         pos,
         lastRealGpsSampleRef.current
@@ -1995,6 +2052,8 @@ const BtmfoodWorkspace: React.FC = () => {
 
       const lat = pos.coords.latitude;
       const lng = pos.coords.longitude;
+      if (!isValidNonZeroCoords(lat, lng)) return;
+
       lastRealGpsSampleRef.current = {
         lat,
         lng,
@@ -2008,21 +2067,40 @@ const BtmfoodWorkspace: React.FC = () => {
 
       const now = Date.now();
       if (!forceImmediate && now - lastGpsPushRef.current < 10_000) return;
+      if (isDriverIntentOffline(entregadorId)) return;
 
       hardwareGpsActiveRef.current[entregadorId] = now;
       lastGpsPushRef.current = now;
+      const stampIso = new Date(now).toISOString();
 
-      const driverNome = latestDataRef.current?.entregadores.find(
+      const currentEnt = latestDataRef.current?.entregadores.find(
         (e) => e.id === entregadorId
-      )?.nome;
+      );
+      const hasActiveRun = (latestDataRef.current?.pedidos ?? []).some(
+        (p) => p.entregadorId === entregadorId && p.status === 'EM_ENTREGA'
+      );
 
-      // Salva localização em tempo real no Firestore (entregadores/{id})
+      patchDriverLocalState(entregadorId, {
+        gpsAtivo: true,
+        status:
+          currentEnt?.status === 'RESERVA'
+            ? 'RESERVA'
+            : hasActiveRun
+            ? 'EM_ROTA'
+            : 'ONLINE',
+        lat,
+        lng,
+        gpsUpdatedAt: stampIso,
+        ultimaAtividadeEm: stampIso,
+      });
+
+      // Salva localização em tempo real no canal local + Firestore (entregadores/{id})
       void syncDriverGpsToFirestore({
         entregadorId,
         online: true,
         lat,
         lng,
-        nome: driverNome,
+        nome: currentEnt?.nome,
       });
 
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -2048,8 +2126,8 @@ const BtmfoodWorkspace: React.FC = () => {
             isSimulated: false,
           }),
         });
-        await silentRefresh();
       } catch (err: unknown) {
+        if (isDriverIntentOffline(entregadorId)) return;
         if (isFakeGpsServerError(err)) {
           triggerFakeGpsLock(entregadorId);
         } else if (isNetworkUnavailableError(err)) {
@@ -2064,10 +2142,11 @@ const BtmfoodWorkspace: React.FC = () => {
       }
     },
     [
+      isDriverIntentOffline,
       triggerFakeGpsLock,
+      patchDriverLocalState,
       applyOfflineMutation,
       apiFetch,
-      silentRefresh,
       isFakeGpsServerError,
     ]
   );
@@ -2097,20 +2176,41 @@ const BtmfoodWorkspace: React.FC = () => {
 
   const forceOfflineDueToGpsUnavailable = useCallback(
     async (entregadorId: number) => {
+      if (driverOnlineIntentRef.current[entregadorId]?.desired === false) {
+        stopGpsWatch(entregadorId);
+        return;
+      }
+      const hasActiveRun = (latestDataRef.current?.pedidos ?? []).some(
+        (p) => p.entregadorId === entregadorId && p.status === 'EM_ENTREGA'
+      );
       const gpsMsg = 'Ligue o GPS para ficar ONLINE e receber pedidos';
+      const nextSeq = ++driverIntentSeqRef.current;
+      driverOnlineIntentRef.current[entregadorId] = {
+        desired: false,
+        seq: nextSeq,
+        updatedAt: Date.now(),
+      };
       stopGpsWatch(entregadorId);
       delete hardwareGpsActiveRef.current[entregadorId];
       lastRealGpsSampleRef.current = null;
       setGpsWarningMessage(gpsMsg);
       notify('err', gpsMsg);
 
-      const driverNome = latestDataRef.current?.entregadores.find(
+      const currentEnt = latestDataRef.current?.entregadores.find(
         (e) => e.id === entregadorId
-      )?.nome;
+      );
+      if (!hasActiveRun) {
+        patchDriverLocalState(entregadorId, {
+          gpsAtivo: false,
+          status: currentEnt?.status === 'RESERVA' ? 'RESERVA' : 'OFFLINE',
+          ultimaAtividadeEm: new Date().toISOString(),
+        });
+      }
+
       void syncDriverGpsToFirestore({
         entregadorId,
         online: false,
-        nome: driverNome,
+        nome: currentEnt?.nome,
       });
 
       if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
@@ -2119,32 +2219,54 @@ const BtmfoodWorkspace: React.FC = () => {
             method: 'POST',
             body: JSON.stringify({ gpsAtivo: false }),
           });
-          await silentRefresh();
         } catch {
           // ignore
         }
       }
     },
-    [stopGpsWatch, notify, apiFetch, silentRefresh]
+    [stopGpsWatch, notify, apiFetch, patchDriverLocalState]
   );
 
   const sendDriverKeepAliveHeartbeat = useCallback(
-    async (entregadorId: number) => {
+    async (entregadorId: number, expectedSeq?: number) => {
+      if (isDriverIntentOffline(entregadorId)) return;
+      if (
+        expectedSeq !== undefined &&
+        driverOnlineIntentRef.current[entregadorId] &&
+        driverOnlineIntentRef.current[entregadorId].seq !== expectedSeq
+      ) {
+        return;
+      }
       const ent = latestDataRef.current?.entregadores.find(
         (e) => e.id === entregadorId
       );
       if (ent && ent.status === 'RESERVA') return;
-      const fallbackLat =
+      const candidateLat =
         lastLocalGpsRef.current?.lat ??
-        (typeof ent?.lat === 'number' && Number.isFinite(ent.lat) ? ent.lat : null);
-      const fallbackLng =
+        (typeof ent?.lat === 'number' ? ent.lat : null);
+      const candidateLng =
         lastLocalGpsRef.current?.lng ??
-        (typeof ent?.lng === 'number' && Number.isFinite(ent.lng) ? ent.lng : null);
-      if (fallbackLat === null || fallbackLng === null) return;
+        (typeof ent?.lng === 'number' ? ent.lng : null);
+      if (!isValidNonZeroCoords(candidateLat, candidateLng)) return;
+      const fallbackLat = candidateLat as number;
+      const fallbackLng = candidateLng as number;
 
       const now = Date.now();
       hardwareGpsActiveRef.current[entregadorId] = now;
       lastGpsPushRef.current = now;
+      const stampIso = new Date(now).toISOString();
+      const hasActiveRun = (latestDataRef.current?.pedidos ?? []).some(
+        (p) => p.entregadorId === entregadorId && p.status === 'EM_ENTREGA'
+      );
+
+      patchDriverLocalState(entregadorId, {
+        gpsAtivo: true,
+        status: hasActiveRun ? 'EM_ROTA' : 'ONLINE',
+        lat: fallbackLat,
+        lng: fallbackLng,
+        gpsUpdatedAt: stampIso,
+        ultimaAtividadeEm: stampIso,
+      });
 
       void syncDriverGpsToFirestore({
         entregadorId,
@@ -2173,22 +2295,31 @@ const BtmfoodWorkspace: React.FC = () => {
         // Rede oscilando: tenta novamente no próximo batimento sem derrubar o entregador
       }
     },
-    [apiFetch]
+    [apiFetch, isDriverIntentOffline, patchDriverLocalState]
   );
 
   const startRealGpsTracking = useCallback(
-    (entregadorId: number) => {
+    (entregadorId: number, expectedSeq?: number) => {
+      if (isDriverIntentOffline(entregadorId)) {
+        stopGpsWatch(entregadorId);
+        return;
+      }
       if (typeof navigator === 'undefined' || !navigator.geolocation) {
         void forceOfflineDueToGpsUnavailable(entregadorId);
         return;
       }
+      const watchSeq =
+        expectedSeq ??
+        driverOnlineIntentRef.current[entregadorId]?.seq ??
+        ++driverIntentSeqRef.current;
       stopGpsWatch();
 
       const watchId = navigator.geolocation.watchPosition(
         (pos) => {
-          void pushHardwareGpsPosition(entregadorId, pos);
+          void pushHardwareGpsPosition(entregadorId, pos, false, watchSeq);
         },
         (err) => {
+          if (isDriverIntentOffline(entregadorId)) return;
           // Somente PERMISSION_DENIED (code === 1) derruba o entregador.
           // POSITION_UNAVAILABLE (2) e TIMEOUT (3) são quedas temporárias de satélite/ambiente fechado.
           if (err.code === 1) {
@@ -2199,15 +2330,20 @@ const BtmfoodWorkspace: React.FC = () => {
       );
       gpsWatchRef.current = { entregadorId, watchId };
 
-      // Garante atualização contínua a cada 15s (com fallback de baixa precisão + keep-alive real)
+      // Garante atualização contínua a cada 20s (bem dentro do TTL de 5 min) com fallback de baixa precisão + keep-alive real
       // para que o entregador NUNCA apareça OFFLINE nos outros apps enquanto estiver ligado.
       const intervalId = window.setInterval(() => {
+        if (isDriverIntentOffline(entregadorId)) {
+          stopGpsWatch(entregadorId);
+          return;
+        }
         if (!navigator.geolocation) return;
         navigator.geolocation.getCurrentPosition(
           (pos) => {
-            void pushHardwareGpsPosition(entregadorId, pos, true);
+            void pushHardwareGpsPosition(entregadorId, pos, true, watchSeq);
           },
           (err) => {
+            if (isDriverIntentOffline(entregadorId)) return;
             if (err.code === 1) {
               void forceOfflineDueToGpsUnavailable(entregadorId);
               return;
@@ -2215,21 +2351,22 @@ const BtmfoodWorkspace: React.FC = () => {
             // Fallback rápido sem exigir satélite de alta precisão (Wi-Fi/torre de celular)
             navigator.geolocation.getCurrentPosition(
               (lowPos) => {
-                void pushHardwareGpsPosition(entregadorId, lowPos, true);
+                void pushHardwareGpsPosition(entregadorId, lowPos, true, watchSeq);
               },
               () => {
                 // Mantém o batimento ativo com a última coordenada real válida até o sinal voltar
-                void sendDriverKeepAliveHeartbeat(entregadorId);
+                void sendDriverKeepAliveHeartbeat(entregadorId, watchSeq);
               },
               { enableHighAccuracy: false, maximumAge: 30000, timeout: 8000 }
             );
           },
           { enableHighAccuracy: true, maximumAge: 10000, timeout: 10000 }
         );
-      }, 15_000);
+      }, 20_000);
       gpsHeartbeatRef.current = { entregadorId, intervalId };
     },
     [
+      isDriverIntentOffline,
       stopGpsWatch,
       pushHardwareGpsPosition,
       forceOfflineDueToGpsUnavailable,
@@ -2248,14 +2385,37 @@ const BtmfoodWorkspace: React.FC = () => {
       const currentEnt = (
         latestDataRef.current?.entregadores ?? data?.entregadores ?? []
       ).find((e) => e.id === entregadorId);
+      const hasActiveRun = (
+        latestDataRef.current?.pedidos ?? data?.pedidos ?? []
+      ).some((p) => p.entregadorId === entregadorId && p.status === 'EM_ENTREGA');
 
       if (!active) {
+        if (hasActiveRun) {
+          notify(
+            'err',
+            'Você está em uma entrega ativa. Finalize a entrega antes de ficar OFFLINE.'
+          );
+          return;
+        }
+        const offSeq = ++driverIntentSeqRef.current;
+        driverOnlineIntentRef.current[entregadorId] = {
+          desired: false,
+          seq: offSeq,
+          updatedAt: Date.now(),
+        };
+        reconciledStaleDriverRef.current.add(entregadorId);
         stopGpsWatch(entregadorId);
         delete hardwareGpsActiveRef.current[entregadorId];
         lastRealGpsSampleRef.current = null;
         if (simulatingGpsForId === entregadorId) {
           setSimulatingGpsForId(null);
         }
+        const offStamp = new Date().toISOString();
+        patchDriverLocalState(entregadorId, {
+          gpsAtivo: false,
+          status: currentEnt?.status === 'RESERVA' ? 'RESERVA' : 'OFFLINE',
+          ultimaAtividadeEm: offStamp,
+        });
         void syncDriverGpsToFirestore({
           entregadorId,
           online: false,
@@ -2267,7 +2427,7 @@ const BtmfoodWorkspace: React.FC = () => {
             entregadorId,
             gpsAtivo: false,
           });
-          notify('ok', 'GPS desligado localmente (atualizará ao voltar o sinal).');
+          notify('ok', 'Você ficou OFFLINE localmente (sincroniza ao voltar o sinal).');
           return;
         }
         try {
@@ -2276,8 +2436,9 @@ const BtmfoodWorkspace: React.FC = () => {
             method: 'POST',
             body: JSON.stringify({ gpsAtivo: false }),
           });
-          await refreshAll();
-          notify('ok', 'GPS desligado — entregador ficou OFFLINE.');
+          if (driverOnlineIntentRef.current[entregadorId]?.seq === offSeq) {
+            notify('ok', 'Você ficou OFFLINE. Todos os apps foram sincronizados.');
+          }
         } catch (err: unknown) {
           if (isNetworkUnavailableError(err)) {
             applyOfflineMutation({
@@ -2285,9 +2446,9 @@ const BtmfoodWorkspace: React.FC = () => {
               entregadorId,
               gpsAtivo: false,
             });
-            notify('ok', 'GPS desligado localmente (sincroniza ao voltar o sinal).');
+            notify('ok', 'Você ficou OFFLINE localmente (sincroniza ao voltar o sinal).');
           } else {
-            notify('err', err instanceof Error ? err.message : 'Erro ao desligar GPS.');
+            notify('err', err instanceof Error ? err.message : 'Erro ao ficar OFFLINE.');
           }
         } finally {
           setBusy(false);
@@ -2306,72 +2467,155 @@ const BtmfoodWorkspace: React.FC = () => {
         return;
       }
 
+      const onSeq = ++driverIntentSeqRef.current;
+      driverOnlineIntentRef.current[entregadorId] = {
+        desired: true,
+        seq: onSeq,
+        updatedAt: Date.now(),
+      };
+      reconciledStaleDriverRef.current.add(entregadorId);
+
       setBusy(true);
-      let realPos: GeolocationPosition;
+      let realPos: GeolocationPosition | null = null;
+      let permissionDenied = false;
       try {
         realPos = await new Promise<GeolocationPosition>((resolve, reject) => {
           navigator.geolocation.getCurrentPosition(resolve, reject, {
             enableHighAccuracy: true,
-            timeout: 10000,
+            timeout: 8000,
             maximumAge: 10000,
           });
         });
       } catch (firstErr) {
         const geoErr = firstErr as GeolocationPositionError | undefined;
         if (geoErr && geoErr.code === 1) {
-          setBusy(false);
-          setGpsWarningMessage(gpsRequiredWarning);
-          notify('err', gpsRequiredWarning);
-          return;
-        }
-        try {
-          realPos = await new Promise<GeolocationPosition>((resolve, reject) => {
-            navigator.geolocation.getCurrentPosition(resolve, reject, {
-              enableHighAccuracy: false,
-              timeout: 10000,
-              maximumAge: 60000,
+          permissionDenied = true;
+        } else {
+          try {
+            realPos = await new Promise<GeolocationPosition>((resolve, reject) => {
+              navigator.geolocation.getCurrentPosition(resolve, reject, {
+                enableHighAccuracy: false,
+                timeout: 8000,
+                maximumAge: 60000,
+              });
             });
-          });
-        } catch {
-          setBusy(false);
-          setGpsWarningMessage(gpsRequiredWarning);
-          notify('err', gpsRequiredWarning);
-          return;
+          } catch (secondErr) {
+            const secondGeoErr = secondErr as GeolocationPositionError | undefined;
+            if (secondGeoErr && secondGeoErr.code === 1) {
+              permissionDenied = true;
+            }
+          }
         }
       }
 
-      const spoof = evaluateGpsPositionForSpoofing(
-        realPos,
-        lastRealGpsSampleRef.current
-      );
-      if (spoof.isFake) {
+      // Se o entregador clicou em OFFLINE enquanto aguardávamos o GPS, aborta sem reativar
+      if (
+        driverOnlineIntentRef.current[entregadorId]?.seq !== onSeq ||
+        driverOnlineIntentRef.current[entregadorId]?.desired !== true
+      ) {
         setBusy(false);
-        triggerFakeGpsLock(entregadorId);
         return;
       }
 
-      const realLat = realPos.coords.latitude;
-      const realLng = realPos.coords.longitude;
+      if (permissionDenied) {
+        driverOnlineIntentRef.current[entregadorId] = {
+          desired: false,
+          seq: ++driverIntentSeqRef.current,
+          updatedAt: Date.now(),
+        };
+        setBusy(false);
+        setGpsWarningMessage(gpsRequiredWarning);
+        notify('err', gpsRequiredWarning);
+        return;
+      }
+
+      let realLat: number | null = null;
+      let realLng: number | null = null;
+      let realAccuracy: number | undefined;
+      let realMocked = false;
+
+      if (realPos) {
+        const spoof = evaluateGpsPositionForSpoofing(
+          realPos,
+          lastRealGpsSampleRef.current
+        );
+        if (spoof.isFake) {
+          setBusy(false);
+          triggerFakeGpsLock(entregadorId);
+          return;
+        }
+        if (isValidNonZeroCoords(realPos.coords.latitude, realPos.coords.longitude)) {
+          realLat = realPos.coords.latitude;
+          realLng = realPos.coords.longitude;
+          realAccuracy = Number.isFinite(realPos.coords.accuracy)
+            ? realPos.coords.accuracy
+            : undefined;
+          realMocked = extractPositionMockFlag(realPos);
+        }
+      } else {
+        // Sem permissão negada (apenas timeout de satélite em local fechado): usa última coordenada real válida até o watchPosition atualizar
+        const fallbackLat =
+          lastLocalGpsRef.current?.lat ??
+          (typeof currentEnt?.lat === 'number' ? currentEnt.lat : null);
+        const fallbackLng =
+          lastLocalGpsRef.current?.lng ??
+          (typeof currentEnt?.lng === 'number' ? currentEnt.lng : null);
+        if (isValidNonZeroCoords(fallbackLat, fallbackLng)) {
+          realLat = fallbackLat as number;
+          realLng = fallbackLng as number;
+        }
+      }
+
+      if (!isValidNonZeroCoords(realLat, realLng)) {
+        driverOnlineIntentRef.current[entregadorId] = {
+          desired: false,
+          seq: ++driverIntentSeqRef.current,
+          updatedAt: Date.now(),
+        };
+        setBusy(false);
+        setGpsWarningMessage(gpsRequiredWarning);
+        notify('err', gpsRequiredWarning);
+        return;
+      }
+
+      const validLat = realLat as number;
+      const validLng = realLng as number;
       const now = Date.now();
-      lastRealGpsSampleRef.current = {
-        lat: realLat,
-        lng: realLng,
-        accuracy: Number.isFinite(realPos.coords.accuracy)
-          ? realPos.coords.accuracy
-          : null,
-        timestamp: realPos.timestamp || now,
-      };
-      lastLocalGpsRef.current = { lat: realLat, lng: realLng };
+      const stampIso = new Date(now).toISOString();
+      if (realPos) {
+        lastRealGpsSampleRef.current = {
+          lat: validLat,
+          lng: validLng,
+          accuracy: realAccuracy ?? null,
+          timestamp: realPos.timestamp || now,
+        };
+      }
+      lastLocalGpsRef.current = { lat: validLat, lng: validLng };
       hardwareGpsActiveRef.current[entregadorId] = now;
       lastGpsPushRef.current = now;
       setGpsWarningMessage(null);
 
-      // Persiste imediatamente no Firestore entregadores/{id} com lat, lng, geohash, atualizadoEm e online = true
+      // Atualiza imediatamente o estado local para a chave virar ONLINE na hora sem piscar
+      patchDriverLocalState(entregadorId, {
+        gpsAtivo: true,
+        status:
+          currentEnt?.status === 'RESERVA'
+            ? 'RESERVA'
+            : hasActiveRun
+            ? 'EM_ROTA'
+            : 'ONLINE',
+        lat: validLat,
+        lng: validLng,
+        gpsUpdatedAt: stampIso,
+        ultimaAtividadeEm: stampIso,
+      });
+
+      // Sincroniza imediatamente no canal local + Firestore entregadores/{id}
       void syncDriverGpsToFirestore({
         entregadorId,
         online: true,
-        lat: realLat,
-        lng: realLng,
+        lat: validLat,
+        lng: validLng,
         nome: currentEnt?.nome,
       });
 
@@ -2380,8 +2624,8 @@ const BtmfoodWorkspace: React.FC = () => {
           type: 'GPS_UPDATE',
           entregadorId,
           gpsAtivo: true,
-          lat: realLat,
-          lng: realLng,
+          lat: validLat,
+          lng: validLng,
         });
         notify('ok', 'GPS real ligado no modo offline!');
         setBusy(false);
@@ -2391,20 +2635,26 @@ const BtmfoodWorkspace: React.FC = () => {
             method: 'POST',
             body: JSON.stringify({
               gpsAtivo: true,
-              lat: realLat,
-              lng: realLng,
-              mocked: extractPositionMockFlag(realPos),
-              accuracy: realPos.coords.accuracy,
+              lat: validLat,
+              lng: validLng,
+              mocked: realMocked,
+              ...(realAccuracy !== undefined ? { accuracy: realAccuracy } : {}),
               isSimulated: false,
               ...(climaDeclarado ? { climaDeclarado } : {}),
             }),
           });
-          await refreshAll();
+          if (
+            driverOnlineIntentRef.current[entregadorId]?.seq !== onSeq ||
+            driverOnlineIntentRef.current[entregadorId]?.desired !== true
+          ) {
+            setBusy(false);
+            return;
+          }
           notify(
             'ok',
             climaDeclarado === 'MAU_TEMPO'
-              ? 'GPS real ligado! Mau tempo registrado e sincronizado na região.'
-              : 'GPS real ligado! Você está ONLINE (atualizando a cada 10s no raio de 12 km).'
+              ? 'Você está ONLINE! Mau tempo registrado e sincronizado na região.'
+              : 'Você está ONLINE! GPS ativo e sincronizado em todos os apps.'
           );
         } catch (err: unknown) {
           if (isFakeGpsServerError(err)) {
@@ -2417,12 +2667,21 @@ const BtmfoodWorkspace: React.FC = () => {
               type: 'GPS_UPDATE',
               entregadorId,
               gpsAtivo: true,
-              lat: realLat,
-              lng: realLng,
+              lat: validLat,
+              lng: validLng,
             });
-            notify('ok', 'GPS real ligado localmente (sincroniza ao voltar o sinal).');
+            notify('ok', 'Você está ONLINE localmente (sincroniza ao voltar o sinal).');
           } else {
-            notify('err', err instanceof Error ? err.message : 'Erro ao ligar GPS.');
+            driverOnlineIntentRef.current[entregadorId] = {
+              desired: false,
+              seq: ++driverIntentSeqRef.current,
+              updatedAt: Date.now(),
+            };
+            patchDriverLocalState(entregadorId, {
+              gpsAtivo: false,
+              status: currentEnt?.status === 'RESERVA' ? 'RESERVA' : 'OFFLINE',
+            });
+            notify('err', err instanceof Error ? err.message : 'Erro ao ficar ONLINE.');
             setBusy(false);
             return;
           }
@@ -2431,7 +2690,12 @@ const BtmfoodWorkspace: React.FC = () => {
         }
       }
 
-      startRealGpsTracking(entregadorId);
+      if (
+        driverOnlineIntentRef.current[entregadorId]?.seq === onSeq &&
+        driverOnlineIntentRef.current[entregadorId]?.desired === true
+      ) {
+        startRealGpsTracking(entregadorId, onSeq);
+      }
 
       if (navigator.permissions?.query) {
         void navigator.permissions
@@ -2439,7 +2703,11 @@ const BtmfoodWorkspace: React.FC = () => {
           .then((perm) => {
             let wasGranted = perm.state === 'granted';
             perm.onchange = () => {
-              if (wasGranted && perm.state === 'denied') {
+              if (
+                wasGranted &&
+                perm.state === 'denied' &&
+                driverOnlineIntentRef.current[entregadorId]?.desired === true
+              ) {
                 void forceOfflineDueToGpsUnavailable(entregadorId);
               }
               wasGranted = perm.state === 'granted';
@@ -2454,72 +2722,163 @@ const BtmfoodWorkspace: React.FC = () => {
       applyOfflineMutation,
       notify,
       apiFetch,
-      refreshAll,
       triggerFakeGpsLock,
+      patchDriverLocalState,
       data?.entregadores,
+      data?.pedidos,
       isFakeGpsServerError,
       startRealGpsTracking,
       forceOfflineDueToGpsUnavailable,
     ]
   );
 
+  // Sincronização automática do estado ONLINE/OFFLINE do entregador logado:
+  // 1) Se abriu o app com registro velho/expirado (>5 min sem batimento) e sem corrida ativa, concilia para OFFLINE no Firestore.
+  // 2) Se o ADM ou outra sessão colocou OFFLINE, interrompe o watch GPS imediatamente.
+  // 3) Se está genuinamente ONLINE ou EM_ROTA, garante watch GPS + batimento imediato ativo.
   useEffect(() => {
-    if (
-      enteredPortal !== 'ENTREGADOR' ||
-      !data ||
-      !navigator.geolocation ||
-      gpsWatchRef.current !== null
-    ) {
+    if (enteredPortal !== 'ENTREGADOR' || !data) {
       return;
     }
+    const targetDriverId =
+      verifiedEntregadorId ??
+      (customSession?.portal === 'ENTREGADOR' ? customSession.targetId : null);
     const candidate =
-      data.entregadores.find((e) => e.id === verifiedEntregadorId) ??
-      data.entregadores.find((e) =>
-        data.pedidos.some((p) => p.entregadorId === e.id && p.status === 'EM_ENTREGA')
-      ) ??
-      data.entregadores.find((e) => e.gpsAtivo);
-    if (!candidate) return;
+      (targetDriverId
+        ? data.entregadores.find((e) => e.id === targetDriverId)
+        : null) ?? data.entregadores[0];
+    if (!candidate || candidate.status === 'RESERVA') return;
+
     const hasRun = data.pedidos.some(
       (p) => p.entregadorId === candidate.id && p.status === 'EM_ENTREGA'
     );
-    if (!candidate.gpsAtivo && !hasRun) return;
+    const intent = driverOnlineIntentRef.current[candidate.id];
+    const effective = getEffectiveDriverStatus(candidate);
 
-    startRealGpsTracking(candidate.id);
-  }, [enteredPortal, data, verifiedEntregadorId, startRealGpsTracking]);
+    // Se o entregador foi colocado OFFLINE (pelo ADM ou outra aba) enquanto o watch estava rodando, para o watch
+    if (
+      !hasRun &&
+      !candidate.gpsAtivo &&
+      candidate.status === 'OFFLINE' &&
+      gpsWatchRef.current?.entregadorId === candidate.id &&
+      (!intent || Date.now() - intent.updatedAt > 4000)
+    ) {
+      driverOnlineIntentRef.current[candidate.id] = {
+        desired: false,
+        seq: ++driverIntentSeqRef.current,
+        updatedAt: Date.now(),
+      };
+      stopGpsWatch(candidate.id);
+      return;
+    }
+
+    // Se veio do banco com status preso (ONLINE/EM_ROTA/gpsAtivo) de sessão antiga expirada (>5 min) e sem corrida ativa,
+    // concilia automaticamente para OFFLINE para que a chave e todos os outros apps fiquem 100% iguais!
+    const isStaleGhostOnline =
+      !hasRun &&
+      !intent &&
+      (Boolean(candidate.gpsAtivo) ||
+        candidate.status === 'ONLINE' ||
+        candidate.status === 'EM_ROTA') &&
+      (effective === 'OFFLINE' ||
+        !isDriverHeartbeatFresh(
+          candidate.gpsUpdatedAt ?? candidate.ultimaAtividadeEm ?? null
+        ));
+
+    if (isStaleGhostOnline) {
+      if (!reconciledStaleDriverRef.current.has(candidate.id)) {
+        reconciledStaleDriverRef.current.add(candidate.id);
+        driverOnlineIntentRef.current[candidate.id] = {
+          desired: false,
+          seq: ++driverIntentSeqRef.current,
+          updatedAt: Date.now(),
+        };
+        stopGpsWatch(candidate.id);
+        patchDriverLocalState(candidate.id, {
+          gpsAtivo: false,
+          status: 'OFFLINE',
+          ultimaAtividadeEm: new Date().toISOString(),
+        });
+        void syncDriverGpsToFirestore({
+          entregadorId: candidate.id,
+          online: false,
+          nome: candidate.nome,
+        });
+        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+          void apiFetch(`/api/entregadores/${candidate.id}/gps`, {
+            method: 'POST',
+            body: JSON.stringify({ gpsAtivo: false }),
+          }).catch(() => {});
+        }
+      }
+      return;
+    }
+
+    // Sessão ativa válida ou corrida em andamento: garante GPS rodando + batimento fresco
+    const shouldTrack =
+      (hasRun || effective === 'ONLINE' || effective === 'EM_ROTA') &&
+      intent?.desired !== false;
+    if (shouldTrack && gpsWatchRef.current === null && navigator.geolocation) {
+      const resumeSeq =
+        intent?.desired === true ? intent.seq : ++driverIntentSeqRef.current;
+      driverOnlineIntentRef.current[candidate.id] = {
+        desired: true,
+        seq: resumeSeq,
+        updatedAt: Date.now(),
+      };
+      startRealGpsTracking(candidate.id, resumeSeq);
+      void sendDriverKeepAliveHeartbeat(candidate.id, resumeSeq);
+    }
+  }, [
+    enteredPortal,
+    data,
+    verifiedEntregadorId,
+    customSession?.portal,
+    customSession?.targetId,
+    startRealGpsTracking,
+    stopGpsWatch,
+    patchDriverLocalState,
+    apiFetch,
+    sendDriverKeepAliveHeartbeat,
+  ]);
 
   // Ao voltar para o app do entregador (desbloquear tela, voltar de outro app ou reconectar rede),
-  // dispara batimento imediato de GPS para manter status ONLINE 100% sincronizado nos outros apps.
-  // Não desligamos em pagehide porque no celular minimizar/bloquear a tela dispara pagehide mesmo com entregador ativo.
+  // dispara batimento imediato de GPS SOMENTE se o entregador realmente estiver ONLINE ou EM_ROTA.
   useEffect(() => {
     if (enteredPortal !== 'ENTREGADOR') return;
 
     const refreshHeartbeatNow = () => {
       const activeId =
-        gpsWatchRef.current?.entregadorId ?? verifiedEntregadorId ?? null;
+        gpsWatchRef.current?.entregadorId ??
+        verifiedEntregadorId ??
+        (customSession?.portal === 'ENTREGADOR' ? customSession.targetId : null);
       if (!activeId) return;
+      if (isDriverIntentOffline(activeId)) return;
       const currentEnt = latestDataRef.current?.entregadores.find(
         (e) => e.id === activeId
       );
-      if (
-        !currentEnt ||
-        currentEnt.status === 'RESERVA' ||
-        (!currentEnt.gpsAtivo && currentEnt.status === 'OFFLINE')
-      ) {
+      if (!currentEnt || currentEnt.status === 'RESERVA') return;
+      const hasRun = (latestDataRef.current?.pedidos ?? []).some(
+        (p) => p.entregadorId === activeId && p.status === 'EM_ENTREGA'
+      );
+      const eff = getEffectiveDriverStatus(currentEnt);
+      if (!hasRun && eff === 'OFFLINE' && driverOnlineIntentRef.current[activeId]?.desired !== true) {
         return;
       }
 
+      const seq = driverOnlineIntentRef.current[activeId]?.seq;
       if (navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
           (pos) => {
-            void pushHardwareGpsPosition(activeId, pos, true);
+            void pushHardwareGpsPosition(activeId, pos, true, seq);
           },
           () => {
-            void sendDriverKeepAliveHeartbeat(activeId);
+            void sendDriverKeepAliveHeartbeat(activeId, seq);
           },
           { enableHighAccuracy: false, maximumAge: 20000, timeout: 8000 }
         );
       } else {
-        void sendDriverKeepAliveHeartbeat(activeId);
+        void sendDriverKeepAliveHeartbeat(activeId, seq);
       }
     };
 
@@ -2540,6 +2899,9 @@ const BtmfoodWorkspace: React.FC = () => {
   }, [
     enteredPortal,
     verifiedEntregadorId,
+    customSession?.portal,
+    customSession?.targetId,
+    isDriverIntentOffline,
     pushHardwareGpsPosition,
     sendDriverKeepAliveHeartbeat,
   ]);
@@ -6243,10 +6605,15 @@ const BtmfoodWorkspace: React.FC = () => {
                           {/* Upload da Logo da Loja */}
                           <div className="sm:col-span-2 rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] p-3.5 space-y-2.5">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-extrabold text-[#FF6A00] flex items-center gap-1.5">
-                                <Upload className="w-3.5 h-3.5" />
-                                Logo da loja (imagem JPG, PNG ou WEBP) *
-                              </span>
+                              <div>
+                                <span className="text-xs font-extrabold text-[#FF6A00] flex items-center gap-1.5">
+                                  <Upload className="w-3.5 h-3.5" />
+                                  Logo da loja (imagem JPG, PNG ou WEBP) *
+                                </span>
+                                <p className="text-[11px] text-neutral-500 mt-0.5">
+                                  Não use imagens com número de telefone/WhatsApp ou preços.
+                                </p>
+                              </div>
                               {signupForm.logoDataUrl && (
                                 <img
                                   src={signupForm.logoDataUrl}
@@ -6257,11 +6624,15 @@ const BtmfoodWorkspace: React.FC = () => {
                             </div>
                             <input
                               type="file"
+                              disabled={signupLogoChecking}
                               accept="image/jpeg,image/png,image/webp"
                               onChange={async (e) => {
                                 const file = e.target.files?.[0];
+                                e.target.value = '';
                                 if (!file) return;
                                 setPortalFormError(null);
+                                setSignupLogoRejection(null);
+                                setSignupLogoChecking(true);
                                 try {
                                   const uploaded = await readValidatedUploadFile(
                                     file,
@@ -6271,24 +6642,53 @@ const BtmfoodWorkspace: React.FC = () => {
                                       maxImageDim: 720,
                                     }
                                   );
+                                  const check = await validateStoreLogoImage(uploaded.dataUrl);
+                                  if (!check.approved) {
+                                    setSignupForm((f) => ({
+                                      ...f,
+                                      logoDataUrl: '',
+                                      logoNome: '',
+                                    }));
+                                    setSignupLogoRejection(check.motivo);
+                                    setPortalFormError(check.motivo);
+                                    return;
+                                  }
                                   setSignupForm((f) => ({
                                     ...f,
                                     logoDataUrl: uploaded.dataUrl,
                                     logoNome: uploaded.fileName,
                                   }));
                                 } catch (err: unknown) {
-                                  setPortalFormError(
+                                  const msg =
                                     err instanceof Error
                                       ? err.message
-                                      : 'Erro ao carregar logo da loja.'
-                                  );
+                                      : 'Erro ao validar a logo da loja.';
+                                  setSignupForm((f) => ({
+                                    ...f,
+                                    logoDataUrl: '',
+                                    logoNome: '',
+                                  }));
+                                  setSignupLogoRejection(msg);
+                                  setPortalFormError(msg);
+                                } finally {
+                                  setSignupLogoChecking(false);
                                 }
                               }}
-                              className="block w-full text-xs text-neutral-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#FF6A00] file:text-white file:font-bold"
+                              className="block w-full text-xs text-neutral-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#FF6A00] file:text-white file:font-bold disabled:opacity-60"
                             />
-                            {signupForm.logoNome && (
+                            {signupLogoChecking && (
+                              <p className="text-[11px] font-bold text-[#FF6A00]">
+                                Analisando logomarca para verificar se há telefone ou preços...
+                              </p>
+                            )}
+                            {signupLogoRejection && (
+                              <div className="rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-[11px] font-bold text-red-700 leading-relaxed">
+                                {signupLogoRejection}
+                              </div>
+                            )}
+                            {signupForm.logoNome && !signupLogoRejection && (
                               <p className="text-[11px] font-bold text-emerald-700">
-                                Logo enviada: {signupForm.logoNome}
+                                Logomarca verificada e aprovada: {signupForm.logoNome}
                               </p>
                             )}
                           </div>
@@ -8691,19 +9091,17 @@ function MainAppShell() {
   const appTree = (
     <>
       {quotaExceeded && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2 text-xs text-center sticky top-0 z-50 shadow-sm flex items-center justify-center gap-3">
           <span>
-            Google Maps Platform quota reached. If you are the app owner, visit{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
-            >
-              maps developer site
-            </a>{' '}
-            for instructions to update your account.
+            O serviço de mapas online está temporariamente sobrecarregado. As entregas e pedidos continuam funcionando normalmente.
           </span>
+          <button
+            type="button"
+            onClick={() => setQuotaExceeded(false)}
+            className="px-2 py-0.5 rounded-md bg-amber-200/70 hover:bg-amber-200 text-amber-950 font-bold text-[11px] shrink-0 cursor-pointer"
+          >
+            Fechar
+          </button>
         </div>
       )}
       <AuthProvider>

@@ -206,6 +206,28 @@ export function getEffectiveDriverStatus(
 }
 
 /**
+ * Helper único compartilhado entre App do Entregador, App da Loja e Painel ADM
+ * para determinar se o entregador está efetivamente ONLINE (ou EM_ROTA) no momento.
+ */
+export function isDriverEffectivelyOnline(
+  ent:
+    | {
+        status: string;
+        gpsAtivo?: boolean | null;
+        gpsUpdatedAt?: string | Date | number | null;
+        ultimaAtividadeEm?: string | Date | number | null;
+      }
+    | null
+    | undefined,
+  nowMs: number = Date.now(),
+  ttlMs: number = DRIVER_ONLINE_HEARTBEAT_TTL_MS
+): boolean {
+  if (!ent) return false;
+  const eff = getEffectiveDriverStatus(ent, nowMs, ttlMs);
+  return eff === 'ONLINE' || eff === 'EM_ROTA';
+}
+
+/**
  * Retorna true apenas se o entregador estiver realmente ONLINE (ou EM_ROTA com GPS ativo),
  * com coordenadas válidas e batimento recente dentro do TTL.
  */

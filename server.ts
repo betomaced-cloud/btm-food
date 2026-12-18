@@ -60,6 +60,7 @@ import {
   isValidServerRouteCoord,
 } from './src/lib/server-routes.ts';
 import { runSupportRobotTurn } from './src/lib/support-robot.ts';
+import { validateStoreLogoServer } from './src/lib/logo-moderation-server.ts';
 import type {
   SupportCategoryId,
   SupportChatTurn,
@@ -3559,6 +3560,13 @@ app.patch('/api/lojas/:id', requireAuth, requireVerifiedEmail, async (req: AuthR
         return;
       }
       sanitizedImagemUrl = imagemUrl.trim();
+      if (!isAdm && sanitizedImagemUrl.startsWith('data:image/')) {
+        const moderation = await validateStoreLogoServer(sanitizedImagemUrl);
+        if (!moderation.approved) {
+          res.status(400).json({ error: moderation.motivo });
+          return;
+        }
+      }
     }
 
     let parsedLimite: number | null | undefined = undefined;
@@ -6462,6 +6470,59 @@ app.post('/api/suporte/robo', async (req, res) => {
         ? error.message
         : 'Não foi possível consultar o robô de suporte agora.';
     res.status(502).json({ error: message });
+  }
+});
+
+// MODERAÇÃO DE LOGOMARCA DE LOJA (BLOQUEIA TELEFONE E PREÇOS VIA GEMINI VISION)
+const logoModerationRateBucket = new Map<string, { count: number; resetAt: number }>();
+
+app.post('/api/lojas/validar-logo', async (req, res) => {
+  try {
+    const clientIp =
+      String(req.headers['x-forwarded-for'] ?? req.socket?.remoteAddress ?? 'local')
+        .split(',')[0]
+        .trim() || 'local';
+    const now = Date.now();
+    const bucket = logoModerationRateBucket.get(clientIp);
+    if (bucket && bucket.resetAt > now) {
+      if (bucket.count >= 25) {
+        res.status(429).json({
+          error:
+            'Muitas tentativas de envio de logomarca em pouco tempo. Aguarde alguns instantes e tente novamente.',
+        });
+        return;
+      }
+      bucket.count += 1;
+    } else {
+      logoModerationRateBucket.set(clientIp, { count: 1, resetAt: now + 5 * 60 * 1000 });
+      if (logoModerationRateBucket.size > 500) {
+        for (const [k, v] of logoModerationRateBucket.entries()) {
+          if (v.resetAt <= now) logoModerationRateBucket.delete(k);
+        }
+      }
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl.trim() : '';
+    if (!imageDataUrl || !imageDataUrl.startsWith('data:image/')) {
+      res.status(400).json({
+        error: 'Envie uma imagem válida em PNG, JPG ou WEBP para validar a logomarca.',
+      });
+      return;
+    }
+
+    const result = await validateStoreLogoServer(imageDataUrl);
+    res.json(result);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Não foi possível validar a logomarca agora. Tente novamente.';
+    const isClientError =
+      /formato de imagem inválido|muito grande|vazia ou corrompida|envie uma imagem/i.test(
+        message
+      );
+    res.status(isClientError ? 400 : 502).json({ error: message });
   }
 });
 

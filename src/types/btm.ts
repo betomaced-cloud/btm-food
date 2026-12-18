@@ -1,3 +1,8 @@
+import {
+  isDriverHeartbeatFresh,
+  isValidNonZeroCoords,
+} from '../lib/geo-validation.ts';
+
 export type AppMode = 'ADM' | 'LOJA' | 'CLIENTE' | 'ENTREGADOR';
 
 export const BTMFOOD_LOGO_URL = '/assets/aistudio/btm_c_transparent.png?v=20261209';
@@ -1177,8 +1182,70 @@ export interface Pedido {
   trocaVeiculoSolicitadaEm?: string | null;
   trocaVeiculoEntregadorId?: number | null;
   climaRegistro?: PedidoClimaRegistro | null;
+  finalizadoPorAdm?: boolean;
+  finalizadoPorAdmNome?: string | null;
+  finalizadoPorAdmEm?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PedidoAdmFinalizacaoInfo {
+  finalizadoPorAdm: boolean;
+  admNome: string | null;
+  finalizadoEm: string | null;
+  descricao: string | null;
+}
+
+/**
+ * Detecta se um pedido foi finalizado manualmente pelo ADM, seja pelos campos
+ * gravados diretamente no Pedido ou retroativamente pelos registros de auditoria
+ * (PEDIDO_FINALIZADO_ADM).
+ */
+export function getPedidoAdmFinalizacaoInfo(
+  pedido: Pick<
+    Pedido,
+    'id' | 'finalizadoPorAdm' | 'finalizadoPorAdmNome' | 'finalizadoPorAdmEm' | 'entregueEm' | 'updatedAt'
+  > | null | undefined,
+  registros?: Array<{ tipo?: string; descricao?: string; createdAt?: string }>
+): PedidoAdmFinalizacaoInfo {
+  if (!pedido) {
+    return { finalizadoPorAdm: false, admNome: null, finalizadoEm: null, descricao: null };
+  }
+  const idPattern = new RegExp(`#${pedido.id}(?!\\d)`);
+  const matchedRegistro = Array.isArray(registros)
+    ? registros.find(
+        (r) =>
+          String(r.tipo || '').toUpperCase() === 'PEDIDO_FINALIZADO_ADM' &&
+          idPattern.test(String(r.descricao || ''))
+      )
+    : undefined;
+
+  if (pedido.finalizadoPorAdm) {
+    return {
+      finalizadoPorAdm: true,
+      admNome: pedido.finalizadoPorAdmNome?.trim() || 'ADM',
+      finalizadoEm: pedido.finalizadoPorAdmEm || pedido.entregueEm || pedido.updatedAt || null,
+      descricao:
+        matchedRegistro?.descricao ||
+        `Pedido #${pedido.id} finalizado manualmente pelo ADM (${pedido.finalizadoPorAdmNome?.trim() || 'ADM'}).`,
+    };
+  }
+
+  if (matchedRegistro) {
+    const desc = String(matchedRegistro.descricao || '');
+    const nomeMatch =
+      desc.match(/pelo ADM\s*\(([^)]+)\)/i) ||
+      desc.match(/por ADM\s+([^.,;()]+)/i);
+    const admNome = nomeMatch?.[1]?.trim() || 'ADM';
+    return {
+      finalizadoPorAdm: true,
+      admNome,
+      finalizadoEm: matchedRegistro.createdAt || pedido.entregueEm || pedido.updatedAt || null,
+      descricao: desc,
+    };
+  }
+
+  return { finalizadoPorAdm: false, admNome: null, finalizadoEm: null, descricao: null };
 }
 
 export interface ClientPricingQuote {
@@ -3217,8 +3284,8 @@ export function getAvailableDriversForStore(
       if (
         inativoCooldown ||
         !e.gpsAtivo ||
-        e.lat === null ||
-        e.lng === null ||
+        !isValidNonZeroCoords(e.lat, e.lng) ||
+        !isDriverHeartbeatFresh(e.gpsUpdatedAt ?? e.ultimaAtividadeEm ?? null, now) ||
         recusados.has(e.id)
       ) {
         return false;

@@ -40,6 +40,7 @@ import {
   registerBtmMapProtocols,
   saveDriverMapTheme,
 } from '../lib/offline-map-packs.ts';
+import { isValidNonZeroCoords } from '../lib/geo-validation.ts';
 
 export interface EntregadorRunMapProps {
   pedido?: Pedido | null;
@@ -457,48 +458,37 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   }, [activeRouteCoords, nextRouteCoords]);
 
   const driverPos = useMemo(() => {
-    if (
-      typeof entregador.lat === 'number' &&
-      typeof entregador.lng === 'number' &&
-      Number.isFinite(entregador.lat) &&
-      Number.isFinite(entregador.lng) &&
-      (Math.abs(entregador.lat) > 0.001 || Math.abs(entregador.lng) > 0.001)
-    ) {
-      return { lat: entregador.lat, lng: entregador.lng };
+    if (isValidNonZeroCoords(entregador.lat, entregador.lng)) {
+      return { lat: Number(entregador.lat), lng: Number(entregador.lng) };
     }
-    if (loja && Number.isFinite(loja.lat) && Number.isFinite(loja.lng)) {
-      return { lat: loja.lat, lng: loja.lng };
+    if (loja && isValidNonZeroCoords(loja.lat, loja.lng)) {
+      return { lat: Number(loja.lat), lng: Number(loja.lng) };
     }
-    if (
-      pedido &&
-      Number.isFinite(pedido.destinoLat) &&
-      Number.isFinite(pedido.destinoLng)
-    ) {
-      return { lat: pedido.destinoLat, lng: pedido.destinoLng };
+    if (pedido && isValidNonZeroCoords(pedido.destinoLat, pedido.destinoLng)) {
+      return { lat: Number(pedido.destinoLat), lng: Number(pedido.destinoLng) };
     }
     return ALEGRE_ES_CENTER;
   }, [
     entregador.lat,
     entregador.lng,
-    loja,
+    loja?.lat,
+    loja?.lng,
     pedido?.destinoLat,
     pedido?.destinoLng,
   ]);
 
   const storePos = useMemo(
     () =>
-      loja && Number.isFinite(loja.lat) && Number.isFinite(loja.lng)
-        ? { lat: loja.lat, lng: loja.lng }
+      loja && isValidNonZeroCoords(loja.lat, loja.lng)
+        ? { lat: Number(loja.lat), lng: Number(loja.lng) }
         : null,
     [loja?.lat, loja?.lng]
   );
 
   const customerPos = useMemo(
     () =>
-      pedido &&
-      Number.isFinite(pedido.destinoLat) &&
-      Number.isFinite(pedido.destinoLng)
-        ? { lat: pedido.destinoLat, lng: pedido.destinoLng }
+      pedido && isValidNonZeroCoords(pedido.destinoLat, pedido.destinoLng)
+        ? { lat: Number(pedido.destinoLat), lng: Number(pedido.destinoLng) }
         : null,
     [pedido?.destinoLat, pedido?.destinoLng]
   );

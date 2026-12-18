@@ -18,6 +18,7 @@ import {
   Edit3,
   FileText,
   MapPin,
+  MessageCircle,
   Motorbike,
   Package,
   Phone,
@@ -54,6 +55,7 @@ import {
   formatOrderStatusLabel,
   fromCents,
   getDriverVehicleDisplayLabel,
+  getPedidoAdmFinalizacaoInfo,
   getVehicleMaxKm,
   isPedidoConfirmedPaid,
   isSameDay,
@@ -65,6 +67,11 @@ import {
 import { isLojaOnlineAndOpen } from '../lib/loja-presence.ts';
 import { getEffectiveDriverStatus } from '../lib/geo-validation.ts';
 import { AdmSignatureReviewsPanel } from './SignatureReviewGate.tsx';
+import {
+  AdmFinalizacaoBanner,
+  AdmOrderConversationsPanel,
+  extractPedidoIdFromText,
+} from './AdmOrderConversationsPanel.tsx';
 
 export type AtendimentosSection = 'LOJAS' | 'CLIENTES' | 'ENTREGADORES' | 'PEDIDOS';
 
@@ -383,6 +390,31 @@ export function AdmAtendimentosTab({
     for (const p of data.pedidos) map.set(p.id, p);
     return map;
   }, [data.pedidos]);
+
+  const mensagensCountByPedidoId = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const m of data.pedidoMensagens ?? []) {
+      const pid = Number(m.pedidoId);
+      if (pid > 0) map.set(pid, (map.get(pid) ?? 0) + 1);
+    }
+    return map;
+  }, [data.pedidoMensagens]);
+
+  const handleAdmSendOrderMessage = useCallback(
+    async (payload: {
+      pedidoId: number;
+      remetenteTipo: 'ADM';
+      remetenteNome: string;
+      mensagem: string;
+    }) => {
+      await apiFetch(`/api/pedidos/${payload.pedidoId}/mensagens`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      await onRefresh();
+    },
+    [apiFetch, onRefresh]
+  );
 
   // Search matching across all 4 sections (nome, telefone, número do pedido, CPF, cidade)
   const qNorm = normStr(globalQuery);
@@ -1030,13 +1062,45 @@ export function AdmAtendimentosTab({
               <div className="divide-y divide-orange-100">
                 {clienteExtrato.map((item) => {
                   const isPos = item.deltaCents >= 0;
+                  const linkedPedidoId =
+                    item.pedidoId ??
+                    extractPedidoIdFromText(item.titulo) ??
+                    extractPedidoIdFromText(item.detalhe);
+                  const linkedPedido = linkedPedidoId
+                    ? pedidosById.get(linkedPedidoId) ?? null
+                    : null;
+                  const msgCount = linkedPedido
+                    ? mensagensCountByPedidoId.get(linkedPedido.id) ?? 0
+                    : 0;
+                  const admFin = linkedPedido
+                    ? getPedidoAdmFinalizacaoInfo(linkedPedido, data.registros)
+                    : null;
                   return (
                     <div
                       key={item.id}
-                      className="p-4 flex flex-wrap items-start justify-between gap-3"
+                      onClick={
+                        linkedPedido ? () => openPedidoDetail(linkedPedido.id) : undefined
+                      }
+                      role={linkedPedido ? 'button' : undefined}
+                      tabIndex={linkedPedido ? 0 : undefined}
+                      onKeyDown={
+                        linkedPedido
+                          ? (e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                openPedidoDetail(linkedPedido.id);
+                              }
+                            }
+                          : undefined
+                      }
+                      className={`p-4 flex flex-wrap items-start justify-between gap-3 ${
+                        linkedPedido
+                          ? 'hover:bg-[#FFF8F3] transition-colors cursor-pointer'
+                          : ''
+                      }`}
                     >
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           {isPos ? (
                             <ArrowDownLeft className="w-4 h-4 text-emerald-600 shrink-0" />
                           ) : (
@@ -1045,6 +1109,17 @@ export function AdmAtendimentosTab({
                           <span className="text-xs sm:text-sm font-extrabold text-slate-900">
                             {item.titulo}
                           </span>
+                          {admFin?.finalizadoPorAdm && (
+                            <span className="px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-[10px] font-extrabold text-amber-900">
+                              Finalizado pelo ADM
+                            </span>
+                          )}
+                          {linkedPedido && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFF0E6] border border-orange-200 text-[10px] font-extrabold text-[#FF6A00]">
+                              <MessageCircle className="w-3 h-3" />
+                              {msgCount > 0 ? `${msgCount} msg · Ver conversas` : 'Ver pedido e conversas'}
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-slate-600 break-words">{item.detalhe}</p>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500 font-mono-num">
@@ -1473,13 +1548,45 @@ export function AdmAtendimentosTab({
               ) : (
                 lojaExtrato.map((item) => {
                   const isPos = item.deltaCents >= 0;
+                  const linkedPedidoId =
+                    item.pedidoId ??
+                    extractPedidoIdFromText(item.titulo) ??
+                    extractPedidoIdFromText(item.detalhe);
+                  const linkedPedido = linkedPedidoId
+                    ? pedidosById.get(linkedPedidoId) ?? null
+                    : null;
+                  const msgCount = linkedPedido
+                    ? mensagensCountByPedidoId.get(linkedPedido.id) ?? 0
+                    : 0;
+                  const admFin = linkedPedido
+                    ? getPedidoAdmFinalizacaoInfo(linkedPedido, data.registros)
+                    : null;
                   return (
                     <div
                       key={item.id}
-                      className="p-4 flex flex-wrap items-start justify-between gap-3"
+                      onClick={
+                        linkedPedido ? () => openPedidoDetail(linkedPedido.id) : undefined
+                      }
+                      role={linkedPedido ? 'button' : undefined}
+                      tabIndex={linkedPedido ? 0 : undefined}
+                      onKeyDown={
+                        linkedPedido
+                          ? (e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                openPedidoDetail(linkedPedido.id);
+                              }
+                            }
+                          : undefined
+                      }
+                      className={`p-4 flex flex-wrap items-start justify-between gap-3 ${
+                        linkedPedido
+                          ? 'hover:bg-[#FFF8F3] transition-colors cursor-pointer'
+                          : ''
+                      }`}
                     >
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           {isPos ? (
                             <ArrowDownLeft className="w-4 h-4 text-emerald-600 shrink-0" />
                           ) : (
@@ -1488,6 +1595,17 @@ export function AdmAtendimentosTab({
                           <span className="text-xs sm:text-sm font-extrabold text-slate-900">
                             {item.titulo}
                           </span>
+                          {admFin?.finalizadoPorAdm && (
+                            <span className="px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-[10px] font-extrabold text-amber-900">
+                              Finalizado pelo ADM
+                            </span>
+                          )}
+                          {linkedPedido && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFF0E6] border border-orange-200 text-[10px] font-extrabold text-[#FF6A00]">
+                              <MessageCircle className="w-3 h-3" />
+                              {msgCount > 0 ? `${msgCount} msg · Ver conversas` : 'Ver pedido e conversas'}
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-slate-600 break-words">{item.detalhe}</p>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500 font-mono-num">
@@ -1655,14 +1773,19 @@ export function AdmAtendimentosTab({
     }
 
     for (const p of deliveredPedidos) {
+      const esperaCents = Math.max(0, toCents(p.taxaEsperaLoja));
       const ganhoCents =
-        Math.max(0, toCents(p.valorEntregador)) + Math.max(0, toCents(p.gorjetaEntregador));
+        Math.max(0, toCents(p.valorEntregador)) +
+        esperaCents +
+        Math.max(0, toCents(p.gorjetaEntregador));
       if (ganhoCents > 0) {
         driverExtrato.push({
           id: `corrida-${p.id}`,
           dataHora: p.entregueEm || p.updatedAt || p.createdAt,
           titulo: `Entrega concluída — Pedido #${p.id}`,
           detalhe: `${lojasById.get(p.lojaId)?.nome || `Loja #${p.lojaId}`} · Corrida: ${formatBRL(p.valorEntregador)}${
+            esperaCents > 0 ? ` + Espera loja: ${formatBRL(p.taxaEsperaLoja)}` : ''
+          }${
             toCents(p.gorjetaEntregador) > 0
               ? ` + Gorjeta: ${formatBRL(p.gorjetaEntregador)}`
               : ''
@@ -1922,13 +2045,45 @@ export function AdmAtendimentosTab({
             ) : (
               driverExtrato.map((item) => {
                 const isPos = item.deltaCents >= 0;
+                const linkedPedidoId =
+                  item.pedidoId ??
+                  extractPedidoIdFromText(item.titulo) ??
+                  extractPedidoIdFromText(item.detalhe);
+                const linkedPedido = linkedPedidoId
+                  ? pedidosById.get(linkedPedidoId) ?? null
+                  : null;
+                const msgCount = linkedPedido
+                  ? mensagensCountByPedidoId.get(linkedPedido.id) ?? 0
+                  : 0;
+                const admFin = linkedPedido
+                  ? getPedidoAdmFinalizacaoInfo(linkedPedido, data.registros)
+                  : null;
                 return (
                   <div
                     key={item.id}
-                    className="p-4 flex flex-wrap items-start justify-between gap-3"
+                    onClick={
+                      linkedPedido ? () => openPedidoDetail(linkedPedido.id) : undefined
+                    }
+                    role={linkedPedido ? 'button' : undefined}
+                    tabIndex={linkedPedido ? 0 : undefined}
+                    onKeyDown={
+                      linkedPedido
+                        ? (e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              openPedidoDetail(linkedPedido.id);
+                            }
+                          }
+                        : undefined
+                    }
+                    className={`p-4 flex flex-wrap items-start justify-between gap-3 ${
+                      linkedPedido
+                        ? 'hover:bg-[#FFF8F3] transition-colors cursor-pointer'
+                        : ''
+                    }`}
                   >
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {isPos ? (
                           <ArrowDownLeft className="w-4 h-4 text-emerald-600 shrink-0" />
                         ) : (
@@ -1937,6 +2092,17 @@ export function AdmAtendimentosTab({
                         <span className="text-xs sm:text-sm font-extrabold text-slate-900">
                           {item.titulo}
                         </span>
+                        {admFin?.finalizadoPorAdm && (
+                          <span className="px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-[10px] font-extrabold text-amber-900">
+                            Finalizado pelo ADM
+                          </span>
+                        )}
+                        {linkedPedido && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFF0E6] border border-orange-200 text-[10px] font-extrabold text-[#FF6A00]">
+                            <MessageCircle className="w-3 h-3" />
+                            {msgCount > 0 ? `${msgCount} msg · Ver conversas` : 'Ver pedido e conversas'}
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-slate-600 break-words">{item.detalhe}</p>
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500 font-mono-num">
@@ -2059,6 +2225,7 @@ export function AdmAtendimentosTab({
       pedido.status === 'DEVOLVIDO' ||
       pedido.status === 'NAO_DEVOLVIDO';
 
+    const admFinInfo = getPedidoAdmFinalizacaoInfo(pedido, data.registros);
     const isColetadoOuProprio =
       Boolean(pedido.coletadoLojaEm) ||
       pedido.entregadorOrigem === 'PROPRIO' ||
@@ -2102,10 +2269,20 @@ export function AdmAtendimentosTab({
       {
         label: isCancelledOrReturned
           ? formatOrderStatusLabel(pedido.status, pedido)
+          : admFinInfo.finalizadoPorAdm
+          ? 'Finalizado pelo ADM'
           : 'Entregue',
         done: isCancelledOrReturned || pedido.status === 'ENTREGUE',
         isAlert: isCancelledOrReturned,
-        time: pedido.entregueEm
+        time: admFinInfo.finalizadoPorAdm
+          ? `${admFinInfo.admNome || 'ADM'} · ${
+              admFinInfo.finalizadoEm
+                ? formatDateTime(admFinInfo.finalizadoEm)
+                : pedido.entregueEm
+                ? formatDateTime(pedido.entregueEm)
+                : 'Registrado'
+            }`
+          : pedido.entregueEm
           ? formatDateTime(pedido.entregueEm)
           : isCancelledOrReturned
           ? formatDateTime(pedido.updatedAt)
@@ -2200,6 +2377,9 @@ export function AdmAtendimentosTab({
           </div>
         </div>
 
+        {/* Registro de Finalização Manual pelo ADM (se aplicável) */}
+        <AdmFinalizacaoBanner pedido={pedido} registros={data.registros} />
+
         {/* Linha do Tempo Completa */}
         <div className="bg-white border border-orange-100 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
           <h2 className="text-sm font-extrabold text-slate-900">
@@ -2274,6 +2454,16 @@ export function AdmAtendimentosTab({
             </p>
           </div>
         </div>
+
+        {/* Registro de Conversas entre Cliente, Entregador, Loja e ADM */}
+        <AdmOrderConversationsPanel
+          pedido={pedido}
+          mensagens={data.pedidoMensagens ?? []}
+          registros={data.registros}
+          admNome={admNome}
+          onSendMessage={handleAdmSendOrderMessage}
+          showAdmFinalizacaoBanner={false}
+        />
 
         {/* Card de Produtos e Totais */}
         <div className="bg-white border border-orange-100 rounded-2xl overflow-hidden shadow-xs">
@@ -3084,6 +3274,17 @@ export function AdmAtendimentosTab({
                             <span className="text-slate-400 font-mono-num">
                               · {formatDateTime(p.createdAt)}
                             </span>
+                            {getPedidoAdmFinalizacaoInfo(p, data.registros).finalizadoPorAdm && (
+                              <span className="px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-[10px] font-extrabold text-amber-900">
+                                Finalizado pelo ADM
+                              </span>
+                            )}
+                            {(mensagensCountByPedidoId.get(p.id) ?? 0) > 0 && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFF0E6] border border-orange-200 text-[10px] font-extrabold text-[#FF6A00]">
+                                <MessageCircle className="w-3 h-3" />
+                                {mensagensCountByPedidoId.get(p.id)}
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs text-slate-700 truncate">
                             <strong>{loja?.nome || `Loja #${p.lojaId}`}</strong> · Cliente:{' '}
@@ -3110,8 +3311,9 @@ export function AdmAtendimentosTab({
                                   () =>
                                     apiFetch(`/api/pedidos/${p.id}/adm-finalizar`, {
                                       method: 'POST',
+                                      body: JSON.stringify({ admNome }),
                                     }),
-                                  `Pedido #${p.id} finalizado pelo ADM!`
+                                  `Pedido #${p.id} finalizado pelo ADM (${admNome}) e registrado!`
                                 )
                               }
                               className="h-9 px-3 rounded-xl border border-orange-200 text-[#FF6A00] hover:bg-orange-50 text-xs font-extrabold cursor-pointer"

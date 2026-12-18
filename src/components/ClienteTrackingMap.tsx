@@ -20,6 +20,7 @@ import {
   FirestoreDriverGpsDoc,
   subscribeDriverGpsFirestore,
 } from '../lib/firestore-gps.ts';
+import { isValidNonZeroCoords } from '../lib/geo-validation.ts';
 
 interface MapPolylineHandle {
   setMap: (map: unknown) => void;
@@ -271,6 +272,7 @@ const GoogleTrackingMapView: React.FC<{
   initialCenter: { lat: number; lng: number };
   focusTarget: { lat: number; lng: number };
   isRetirada: boolean;
+  isDriverGoingToStore: boolean;
   loja?: Loja;
   entregador?: Entregador | null;
   driverPos: { lat: number; lng: number } | null;
@@ -282,6 +284,7 @@ const GoogleTrackingMapView: React.FC<{
   initialCenter,
   focusTarget,
   isRetirada,
+  isDriverGoingToStore,
   loja,
   entregador,
   driverPos,
@@ -341,7 +344,7 @@ const GoogleTrackingMapView: React.FC<{
             </div>
 
             {/* Loja */}
-            {loja && (
+            {loja && isValidNonZeroCoords(loja.lat, loja.lng) && (
               <AdvancedMarker
                 position={{ lat: loja.lat, lng: loja.lng }}
                 title={loja.nome}
@@ -376,7 +379,9 @@ const GoogleTrackingMapView: React.FC<{
                   <span className="px-2 py-0.5 rounded bg-[#FF6A00] text-white text-[10px] font-bold shadow mb-1 whitespace-nowrap">
                     {entregador.nome}
                     {distanciaAteClienteKm !== null
-                      ? ` · ${distanciaAteClienteKm.toFixed(2)} km`
+                      ? ` · ${distanciaAteClienteKm.toFixed(2)} km ${
+                          isDriverGoingToStore ? 'até a loja' : 'até você'
+                        }`
                       : ''}
                   </span>
                   <div className="relative flex items-center justify-center">
@@ -431,34 +436,43 @@ export const ClienteTrackingMap: React.FC<ClienteTrackingMapProps> = ({
     if (
       liveDriverGps &&
       liveDriverGps.online &&
-      typeof liveDriverGps.lat === 'number' &&
-      typeof liveDriverGps.lng === 'number'
+      isValidNonZeroCoords(liveDriverGps.lat, liveDriverGps.lng)
     ) {
-      return { lat: liveDriverGps.lat, lng: liveDriverGps.lng };
+      return { lat: Number(liveDriverGps.lat), lng: Number(liveDriverGps.lng) };
     }
-    if (entregador && entregador.lat !== null && entregador.lng !== null) {
-      return { lat: entregador.lat, lng: entregador.lng };
+    if (entregador && isValidNonZeroCoords(entregador.lat, entregador.lng)) {
+      return { lat: Number(entregador.lat), lng: Number(entregador.lng) };
     }
     return null;
   }, [liveDriverGps, entregador]);
 
-  const destinationPos = useMemo(
-    () => ({ lat: pedido.destinoLat, lng: pedido.destinoLng }),
-    [pedido.destinoLat, pedido.destinoLng]
+  const validLojaPos = useMemo(
+    () =>
+      loja && isValidNonZeroCoords(loja.lat, loja.lng)
+        ? { lat: Number(loja.lat), lng: Number(loja.lng) }
+        : null,
+    [loja?.lat, loja?.lng]
   );
+
+  const destinationPos = useMemo(() => {
+    if (isValidNonZeroCoords(pedido.destinoLat, pedido.destinoLng)) {
+      return { lat: Number(pedido.destinoLat), lng: Number(pedido.destinoLng) };
+    }
+    return validLojaPos ?? ALEGRE_ES_CENTER;
+  }, [pedido.destinoLat, pedido.destinoLng, validLojaPos]);
 
   const initialCenter = useMemo(() => {
     if (driverPos) {
       return driverPos;
     }
-    if (loja) {
+    if (validLojaPos) {
       return {
-        lat: (loja.lat + pedido.destinoLat) / 2,
-        lng: (loja.lng + pedido.destinoLng) / 2,
+        lat: (validLojaPos.lat + destinationPos.lat) / 2,
+        lng: (validLojaPos.lng + destinationPos.lng) / 2,
       };
     }
-    return ALEGRE_ES_CENTER;
-  }, [driverPos, loja, pedido.destinoLat, pedido.destinoLng]);
+    return destinationPos;
+  }, [driverPos, validLojaPos, destinationPos]);
 
   const isRetirada = pedido.tipoEntrega === 'RETIRADA';
   const isProprio = pedido.entregadorOrigem === 'PROPRIO';
@@ -469,11 +483,11 @@ export const ClienteTrackingMap: React.FC<ClienteTrackingMapProps> = ({
     pedido.status === 'EM_ENTREGA' && !isOutForCustomer && !isRetirada;
 
   const activeRouteTarget = useMemo(() => {
-    if (isDriverGoingToStore && loja) {
-      return { lat: loja.lat, lng: loja.lng };
+    if (isDriverGoingToStore && validLojaPos) {
+      return validLojaPos;
     }
     return destinationPos;
-  }, [isDriverGoingToStore, loja, destinationPos]);
+  }, [isDriverGoingToStore, validLojaPos, destinationPos]);
 
   const distanciaAteClienteKm = useMemo(() => {
     if (routeMetrics) return routeMetrics.distanceKm;
@@ -608,6 +622,7 @@ export const ClienteTrackingMap: React.FC<ClienteTrackingMapProps> = ({
           initialCenter={initialCenter}
           focusTarget={focusTarget}
           isRetirada={isRetirada}
+          isDriverGoingToStore={isDriverGoingToStore}
           loja={loja}
           entregador={entregador}
           driverPos={driverPos}

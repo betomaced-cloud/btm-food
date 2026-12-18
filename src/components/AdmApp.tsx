@@ -5909,8 +5909,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                             () =>
                               apiFetch(`/api/pedidos/${p.id}/adm-finalizar`, {
                                 method: 'POST',
+                                body: JSON.stringify({ admNome }),
                               }),
-                            `Pedido #${p.id} finalizado e entregador liberado!`
+                            `Pedido #${p.id} finalizado pelo ADM (${admNome}) e registrado no histórico!`
                           )
                         }
                         className="h-9 px-3.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white font-extrabold"

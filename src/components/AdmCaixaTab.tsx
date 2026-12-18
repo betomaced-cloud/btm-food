@@ -16,6 +16,7 @@ import {
   Filter,
   KeyRound,
   Lock,
+  MessageCircle,
   Motorbike,
   Radar,
   RefreshCw,
@@ -51,6 +52,7 @@ import {
   generateRandomBtmPixKey,
   getCaixaProfitAdjustmentCents,
   getDevolucaoUnrecoveredLossCents,
+  getPedidoAdmFinalizacaoInfo,
   getPedidoEffectiveTotalCents,
   getPedidoRefundEligibility,
   isCaixaSaldoCompromissoTipo,
@@ -65,6 +67,11 @@ import {
   parseCaixaResetAtMs,
   toCents,
 } from '../types/btm.ts';
+
+import {
+  AdmOrderConversationsPanel,
+  extractPedidoIdFromText,
+} from './AdmOrderConversationsPanel.tsx';
 
 type CaixaSubTab =
   | 'RESUMO'
@@ -157,6 +164,7 @@ interface UnifiedExtratoRow {
   motivo: string;
   clienteInfo?: string;
   valorCents: number;
+  pedidoId?: number | null;
 }
 
 interface TargetCustomerPaySummary {
@@ -222,6 +230,32 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const [extratoDirFilter, setExtratoDirFilter] = useState<ExtratoDirFilter>('TODOS');
   const [extratoPeriodFilter, setExtratoPeriodFilter] = useState<PeriodFilter>('TODOS');
   const [extratoSearch, setExtratoSearch] = useState('');
+  const [selectedExtratoPedidoId, setSelectedExtratoPedidoId] = useState<number | null>(null);
+
+  const mensagensCountByPedidoId = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const m of data.pedidoMensagens ?? []) {
+      const pid = Number(m.pedidoId);
+      if (pid > 0) map.set(pid, (map.get(pid) ?? 0) + 1);
+    }
+    return map;
+  }, [data.pedidoMensagens]);
+
+  const handleAdmExtratoSendMessage = async (payload: {
+    pedidoId: number;
+    remetenteTipo: 'ADM';
+    remetenteNome: string;
+    mensagem: string;
+  }) => {
+    await runAdmCall(
+      () =>
+        apiFetch(`/api/pedidos/${payload.pedidoId}/mensagens`, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
+      'Mensagem enviada no diálogo do pedido!'
+    );
+  };
 
   // Modal: Pagar Lojista / Entregador
   const [payModal, setPayModal] = useState<{
@@ -1146,6 +1180,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
         motivo: m.motivo,
         clienteInfo,
         valorCents: Math.max(0, toCents(m.valor)),
+        pedidoId: m.pedidoId ?? extractPedidoIdFromText(m.motivo),
       });
     }
 
@@ -1171,6 +1206,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           : `Entrada - Pedido #${p.id} - Cliente ${clienteNome} - ${formatBRL(brutoCents / 100)}`,
         clienteInfo: `Cliente ${clienteNome} pagou ${formatBRL(brutoCents / 100)}`,
         valorCents: brutoCents,
+        pedidoId: p.id,
       });
     }
 
@@ -4628,8 +4664,29 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   const isIn = row.direcao === 'ENTRADA';
                   const isCashRecv = row.direcao === 'A_RECEBER';
                   const isDev = row.direcao === 'DEVOLUCAO';
+                  const linkedPedido = row.pedidoId
+                    ? pedidosByIdAll.get(Number(row.pedidoId)) ?? null
+                    : null;
+                  const msgCount = linkedPedido
+                    ? mensagensCountByPedidoId.get(linkedPedido.id) ?? 0
+                    : 0;
+                  const admFin = linkedPedido
+                    ? getPedidoAdmFinalizacaoInfo(linkedPedido, data.registros)
+                    : null;
                   return (
-                    <tr key={row.id} className="hover:bg-slate-50/80">
+                    <tr
+                      key={row.id}
+                      onClick={
+                        linkedPedido
+                          ? () => setSelectedExtratoPedidoId(linkedPedido.id)
+                          : undefined
+                      }
+                      className={
+                        linkedPedido
+                          ? 'hover:bg-[#FFF4EC] transition-colors cursor-pointer'
+                          : 'hover:bg-slate-50/80'
+                      }
+                    >
                       <td className="py-2.5 px-3 font-mono-num text-[11px] text-slate-500 whitespace-nowrap">
                         {formatDateTime(row.dataHora)}
                       </td>
@@ -4666,6 +4723,21 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                         {row.clienteInfo && !isIn && !isCashRecv && (
                           <div className="text-[11px] font-bold text-emerald-700">
                             {row.clienteInfo}
+                          </div>
+                        )}
+                        {linkedPedido && (
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            {admFin?.finalizadoPorAdm && (
+                              <span className="px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-[10px] font-extrabold text-amber-900">
+                                Finalizado pelo ADM
+                              </span>
+                            )}
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFF0E6] border border-orange-200 text-[10px] font-extrabold text-[#FF6A00]">
+                              <MessageCircle className="w-3 h-3" />
+                              {msgCount > 0
+                                ? `${msgCount} msg · Ver conversas`
+                                : 'Ver detalhes e conversas'}
+                            </span>
                           </div>
                         )}
                       </td>
@@ -5363,6 +5435,111 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           </div>
         </div>
       )}
+
+      {/* ==================== MODAL: DETALHES E CONVERSAS DO PEDIDO (CLIQUE NO EXTRATO) ==================== */}
+      {selectedExtratoPedidoId !== null && (() => {
+        const selectedPedido = pedidosByIdAll.get(selectedExtratoPedidoId);
+        if (!selectedPedido) return null;
+        const selectedLoja = lojasById.get(selectedPedido.lojaId);
+        const selectedEnt = selectedPedido.entregadorId
+          ? data.entregadores.find((e) => e.id === selectedPedido.entregadorId) ?? null
+          : null;
+        const pedidoAuditRegistros = (data.registros ?? []).filter((r) =>
+          new RegExp(`#${selectedPedido.id}(?!\\d)`).test(String(r.descricao || ''))
+        );
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+            onClick={() => setSelectedExtratoPedidoId(null)}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div
+              className="bg-white rounded-2xl max-w-2xl w-full max-h-[88vh] overflow-hidden shadow-2xl border border-orange-200 flex flex-col"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="bg-[#FF6A00] text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold text-white/85 uppercase tracking-wide">
+                    Registro do Pedido no Extrato
+                  </p>
+                  <h3 className="text-lg font-extrabold font-mono-num">
+                    Pedido #{selectedPedido.id} · {formatOrderStatusLabel(selectedPedido.status, selectedPedido)}
+                  </h3>
+                  <p className="text-xs text-white/90 truncate mt-0.5">
+                    {selectedLoja?.nome || `Loja #${selectedPedido.lojaId}`} · Cliente: {selectedPedido.clienteNome}
+                    {selectedEnt ? ` · Entregador: ${selectedEnt.nome}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedExtratoPedidoId(null)}
+                  className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono-num">
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="text-[11px] font-sans text-slate-500">Total Pedido</p>
+                    <p className="font-extrabold text-slate-900 mt-0.5">
+                      {formatBRL(selectedPedido.valorTotal)}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="text-[11px] font-sans text-slate-500">Loja</p>
+                    <p className="font-extrabold text-emerald-700 mt-0.5">
+                      {formatBRL(selectedPedido.valorLoja)}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="text-[11px] font-sans text-slate-500">Entregador</p>
+                    <p className="font-extrabold text-slate-900 mt-0.5">
+                      {formatBRL(selectedPedido.valorEntregador)}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-orange-50 border border-orange-200">
+                    <p className="text-[11px] font-sans text-slate-600">BTM (App)</p>
+                    <p className="font-extrabold text-[#FF6A00] mt-0.5">
+                      {formatBRL(selectedPedido.valorApp)}
+                    </p>
+                  </div>
+                </div>
+
+                <AdmOrderConversationsPanel
+                  pedido={selectedPedido}
+                  mensagens={data.pedidoMensagens ?? []}
+                  registros={data.registros}
+                  admNome={admNome}
+                  onSendMessage={handleAdmExtratoSendMessage}
+                />
+
+                {pedidoAuditRegistros.length > 0 && (
+                  <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                    <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200">
+                      <h4 className="text-xs font-extrabold text-slate-800">
+                        Registros de Auditoria do Pedido ({pedidoAuditRegistros.length})
+                      </h4>
+                    </div>
+                    <div className="divide-y divide-slate-100 max-h-44 overflow-y-auto text-xs">
+                      {pedidoAuditRegistros.slice(0, 15).map((reg) => (
+                        <div key={reg.id} className="px-4 py-2.5 flex justify-between gap-2">
+                          <span className="text-slate-700 break-words">{reg.descricao}</span>
+                          <span className="text-[11px] font-mono-num text-slate-400 shrink-0">
+                            {formatDateTime(reg.createdAt)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };
