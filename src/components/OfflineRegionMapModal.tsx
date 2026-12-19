@@ -104,12 +104,34 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
   const [voiceConfig, setVoiceConfig] = useState<GpsVoicePackConfig>(() =>
     readGpsVoiceConfig()
   );
+  const [voiceSampleBusy, setVoiceSampleBusy] = useState(false);
+  const [voiceSampleError, setVoiceSampleError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     preloadFemaleGpsVoices();
     setVoiceConfig(readGpsVoiceConfig());
+    setVoiceSampleError(null);
   }, [open]);
+
+  const handleTestDriverVoice = async (
+    persona?: 'padrao' | 'ze_comeia',
+    style?: GpsFemaleVoiceStyle
+  ) => {
+    setVoiceSampleError(null);
+    setVoiceSampleBusy(true);
+    try {
+      const res = await speakDriverVoiceSample(
+        persona ?? voiceConfig.driverPersona,
+        style ?? voiceConfig.style
+      );
+      if (!res.ok && res.error) {
+        setVoiceSampleError(res.error);
+      }
+    } finally {
+      setVoiceSampleBusy(false);
+    }
+  };
 
   const priorityCities = useMemo(() => buildAvailableOfflineCities(lojas), [lojas]);
 
@@ -347,7 +369,7 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
           </button>
         </div>
 
-        {/* Voz do GPS do Entregador: Padrão / Zé Comeia / He-Man */}
+        {/* Voz do GPS do Entregador: Padrão / Zé Comeia */}
         <div className="bg-white border-b border-[#FFD6BA] px-4 sm:px-5 py-3 shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
@@ -357,14 +379,12 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
                 ) : (
                   <VolumeX className="w-4 h-4 text-neutral-400 shrink-0" />
                 )}
-                Voz do GPS: Padrão / Zé Comeia / He-Man
+                Voz do GPS: Padrão / Zé Comeia
               </p>
               <p className="text-[11px] font-medium text-neutral-600 mt-0.5">
                 {voiceConfig.enabled
                   ? voiceConfig.driverPersona === 'ze_comeia'
-                    ? 'Zé Comeia · Frases com fome e engraçadas na rota'
-                    : voiceConfig.driverPersona === 'he_man'
-                    ? 'He-Man · Pelos poderes de Grayskull na rota!'
+                    ? 'Zé Comeia · Voz humana caipira do interior na rota'
                     : `${GPS_FEMALE_VOICE_PROFILES[voiceConfig.style].name} · Ativa sem internet`
                   : 'Voz silenciada — toque em Ativar para ouvir direções'}
               </p>
@@ -372,15 +392,11 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() =>
-                  speakDriverVoiceSample(
-                    voiceConfig.driverPersona,
-                    voiceConfig.style
-                  )
-                }
-                className="h-9 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] text-[#D94D00] text-[11px] font-black cursor-pointer"
+                disabled={voiceSampleBusy}
+                onClick={() => void handleTestDriverVoice()}
+                className="h-9 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] text-[#D94D00] text-[11px] font-black cursor-pointer disabled:opacity-60"
               >
-                Testar voz
+                {voiceSampleBusy ? 'Carregando...' : 'Testar voz'}
               </button>
               <button
                 type="button"
@@ -400,16 +416,16 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5 mt-2">
+          <div className="grid grid-cols-2 gap-1.5 mt-2">
             <button
               type="button"
               onClick={() => {
                 const next = setDriverGpsVoicePersona('padrao');
                 setVoiceConfig(next);
-                speakDriverVoiceSample('padrao', next.style);
+                void handleTestDriverVoice('padrao', next.style);
               }}
               className={`h-9 rounded-xl text-xs font-black border transition-all cursor-pointer ${
-                voiceConfig.driverPersona === 'padrao'
+                voiceConfig.driverPersona !== 'ze_comeia'
                   ? 'bg-[#FF6A00] border-[#FF6A00] text-white'
                   : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800 hover:bg-[#FFEDE0]'
               }`}
@@ -421,7 +437,7 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
               onClick={() => {
                 const next = setDriverGpsVoicePersona('ze_comeia');
                 setVoiceConfig(next);
-                speakDriverVoiceSample('ze_comeia', next.style);
+                void handleTestDriverVoice('ze_comeia', next.style);
               }}
               className={`h-9 rounded-xl text-xs font-black border transition-all cursor-pointer ${
                 voiceConfig.driverPersona === 'ze_comeia'
@@ -431,24 +447,15 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
             >
               Zé Comeia
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                const next = setDriverGpsVoicePersona('he_man');
-                setVoiceConfig(next);
-                speakDriverVoiceSample('he_man', next.style);
-              }}
-              className={`h-9 rounded-xl text-xs font-black border transition-all cursor-pointer ${
-                voiceConfig.driverPersona === 'he_man'
-                  ? 'bg-[#FF6A00] border-[#FF6A00] text-white'
-                  : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800 hover:bg-[#FFEDE0]'
-              }`}
-            >
-              He-Man
-            </button>
           </div>
 
-          {voiceConfig.driverPersona === 'padrao' && (
+          {voiceSampleError && (
+            <p className="text-[11px] font-bold text-red-600 mt-1.5">
+              {voiceSampleError}
+            </p>
+          )}
+
+          {voiceConfig.driverPersona !== 'ze_comeia' && (
             <div className="grid grid-cols-3 gap-1.5 mt-2">
               {(Object.keys(GPS_FEMALE_VOICE_PROFILES) as GpsFemaleVoiceStyle[]).map(
                 (styleKey) => {

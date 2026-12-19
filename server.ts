@@ -61,6 +61,10 @@ import {
 } from './src/lib/server-routes.ts';
 import { runSupportRobotTurn } from './src/lib/support-robot.ts';
 import { validateStoreLogoServer } from './src/lib/logo-moderation-server.ts';
+import {
+  getZeComeiaVoiceWav,
+  isValidZeComeiaEvent,
+} from './src/lib/ze-comeia-tts-server.ts';
 import type {
   SupportCategoryId,
   SupportChatTurn,
@@ -1002,6 +1006,28 @@ const applyEmailOtpCors: express.RequestHandler = (req, res, next) => {
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
+});
+
+// VOZ DE PERSONAGEM ZÉ COMEIA (EXCLUSIVA DO GPS DO ENTREGADOR BTM)
+app.get('/api/driver-gps/ze-comeia-voice/:event', async (req, res) => {
+  const rawEvent = String(req.params.event || '').trim();
+  if (!isValidZeComeiaEvent(rawEvent)) {
+    res.status(400).json({ error: 'Evento de voz do Zé Comeia inválido.' });
+    return;
+  }
+  try {
+    const wavBuffer = await getZeComeiaVoiceWav(rawEvent);
+    res.setHeader('Content-Type', 'audio/wav');
+    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+    res.setHeader('Content-Length', String(wavBuffer.length));
+    res.status(200).send(wavBuffer);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Não foi possível gerar a voz do Zé Comeia agora.';
+    res.status(502).json({ error: message });
+  }
 });
 
 // CATÁLOGO PÚBLICO SOMENTE LEITURA (estilo iFood: cliente vê lojas e promoções sem login, sem expor dados privados)

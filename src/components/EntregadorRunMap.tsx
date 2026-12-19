@@ -57,6 +57,7 @@ import {
   buildNavigationVoicePhrase,
   getActiveFemaleVoiceSummary,
   getZeComeiaManeuverEvent,
+  prefetchAllZeComeiaVoices,
   preloadFemaleGpsVoices,
   readGpsVoiceConfig,
   saveGpsVoiceConfig,
@@ -64,7 +65,6 @@ import {
   speakDriverVoiceSample,
   speakFemaleGpsInstruction,
   speakFemaleVoiceSample,
-  speakHeManGpsEvent,
   speakZeComeiaGpsEvent,
   stopGpsVoiceSpeech,
 } from '../lib/gps-voice-navigation.ts';
@@ -625,6 +625,8 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     readGpsVoiceConfig()
   );
   const [voicePanelOpen, setVoicePanelOpen] = useState(false);
+  const [voiceSampleBusy, setVoiceSampleBusy] = useState(false);
+  const [voiceSampleError, setVoiceSampleError] = useState<string | null>(null);
   const [cleanMapMode, setCleanMapMode] = useState(false);
   const [is3D, setIs3D] = useState(true);
   const [followMode, setFollowMode] = useState(true);
@@ -668,11 +670,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const lastVoiceArrivalKeyRef = useRef<string>('');
   const lastVoice200mKeyRef = useRef<string>('');
   const lastLongRouteKeyRef = useRef<string>('');
-  const lastRainKeyRef = useRef<string>('');
-  const lastSchoolKeyRef = useRef<string>('');
-  const lastSpeedBumpKeyRef = useRef<string>('');
-  const lastPotholeKeyRef = useRef<string>('');
-  const lastRadarAtRef = useRef<number>(0);
   const routeStartedAtRef = useRef<number>(0);
   const minTargetDistOnLegRef = useRef<number>(Infinity);
   const lastWrongWayAtRef = useRef<number>(0);
@@ -1387,10 +1384,14 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   }, [pedido, batchStops]);
 
   const isZeComeiaVoice = voiceConfig.driverPersona === 'ze_comeia';
-  const isHeManVoice = voiceConfig.driverPersona === 'he_man';
-  const isCharacterVoice = isZeComeiaVoice || isHeManVoice;
 
-  // Pacote de Voz do GPS (Padrão, Zé Comeia ou He-Man): anuncia início da rota e troca de parada
+  useEffect(() => {
+    if (voiceConfig.enabled && isZeComeiaVoice) {
+      void prefetchAllZeComeiaVoices();
+    }
+  }, [voiceConfig.enabled, isZeComeiaVoice]);
+
+  // Pacote de Voz do GPS (Padrão ou Zé Comeia): anuncia início da rota e troca de parada
   useEffect(() => {
     if (!voiceConfig.enabled || !pedido) return;
     const totalStops = Math.max(1, batchStops.length);
@@ -1407,11 +1408,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       if (isZeComeiaVoice) {
         speakZeComeiaGpsEvent('route_start', {
           dedupeKey: `ze_start:${routeKey}`,
-          chime: 'turn',
-        });
-      } else if (isHeManVoice) {
-        speakHeManGpsEvent('route_start', {
-          dedupeKey: `heman_start:${routeKey}`,
           chime: 'turn',
         });
       } else {
@@ -1438,7 +1434,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   }, [
     voiceConfig.enabled,
     isZeComeiaVoice,
-    isHeManVoice,
     pedido?.id,
     pedido?.clienteNome,
     pedido?.chegouLojaEm,
@@ -1451,9 +1446,9 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     driverPos.lng,
   ]);
 
-  // Zé Comeia / He-Man: detecta parado no sinal ou trânsito parado durante a rota ativa
+  // Zé Comeia: detecta parado no sinal durante a rota ativa
   useEffect(() => {
-    if (!voiceConfig.enabled || !isCharacterVoice || !pedido) {
+    if (!voiceConfig.enabled || !isZeComeiaVoice || !pedido) {
       stoppedSinceRef.current = null;
       return;
     }
@@ -1473,7 +1468,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     }
   }, [
     voiceConfig.enabled,
-    isCharacterVoice,
+    isZeComeiaVoice,
     pedido?.id,
     driverPos.lat,
     driverPos.lng,
@@ -1481,7 +1476,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   ]);
 
   useEffect(() => {
-    if (!voiceConfig.enabled || !isCharacterVoice || !pedido) return;
+    if (!voiceConfig.enabled || !isZeComeiaVoice || !pedido) return;
     const timer = window.setInterval(() => {
       if (!hadMovedOnLegRef.current) return;
       if (activeDistKm <= 0.12) {
@@ -1502,42 +1497,23 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         ) {
           lastStoppedAtRef.current = now;
           stoppedSinceRef.current = null;
-          if (isZeComeiaVoice) {
-            speakZeComeiaGpsEvent('stopped_traffic_light', {
-              dedupeKey: `ze_stop:${pedido.id}:${Math.floor(now / 60000)}`,
-              chime: 'none',
-            });
-          } else if (isHeManVoice) {
-            speakHeManGpsEvent('stopped_traffic_light', {
-              dedupeKey: `heman_stop:${pedido.id}:${Math.floor(now / 60000)}`,
-              chime: 'none',
-            });
-          }
+          speakZeComeiaGpsEvent('stopped_traffic_light', {
+            dedupeKey: `ze_stop:${pedido.id}:${Math.floor(now / 60000)}`,
+            chime: 'none',
+          });
         }
       } else {
         stoppedSinceRef.current = null;
       }
     }, 2000);
     return () => window.clearInterval(timer);
-  }, [
-    voiceConfig.enabled,
-    isCharacterVoice,
-    isZeComeiaVoice,
-    isHeManVoice,
-    pedido?.id,
-    activeDistKm,
-    driverSpeed,
-  ]);
+  }, [voiceConfig.enabled, isZeComeiaVoice, pedido?.id, activeDistKm, driverSpeed]);
 
   useEffect(() => {
     if (!voiceConfig.enabled || !pedido) return;
     const targetDistMeters = activeDistKm * 1000;
     const legPrefix = `${pedido.id}:${goingToStore ? 'store' : 'customer'}`;
     const arrivalKey = `${pedido.id}:${goingToStore ? 'arr_store' : 'arr_customer'}`;
-    const currentSpeedKmh =
-      typeof driverSpeed === 'number' && Number.isFinite(driverSpeed) && driverSpeed > 0.3
-        ? driverSpeed * 3.6
-        : 0;
 
     if (Number.isFinite(targetDistMeters) && targetDistMeters > 0) {
       if (targetDistMeters < minTargetDistOnLegRef.current) {
@@ -1559,12 +1535,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           chime: 'arrive',
           ignoreCooldown: true,
         });
-      } else if (isHeManVoice) {
-        speakHeManGpsEvent('arrived_destination', {
-          dedupeKey: `heman_${arrivalKey}`,
-          chime: 'arrive',
-          ignoreCooldown: true,
-        });
       } else {
         const phrase = buildNavigationVoicePhrase({
           event: goingToStore ? 'arrive_store' : 'arrive_customer',
@@ -1582,8 +1552,8 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       return;
     }
 
-    // 2. Zé Comeia / He-Man: Errou o caminho
-    if (isCharacterVoice && Number.isFinite(targetDistMeters) && targetDistMeters > 70) {
+    // 2. Zé Comeia: Errou o caminho / passou da casa
+    if (isZeComeiaVoice && Number.isFinite(targetDistMeters) && targetDistMeters > 70) {
       const now = Date.now();
       let minDistToRouteMeters = Infinity;
       if (activeRouteCoords.length >= 2) {
@@ -1603,124 +1573,31 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
 
       if ((passedDestination || offRoute) && now - lastWrongWayAtRef.current >= 45000) {
         lastWrongWayAtRef.current = now;
-        if (isZeComeiaVoice) {
-          speakZeComeiaGpsEvent('wrong_way', {
-            dedupeKey: `ze_wrong:${legPrefix}:${Math.floor(now / 45000)}`,
-            chime: 'turn',
-          });
-        } else if (isHeManVoice) {
-          speakHeManGpsEvent('wrong_way', {
-            dedupeKey: `heman_wrong:${legPrefix}:${Math.floor(now / 45000)}`,
-            chime: 'turn',
-          });
-        }
+        speakZeComeiaGpsEvent('wrong_way', {
+          dedupeKey: `ze_wrong:${legPrefix}:${Math.floor(now / 45000)}`,
+          chime: 'turn',
+        });
         return;
       }
     }
 
-    // 3. Zé Comeia / He-Man: Falta 200 metros
+    // 3. Zé Comeia: Falta 200 metros
     if (
-      isCharacterVoice &&
+      isZeComeiaVoice &&
       Number.isFinite(targetDistMeters) &&
       targetDistMeters <= 230 &&
       targetDistMeters > 70 &&
       lastVoice200mKeyRef.current !== legPrefix
     ) {
       lastVoice200mKeyRef.current = legPrefix;
-      if (isZeComeiaVoice) {
-        speakZeComeiaGpsEvent('distance_200m', {
-          dedupeKey: `ze_200m:${legPrefix}`,
-          chime: 'turn',
-        });
-      } else if (isHeManVoice) {
-        speakHeManGpsEvent('distance_200m', {
-          dedupeKey: `heman_200m:${legPrefix}`,
-          chime: 'turn',
-        });
-      }
+      speakZeComeiaGpsEvent('distance_200m', {
+        dedupeKey: `ze_200m:${legPrefix}`,
+        chime: 'turn',
+      });
       return;
     }
 
-    // 4. He-Man: Alertas de clima e via (chuva, escola, quebra-mola, buraco, radar)
-    if (isHeManVoice && Date.now() - routeStartedAtRef.current >= 9000) {
-      const roadContext = `${nextManeuver?.step.roadName || ''} ${
-        nextManeuver?.step.instruction || ''
-      } ${goingToStore ? loja?.endereco || '' : pedido.enderecoEntrega || ''}`.toLowerCase();
-      const weatherContext = `${
-        pedido.climaRegistro?.openMeteoResumo || ''
-      }`.toLowerCase();
-      const isRaining =
-        Boolean(pedido.climaRegistro?.openMeteoChuvaForte) ||
-        /chuv|tempestad|garoa|temporal/.test(weatherContext) ||
-        pedido.climaRegistro?.entregadorClima === 'MAU_TEMPO' ||
-        pedido.climaRegistro?.lojaClima === 'MAU_TEMPO' ||
-        entregador.climaDeclarado === 'MAU_TEMPO' ||
-        loja?.climaDeclarado === 'MAU_TEMPO';
-
-      if (isRaining && lastRainKeyRef.current !== legPrefix) {
-        lastRainKeyRef.current = legPrefix;
-        speakHeManGpsEvent('rain', {
-          dedupeKey: `heman_rain:${legPrefix}`,
-          chime: 'none',
-        });
-        return;
-      }
-
-      if (
-        /escola|col[eé]gio|creche|universidade|faculdade|ensino/.test(roadContext) &&
-        lastSchoolKeyRef.current !== legPrefix
-      ) {
-        lastSchoolKeyRef.current = legPrefix;
-        speakHeManGpsEvent('school_zone', {
-          dedupeKey: `heman_school:${legPrefix}`,
-          chime: 'turn',
-        });
-        return;
-      }
-
-      if (
-        /quebra[- ]?mola|lombada|redutor/.test(roadContext) &&
-        lastSpeedBumpKeyRef.current !== legPrefix
-      ) {
-        lastSpeedBumpKeyRef.current = legPrefix;
-        speakHeManGpsEvent('speed_bump', {
-          dedupeKey: `heman_bump:${legPrefix}`,
-          chime: 'turn',
-        });
-        return;
-      }
-
-      if (
-        (pedido.climaRegistro?.clienteTipoEndereco === 'ESTRADA_DE_CHAO' ||
-          Boolean(pedido.climaRegistro?.incidenteBarro) ||
-          /buraco|barro|estrada ruim|terra|cal[cç]amento/.test(
-            `${roadContext} ${weatherContext}`
-          )) &&
-        lastPotholeKeyRef.current !== legPrefix
-      ) {
-        lastPotholeKeyRef.current = legPrefix;
-        speakHeManGpsEvent('pothole', {
-          dedupeKey: `heman_pothole:${legPrefix}`,
-          chime: 'turn',
-        });
-        return;
-      }
-
-      const now = Date.now();
-      const nearRadarOrFast =
-        /radar|fiscaliza|rodovia|\bbr-\d|\bes-\d/.test(roadContext) ||
-        currentSpeedKmh >= 58;
-      if (nearRadarOrFast && now - lastRadarAtRef.current >= 90000) {
-        lastRadarAtRef.current = now;
-        speakHeManGpsEvent('speed_camera', {
-          dedupeKey: `heman_radar:${legPrefix}:${Math.floor(now / 90000)}`,
-          chime: 'turn',
-        });
-        return;
-      }
-    }
-
-    // 5. Zé Comeia: Rota longa (>= 2 km) após frase inicial
+    // 4. Zé Comeia: Rota longa (>= 2 km) após frase inicial
     if (
       isZeComeiaVoice &&
       Number.isFinite(activeDistKm) &&
@@ -1736,7 +1613,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       return;
     }
 
-    // 6. Manobras curva a curva (esquerda, direita, siga em frente)
+    // 5. Manobras curva a curva (esquerda, direita, siga em frente)
     if (!nextManeuver) return;
     const mDist = nextManeuver.distanceMeters;
     const stepSig = `${pedido.id}:${nextManeuver.step.maneuverType}:${nextManeuver.step.modifier}:${nextManeuver.step.roadName}`;
@@ -1749,16 +1626,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         );
         speakZeComeiaGpsEvent(zeEvent, {
           dedupeKey: `ze_now:${stepSig}`,
-          chime: 'turn',
-        });
-      } else if (isHeManVoice) {
-        const heEvent = getZeComeiaManeuverEvent(
-          nextManeuver.step.maneuverType,
-          nextManeuver.step.modifier,
-          nextManeuver.step.instruction
-        );
-        speakHeManGpsEvent(heEvent, {
-          dedupeKey: `heman_now:${stepSig}`,
           chime: 'turn',
         });
       } else {
@@ -1783,16 +1650,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           dedupeKey: `ze_adv:${stepSig}`,
           chime: 'none',
         });
-      } else if (isHeManVoice) {
-        const heEvent = getZeComeiaManeuverEvent(
-          nextManeuver.step.maneuverType,
-          nextManeuver.step.modifier,
-          nextManeuver.step.instruction
-        );
-        speakHeManGpsEvent(heEvent, {
-          dedupeKey: `heman_adv:${stepSig}`,
-          chime: 'none',
-        });
       } else {
         const phrase = buildNavigationVoicePhrase({
           event: 'turn_advance',
@@ -1807,41 +1664,45 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     }
   }, [
     voiceConfig.enabled,
-    isCharacterVoice,
     isZeComeiaVoice,
-    isHeManVoice,
     pedido?.id,
     pedido?.clienteNome,
-    pedido?.enderecoEntrega,
-    pedido?.climaRegistro,
     goingToStore,
     loja?.nome,
-    loja?.endereco,
-    loja?.climaDeclarado,
-    entregador.climaDeclarado,
     activeDistKm,
     activeRouteCoords,
     driverPos.lat,
     driverPos.lng,
-    driverSpeed,
     nextManeuver,
   ]);
+
+  const handlePlayVoiceSample = async (
+    persona?: DriverGpsVoicePersona,
+    style?: GpsFemaleVoiceStyle
+  ) => {
+    setVoiceSampleError(null);
+    setVoiceSampleBusy(true);
+    try {
+      const res = await speakDriverVoiceSample(
+        persona ?? voiceConfig.driverPersona,
+        style ?? voiceConfig.style
+      );
+      if (!res.ok && res.error) {
+        setVoiceSampleError(res.error);
+      }
+    } finally {
+      setVoiceSampleBusy(false);
+    }
+  };
 
   const handleToggleVoiceEnabled = () => {
     const nextEnabled = !voiceConfig.enabled;
     const updated = saveGpsVoiceConfig({ enabled: nextEnabled });
     setVoiceConfig(updated);
+    setVoiceSampleError(null);
     if (nextEnabled) {
       if (updated.driverPersona === 'ze_comeia') {
-        speakZeComeiaGpsEvent('route_start', {
-          force: true,
-          chime: 'turn',
-        });
-      } else if (updated.driverPersona === 'he_man') {
-        speakHeManGpsEvent('route_start', {
-          force: true,
-          chime: 'turn',
-        });
+        void handlePlayVoiceSample('ze_comeia', updated.style);
       } else {
         speakFemaleGpsInstruction('Voz feminina do GPS ativada.', {
           force: true,
@@ -1856,7 +1717,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const handleSelectVoicePersona = (persona: DriverGpsVoicePersona) => {
     const updated = setDriverGpsVoicePersona(persona);
     setVoiceConfig(updated);
-    speakDriverVoiceSample(persona, updated.style);
+    void handlePlayVoiceSample(persona, updated.style);
   };
 
   const handleSelectVoiceStyle = (style: GpsFemaleVoiceStyle) => {
@@ -2290,7 +2151,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           </div>
         )}
 
-        {/* Painel rápido de Voz do GPS (Padrão / Zé Comeia / He-Man — exclusivo do entregador) */}
+        {/* Painel rápido de Voz do GPS (Padrão / Zé Comeia — exclusivo do entregador) */}
         {!cleanMapMode && voicePanelOpen && (
           <div
             className={`absolute bottom-16 left-3 right-3 sm:left-auto sm:right-3 sm:w-80 z-30 rounded-2xl shadow-2xl border-2 p-3.5 space-y-3 ${
@@ -2311,9 +2172,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                   }`}
                 >
                   {isZeComeiaVoice
-                    ? 'Zé Comeia ativo · Frases com fome na rota'
-                    : isHeManVoice
-                    ? 'He-Man ativo · Pelos poderes de Grayskull!'
+                    ? 'Zé Comeia ativo · Voz de personagem caipira'
                     : `${getActiveFemaleVoiceSummary().voiceName} · Padrão offline`}
                 </p>
               </div>
@@ -2327,25 +2186,28 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
               </button>
             </div>
 
-            {/* Seletor principal: Voz do GPS: Padrão / Zé Comeia / He-Man */}
-            <div className="grid grid-cols-3 gap-1.5">
+            {/* Seletor principal: Voz do GPS: Padrão / Zé Comeia */}
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => handleSelectVoicePersona('padrao')}
-                className={`h-10 px-1.5 rounded-xl border text-[11px] font-black transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                  !isCharacterVoice
+                className={`h-10 rounded-xl border text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                  !isZeComeiaVoice
                     ? 'bg-[#FF6A00] border-[#FF6A00] text-white shadow-sm'
                     : isDarkTheme
                     ? 'bg-white/5 border-white/15 text-neutral-100 hover:bg-white/10'
                     : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-900 hover:bg-[#FFEEE2]'
                 }`}
               >
+                {!isZeComeiaVoice && (
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                )}
                 <span>Padrão</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectVoicePersona('ze_comeia')}
-                className={`h-10 px-1.5 rounded-xl border text-[11px] font-black transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                className={`h-10 rounded-xl border text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                   isZeComeiaVoice
                     ? 'bg-[#FF6A00] border-[#FF6A00] text-white shadow-sm'
                     : isDarkTheme
@@ -2353,20 +2215,10 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                     : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-900 hover:bg-[#FFEEE2]'
                 }`}
               >
+                {isZeComeiaVoice && (
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                )}
                 <span>Zé Comeia</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectVoicePersona('he_man')}
-                className={`h-10 px-1.5 rounded-xl border text-[11px] font-black transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                  isHeManVoice
-                    ? 'bg-[#FF6A00] border-[#FF6A00] text-white shadow-sm'
-                    : isDarkTheme
-                    ? 'bg-white/5 border-white/15 text-neutral-100 hover:bg-white/10'
-                    : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-900 hover:bg-[#FFEEE2]'
-                }`}
-              >
-                <span>He-Man</span>
               </button>
             </div>
 
@@ -2379,54 +2231,11 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                 }`}
               >
                 <p className="font-black text-[#FF6A00] mb-0.5">
-                  Modo Zé Comeia ativado
+                  Voz do Zé Comeia ativada
                 </p>
                 <p className="font-medium">
-                  Avisos engraçados e com fome ao iniciar rota, virar, parar no sinal, faltar 200m, chegar e concluir a entrega.
+                  Voz humana caipira do interior, animada e com fome durante toda a rota.
                 </p>
-              </div>
-            ) : isHeManVoice ? (
-              <div
-                className={`rounded-xl px-3 py-2.5 border text-[11px] leading-snug space-y-2 ${
-                  isDarkTheme
-                    ? 'bg-white/5 border-[#FF6A00]/40 text-neutral-200'
-                    : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-700'
-                }`}
-              >
-                <div>
-                  <p className="font-black text-[#FF6A00] mb-0.5">
-                    Modo He-Man ativado
-                  </p>
-                  <p className="font-medium">
-                    Voz de guerreiro em curvas, trânsito parado, buraco, quebra-mola, chuva, radar, escola, 200m, chegada e entrega concluída.
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {(
-                    [
-                      ['pothole', 'Buraco'],
-                      ['speed_bump', 'Quebra-mola'],
-                      ['rain', 'Chuva'],
-                      ['speed_camera', 'Radar'],
-                      ['school_zone', 'Escola'],
-                    ] as const
-                  ).map(([ev, label]) => (
-                    <button
-                      key={ev}
-                      type="button"
-                      onClick={() =>
-                        speakHeManGpsEvent(ev, { force: true, chime: 'turn' })
-                      }
-                      className={`px-2 py-1 rounded-lg text-[10px] font-extrabold border cursor-pointer transition-all active:scale-95 ${
-                        isDarkTheme
-                          ? 'bg-white/10 border-white/15 text-orange-200 hover:bg-white/15'
-                          : 'bg-white border-[#FFD6BA] text-[#CC5200] hover:bg-[#FFF0E6]'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
               </div>
             ) : (
               <div className="space-y-1.5">
@@ -2473,18 +2282,20 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
               </div>
             )}
 
+            {voiceSampleError && (
+              <p className="text-[11px] font-bold text-red-500 leading-snug">
+                {voiceSampleError}
+              </p>
+            )}
+
             <div className="grid grid-cols-2 gap-2 pt-0.5">
               <button
                 type="button"
-                onClick={() =>
-                  speakDriverVoiceSample(
-                    voiceConfig.driverPersona,
-                    voiceConfig.style
-                  )
-                }
-                className="h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E65F00] text-white text-xs font-black cursor-pointer"
+                disabled={voiceSampleBusy}
+                onClick={() => void handlePlayVoiceSample()}
+                className="h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E65F00] text-white text-xs font-black cursor-pointer disabled:opacity-60"
               >
-                Testar voz
+                {voiceSampleBusy ? 'Carregando...' : 'Testar voz'}
               </button>
               <button
                 type="button"

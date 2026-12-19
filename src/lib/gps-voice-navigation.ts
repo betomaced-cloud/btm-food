@@ -8,7 +8,7 @@
  */
 
 export type GpsFemaleVoiceStyle = 'clara' | 'sofia' | 'ana';
-export type DriverGpsVoicePersona = 'padrao' | 'ze_comeia' | 'he_man';
+export type DriverGpsVoicePersona = 'padrao' | 'ze_comeia';
 
 export interface GpsVoicePackConfig {
   enabled: boolean;
@@ -81,29 +81,6 @@ export const ZE_COMEIA_GPS_PHRASES = {
 } as const;
 
 export type ZeComeiaGpsEvent = keyof typeof ZE_COMEIA_GPS_PHRASES;
-
-export const HE_MAN_GPS_PHRASES = {
-  route_start:
-    'Pelos poderes de Grayskull! A BTM tá chegando! EU TENHO A FORÇA!',
-  turn_left: 'Vire à esquerda, guerreiro! A entrega precisa de você!',
-  turn_right: 'Vire à direita! O castelo da fome tá logo ali!',
-  go_straight: 'Siga em frente, guerreiro! A BTM tá chegando!',
-  stopped_traffic_light:
-    'Calma, guerreiro! Até o Esqueleto trava no trânsito, mas a gente vence!',
-  pothole:
-    'Cuidado com o buraco, guerreiro! Proteja o lanche como se fosse a Espada do Poder!',
-  speed_bump: 'Devagar no quebra-mola, guerreiro! A força tá no cuidado!',
-  rain: 'Tá chovendo, mas um guerreiro da BTM não para! Vai com cuidado!',
-  speed_camera: 'Olha o radar, guerreiro! A força é ir devagar, multa não!',
-  school_zone: 'Devagar perto da escola, guerreiro! Proteja as crianças!',
-  distance_200m: 'Prepara a espada, guerreiro! A entrega tá chegando!',
-  arrived_destination:
-    'CHEGOU! Pelos poderes de Grayskull, entrega feita! EU TENHO A FORÇA!',
-  wrong_way: 'Volte, guerreiro! O caminho certo é outro!',
-  delivery_completed: 'Missão cumprida, guerreiro! A BTM agradece!',
-} as const;
-
-export type HeManGpsEvent = keyof typeof HE_MAN_GPS_PHRASES;
 
 const DEFAULT_VOICE_CONFIG: GpsVoicePackConfig = {
   enabled: true,
@@ -219,9 +196,7 @@ export function readGpsVoiceConfig(): GpsVoicePackConfig {
     const style: GpsFemaleVoiceStyle =
       parsed.style === 'sofia' || parsed.style === 'ana' ? parsed.style : 'clara';
     const driverPersona: DriverGpsVoicePersona =
-      parsed.driverPersona === 'ze_comeia' || parsed.driverPersona === 'he_man'
-        ? parsed.driverPersona
-        : 'padrao';
+      parsed.driverPersona === 'ze_comeia' ? 'ze_comeia' : 'padrao';
     const volume =
       typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
         ? Math.min(1, Math.max(0.3, parsed.volume))
@@ -326,69 +301,6 @@ export function pickBestPtBrFemaleVoice(
   return bestScore > -100 ? best : null;
 }
 
-export function scorePtBrMaleVoice(voice: {
-  name: string;
-  lang: string;
-  localService?: boolean;
-}): number {
-  const nameLower = String(voice.name || '').toLowerCase();
-  const langLower = String(voice.lang || '').toLowerCase();
-
-  let score = 0;
-  if (
-    langLower === 'pt-br' ||
-    langLower.startsWith('pt_br') ||
-    langLower.startsWith('pt-br')
-  ) {
-    score += 120;
-  } else if (langLower.startsWith('pt')) {
-    score += 65;
-  } else {
-    return -500;
-  }
-
-  if (MALE_VOICE_HINTS.some((hint) => nameLower.includes(hint))) {
-    score += 150;
-  }
-
-  if (FEMALE_VOICE_HINTS.some((hint) => nameLower.includes(hint))) {
-    score -= 90;
-  }
-
-  if (voice.localService) {
-    score += 35;
-  }
-
-  if (
-    nameLower.includes('natural') ||
-    nameLower.includes('neural') ||
-    nameLower.includes('daniel') ||
-    nameLower.includes('felipe') ||
-    nameLower.includes('antonio') ||
-    nameLower.includes('antônio')
-  ) {
-    score += 25;
-  }
-
-  return score;
-}
-
-export function pickBestPtBrMaleVoice(
-  voices: SpeechSynthesisVoice[]
-): SpeechSynthesisVoice | null {
-  if (!Array.isArray(voices) || voices.length === 0) return null;
-  let best: SpeechSynthesisVoice | null = null;
-  let bestScore = -Infinity;
-  for (const v of voices) {
-    const sc = scorePtBrMaleVoice(v);
-    if (sc > bestScore) {
-      bestScore = sc;
-      best = v;
-    }
-  }
-  return bestScore > -100 ? best : null;
-}
-
 export function preloadFemaleGpsVoices(): SpeechSynthesisVoice[] {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     return [];
@@ -482,7 +394,28 @@ export function playNavigationSoftChime(
   }
 }
 
+const ZE_COMEIA_CACHE_NAME = 'btm-ze-comeia-voice-v2';
+const zeComeiaBlobUrlMap = new Map<ZeComeiaGpsEvent, string>();
+const zeComeiaPendingLoads = new Map<ZeComeiaGpsEvent, Promise<string>>();
+let activeZeComeiaAudio: HTMLAudioElement | null = null;
+let zeComeiaPlaybackSeq = 0;
+let zeComeiaPrefetchStarted = false;
+
+export function stopZeComeiaAudio(): void {
+  zeComeiaPlaybackSeq += 1;
+  if (activeZeComeiaAudio) {
+    try {
+      activeZeComeiaAudio.pause();
+      activeZeComeiaAudio.currentTime = 0;
+    } catch {
+      // ignore
+    }
+    activeZeComeiaAudio = null;
+  }
+}
+
 export function stopGpsVoiceSpeech(): void {
+  stopZeComeiaAudio();
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   try {
     window.speechSynthesis.cancel();
@@ -499,7 +432,6 @@ export function speakFemaleGpsInstruction(
     ignoreCooldown?: boolean;
     chime?: 'turn' | 'arrive' | 'none';
     overrideStyle?: GpsFemaleVoiceStyle;
-    driverPersona?: DriverGpsVoicePersona;
   }
 ): boolean {
   const cleanText = String(text ?? '')
@@ -523,6 +455,8 @@ export function speakFemaleGpsInstruction(
   lastSpokenKey = key;
   lastSpokenAt = now;
 
+  stopZeComeiaAudio();
+
   if (options?.chime && options.chime !== 'none') {
     playNavigationSoftChime(options.chime, cfg.volume);
   }
@@ -535,12 +469,7 @@ export function speakFemaleGpsInstruction(
     const synth = window.speechSynthesis;
     const voices =
       cachedVoices.length > 0 ? cachedVoices : preloadFemaleGpsVoices();
-    const isZeComeia = options?.driverPersona === 'ze_comeia';
-    const isHeMan = options?.driverPersona === 'he_man';
-    const isMaleCharacter = isZeComeia || isHeMan;
-    const chosenVoice = isMaleCharacter
-      ? pickBestPtBrMaleVoice(voices) ?? pickBestPtBrFemaleVoice(voices)
-      : pickBestPtBrFemaleVoice(voices);
+    const chosenVoice = pickBestPtBrFemaleVoice(voices);
     const profile =
       GPS_FEMALE_VOICE_PROFILES[options?.overrideStyle ?? cfg.style] ??
       GPS_FEMALE_VOICE_PROFILES.clara;
@@ -550,19 +479,9 @@ export function speakFemaleGpsInstruction(
     if (chosenVoice) {
       utterance.voice = chosenVoice;
     }
-    if (isZeComeia) {
-      // Tom grave, brincalhão e animado estilo Zé Comeia (exclusivo GPS entregador)
-      utterance.pitch = 0.72;
-      utterance.rate = 0.96;
-    } else if (isHeMan) {
-      // Tom heroico, firme e enérgico estilo He-Man (exclusivo GPS entregador)
-      utterance.pitch = 0.84;
-      utterance.rate = 1.03;
-    } else {
-      // Calibração feminina natural PT-BR (mesmo se o SO tiver voz genérica)
-      utterance.pitch = profile.pitch;
-      utterance.rate = profile.rate;
-    }
+    // Calibração feminina natural PT-BR (mesmo se o SO tiver voz genérica)
+    utterance.pitch = profile.pitch;
+    utterance.rate = profile.rate;
     utterance.volume = cfg.volume;
 
     if (synth.speaking || synth.pending) {
@@ -581,6 +500,7 @@ export function installOfflineFemaleVoicePack(
   preloadFemaleGpsVoices();
   const saved = saveGpsVoiceConfig({
     enabled: true,
+    driverPersona: 'padrao',
     packInstalled: true,
     installedAt: new Date().toISOString(),
     ...(style ? { style } : {}),
@@ -592,12 +512,16 @@ export function setDriverGpsVoicePersona(
   persona: DriverGpsVoicePersona
 ): GpsVoicePackConfig {
   preloadFemaleGpsVoices();
-  return saveGpsVoiceConfig({
+  const saved = saveGpsVoiceConfig({
     enabled: true,
     driverPersona: persona,
     packInstalled: true,
     installedAt: new Date().toISOString(),
   });
+  if (persona === 'ze_comeia') {
+    void prefetchAllZeComeiaVoices();
+  }
+  return saved;
 }
 
 export function getZeComeiaManeuverEvent(
@@ -622,6 +546,153 @@ export function getZeComeiaManeuverEvent(
   return 'go_straight';
 }
 
+async function loadZeComeiaClipObjectUrl(
+  event: ZeComeiaGpsEvent
+): Promise<string> {
+  const memUrl = zeComeiaBlobUrlMap.get(event);
+  if (memUrl) return memUrl;
+
+  const existing = zeComeiaPendingLoads.get(event);
+  if (existing) return existing;
+
+  const task = (async () => {
+    const endpoint = `/api/driver-gps/ze-comeia-voice/${encodeURIComponent(event)}`;
+
+    if (typeof window !== 'undefined' && 'caches' in window) {
+      try {
+        const cache = await window.caches.open(ZE_COMEIA_CACHE_NAME);
+        const cachedResp = await cache.match(endpoint);
+        if (cachedResp && cachedResp.ok) {
+          const blob = await cachedResp.blob();
+          if (blob.size > 44) {
+            const url = URL.createObjectURL(blob);
+            zeComeiaBlobUrlMap.set(event, url);
+            return url;
+          }
+        }
+      } catch {
+        // Ignore cache read error and fetch from server
+      }
+    }
+
+    const resp = await fetch(endpoint, { method: 'GET' });
+    if (!resp.ok) {
+      let errMsg = 'Não foi possível carregar a voz do Zé Comeia.';
+      try {
+        const body = (await resp.json()) as { error?: string };
+        if (body?.error) errMsg = body.error;
+      } catch {
+        // ignore JSON parse errors
+      }
+      throw new Error(errMsg);
+    }
+
+    const blob = await resp.blob();
+    if (blob.size <= 44) {
+      throw new Error('Áudio do Zé Comeia veio vazio.');
+    }
+
+    if (typeof window !== 'undefined' && 'caches' in window) {
+      try {
+        const cache = await window.caches.open(ZE_COMEIA_CACHE_NAME);
+        await cache.put(
+          endpoint,
+          new Response(blob, {
+            headers: { 'Content-Type': 'audio/wav' },
+          })
+        );
+      } catch {
+        // Non-fatal: still play from memory
+      }
+    }
+
+    const url = URL.createObjectURL(blob);
+    zeComeiaBlobUrlMap.set(event, url);
+    return url;
+  })().finally(() => {
+    zeComeiaPendingLoads.delete(event);
+  });
+
+  zeComeiaPendingLoads.set(event, task);
+  return task;
+}
+
+export async function prefetchAllZeComeiaVoices(): Promise<void> {
+  if (typeof window === 'undefined' || zeComeiaPrefetchStarted) return;
+  zeComeiaPrefetchStarted = true;
+  const events = Object.keys(ZE_COMEIA_GPS_PHRASES) as ZeComeiaGpsEvent[];
+  for (const ev of events) {
+    if (zeComeiaBlobUrlMap.has(ev)) continue;
+    try {
+      await loadZeComeiaClipObjectUrl(ev);
+    } catch {
+      // Stop background prefetch on error so we don't spam failed requests
+      zeComeiaPrefetchStarted = false;
+      return;
+    }
+  }
+}
+
+export async function playZeComeiaGpsEventAudio(
+  event: ZeComeiaGpsEvent,
+  options?: {
+    dedupeKey?: string;
+    force?: boolean;
+    ignoreCooldown?: boolean;
+    chime?: 'turn' | 'arrive' | 'none';
+  }
+): Promise<{ ok: boolean; error?: string }> {
+  if (typeof window === 'undefined') return { ok: false };
+
+  const cfg = readGpsVoiceConfig();
+  if (!options?.force && (!cfg.enabled || cfg.driverPersona !== 'ze_comeia')) {
+    return { ok: false };
+  }
+
+  const now = Date.now();
+  const key = options?.dedupeKey ?? `ze:${event}`;
+  if (!options?.force && !options?.ignoreCooldown) {
+    if (key === lastSpokenKey && now - lastSpokenAt < 18000) {
+      return { ok: false };
+    }
+    if (now - lastSpokenAt < 3800) {
+      return { ok: false };
+    }
+  }
+  lastSpokenKey = key;
+  lastSpokenAt = now;
+
+  stopGpsVoiceSpeech();
+  const seq = zeComeiaPlaybackSeq;
+
+  if (options?.chime && options.chime !== 'none') {
+    playNavigationSoftChime(options.chime, cfg.volume);
+  }
+
+  try {
+    const objectUrl = await loadZeComeiaClipObjectUrl(event);
+    if (seq !== zeComeiaPlaybackSeq) {
+      return { ok: false };
+    }
+    const audio = new Audio(objectUrl);
+    audio.volume = cfg.volume;
+    activeZeComeiaAudio = audio;
+    audio.onended = () => {
+      if (activeZeComeiaAudio === audio) {
+        activeZeComeiaAudio = null;
+      }
+    };
+    await audio.play();
+    return { ok: true };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error
+        ? err.message
+        : 'Não foi possível reproduzir a voz do Zé Comeia.';
+    return { ok: false, error: message };
+  }
+}
+
 export function speakZeComeiaGpsEvent(
   event: ZeComeiaGpsEvent,
   options?: {
@@ -635,37 +706,8 @@ export function speakZeComeiaGpsEvent(
   if (!options?.force && (!cfg.enabled || cfg.driverPersona !== 'ze_comeia')) {
     return false;
   }
-  const phrase = ZE_COMEIA_GPS_PHRASES[event];
-  return speakFemaleGpsInstruction(phrase, {
-    dedupeKey: options?.dedupeKey ?? `ze:${event}`,
-    force: options?.force,
-    ignoreCooldown: options?.ignoreCooldown,
-    chime: options?.chime ?? 'turn',
-    driverPersona: 'ze_comeia',
-  });
-}
-
-export function speakHeManGpsEvent(
-  event: HeManGpsEvent,
-  options?: {
-    dedupeKey?: string;
-    force?: boolean;
-    ignoreCooldown?: boolean;
-    chime?: 'turn' | 'arrive' | 'none';
-  }
-): boolean {
-  const cfg = readGpsVoiceConfig();
-  if (!options?.force && (!cfg.enabled || cfg.driverPersona !== 'he_man')) {
-    return false;
-  }
-  const phrase = HE_MAN_GPS_PHRASES[event];
-  return speakFemaleGpsInstruction(phrase, {
-    dedupeKey: options?.dedupeKey ?? `heman:${event}`,
-    force: options?.force,
-    ignoreCooldown: options?.ignoreCooldown,
-    chime: options?.chime ?? 'turn',
-    driverPersona: 'he_man',
-  });
+  void playZeComeiaGpsEventAudio(event, options);
+  return true;
 }
 
 export function speakDriverPersonaDeliveryCompleted(
@@ -676,13 +718,6 @@ export function speakDriverPersonaDeliveryCompleted(
   if (cfg.driverPersona === 'ze_comeia') {
     return speakZeComeiaGpsEvent('delivery_completed', {
       dedupeKey: `ze_done:${pedidoId}`,
-      ignoreCooldown: true,
-      chime: 'arrive',
-    });
-  }
-  if (cfg.driverPersona === 'he_man') {
-    return speakHeManGpsEvent('delivery_completed', {
-      dedupeKey: `heman_done:${pedidoId}`,
       ignoreCooldown: true,
       chime: 'arrive',
     });
@@ -699,29 +734,23 @@ export function speakFemaleVoiceSample(style?: GpsFemaleVoiceStyle): boolean {
     force: true,
     chime: 'turn',
     overrideStyle: activeStyle,
-    driverPersona: 'padrao',
   });
 }
 
-export function speakDriverVoiceSample(
+export async function speakDriverVoiceSample(
   persona?: DriverGpsVoicePersona,
   style?: GpsFemaleVoiceStyle
-): boolean {
+): Promise<{ ok: boolean; error?: string }> {
   const cfg = readGpsVoiceConfig();
   const activePersona = persona ?? cfg.driverPersona;
   if (activePersona === 'ze_comeia') {
-    return speakZeComeiaGpsEvent('route_start', {
+    return playZeComeiaGpsEventAudio('route_start', {
       force: true,
       chime: 'turn',
     });
   }
-  if (activePersona === 'he_man') {
-    return speakHeManGpsEvent('route_start', {
-      force: true,
-      chime: 'turn',
-    });
-  }
-  return speakFemaleVoiceSample(style ?? cfg.style);
+  const ok = speakFemaleVoiceSample(style ?? cfg.style);
+  return { ok };
 }
 
 export function formatVoiceDistanceMeters(meters: number): string {
