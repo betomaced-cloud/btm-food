@@ -39,6 +39,8 @@ import {
   preloadFemaleGpsVoices,
   readGpsVoiceConfig,
   saveGpsVoiceConfig,
+  setDriverGpsVoicePersona,
+  speakDriverVoiceSample,
   speakFemaleVoiceSample,
   stopGpsVoiceSpeech,
 } from '../lib/gps-voice-navigation.ts';
@@ -345,7 +347,7 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
           </button>
         </div>
 
-        {/* Pacote de Voz Feminina do GPS (100% offline e online) */}
+        {/* Voz do GPS do Entregador: Padrão / Zé Comeia / He-Man */}
         <div className="bg-white border-b border-[#FFD6BA] px-4 sm:px-5 py-3 shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
@@ -355,18 +357,27 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
                 ) : (
                   <VolumeX className="w-4 h-4 text-neutral-400 shrink-0" />
                 )}
-                Pacote de Voz Feminina no GPS (PT-BR Offline)
+                Voz do GPS: Padrão / Zé Comeia / He-Man
               </p>
               <p className="text-[11px] font-medium text-neutral-600 mt-0.5">
                 {voiceConfig.enabled
-                  ? `${GPS_FEMALE_VOICE_PROFILES[voiceConfig.style].name} · Ativa sem internet`
+                  ? voiceConfig.driverPersona === 'ze_comeia'
+                    ? 'Zé Comeia · Frases com fome e engraçadas na rota'
+                    : voiceConfig.driverPersona === 'he_man'
+                    ? 'He-Man · Pelos poderes de Grayskull na rota!'
+                    : `${GPS_FEMALE_VOICE_PROFILES[voiceConfig.style].name} · Ativa sem internet`
                   : 'Voz silenciada — toque em Ativar para ouvir direções'}
               </p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => speakFemaleVoiceSample(voiceConfig.style)}
+                onClick={() =>
+                  speakDriverVoiceSample(
+                    voiceConfig.driverPersona,
+                    voiceConfig.style
+                  )
+                }
                 className="h-9 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] text-[#D94D00] text-[11px] font-black cursor-pointer"
               >
                 Testar voz
@@ -388,37 +399,88 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
               </button>
             </div>
           </div>
+
           <div className="grid grid-cols-3 gap-1.5 mt-2">
-            {(Object.keys(GPS_FEMALE_VOICE_PROFILES) as GpsFemaleVoiceStyle[]).map(
-              (styleKey) => {
-                const selected = voiceConfig.style === styleKey;
-                const shortLabel =
-                  styleKey === 'clara'
-                    ? 'Clara'
-                    : styleKey === 'sofia'
-                    ? 'Sofia'
-                    : 'Ana';
-                return (
-                  <button
-                    key={styleKey}
-                    type="button"
-                    onClick={() => {
-                      const next = installOfflineFemaleVoicePack(styleKey);
-                      setVoiceConfig(next);
-                      speakFemaleVoiceSample(styleKey);
-                    }}
-                    className={`h-9 rounded-xl text-xs font-black border transition-all cursor-pointer ${
-                      selected
-                        ? 'bg-[#FF6A00] border-[#FF6A00] text-white'
-                        : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800 hover:bg-[#FFEDE0]'
-                    }`}
-                  >
-                    {shortLabel}
-                  </button>
-                );
-              }
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                const next = setDriverGpsVoicePersona('padrao');
+                setVoiceConfig(next);
+                speakDriverVoiceSample('padrao', next.style);
+              }}
+              className={`h-9 rounded-xl text-xs font-black border transition-all cursor-pointer ${
+                voiceConfig.driverPersona === 'padrao'
+                  ? 'bg-[#FF6A00] border-[#FF6A00] text-white'
+                  : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800 hover:bg-[#FFEDE0]'
+              }`}
+            >
+              Padrão
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = setDriverGpsVoicePersona('ze_comeia');
+                setVoiceConfig(next);
+                speakDriverVoiceSample('ze_comeia', next.style);
+              }}
+              className={`h-9 rounded-xl text-xs font-black border transition-all cursor-pointer ${
+                voiceConfig.driverPersona === 'ze_comeia'
+                  ? 'bg-[#FF6A00] border-[#FF6A00] text-white'
+                  : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800 hover:bg-[#FFEDE0]'
+              }`}
+            >
+              Zé Comeia
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = setDriverGpsVoicePersona('he_man');
+                setVoiceConfig(next);
+                speakDriverVoiceSample('he_man', next.style);
+              }}
+              className={`h-9 rounded-xl text-xs font-black border transition-all cursor-pointer ${
+                voiceConfig.driverPersona === 'he_man'
+                  ? 'bg-[#FF6A00] border-[#FF6A00] text-white'
+                  : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800 hover:bg-[#FFEDE0]'
+              }`}
+            >
+              He-Man
+            </button>
           </div>
+
+          {voiceConfig.driverPersona === 'padrao' && (
+            <div className="grid grid-cols-3 gap-1.5 mt-2">
+              {(Object.keys(GPS_FEMALE_VOICE_PROFILES) as GpsFemaleVoiceStyle[]).map(
+                (styleKey) => {
+                  const selected = voiceConfig.style === styleKey;
+                  const shortLabel =
+                    styleKey === 'clara'
+                      ? 'Clara'
+                      : styleKey === 'sofia'
+                      ? 'Sofia'
+                      : 'Ana';
+                  return (
+                    <button
+                      key={styleKey}
+                      type="button"
+                      onClick={() => {
+                        const next = installOfflineFemaleVoicePack(styleKey);
+                        setVoiceConfig(next);
+                        speakFemaleVoiceSample(styleKey);
+                      }}
+                      className={`h-8 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
+                        selected
+                          ? 'bg-[#FF6A00]/15 border-[#FF6A00] text-[#D94D00]'
+                          : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800 hover:bg-[#FFEDE0]'
+                      }`}
+                    >
+                      {shortLabel}
+                    </button>
+                  );
+                }
+              )}
+            </div>
+          )}
         </div>
 
         {/* FILTRO FIXO NO TOPO: Estado (UF) + Busca por qualquer cidade do Brasil + Abas */}

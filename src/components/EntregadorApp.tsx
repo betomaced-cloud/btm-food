@@ -116,6 +116,7 @@ import {
   isDriverHeartbeatFresh,
   isValidNonZeroCoords,
 } from '../lib/geo-validation.ts';
+import { speakDriverPersonaDeliveryCompleted } from '../lib/gps-voice-navigation.ts';
 
 interface SingleSwipeTrackProps {
   disabled?: boolean;
@@ -2535,6 +2536,9 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                     fromCents(totalCents).toFixed(2),
                                   offlinePending: !isOnline,
                                 });
+                                speakDriverPersonaDeliveryCompleted(
+                                  activeRun.id
+                                );
                               }
                             }}
                             className="w-full h-14 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-base font-black flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
@@ -3893,6 +3897,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
             offlinePending: !isOnline,
             remainingStopsCount,
           };
+          speakDriverPersonaDeliveryCompleted(pinModalPedido.id);
           return { ok: true, summary };
         }}
       />
