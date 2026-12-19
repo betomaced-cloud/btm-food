@@ -16,6 +16,7 @@ import {
   FileText,
   Gift,
   Headset,
+  IdCard,
   Images,
   KeyRound,
   Landmark,
@@ -54,7 +55,7 @@ import {
   stopDriverAlert,
 } from '../lib/driverAlertAudio.ts';
 import { QRCodeSVG } from 'qrcode.react';
-import { AdmSignatureReviewsPanel } from './SignatureReviewGate.tsx';
+import { AdmCadastrosTab } from './AdmCadastrosTab.tsx';
 import {
   CepAddressInput,
   geocodeBrazilianAddressClient,
@@ -153,6 +154,7 @@ export interface AdmAppProps {
 const TAB_ICON_MAP: Record<AdmSidebarTab, React.ReactNode> = {
   'Meu Painel': <LayoutDashboard className="w-4 h-4 shrink-0" />,
   Atendimentos: <Headset className="w-4 h-4 shrink-0" />,
+  Cadastros: <IdCard className="w-4 h-4 shrink-0" />,
   Caixa: <Wallet className="w-4 h-4 shrink-0" />,
   'Cupom e Avisos': <Tag className="w-4 h-4 shrink-0" />,
   'Cupom Especial': <Sparkles className="w-4 h-4 shrink-0" />,
@@ -1126,10 +1128,31 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
   const pendingEmailCount = emailVerificationEntries.filter((x) => !x.verificado).length;
   const confirmedEmailCount = emailVerificationEntries.filter((x) => x.verificado).length;
-  const pendingOutroLojas = useMemo(
-    () => data.lojas.filter((l) => l.categoria === 'Outro' && l.aprovadoAdm === false),
-    [data.lojas]
+  const fallbackPendingCadastrosCount = useMemo(
+    () =>
+      data.lojas.filter((l) => l.aprovadoAdm === false).length +
+      data.entregadores.filter((e) => e.aprovadoAdm === false).length,
+    [data.lojas, data.entregadores]
   );
+  const [livePendingCadastrosCount, setLivePendingCadastrosCount] = useState<number | null>(null);
+  const pendingCadastrosCount = livePendingCadastrosCount ?? fallbackPendingCadastrosCount;
+
+  useEffect(() => {
+    if (!allowedTabs.includes('Cadastros')) return;
+    let active = true;
+    void apiFetch<Array<{ status?: string }>>('/api/adm/signature-reviews')
+      .then((list) => {
+        if (!active || !Array.isArray(list)) return;
+        const emAnalise = list.filter((item) => item?.status === 'EM_ANALISE').length;
+        setLivePendingCadastrosCount(emAnalise);
+      })
+      .catch(() => {
+        // fallback já cobre lojas/entregadores com aprovadoAdm === false
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiFetch, allowedTabs, data.lojas.length, data.entregadores.length]);
 
   // ========================
   // MODAIS DE LOJA (ACIONADOS VIA ATENDIMENTOS)
@@ -1760,6 +1783,11 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   >
                     {TAB_ICON_MAP[tab]}
                     <span className="truncate flex-1">{tab}</span>
+                    {tab === 'Cadastros' && pendingCadastrosCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-black leading-none shadow-xs">
+                        {pendingCadastrosCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -1791,65 +1819,26 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               </p>
             </div>
 
-            {pendingOutroLojas.length > 0 && (
-              <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2.5">
-                <div className="flex items-center gap-2 text-amber-900 text-xs font-extrabold">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>
-                    Lojas com categoria &ldquo;Outro&rdquo; aguardando aprovação ({pendingOutroLojas.length})
-                  </span>
+            {pendingCadastrosCount > 0 && allowedTabs.includes('Cadastros') && (
+              <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+                <div className="flex items-start gap-2.5 text-amber-950 text-xs">
+                  <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-extrabold">
+                      {pendingCadastrosCount} cadastro(s) de loja ou entregador na fila aguardando sua conferência
+                    </p>
+                    <p className="text-[11px] text-amber-900 mt-0.5">
+                      Os cadastros não são aprovados automaticamente. Confira fotos, endereço e documentos assinados na aba Cadastros.
+                    </p>
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  {pendingOutroLojas.map((l) => (
-                    <div
-                      key={l.id}
-                      className="bg-white border border-amber-200 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
-                    >
-                      <div>
-                        <strong className="text-slate-900">{l.nome}</strong> —{' '}
-                        <span className="text-slate-600">
-                          {l.categoriaOutro || 'Outro'} ({l.cidade || l.endereco})
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={isWorking}
-                          onClick={() =>
-                            void runAdmCall(
-                              () =>
-                                apiFetch(`/api/lojas/${l.id}/aprovar-outro`, {
-                                  method: 'POST',
-                                  body: JSON.stringify({ approved: true }),
-                                }),
-                              `Loja ${l.nome} aprovada!`
-                            )
-                          }
-                          className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white font-bold"
-                        >
-                          Aprovar
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isWorking}
-                          onClick={() =>
-                            void runAdmCall(
-                              () =>
-                                apiFetch(`/api/lojas/${l.id}/aprovar-outro`, {
-                                  method: 'POST',
-                                  body: JSON.stringify({ approved: false }),
-                                }),
-                              `Loja ${l.nome} mantida pausada.`
-                            )
-                          }
-                          className="h-8 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold"
-                        >
-                          Recusar
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('Cadastros')}
+                  className="h-9 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold shrink-0 cursor-pointer shadow-xs"
+                >
+                  Abrir fila de Cadastros
+                </button>
               </div>
             )}
 
@@ -2185,6 +2174,18 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               setClientGearMode('MENU');
             }}
             resetDetailSignal={atendimentosResetTick}
+          />
+        )}
+
+        {/* ===================== TAB 3: CADASTROS ===================== */}
+        {activeTab === 'Cadastros' && (
+          <AdmCadastrosTab
+            data={data}
+            lockedCity={lockedCity}
+            apiFetch={apiFetch}
+            onRefreshBootstrap={onRefresh}
+            onNotify={onNotify}
+            onPendingCountChange={setLivePendingCadastrosCount}
           />
         )}
 

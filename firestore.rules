@@ -314,9 +314,10 @@ service cloud.firestore {
     function isValidLoja(data) {
       return (isAdmin() && isSentinel(data)) || (
         data.keys().hasAll(['id', 'nome']) &&
-        data.keys().size() <= 110 &&
+        data.keys().size() <= 115 &&
         (data.id is int || isStrLen(data.id, 1, 64)) &&
         isStrLen(data.nome, 1, 160) &&
+        isOptStrLen(data, 'proprietarioNome', 160) &&
         isOptStrLen(data, 'email', 160) &&
         isOptStrLen(data, 'authEmail', 160) &&
         isOptStrLen(data, 'uid', 128) &&
@@ -328,6 +329,7 @@ service cloud.firestore {
         isOptBool(data, 'online') &&
         isOptBool(data, 'ativa') &&
         isOptBool(data, 'aprovado') &&
+        isOptBool(data, 'aprovadoAdm') &&
         isOptBool(data, 'bloqueado') &&
         isOptStrLen(data, 'saldoReceber', 24) &&
         isOptStrLen(data, 'saldoDevedor', 24) &&
@@ -341,7 +343,7 @@ service cloud.firestore {
     function isValidEntregador(data) {
       return (isAdmin() && isSentinel(data)) || (
         data.keys().hasAll(['id', 'nome']) &&
-        data.keys().size() <= 90 &&
+        data.keys().size() <= 95 &&
         (data.id is int || isStrLen(data.id, 1, 64)) &&
         isStrLen(data.nome, 1, 140) &&
         isOptStrLen(data, 'email', 160) &&
@@ -350,6 +352,7 @@ service cloud.firestore {
         isOptStrLen(data, 'authUid', 128) &&
         isOptStrLen(data, 'status', 32) &&
         isOptBool(data, 'aprovado') &&
+        isOptBool(data, 'aprovadoAdm') &&
         isOptBool(data, 'bloqueado') &&
         isOptStrLen(data, 'saldoReceber', 24) &&
         isOptStrLen(data, 'saldoDevedor', 24) &&
@@ -752,12 +755,30 @@ service cloud.firestore {
     function isValidSignatureReview(data) {
       return (isAdmin() && isSentinel(data)) || (
         data.keys().hasAll(['portal', 'email', 'status']) &&
-        data.keys().size() <= 16 &&
-        isStrLen(data.portal, 1, 32) &&
+        data.keys().size() <= 40 &&
+        data.portal in ['LOJA', 'ENTREGADOR'] &&
         isStrLen(data.email, 3, 160) &&
-        data.status in ['EM_ANALISE', 'APROVADO', 'PENDENTE'] &&
-        isOptStrLen(data, 'nome', 140) &&
-        isOptStrLen(data, 'motivoPendencia', 500)
+        data.status in ['EM_ANALISE', 'APROVADO', 'PENDENCIA_ASSINATURA', 'PENDENTE'] &&
+        isOptStrLen(data, 'uid', 128) &&
+        isOptStrLen(data, 'authEmail', 160) &&
+        isOptStrLen(data, 'nome', 160) &&
+        isOptStrLen(data, 'proprietarioNome', 160) &&
+        isOptStrLen(data, 'documento', 40) &&
+        isOptStrLen(data, 'telefone', 40) &&
+        isOptStrLen(data, 'cidade', 120) &&
+        isOptStrLen(data, 'estado', 16) &&
+        isOptStrLen(data, 'endereco', 400) &&
+        isOptStrLen(data, 'tipoVeiculo', 40) &&
+        isOptStrLen(data, 'motivoPendencia', 1000) &&
+        isOptStrLen(data, 'termoAssinadoNome', 200) &&
+        isOptStrLen(data, 'rgIdentidadeNome', 200) &&
+        isOptStrLen(data, 'cnhArquivoNome', 200) &&
+        isOptStrLen(data, 'crlvArquivoNome', 200) &&
+        isOptStrLen(data, 'reviewedBy', 160) &&
+        isOptTsOrStr(data, 'submittedAt', 64) &&
+        isOptTsOrStr(data, 'reenviadoEm', 64) &&
+        isOptTsOrStr(data, 'reviewedAt', 64) &&
+        isOptTsOrStr(data, 'updatedAt', 64)
       );
     }
 
@@ -907,6 +928,7 @@ service cloud.firestore {
           (!('saldoReceber' in incoming()) || incoming().saldoReceber == '0.00') &&
           (!('saldoDevedor' in incoming()) || incoming().saldoDevedor == '0.00') &&
           (!('totalPago' in incoming()) || incoming().totalPago == '0.00') &&
+          (!('aprovadoAdm' in incoming()) || incoming().aprovadoAdm == false) &&
           (!('bloqueado' in incoming()) || incoming().bloqueado == false)
         )
       );
@@ -914,7 +936,7 @@ service cloud.firestore {
         isAdmin() ||
         (
           isLojaOwner(existing()) &&
-          !incoming().diff(existing()).affectedKeys().hasAny(['id', 'saldoReceber', 'saldoDevedor', 'totalPago', 'aprovado', 'bloqueado'])
+          !incoming().diff(existing()).affectedKeys().hasAny(['id', 'saldoReceber', 'saldoDevedor', 'totalPago', 'aprovado', 'aprovadoAdm', 'bloqueado'])
         ) ||
         (
           incoming().diff(existing()).affectedKeys().hasOnly(['saldoReceber', 'saldoDevedor', 'ultimoPedidoLiquidadoId', 'updatedAt']) &&
@@ -937,6 +959,7 @@ service cloud.firestore {
           (!('saldoReceber' in incoming()) || incoming().saldoReceber == '0.00') &&
           (!('saldoDevedor' in incoming()) || incoming().saldoDevedor == '0.00') &&
           (!('totalPago' in incoming()) || incoming().totalPago == '0.00') &&
+          (!('aprovadoAdm' in incoming()) || incoming().aprovadoAdm == false) &&
           (!('bloqueado' in incoming()) || incoming().bloqueado == false)
         )
       );
@@ -944,7 +967,7 @@ service cloud.firestore {
         isAdmin() ||
         (
           isEntregadorOwner(existing()) &&
-          !incoming().diff(existing()).affectedKeys().hasAny(['id', 'bloqueado', 'aprovado', 'saldoReceber', 'saldoDevedor', 'totalPago'])
+          !incoming().diff(existing()).affectedKeys().hasAny(['id', 'bloqueado', 'aprovado', 'aprovadoAdm', 'saldoReceber', 'saldoDevedor', 'totalPago'])
         ) ||
         (
           incoming().diff(existing()).affectedKeys().hasOnly([
@@ -1425,9 +1448,32 @@ service cloud.firestore {
     }
 
     match /signatureReviews/{reviewId} {
-      allow get, list: if isAdmin() || ('email' in existing() && hasVerifiedEmail(existing().email));
-      allow create, update: if isValidId(reviewId) && isValidSignatureReview(incoming()) && (
-        isAdmin() || (hasVerifiedEmail(incoming().email) && incoming().status == 'EM_ANALISE')
+      allow get, list: if isAdmin() || (
+        isSignedIn() && (
+          ('uid' in existing() && existing().uid == request.auth.uid) ||
+          ('email' in existing() && hasVerifiedEmail(existing().email)) ||
+          ('authEmail' in existing() && hasVerifiedEmail(existing().authEmail))
+        )
+      );
+      allow create: if isValidId(reviewId) && isSignedIn() && isValidSignatureReview(incoming()) && (
+        isAdmin() || (
+          incoming().status == 'EM_ANALISE' &&
+          (
+            ('uid' in incoming() && incoming().uid == request.auth.uid) ||
+            hasVerifiedEmail(incoming().email) ||
+            ('authEmail' in incoming() && hasVerifiedEmail(incoming().authEmail))
+          )
+        )
+      );
+      allow update: if isValidId(reviewId) && isSignedIn() && isValidSignatureReview(incoming()) && (
+        isAdmin() || (
+          incoming().status == 'EM_ANALISE' &&
+          (
+            ('uid' in existing() && existing().uid == request.auth.uid && (!('uid' in incoming()) || incoming().uid == request.auth.uid)) ||
+            ('email' in existing() && hasVerifiedEmail(existing().email) && hasVerifiedEmail(incoming().email)) ||
+            ('authEmail' in existing() && hasVerifiedEmail(existing().authEmail))
+          )
+        )
       );
       allow delete: if isValidId(reviewId) && isAdmin();
     }

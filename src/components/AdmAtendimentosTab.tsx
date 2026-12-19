@@ -66,7 +66,6 @@ import {
 } from '../types/btm.ts';
 import { isLojaOnlineAndOpen } from '../lib/loja-presence.ts';
 import { getEffectiveDriverStatus } from '../lib/geo-validation.ts';
-import { AdmSignatureReviewsPanel } from './SignatureReviewGate.tsx';
 import {
   AdmFinalizacaoBanner,
   AdmOrderConversationsPanel,
@@ -2825,13 +2824,6 @@ export function AdmAtendimentosTab({
                 </div>
               </div>
 
-              <AdmSignatureReviewsPanel
-                portalFilter="LOJA"
-                apiFetch={apiFetch}
-                onRefreshBootstrap={onRefresh}
-                onNotify={onNotify}
-              />
-
               <div className="bg-white border border-orange-100 rounded-2xl overflow-hidden shadow-xs divide-y divide-orange-100">
                 {filteredLojas.length === 0 ? (
                   <div className="p-8 text-center text-xs text-slate-500">
@@ -3055,13 +3047,6 @@ export function AdmAtendimentosTab({
                   </button>
                 </div>
               </div>
-
-              <AdmSignatureReviewsPanel
-                portalFilter="ENTREGADOR"
-                apiFetch={apiFetch}
-                onRefreshBootstrap={onRefresh}
-                onNotify={onNotify}
-              />
 
               {pendingVehicleRequests.length > 0 && (
                 <div className="bg-amber-50 border border-amber-300 rounded-2xl overflow-hidden shadow-xs">

@@ -164,6 +164,9 @@ import {
   type Pedido,
   type PedidoMensagem,
   type Registro,
+  type SignatureReviewPortal,
+  type SignatureReviewRecord,
+  type SignatureReviewStatus,
   type Socio,
 } from '../types/btm.ts';
 
@@ -755,6 +758,27 @@ async function appendRegistro(
   };
   await putDoc('registros', String(id), registro as unknown as Record<string, unknown>);
   return registro;
+}
+
+async function createSystemNotificacao(params: {
+  portal: Notificacao['portal'];
+  targetId?: number | null;
+  cidade?: string;
+  titulo: string;
+  mensagem: string;
+}): Promise<void> {
+  const id = generateNumericId();
+  const notif: Notificacao = {
+    id,
+    portal: params.portal,
+    targetId: params.targetId ?? null,
+    ...(params.cidade ? { cidade: params.cidade } : {}),
+    titulo: params.titulo.slice(0, 180),
+    mensagem: params.mensagem.slice(0, 1000),
+    lida: false,
+    createdAt: nowIso(),
+  };
+  await putDoc('notificacoes', String(id), notif as unknown as Record<string, unknown>).catch(() => {});
 }
 
 // ==========================================
@@ -4964,14 +4988,24 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     const id = generateNumericId();
+    const hasSubmittedDocs = Boolean(
+      String(body.termoAssinadoDataUrl ?? '').trim() ||
+        String(body.rgIdentidadeDataUrl ?? '').trim()
+    );
+    const isAdmManualCreate = callerLojaCreate.isAdm && !hasSubmittedDocs;
+    const aprovadoInicial = isAdmManualCreate ? body.aprovadoAdm !== false : false;
+    const logoFinal = String(body.imagemUrl || body.logoDataUrl || '').trim();
+    const proprietarioClean = String(body.proprietarioNome ?? '').trim();
+    const createdAtIso = nowIso();
     const loja: Loja = {
       id,
       id_dono: idDono,
       nome: nomeClean,
+      proprietarioNome: proprietarioClean || undefined,
       categoria: String(body.categoria ?? 'Delivery').trim(),
       categoriaOutro: String(body.categoriaOutro ?? '').trim(),
-      aprovadoAdm: body.aprovadoAdm !== false,
-      imagemUrl: String(body.imagemUrl ?? '').trim(),
+      aprovadoAdm: aprovadoInicial,
+      imagemUrl: logoFinal,
       endereco: enderecoClean,
       cidade: cidadeClean,
       estado: estadoClean,
@@ -4994,7 +5028,7 @@ export async function executeFirestoreApi<T = unknown>(
       emailVerificado: true,
       chavePix: String(body.chavePix ?? '').trim(),
       cardapio: Array.isArray(body.cardapio) ? (body.cardapio as Loja['cardapio']) : [],
-      createdAt: nowIso(),
+      createdAt: createdAtIso,
     };
     const authEmailNorm = String(
       body.authEmail || auth.currentUser?.email || emailNorm
@@ -5009,6 +5043,43 @@ export async function executeFirestoreApi<T = unknown>(
       authEmail: authEmailNorm,
       authUid: uid,
     });
+    if (!aprovadoInicial || hasSubmittedDocs) {
+      const reviewRecord: SignatureReviewRecord = {
+        portal: 'LOJA',
+        targetId: id,
+        uid,
+        status: aprovadoInicial ? 'APROVADO' : 'EM_ANALISE',
+        motivoPendencia: '',
+        nome: loja.nome,
+        proprietarioNome: proprietarioClean || undefined,
+        email: emailNorm,
+        authEmail: authEmailNorm,
+        documento: loja.documento,
+        telefone: loja.telefone || '',
+        cidade: cidadeClean || undefined,
+        estado: estadoClean || undefined,
+        endereco: enderecoClean || undefined,
+        termoAssinadoDataUrl: String(body.termoAssinadoDataUrl ?? '').trim() || undefined,
+        termoAssinadoNome: String(body.termoAssinadoNome ?? '').trim() || undefined,
+        rgIdentidadeDataUrl: String(body.rgIdentidadeDataUrl ?? '').trim() || undefined,
+        rgIdentidadeNome: String(body.rgIdentidadeNome ?? '').trim() || undefined,
+        submittedAt: createdAtIso,
+        updatedAt: createdAtIso,
+      };
+      await putDoc(
+        'signatureReviews',
+        `LOJA_${id}`,
+        reviewRecord as unknown as Record<string, unknown>
+      );
+      if (!aprovadoInicial) {
+        await createSystemNotificacao({
+          portal: 'ADM',
+          cidade: cidadeClean || undefined,
+          titulo: 'Novo cadastro de loja na fila de aprovação',
+          mensagem: `A loja ${loja.nome}${cidadeClean ? ` (${cidadeClean})` : ''} enviou os documentos assinados e aguarda conferência na aba Cadastros.`,
+        });
+      }
+    }
     if (uid && !isAdditionalBranch) {
       await putDoc('users', uid, {
         uid,
@@ -5024,8 +5095,8 @@ export async function executeFirestoreApi<T = unknown>(
     cachedCallerAuth = null;
     await appendRegistro(
       'LOJA_CRIADA',
-      `Loja ${loja.nome}${cidadeClean ? ` (${cidadeClean})` : ''} cadastrada.`
-    );
+      `Loja ${loja.nome}${cidadeClean ? ` (${cidadeClean})` : ''} cadastrada${aprovadoInicial ? '.' : ' e enviada para a fila de aprovação.'}`
+    ).catch(() => {});
     return loja as T;
   }
 
@@ -5254,6 +5325,11 @@ export async function executeFirestoreApi<T = unknown>(
           : null;
     }
     if (patch.ativa === true) {
+      if (!caller.isAdm && found.data.aprovadoAdm === false) {
+        throw new Error(
+          'Sua loja ainda aguarda aprovação do ADM. Assim que os documentos forem conferidos, você poderá abrir.'
+        );
+      }
       const nowOpenMs = Date.now();
       const configuredMin = clampLojaInactivityMinutes(
         patch.inatividadeMinutos ?? found.data.inatividadeMinutos
@@ -5337,7 +5413,7 @@ export async function executeFirestoreApi<T = unknown>(
 
   const lojaApproveMatch = pathname.match(/^\/api\/lojas\/(\d+)\/aprovar-outro$/);
   if (lojaApproveMatch && method === 'POST') {
-    await requireAdmCaller('Apenas administradores podem aprovar lojas.');
+    const admCaller = await requireAdmCaller('Apenas administradores podem aprovar lojas.');
     const id = Number(lojaApproveMatch[1]);
     const found = await findDocById<Loja>('lojas', id);
     if (!found) throw new Error('Loja não encontrada.');
@@ -5348,6 +5424,17 @@ export async function executeFirestoreApi<T = unknown>(
       ativa: false,
       onlineHeartbeatMs: null,
     });
+    const revRef = doc(db, 'signatureReviews', `LOJA_${id}`);
+    const revSnap = await getDoc(revRef).catch(() => null);
+    if (revSnap?.exists()) {
+      await putDoc('signatureReviews', `LOJA_${id}`, {
+        status: aprovar ? 'APROVADO' : 'EM_ANALISE',
+        motivoPendencia: '',
+        reviewedAt: nowIso(),
+        reviewedBy: admCaller.email || 'ADM',
+        updatedAt: nowIso(),
+      });
+    }
     return { ok: true } as T;
   }
 
@@ -5504,10 +5591,21 @@ export async function executeFirestoreApi<T = unknown>(
       : callerEntCreate.uid;
 
     const id = generateNumericId();
+    const hasSubmittedDocs = Boolean(
+      String(body.termoAssinadoDataUrl ?? '').trim() ||
+        String(body.cnhArquivoDataUrl ?? '').trim() ||
+        String(body.crlvArquivoDataUrl ?? '').trim()
+    );
+    const isAdmManualCreate = callerEntCreate.isAdm && !hasSubmittedDocs;
+    const aprovadoInicial = isAdmManualCreate ? body.aprovadoAdm !== false : false;
     const tipoVeiculo = normalizeDriverVehicleType(
       String(body.tipoVeiculo || body.veiculo || 'MOTO')
     );
     const deviceId = String(body.deviceId ?? '').trim();
+    const createdAtIso = nowIso();
+    const cidadeEntClean = String(body.cidade ?? '').trim();
+    const estadoEntClean = String(body.estado ?? '').trim().toUpperCase();
+    const enderecoEntClean = String(body.endereco ?? '').trim();
     const entregador: Entregador = {
       id,
       nome: String(body.nome ?? '').trim(),
@@ -5517,10 +5615,10 @@ export async function executeFirestoreApi<T = unknown>(
       cpf: cpfRaw,
       cnh: String(body.cnh ?? '').trim(),
       crlv: String(body.crlv ?? '').trim(),
-      pix: String(body.pix ?? '').trim(),
-      endereco: String(body.endereco ?? '').trim(),
-      cidade: String(body.cidade ?? '').trim(),
-      estado: String(body.estado ?? '').trim().toUpperCase(),
+      pix: String(body.pix ?? body.chavePix ?? '').trim(),
+      endereco: enderecoEntClean,
+      cidade: cidadeEntClean,
+      estado: estadoEntClean,
       veiculo: getDriverVehicleDisplayLabel(tipoVeiculo, String(body.veiculo ?? '')),
       tipoVeiculo,
       distanciaMaxKm: Number(body.distanciaMaxKm ?? 7),
@@ -5528,15 +5626,18 @@ export async function executeFirestoreApi<T = unknown>(
       dispensaReconhecimentoFacial: false,
       dispositivosConfiaveis: deviceId ? [deviceId] : [],
       tentativasFalhasSenha: 0,
+      aprovadoAdm: aprovadoInicial,
       bloqueadoAte: null,
-      ultimoLoginEm: nowIso(),
+      ultimoLoginEm: createdAtIso,
       ultimoDispositivo: deviceId,
       ultimoLoginLat: null,
       ultimoLoginLng: null,
       nivel: 1,
       recusasSeguidas: 0,
       aceitesSeguidos: 0,
-      status: (body.status as Entregador['status']) || 'OFFLINE',
+      status: aprovadoInicial
+        ? ((body.status as Entregador['status']) || 'OFFLINE')
+        : 'OFFLINE',
       gpsAtivo: false,
       lat: null,
       lng: null,
@@ -5544,7 +5645,7 @@ export async function executeFirestoreApi<T = unknown>(
       saldoReceber: '0.00',
       saldoDevedor: '0.00',
       totalPago: '0.00',
-      createdAt: nowIso(),
+      createdAt: createdAtIso,
     };
     const authEmailNorm = String(
       body.authEmail || auth.currentUser?.email || emailNorm
@@ -5557,6 +5658,45 @@ export async function executeFirestoreApi<T = unknown>(
       authEmail: authEmailNorm,
       authUid: uid,
     });
+    if (!aprovadoInicial || hasSubmittedDocs) {
+      const reviewRecord: SignatureReviewRecord = {
+        portal: 'ENTREGADOR',
+        targetId: id,
+        uid,
+        status: aprovadoInicial ? 'APROVADO' : 'EM_ANALISE',
+        motivoPendencia: '',
+        nome: entregador.nome,
+        email: emailNorm,
+        authEmail: authEmailNorm,
+        documento: cpfRaw,
+        telefone: entregador.telefone,
+        cidade: cidadeEntClean || undefined,
+        estado: estadoEntClean || undefined,
+        endereco: enderecoEntClean || undefined,
+        tipoVeiculo,
+        termoAssinadoDataUrl: String(body.termoAssinadoDataUrl ?? '').trim() || undefined,
+        termoAssinadoNome: String(body.termoAssinadoNome ?? '').trim() || undefined,
+        cnhArquivoDataUrl: String(body.cnhArquivoDataUrl ?? '').trim() || undefined,
+        cnhArquivoNome: String(body.cnhArquivoNome ?? '').trim() || undefined,
+        crlvArquivoDataUrl: String(body.crlvArquivoDataUrl ?? '').trim() || undefined,
+        crlvArquivoNome: String(body.crlvArquivoNome ?? '').trim() || undefined,
+        submittedAt: createdAtIso,
+        updatedAt: createdAtIso,
+      };
+      await putDoc(
+        'signatureReviews',
+        `ENTREGADOR_${id}`,
+        reviewRecord as unknown as Record<string, unknown>
+      );
+      if (!aprovadoInicial) {
+        await createSystemNotificacao({
+          portal: 'ADM',
+          cidade: cidadeEntClean || undefined,
+          titulo: 'Novo cadastro de entregador na fila de aprovação',
+          mensagem: `O entregador ${entregador.nome}${cidadeEntClean ? ` (${cidadeEntClean})` : ''} enviou os documentos assinados e aguarda conferência na aba Cadastros.`,
+        });
+      }
+    }
     if (uid) {
       await putDoc('users', uid, {
         uid,
@@ -5570,7 +5710,10 @@ export async function executeFirestoreApi<T = unknown>(
       }).catch(() => {});
     }
     cachedCallerAuth = null;
-    await appendRegistro('ENTREGADOR_CRIADO', `Entregador ${entregador.nome} cadastrado.`);
+    await appendRegistro(
+      'ENTREGADOR_CRIADO',
+      `Entregador ${entregador.nome} cadastrado${aprovadoInicial ? '.' : ' e enviado para a fila de aprovação.'}`
+    ).catch(() => {});
     if (pathname === '/api/entregadores/self-register') {
       return { verified: true, entregador } as T;
     }
@@ -5595,6 +5738,7 @@ export async function executeFirestoreApi<T = unknown>(
       delete patch.saldoReceber;
       delete patch.saldoDevedor;
       delete patch.totalPago;
+      delete patch.aprovadoAdm;
       delete patch.bloqueado;
       delete patch.dispensaReconhecimentoFacial;
       delete patch.emailVerificado;
@@ -5609,6 +5753,12 @@ export async function executeFirestoreApi<T = unknown>(
       delete patch.motivoSuspensao;
       delete patch.naoDevolucoesCount;
       if (patch.status === 'RESERVA' || found.data.status === 'RESERVA') {
+        delete patch.status;
+      }
+      if (
+        found.data.aprovadoAdm === false &&
+        (patch.status === 'ONLINE' || patch.status === 'EM_ROTA')
+      ) {
         delete patch.status;
       }
     }
@@ -5654,6 +5804,11 @@ export async function executeFirestoreApi<T = unknown>(
       throw new Error('Apenas administradores podem alterar o status de reserva.');
     }
     const isNowOnline = nextStatus === 'ONLINE' || nextStatus === 'EM_ROTA';
+    if (!caller.isAdm && isNowOnline && found.data.aprovadoAdm === false) {
+      throw new Error(
+        'Seu cadastro ainda aguarda aprovação do ADM antes de ficar online.'
+      );
+    }
     const stamp = nowIso();
     await putDoc('entregadores', found.docId, {
       status: nextStatus,
@@ -9988,16 +10143,168 @@ export async function executeFirestoreApi<T = unknown>(
   // 13. SIGNATURE REVIEWS (Firestore `signatureReviews`)
   // ------------------------------------------
   if (pathname === '/api/signature-review/me' && method === 'GET') {
-    const emailNorm = (auth.currentUser?.email || '').trim().toLowerCase();
-    if (!emailNorm) return { status: 'APROVADO' } as T;
-    const snap = await getDocs(
-      query(collection(db, 'signatureReviews'), where('email', '==', emailNorm), limit(5))
-    );
-    const mine = snap.docs
-      .filter((d) => !isSentinelData(d.id, d.data()))
-      .map((d) => d.data() as Record<string, unknown>)
-      .find((r) => String(r.email ?? '').trim().toLowerCase() === emailNorm);
-    return (mine ?? { status: 'APROVADO' }) as T;
+    const callerMe = await resolveCallerAuthContext();
+    if (!callerMe.authenticated) {
+      return { status: 'APROVADO' } as T;
+    }
+    const qPortalRaw = String(parsedUrl.searchParams.get('portal') || '').toUpperCase();
+    const qTargetId = Number(parsedUrl.searchParams.get('targetId') || 0);
+
+    let resolvedPortal: SignatureReviewPortal | null =
+      qPortalRaw === 'LOJA' || qPortalRaw === 'ENTREGADOR' ? qPortalRaw : null;
+    let resolvedTargetId = Number.isFinite(qTargetId) && qTargetId > 0 ? qTargetId : 0;
+
+    if (resolvedPortal === 'LOJA') {
+      if (!resolvedTargetId || (!callerMe.isAdm && !callerMe.ownedLojaIds.has(resolvedTargetId))) {
+        resolvedTargetId = Array.from(callerMe.ownedLojaIds)[0] ?? 0;
+      }
+    } else if (resolvedPortal === 'ENTREGADOR') {
+      if (
+        !resolvedTargetId ||
+        (!callerMe.isAdm && !callerMe.ownedEntregadorIds.has(resolvedTargetId))
+      ) {
+        resolvedTargetId = Array.from(callerMe.ownedEntregadorIds)[0] ?? 0;
+      }
+    } else if (callerMe.ownedLojaIds.size > 0) {
+      resolvedPortal = 'LOJA';
+      resolvedTargetId = Array.from(callerMe.ownedLojaIds)[0] ?? 0;
+    } else if (callerMe.ownedEntregadorIds.size > 0) {
+      resolvedPortal = 'ENTREGADOR';
+      resolvedTargetId = Array.from(callerMe.ownedEntregadorIds)[0] ?? 0;
+    }
+
+    let foundReview: SignatureReviewRecord | null = null;
+    if (resolvedPortal && resolvedTargetId > 0) {
+      try {
+        const directSnap = await getDoc(
+          doc(db, 'signatureReviews', `${resolvedPortal}_${resolvedTargetId}`)
+        );
+        if (directSnap.exists() && !isSentinelData(directSnap.id, directSnap.data())) {
+          foundReview = directSnap.data() as SignatureReviewRecord;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
+    if (!foundReview && callerMe.uid) {
+      try {
+        const uidSnap = await getDocs(
+          query(collection(db, 'signatureReviews'), where('uid', '==', callerMe.uid), limit(10))
+        );
+        const docs = uidSnap.docs
+          .filter((d) => !isSentinelData(d.id, d.data()))
+          .map((d) => d.data() as SignatureReviewRecord);
+        foundReview =
+          (resolvedPortal
+            ? docs.find((r) => r.portal === resolvedPortal)
+            : docs[0]) ?? null;
+      } catch {
+        // fallback below
+      }
+    }
+
+    if (!foundReview && callerMe.email) {
+      try {
+        const emailSnap = await getDocs(
+          query(collection(db, 'signatureReviews'), where('email', '==', callerMe.email), limit(10))
+        );
+        const docs = emailSnap.docs
+          .filter((d) => !isSentinelData(d.id, d.data()))
+          .map((d) => d.data() as SignatureReviewRecord);
+        foundReview =
+          (resolvedPortal
+            ? docs.find((r) => r.portal === resolvedPortal)
+            : docs[0]) ?? null;
+      } catch {
+        // fallback below
+      }
+    }
+
+    // Enriquece / sincroniza com a entidade para nunca liberar automaticamente quem tem aprovadoAdm === false
+    if (resolvedPortal === 'LOJA' && resolvedTargetId > 0) {
+      const lojaDoc = await findDocById<Loja>('lojas', resolvedTargetId);
+      if (foundReview) {
+        const syncedStatus: SignatureReviewStatus =
+          foundReview.status === 'PENDENCIA_ASSINATURA'
+            ? 'PENDENCIA_ASSINATURA'
+            : lojaDoc?.data.aprovadoAdm === false
+            ? 'EM_ANALISE'
+            : foundReview.status;
+        return {
+          ...foundReview,
+          status: syncedStatus,
+          logoDataUrl: foundReview.logoDataUrl || lojaDoc?.data.imagemUrl || undefined,
+          nome: foundReview.nome || lojaDoc?.data.nome,
+          proprietarioNome: foundReview.proprietarioNome || lojaDoc?.data.proprietarioNome,
+          documento: foundReview.documento || lojaDoc?.data.documento,
+          telefone: foundReview.telefone || lojaDoc?.data.telefone,
+          cidade: foundReview.cidade || lojaDoc?.data.cidade,
+          estado: foundReview.estado || lojaDoc?.data.estado,
+          endereco: foundReview.endereco || lojaDoc?.data.endereco,
+        } as T;
+      }
+      if (lojaDoc?.data.aprovadoAdm === false) {
+        return {
+          portal: 'LOJA',
+          targetId: resolvedTargetId,
+          status: 'EM_ANALISE',
+          nome: lojaDoc.data.nome,
+          proprietarioNome: lojaDoc.data.proprietarioNome,
+          email: lojaDoc.data.email,
+          documento: lojaDoc.data.documento,
+          telefone: lojaDoc.data.telefone,
+          cidade: lojaDoc.data.cidade,
+          estado: lojaDoc.data.estado,
+          endereco: lojaDoc.data.endereco,
+          logoDataUrl: lojaDoc.data.imagemUrl,
+          submittedAt: lojaDoc.data.createdAt || nowIso(),
+          updatedAt: lojaDoc.data.createdAt || nowIso(),
+        } as T;
+      }
+    } else if (resolvedPortal === 'ENTREGADOR' && resolvedTargetId > 0) {
+      const entDoc = await findDocById<Entregador>('entregadores', resolvedTargetId);
+      if (foundReview) {
+        const syncedStatus: SignatureReviewStatus =
+          foundReview.status === 'PENDENCIA_ASSINATURA'
+            ? 'PENDENCIA_ASSINATURA'
+            : entDoc?.data.aprovadoAdm === false
+            ? 'EM_ANALISE'
+            : foundReview.status;
+        return {
+          ...foundReview,
+          status: syncedStatus,
+          fotoRosto: foundReview.fotoRosto || entDoc?.data.fotoRosto || undefined,
+          nome: foundReview.nome || entDoc?.data.nome,
+          documento: foundReview.documento || entDoc?.data.cpf,
+          telefone: foundReview.telefone || entDoc?.data.telefone,
+          cidade: foundReview.cidade || entDoc?.data.cidade,
+          estado: foundReview.estado || entDoc?.data.estado,
+          endereco: foundReview.endereco || entDoc?.data.endereco,
+          tipoVeiculo: foundReview.tipoVeiculo || String(entDoc?.data.tipoVeiculo || ''),
+        } as T;
+      }
+      if (entDoc?.data.aprovadoAdm === false) {
+        return {
+          portal: 'ENTREGADOR',
+          targetId: resolvedTargetId,
+          status: 'EM_ANALISE',
+          nome: entDoc.data.nome,
+          email: entDoc.data.email,
+          documento: entDoc.data.cpf,
+          telefone: entDoc.data.telefone,
+          cidade: entDoc.data.cidade,
+          estado: entDoc.data.estado,
+          endereco: entDoc.data.endereco,
+          tipoVeiculo: String(entDoc.data.tipoVeiculo || ''),
+          fotoRosto: entDoc.data.fotoRosto,
+          submittedAt: entDoc.data.createdAt || nowIso(),
+          updatedAt: entDoc.data.createdAt || nowIso(),
+        } as T;
+      }
+    }
+
+    return (foundReview ?? { status: 'APROVADO' }) as T;
   }
 
   if (pathname === '/api/signature-review/resubmit' && method === 'POST') {
@@ -10005,52 +10312,436 @@ export async function executeFirestoreApi<T = unknown>(
     if (!callerResub.authenticated) {
       throw new Error('Sessão expirada. Faça login novamente.');
     }
-    const portal = String(body.portal ?? 'LOJA').toUpperCase();
-    const rawTargetId = String(body.targetId ?? '').trim();
-    const targetNum = Number(rawTargetId);
+    const bodyPortalRaw = String(body.portal ?? '').toUpperCase();
+    let portal: SignatureReviewPortal =
+      bodyPortalRaw === 'LOJA' || bodyPortalRaw === 'ENTREGADOR'
+        ? bodyPortalRaw
+        : callerResub.ownedEntregadorIds.size > 0 && callerResub.ownedLojaIds.size === 0
+        ? 'ENTREGADOR'
+        : 'LOJA';
+
+    const rawTargetId = Number(body.targetId ?? 0);
+    let targetId = Number.isFinite(rawTargetId) && rawTargetId > 0 ? rawTargetId : 0;
+    if (!targetId) {
+      targetId =
+        portal === 'LOJA'
+          ? Array.from(callerResub.ownedLojaIds)[0] ?? 0
+          : Array.from(callerResub.ownedEntregadorIds)[0] ?? 0;
+    }
+
     const ownsTarget =
       callerResub.isAdm ||
-      (portal === 'LOJA' && callerResub.ownedLojaIds.has(targetNum)) ||
-      (portal === 'ENTREGADOR' && callerResub.ownedEntregadorIds.has(targetNum)) ||
-      (portal === 'CLIENTE' && callerResub.ownedClienteIds.has(targetNum)) ||
-      (!rawTargetId && Boolean(callerResub.uid));
-    if (!ownsTarget) {
-      throw new Error('Acesso negado ao envio de assinatura deste cadastro.');
+      (portal === 'LOJA' && callerResub.ownedLojaIds.has(targetId)) ||
+      (portal === 'ENTREGADOR' && callerResub.ownedEntregadorIds.has(targetId));
+    if (!ownsTarget || !targetId) {
+      throw new Error('Acesso negado ao reenvio de documentos deste cadastro.');
     }
-    const targetId = rawTargetId || String(auth.currentUser?.uid ?? Date.now());
+
     const docId = `${portal}_${targetId}`;
-    const record = {
+    const existingSnap = await getDoc(doc(db, 'signatureReviews', docId)).catch(() => null);
+    const existingReview =
+      existingSnap?.exists() && !isSentinelData(existingSnap.id, existingSnap.data())
+        ? (existingSnap.data() as SignatureReviewRecord)
+        : null;
+
+    const entityLoja =
+      portal === 'LOJA' ? await findDocById<Loja>('lojas', targetId) : null;
+    const entityEnt =
+      portal === 'ENTREGADOR'
+        ? await findDocById<Entregador>('entregadores', targetId)
+        : null;
+
+    const nextTermo =
+      String(body.termoAssinadoDataUrl ?? body.termoAssinadoBase64 ?? '').trim() ||
+      existingReview?.termoAssinadoDataUrl ||
+      '';
+    const nextRg =
+      String(body.rgIdentidadeDataUrl ?? '').trim() ||
+      existingReview?.rgIdentidadeDataUrl ||
+      '';
+    const nextCnh =
+      String(body.cnhArquivoDataUrl ?? '').trim() ||
+      existingReview?.cnhArquivoDataUrl ||
+      '';
+    const nextCrlv =
+      String(body.crlvArquivoDataUrl ?? '').trim() ||
+      existingReview?.crlvArquivoDataUrl ||
+      '';
+
+    if (
+      !String(body.termoAssinadoDataUrl ?? body.termoAssinadoBase64 ?? '').trim() &&
+      !String(body.rgIdentidadeDataUrl ?? '').trim() &&
+      !String(body.cnhArquivoDataUrl ?? '').trim() &&
+      !String(body.crlvArquivoDataUrl ?? '').trim()
+    ) {
+      throw new Error('Envie pelo menos um documento atualizado para nova conferência.');
+    }
+
+    const stamp = nowIso();
+    const realEmail =
+      existingReview?.email ||
+      entityLoja?.data.email ||
+      entityEnt?.data.email ||
+      callerResub.email;
+    const realNome =
+      String(body.nome ?? '').trim() ||
+      existingReview?.nome ||
+      entityLoja?.data.nome ||
+      entityEnt?.data.nome ||
+      auth.currentUser?.displayName ||
+      '';
+
+    const record: SignatureReviewRecord = {
+      ...(existingReview ?? {}),
       portal,
-      targetId: Number(targetId) || targetId,
-      email: auth.currentUser?.email || '',
-      nome: String(body.nome || auth.currentUser?.displayName || ''),
+      targetId,
+      uid: callerResub.uid || existingReview?.uid,
+      email: realEmail,
+      authEmail: auth.currentUser?.email || existingReview?.authEmail || realEmail,
+      nome: realNome,
+      proprietarioNome:
+        existingReview?.proprietarioNome || entityLoja?.data.proprietarioNome || undefined,
+      documento:
+        existingReview?.documento ||
+        entityLoja?.data.documento ||
+        entityEnt?.data.cpf ||
+        undefined,
+      telefone:
+        existingReview?.telefone ||
+        entityLoja?.data.telefone ||
+        entityEnt?.data.telefone ||
+        undefined,
+      cidade:
+        existingReview?.cidade ||
+        entityLoja?.data.cidade ||
+        entityEnt?.data.cidade ||
+        undefined,
+      estado:
+        existingReview?.estado ||
+        entityLoja?.data.estado ||
+        entityEnt?.data.estado ||
+        undefined,
+      endereco:
+        existingReview?.endereco ||
+        entityLoja?.data.endereco ||
+        entityEnt?.data.endereco ||
+        undefined,
+      tipoVeiculo:
+        existingReview?.tipoVeiculo ||
+        (entityEnt?.data.tipoVeiculo ? String(entityEnt.data.tipoVeiculo) : undefined),
       status: 'EM_ANALISE',
-      termoAssinadoBase64: String(body.termoAssinadoBase64 ?? ''),
-      termoAssinadoNome: String(body.termoAssinadoNome ?? ''),
+      termoAssinadoDataUrl: nextTermo || undefined,
+      termoAssinadoNome:
+        String(body.termoAssinadoNome ?? '').trim() ||
+        existingReview?.termoAssinadoNome ||
+        (nextTermo ? 'termo_assinado.pdf' : undefined),
+      rgIdentidadeDataUrl: nextRg || undefined,
+      rgIdentidadeNome:
+        String(body.rgIdentidadeNome ?? '').trim() ||
+        existingReview?.rgIdentidadeNome ||
+        (nextRg ? 'rg_identidade.jpg' : undefined),
+      cnhArquivoDataUrl: nextCnh || undefined,
+      cnhArquivoNome:
+        String(body.cnhArquivoNome ?? '').trim() ||
+        existingReview?.cnhArquivoNome ||
+        (nextCnh ? 'cnh.jpg' : undefined),
+      crlvArquivoDataUrl: nextCrlv || undefined,
+      crlvArquivoNome:
+        String(body.crlvArquivoNome ?? '').trim() ||
+        existingReview?.crlvArquivoNome ||
+        (nextCrlv ? 'crlv.jpg' : undefined),
       motivoPendencia: '',
-      updatedAt: nowIso(),
+      submittedAt: existingReview?.submittedAt || stamp,
+      reenviadoEm: stamp,
+      updatedAt: stamp,
     };
-    await putDoc('signatureReviews', docId, record);
-    return record as T;
+
+    await putDoc(
+      'signatureReviews',
+      docId,
+      record as unknown as Record<string, unknown>
+    );
+
+    await createSystemNotificacao({
+      portal: 'ADM',
+      cidade: record.cidade || undefined,
+      titulo: `Documentos reenviados (${portal === 'LOJA' ? 'Loja' : 'Entregador'})`,
+      mensagem: `${record.nome || portal} reenviou documentos corrigidos e voltou para a fila de aprovação na aba Cadastros.`,
+    });
+
+    return {
+      ...record,
+      logoDataUrl: entityLoja?.data.imagemUrl || record.logoDataUrl,
+      fotoRosto: entityEnt?.data.fotoRosto || record.fotoRosto,
+    } as T;
   }
 
   if (pathname === '/api/adm/signature-reviews' && method === 'GET') {
-    await requireAdmCaller('Apenas administradores podem visualizar revisões de assinatura.');
-    return (await listCollection<Record<string, unknown>>('signatureReviews', 200)) as T;
+    await requireAdmCaller('Apenas administradores podem visualizar revisões de cadastro.');
+    const [reviews, allLojas, allEnts] = await Promise.all([
+      listCollection<SignatureReviewRecord>('signatureReviews', 500),
+      listCollection<Loja>('lojas', 500),
+      listCollection<Entregador>('entregadores', 500),
+    ]);
+    const lojasById = new Map<number, Loja>(allLojas.map((l) => [l.id, l]));
+    const entsById = new Map<number, Entregador>(allEnts.map((e) => [e.id, e]));
+    const seenKeys = new Set<string>();
+    const merged: SignatureReviewRecord[] = [];
+
+    for (const raw of reviews) {
+      const portalNorm = String(raw.portal || '').toUpperCase();
+      if (portalNorm !== 'LOJA' && portalNorm !== 'ENTREGADOR') continue;
+      const tid = Number(raw.targetId || 0);
+      const key = `${portalNorm}_${tid}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+
+      if (portalNorm === 'LOJA') {
+        const l = lojasById.get(tid);
+        merged.push({
+          ...raw,
+          portal: 'LOJA',
+          targetId: tid,
+          nome: raw.nome || l?.nome || `Loja #${tid}`,
+          proprietarioNome: raw.proprietarioNome || l?.proprietarioNome,
+          email: raw.email || l?.email || '',
+          documento: raw.documento || l?.documento || '',
+          telefone: raw.telefone || l?.telefone || '',
+          cidade: raw.cidade || l?.cidade || '',
+          estado: raw.estado || l?.estado || '',
+          endereco: raw.endereco || l?.endereco || '',
+          logoDataUrl: raw.logoDataUrl || l?.imagemUrl || undefined,
+          submittedAt: raw.submittedAt || l?.createdAt || raw.updatedAt || nowIso(),
+          updatedAt: raw.updatedAt || raw.submittedAt || l?.createdAt || nowIso(),
+        });
+      } else {
+        const e = entsById.get(tid);
+        merged.push({
+          ...raw,
+          portal: 'ENTREGADOR',
+          targetId: tid,
+          nome: raw.nome || e?.nome || `Entregador #${tid}`,
+          email: raw.email || e?.email || '',
+          documento: raw.documento || e?.cpf || '',
+          telefone: raw.telefone || e?.telefone || '',
+          cidade: raw.cidade || e?.cidade || '',
+          estado: raw.estado || e?.estado || '',
+          endereco: raw.endereco || e?.endereco || '',
+          tipoVeiculo: raw.tipoVeiculo || String(e?.tipoVeiculo || ''),
+          fotoRosto: raw.fotoRosto || e?.fotoRosto || undefined,
+          submittedAt: raw.submittedAt || e?.createdAt || raw.updatedAt || nowIso(),
+          updatedAt: raw.updatedAt || raw.submittedAt || e?.createdAt || nowIso(),
+        });
+      }
+    }
+
+    // Garante que nenhuma loja ou entregador pendente (`aprovadoAdm === false`) fique fora da fila
+    for (const l of allLojas) {
+      if (l.aprovadoAdm === false && !seenKeys.has(`LOJA_${l.id}`)) {
+        merged.push({
+          portal: 'LOJA',
+          targetId: l.id,
+          status: 'EM_ANALISE',
+          motivoPendencia: '',
+          nome: l.nome,
+          proprietarioNome: l.proprietarioNome,
+          email: l.email,
+          documento: l.documento,
+          telefone: l.telefone,
+          cidade: l.cidade,
+          estado: l.estado,
+          endereco: l.endereco,
+          logoDataUrl: l.imagemUrl,
+          submittedAt: l.createdAt || nowIso(),
+          updatedAt: l.createdAt || nowIso(),
+        });
+      }
+    }
+    for (const e of allEnts) {
+      if (e.aprovadoAdm === false && !seenKeys.has(`ENTREGADOR_${e.id}`)) {
+        merged.push({
+          portal: 'ENTREGADOR',
+          targetId: e.id,
+          status: 'EM_ANALISE',
+          motivoPendencia: '',
+          nome: e.nome,
+          email: e.email,
+          documento: e.cpf,
+          telefone: e.telefone,
+          cidade: e.cidade,
+          estado: e.estado,
+          endereco: e.endereco,
+          tipoVeiculo: String(e.tipoVeiculo || ''),
+          fotoRosto: e.fotoRosto,
+          submittedAt: e.createdAt || nowIso(),
+          updatedAt: e.createdAt || nowIso(),
+        });
+      }
+    }
+
+    merged.sort((a, b) => {
+      const rank = (s: SignatureReviewStatus) =>
+        s === 'EM_ANALISE' ? 0 : s === 'PENDENCIA_ASSINATURA' ? 1 : 2;
+      const diff = rank(a.status) - rank(b.status);
+      if (diff !== 0) return diff;
+      return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+    });
+
+    return merged as T;
   }
 
   const sigAdmMatch = pathname.match(
     /^\/api\/adm\/signature-reviews\/([^/]+)\/([^/]+)$/
   );
   if (sigAdmMatch && method === 'PATCH') {
-    await requireAdmCaller('Apenas administradores podem aprovar ou recusar assinaturas.');
-    const docId = `${decodeURIComponent(sigAdmMatch[1])}_${decodeURIComponent(sigAdmMatch[2])}`;
-    await putDoc('signatureReviews', docId, {
-      status: String(body.status ?? 'APROVADO'),
-      motivoPendencia: String(body.motivoPendencia ?? ''),
-      updatedAt: nowIso(),
+    const admCaller = await requireAdmCaller(
+      'Apenas administradores podem aprovar ou recusar cadastros.'
+    );
+    const portalRaw = decodeURIComponent(sigAdmMatch[1]).toUpperCase();
+    if (portalRaw !== 'LOJA' && portalRaw !== 'ENTREGADOR') {
+      throw new Error('Portal inválido para decisão de cadastro.');
+    }
+    const portal: SignatureReviewPortal = portalRaw;
+    const targetId = Number(decodeURIComponent(sigAdmMatch[2]));
+    if (!Number.isFinite(targetId) || targetId <= 0) {
+      throw new Error('ID do cadastro inválido.');
+    }
+    const nextStatusRaw = String(body.status ?? 'APROVADO').toUpperCase();
+    if (
+      nextStatusRaw !== 'APROVADO' &&
+      nextStatusRaw !== 'PENDENCIA_ASSINATURA' &&
+      nextStatusRaw !== 'EM_ANALISE'
+    ) {
+      throw new Error('Status de decisão inválido.');
+    }
+    const nextStatus: SignatureReviewStatus = nextStatusRaw;
+    const motivoClean =
+      nextStatus === 'PENDENCIA_ASSINATURA'
+        ? String(body.motivoPendencia ?? '').trim().slice(0, 900)
+        : '';
+    if (nextStatus === 'PENDENCIA_ASSINATURA' && !motivoClean) {
+      throw new Error('Escreva o motivo da recusa ou correção para o parceiro.');
+    }
+
+    const docId = `${portal}_${targetId}`;
+    const existingSnap = await getDoc(doc(db, 'signatureReviews', docId)).catch(() => null);
+    const existingReview =
+      existingSnap?.exists() && !isSentinelData(existingSnap.id, existingSnap.data())
+        ? (existingSnap.data() as SignatureReviewRecord)
+        : null;
+
+    const entityLoja =
+      portal === 'LOJA' ? await findDocById<Loja>('lojas', targetId) : null;
+    const entityEnt =
+      portal === 'ENTREGADOR'
+        ? await findDocById<Entregador>('entregadores', targetId)
+        : null;
+
+    const stamp = nowIso();
+    const reviewerLabel =
+      auth.currentUser?.displayName || admCaller.email || 'Administrador BTMFood';
+    const resolvedName =
+      existingReview?.nome ||
+      entityLoja?.data.nome ||
+      entityEnt?.data.nome ||
+      `${portal} #${targetId}`;
+    const resolvedEmail =
+      existingReview?.email ||
+      entityLoja?.data.email ||
+      entityEnt?.data.email ||
+      `cadastro_${targetId}@btmfood.local`;
+
+    const updatedRecord: SignatureReviewRecord = {
+      ...(existingReview ?? {}),
+      portal,
+      targetId,
+      email: resolvedEmail,
+      nome: resolvedName,
+      proprietarioNome:
+        existingReview?.proprietarioNome || entityLoja?.data.proprietarioNome || undefined,
+      documento:
+        existingReview?.documento ||
+        entityLoja?.data.documento ||
+        entityEnt?.data.cpf ||
+        undefined,
+      telefone:
+        existingReview?.telefone ||
+        entityLoja?.data.telefone ||
+        entityEnt?.data.telefone ||
+        undefined,
+      cidade:
+        existingReview?.cidade ||
+        entityLoja?.data.cidade ||
+        entityEnt?.data.cidade ||
+        undefined,
+      estado:
+        existingReview?.estado ||
+        entityLoja?.data.estado ||
+        entityEnt?.data.estado ||
+        undefined,
+      endereco:
+        existingReview?.endereco ||
+        entityLoja?.data.endereco ||
+        entityEnt?.data.endereco ||
+        undefined,
+      tipoVeiculo:
+        existingReview?.tipoVeiculo ||
+        (entityEnt?.data.tipoVeiculo ? String(entityEnt.data.tipoVeiculo) : undefined),
+      status: nextStatus,
+      motivoPendencia: motivoClean,
+      submittedAt: existingReview?.submittedAt || stamp,
+      reviewedAt: stamp,
+      reviewedBy: reviewerLabel,
+      updatedAt: stamp,
+    };
+
+    await putDoc(
+      'signatureReviews',
+      docId,
+      updatedRecord as unknown as Record<string, unknown>
+    );
+
+    const isApproved = nextStatus === 'APROVADO';
+    if (portal === 'LOJA' && entityLoja) {
+      await putDoc('lojas', entityLoja.docId, {
+        aprovadoAdm: isApproved,
+        ...(!isApproved ? { ativa: false, onlineHeartbeatMs: null } : {}),
+      });
+    } else if (portal === 'ENTREGADOR' && entityEnt) {
+      await putDoc('entregadores', entityEnt.docId, {
+        aprovadoAdm: isApproved,
+        ...(!isApproved ? { status: 'OFFLINE', gpsAtivo: false } : {}),
+      });
+    }
+
+    await createSystemNotificacao({
+      portal,
+      targetId,
+      cidade: updatedRecord.cidade || undefined,
+      titulo: isApproved
+        ? 'Cadastro aprovado — Pronto para uso!'
+        : nextStatus === 'PENDENCIA_ASSINATURA'
+        ? 'Ajuste necessário no seu cadastro'
+        : 'Cadastro em análise',
+      mensagem: isApproved
+        ? 'Seus dados e documentos assinados foram conferidos e aprovados pelo ADM. Seu aplicativo já está liberado!'
+        : nextStatus === 'PENDENCIA_ASSINATURA'
+        ? `${motivoClean} — Envie novamente os documentos corrigidos no aplicativo.`
+        : 'Seu cadastro voltou para análise da equipe ADM.',
     });
-    return { ok: true } as T;
+
+    await appendRegistro(
+      'ANALISE_CADASTRO',
+      `ADM ${reviewerLabel} definiu ${portal} #${targetId} (${resolvedName}) como ${
+        isApproved
+          ? 'APROVADO'
+          : nextStatus === 'PENDENCIA_ASSINATURA'
+          ? 'PENDÊNCIA / AGUARDANDO REENVIO'
+          : 'EM ANÁLISE'
+      }.${motivoClean ? ` Motivo: ${motivoClean}` : ''}`
+    ).catch(() => {});
+
+    return updatedRecord as T;
   }
 
   // ------------------------------------------

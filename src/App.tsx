@@ -1266,8 +1266,12 @@ const BtmfoodWorkspace: React.FC = () => {
     }
     setSignatureReviewLoading(true);
     try {
+      const qs = new URLSearchParams({
+        portal: customSession.portal,
+        targetId: String(customSession.targetId),
+      });
       const review = await apiFetch<SignatureReviewRecord>(
-        '/api/signature-review/me'
+        `/api/signature-review/me?${qs.toString()}`
       );
       setSignatureReview(review);
     } catch {
@@ -7838,7 +7842,11 @@ const BtmfoodWorkspace: React.FC = () => {
                       '/api/signature-review/resubmit',
                       {
                         method: 'POST',
-                        body: JSON.stringify(payload),
+                        body: JSON.stringify({
+                          ...payload,
+                          portal: 'LOJA',
+                          targetId: customSession.targetId,
+                        }),
                       }
                     );
                     setSignatureReview(updated);
@@ -7891,7 +7899,6 @@ const BtmfoodWorkspace: React.FC = () => {
                           ownerEmail,
                         email: ownerEmail,
                         uid: ownerUid,
-                        aprovadoAdm: true,
                         documento: activeLojaForPresence?.documento || '',
                         chavePix:
                           payload.chavePix?.trim() ||
@@ -8260,7 +8267,11 @@ const BtmfoodWorkspace: React.FC = () => {
                       '/api/signature-review/resubmit',
                       {
                         method: 'POST',
-                        body: JSON.stringify(payload),
+                        body: JSON.stringify({
+                          ...payload,
+                          portal: 'ENTREGADOR',
+                          targetId: customSession.targetId,
+                        }),
                       }
                     );
                     setSignatureReview(updated);

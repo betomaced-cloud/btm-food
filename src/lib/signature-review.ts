@@ -278,10 +278,11 @@ export async function resubmitSignatureDocuments(params: {
 
   if (
     params.portal === 'ENTREGADOR' &&
-    String(existing.tipoVeiculo || '').toUpperCase() === 'MOTO' &&
+    (String(existing.tipoVeiculo || '').toUpperCase() === 'MOTO' ||
+      String(existing.tipoVeiculo || '').toUpperCase() === 'CARRO') &&
     (!nextCnh || !nextCrlv)
   ) {
-    throw new ValidationError('Para entregador de Moto, envie CNH e CRLV.');
+    throw new ValidationError('Para entregador de Moto ou Carro, envie CNH e CRLV.');
   }
 
   const nowIso = new Date().toISOString();

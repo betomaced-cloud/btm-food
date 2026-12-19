@@ -17,6 +17,7 @@ export const BTMFOOD_PROMO_PIZZA_URL = '/assets/images/btmfood_promo_pizza_17957
 export const ADM_SIDEBAR_TABS = [
   'Meu Painel',
   'Atendimentos',
+  'Cadastros',
   'Caixa',
   'Cupom e Avisos',
   'Cupom Especial',
@@ -423,6 +424,7 @@ export interface Loja {
   id: number;
   id_dono?: string;
   nome: string;
+  proprietarioNome?: string;
   categoria: string;
   categoriaOutro?: string;
   aprovadoAdm?: boolean;
@@ -856,6 +858,7 @@ export interface Entregador {
   dispensaReconhecimentoFacial?: boolean;
   dispositivosConfiaveis: string[];
   tentativasFalhasSenha: number;
+  aprovadoAdm?: boolean;
   bloqueado?: boolean;
   bloqueadoAte: string | null;
   ultimoLoginEm: string | null;
@@ -3305,6 +3308,8 @@ export function getAvailableDriversForStore(
       const inativoCooldown =
         e.inativoAte && new Date(e.inativoAte).getTime() > now;
       if (
+        e.aprovadoAdm === false ||
+        e.bloqueado ||
         inativoCooldown ||
         !e.gpsAtivo ||
         !isValidNonZeroCoords(e.lat, e.lng) ||
@@ -3995,13 +4000,18 @@ export type SignatureReviewPortal = 'LOJA' | 'ENTREGADOR';
 export interface SignatureReviewRecord {
   portal: SignatureReviewPortal;
   targetId: number;
+  uid?: string;
   status: SignatureReviewStatus;
   motivoPendencia?: string;
   nome?: string;
   email?: string;
+  authEmail?: string;
   documento?: string;
   proprietarioNome?: string;
   telefone?: string;
+  cidade?: string;
+  estado?: string;
+  endereco?: string;
   tipoVeiculo?: string;
   logoDataUrl?: string;
   termoAssinadoDataUrl?: string;
@@ -4014,6 +4024,7 @@ export interface SignatureReviewRecord {
   crlvArquivoNome?: string;
   fotoRosto?: string;
   submittedAt: string;
+  reenviadoEm?: string;
   updatedAt: string;
   reviewedAt?: string;
   reviewedBy?: string;

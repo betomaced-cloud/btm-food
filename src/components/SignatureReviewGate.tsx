@@ -58,9 +58,10 @@ export const SignatureReviewGate: React.FC<SignatureReviewGateProps> = ({
   customTermsText,
 }) => {
   const isLoja = review.portal === 'LOJA';
-  const isMoto =
+  const vehicleUpper = String(review.tipoVeiculo ?? '').toUpperCase();
+  const requiresVehicleDocs =
     review.portal === 'ENTREGADOR' &&
-    String(review.tipoVeiculo ?? '').toUpperCase() === 'MOTO';
+    (vehicleUpper === 'MOTO' || vehicleUpper === 'CARRO');
   const isPendencia = review.status === 'PENDENCIA_ASSINATURA';
 
   const [termoDataUrl, setTermoDataUrl] = useState('');
@@ -288,7 +289,7 @@ export const SignatureReviewGate: React.FC<SignatureReviewGateProps> = ({
                     </label>
                   )}
 
-                  {isMoto && (
+                  {requiresVehicleDocs && (
                     <>
                       <label className="block space-y-1">
                         <span className="text-[11px] font-bold text-[#FF6A00]">
@@ -315,7 +316,7 @@ export const SignatureReviewGate: React.FC<SignatureReviewGateProps> = ({
 
                       <label className="block space-y-1">
                         <span className="text-[11px] font-bold text-[#FF6A00]">
-                          CRLV da Moto (foto ou PDF)
+                          CRLV do Veículo (foto ou PDF)
                         </span>
                         <input
                           type="file"
@@ -395,7 +396,7 @@ export const SignatureReviewGate: React.FC<SignatureReviewGateProps> = ({
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                       Selfie de reconhecimento facial cadastrada
                     </p>
-                    {isMoto && (
+                    {requiresVehicleDocs && (
                       <>
                         <p className="flex items-center gap-1.5">
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />

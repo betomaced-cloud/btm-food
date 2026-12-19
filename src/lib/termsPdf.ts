@@ -306,9 +306,9 @@ export async function readValidatedUploadFile(
     if (!options.allowPdf) {
       throw new Error('Envie uma imagem JPG, PNG ou WEBP.');
     }
-    const maxPdf = options.maxPdfBytes ?? 2_200_000;
+    const maxPdf = options.maxPdfBytes ?? 680_000;
     if (file.size > maxPdf) {
-      throw new Error('O PDF deve ter no máximo 2 MB.');
+      throw new Error('O PDF deve ter no máximo 680 KB (ou envie uma foto legível do termo assinado).');
     }
     const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -341,7 +341,7 @@ export async function readValidatedUploadFile(
     reader.readAsDataURL(file);
   });
 
-  const maxDim = options.maxImageDim ?? 1100;
+  const maxDim = options.maxImageDim ?? 960;
   const compressed = await new Promise<string>((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
@@ -364,7 +364,7 @@ export async function readValidatedUploadFile(
       const dataUrl =
         outputMime === 'image/png'
           ? canvas.toDataURL('image/png')
-          : canvas.toDataURL('image/jpeg', 0.82);
+          : canvas.toDataURL('image/jpeg', 0.76);
       resolve(dataUrl);
     };
     img.onerror = () => reject(new Error('Imagem inválida ou corrompida.'));
