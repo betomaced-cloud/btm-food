@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   Briefcase,
   Building2,
   Camera,
   CheckCircle2,
+  ChevronRight,
   Clock,
   Download,
   ExternalLink,
@@ -142,6 +144,7 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
 }) => {
   const [reviews, setReviews] = useState<SignatureReviewRecord[]>([]);
   const [loadingReviews, setLoadingReviews] = useState(true);
+  const [mainView, setMainView] = useState<'LISTA' | 'FILA'>('LISTA');
   const [queueTab, setQueueTab] = useState<'EM_ANALISE' | 'PENDENCIA_ASSINATURA'>('EM_ANALISE');
   const [searchQuery, setSearchQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<CadastroFilterKind>('TODOS');
@@ -409,6 +412,16 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
   const openProfile = (item: UnifiedCadastroItem) => {
     setSelectedKey(item.key);
     setMotivoInput(item.review?.motivoPendencia || '');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const closeProfile = () => {
+    setSelectedKey(null);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const handleDecision = async (
@@ -638,836 +651,898 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
 
   const activeQueueList =
     queueTab === 'EM_ANALISE' ? queueEmAnalise : queuePendencia;
+  const totalQueueCount = queueEmAnalise.length + queuePendencia.length;
+
+  const renderProfileRow = (item: UnifiedCadastroItem, isQueueRow = false) => {
+    const isResubmitted = Boolean(item.review?.reenviadoEm);
+    const docCount = [
+      item.review?.termoAssinadoDataUrl,
+      item.review?.rgIdentidadeDataUrl,
+      item.review?.cnhArquivoDataUrl,
+      item.review?.crlvArquivoDataUrl,
+      item.photoUrl,
+    ].filter(Boolean).length;
+    const hasSignedDocs = Boolean(
+      item.review?.termoAssinadoDataUrl ||
+        item.review?.rgIdentidadeDataUrl ||
+        item.review?.cnhArquivoDataUrl ||
+        item.review?.crlvArquivoDataUrl
+    );
+
+    return (
+      <button
+        key={isQueueRow ? `q-${item.key}` : item.key}
+        type="button"
+        onClick={() => openProfile(item)}
+        className="w-full px-4 py-3.5 hover:bg-[#FFF8F3] active:bg-[#FFF0E6] transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
+      >
+        <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+          {renderAvatar(item, 'sm')}
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <span className="text-sm font-extrabold text-slate-900 group-hover:text-[#FF6A00] transition-colors truncate">
+                {item.nome}
+              </span>
+              {renderRoleBadge(item.kind, item.subRoleLabel)}
+              {renderStatusBadge(item)}
+              {isResubmitted && item.approvalStatus === 'EM_ANALISE' && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-blue-800 border border-blue-200">
+                  Reenviado
+                </span>
+              )}
+              {!isQueueRow && hasSignedDocs && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-50 text-[#C24A00] border border-orange-200">
+                  <FileText className="w-3 h-3 text-[#FF6A00]" />
+                  Docs
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
+              <span className="font-mono-num font-bold text-slate-800">
+                {item.documento || 'Sem CPF/CNPJ'}
+              </span>
+              {item.cidade && (
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="w-3 h-3 text-[#FF6A00] shrink-0" />
+                  {item.cidade}
+                  {item.estado ? ` - ${item.estado}` : ''}
+                </span>
+              )}
+              {!isQueueRow && item.email && (
+                <span className="inline-flex items-center gap-1 truncate max-w-[220px]">
+                  <Mail className="w-3 h-3 text-slate-400 shrink-0" />
+                  <span className="truncate">{item.email}</span>
+                </span>
+              )}
+              {!isQueueRow && item.telefone && (
+                <span className="inline-flex items-center gap-1">
+                  <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                  {item.telefone}
+                </span>
+              )}
+              {isQueueRow && (
+                <>
+                  <span className="font-semibold text-slate-700">{docCount} anexo(s)</span>
+                  <span className="text-slate-500">
+                    {formatDateTimePt(item.review?.updatedAt || item.createdAt)}
+                  </span>
+                </>
+              )}
+            </div>
+
+            {item.approvalStatus === 'PENDENCIA_ASSINATURA' &&
+              item.review?.motivoPendencia && (
+                <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1 mt-1 line-clamp-2">
+                  <strong>Motivo:</strong> {item.review.motivoPendencia}
+                </p>
+              )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="hidden sm:inline-flex text-xs font-extrabold text-[#FF6A00] opacity-90 group-hover:opacity-100">
+            {isQueueRow ? 'Conferir' : 'Abrir perfil'}
+          </span>
+          <span className="w-9 h-9 rounded-xl bg-[#FFF0E6] group-hover:bg-[#FF6A00] text-[#FF6A00] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
+            <ChevronRight className="w-4 h-4" />
+          </span>
+        </div>
+      </button>
+    );
+  };
 
   return (
-    <div className="space-y-5">
-      {/* Cabeçalho */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
-            <IdCard className="w-5 h-5 text-[#FF6A00]" />
-            Cadastros e Conferência Documental
-          </h1>
-          <p className="text-xs text-slate-600">
-            Pesquise por CPF/CNPJ para conferir perfis completos (clientes, lojas, entregadores e funcionários) e aprove novos cadastros na fila.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void Promise.all([loadReviews(), onRefreshBootstrap()])}
-          disabled={loadingReviews}
-          className="w-full sm:w-auto min-h-[42px] sm:h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-extrabold text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loadingReviews ? 'animate-spin' : ''}`} />
-          Atualizar fila
-        </button>
-      </div>
-
-      {/* ======================== SEÇÃO 1: FILA DE APROVAÇÃO ======================== */}
-      <div className="bg-white border-2 border-[#FFD6BA] rounded-2xl overflow-hidden shadow-xs">
-        <div className="bg-gradient-to-r from-[#FFF3E8] to-[#FFF9F4] px-3.5 sm:px-4 py-3.5 border-b border-[#FFD6BA] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#FF6A00] text-white flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-sm font-extrabold text-slate-900">
-                Fila de Aprovação — Lojas e Entregadores
-              </h2>
-              <p className="text-[11px] text-slate-600">
-                Novos cadastros nunca são aprovados automaticamente. Confira fotos, endereço e documentos assinados antes de liberar.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+    <div className="space-y-4 sm:space-y-5">
+      {/* ======================== PÁGINA COMPLETA DO PERFIL ======================== */}
+      {selectedProfile ? (
+        <div className="space-y-4 sm:space-y-5">
+          {/* Barra superior da Página do Perfil com aba laranja profissional no canto superior direito */}
+          <div className="bg-white border border-[#FFD6BA] rounded-2xl p-3 sm:p-4 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
             <button
               type="button"
-              onClick={() => setQueueTab('EM_ANALISE')}
-              className={`flex-1 sm:flex-none min-h-[40px] sm:h-8 px-3 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                queueTab === 'EM_ANALISE'
-                  ? 'bg-[#FF6A00] text-white shadow-xs'
-                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-              }`}
+              onClick={closeProfile}
+              className="min-h-[42px] px-3.5 rounded-xl bg-[#FFF4EC] hover:bg-[#FFE6D4] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-2 transition-colors cursor-pointer"
             >
-              <Clock className="w-3.5 h-3.5" />
-              Na fila ({queueEmAnalise.length})
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>Voltar para lista de Cadastros</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setQueueTab('PENDENCIA_ASSINATURA')}
-              className={`flex-1 sm:flex-none min-h-[40px] sm:h-8 px-3 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                queueTab === 'PENDENCIA_ASSINATURA'
-                  ? 'bg-red-600 text-white shadow-xs'
-                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <AlertTriangle className="w-3.5 h-3.5" />
-              Aguardando reenvio ({queuePendencia.length})
-            </button>
-          </div>
-        </div>
 
-        {queueEmAnalise.length > 0 && queueTab === 'EM_ANALISE' && (
-          <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center gap-2 text-xs text-amber-900 font-bold">
-            <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>
-              Você tem {queueEmAnalise.length} cadastro(s) aguardando conferência manual. Clique em{' '}
-              <strong>Conferir e Decidir</strong> para visualizar todos os documentos e aprovar ou solicitar correção.
-            </span>
-          </div>
-        )}
-
-        {loadingReviews ? (
-          <div className="p-6 text-center text-xs text-slate-500">
-            Carregando fila de aprovação...
-          </div>
-        ) : activeQueueList.length === 0 ? (
-          <div className="p-6 text-center space-y-1">
-            <CheckCircle2 className="w-7 h-7 text-emerald-500 mx-auto" />
-            <p className="text-xs font-extrabold text-slate-800">
-              {queueTab === 'EM_ANALISE'
-                ? 'Nenhum cadastro pendente na fila no momento.'
-                : 'Nenhum cadastro aguardando reenvio de documentos.'}
-            </p>
-            <p className="text-[11px] text-slate-500">
-              {queueTab === 'EM_ANALISE'
-                ? 'Assim que uma nova loja ou entregador se cadastrar ou reenviar documentos, aparecerá automaticamente aqui.'
-                : 'Quando você recusar um cadastro com motivo, ele ficará listado aqui até o parceiro enviar novos documentos.'}
-            </p>
-          </div>
-        ) : (
-          <div className="divide-y divide-orange-100">
-            {activeQueueList.map((item) => {
-              const isResubmitted = Boolean(item.review?.reenviadoEm);
-              const docCount = [
-                item.review?.termoAssinadoDataUrl,
-                item.review?.rgIdentidadeDataUrl,
-                item.review?.cnhArquivoDataUrl,
-                item.review?.crlvArquivoDataUrl,
-                item.photoUrl,
-              ].filter(Boolean).length;
-
-              return (
-                <div
-                  key={item.key}
-                  className="p-4 hover:bg-[#FFF9F4] transition-colors flex flex-wrap items-center justify-between gap-3"
-                >
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
-                    {renderAvatar(item, 'sm')}
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-extrabold text-slate-900 truncate">
-                          {item.nome}
-                        </span>
-                        {renderRoleBadge(item.kind, item.subRoleLabel)}
-                        {renderStatusBadge(item)}
-                        {isResubmitted && item.approvalStatus === 'EM_ANALISE' && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-blue-800 border border-blue-200">
-                            Reenviado pelo parceiro
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
-                        {item.documento && (
-                          <span className="font-mono-num font-bold text-slate-800">
-                            CPF/CNPJ: {item.documento}
-                          </span>
-                        )}
-                        {item.cidade && (
-                          <span className="inline-flex items-center gap-1">
-                            <MapPin className="w-3 h-3 text-[#FF6A00]" />
-                            {item.cidade}
-                            {item.estado ? ` - ${item.estado}` : ''}
-                          </span>
-                        )}
-                        <span>{docCount} anexo(s)</span>
-                        <span>
-                          Enviado em {formatDateTimePt(item.review?.updatedAt || item.createdAt)}
-                        </span>
-                      </div>
-                      {item.approvalStatus === 'PENDENCIA_ASSINATURA' &&
-                        item.review?.motivoPendencia && (
-                          <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5 mt-1">
-                            <strong>Motivo enviado:</strong> {item.review.motivoPendencia}
-                          </p>
-                        )}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => openProfile(item)}
-                    className="w-full sm:w-auto min-h-[42px] sm:h-9 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
-                  >
-                    <FileCheck2 className="w-4 h-4" />
-                    Conferir e Decidir
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* ======================== SEÇÃO 2: BUSCA UNIFICADA POR CPF/CNPJ ======================== */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4 shadow-xs">
-        <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Digite o CPF ou CNPJ para localizar cliente, loja, entregador ou funcionário (ou busque por nome, e-mail, cidade)..."
-              className="w-full h-11 pl-10 pr-9 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-xs font-medium text-slate-900 focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-                aria-label="Limpar busca"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              { id: 'TODOS', label: 'Todos', icon: <IdCard className="w-3.5 h-3.5" /> },
-              { id: 'CLIENTE', label: 'Clientes', icon: <User className="w-3.5 h-3.5" /> },
-              { id: 'LOJA', label: 'Lojas', icon: <Store className="w-3.5 h-3.5" /> },
-              { id: 'ENTREGADOR', label: 'Entregadores', icon: <Truck className="w-3.5 h-3.5" /> },
-              {
-                id: 'FUNCIONARIO',
-                label: 'Funcionários',
-                icon: <UserCheck className="w-3.5 h-3.5" />,
-              },
-            ] as Array<{ id: CadastroFilterKind; label: string; icon: React.ReactNode }>
-          ).map((f) => {
-            const active = kindFilter === f.id;
-            return (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setKindFilter(f.id)}
-                className={`h-8 px-3 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  active
-                    ? 'bg-[#FF6A00] text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                {f.icon}
-                <span>{f.label}</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded text-[10px] ${
-                    active ? 'bg-white/25 text-white' : 'bg-white text-slate-600'
-                  }`}
-                >
-                  {countsByKind[f.id]}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Lista de Resultados */}
-        <div className="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100">
-          {filteredProfiles.length === 0 ? (
-            <div className="p-8 text-center space-y-1.5">
-              <Search className="w-6 h-6 text-slate-300 mx-auto" />
-              <p className="text-xs font-extrabold text-slate-700">
-                Nenhum cadastro encontrado para esta busca.
-              </p>
-              <p className="text-[11px] text-slate-500">
-                Verifique o CPF/CNPJ digitado ou limpe o filtro de categoria.
-              </p>
-            </div>
-          ) : (
-            filteredProfiles.map((item) => {
-              const hasDocs = Boolean(
-                item.review?.termoAssinadoDataUrl ||
-                  item.review?.rgIdentidadeDataUrl ||
-                  item.review?.cnhArquivoDataUrl ||
-                  item.review?.crlvArquivoDataUrl
-              );
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => openProfile(item)}
-                  className="w-full p-3.5 hover:bg-[#FFF8F3] transition-colors text-left flex flex-wrap items-center justify-between gap-3 cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    {renderAvatar(item, 'sm')}
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-extrabold text-slate-900 truncate">
-                          {item.nome}
-                        </span>
-                        {renderRoleBadge(item.kind, item.subRoleLabel)}
-                        {renderStatusBadge(item)}
-                        {hasDocs && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
-                            <FileText className="w-3 h-3 text-[#FF6A00]" />
-                            Docs assinados
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
-                        <span className="font-mono-num font-bold text-slate-800">
-                          {item.documento || 'Sem CPF/CNPJ'}
-                        </span>
-                        {item.email && (
-                          <span className="inline-flex items-center gap-1 truncate">
-                            <Mail className="w-3 h-3 text-slate-400" />
-                            {item.email}
-                          </span>
-                        )}
-                        {item.telefone && (
-                          <span className="inline-flex items-center gap-1">
-                            <Phone className="w-3 h-3 text-slate-400" />
-                            {item.telefone}
-                          </span>
-                        )}
-                        {item.cidade && (
-                          <span className="inline-flex items-center gap-1">
-                            <MapPin className="w-3 h-3 text-[#FF6A00]" />
-                            {item.cidade}
-                            {item.estado ? ` - ${item.estado}` : ''}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  <span className="h-8 px-3 rounded-lg bg-slate-100 text-slate-700 text-xs font-extrabold inline-flex items-center gap-1 shrink-0">
-                    Ver cadastro completo
-                    <ExternalLink className="w-3.5 h-3.5 text-[#FF6A00]" />
-                  </span>
-                </button>
-              );
-            })
-          )}
-        </div>
-      </div>
-
-      {/* ======================== MODAL: FICHA COMPLETA DO PERFIL ======================== */}
-      {selectedProfile && (
-        <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-5"
-          onClick={() => setSelectedKey(null)}
-        >
-          <div
-            className="w-full max-w-4xl max-h-[94dvh] sm:max-h-[92vh] bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col apk-modal-card"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header do Modal */}
-            <div className="bg-gradient-to-r from-[#FF6A00] to-[#FF8533] text-white px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-3 shrink-0">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
-                  {selectedProfile.kind === 'LOJA' ? (
-                    <Store className="w-5 h-5 sm:w-6 sm:h-6" />
-                  ) : selectedProfile.kind === 'ENTREGADOR' ? (
-                    <Truck className="w-5 h-5 sm:w-6 sm:h-6" />
-                  ) : selectedProfile.kind === 'FUNCIONARIO' ? (
-                    <Briefcase className="w-5 h-5 sm:w-6 sm:h-6" />
-                  ) : (
-                    <User className="w-5 h-5 sm:w-6 sm:h-6" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-white/85">
-                    Ficha Cadastral Completa · #{selectedProfile.id}
-                  </p>
-                  <h3 className="text-sm sm:text-lg font-black truncate">
-                    {selectedProfile.nome}
-                  </h3>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedKey(null)}
-                className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-white/20 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer shrink-0"
-                aria-label="Fechar ficha"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Corpo Rolável */}
-            <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4 sm:space-y-5 bg-slate-50/50 apk-modal-scroll">
-              {/* Resumo Principal + Foto */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row gap-4 items-start">
-                <div className="relative group shrink-0">
-                  {renderAvatar(selectedProfile, 'lg')}
-                  {selectedProfile.photoUrl && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setLightbox({
-                          title: `${selectedProfile.nome} — Foto Principal`,
-                          dataUrl: selectedProfile.photoUrl!,
-                          fileName: `foto_${selectedProfile.id}.jpg`,
-                        })
-                      }
-                      className="mt-1.5 w-full text-[10px] font-extrabold text-[#FF6A00] hover:underline inline-flex items-center justify-center gap-1 cursor-pointer"
-                    >
-                      <ZoomIn className="w-3 h-3" />
-                      Ampliar
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex-1 min-w-0 space-y-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {renderRoleBadge(selectedProfile.kind, selectedProfile.subRoleLabel)}
-                    {renderStatusBadge(selectedProfile)}
-                    {selectedProfile.createdAt && (
-                      <span className="text-[11px] text-slate-500">
-                        Cadastrado em {formatDateTimePt(selectedProfile.createdAt)}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
-                    <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-                      <p className="text-[10px] font-bold uppercase text-slate-400">
-                        CPF / CNPJ
-                      </p>
-                      <p className="font-mono-num font-extrabold text-slate-900 mt-0.5">
-                        {selectedProfile.documento || 'Não informado'}
-                      </p>
-                    </div>
-                    <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-                      <p className="text-[10px] font-bold uppercase text-slate-400">
-                        E-mail
-                      </p>
-                      <p className="font-bold text-slate-900 mt-0.5 break-all">
-                        {selectedProfile.email || 'Não informado'}
-                      </p>
-                    </div>
-                    <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-                      <p className="text-[10px] font-bold uppercase text-slate-400">
-                        Telefone
-                      </p>
-                      <p className="font-bold text-slate-900 mt-0.5">
-                        {selectedProfile.telefone || 'Não informado'}
-                      </p>
-                    </div>
-                    {selectedProfile.subtitulo && (
-                      <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-                        <p className="text-[10px] font-bold uppercase text-slate-400">
-                          {selectedProfile.kind === 'LOJA'
-                            ? 'Proprietário / Representante'
-                            : 'Detalhe do Cargo'}
-                        </p>
-                        <p className="font-bold text-slate-900 mt-0.5">
-                          {selectedProfile.subtitulo}
-                        </p>
-                      </div>
-                    )}
-                    {(selectedProfile.loja?.chavePix ||
-                      selectedProfile.entregador?.pix ||
-                      selectedProfile.socio?.chavePix) && (
-                      <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-                        <p className="text-[10px] font-bold uppercase text-slate-400">
-                          Chave PIX
-                        </p>
-                        <p className="font-bold text-slate-900 mt-0.5 break-all">
-                          {selectedProfile.loja?.chavePix ||
-                            selectedProfile.entregador?.pix ||
-                            selectedProfile.socio?.chavePix}
-                        </p>
-                      </div>
-                    )}
-                    {selectedProfile.kind === 'CLIENTE' && selectedProfile.cliente && (
-                      <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-                        <p className="text-[10px] font-bold uppercase text-slate-400">
-                          Saldo BTMFood
-                        </p>
-                        <p className="font-extrabold text-emerald-700 mt-0.5">
-                          {formatBRL(
-                            selectedProfile.cliente.saldoBTM ??
-                              Number(selectedProfile.cliente.saldoCreditos || 0)
-                          )}
-                        </p>
-                      </div>
-                    )}
-                    {selectedProfile.kind === 'LOJA' && selectedProfile.loja && (
-                      <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-                        <p className="text-[10px] font-bold uppercase text-slate-400">
-                          Entrega / Comissão
-                        </p>
-                        <p className="font-bold text-slate-900 mt-0.5">
-                          {selectedProfile.loja.usaEntregadorProprio
-                            ? 'Entregador Próprio'
-                            : 'Entregador BTMFood'}{' '}
-                          · {selectedProfile.loja.comissaoPct || '5'}%
-                        </p>
-                      </div>
-                    )}
-                    {selectedProfile.kind === 'ENTREGADOR' &&
-                      selectedProfile.entregador && (
-                        <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-                          <p className="text-[10px] font-bold uppercase text-slate-400">
-                            Veículo / Status Atual
-                          </p>
-                          <p className="font-bold text-slate-900 mt-0.5">
-                            {getDriverVehicleDisplayLabel(
-                              selectedProfile.entregador.tipoVeiculo,
-                              selectedProfile.entregador.veiculo
-                            )}{' '}
-                            · {selectedProfile.entregador.status}
-                          </p>
-                        </div>
-                      )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Endereço e Cidade */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2.5">
-                <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-[#FF6A00]" />
-                  Endereço e Localização
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                  <div className="sm:col-span-2 bg-slate-50 rounded-xl p-3 border border-slate-100">
-                    <p className="text-[10px] font-bold uppercase text-slate-400">
-                      Endereço completo
-                    </p>
-                    <p className="font-bold text-slate-900 mt-0.5">
-                      {selectedProfile.endereco || 'Não informado'}
-                    </p>
-                  </div>
-                  <div className="bg-slate-50 rounded-xl p-3 border border-slate-100">
-                    <p className="text-[10px] font-bold uppercase text-slate-400">
-                      Cidade / Estado
-                    </p>
-                    <p className="font-bold text-slate-900 mt-0.5">
-                      {selectedProfile.cidade
-                        ? `${selectedProfile.cidade}${
-                            selectedProfile.estado ? ` - ${selectedProfile.estado}` : ''
-                          }`
-                        : 'Não informado'}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Endereços salvos do Cliente */}
-                {selectedProfile.kind === 'CLIENTE' &&
-                  selectedProfile.cliente?.enderecosSalvos &&
-                  selectedProfile.cliente.enderecosSalvos.length > 0 && (
-                    <div className="pt-1 space-y-1.5">
-                      <p className="text-[11px] font-extrabold text-slate-600">
-                        Endereços salvos ({selectedProfile.cliente.enderecosSalvos.length}):
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {selectedProfile.cliente.enderecosSalvos.map((addr) => (
-                          <div
-                            key={addr.id}
-                            className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-[11px]"
-                          >
-                            <p className="font-extrabold text-slate-800">
-                              {addr.apelido || addr.tipo || 'Endereço'}
-                            </p>
-                            <p className="text-slate-600">{addr.endereco}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                {/* Permissões de Funcionário */}
-                {selectedProfile.kind === 'FUNCIONARIO' && (
-                  <div className="pt-1 space-y-1.5">
-                    <p className="text-[11px] font-extrabold text-slate-600 flex items-center gap-1.5">
-                      <Building2 className="w-3.5 h-3.5 text-[#FF6A00]" />
-                      Permissões liberadas no ADM:
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {selectedProfile.colaborador?.isAdmin ? (
-                        <span className="px-2.5 py-1 rounded-lg bg-orange-50 text-[#C24A00] border border-orange-200 text-[11px] font-extrabold">
-                          Acesso Total (Administrador)
-                        </span>
-                      ) : (
-                        (
-                          selectedProfile.colaborador?.permissoes ??
-                          selectedProfile.socio?.permissoes ??
-                          []
-                        ).map((perm) => (
-                          <span
-                            key={perm}
-                            className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold"
-                          >
-                            {perm}
-                          </span>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Documentos Assinados e Fotos */}
-              {selectedDocuments.length > 0 && (
-                <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                      <Camera className="w-4 h-4 text-[#FF6A00]" />
-                      Fotos e Documentos Assinados Enviados no Cadastro
-                    </h4>
-                    {selectedProfile.review?.submittedAt && (
-                      <span className="text-[11px] text-slate-500">
-                        Último envio:{' '}
-                        {formatDateTimePt(
-                          selectedProfile.review.reenviadoEm ||
-                            selectedProfile.review.submittedAt
-                        )}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {selectedDocuments.map((docItem) => {
-                      const hasFile = Boolean(docItem.dataUrl);
-                      const isPdf = isPdfDataUrl(docItem.dataUrl);
-                      return (
-                        <div
-                          key={docItem.id}
-                          className={`rounded-2xl border p-3 flex flex-col justify-between gap-2.5 ${
-                            hasFile
-                              ? 'border-slate-200 bg-slate-50/70'
-                              : 'border-dashed border-amber-300 bg-amber-50/50'
-                          }`}
-                        >
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between gap-1.5">
-                              <span className="text-xs font-extrabold text-slate-900">
-                                {docItem.label}
-                              </span>
-                              {hasFile ? (
-                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-extrabold shrink-0">
-                                  Enviado
-                                </span>
-                              ) : (
-                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-extrabold shrink-0">
-                                  Pendente
-                                </span>
-                              )}
-                            </div>
-
-                            {hasFile ? (
-                              isPdf ? (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setLightbox({
-                                      title: `${selectedProfile.nome} — ${docItem.label}`,
-                                      dataUrl: docItem.dataUrl!,
-                                      fileName: docItem.fileName,
-                                    })
-                                  }
-                                  className="w-full h-36 rounded-xl bg-white border border-slate-200 flex flex-col items-center justify-center gap-2 hover:border-[#FF6A00] transition-colors cursor-pointer"
-                                >
-                                  <FileText className="w-9 h-9 text-[#FF6A00]" />
-                                  <span className="text-[11px] font-extrabold text-slate-700 px-2 truncate max-w-full">
-                                    {docItem.fileName}
-                                  </span>
-                                  <span className="text-[10px] font-bold text-[#FF6A00]">
-                                    Clique para abrir PDF
-                                  </span>
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setLightbox({
-                                      title: `${selectedProfile.nome} — ${docItem.label}`,
-                                      dataUrl: docItem.dataUrl!,
-                                      fileName: docItem.fileName,
-                                    })
-                                  }
-                                  className="w-full h-36 rounded-xl overflow-hidden bg-white border border-slate-200 relative group cursor-pointer"
-                                >
-                                  <img
-                                    src={docItem.dataUrl}
-                                    alt={docItem.label}
-                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                                  />
-                                  <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-black/70 text-white text-[10px] font-bold inline-flex items-center gap-1">
-                                    <ZoomIn className="w-3 h-3" />
-                                    Ampliar
-                                  </span>
-                                </button>
-                              )
-                            ) : (
-                              <div className="w-full h-24 rounded-xl bg-white/80 border border-dashed border-amber-200 flex items-center justify-center text-center px-3">
-                                <p className="text-[11px] text-amber-800 font-medium">
-                                  Documento ainda não anexado neste cadastro.
-                                </p>
-                              </div>
-                            )}
-                          </div>
-
-                          {hasFile && (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setLightbox({
-                                    title: `${selectedProfile.nome} — ${docItem.label}`,
-                                    dataUrl: docItem.dataUrl!,
-                                    fileName: docItem.fileName,
-                                  })
-                                }
-                                className="flex-1 h-8 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                                Visualizar
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  downloadDataUrlFile(docItem.dataUrl!, docItem.fileName)
-                                }
-                                className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                <Download className="w-3.5 h-3.5" />
-                                Baixar
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+            <div className="inline-flex items-center gap-2 px-3.5 min-h-[40px] rounded-xl bg-gradient-to-r from-[#FF6A00] to-[#EA580C] text-white shadow-sm">
+              {selectedProfile.kind === 'LOJA' ? (
+                <Store className="w-4 h-4 shrink-0" />
+              ) : selectedProfile.kind === 'ENTREGADOR' ? (
+                <Truck className="w-4 h-4 shrink-0" />
+              ) : selectedProfile.kind === 'FUNCIONARIO' ? (
+                <Briefcase className="w-4 h-4 shrink-0" />
+              ) : (
+                <User className="w-4 h-4 shrink-0" />
               )}
+              <span className="text-xs font-extrabold tracking-wide">
+                Ficha #{selectedProfile.id} · {selectedProfile.subRoleLabel}
+              </span>
+            </div>
+          </div>
 
-              {/* Painel de Decisão do ADM (para Loja e Entregador) */}
-              {(selectedProfile.kind === 'LOJA' ||
-                selectedProfile.kind === 'ENTREGADOR') && (
-                <div className="bg-white border-2 border-[#FFD6BA] rounded-2xl p-4 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h4 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
-                        <ShieldCheck className="w-4 h-4 text-[#FF6A00]" />
-                        Conferência e Decisão do ADM
-                      </h4>
-                      <p className="text-[11px] text-slate-600">
-                        Se todos os dados e documentos assinados estiverem corretos, aprove o cadastro. Caso falte algo ou esteja ilegível, escreva o motivo abaixo para aguardar um novo envio.
-                      </p>
-                    </div>
-                    {renderStatusBadge(selectedProfile)}
-                  </div>
-
-                  {selectedProfile.review?.reviewedAt && (
-                    <p className="text-[11px] text-slate-500">
-                      Última análise por{' '}
-                      <strong>{selectedProfile.review.reviewedBy || 'ADM'}</strong> em{' '}
-                      {formatDateTimePt(selectedProfile.review.reviewedAt)}.
-                    </p>
-                  )}
-
-                  {selectedProfile.approvalStatus === 'PENDENCIA_ASSINATURA' &&
-                    selectedProfile.review?.motivoPendencia && (
-                      <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-800">
-                        <p className="font-extrabold">
-                          Pendência atual (aguardando novo envio do parceiro):
-                        </p>
-                        <p className="mt-0.5">{selectedProfile.review.motivoPendencia}</p>
-                      </div>
-                    )}
-
-                  <div className="space-y-2">
-                    <label className="block text-xs font-extrabold text-slate-800">
-                      Mensagem / Motivo em caso de recusa ou solicitação de correção:
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={motivoInput}
-                      onChange={(e) => setMotivoInput(e.target.value)}
-                      placeholder="Ex.: O termo assinado está ilegível na parte da assinatura. Por favor, tire uma foto nítida ou reenvie o PDF assinado junto com o RG..."
-                      className="w-full rounded-xl border border-slate-200 p-3 text-xs text-slate-900 focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 resize-none"
-                    />
-                    <div className="flex flex-wrap gap-1.5">
-                      {MOTIVO_SUGESTOES.map((sug, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => setMotivoInput(sug)}
-                          className="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-orange-50 hover:text-[#C24A00] text-slate-600 transition-colors cursor-pointer text-left"
-                        >
-                          + {sug.slice(0, 52)}...
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 pt-1">
-                    <button
-                      type="button"
-                      disabled={decisionBusy}
-                      onClick={() =>
-                        void handleDecision(
-                          selectedProfile.kind as SignatureReviewPortal,
-                          selectedProfile.id,
-                          'APROVADO',
-                          selectedProfile.nome
-                        )
-                      }
-                      className="min-h-[44px] sm:h-10 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-xs"
-                    >
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      {decisionBusy ? 'Salvando...' : 'Aprovar Cadastro (Liberar Acesso)'}
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={decisionBusy}
-                      onClick={() =>
-                        void handleDecision(
-                          selectedProfile.kind as SignatureReviewPortal,
-                          selectedProfile.id,
-                          'PENDENCIA_ASSINATURA',
-                          selectedProfile.nome
-                        )
-                      }
-                      className="min-h-[44px] sm:h-10 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-xs"
-                    >
-                      <Send className="w-4 h-4 shrink-0" />
-                      Recusar com Motivo (Aguardar Novo Envio)
-                    </button>
-
-                    {selectedProfile.approvalStatus !== 'EM_ANALISE' && (
+          {/* Cabeçalho Hero do Perfil */}
+          <div className="bg-white border border-[#FFD6BA] rounded-3xl overflow-hidden shadow-sm">
+            <div className="bg-gradient-to-r from-[#FF6A00] via-[#FF7A1A] to-[#EA580C] px-4 sm:px-6 py-5 text-white">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                  <div className="relative shrink-0">
+                    {renderAvatar(selectedProfile, 'lg')}
+                    {selectedProfile.photoUrl && (
                       <button
                         type="button"
-                        disabled={decisionBusy}
                         onClick={() =>
-                          void handleDecision(
-                            selectedProfile.kind as SignatureReviewPortal,
-                            selectedProfile.id,
-                            'EM_ANALISE',
-                            selectedProfile.nome
-                          )
+                          setLightbox({
+                            title: `${selectedProfile.nome} — Foto Principal`,
+                            dataUrl: selectedProfile.photoUrl!,
+                            fileName: `foto_${selectedProfile.id}.jpg`,
+                          })
                         }
-                        className="min-h-[44px] sm:h-10 px-3.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        aria-label="Ampliar foto do perfil"
+                        className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-lg bg-white text-[#FF6A00] shadow-md flex items-center justify-center hover:scale-105 transition-transform cursor-pointer"
                       >
-                        <Clock className="w-4 h-4 shrink-0" />
-                        Voltar para Em análise
+                        <ZoomIn className="w-3.5 h-3.5" />
                       </button>
                     )}
                   </div>
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-white/85">
+                      Perfil Cadastral Completo
+                    </p>
+                    <h2 className="text-lg sm:text-2xl font-black leading-tight break-words">
+                      {selectedProfile.nome}
+                    </h2>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {renderStatusBadge(selectedProfile)}
+                      {selectedProfile.createdAt && (
+                        <span className="text-[11px] font-semibold text-white/90">
+                          Desde {formatDateTimePt(selectedProfile.createdAt)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {selectedProfile.photoUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLightbox({
+                        title: `${selectedProfile.nome} — Foto Principal`,
+                        dataUrl: selectedProfile.photoUrl!,
+                        fileName: `foto_${selectedProfile.id}.jpg`,
+                      })
+                    }
+                    className="h-9 px-3.5 rounded-xl bg-white/20 hover:bg-white/30 border border-white/30 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                    Ver foto ampliada
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Grade de Dados Principais */}
+            <div className="p-4 sm:p-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                <div className="bg-[#FFF9F4] rounded-2xl p-3.5 border border-[#FFE5D0]">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#C24A00]/80">
+                    CPF / CNPJ
+                  </p>
+                  <p className="font-mono-num text-sm font-extrabold text-slate-900 mt-1">
+                    {selectedProfile.documento || 'Não informado'}
+                  </p>
+                </div>
+
+                <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/70">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    E-mail
+                  </p>
+                  <p className="font-bold text-slate-900 mt-1 break-all">
+                    {selectedProfile.email || 'Não informado'}
+                  </p>
+                </div>
+
+                <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/70">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Telefone / WhatsApp
+                  </p>
+                  <p className="font-mono-num font-bold text-slate-900 mt-1">
+                    {selectedProfile.telefone || 'Não informado'}
+                  </p>
+                </div>
+
+                {selectedProfile.subtitulo && (
+                  <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/70">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      {selectedProfile.kind === 'LOJA'
+                        ? 'Proprietário / Representante'
+                        : 'Detalhe do Cargo'}
+                    </p>
+                    <p className="font-bold text-slate-900 mt-1">
+                      {selectedProfile.subtitulo}
+                    </p>
+                  </div>
+                )}
+
+                {(selectedProfile.loja?.chavePix ||
+                  selectedProfile.entregador?.pix ||
+                  selectedProfile.socio?.chavePix) && (
+                  <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/70">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Chave PIX
+                    </p>
+                    <p className="font-mono-num font-bold text-slate-900 mt-1 break-all">
+                      {selectedProfile.loja?.chavePix ||
+                        selectedProfile.entregador?.pix ||
+                        selectedProfile.socio?.chavePix}
+                    </p>
+                  </div>
+                )}
+
+                {selectedProfile.kind === 'CLIENTE' && selectedProfile.cliente && (
+                  <div className="bg-emerald-50/70 rounded-2xl p-3.5 border border-emerald-200/80">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                      Saldo BTMFood
+                    </p>
+                    <p className="font-mono-num text-sm font-extrabold text-emerald-700 mt-1">
+                      {formatBRL(
+                        selectedProfile.cliente.saldoBTM ??
+                          Number(selectedProfile.cliente.saldoCreditos || 0)
+                      )}
+                    </p>
+                  </div>
+                )}
+
+                {selectedProfile.kind === 'LOJA' && selectedProfile.loja && (
+                  <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/70">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Entrega / Comissão
+                    </p>
+                    <p className="font-bold text-slate-900 mt-1">
+                      {selectedProfile.loja.usaEntregadorProprio
+                        ? 'Entregador Próprio'
+                        : 'Entregador BTMFood'}{' '}
+                      · {selectedProfile.loja.comissaoPct || '5'}%
+                    </p>
+                  </div>
+                )}
+
+                {selectedProfile.kind === 'ENTREGADOR' &&
+                  selectedProfile.entregador && (
+                    <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/70">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Veículo / Status Atual
+                      </p>
+                      <p className="font-bold text-slate-900 mt-1">
+                        {getDriverVehicleDisplayLabel(
+                          selectedProfile.entregador.tipoVeiculo,
+                          selectedProfile.entregador.veiculo
+                        )}{' '}
+                        · {selectedProfile.entregador.status}
+                      </p>
+                    </div>
+                  )}
+              </div>
+            </div>
+          </div>
+
+          {/* Endereço e Localização */}
+          <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 space-y-3 shadow-xs">
+            <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-2">
+              <span className="w-7 h-7 rounded-lg bg-[#FFF0E6] text-[#FF6A00] flex items-center justify-center">
+                <MapPin className="w-4 h-4" />
+              </span>
+              Endereço e Localização
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="sm:col-span-2 bg-slate-50 rounded-2xl p-3.5 border border-slate-100">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Endereço completo
+                </p>
+                <p className="font-bold text-slate-900 mt-1">
+                  {selectedProfile.endereco || 'Não informado'}
+                </p>
+              </div>
+              <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-100">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Cidade / Estado
+                </p>
+                <p className="font-bold text-slate-900 mt-1">
+                  {selectedProfile.cidade
+                    ? `${selectedProfile.cidade}${
+                        selectedProfile.estado ? ` - ${selectedProfile.estado}` : ''
+                      }`
+                    : 'Não informado'}
+                </p>
+              </div>
+            </div>
+
+            {/* Endereços salvos do Cliente */}
+            {selectedProfile.kind === 'CLIENTE' &&
+              selectedProfile.cliente?.enderecosSalvos &&
+              selectedProfile.cliente.enderecosSalvos.length > 0 && (
+                <div className="pt-1 space-y-2">
+                  <p className="text-[11px] font-extrabold text-slate-600">
+                    Endereços salvos ({selectedProfile.cliente.enderecosSalvos.length}):
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {selectedProfile.cliente.enderecosSalvos.map((addr) => (
+                      <div
+                        key={addr.id}
+                        className="p-3 rounded-2xl bg-slate-50 border border-slate-100 text-[11px]"
+                      >
+                        <p className="font-extrabold text-slate-800">
+                          {addr.apelido || addr.tipo || 'Endereço'}
+                        </p>
+                        <p className="text-slate-600 mt-0.5">{addr.endereco}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+            {/* Permissões de Funcionário */}
+            {selectedProfile.kind === 'FUNCIONARIO' && (
+              <div className="pt-1 space-y-2">
+                <p className="text-[11px] font-extrabold text-slate-600 flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5 text-[#FF6A00]" />
+                  Permissões liberadas no ADM:
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedProfile.colaborador?.isAdmin ? (
+                    <span className="px-2.5 py-1 rounded-lg bg-orange-50 text-[#C24A00] border border-orange-200 text-[11px] font-extrabold">
+                      Acesso Total (Administrador)
+                    </span>
+                  ) : (
+                    (
+                      selectedProfile.colaborador?.permissoes ??
+                      selectedProfile.socio?.permissoes ??
+                      []
+                    ).map((perm) => (
+                      <span
+                        key={perm}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold"
+                      >
+                        {perm}
+                      </span>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Documentos Assinados e Fotos */}
+          {selectedDocuments.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-2">
+                  <span className="w-7 h-7 rounded-lg bg-[#FFF0E6] text-[#FF6A00] flex items-center justify-center">
+                    <Camera className="w-4 h-4" />
+                  </span>
+                  Fotos e Documentos Assinados
+                </h4>
+                {selectedProfile.review?.submittedAt && (
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    Último envio:{' '}
+                    {formatDateTimePt(
+                      selectedProfile.review.reenviadoEm ||
+                        selectedProfile.review.submittedAt
+                    )}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {selectedDocuments.map((docItem) => {
+                  const hasFile = Boolean(docItem.dataUrl);
+                  const isPdf = isPdfDataUrl(docItem.dataUrl);
+                  return (
+                    <div
+                      key={docItem.id}
+                      className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 ${
+                        hasFile
+                          ? 'border-slate-200 bg-slate-50/70'
+                          : 'border-dashed border-amber-300 bg-amber-50/50'
+                      }`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-xs font-extrabold text-slate-900">
+                            {docItem.label}
+                          </span>
+                          {hasFile ? (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-extrabold shrink-0">
+                              Enviado
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-extrabold shrink-0">
+                              Pendente
+                            </span>
+                          )}
+                        </div>
+
+                        {hasFile ? (
+                          isPdf ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightbox({
+                                  title: `${selectedProfile.nome} — ${docItem.label}`,
+                                  dataUrl: docItem.dataUrl!,
+                                  fileName: docItem.fileName,
+                                })
+                              }
+                              className="w-full h-36 rounded-xl bg-white border border-slate-200 flex flex-col items-center justify-center gap-2 hover:border-[#FF6A00] transition-colors cursor-pointer"
+                            >
+                              <FileText className="w-9 h-9 text-[#FF6A00]" />
+                              <span className="text-[11px] font-extrabold text-slate-700 px-2 truncate max-w-full">
+                                {docItem.fileName}
+                              </span>
+                              <span className="text-[10px] font-bold text-[#FF6A00]">
+                                Toque para abrir PDF
+                              </span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightbox({
+                                  title: `${selectedProfile.nome} — ${docItem.label}`,
+                                  dataUrl: docItem.dataUrl!,
+                                  fileName: docItem.fileName,
+                                })
+                              }
+                              className="w-full h-36 rounded-xl overflow-hidden bg-white border border-slate-200 relative group cursor-pointer"
+                            >
+                              <img
+                                src={docItem.dataUrl}
+                                alt={docItem.label}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                              />
+                              <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-black/70 text-white text-[10px] font-bold inline-flex items-center gap-1">
+                                <ZoomIn className="w-3 h-3" />
+                                Ampliar
+                              </span>
+                            </button>
+                          )
+                        ) : (
+                          <div className="w-full h-24 rounded-xl bg-white/80 border border-dashed border-amber-200 flex items-center justify-center text-center px-3">
+                            <p className="text-[11px] text-amber-800 font-medium">
+                              Documento ainda não anexado neste cadastro.
+                            </p>
+                          </div>
+                        )}
+                      </div>
+
+                      {hasFile && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLightbox({
+                                title: `${selectedProfile.nome} — ${docItem.label}`,
+                                dataUrl: docItem.dataUrl!,
+                                fileName: docItem.fileName,
+                              })
+                            }
+                            className="flex-1 min-h-[38px] rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            Visualizar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadDataUrlFile(docItem.dataUrl!, docItem.fileName)
+                            }
+                            className="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Baixar
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Painel de Decisão do ADM (para Loja e Entregador) */}
+          {(selectedProfile.kind === 'LOJA' ||
+            selectedProfile.kind === 'ENTREGADOR') && (
+            <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-4 sm:p-5 space-y-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                    <span className="w-7 h-7 rounded-lg bg-[#FF6A00] text-white flex items-center justify-center shrink-0">
+                      <ShieldCheck className="w-4 h-4" />
+                    </span>
+                    Conferência e Decisão do ADM
+                  </h4>
+                  <p className="text-[11px] text-slate-600 mt-1">
+                    Se todos os dados e documentos assinados estiverem corretos, aprove o cadastro. Caso falte algo ou esteja ilegível, escreva o motivo abaixo para aguardar um novo envio.
+                  </p>
+                </div>
+                {renderStatusBadge(selectedProfile)}
+              </div>
+
+              {selectedProfile.review?.reviewedAt && (
+                <p className="text-[11px] text-slate-500">
+                  Última análise por{' '}
+                  <strong>{selectedProfile.review.reviewedBy || 'ADM'}</strong> em{' '}
+                  {formatDateTimePt(selectedProfile.review.reviewedAt)}.
+                </p>
+              )}
+
+              {selectedProfile.approvalStatus === 'PENDENCIA_ASSINATURA' &&
+                selectedProfile.review?.motivoPendencia && (
+                  <div className="rounded-2xl bg-red-50 border border-red-200 p-3.5 text-xs text-red-800">
+                    <p className="font-extrabold">
+                      Pendência atual (aguardando novo envio do parceiro):
+                    </p>
+                    <p className="mt-0.5">{selectedProfile.review.motivoPendencia}</p>
+                  </div>
+                )}
+
+              <div className="space-y-2">
+                <label className="block text-xs font-extrabold text-slate-800">
+                  Mensagem / Motivo em caso de recusa ou solicitação de correção:
+                </label>
+                <textarea
+                  rows={3}
+                  value={motivoInput}
+                  onChange={(e) => setMotivoInput(e.target.value)}
+                  placeholder="Ex.: O termo assinado está ilegível na parte da assinatura. Por favor, tire uma foto nítida ou reenvie o PDF assinado junto com o RG..."
+                  className="w-full rounded-2xl border border-slate-200 p-3.5 text-xs text-slate-900 focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 resize-none"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {MOTIVO_SUGESTOES.map((sug, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setMotivoInput(sug)}
+                      className="text-[10px] font-bold px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-orange-50 hover:text-[#C24A00] text-slate-600 transition-colors cursor-pointer text-left"
+                    >
+                      + {sug.slice(0, 52)}...
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={decisionBusy}
+                  onClick={() =>
+                    void handleDecision(
+                      selectedProfile.kind as SignatureReviewPortal,
+                      selectedProfile.id,
+                      'APROVADO',
+                      selectedProfile.nome
+                    )
+                  }
+                  className="min-h-[44px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-xs"
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  {decisionBusy ? 'Salvando...' : 'Aprovar Cadastro (Liberar Acesso)'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={decisionBusy}
+                  onClick={() =>
+                    void handleDecision(
+                      selectedProfile.kind as SignatureReviewPortal,
+                      selectedProfile.id,
+                      'PENDENCIA_ASSINATURA',
+                      selectedProfile.nome
+                    )
+                  }
+                  className="min-h-[44px] px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-xs"
+                >
+                  <Send className="w-4 h-4 shrink-0" />
+                  Recusar com Motivo (Aguardar Novo Envio)
+                </button>
+
+                {selectedProfile.approvalStatus !== 'EM_ANALISE' && (
+                  <button
+                    type="button"
+                    disabled={decisionBusy}
+                    onClick={() =>
+                      void handleDecision(
+                        selectedProfile.kind as SignatureReviewPortal,
+                        selectedProfile.id,
+                        'EM_ANALISE',
+                        selectedProfile.nome
+                      )
+                    }
+                    className="min-h-[44px] px-3.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Clock className="w-4 h-4 shrink-0" />
+                    Voltar para Em análise
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        /* ======================== LISTA DE CADASTROS ======================== */
+        <>
+          {/* Cabeçalho Executivo com Aba Laranja Profissional no Canto Superior Direito */}
+          <div className="bg-white border border-[#FFD6BA] rounded-3xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#EA580C] text-white flex items-center justify-center shadow-sm shrink-0">
+                <IdCard className="w-6 h-6" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
+                  Cadastros
+                </h1>
+                <p className="text-xs text-slate-600">
+                  Pesquise por CPF/CNPJ ou clique em qualquer pessoa ou loja na lista para abrir a página completa do perfil.
+                </p>
+              </div>
+            </div>
+
+            {/* Aba Laranja no Canto Superior Direito */}
+            <div className="flex items-center gap-1.5 bg-gradient-to-r from-[#FF6A00] to-[#EA580C] p-1.5 rounded-2xl shadow-sm self-stretch lg:self-auto shrink-0">
+              <button
+                type="button"
+                onClick={() => setMainView('LISTA')}
+                className={`flex-1 lg:flex-none min-h-[40px] sm:h-9 px-3.5 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                  mainView === 'LISTA'
+                    ? 'bg-white text-[#FF6A00] shadow-xs'
+                    : 'text-white/95 hover:bg-white/15'
+                }`}
+              >
+                <IdCard className="w-3.5 h-3.5 shrink-0" />
+                <span>Lista ({allProfiles.length})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMainView('FILA')}
+                className={`flex-1 lg:flex-none min-h-[40px] sm:h-9 px-3.5 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                  mainView === 'FILA'
+                    ? 'bg-white text-[#FF6A00] shadow-xs'
+                    : 'text-white/95 hover:bg-white/15'
+                }`}
+              >
+                <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Fila</span>
+                {totalQueueCount > 0 && (
+                  <span
+                    className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-black inline-flex items-center justify-center ${
+                      mainView === 'FILA'
+                        ? 'bg-[#FF6A00] text-white'
+                        : 'bg-red-600 text-white'
+                    }`}
+                  >
+                    {totalQueueCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void Promise.all([loadReviews(), onRefreshBootstrap()])}
+                disabled={loadingReviews}
+                title="Atualizar cadastros e fila"
+                aria-label="Atualizar cadastros e fila"
+                className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-4 h-4 ${loadingReviews ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
+          </div>
+
+          {/* Alerta Rápido se houver cadastros pendentes enquanto estiver na Lista Geral */}
+          {mainView === 'LISTA' && queueEmAnalise.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setQueueTab('EM_ANALISE');
+                setMainView('FILA');
+              }}
+              className="w-full text-left bg-amber-50 hover:bg-amber-100/80 border-2 border-amber-300 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 transition-colors cursor-pointer shadow-xs"
+            >
+              <div className="flex items-center gap-2.5 text-xs text-amber-950 font-bold min-w-0">
+                <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0" />
+                <span>
+                  <strong>{queueEmAnalise.length} cadastro(s)</strong> de loja ou entregador na fila aguardando conferência manual.
+                </span>
+              </div>
+              <span className="h-8 px-3 rounded-xl bg-[#FF6A00] text-white text-xs font-extrabold inline-flex items-center gap-1 shrink-0">
+                Abrir fila
+                <ChevronRight className="w-3.5 h-3.5" />
+              </span>
+            </button>
+          )}
+
+          {/* ======================== VISÃO: FILA DE APROVAÇÃO ======================== */}
+          {mainView === 'FILA' ? (
+            <div className="bg-white border border-[#FFD6BA] rounded-3xl overflow-hidden shadow-xs">
+              <div className="bg-gradient-to-r from-[#FFF6EE] to-white px-4 py-3.5 border-b border-[#FFE5D0] flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#FF6A00] text-white flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-extrabold text-slate-900">
+                      Fila de Aprovação — Lojas e Entregadores
+                    </h2>
+                    <p className="text-[11px] text-slate-600">
+                      Clique em qualquer cadastro da lista para abrir o perfil, conferir os documentos assinados e aprovar ou solicitar correção.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={() => setQueueTab('EM_ANALISE')}
+                    className={`flex-1 sm:flex-none min-h-[40px] sm:h-8 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      queueTab === 'EM_ANALISE'
+                        ? 'bg-[#FF6A00] text-white shadow-xs'
+                        : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    Na fila ({queueEmAnalise.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQueueTab('PENDENCIA_ASSINATURA')}
+                    className={`flex-1 sm:flex-none min-h-[40px] sm:h-8 px-3 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      queueTab === 'PENDENCIA_ASSINATURA'
+                        ? 'bg-red-600 text-white shadow-xs'
+                        : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    Aguardando reenvio ({queuePendencia.length})
+                  </button>
+                </div>
+              </div>
+
+              {loadingReviews ? (
+                <div className="p-8 text-center text-xs text-slate-500">
+                  Carregando fila de aprovação...
+                </div>
+              ) : activeQueueList.length === 0 ? (
+                <div className="p-8 text-center space-y-1.5">
+                  <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
+                  <p className="text-xs font-extrabold text-slate-800">
+                    {queueTab === 'EM_ANALISE'
+                      ? 'Nenhum cadastro pendente na fila no momento.'
+                      : 'Nenhum cadastro aguardando reenvio de documentos.'}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    {queueTab === 'EM_ANALISE'
+                      ? 'Assim que uma nova loja ou entregador se cadastrar ou reenviar documentos, aparecerá automaticamente aqui.'
+                      : 'Quando você recusar um cadastro com motivo, ele ficará listado aqui até o parceiro enviar novos documentos.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-orange-100/80">
+                  {activeQueueList.map((item) => renderProfileRow(item, true))}
                 </div>
               )}
             </div>
-          </div>
-        </div>
+          ) : (
+            /* ======================== VISÃO: LISTA GERAL DE CADASTROS ======================== */
+            <div className="bg-white border border-[#FFD6BA] rounded-3xl overflow-hidden shadow-xs">
+              <div className="p-4 space-y-3 border-b border-[#FFE5D0] bg-gradient-to-b from-[#FFF9F4] to-white">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-[#FF6A00] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Buscar por CPF, CNPJ, nome, e-mail ou cidade..."
+                    className="w-full h-11 pl-10 pr-10 rounded-2xl border border-[#FFD6BA] bg-white text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
+                      aria-label="Limpar busca"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {(
+                    [
+                      { id: 'TODOS', label: 'Todos', icon: <IdCard className="w-3.5 h-3.5" /> },
+                      { id: 'CLIENTE', label: 'Clientes', icon: <User className="w-3.5 h-3.5" /> },
+                      { id: 'LOJA', label: 'Lojas', icon: <Store className="w-3.5 h-3.5" /> },
+                      { id: 'ENTREGADOR', label: 'Entregadores', icon: <Truck className="w-3.5 h-3.5" /> },
+                      {
+                        id: 'FUNCIONARIO',
+                        label: 'Funcionários',
+                        icon: <UserCheck className="w-3.5 h-3.5" />,
+                      },
+                    ] as Array<{ id: CadastroFilterKind; label: string; icon: React.ReactNode }>
+                  ).map((f) => {
+                    const active = kindFilter === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setKindFilter(f.id)}
+                        className={`min-h-[38px] sm:h-8 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#FF6A00] text-white shadow-xs'
+                            : 'bg-white border border-slate-200 text-slate-700 hover:border-[#FFD6BA] hover:bg-[#FFF8F3]'
+                        }`}
+                      >
+                        {f.icon}
+                        <span>{f.label}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-md text-[10px] leading-none ${
+                            active ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {countsByKind[f.id]}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Lista Vertical Clicável */}
+              <div className="divide-y divide-orange-100/80">
+                {filteredProfiles.length === 0 ? (
+                  <div className="p-10 text-center space-y-1.5">
+                    <Search className="w-7 h-7 text-slate-300 mx-auto" />
+                    <p className="text-xs font-extrabold text-slate-700">
+                      Nenhum cadastro encontrado para esta busca.
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Verifique o CPF/CNPJ digitado ou limpe o filtro de categoria.
+                    </p>
+                  </div>
+                ) : (
+                  filteredProfiles.map((item) => renderProfileRow(item, false))
+                )}
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       {/* ======================== LIGHTBOX DE VISUALIZAÇÃO DE DOCUMENTO / FOTO ======================== */}
