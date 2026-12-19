@@ -406,7 +406,7 @@ export const AdmCarouselAdsTab: React.FC<AdmCarouselAdsTabProps> = ({
       </div>
 
       {/* KPIs */}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
         <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
           <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
             Total no Carrossel

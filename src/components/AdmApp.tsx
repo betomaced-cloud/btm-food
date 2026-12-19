@@ -294,6 +294,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     () => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : false)
   );
   const sidebarRef = useRef<HTMLElement | null>(null);
+  const mobileDrawerRef = useRef<HTMLElement | null>(null);
+  const mobileMenuBtnRef = useRef<HTMLButtonElement | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
   // Fecha o Menu ADM automaticamente ao clicar/tocar fora dele ou pressionar Esc
@@ -301,12 +303,11 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     if (!sidebarOpen) return;
 
     const handleOutsideClick = (ev: MouseEvent | TouchEvent) => {
-      if (
-        sidebarRef.current &&
-        !sidebarRef.current.contains(ev.target as Node)
-      ) {
-        setSidebarOpen(false);
-      }
+      const target = ev.target as Node;
+      if (sidebarRef.current?.contains(target)) return;
+      if (mobileDrawerRef.current?.contains(target)) return;
+      if (mobileMenuBtnRef.current?.contains(target)) return;
+      setSidebarOpen(false);
     };
     const handleKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
@@ -1718,12 +1719,170 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   );
 
   return (
-    <div className="min-h-[calc(100vh-3rem)] bg-[#FFF8F3] text-slate-800 flex items-stretch">
-      {/* Unified Left Orange Sidebar with Menu ADM toggle + Tabs */}
+    <div className="min-h-[calc(100dvh-3rem)] bg-[#FFF8F3] text-slate-800 flex flex-col lg:flex-row items-stretch overflow-x-clip">
+      {/* Mobile ADM Top Bar + Horizontal Quick Tabs (< lg) */}
+      <div className="lg:hidden bg-white border-b border-[#FFD6BA] px-3 py-2.5 space-y-2 shadow-xs">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            ref={mobileMenuBtnRef}
+            type="button"
+            onClick={() => setSidebarOpen((prev) => !prev)}
+            aria-expanded={sidebarOpen}
+            aria-label={sidebarOpen ? 'Fechar Menu ADM' : 'Abrir Menu ADM'}
+            className="min-h-[44px] px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.98] text-white text-xs font-extrabold inline-flex items-center gap-2 shadow-xs transition-all shrink-0 cursor-pointer"
+          >
+            <Menu className="w-4 h-4 shrink-0" />
+            <span>Menu ADM</span>
+            {pendingCadastrosCount > 0 && (
+              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-black inline-flex items-center justify-center border border-white/70">
+                {pendingCadastrosCount}
+              </span>
+            )}
+          </button>
+
+          <div className="min-w-0 flex-1 text-right">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+              {isSocio
+                ? `Sócio · ${lockedCity || 'Cidade travada'}`
+                : customSession && !customSession.isAdmin
+                ? 'Colaborador'
+                : 'Administrador'}
+            </p>
+            <p className="text-xs font-extrabold text-slate-900 truncate">
+              {activeTab}
+            </p>
+          </div>
+        </div>
+
+        <div
+          className="flex items-center gap-1.5 overflow-x-auto pb-0.5 -mx-0.5 px-0.5"
+          role="tablist"
+          aria-label="Atalhos das abas do ADM"
+        >
+          {allowedTabs.map((tab) => {
+            const isActive = activeTab === tab;
+            const isAtendimentos = tab === 'Atendimentos';
+            return (
+              <button
+                key={`mob-strip-${tab}`}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => {
+                  if (isAtendimentos) {
+                    setAtendimentosResetTick((t) => t + 1);
+                  }
+                  setActiveTab(tab);
+                  setSidebarOpen(false);
+                }}
+                className={`min-h-[40px] px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  isActive
+                    ? 'bg-[#FF6A00] text-white shadow-xs'
+                    : 'bg-[#FFF4EC] text-slate-700 border border-[#FFD6BA] hover:bg-[#FFE6D4]'
+                }`}
+              >
+                {TAB_ICON_MAP[tab]}
+                <span>{tab}</span>
+                {tab === 'Cadastros' && pendingCadastrosCount > 0 && (
+                  <span
+                    className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-black inline-flex items-center justify-center ${
+                      isActive ? 'bg-white text-[#FF6A00]' : 'bg-red-600 text-white'
+                    }`}
+                  >
+                    {pendingCadastrosCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Mobile Slide-Over Drawer (< lg) */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden bg-slate-900/60 backdrop-blur-[1px] flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu Administrativo"
+          onClick={() => setSidebarOpen(false)}
+        >
+          <aside
+            ref={mobileDrawerRef}
+            onClick={(e) => e.stopPropagation()}
+            className="w-[82vw] max-w-[300px] h-full bg-[#FF6A00] text-white shadow-2xl flex flex-col"
+          >
+            <div className="px-4 py-3.5 border-b border-white/20 flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <p className="text-sm font-extrabold text-white truncate">
+                  {admNome}
+                </p>
+                <p className="text-[11px] font-medium text-white/90 truncate">
+                  {isSocio
+                    ? `Sócio · ${lockedCity || 'Cidade travada'}`
+                    : customSession && !customSession.isAdmin
+                    ? 'Colaborador'
+                    : 'Administrador'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                aria-label="Fechar Menu ADM"
+                className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <nav
+              className="flex-1 overflow-y-auto flex flex-col gap-1.5 p-3"
+              aria-label="Menu Administrativo Móvel"
+            >
+              {allowedTabs.map((tab) => {
+                const isActive = activeTab === tab;
+                const isAtendimentos = tab === 'Atendimentos';
+                return (
+                  <button
+                    key={`mob-drawer-${tab}`}
+                    type="button"
+                    onClick={() => {
+                      if (isAtendimentos) {
+                        setAtendimentosResetTick((t) => t + 1);
+                      }
+                      setActiveTab(tab);
+                      setSidebarOpen(false);
+                    }}
+                    className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-extrabold text-left transition-colors whitespace-nowrap cursor-pointer ${
+                      isActive
+                        ? isAtendimentos
+                          ? 'bg-white text-[#FF6A00] shadow-sm ring-2 ring-white'
+                          : 'bg-[#C24A00] text-white ring-1 ring-white/80 shadow-xs'
+                        : isAtendimentos
+                        ? 'bg-white/20 text-white ring-1 ring-white/70 hover:bg-white hover:text-[#FF6A00]'
+                        : 'text-white/95 hover:bg-white/15 hover:text-white'
+                    }`}
+                  >
+                    {TAB_ICON_MAP[tab]}
+                    <span className="truncate flex-1">{tab}</span>
+                    {tab === 'Cadastros' && pendingCadastrosCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[11px] font-black leading-none shadow-xs">
+                        {pendingCadastrosCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+        </div>
+      )}
+
+      {/* Desktop Left Orange Sidebar with Menu ADM toggle + Tabs (lg+) */}
       <aside
         ref={sidebarRef}
-        className={`shrink-0 bg-[#FF6A00] text-white border-r border-[#E55F00] flex flex-col sticky top-12 h-[calc(100vh-3rem)] transition-all duration-200 z-30 ${
-          sidebarOpen ? 'w-52 sm:w-56 shadow-lg' : 'w-14'
+        className={`hidden lg:flex shrink-0 bg-[#FF6A00] text-white border-r border-[#E55F00] flex-col sticky top-12 h-[calc(100vh-3rem)] transition-all duration-200 z-30 ${
+          sidebarOpen ? 'w-56 shadow-lg' : 'w-14'
         }`}
       >
         <div className="p-2 border-b border-white/20">
@@ -1797,7 +1956,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       </aside>
 
       {/* Main Content Area */}
-      <section className="flex-1 min-w-0 p-4 sm:p-6 max-w-7xl mx-auto w-full space-y-5">
+      <section className="flex-1 min-w-0 w-full max-w-7xl mx-auto p-3 sm:p-5 lg:p-6 space-y-4 sm:space-y-5 overflow-x-hidden">
         {isSocio && lockedCity && (
           <div className="bg-[#FFF4EC] border border-[#FF6A00]/40 rounded-xl px-4 py-2.5 flex items-center gap-2.5 text-xs text-slate-900 shadow-xs">
             <Lock className="w-4 h-4 text-[#FF6A00] shrink-0" />
@@ -1909,55 +2068,55 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             </div>
 
             {/* 4 Big Orange KPI Boxes Below */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-gradient-to-br from-[#FF6A00] to-[#EA580C] border border-[#E55F00] text-white rounded-xl p-5 shadow-xs">
-                <div className="flex items-center justify-between text-white/90">
-                  <span className="text-xs font-bold">Total de Lojas</span>
-                  <Store className="w-4 h-4 text-white" />
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+              <div className="bg-gradient-to-br from-[#FF6A00] to-[#EA580C] border border-[#E55F00] text-white rounded-xl p-3.5 sm:p-5 shadow-xs">
+                <div className="flex items-center justify-between gap-1 text-white/90">
+                  <span className="text-[11px] sm:text-xs font-bold leading-tight">Total de Lojas</span>
+                  <Store className="w-4 h-4 text-white shrink-0" />
                 </div>
-                <p className="text-3xl font-extrabold font-mono-num tabular-nums text-white mt-2">
+                <p className="text-2xl sm:text-3xl font-extrabold font-mono-num tabular-nums text-white mt-1.5 sm:mt-2">
                   {data.lojas.length}
                 </p>
-                <p className="text-[11px] text-white/85 mt-1">
+                <p className="text-[10px] sm:text-[11px] text-white/85 mt-1">
                   {data.lojas.filter((l) => l.ativa).length} ativas no app
                 </p>
               </div>
 
-              <div className="bg-gradient-to-br from-[#FF6A00] to-[#EA580C] border border-[#E55F00] text-white rounded-xl p-5 shadow-xs">
-                <div className="flex items-center justify-between text-white/90">
-                  <span className="text-xs font-bold">Total de Entregadores</span>
-                  <Motorbike className="w-4 h-4 text-white" />
+              <div className="bg-gradient-to-br from-[#FF6A00] to-[#EA580C] border border-[#E55F00] text-white rounded-xl p-3.5 sm:p-5 shadow-xs">
+                <div className="flex items-center justify-between gap-1 text-white/90">
+                  <span className="text-[11px] sm:text-xs font-bold leading-tight">Total de Entregadores</span>
+                  <Motorbike className="w-4 h-4 text-white shrink-0" />
                 </div>
-                <p className="text-3xl font-extrabold font-mono-num tabular-nums text-white mt-2">
+                <p className="text-2xl sm:text-3xl font-extrabold font-mono-num tabular-nums text-white mt-1.5 sm:mt-2">
                   {data.entregadores.length}
                 </p>
-                <p className="text-[11px] text-white/85 mt-1">
+                <p className="text-[10px] sm:text-[11px] text-white/85 mt-1">
                   {overviewOnlineDriversCount} online agora
                 </p>
               </div>
 
-              <div className="bg-gradient-to-br from-[#FF6A00] to-[#EA580C] border border-[#E55F00] text-white rounded-xl p-5 shadow-xs">
-                <div className="flex items-center justify-between text-white/90">
-                  <span className="text-xs font-bold">Total de Clientes</span>
-                  <Users className="w-4 h-4 text-white" />
+              <div className="bg-gradient-to-br from-[#FF6A00] to-[#EA580C] border border-[#E55F00] text-white rounded-xl p-3.5 sm:p-5 shadow-xs">
+                <div className="flex items-center justify-between gap-1 text-white/90">
+                  <span className="text-[11px] sm:text-xs font-bold leading-tight">Total de Clientes</span>
+                  <Users className="w-4 h-4 text-white shrink-0" />
                 </div>
-                <p className="text-3xl font-extrabold font-mono-num tabular-nums text-white mt-2">
+                <p className="text-2xl sm:text-3xl font-extrabold font-mono-num tabular-nums text-white mt-1.5 sm:mt-2">
                   {data.clientes.length}
                 </p>
-                <p className="text-[11px] text-white/85 mt-1">
+                <p className="text-[10px] sm:text-[11px] text-white/85 mt-1">
                   {data.clientes.filter((c) => !c.bloqueado).length} ativos
                 </p>
               </div>
 
-              <div className="bg-gradient-to-br from-[#FF6A00] to-[#EA580C] border border-[#E55F00] text-white rounded-xl p-5 shadow-xs">
-                <div className="flex items-center justify-between text-white/90">
-                  <span className="text-xs font-bold">Total de Pedidos Hoje</span>
-                  <ClipboardList className="w-4 h-4 text-white" />
+              <div className="bg-gradient-to-br from-[#FF6A00] to-[#EA580C] border border-[#E55F00] text-white rounded-xl p-3.5 sm:p-5 shadow-xs">
+                <div className="flex items-center justify-between gap-1 text-white/90">
+                  <span className="text-[11px] sm:text-xs font-bold leading-tight">Total de Pedidos Hoje</span>
+                  <ClipboardList className="w-4 h-4 text-white shrink-0" />
                 </div>
-                <p className="text-3xl font-extrabold font-mono-num tabular-nums text-white mt-2">
+                <p className="text-2xl sm:text-3xl font-extrabold font-mono-num tabular-nums text-white mt-1.5 sm:mt-2">
                   {ordersTodayCount}
                 </p>
-                <p className="text-[11px] text-white/85 mt-1">
+                <p className="text-[10px] sm:text-[11px] text-white/85 mt-1">
                   {data.pedidos.length} pedidos acumulados
                 </p>
               </div>
@@ -2255,7 +2414,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
                     Alcance do Cupom *
                   </label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     {(
                       [
                         { id: 'ALL', label: 'Todas as lojas' },
@@ -2273,7 +2432,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                           }
                           setCouponScopeMode(opt.id);
                         }}
-                        className={`h-9 px-2 rounded-lg text-[11px] font-bold transition-colors ${
+                        className={`min-h-[40px] sm:h-9 px-3 sm:px-2 rounded-lg text-xs sm:text-[11px] font-bold transition-colors ${
                           couponScopeMode === opt.id
                             ? 'bg-[#C24A00] text-white ring-2 ring-[#FF6A00]'
                             : 'bg-[#FF6A00]/85 hover:bg-[#FF6A00] text-white'
@@ -2939,28 +3098,28 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             </div>
 
             {/* Resumo KPIs */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                <p className="text-[11px] font-bold text-slate-500 uppercase">Total gerados</p>
-                <p className="text-2xl font-extrabold text-slate-900 font-mono-num mt-1">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+              <div className="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4">
+                <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase">Total gerados</p>
+                <p className="text-xl sm:text-2xl font-extrabold text-slate-900 font-mono-num mt-1">
                   {giftCardsList.length}
                 </p>
               </div>
-              <div className="bg-white rounded-2xl border border-emerald-200 p-4">
-                <p className="text-[11px] font-bold text-emerald-700 uppercase">Disponíveis</p>
-                <p className="text-2xl font-extrabold text-emerald-700 font-mono-num mt-1">
+              <div className="bg-white rounded-2xl border border-emerald-200 p-3 sm:p-4">
+                <p className="text-[10px] sm:text-[11px] font-bold text-emerald-700 uppercase">Disponíveis</p>
+                <p className="text-xl sm:text-2xl font-extrabold text-emerald-700 font-mono-num mt-1">
                   {giftCardsList.filter((c) => !c.usado && c.ativo).length}
                 </p>
               </div>
-              <div className="bg-white rounded-2xl border border-orange-200 p-4">
-                <p className="text-[11px] font-bold text-[#FF6A00] uppercase">Já usados</p>
-                <p className="text-2xl font-extrabold text-[#FF6A00] font-mono-num mt-1">
+              <div className="bg-white rounded-2xl border border-orange-200 p-3 sm:p-4">
+                <p className="text-[10px] sm:text-[11px] font-bold text-[#FF6A00] uppercase">Já usados</p>
+                <p className="text-xl sm:text-2xl font-extrabold text-[#FF6A00] font-mono-num mt-1">
                   {giftCardsList.filter((c) => c.usado).length}
                 </p>
               </div>
-              <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                <p className="text-[11px] font-bold text-slate-500 uppercase">Valor resgatado</p>
-                <p className="text-2xl font-extrabold text-slate-900 font-mono-num mt-1">
+              <div className="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4">
+                <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase">Valor resgatado</p>
+                <p className="text-xl sm:text-2xl font-extrabold text-slate-900 font-mono-num mt-1">
                   {formatBRL(
                     giftCardsList
                       .filter((c) => c.usado)
@@ -3254,9 +3413,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
             {/* Modal de Impressão do Cartão Presente BTM */}
             {printingGiftCard && (
-              <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-                <div className="bg-white rounded-3xl border-2 border-[#FF6A00] w-full max-w-md shadow-2xl overflow-hidden">
-                  <div className="bg-[#FF6A00] text-white px-5 py-4 flex items-center justify-between print:hidden">
+              <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4">
+                <div className="bg-white rounded-3xl border-2 border-[#FF6A00] w-full max-w-md shadow-2xl overflow-hidden apk-modal-card">
+                  <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between print:hidden shrink-0">
                     <div className="flex items-center gap-2">
                       <Gift className="w-5 h-5" />
                       <h3 className="text-sm font-extrabold">
@@ -4849,9 +5008,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
       {/* Meu Perfil ADM Modal */}
       {profileModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-sm w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-sm w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <span className="text-sm font-extrabold">Meu Perfil</span>
               <button
                 type="button"
@@ -4893,9 +5052,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
       {/* Add Store Modal */}
       {addLojaOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-lg w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[90vh] flex flex-col">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between shrink-0">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-lg w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <span className="text-sm font-extrabold">ADICIONAR LOJA</span>
               <button
                 type="button"
@@ -5259,9 +5418,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
       {/* Store Gear Modal */}
       {activeGearLoja && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <div className="min-w-0">
                 <p className="text-xs font-bold text-white/85">Engrenagem da Loja</p>
                 <h3 className="text-sm font-extrabold truncate">
@@ -5271,13 +5430,13 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               <button
                 type="button"
                 onClick={() => setLojaGearId(null)}
-                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center"
+                className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-5 space-y-3">
+            <div className="p-4 sm:p-5 space-y-3 overflow-y-auto apk-modal-scroll">
               {lojaGearMode === 'MENU' && (
                 <div className="space-y-2">
                   <button
@@ -5601,9 +5760,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
       {/* Add Driver Modal */}
       {addDriverOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-lg w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[90vh] flex flex-col">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between shrink-0">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-lg w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <span className="text-sm font-extrabold">CADASTRAR ENTREGADOR</span>
               <button
                 type="button"
@@ -5877,9 +6036,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
       {/* Finalize Order Modal (Destravar entregador) */}
       {finalizeOrderOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-lg w-full bg-white rounded-2xl border border-[#FFD6BA] overflow-hidden shadow-2xl max-h-[85vh] flex flex-col">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between shrink-0">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-lg w-full bg-white rounded-2xl border border-[#FFD6BA] overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-sm font-extrabold">FINALIZAR PEDIDO</h3>
                 <p className="text-[11px] text-white/90">
@@ -5951,9 +6110,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
       {/* Driver Gear Modal */}
       {activeGearDriver && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[90vh] flex flex-col">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between shrink-0">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <div className="min-w-0">
                 <p className="text-xs font-bold text-white/85">
                   Engrenagem do Entregador
@@ -6230,9 +6389,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
       {/* Client Gear Modal */}
       {activeGearCliente && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[88vh] flex flex-col">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between shrink-0">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <div className="min-w-0">
                 <p className="text-xs font-bold text-white/85">Opções do Cliente</p>
                 <h3 className="text-sm font-extrabold truncate">
@@ -6361,9 +6520,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
       {/* Client Personal Coupon Modal */}
       {clientCouponTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <div>
                 <p className="text-[11px] font-bold text-white/85">
                   Cupom Individual
@@ -6508,9 +6667,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
       {/* Edit Collaborator Permissions Modal */}
       {editPermsColab && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <span className="text-sm font-extrabold">
                 Permissões — {editPermsColab.nome}
               </span>
@@ -6570,9 +6729,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
       {/* Targeted Notification Modal (from Gear) */}
       {notifyTargetModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <div className="min-w-0">
                 <p className="text-[11px] font-bold text-white/85">
                   Enviar no Sininho ({notifyTargetModal.portal})
@@ -6649,9 +6808,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
       {/* ADM Password Prompt Modal (for sensitive gear / socio delete) */}
       {pwdModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4">
-          <div className="max-w-sm w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-sm w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <span className="text-sm font-extrabold flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-white" />
                 Confirmação do ADM
@@ -6731,9 +6890,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
       {/* Temp Password Generated Modal */}
       {tempPwdDialog && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-sm w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-sm w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xl apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <span className="text-sm font-extrabold">Senha Provisória Gerada</span>
               <button
                 type="button"
@@ -6779,9 +6938,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       )}
       {/* Tirar da Reserva Confirmation Modal */}
       {unreserveConfirmDriver && (
-        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl border border-[#FFD6BA] overflow-hidden shadow-2xl">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-[#FFD6BA] overflow-hidden shadow-2xl apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <span className="text-sm font-extrabold">
                 Confirmar Liberação da Reserva
               </span>
@@ -6859,9 +7018,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
       {/* Edit Sócio Modal (Cidade Travada & Permissões) */}
       {editingSocio && (
-        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl border border-[#FFD6BA] overflow-hidden shadow-2xl max-h-[90vh] flex flex-col">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between shrink-0">
+        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-[#FFD6BA] overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <div className="min-w-0">
                 <p className="text-[11px] font-bold text-white/85">
                   Permissões e Cidade do Sócio
@@ -7040,9 +7199,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
       {/* ======================== MODAL: EXCLUSÃO INDIVIDUAL 1 POR VEZ (CONFIRMAÇÃO + SENHA ADM) ======================== */}
       {deleteEntityTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4">
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-red-200 overflow-hidden apk-modal-card">
-            <div className="px-5 py-4 bg-red-600 text-white flex items-center justify-between gap-3">
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-red-600 text-white flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <AlertTriangle className="w-5 h-5 shrink-0" />
                 <div className="min-w-0">

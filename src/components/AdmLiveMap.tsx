@@ -1419,8 +1419,8 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+            <div className="flex items-center gap-2 w-full sm:w-auto">
               <label className="text-xs font-bold text-[#FF6A00] whitespace-nowrap">
                 Visualizar:
               </label>
@@ -1446,7 +1446,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                     }
                   }
                 }}
-                className="h-9 px-3 rounded-xl border border-[#FFD6BA] text-xs font-semibold bg-white text-neutral-800 focus:outline-none focus:border-[#FF6A00] max-w-[230px]"
+                className="flex-1 sm:flex-none h-10 sm:h-9 px-3 rounded-xl border border-[#FFD6BA] text-xs font-semibold bg-white text-neutral-800 focus:outline-none focus:border-[#FF6A00] w-full sm:max-w-[230px]"
               >
                 <option value={0}>
                   Todas as lojas ({realLojas.length})
@@ -1799,7 +1799,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-12">
         {/* Map Viewport */}
-        <div className="lg:col-span-8 h-[520px] lg:h-[600px] relative bg-[#FFF0E6]">
+        <div className="lg:col-span-8 h-[380px] sm:h-[500px] lg:h-[600px] relative bg-[#FFF0E6]">
           {Boolean((import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim()) ? (
             <GoogleMap
               defaultCenter={initialCenter}
@@ -2497,9 +2497,9 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
 
       {/* Modal: Confirmar alteração de cobertura global com PIN ADM (4 dígitos) */}
       {globalPinModalOpen && pendingGlobalCoverage && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-white rounded-2xl border border-[#FFD6BA] shadow-2xl overflow-hidden">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="w-full max-w-sm bg-white rounded-2xl border border-[#FFD6BA] shadow-2xl overflow-hidden apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <Lock className="w-4 h-4" />
                 <span className="text-sm font-extrabold">
@@ -2522,7 +2522,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
 
             <form
               onSubmit={(e) => void handleConfirmGlobalCoverageWithPin(e)}
-              className="p-5 space-y-4"
+              className="p-4 sm:p-5 space-y-4 overflow-y-auto apk-modal-scroll"
             >
               <div className="rounded-xl bg-[#FFF8F2] border border-[#FFD6BA] p-3 text-xs space-y-1.5">
                 <p className="font-bold text-slate-800">
@@ -2627,9 +2627,9 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
 
       {/* Modal: Editar cobertura específica de uma loja (entregador + radar/entrega) com PIN ADM (4 dígitos) */}
       {editingStoreCoverageLoja && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white rounded-2xl border border-[#FFD6BA] shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
-            <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between shrink-0">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="w-full max-w-md bg-white rounded-2xl border border-[#FFD6BA] shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <Store className="w-4 h-4 shrink-0" />

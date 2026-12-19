@@ -656,7 +656,7 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
           type="button"
           onClick={() => void Promise.all([loadReviews(), onRefreshBootstrap()])}
           disabled={loadingReviews}
-          className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-extrabold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          className="w-full sm:w-auto min-h-[42px] sm:h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-extrabold text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loadingReviews ? 'animate-spin' : ''}`} />
           Atualizar fila
@@ -665,12 +665,12 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
 
       {/* ======================== SEÇÃO 1: FILA DE APROVAÇÃO ======================== */}
       <div className="bg-white border-2 border-[#FFD6BA] rounded-2xl overflow-hidden shadow-xs">
-        <div className="bg-gradient-to-r from-[#FFF3E8] to-[#FFF9F4] px-4 py-3.5 border-b border-[#FFD6BA] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+        <div className="bg-gradient-to-r from-[#FFF3E8] to-[#FFF9F4] px-3.5 sm:px-4 py-3.5 border-b border-[#FFD6BA] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-[#FF6A00] text-white flex items-center justify-center shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 className="text-sm font-extrabold text-slate-900">
                 Fila de Aprovação — Lojas e Entregadores
               </h2>
@@ -680,11 +680,11 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setQueueTab('EM_ANALISE')}
-              className={`h-8 px-3 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              className={`flex-1 sm:flex-none min-h-[40px] sm:h-8 px-3 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                 queueTab === 'EM_ANALISE'
                   ? 'bg-[#FF6A00] text-white shadow-xs'
                   : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
@@ -696,7 +696,7 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
             <button
               type="button"
               onClick={() => setQueueTab('PENDENCIA_ASSINATURA')}
-              className={`h-8 px-3 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              className={`flex-1 sm:flex-none min-h-[40px] sm:h-8 px-3 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                 queueTab === 'PENDENCIA_ASSINATURA'
                   ? 'bg-red-600 text-white shadow-xs'
                   : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
@@ -798,7 +798,7 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
                   <button
                     type="button"
                     onClick={() => openProfile(item)}
-                    className="h-9 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
+                    className="w-full sm:w-auto min-h-[42px] sm:h-9 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
                   >
                     <FileCheck2 className="w-4 h-4" />
                     Conferir e Decidir
@@ -958,32 +958,32 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
       {/* ======================== MODAL: FICHA COMPLETA DO PERFIL ======================== */}
       {selectedProfile && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-5"
           onClick={() => setSelectedKey(null)}
         >
           <div
-            className="w-full max-w-4xl max-h-[92vh] bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col"
+            className="w-full max-w-4xl max-h-[94dvh] sm:max-h-[92vh] bg-white rounded-t-3xl sm:rounded-3xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col apk-modal-card"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header do Modal */}
-            <div className="bg-gradient-to-r from-[#FF6A00] to-[#FF8533] text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
+            <div className="bg-gradient-to-r from-[#FF6A00] to-[#FF8533] text-white px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-11 h-11 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
                   {selectedProfile.kind === 'LOJA' ? (
-                    <Store className="w-6 h-6" />
+                    <Store className="w-5 h-5 sm:w-6 sm:h-6" />
                   ) : selectedProfile.kind === 'ENTREGADOR' ? (
-                    <Truck className="w-6 h-6" />
+                    <Truck className="w-5 h-5 sm:w-6 sm:h-6" />
                   ) : selectedProfile.kind === 'FUNCIONARIO' ? (
-                    <Briefcase className="w-6 h-6" />
+                    <Briefcase className="w-5 h-5 sm:w-6 sm:h-6" />
                   ) : (
-                    <User className="w-6 h-6" />
+                    <User className="w-5 h-5 sm:w-6 sm:h-6" />
                   )}
                 </div>
                 <div className="min-w-0">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-white/85">
+                  <p className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-white/85">
                     Ficha Cadastral Completa · #{selectedProfile.id}
                   </p>
-                  <h3 className="text-base sm:text-lg font-black truncate">
+                  <h3 className="text-sm sm:text-lg font-black truncate">
                     {selectedProfile.nome}
                   </h3>
                 </div>
@@ -991,7 +991,7 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedKey(null)}
-                className="w-9 h-9 rounded-xl bg-white/20 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer shrink-0"
+                className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-white/20 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer shrink-0"
                 aria-label="Fechar ficha"
               >
                 <X className="w-5 h-5" />
@@ -999,7 +999,7 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
             </div>
 
             {/* Corpo Rolável */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-5 bg-slate-50/50">
+            <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4 sm:space-y-5 bg-slate-50/50 apk-modal-scroll">
               {/* Resumo Principal + Foto */}
               <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row gap-4 items-start">
                 <div className="relative group shrink-0">
@@ -1409,7 +1409,7 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 pt-1">
                     <button
                       type="button"
                       disabled={decisionBusy}
@@ -1421,9 +1421,9 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
                           selectedProfile.nome
                         )
                       }
-                      className="h-10 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 shadow-xs"
+                      className="min-h-[44px] sm:h-10 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-xs"
                     >
-                      <CheckCircle2 className="w-4 h-4" />
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
                       {decisionBusy ? 'Salvando...' : 'Aprovar Cadastro (Liberar Acesso)'}
                     </button>
 
@@ -1438,9 +1438,9 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
                           selectedProfile.nome
                         )
                       }
-                      className="h-10 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 shadow-xs"
+                      className="min-h-[44px] sm:h-10 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-xs"
                     >
-                      <Send className="w-4 h-4" />
+                      <Send className="w-4 h-4 shrink-0" />
                       Recusar com Motivo (Aguardar Novo Envio)
                     </button>
 
@@ -1456,9 +1456,9 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
                             selectedProfile.nome
                           )
                         }
-                        className="h-10 px-3.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        className="min-h-[44px] sm:h-10 px-3.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
-                        <Clock className="w-4 h-4" />
+                        <Clock className="w-4 h-4 shrink-0" />
                         Voltar para Em análise
                       </button>
                     )}
@@ -1473,11 +1473,11 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
       {/* ======================== LIGHTBOX DE VISUALIZAÇÃO DE DOCUMENTO / FOTO ======================== */}
       {lightbox && (
         <div
-          className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+          className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-6"
           onClick={() => setLightbox(null)}
         >
           <div
-            className="max-w-4xl w-full bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+            className="max-w-4xl w-full bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden max-h-[94dvh] sm:max-h-[92vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-[#FF6A00] text-white px-4 py-3 flex items-center justify-between gap-2">

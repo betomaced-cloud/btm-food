@@ -7332,15 +7332,16 @@ const BtmfoodWorkspace: React.FC = () => {
       {!isEntregadorFaceGateActive && (
       <header className="sticky top-0 z-40 w-full bg-[#FF6A00] text-white">
         {isAdmPortal ? (
-          <div className="max-w-[1440px] mx-auto px-3 sm:px-5 h-12 flex items-center justify-between gap-2 sm:gap-3">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="max-w-[1440px] mx-auto px-2.5 sm:px-5 h-12 sm:h-13 flex items-center justify-between gap-1.5 sm:gap-3">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <img
                 src={BTMFOOD_ICON_ADM_URL}
                 alt="BTM Área Administrativa"
-                className="w-9 h-9 object-contain drop-shadow-xs shrink-0"
+                className="w-8 h-8 sm:w-9 sm:h-9 object-contain drop-shadow-xs shrink-0"
               />
               <span className="font-display text-sm sm:text-base font-extrabold tracking-tight text-white truncate">
-                BTM Área Administrativa
+                <span className="sm:hidden">BTM ADM</span>
+                <span className="hidden sm:inline">BTM Área Administrativa</span>
               </span>
               {canManageMaintenance && (
                 <button
@@ -7353,7 +7354,7 @@ const BtmfoodWorkspace: React.FC = () => {
                       : 'App funcionando normalmente (OFF). Clique para ativar manutenção'
                   }
                   onClick={() => void handleToggleMaintenance()}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white hover:bg-white/95 active:scale-95 transition-all text-[11px] font-black tracking-wide shrink-0 shadow-xs cursor-pointer disabled:opacity-60 ${
+                  className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-full bg-white hover:bg-white/95 active:scale-95 transition-all text-[10px] sm:text-[11px] font-black tracking-wide shrink-0 shadow-xs cursor-pointer disabled:opacity-60 ${
                     maintenanceMode ? 'text-amber-700' : 'text-emerald-700'
                   }`}
                   title={
@@ -7363,7 +7364,7 @@ const BtmfoodWorkspace: React.FC = () => {
                   }
                 >
                   <span
-                    className={`w-2.5 h-2.5 rounded-full inline-block shrink-0 ${
+                    className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full inline-block shrink-0 ${
                       maintenanceMode
                         ? 'bg-amber-400 animate-pulse'
                         : 'bg-emerald-500'
@@ -7374,14 +7375,14 @@ const BtmfoodWorkspace: React.FC = () => {
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               {renderEditAppSwitcher()}
               <button
                 type="button"
                 aria-label="Voltar para Meu Painel"
                 title="Meu Painel"
                 onClick={() => setMenuSignal({ type: 'ADM_HOME', tick: Date.now() })}
-                className="w-9 h-9 rounded-lg bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center transition-colors"
+                className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center transition-colors shrink-0"
               >
                 <Home className="w-4 h-4 text-white" />
               </button>

@@ -1989,22 +1989,22 @@ export function AdmAtendimentosTab({
 
         {entregadorTab === 'ENTREGAS' && (
           <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-3">
-              <div className="bg-white border border-orange-100 rounded-2xl p-4 text-center shadow-xs">
-                <p className="text-[11px] font-bold text-slate-500">Hoje</p>
-                <p className="text-2xl font-extrabold font-mono-num tabular-nums text-[#FF6A00] mt-0.5">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <div className="bg-white border border-orange-100 rounded-2xl p-2.5 sm:p-4 text-center shadow-xs">
+                <p className="text-[10px] sm:text-[11px] font-bold text-slate-500">Hoje</p>
+                <p className="text-xl sm:text-2xl font-extrabold font-mono-num tabular-nums text-[#FF6A00] mt-0.5">
                   {entregasHoje}
                 </p>
               </div>
-              <div className="bg-white border border-orange-100 rounded-2xl p-4 text-center shadow-xs">
-                <p className="text-[11px] font-bold text-slate-500">Essa semana</p>
-                <p className="text-2xl font-extrabold font-mono-num tabular-nums text-slate-900 mt-0.5">
+              <div className="bg-white border border-orange-100 rounded-2xl p-2.5 sm:p-4 text-center shadow-xs">
+                <p className="text-[10px] sm:text-[11px] font-bold text-slate-500">Essa semana</p>
+                <p className="text-xl sm:text-2xl font-extrabold font-mono-num tabular-nums text-slate-900 mt-0.5">
                   {entregasSemana}
                 </p>
               </div>
-              <div className="bg-white border border-orange-100 rounded-2xl p-4 text-center shadow-xs">
-                <p className="text-[11px] font-bold text-slate-500">Esse mês</p>
-                <p className="text-2xl font-extrabold font-mono-num tabular-nums text-emerald-700 mt-0.5">
+              <div className="bg-white border border-orange-100 rounded-2xl p-2.5 sm:p-4 text-center shadow-xs">
+                <p className="text-[10px] sm:text-[11px] font-bold text-slate-500">Esse mês</p>
+                <p className="text-xl sm:text-2xl font-extrabold font-mono-num tabular-nums text-emerald-700 mt-0.5">
                   {entregasMes}
                 </p>
               </div>
@@ -2880,11 +2880,11 @@ export function AdmAtendimentosTab({
                           </div>
                         </button>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center justify-end gap-2 w-full sm:w-auto shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-orange-100/70">
                           <button
                             type="button"
                             onClick={() => openLojaDetail(l.id)}
-                            className="h-9 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                            className="flex-1 sm:flex-none h-10 sm:h-9 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <span>Abrir</span>
                             <ChevronRight className="w-3.5 h-3.5" />
@@ -2893,7 +2893,7 @@ export function AdmAtendimentosTab({
                             type="button"
                             aria-label={`Configurações de ${l.nome}`}
                             onClick={() => onOpenLojaGear(l)}
-                            className="w-9 h-9 rounded-xl border border-orange-200 text-[#FF6A00] hover:bg-orange-50 flex items-center justify-center cursor-pointer"
+                            className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl border border-orange-200 text-[#FF6A00] hover:bg-orange-50 flex items-center justify-center cursor-pointer"
                             title="Configurações avançadas da loja"
                           >
                             <Settings className="w-4 h-4" />
@@ -2904,7 +2904,7 @@ export function AdmAtendimentosTab({
                               aria-label={`Excluir ${l.nome}`}
                               title="Excluir apenas esta loja (1 por vez)"
                               onClick={() => onOpenDeleteLoja(l)}
-                              className="w-9 h-9 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer"
+                              className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -2979,11 +2979,11 @@ export function AdmAtendimentosTab({
                           </div>
                         </button>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center justify-end gap-2 w-full sm:w-auto shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-orange-100/70">
                           <button
                             type="button"
                             onClick={() => openClienteDetail(cli.id)}
-                            className="h-9 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                            className="flex-1 sm:flex-none h-10 sm:h-9 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <span>Abrir</span>
                             <ChevronRight className="w-3.5 h-3.5" />
@@ -2992,7 +2992,7 @@ export function AdmAtendimentosTab({
                             type="button"
                             title="Dar Cupom para este cliente"
                             onClick={() => onOpenClientCoupon(cli)}
-                            className="w-9 h-9 rounded-xl border border-orange-200 text-[#FF6A00] hover:bg-orange-50 flex items-center justify-center cursor-pointer"
+                            className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl border border-orange-200 text-[#FF6A00] hover:bg-orange-50 flex items-center justify-center cursor-pointer"
                           >
                             <Award className="w-4 h-4" />
                           </button>
@@ -3000,7 +3000,7 @@ export function AdmAtendimentosTab({
                             type="button"
                             title="Opções avançadas do cliente"
                             onClick={() => onOpenClientGear(cli)}
-                            className="w-9 h-9 rounded-xl border border-orange-200 text-[#FF6A00] hover:bg-orange-50 flex items-center justify-center cursor-pointer"
+                            className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl border border-orange-200 text-[#FF6A00] hover:bg-orange-50 flex items-center justify-center cursor-pointer"
                           >
                             <Settings className="w-4 h-4" />
                           </button>
@@ -3008,7 +3008,7 @@ export function AdmAtendimentosTab({
                             type="button"
                             title="Excluir cliente"
                             onClick={() => onOpenDeleteClient(cli)}
-                            className="w-9 h-9 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer"
+                            className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -3164,11 +3164,11 @@ export function AdmAtendimentosTab({
                           </div>
                         </button>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center justify-end gap-2 w-full sm:w-auto shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-orange-100/70">
                           <button
                             type="button"
                             onClick={() => openEntregadorDetail(ent.id)}
-                            className="h-9 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                            className="flex-1 sm:flex-none h-10 sm:h-9 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <span>Abrir</span>
                             <ChevronRight className="w-3.5 h-3.5" />
@@ -3177,7 +3177,7 @@ export function AdmAtendimentosTab({
                             type="button"
                             aria-label={`Opções de ${ent.nome}`}
                             onClick={() => onOpenDriverGear(ent)}
-                            className="w-9 h-9 rounded-xl border border-orange-200 text-[#FF6A00] hover:bg-orange-50 flex items-center justify-center cursor-pointer"
+                            className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl border border-orange-200 text-[#FF6A00] hover:bg-orange-50 flex items-center justify-center cursor-pointer"
                             title="Opções avançadas do entregador"
                           >
                             <Settings className="w-4 h-4" />
@@ -3188,7 +3188,7 @@ export function AdmAtendimentosTab({
                               aria-label={`Excluir ${ent.nome}`}
                               title="Excluir apenas este entregador (1 por vez)"
                               onClick={() => onOpenDeleteDriver(ent)}
-                              className="w-9 h-9 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer"
+                              className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -3355,13 +3355,13 @@ export function AdmAtendimentosTab({
       {/* ==================== MODAL: EDITAR / DAR / ZERAR SALDO (COM CONFIRMAÇÃO OBRIGATÓRIA) ==================== */}
       {saldoModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-2 sm:p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-xl border border-orange-200">
-            <div className="bg-[#FF6A00] text-white px-5 py-4 flex items-center justify-between gap-2">
-              <div>
+          <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-xl border border-orange-200 apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
                 <h3 className="text-base font-extrabold">
                   {saldoModal.operacao === 'DAR'
                     ? 'Dar Saldo'
@@ -3374,14 +3374,14 @@ export function AdmAtendimentosTab({
               <button
                 type="button"
                 onClick={() => setSaldoModal(null)}
-                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {!saldoConfirmStep ? (
-              <form onSubmit={handleProceedSaldoConfirm} className="p-5 space-y-4">
+              <form onSubmit={handleProceedSaldoConfirm} className="p-4 sm:p-5 space-y-4 overflow-y-auto apk-modal-scroll">
                 <div className="rounded-xl bg-[#FFF8F3] border border-orange-100 p-3 flex items-center justify-between text-xs">
                   <span className="text-slate-600 font-semibold">Saldo atual:</span>
                   <span className="text-base font-extrabold font-mono-num text-[#FF6A00]">
@@ -3437,7 +3437,7 @@ export function AdmAtendimentosTab({
                 </div>
               </form>
             ) : (
-              <div className="p-5 space-y-4">
+              <div className="p-4 sm:p-5 space-y-4 overflow-y-auto apk-modal-scroll">
                 <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 space-y-2">
                   <div className="flex items-start gap-2.5">
                     <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
@@ -3511,13 +3511,13 @@ export function AdmAtendimentosTab({
       {/* ==================== MODAL: PAGAR LOJA / ENTREGADOR ==================== */}
       {payModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-2 sm:p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-xl border border-orange-200">
-            <div className="bg-[#FF6A00] text-white px-5 py-4 flex items-center justify-between gap-2">
-              <div>
+          <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-xl border border-orange-200 apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
                 <h3 className="text-base font-extrabold">
                   {payModal.tipo === 'LOJA' ? 'Pagar Loja' : 'Pagar Entregador'}
                 </h3>
@@ -3526,13 +3526,13 @@ export function AdmAtendimentosTab({
               <button
                 type="button"
                 onClick={() => setPayModal(null)}
-                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto apk-modal-scroll">
               <div className="rounded-xl bg-[#FFF8F3] border border-orange-200 p-3.5 space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-slate-600">Chave Pix:</span>
@@ -3642,24 +3642,24 @@ export function AdmAtendimentosTab({
       {/* ==================== MODAL: CONFIRMAR BLOQUEIO ==================== */}
       {blockModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-2 sm:p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white rounded-2xl max-w-sm w-full overflow-hidden shadow-xl border border-orange-200">
-            <div className="bg-[#FF6A00] text-white px-5 py-4 flex items-center justify-between">
+          <div className="bg-white rounded-2xl max-w-sm w-full overflow-hidden shadow-xl border border-orange-200 apk-modal-card">
+            <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between shrink-0">
               <h3 className="text-base font-extrabold">
                 {blockModal.currentlyBlocked ? 'Desbloquear cadastro' : 'Bloquear cadastro'}
               </h3>
               <button
                 type="button"
                 onClick={() => setBlockModal(null)}
-                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 space-y-4">
+            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto apk-modal-scroll">
               <p className="text-sm font-bold text-slate-800">
                 Tem certeza que quer{' '}
                 {blockModal.currentlyBlocked ? 'desbloquear' : 'bloquear'}{' '}

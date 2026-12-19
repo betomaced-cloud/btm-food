@@ -2643,11 +2643,11 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setAjusteOpen(true)}
-            className="h-9 px-3.5 rounded-lg bg-[#FFF4EC] hover:bg-[#FFE6D4] border border-[#FF6A00]/40 text-xs font-extrabold text-[#FF6A00] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex-1 sm:flex-none min-h-[42px] sm:h-9 px-3.5 rounded-lg bg-[#FFF4EC] hover:bg-[#FFE6D4] border border-[#FF6A00]/40 text-xs font-extrabold text-[#FF6A00] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Settings className="w-4 h-4" />
             Ajuste Financeiro
@@ -2656,7 +2656,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           <button
             type="button"
             onClick={onLockCaixa}
-            className="h-9 px-3.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-xs font-bold text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex-1 sm:flex-none min-h-[42px] sm:h-9 px-3.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Lock className="w-3.5 h-3.5" />
             Bloquear
@@ -2792,13 +2792,13 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           )}
 
           {/* Barra principal de conciliação contábil: Saldo em Caixa vs Lucro BTM */}
-          <div className="rounded-2xl bg-gradient-to-r from-[#FF6A00] to-[#EA580C] text-white p-5 shadow-sm space-y-4">
+          <div className="rounded-2xl bg-gradient-to-r from-[#FF6A00] to-[#EA580C] text-white p-4 sm:p-5 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-wider text-orange-100">
                   Saldo Disponível em Caixa
                 </p>
-                <p className="text-3xl font-black font-mono-num tabular-nums mt-0.5">
+                <p className="text-2xl sm:text-3xl font-black font-mono-num tabular-nums mt-0.5">
                   {formatBRL(metrics.saldoEmCaixaCents / 100)}
                 </p>
                 <p className="text-[11px] text-orange-100 mt-0.5">
@@ -4127,7 +4127,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
               ))}
             </div>
 
-            <div className="relative flex-1 min-w-[220px] max-w-sm">
+            <div className="relative flex-1 min-w-0 w-full sm:min-w-[220px] max-w-sm">
               <Search className="w-4 h-4 text-[#FF6A00] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -4620,9 +4620,9 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             ? lojaCustomerPayMap.get(payModal.id)
             : driverCustomerPayMap.get(payModal.id);
         return (
-          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-            <div className="max-w-md w-full bg-white rounded-2xl border border-orange-200 overflow-hidden shadow-2xl max-h-[92vh] overflow-y-auto">
-              <div className="bg-[#FF6A00] text-white px-5 py-3.5 flex items-center justify-between">
+          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+            <div className="max-w-md w-full bg-white rounded-2xl border border-orange-200 overflow-hidden shadow-2xl max-h-[92dvh] overflow-y-auto apk-modal-card">
+              <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
                 <span className="text-sm font-extrabold">
                   {payModal.tipo === 'LOJA' ? 'Pagar Lojista' : 'Pagar Entregador'}
                 </span>
@@ -4811,9 +4811,9 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
       {/* ==================== MODAL: DEVOLVER PARA CLIENTE ==================== */}
       {refundModalPedido && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl border border-red-200 overflow-hidden shadow-2xl max-h-[92vh] overflow-y-auto">
-            <div className="bg-red-600 text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-red-200 overflow-hidden shadow-2xl max-h-[92dvh] overflow-y-auto apk-modal-card">
+            <div className="bg-red-600 text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <span className="text-sm font-extrabold">
                 Devolver para Cliente — Pedido #{refundModalPedido.id}
               </span>
@@ -4935,9 +4935,9 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
       {/* ==================== MODAL: REMOVER DEVOLUÇÃO INDEVIDA ==================== */}
       {reverseRefundModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl border border-red-200 overflow-hidden shadow-2xl max-h-[92vh] overflow-y-auto">
-            <div className="bg-red-600 text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-red-200 overflow-hidden shadow-2xl max-h-[92dvh] overflow-y-auto apk-modal-card">
+            <div className="bg-red-600 text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <span className="text-sm font-extrabold">
                 Remover Devolução Indevida — Pedido #{reverseRefundModal.pedidoId ?? '—'}
               </span>
@@ -5005,9 +5005,9 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
       {/* ==================== MODAL: RECEBER DÉBITO (SALDO DEVEDOR → ENTRADA NO CAIXA) ==================== */}
       {receiveDebtModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl border border-emerald-200 overflow-hidden shadow-2xl max-h-[92vh] overflow-y-auto">
-            <div className="bg-emerald-600 text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-emerald-200 overflow-hidden shadow-2xl max-h-[92dvh] overflow-y-auto apk-modal-card">
+            <div className="bg-emerald-600 text-white px-4 sm:px-5 py-3.5 flex items-center justify-between shrink-0">
               <span className="text-sm font-extrabold">
                 Receber Débito —{' '}
                 {receiveDebtModal.tipo === 'LOJA' ? 'Lojista' : 'Entregador'}
@@ -5139,7 +5139,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
         );
         return (
           <div
-            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
             onClick={() => setSelectedExtratoPedidoId(null)}
             role="dialog"
             aria-modal="true"
