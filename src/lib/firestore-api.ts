@@ -81,6 +81,7 @@ import {
   type CaixaPedidoClienteRef,
   BLOCKED_DELIVERED_CANCEL_LOG,
   LOJA_LOCKED_BY_DRIVER_ERROR,
+  clampLojaInactivityMinutes,
   computeCardInstallmentDetails,
   didPedidoReceiveOnlinePayment,
   formatCaixaFormaFromPedido,
@@ -4774,8 +4775,32 @@ export async function executeFirestoreApi<T = unknown>(
         patch.horariosSemana = sanitizedSchedule;
       }
     }
+    if ('inatividadeMinutos' in patch) {
+      patch.inatividadeMinutos = clampLojaInactivityMinutes(patch.inatividadeMinutos);
+    }
+    if ('inatividadeAteMs' in patch) {
+      const rawDeadline = Number(patch.inatividadeAteMs);
+      patch.inatividadeAteMs =
+        patch.inatividadeAteMs === null
+          ? null
+          : Number.isFinite(rawDeadline) && rawDeadline > 0
+          ? Math.round(rawDeadline)
+          : null;
+    }
     if (patch.ativa === true) {
-      patch.onlineHeartbeatMs = Date.now();
+      const nowOpenMs = Date.now();
+      const configuredMin = clampLojaInactivityMinutes(
+        patch.inatividadeMinutos ?? found.data.inatividadeMinutos
+      );
+      patch.onlineHeartbeatMs = nowOpenMs;
+      patch.inatividadeMinutos = configuredMin;
+      const requestedDeadline =
+        typeof patch.inatividadeAteMs === 'number' &&
+        Number.isFinite(patch.inatividadeAteMs) &&
+        patch.inatividadeAteMs > nowOpenMs
+          ? Math.round(patch.inatividadeAteMs)
+          : nowOpenMs + configuredMin * 60 * 1000;
+      patch.inatividadeAteMs = requestedDeadline;
       patch.abertaEm = nowIso();
       patch.pausaMotivo = null;
       patch.pausadaEm = null;
@@ -4786,6 +4811,7 @@ export async function executeFirestoreApi<T = unknown>(
       }
     } else if (patch.ativa === false) {
       patch.onlineHeartbeatMs = null;
+      patch.inatividadeAteMs = null;
       patch.abertaForaDoHorario = false;
       patch.pausadaEm = nowIso();
       const rawMotivo =

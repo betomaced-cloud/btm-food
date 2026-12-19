@@ -26,6 +26,7 @@ import {
   Lock,
   Mail,
   MapPin,
+  Minus,
   PackageCheck,
   PauseCircle,
   Pencil,
@@ -112,12 +113,16 @@ import {
   LOJA_DIAS_SEMANA_LIST,
   LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS,
   LOJA_FORA_HORARIO_CONFIRM_MSG,
+  LOJA_INACTIVITY_DEFAULT_MINUTES,
+  LOJA_INACTIVITY_MAX_MINUTES,
+  LOJA_INACTIVITY_MIN_MINUTES,
   LOJA_INACTIVITY_TIMEOUT_MS,
   LOJA_ORDER_RING_TIMEOUT_MS,
   LOJA_PAUSA_MOTIVO_FORA_HORARIO,
-  LOJA_PAUSA_MOTIVO_INATIVIDADE,
   LOJA_PAUSA_MOTIVO_NAO_ATENDEU,
   LojaHorariosSemana,
+  buildLojaInactivityPauseReason,
+  clampLojaInactivityMinutes,
   formatLojaCountdownMMSS,
   getLojaDeliverySwitchCooldown,
   getTodayLojaScheduleLabel,
@@ -127,6 +132,7 @@ import {
   sanitizePublicPixKey,
   toCents,
 } from '../types/btm.ts';
+import { closeLojaNowFirestore } from '../lib/loja-presence.ts';
 import { summarizeRegionalWeather } from '../lib/weather.ts';
 import { isValidNonZeroCoords } from '../lib/geo-validation.ts';
 import {
@@ -198,6 +204,8 @@ interface LojaAppProps {
     options?: {
       abertaForaDoHorario?: boolean;
       pausaMotivo?: string;
+      inatividadeMinutos?: number;
+      inatividadeAteMs?: number | null;
     }
   ) => Promise<void>;
   onUpdateLojaConfig?: (
@@ -493,6 +501,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   }));
   const [horariosSaving, setHorariosSaving] = useState(false);
   const [localPauseReason, setLocalPauseReason] = useState<string | null>(null);
+  const [inactivityDurationMin, setInactivityDurationMin] = useState<number>(
+    LOJA_INACTIVITY_DEFAULT_MINUTES
+  );
   const [inactivityRemainingMs, setInactivityRemainingMs] = useState<number>(
     LOJA_INACTIVITY_TIMEOUT_MS
   );
@@ -502,7 +513,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [scheduleClockNowMs, setScheduleClockNowMs] = useState<number>(() =>
     Date.now()
   );
-  const lastActivityMsRef = useRef<number>(Date.now());
+  const inactivityDurationMinRef = useRef<number>(
+    LOJA_INACTIVITY_DEFAULT_MINUTES
+  );
+  const inactivityDeadlineMsRef = useRef<number>(
+    Date.now() + LOJA_INACTIVITY_TIMEOUT_MS
+  );
+  const lastRemoteInactivitySyncRef = useRef<{
+    syncedAtMs: number;
+    deadlineMs: number;
+  }>({ syncedAtMs: 0, deadlineMs: 0 });
+  const inactivityAdjustDebounceRef = useRef<number | null>(null);
   const storeOpenedLocalMsRef = useRef<number>(0);
   const localOverrideOpenUntilRef = useRef<number>(0);
   const autoPauseInFlightRef = useRef<boolean>(false);
@@ -1364,6 +1385,132 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     });
   }, [data.entregadores, data.lojas, loja]);
 
+  const getInactivityMinutesStorageKey = useCallback(
+    (lojaId: number) => `btm_loja_inactivity_min_v1_${lojaId}`,
+    []
+  );
+  const getInactivityDeadlineStorageKey = useCallback(
+    (lojaId: number) => `btm_loja_inactivity_deadline_v1_${lojaId}`,
+    []
+  );
+
+  const readStoredInactivityMinutes = useCallback(
+    (lojaId: number, fallbackDb?: number | null): number => {
+      if (typeof window !== 'undefined') {
+        try {
+          const raw = window.localStorage.getItem(
+            getInactivityMinutesStorageKey(lojaId)
+          );
+          if (raw !== null) {
+            const parsed = Number(raw);
+            if (Number.isFinite(parsed) && parsed > 0) {
+              return clampLojaInactivityMinutes(parsed);
+            }
+          }
+        } catch {
+          // ignora erro de localStorage
+        }
+      }
+      return clampLojaInactivityMinutes(fallbackDb);
+    },
+    [getInactivityMinutesStorageKey]
+  );
+
+  const writeStoredInactivityMinutes = useCallback(
+    (lojaId: number, minutes: number) => {
+      if (typeof window === 'undefined') return;
+      try {
+        window.localStorage.setItem(
+          getInactivityMinutesStorageKey(lojaId),
+          String(clampLojaInactivityMinutes(minutes))
+        );
+      } catch {
+        // ignora erro de localStorage
+      }
+    },
+    [getInactivityMinutesStorageKey]
+  );
+
+  const readStoredInactivityDeadline = useCallback(
+    (lojaId: number): number | null => {
+      if (typeof window === 'undefined') return null;
+      try {
+        const raw = window.localStorage.getItem(
+          getInactivityDeadlineStorageKey(lojaId)
+        );
+        if (!raw) return null;
+        const parsed = Number(raw);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+      } catch {
+        return null;
+      }
+    },
+    [getInactivityDeadlineStorageKey]
+  );
+
+  const writeStoredInactivityDeadline = useCallback(
+    (lojaId: number, deadlineMs: number) => {
+      if (typeof window === 'undefined') return;
+      try {
+        window.localStorage.setItem(
+          getInactivityDeadlineStorageKey(lojaId),
+          String(Math.round(deadlineMs))
+        );
+      } catch {
+        // ignora erro de localStorage
+      }
+    },
+    [getInactivityDeadlineStorageKey]
+  );
+
+  const clearStoredInactivityDeadline = useCallback(
+    (lojaId: number) => {
+      if (typeof window === 'undefined') return;
+      try {
+        window.localStorage.removeItem(getInactivityDeadlineStorageKey(lojaId));
+      } catch {
+        // ignora erro de localStorage
+      }
+    },
+    [getInactivityDeadlineStorageKey]
+  );
+
+  const apiFetchRef = useRef(apiFetch);
+  useEffect(() => {
+    apiFetchRef.current = apiFetch;
+  }, [apiFetch]);
+
+  const syncInactivityToFirestore = useCallback(
+    (lojaId: number, minutes: number, deadlineMs: number, force = false) => {
+      const now = Date.now();
+      const prev = lastRemoteInactivitySyncRef.current;
+      const elapsedSinceSync = now - prev.syncedAtMs;
+      const shouldSync =
+        force ||
+        elapsedSinceSync >= 90_000 ||
+        (elapsedSinceSync >= 15_000 &&
+          prev.deadlineMs > 0 &&
+          prev.deadlineMs - now <= 150_000);
+      if (!shouldSync) return;
+      lastRemoteInactivitySyncRef.current = {
+        syncedAtMs: now,
+        deadlineMs,
+      };
+      void apiFetchRef
+        .current(`/api/lojas/${lojaId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            inatividadeMinutos: clampLojaInactivityMinutes(minutes),
+            inatividadeAteMs: Math.round(deadlineMs),
+          }),
+        })
+        .catch(() => {
+          // Mantém o cronômetro local funcionando mesmo em oscilação de rede
+        });
+    },
+    []
+  );
+
   const handlePauseLoja = useCallback(
     async (pausaMotivo?: string) => {
       if (!loja) return;
@@ -1371,14 +1518,93 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       const motivoFinal = pausaMotivo || 'Loja pausada manualmente';
       setLocalPauseReason(motivoFinal);
       localOverrideOpenUntilRef.current = 0;
+      clearStoredInactivityDeadline(loja.id);
       ringWatchStartByOrderRef.current.clear();
       setOrderRingMinRemainingMs(null);
-      await onToggleLoja(loja.id, false, undefined, {
-        abertaForaDoHorario: false,
-        pausaMotivo: motivoFinal,
-      });
+      try {
+        await onToggleLoja(loja.id, false, undefined, {
+          abertaForaDoHorario: false,
+          pausaMotivo: motivoFinal,
+          inatividadeAteMs: null,
+        });
+      } catch {
+        await closeLojaNowFirestore(loja.id, motivoFinal);
+      }
     },
-    [loja, onToggleLoja]
+    [loja, onToggleLoja, clearStoredInactivityDeadline]
+  );
+
+  const handlePauseLojaRef = useRef(handlePauseLoja);
+  useEffect(() => {
+    handlePauseLojaRef.current = handlePauseLoja;
+  }, [handlePauseLoja]);
+
+  const handleAdjustInactivityMinutes = useCallback(
+    (deltaMin: number) => {
+      if (!loja?.id) return;
+      const currentMin = inactivityDurationMinRef.current;
+      const nextMin = clampLojaInactivityMinutes(currentMin + deltaMin);
+      const nextDurationMs = nextMin * 60 * 1000;
+      const now = Date.now();
+      const currentRemaining = Math.max(
+        0,
+        inactivityDeadlineMsRef.current - now
+      );
+
+      let nextRemaining: number;
+      if (deltaMin < 0) {
+        if (nextMin < currentMin) {
+          nextRemaining = Math.max(
+            15_000,
+            Math.min(nextDurationMs, currentRemaining - 60_000)
+          );
+        } else {
+          nextRemaining = Math.max(15_000, currentRemaining);
+        }
+      } else {
+        if (nextMin > currentMin) {
+          nextRemaining = Math.min(nextDurationMs, currentRemaining + 60_000);
+        } else {
+          nextRemaining = Math.min(nextDurationMs, currentRemaining);
+        }
+      }
+
+      const nextDeadline = now + nextRemaining;
+      inactivityDurationMinRef.current = nextMin;
+      inactivityDeadlineMsRef.current = nextDeadline;
+      setInactivityDurationMin(nextMin);
+      setInactivityRemainingMs(nextRemaining);
+      writeStoredInactivityMinutes(loja.id, nextMin);
+      if (loja.ativa) {
+        writeStoredInactivityDeadline(loja.id, nextDeadline);
+      }
+
+      if (inactivityAdjustDebounceRef.current !== null) {
+        window.clearTimeout(inactivityAdjustDebounceRef.current);
+      }
+      const targetLojaId = loja.id;
+      const isOpenNow = Boolean(loja.ativa);
+      inactivityAdjustDebounceRef.current = window.setTimeout(() => {
+        inactivityAdjustDebounceRef.current = null;
+        if (isOpenNow) {
+          syncInactivityToFirestore(targetLojaId, nextMin, nextDeadline, true);
+        } else {
+          void apiFetchRef
+            .current(`/api/lojas/${targetLojaId}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ inatividadeMinutos: nextMin }),
+            })
+            .catch(() => {});
+        }
+      }, 1000);
+    },
+    [
+      loja?.id,
+      loja?.ativa,
+      writeStoredInactivityMinutes,
+      writeStoredInactivityDeadline,
+      syncInactivityToFirestore,
+    ]
   );
 
   const handleRequestOpenLoja = useCallback(() => {
@@ -1403,19 +1629,31 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     setOutOfHoursConfirmModal(false);
     unlockLojaBellAudio();
     const now = Date.now();
+    const durationMin = inactivityDurationMinRef.current;
+    const durationMs = durationMin * 60 * 1000;
+    const nextDeadline = now + durationMs;
     localOverrideOpenUntilRef.current = now + 10_000;
     storeOpenedLocalMsRef.current = now;
-    lastActivityMsRef.current = now;
+    inactivityDeadlineMsRef.current = nextDeadline;
+    writeStoredInactivityDeadline(loja.id, nextDeadline);
+    lastRemoteInactivitySyncRef.current = {
+      syncedAtMs: now,
+      deadlineMs: nextDeadline,
+    };
     ringWatchStartByOrderRef.current.clear();
-    setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+    setInactivityRemainingMs(durationMs);
     setLocalPauseReason(null);
     await onToggleLoja(
       loja.id,
       true,
       loja.climaDeclarado || 'TEMPO_BOM',
-      { abertaForaDoHorario: true }
+      {
+        abertaForaDoHorario: true,
+        inatividadeMinutos: durationMin,
+        inatividadeAteMs: nextDeadline,
+      }
     );
-  }, [loja, onToggleLoja]);
+  }, [loja, onToggleLoja, writeStoredInactivityDeadline]);
 
   const handleConfirmOpenStoreWithWeather = async () => {
     if (!loja || !selectedStoreClima) return;
@@ -1424,12 +1662,24 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     setSelectedStoreClima('');
     if (!loja.ativa) {
       const now = Date.now();
+      const durationMin = inactivityDurationMinRef.current;
+      const durationMs = durationMin * 60 * 1000;
+      const nextDeadline = now + durationMs;
       storeOpenedLocalMsRef.current = now;
-      lastActivityMsRef.current = now;
+      inactivityDeadlineMsRef.current = nextDeadline;
+      writeStoredInactivityDeadline(loja.id, nextDeadline);
+      lastRemoteInactivitySyncRef.current = {
+        syncedAtMs: now,
+        deadlineMs: nextDeadline,
+      };
       ringWatchStartByOrderRef.current.clear();
-      setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+      setInactivityRemainingMs(durationMs);
       setLocalPauseReason(null);
-      await onToggleLoja(loja.id, true, chosen, { abertaForaDoHorario: false });
+      await onToggleLoja(loja.id, true, chosen, {
+        abertaForaDoHorario: false,
+        inatividadeMinutos: durationMin,
+        inatividadeAteMs: nextDeadline,
+      });
     } else {
       await onToggleLoja(loja.id, true, chosen, {
         abertaForaDoHorario: Boolean(loja.abertaForaDoHorario),
@@ -1650,91 +1900,206 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     );
   }, [loja?.id, loja?.horariosSemana]);
 
-  // Reinicia cronômetro de inatividade e marca abertura quando a loja passa para aberta
+  // Carrega a preferência de minutos de inatividade da loja (padrão 15 min) ao selecionar a filial
+  useEffect(() => {
+    if (!loja?.id) return;
+    const resolvedMin = readStoredInactivityMinutes(
+      loja.id,
+      loja.inatividadeMinutos
+    );
+    inactivityDurationMinRef.current = resolvedMin;
+    setInactivityDurationMin(resolvedMin);
+    if (!loja.ativa) {
+      setInactivityRemainingMs(resolvedMin * 60 * 1000);
+    }
+  }, [loja?.id, loja?.inatividadeMinutos, loja?.ativa, readStoredInactivityMinutes]);
+
+  // Limpa debounce pendente ao desmontar
+  useEffect(() => {
+    return () => {
+      if (inactivityAdjustDebounceRef.current !== null) {
+        window.clearTimeout(inactivityAdjustDebounceRef.current);
+      }
+    };
+  }, []);
+
+  // Reinicia cronômetro de inatividade e marca abertura apenas na transição fechada -> aberta
   useEffect(() => {
     const isOpen = Boolean(loja?.ativa);
-    if (isOpen && !prevAtivaRef.current) {
+    if (isOpen && !prevAtivaRef.current && loja?.id) {
       const now = Date.now();
-      storeOpenedLocalMsRef.current = now;
-      lastActivityMsRef.current = now;
+      const durationMs = inactivityDurationMinRef.current * 60 * 1000;
+      const existingStored = readStoredInactivityDeadline(loja.id);
+      const existingDb =
+        typeof loja.inatividadeAteMs === 'number' &&
+        Number.isFinite(loja.inatividadeAteMs) &&
+        loja.inatividadeAteMs > 0
+          ? loja.inatividadeAteMs
+          : null;
+      const candidateDeadline =
+        storeOpenedLocalMsRef.current > 0 &&
+        now - storeOpenedLocalMsRef.current < 15_000
+          ? inactivityDeadlineMsRef.current
+          : existingStored ?? existingDb ?? now + durationMs;
+
+      inactivityDeadlineMsRef.current = candidateDeadline;
+      writeStoredInactivityDeadline(loja.id, candidateDeadline);
       ringWatchStartByOrderRef.current.clear();
-      setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+      setInactivityRemainingMs(Math.max(0, candidateDeadline - now));
       setLocalPauseReason(null);
       autoPauseInFlightRef.current = false;
     } else if (!isOpen && prevAtivaRef.current) {
+      if (loja?.id) {
+        clearStoredInactivityDeadline(loja.id);
+      }
       ringWatchStartByOrderRef.current.clear();
       setOrderRingMinRemainingMs(null);
       autoPauseInFlightRef.current = false;
     }
     prevAtivaRef.current = isOpen;
-  }, [loja?.id, loja?.ativa]);
+  }, [
+    loja?.id,
+    loja?.ativa,
+    loja?.inatividadeAteMs,
+    readStoredInactivityDeadline,
+    writeStoredInactivityDeadline,
+    clearStoredInactivityDeadline,
+  ]);
 
-  // Cronômetro regressivo de inatividade (15 minutos) — vale SEMPRE que a loja estiver aberta, inclusive fora do horário
+  // Cronômetro regressivo de inatividade (padrão 15 min, ajustável com - e +)
+  // Depende APENAS de loja?.id e loja?.ativa para NUNCA resetar em re-renders/snapshots em tempo real!
   useEffect(() => {
-    if (!loja?.id || !loja.ativa) {
-      setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+    const lojaId = loja?.id;
+    const isOpen = Boolean(loja?.ativa);
+    if (!lojaId || !isOpen) {
+      setInactivityRemainingMs(inactivityDurationMinRef.current * 60 * 1000);
+      // Se o prazo expirou enquanto o celular/aba estava em segundo plano, persiste o fechamento no Firestore
+      if (
+        lojaId &&
+        !isOpen &&
+        typeof loja?.inatividadeAteMs === 'number' &&
+        Number.isFinite(loja.inatividadeAteMs) &&
+        loja.inatividadeAteMs > 0 &&
+        Date.now() >= loja.inatividadeAteMs
+      ) {
+        clearStoredInactivityDeadline(lojaId);
+        const bgReason = buildLojaInactivityPauseReason(
+          loja.inatividadeMinutos ?? inactivityDurationMinRef.current
+        );
+        setLocalPauseReason(bgReason);
+        void closeLojaNowFirestore(lojaId, bgReason);
+      }
       return;
     }
-    lastActivityMsRef.current = Date.now();
-    setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
 
-    let lastPassiveResetAt = 0;
-    const resetActivityImmediate = () => {
-      const now = Date.now();
-      lastActivityMsRef.current = now;
-      setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
-    };
-    const resetActivityThrottled = () => {
-      const now = Date.now();
-      if (now - lastPassiveResetAt < 500) return;
-      lastPassiveResetAt = now;
-      lastActivityMsRef.current = now;
-      setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+    const nowInit = Date.now();
+    const durationMsInit = inactivityDurationMinRef.current * 60 * 1000;
+    const storedDeadline = readStoredInactivityDeadline(lojaId);
+    const dbDeadline =
+      typeof loja?.inatividadeAteMs === 'number' &&
+      Number.isFinite(loja.inatividadeAteMs) &&
+      loja.inatividadeAteMs > 0
+        ? loja.inatividadeAteMs
+        : null;
+    const initialDeadline =
+      storedDeadline ?? dbDeadline ?? nowInit + durationMsInit;
+
+    inactivityDeadlineMsRef.current = initialDeadline;
+    writeStoredInactivityDeadline(lojaId, initialDeadline);
+    setInactivityRemainingMs(Math.max(0, initialDeadline - nowInit));
+
+    const triggerAutoCloseIfExpired = (): boolean => {
+      const remaining = Math.max(0, inactivityDeadlineMsRef.current - Date.now());
+      setInactivityRemainingMs(remaining);
+      if (remaining <= 0) {
+        if (!autoPauseInFlightRef.current) {
+          autoPauseInFlightRef.current = true;
+          clearStoredInactivityDeadline(lojaId);
+          const reason = buildLojaInactivityPauseReason(
+            inactivityDurationMinRef.current
+          );
+          void handlePauseLojaRef.current(reason).finally(() => {
+            window.setTimeout(() => {
+              autoPauseInFlightRef.current = false;
+            }, 2500);
+          });
+        }
+        return true;
+      }
+      return false;
     };
 
-    const immediateEvents: Array<keyof WindowEventMap> = [
+    // Se a tela voltou depois de já ter expirado o tempo, fecha na hora!
+    if (triggerAutoCloseIfExpired()) {
+      return;
+    }
+
+    const isInsideInactivityControl = (ev: Event): boolean => {
+      const target = ev.target;
+      if (target instanceof Element) {
+        return Boolean(target.closest('[data-inactivity-control="true"]'));
+      }
+      return false;
+    };
+
+    let lastResetThrottleAt = 0;
+    const resetActivityOnUserAction = (ev: Event) => {
+      // Nunca reseta o cronômetro quando o lojista clica nos botões - / + da própria barra
+      if (isInsideInactivityControl(ev)) return;
+      // Nunca revive uma loja cujo prazo já expirou
+      if (triggerAutoCloseIfExpired()) return;
+
+      const now = Date.now();
+      if (ev.type === 'wheel' && now - lastResetThrottleAt < 600) return;
+      lastResetThrottleAt = now;
+
+      const durationMin = inactivityDurationMinRef.current;
+      const nextDeadline = now + durationMin * 60 * 1000;
+      inactivityDeadlineMsRef.current = nextDeadline;
+      writeStoredInactivityDeadline(lojaId, nextDeadline);
+      setInactivityRemainingMs(durationMin * 60 * 1000);
+      syncInactivityToFirestore(lojaId, durationMin, nextDeadline, false);
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        triggerAutoCloseIfExpired();
+      }
+    };
+
+    const activityEvents: Array<keyof WindowEventMap> = [
       'pointerdown',
       'touchstart',
-      'click',
       'keydown',
       'input',
-    ];
-    const passiveEvents: Array<keyof WindowEventMap> = [
-      'mousemove',
-      'scroll',
       'wheel',
     ];
-    immediateEvents.forEach((ev) =>
-      window.addEventListener(ev, resetActivityImmediate, { passive: true })
+    activityEvents.forEach((ev) =>
+      window.addEventListener(ev, resetActivityOnUserAction, { passive: true })
     );
-    passiveEvents.forEach((ev) =>
-      window.addEventListener(ev, resetActivityThrottled, { passive: true })
-    );
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
 
     const timer = window.setInterval(() => {
-      const elapsed = Date.now() - lastActivityMsRef.current;
-      const remaining = Math.max(0, LOJA_INACTIVITY_TIMEOUT_MS - elapsed);
-      setInactivityRemainingMs(remaining);
-      if (remaining <= 0 && !autoPauseInFlightRef.current) {
-        autoPauseInFlightRef.current = true;
-        void handlePauseLoja(LOJA_PAUSA_MOTIVO_INATIVIDADE).finally(() => {
-          window.setTimeout(() => {
-            autoPauseInFlightRef.current = false;
-          }, 2000);
-        });
-      }
-    }, 1000);
+      triggerAutoCloseIfExpired();
+    }, 250);
 
     return () => {
       window.clearInterval(timer);
-      immediateEvents.forEach((ev) =>
-        window.removeEventListener(ev, resetActivityImmediate)
+      activityEvents.forEach((ev) =>
+        window.removeEventListener(ev, resetActivityOnUserAction)
       );
-      passiveEvents.forEach((ev) =>
-        window.removeEventListener(ev, resetActivityThrottled)
-      );
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
     };
-  }, [loja?.id, loja?.ativa, handlePauseLoja]);
+  }, [
+    loja?.id,
+    loja?.ativa,
+    readStoredInactivityDeadline,
+    writeStoredInactivityDeadline,
+    clearStoredInactivityDeadline,
+    syncInactivityToFirestore,
+  ]);
 
   // Controle automático de horário cadastrado: fecha sozinha fora do horário (exceto quando confirmada fora do horário)
   useEffect(() => {
@@ -2970,38 +3335,122 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </button>
 
               {loja.ativa ? (
-                <div
-                  className={`rounded-2xl px-3.5 sm:px-4 py-3 border flex items-center justify-between gap-3 ${
-                    inactivityRemainingMs <= 2 * 60 * 1000
-                      ? 'bg-white border-2 border-red-500 text-red-800'
-                      : 'bg-gradient-to-r from-[#FFF7F0] to-[#FFF0E6] border-[#FFC69E] text-neutral-800'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-extrabold flex items-center gap-1.5">
-                      <Clock
-                        className={`w-4 h-4 shrink-0 ${
-                          inactivityRemainingMs <= 2 * 60 * 1000
-                            ? 'text-red-600'
-                            : 'text-[#FF6A00]'
-                        }`}
-                      />
-                      <span className="truncate">Cronômetro de inatividade (15 min)</span>
-                    </p>
-                    <p className="text-[11px] text-neutral-600 mt-0.5 leading-snug">
-                      Se ninguém mexer na tela, a loja pausa sozinha. Qualquer toque reinicia para 15:00.
-                    </p>
-                  </div>
-                  <div
-                    className={`px-3.5 py-2 rounded-xl font-mono-num tabular-nums text-lg sm:text-xl font-black shrink-0 ${
-                      inactivityRemainingMs <= 2 * 60 * 1000
-                        ? 'bg-white border-2 border-red-500 text-red-600 animate-pulse'
-                        : 'bg-[#FF6A00] text-white shadow-xs shadow-[#FF6A00]/30'
-                    }`}
-                  >
-                    {formatLojaCountdownMMSS(inactivityRemainingMs)}
-                  </div>
-                </div>
+                (() => {
+                  const totalDurationMs = Math.max(
+                    60_000,
+                    inactivityDurationMin * 60 * 1000
+                  );
+                  const progressRatio = Math.max(
+                    0,
+                    Math.min(1, inactivityRemainingMs / totalDurationMs)
+                  );
+                  const isAlertZone =
+                    inactivityRemainingMs <=
+                    Math.min(2 * 60 * 1000, Math.round(totalDurationMs * 0.2));
+                  return (
+                    <div
+                      data-inactivity-control="true"
+                      className={`rounded-2xl px-3.5 sm:px-4 py-3.5 border space-y-3 transition-colors ${
+                        isAlertZone
+                          ? 'bg-red-50/70 border-2 border-red-500 text-red-900'
+                          : 'bg-[#FFF9F4] border-[#FFD6BA] text-neutral-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-extrabold flex items-center gap-1.5 text-neutral-900">
+                            <Clock
+                              className={`w-4 h-4 shrink-0 ${
+                                isAlertZone ? 'text-red-600' : 'text-[#FF6A00]'
+                              }`}
+                            />
+                            <span className="truncate">
+                              Fechamento por inatividade
+                            </span>
+                          </p>
+                          <p className="text-[11px] text-neutral-600 mt-0.5 leading-snug">
+                            Limite atual: <strong className="font-mono-num text-neutral-900">{inactivityDurationMin} min</strong> · Fecha sozinha ao zerar
+                          </p>
+                        </div>
+                        <div
+                          className={`px-3 py-1.5 rounded-xl font-mono-num tabular-nums text-lg sm:text-xl font-black shrink-0 ${
+                            isAlertZone
+                              ? 'bg-red-600 text-white shadow-xs'
+                              : 'bg-[#FF6A00] text-white shadow-xs shadow-[#FF6A00]/25'
+                          }`}
+                        >
+                          {formatLojaCountdownMMSS(inactivityRemainingMs)}
+                        </div>
+                      </div>
+
+                      {/* Barrinha laranja correndo com botões - e + para diminuir/aumentar o tempo */}
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => handleAdjustInactivityMinutes(-1)}
+                          disabled={
+                            inactivityDurationMin <= LOJA_INACTIVITY_MIN_MINUTES
+                          }
+                          aria-label="Diminuir tempo de inatividade em 1 minuto"
+                          title="Diminuir 1 minuto"
+                          className="w-11 h-11 rounded-xl bg-white hover:bg-[#FFF0E6] active:scale-95 border-2 border-[#FF6A00]/60 text-[#FF6A00] flex items-center justify-center shrink-0 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
+                        >
+                          <Minus className="w-5 h-5 stroke-[2.75]" />
+                        </button>
+
+                        <div
+                          role="progressbar"
+                          aria-label="Tempo restante de inatividade da loja"
+                          aria-valuemin={0}
+                          aria-valuemax={inactivityDurationMin}
+                          aria-valuenow={Math.ceil(inactivityRemainingMs / 60_000)}
+                          className="flex-1 min-w-0 space-y-1"
+                        >
+                          <div className="h-4 w-full rounded-full bg-[#FFE2CC] overflow-hidden relative border border-[#FF6A00]/20">
+                            <div
+                              className={`h-full w-full rounded-full origin-left transition-transform duration-200 ease-linear ${
+                                isAlertZone
+                                  ? 'bg-gradient-to-r from-red-600 via-red-500 to-orange-500'
+                                  : 'bg-gradient-to-r from-[#FF4800] via-[#FF6A00] to-[#FF9238]'
+                              }`}
+                              style={{
+                                transform: `scaleX(${progressRatio})`,
+                              }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between text-[10px] font-semibold text-neutral-500 px-0.5">
+                            <span>−1 min</span>
+                            <span className="font-mono-num tabular-nums text-[#D94E00] font-bold">
+                              {Math.round(progressRatio * 100)}% restante
+                            </span>
+                            <span>+1 min</span>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleAdjustInactivityMinutes(1)}
+                          disabled={
+                            inactivityDurationMin >= LOJA_INACTIVITY_MAX_MINUTES
+                          }
+                          aria-label="Aumentar tempo de inatividade em 1 minuto"
+                          title="Aumentar 1 minuto"
+                          className="w-11 h-11 rounded-xl bg-white hover:bg-[#FFF0E6] active:scale-95 border-2 border-[#FF6A00]/60 text-[#FF6A00] flex items-center justify-center shrink-0 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
+                        >
+                          <Plus className="w-5 h-5 stroke-[2.75]" />
+                        </button>
+                      </div>
+
+                      <p className="text-[11px] text-neutral-500 leading-snug">
+                        Qualquer toque fora desta barra reinicia para{' '}
+                        <strong className="font-mono-num text-neutral-700">
+                          {formatLojaCountdownMMSS(totalDurationMs)}
+                        </strong>
+                        . Se ficar inativo até zerar, a loja fecha automaticamente.
+                      </p>
+                    </div>
+                  );
+                })()
               ) : (
                 <p className="text-xs text-neutral-600 text-center font-medium">
                   Enquanto pausada, sua loja não recebe pedidos.
@@ -3358,19 +3807,68 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                {loja.ativa && (
-                  <div
-                    title="Cronômetro de inatividade (15 minutos)"
-                    className={`h-10 px-2.5 rounded-xl font-mono-num tabular-nums text-xs font-extrabold inline-flex items-center gap-1 border ${
-                      inactivityRemainingMs <= 2 * 60 * 1000
-                        ? 'bg-red-50 border-red-300 text-red-700 animate-pulse'
-                        : 'bg-[#FFF8F3] border-[#FFD6BA] text-[#FF6A00]'
-                    }`}
-                  >
-                    <Clock className="w-3.5 h-3.5 shrink-0" />
-                    <span>{formatLojaCountdownMMSS(inactivityRemainingMs)}</span>
-                  </div>
-                )}
+                {loja.ativa &&
+                  (() => {
+                    const compactTotalMs = Math.max(
+                      60_000,
+                      inactivityDurationMin * 60 * 1000
+                    );
+                    const compactRatio = Math.max(
+                      0,
+                      Math.min(1, inactivityRemainingMs / compactTotalMs)
+                    );
+                    const compactAlert =
+                      inactivityRemainingMs <=
+                      Math.min(2 * 60 * 1000, Math.round(compactTotalMs * 0.2));
+                    return (
+                      <div
+                        data-inactivity-control="true"
+                        title={`Inatividade (${inactivityDurationMin} min) — use − ou + para ajustar`}
+                        className={`h-10 px-1.5 rounded-xl border inline-flex items-center gap-1.5 ${
+                          compactAlert
+                            ? 'bg-red-50 border-red-400 text-red-700'
+                            : 'bg-[#FFF8F3] border-[#FFD6BA] text-[#FF6A00]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleAdjustInactivityMinutes(-1)}
+                          disabled={
+                            inactivityDurationMin <= LOJA_INACTIVITY_MIN_MINUTES
+                          }
+                          aria-label="Diminuir 1 minuto de inatividade"
+                          className="w-7 h-7 rounded-lg bg-white hover:bg-[#FFF0E6] border border-[#FF6A00]/40 text-[#FF6A00] flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer"
+                        >
+                          <Minus className="w-3.5 h-3.5 stroke-[2.5]" />
+                        </button>
+                        <div className="flex flex-col items-center justify-center min-w-[52px]">
+                          <span className="font-mono-num tabular-nums text-[11px] font-black leading-none flex items-center gap-1">
+                            <Clock className="w-3 h-3 shrink-0" />
+                            {formatLojaCountdownMMSS(inactivityRemainingMs)}
+                          </span>
+                          <div className="w-full h-1.5 mt-1 rounded-full bg-[#FFE2CC] overflow-hidden">
+                            <div
+                              className={`h-full w-full rounded-full origin-left transition-transform duration-200 ease-linear ${
+                                compactAlert ? 'bg-red-600' : 'bg-[#FF6A00]'
+                              }`}
+                              style={{ transform: `scaleX(${compactRatio})` }}
+                            />
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleAdjustInactivityMinutes(1)}
+                          disabled={
+                            inactivityDurationMin >= LOJA_INACTIVITY_MAX_MINUTES
+                          }
+                          aria-label="Aumentar 1 minuto de inatividade"
+                          className="w-7 h-7 rounded-lg bg-white hover:bg-[#FFF0E6] border border-[#FF6A00]/40 text-[#FF6A00] flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                 <button
                   type="button"
@@ -4107,7 +4605,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       • Se quiser abrir fora do horário normal, basta apertar <strong>ABRIR LOJA</strong> e confirmar o aviso.
                     </p>
                     <p>
-                      • O cronômetro de 15 minutos de inatividade continua valendo sempre que a loja estiver aberta.
+                      • O cronômetro de inatividade ({inactivityDurationMin} min, ajustável com − e +) continua valendo sempre que a loja estiver aberta.
                     </p>
                   </div>
 
@@ -7901,7 +8399,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   {LOJA_FORA_HORARIO_CONFIRM_MSG}
                 </p>
                 <p className="text-xs text-neutral-600 leading-relaxed">
-                  Horário cadastrado ({lojaTodayScheduleLabel}). O cronômetro de 15 minutos de inatividade continuará valendo normalmente.
+                  Horário cadastrado ({lojaTodayScheduleLabel}). O cronômetro de inatividade ({inactivityDurationMin} min) continuará valendo normalmente.
                 </p>
 
                 <div className="grid grid-cols-2 gap-3 pt-1">

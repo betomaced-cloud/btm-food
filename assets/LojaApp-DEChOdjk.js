@@ -1,8 +1,10 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
-import { $t as CloudFog, A as ShieldCheck, Cn as Bike, F as Scale, G as Phone, Ht as Delete, K as Pencil, L as RotateCcw, Ln as require_react, Nn as ArrowLeft, P as Search, Pn as ArrowLeftRight, Qt as CloudLightning, R as RefreshCw, S as Thermometer, T as Store, Tn as BellRing, W as Plus, Xt as CloudSun, Y as PackageCheck, Yt as Cloud, Zt as CloudRain, an as CirclePause, b as Trash2, c as Wallet, ct as MapPin, dn as ChevronDown, en as CloudDrizzle, f as UtensilsCrossed, fn as ChefHat, ft as Lock, gn as Camera, gt as LoaderCircle, i as Wind, in as CirclePlay, k as ShoppingBag, ln as ChevronRight, n as X, o as WifiOff, on as CircleCheck, pn as Check, r as Wrench, tn as Clock, ut as Mail, v as TriangleAlert, vn as Building2, w as Sun, xt as Image$1, yt as KeyRound, zt as Droplets } from "./vendor-icons-CqyQ33Qp.js";
-import { n as isNativeCameraAvailable, t as captureNativePhoto } from "./native-camera-DpB1cIoX.js";
-import { $n as normalizeStoreSignupCategory, $t as formatBRL, An as hasConfiguredLojaSchedule, At as LOJA_INACTIVITY_TIMEOUT_MS, Cn as getPedidoAdmFinalizacaoInfo, Fn as isDeliveryCategory, Ft as LOJA_PAUSA_MOTIVO_NAO_ATENDEU, Gn as isSupermercadoCategory, Hn as isPedidoLockedByAppDriver, Jn as isWithinLojaSchedule, Ln as isFarmaciaCategory, Mn as isAguaEGasCategory, Mt as LOJA_ORDER_RING_TIMEOUT_MS, Nt as LOJA_PAUSA_MOTIVO_FORA_HORARIO, On as getTodayLojaScheduleLabel, Ot as LOJA_DIAS_SEMANA_LIST, Pt as LOJA_PAUSA_MOTIVO_INATIVIDADE, Rt as STORE_CATEGORY_PRESETS, St as DRIVER_CALL_TIMEOUT_MS, Tr as isValidNonZeroCoords, Vn as isPedidoConfirmedPaid, _ as WeatherResponsibilityWarningBox, a as unlockLojaBellAudio, an as formatLojaCountdownMMSS, bn as getLojaDeliverySwitchCooldown, cn as formatWeightKg, dn as getAvailableDriversForStore, fr as sanitizeLojaHorariosSemana, g as OrderClimaProofCard, h as geocodeBrazilianAddressClient, i as stopLojaOrderBellAlert, in as formatDateTime, ir as parseCaixaMovimentacoes, jt as LOJA_LOCKED_BY_DRIVER_ERROR, ln as fromCents, m as CepAddressInput, mr as toCents, nn as formatCentsBRL, nr as parseAtendimentoSaldoMovs, on as formatOrderStatusLabel, ot as AGUA_E_GAS_COMMISSION_PCT, p as AddressPinMap, qt as calculateStoreWaitFee, r as requestLojaNotificationPermission, rn as formatClimaDeclaracaoLabel, rt as validateStoreLogoImage, st as ALEGRE_ES_CENTER, t as getLojaNotificationPermission, ur as parseGfoodPlatformRules, ut as BTMFOOD_ICON_LOJA_URL, xn as getLojaFreteProprio, xt as DELIVERY_MENU_CATEGORY_PRESETS, y as PasswordInput, yt as DEFAULT_LOJA_HORARIOS_SEMANA } from "./vite-entry-_fKD9Akn.js";
-import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-bSWSJP6b.js";
+import { $ as Minus, $t as CloudFog, A as ShieldCheck, Cn as Bike, F as Scale, G as Phone, Ht as Delete, K as Pencil, L as RotateCcw, Ln as require_react, Nn as ArrowLeft, P as Search, Pn as ArrowLeftRight, Qt as CloudLightning, R as RefreshCw, S as Thermometer, T as Store, Tn as BellRing, W as Plus, Xt as CloudSun, Y as PackageCheck, Yt as Cloud, Zt as CloudRain, an as CirclePause, b as Trash2, c as Wallet, ct as MapPin, dn as ChevronDown, en as CloudDrizzle, f as UtensilsCrossed, fn as ChefHat, ft as Lock, gn as Camera, gt as LoaderCircle, i as Wind, in as CirclePlay, k as ShoppingBag, ln as ChevronRight, n as X, o as WifiOff, on as CircleCheck, pn as Check, r as Wrench, tn as Clock, ut as Mail, v as TriangleAlert, vn as Building2, w as Sun, xt as Image$1, yt as KeyRound, zt as Droplets } from "./vendor-icons-CqyQ33Qp.js";
+import { n as isNativeCameraAvailable, t as captureNativePhoto } from "./native-camera-Bl3kFf7_.js";
+import { _ as WeatherResponsibilityWarningBox, a as unlockLojaBellAudio, g as OrderClimaProofCard, h as geocodeBrazilianAddressClient, i as stopLojaOrderBellAlert, m as CepAddressInput, p as AddressPinMap, r as requestLojaNotificationPermission, rt as validateStoreLogoImage, t as getLojaNotificationPermission, y as PasswordInput } from "./vite-entry-DNN9-2IM.js";
+import { $t as isFarmaciaCategory, B as LOJA_ORDER_RING_TIMEOUT_MS, C as DEFAULT_LOJA_HORARIOS_SEMANA, Cn as parseAtendimentoSaldoMovs, Ct as formatWeightKg, Dt as getAvailableDriversForStore, E as DRIVER_CALL_TIMEOUT_MS, H as LOJA_PAUSA_MOTIVO_NAO_ATENDEU, I as LOJA_DIAS_SEMANA_LIST, It as getLojaDeliverySwitchCooldown, Jn as isValidNonZeroCoords, Jt as isAguaEGasCategory, K as STORE_CATEGORY_PRESETS, Kt as hasConfiguredLojaSchedule, Ln as toCents, Lt as getLojaFreteProprio, Pn as sanitizeLojaHorariosSemana, R as LOJA_INACTIVITY_TIMEOUT_MS, T as DELIVERY_MENU_CATEGORY_PRESETS, Tn as parseCaixaMovimentacoes, V as LOJA_PAUSA_MOTIVO_FORA_HORARIO, Wt as getTodayLojaScheduleLabel, Zt as isDeliveryCategory, _t as formatClimaDeclaracaoLabel, bn as normalizeStoreSignupCategory, bt as formatLojaCountdownMMSS, d as BTMFOOD_ICON_LOJA_URL, dn as isSupermercadoCategory, et as buildLojaInactivityPauseReason, gt as formatCentsBRL, hn as isWithinLojaSchedule, i as ALEGRE_ES_CENTER, jn as parseGfoodPlatformRules, lt as clampLojaInactivityMinutes, on as isPedidoConfirmedPaid, ot as calculateStoreWaitFee, pt as formatBRL, r as AGUA_E_GAS_COMMISSION_PCT, sn as isPedidoLockedByAppDriver, vt as formatDateTime, wt as fromCents, xt as formatOrderStatusLabel, z as LOJA_LOCKED_BY_DRIVER_ERROR, zt as getPedidoAdmFinalizacaoInfo } from "./btm-BFu1hkCz.js";
+import { n as closeLojaNowFirestore } from "./loja-presence-BiMVaixq.js";
+import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-NHI6KhaP.js";
 import { t as require_jsx_runtime } from "./vendor-react-CsQTSgjG.js";
 // src/assets/images/loja_delivery_backdrop_1797469935563.jpg
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
@@ -1182,10 +1184,17 @@ var LojaApp = ({ data, busy, userEmail, apiFetch, menuSignal, customSessionTarge
 	const [horariosDraft, setHorariosDraft] = (0, import_react.useState)(() => ({ ...DEFAULT_LOJA_HORARIOS_SEMANA }));
 	const [horariosSaving, setHorariosSaving] = (0, import_react.useState)(false);
 	const [localPauseReason, setLocalPauseReason] = (0, import_react.useState)(null);
+	const [inactivityDurationMin, setInactivityDurationMin] = (0, import_react.useState)(15);
 	const [inactivityRemainingMs, setInactivityRemainingMs] = (0, import_react.useState)(LOJA_INACTIVITY_TIMEOUT_MS);
 	const [orderRingMinRemainingMs, setOrderRingMinRemainingMs] = (0, import_react.useState)(null);
 	const [scheduleClockNowMs, setScheduleClockNowMs] = (0, import_react.useState)(() => Date.now());
-	const lastActivityMsRef = (0, import_react.useRef)(Date.now());
+	const inactivityDurationMinRef = (0, import_react.useRef)(15);
+	const inactivityDeadlineMsRef = (0, import_react.useRef)(Date.now() + LOJA_INACTIVITY_TIMEOUT_MS);
+	const lastRemoteInactivitySyncRef = (0, import_react.useRef)({
+		syncedAtMs: 0,
+		deadlineMs: 0
+	});
+	const inactivityAdjustDebounceRef = (0, import_react.useRef)(null);
 	const storeOpenedLocalMsRef = (0, import_react.useRef)(0);
 	const localOverrideOpenUntilRef = (0, import_react.useRef)(0);
 	const autoPauseInFlightRef = (0, import_react.useRef)(false);
@@ -1879,19 +1888,133 @@ var LojaApp = ({ data, busy, userEmail, apiFetch, menuSignal, customSessionTarge
 		data.lojas,
 		loja
 	]);
+	const getInactivityMinutesStorageKey = (0, import_react.useCallback)((lojaId) => `btm_loja_inactivity_min_v1_${lojaId}`, []);
+	const getInactivityDeadlineStorageKey = (0, import_react.useCallback)((lojaId) => `btm_loja_inactivity_deadline_v1_${lojaId}`, []);
+	const readStoredInactivityMinutes = (0, import_react.useCallback)((lojaId, fallbackDb) => {
+		if (typeof window !== "undefined") try {
+			const raw = window.localStorage.getItem(getInactivityMinutesStorageKey(lojaId));
+			if (raw !== null) {
+				const parsed = Number(raw);
+				if (Number.isFinite(parsed) && parsed > 0) return clampLojaInactivityMinutes(parsed);
+			}
+		} catch {}
+		return clampLojaInactivityMinutes(fallbackDb);
+	}, [getInactivityMinutesStorageKey]);
+	const writeStoredInactivityMinutes = (0, import_react.useCallback)((lojaId, minutes) => {
+		if (typeof window === "undefined") return;
+		try {
+			window.localStorage.setItem(getInactivityMinutesStorageKey(lojaId), String(clampLojaInactivityMinutes(minutes)));
+		} catch {}
+	}, [getInactivityMinutesStorageKey]);
+	const readStoredInactivityDeadline = (0, import_react.useCallback)((lojaId) => {
+		if (typeof window === "undefined") return null;
+		try {
+			const raw = window.localStorage.getItem(getInactivityDeadlineStorageKey(lojaId));
+			if (!raw) return null;
+			const parsed = Number(raw);
+			return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+		} catch {
+			return null;
+		}
+	}, [getInactivityDeadlineStorageKey]);
+	const writeStoredInactivityDeadline = (0, import_react.useCallback)((lojaId, deadlineMs) => {
+		if (typeof window === "undefined") return;
+		try {
+			window.localStorage.setItem(getInactivityDeadlineStorageKey(lojaId), String(Math.round(deadlineMs)));
+		} catch {}
+	}, [getInactivityDeadlineStorageKey]);
+	const clearStoredInactivityDeadline = (0, import_react.useCallback)((lojaId) => {
+		if (typeof window === "undefined") return;
+		try {
+			window.localStorage.removeItem(getInactivityDeadlineStorageKey(lojaId));
+		} catch {}
+	}, [getInactivityDeadlineStorageKey]);
+	const apiFetchRef = (0, import_react.useRef)(apiFetch);
+	(0, import_react.useEffect)(() => {
+		apiFetchRef.current = apiFetch;
+	}, [apiFetch]);
+	const syncInactivityToFirestore = (0, import_react.useCallback)((lojaId, minutes, deadlineMs, force = false) => {
+		const now = Date.now();
+		const prev = lastRemoteInactivitySyncRef.current;
+		const elapsedSinceSync = now - prev.syncedAtMs;
+		if (!(force || elapsedSinceSync >= 9e4 || elapsedSinceSync >= 15e3 && prev.deadlineMs > 0 && prev.deadlineMs - now <= 15e4)) return;
+		lastRemoteInactivitySyncRef.current = {
+			syncedAtMs: now,
+			deadlineMs
+		};
+		apiFetchRef.current(`/api/lojas/${lojaId}`, {
+			method: "PATCH",
+			body: JSON.stringify({
+				inatividadeMinutos: clampLojaInactivityMinutes(minutes),
+				inatividadeAteMs: Math.round(deadlineMs)
+			})
+		}).catch(() => {});
+	}, []);
 	const handlePauseLoja = (0, import_react.useCallback)(async (pausaMotivo) => {
 		if (!loja) return;
 		stopLojaOrderBellAlert();
 		const motivoFinal = pausaMotivo || "Loja pausada manualmente";
 		setLocalPauseReason(motivoFinal);
 		localOverrideOpenUntilRef.current = 0;
+		clearStoredInactivityDeadline(loja.id);
 		ringWatchStartByOrderRef.current.clear();
 		setOrderRingMinRemainingMs(null);
-		await onToggleLoja(loja.id, false, void 0, {
-			abertaForaDoHorario: false,
-			pausaMotivo: motivoFinal
-		});
-	}, [loja, onToggleLoja]);
+		try {
+			await onToggleLoja(loja.id, false, void 0, {
+				abertaForaDoHorario: false,
+				pausaMotivo: motivoFinal,
+				inatividadeAteMs: null
+			});
+		} catch {
+			await closeLojaNowFirestore(loja.id, motivoFinal);
+		}
+	}, [
+		loja,
+		onToggleLoja,
+		clearStoredInactivityDeadline
+	]);
+	const handlePauseLojaRef = (0, import_react.useRef)(handlePauseLoja);
+	(0, import_react.useEffect)(() => {
+		handlePauseLojaRef.current = handlePauseLoja;
+	}, [handlePauseLoja]);
+	const handleAdjustInactivityMinutes = (0, import_react.useCallback)((deltaMin) => {
+		if (!loja?.id) return;
+		const currentMin = inactivityDurationMinRef.current;
+		const nextMin = clampLojaInactivityMinutes(currentMin + deltaMin);
+		const nextDurationMs = nextMin * 60 * 1e3;
+		const now = Date.now();
+		const currentRemaining = Math.max(0, inactivityDeadlineMsRef.current - now);
+		let nextRemaining;
+		if (deltaMin < 0) {
+			if (nextMin < currentMin) nextRemaining = Math.max(15e3, Math.min(nextDurationMs, currentRemaining - 6e4));
+			else nextRemaining = Math.max(15e3, currentRemaining);
+		} else if (nextMin > currentMin) nextRemaining = Math.min(nextDurationMs, currentRemaining + 6e4);
+		else nextRemaining = Math.min(nextDurationMs, currentRemaining);
+		const nextDeadline = now + nextRemaining;
+		inactivityDurationMinRef.current = nextMin;
+		inactivityDeadlineMsRef.current = nextDeadline;
+		setInactivityDurationMin(nextMin);
+		setInactivityRemainingMs(nextRemaining);
+		writeStoredInactivityMinutes(loja.id, nextMin);
+		if (loja.ativa) writeStoredInactivityDeadline(loja.id, nextDeadline);
+		if (inactivityAdjustDebounceRef.current !== null) window.clearTimeout(inactivityAdjustDebounceRef.current);
+		const targetLojaId = loja.id;
+		const isOpenNow = Boolean(loja.ativa);
+		inactivityAdjustDebounceRef.current = window.setTimeout(() => {
+			inactivityAdjustDebounceRef.current = null;
+			if (isOpenNow) syncInactivityToFirestore(targetLojaId, nextMin, nextDeadline, true);
+			else apiFetchRef.current(`/api/lojas/${targetLojaId}`, {
+				method: "PATCH",
+				body: JSON.stringify({ inatividadeMinutos: nextMin })
+			}).catch(() => {});
+		}, 1e3);
+	}, [
+		loja?.id,
+		loja?.ativa,
+		writeStoredInactivityMinutes,
+		writeStoredInactivityDeadline,
+		syncInactivityToFirestore
+	]);
 	const handleRequestOpenLoja = (0, import_react.useCallback)(() => {
 		if (!loja) return;
 		unlockLojaBellAudio();
@@ -1908,14 +2031,30 @@ var LojaApp = ({ data, busy, userEmail, apiFetch, menuSignal, customSessionTarge
 		setOutOfHoursConfirmModal(false);
 		unlockLojaBellAudio();
 		const now = Date.now();
+		const durationMin = inactivityDurationMinRef.current;
+		const durationMs = durationMin * 60 * 1e3;
+		const nextDeadline = now + durationMs;
 		localOverrideOpenUntilRef.current = now + 1e4;
 		storeOpenedLocalMsRef.current = now;
-		lastActivityMsRef.current = now;
+		inactivityDeadlineMsRef.current = nextDeadline;
+		writeStoredInactivityDeadline(loja.id, nextDeadline);
+		lastRemoteInactivitySyncRef.current = {
+			syncedAtMs: now,
+			deadlineMs: nextDeadline
+		};
 		ringWatchStartByOrderRef.current.clear();
-		setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+		setInactivityRemainingMs(durationMs);
 		setLocalPauseReason(null);
-		await onToggleLoja(loja.id, true, loja.climaDeclarado || "TEMPO_BOM", { abertaForaDoHorario: true });
-	}, [loja, onToggleLoja]);
+		await onToggleLoja(loja.id, true, loja.climaDeclarado || "TEMPO_BOM", {
+			abertaForaDoHorario: true,
+			inatividadeMinutos: durationMin,
+			inatividadeAteMs: nextDeadline
+		});
+	}, [
+		loja,
+		onToggleLoja,
+		writeStoredInactivityDeadline
+	]);
 	const handleConfirmOpenStoreWithWeather = async () => {
 		if (!loja || !selectedStoreClima) return;
 		const chosen = selectedStoreClima;
@@ -1923,12 +2062,24 @@ var LojaApp = ({ data, busy, userEmail, apiFetch, menuSignal, customSessionTarge
 		setSelectedStoreClima("");
 		if (!loja.ativa) {
 			const now = Date.now();
+			const durationMin = inactivityDurationMinRef.current;
+			const durationMs = durationMin * 60 * 1e3;
+			const nextDeadline = now + durationMs;
 			storeOpenedLocalMsRef.current = now;
-			lastActivityMsRef.current = now;
+			inactivityDeadlineMsRef.current = nextDeadline;
+			writeStoredInactivityDeadline(loja.id, nextDeadline);
+			lastRemoteInactivitySyncRef.current = {
+				syncedAtMs: now,
+				deadlineMs: nextDeadline
+			};
 			ringWatchStartByOrderRef.current.clear();
-			setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+			setInactivityRemainingMs(durationMs);
 			setLocalPauseReason(null);
-			await onToggleLoja(loja.id, true, chosen, { abertaForaDoHorario: false });
+			await onToggleLoja(loja.id, true, chosen, {
+				abertaForaDoHorario: false,
+				inatividadeMinutos: durationMin,
+				inatividadeAteMs: nextDeadline
+			});
 		} else await onToggleLoja(loja.id, true, chosen, { abertaForaDoHorario: Boolean(loja.abertaForaDoHorario) });
 	};
 	const handleSaveHorariosSemana = async (e) => {
@@ -2066,77 +2217,139 @@ var LojaApp = ({ data, busy, userEmail, apiFetch, menuSignal, customSessionTarge
 		});
 	}, [loja?.id, loja?.horariosSemana]);
 	(0, import_react.useEffect)(() => {
+		if (!loja?.id) return;
+		const resolvedMin = readStoredInactivityMinutes(loja.id, loja.inatividadeMinutos);
+		inactivityDurationMinRef.current = resolvedMin;
+		setInactivityDurationMin(resolvedMin);
+		if (!loja.ativa) setInactivityRemainingMs(resolvedMin * 60 * 1e3);
+	}, [
+		loja?.id,
+		loja?.inatividadeMinutos,
+		loja?.ativa,
+		readStoredInactivityMinutes
+	]);
+	(0, import_react.useEffect)(() => {
+		return () => {
+			if (inactivityAdjustDebounceRef.current !== null) window.clearTimeout(inactivityAdjustDebounceRef.current);
+		};
+	}, []);
+	(0, import_react.useEffect)(() => {
 		const isOpen = Boolean(loja?.ativa);
-		if (isOpen && !prevAtivaRef.current) {
+		if (isOpen && !prevAtivaRef.current && loja?.id) {
 			const now = Date.now();
-			storeOpenedLocalMsRef.current = now;
-			lastActivityMsRef.current = now;
+			const durationMs = inactivityDurationMinRef.current * 60 * 1e3;
+			const existingStored = readStoredInactivityDeadline(loja.id);
+			const existingDb = typeof loja.inatividadeAteMs === "number" && Number.isFinite(loja.inatividadeAteMs) && loja.inatividadeAteMs > 0 ? loja.inatividadeAteMs : null;
+			const candidateDeadline = storeOpenedLocalMsRef.current > 0 && now - storeOpenedLocalMsRef.current < 15e3 ? inactivityDeadlineMsRef.current : existingStored ?? existingDb ?? now + durationMs;
+			inactivityDeadlineMsRef.current = candidateDeadline;
+			writeStoredInactivityDeadline(loja.id, candidateDeadline);
 			ringWatchStartByOrderRef.current.clear();
-			setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+			setInactivityRemainingMs(Math.max(0, candidateDeadline - now));
 			setLocalPauseReason(null);
 			autoPauseInFlightRef.current = false;
 		} else if (!isOpen && prevAtivaRef.current) {
+			if (loja?.id) clearStoredInactivityDeadline(loja.id);
 			ringWatchStartByOrderRef.current.clear();
 			setOrderRingMinRemainingMs(null);
 			autoPauseInFlightRef.current = false;
 		}
 		prevAtivaRef.current = isOpen;
-	}, [loja?.id, loja?.ativa]);
+	}, [
+		loja?.id,
+		loja?.ativa,
+		loja?.inatividadeAteMs,
+		readStoredInactivityDeadline,
+		writeStoredInactivityDeadline,
+		clearStoredInactivityDeadline
+	]);
 	(0, import_react.useEffect)(() => {
-		if (!loja?.id || !loja.ativa) {
-			setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+		const lojaId = loja?.id;
+		const isOpen = Boolean(loja?.ativa);
+		if (!lojaId || !isOpen) {
+			setInactivityRemainingMs(inactivityDurationMinRef.current * 60 * 1e3);
+			if (lojaId && !isOpen && typeof loja?.inatividadeAteMs === "number" && Number.isFinite(loja.inatividadeAteMs) && loja.inatividadeAteMs > 0 && Date.now() >= loja.inatividadeAteMs) {
+				clearStoredInactivityDeadline(lojaId);
+				const bgReason = buildLojaInactivityPauseReason(loja.inatividadeMinutos ?? inactivityDurationMinRef.current);
+				setLocalPauseReason(bgReason);
+				closeLojaNowFirestore(lojaId, bgReason);
+			}
 			return;
 		}
-		lastActivityMsRef.current = Date.now();
-		setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
-		let lastPassiveResetAt = 0;
-		const resetActivityImmediate = () => {
-			lastActivityMsRef.current = Date.now();
-			setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+		const nowInit = Date.now();
+		const durationMsInit = inactivityDurationMinRef.current * 60 * 1e3;
+		const storedDeadline = readStoredInactivityDeadline(lojaId);
+		const dbDeadline = typeof loja?.inatividadeAteMs === "number" && Number.isFinite(loja.inatividadeAteMs) && loja.inatividadeAteMs > 0 ? loja.inatividadeAteMs : null;
+		const initialDeadline = storedDeadline ?? dbDeadline ?? nowInit + durationMsInit;
+		inactivityDeadlineMsRef.current = initialDeadline;
+		writeStoredInactivityDeadline(lojaId, initialDeadline);
+		setInactivityRemainingMs(Math.max(0, initialDeadline - nowInit));
+		const triggerAutoCloseIfExpired = () => {
+			const remaining = Math.max(0, inactivityDeadlineMsRef.current - Date.now());
+			setInactivityRemainingMs(remaining);
+			if (remaining <= 0) {
+				if (!autoPauseInFlightRef.current) {
+					autoPauseInFlightRef.current = true;
+					clearStoredInactivityDeadline(lojaId);
+					const reason = buildLojaInactivityPauseReason(inactivityDurationMinRef.current);
+					handlePauseLojaRef.current(reason).finally(() => {
+						window.setTimeout(() => {
+							autoPauseInFlightRef.current = false;
+						}, 2500);
+					});
+				}
+				return true;
+			}
+			return false;
 		};
-		const resetActivityThrottled = () => {
+		if (triggerAutoCloseIfExpired()) return;
+		const isInsideInactivityControl = (ev) => {
+			const target = ev.target;
+			if (target instanceof Element) return Boolean(target.closest("[data-inactivity-control=\"true\"]"));
+			return false;
+		};
+		let lastResetThrottleAt = 0;
+		const resetActivityOnUserAction = (ev) => {
+			if (isInsideInactivityControl(ev)) return;
+			if (triggerAutoCloseIfExpired()) return;
 			const now = Date.now();
-			if (now - lastPassiveResetAt < 500) return;
-			lastPassiveResetAt = now;
-			lastActivityMsRef.current = now;
-			setInactivityRemainingMs(LOJA_INACTIVITY_TIMEOUT_MS);
+			if (ev.type === "wheel" && now - lastResetThrottleAt < 600) return;
+			lastResetThrottleAt = now;
+			const durationMin = inactivityDurationMinRef.current;
+			const nextDeadline = now + durationMin * 60 * 1e3;
+			inactivityDeadlineMsRef.current = nextDeadline;
+			writeStoredInactivityDeadline(lojaId, nextDeadline);
+			setInactivityRemainingMs(durationMin * 60 * 1e3);
+			syncInactivityToFirestore(lojaId, durationMin, nextDeadline, false);
 		};
-		const immediateEvents = [
+		const handleVisibilityOrFocus = () => {
+			if (document.visibilityState === "visible") triggerAutoCloseIfExpired();
+		};
+		const activityEvents = [
 			"pointerdown",
 			"touchstart",
-			"click",
 			"keydown",
-			"input"
-		];
-		const passiveEvents = [
-			"mousemove",
-			"scroll",
+			"input",
 			"wheel"
 		];
-		immediateEvents.forEach((ev) => window.addEventListener(ev, resetActivityImmediate, { passive: true }));
-		passiveEvents.forEach((ev) => window.addEventListener(ev, resetActivityThrottled, { passive: true }));
+		activityEvents.forEach((ev) => window.addEventListener(ev, resetActivityOnUserAction, { passive: true }));
+		document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+		window.addEventListener("focus", handleVisibilityOrFocus);
 		const timer = window.setInterval(() => {
-			const elapsed = Date.now() - lastActivityMsRef.current;
-			const remaining = Math.max(0, LOJA_INACTIVITY_TIMEOUT_MS - elapsed);
-			setInactivityRemainingMs(remaining);
-			if (remaining <= 0 && !autoPauseInFlightRef.current) {
-				autoPauseInFlightRef.current = true;
-				handlePauseLoja(LOJA_PAUSA_MOTIVO_INATIVIDADE).finally(() => {
-					window.setTimeout(() => {
-						autoPauseInFlightRef.current = false;
-					}, 2e3);
-				});
-			}
-		}, 1e3);
+			triggerAutoCloseIfExpired();
+		}, 250);
 		return () => {
 			window.clearInterval(timer);
-			immediateEvents.forEach((ev) => window.removeEventListener(ev, resetActivityImmediate));
-			passiveEvents.forEach((ev) => window.removeEventListener(ev, resetActivityThrottled));
+			activityEvents.forEach((ev) => window.removeEventListener(ev, resetActivityOnUserAction));
+			document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+			window.removeEventListener("focus", handleVisibilityOrFocus);
 		};
 	}, [
 		loja?.id,
 		loja?.ativa,
-		handlePauseLoja
+		readStoredInactivityDeadline,
+		writeStoredInactivityDeadline,
+		clearStoredInactivityDeadline,
+		syncInactivityToFirestore
 	]);
 	(0, import_react.useEffect)(() => {
 		if (!loja?.id) return;
@@ -3054,25 +3267,103 @@ var LojaApp = ({ data, busy, userEmail, apiFetch, menuSignal, customSessionTarge
 										className: `w-full min-h-[58px] py-3.5 px-5 rounded-2xl text-base sm:text-lg font-black tracking-wide flex items-center justify-center gap-2.5 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer ${loja.ativa ? "bg-white hover:bg-red-50/60 border-2 border-red-500 text-red-600 shadow-xs" : "bg-gradient-to-r from-[#FF6A00] via-[#FF5E00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white shadow-lg shadow-[#FF6A00]/30"}`,
 										children: loja.ativa ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CirclePause, { className: "w-6 h-6 text-red-600 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "PAUSAR LOJA" })] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CirclePlay, { className: "w-6 h-6 text-white shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "ABRIR LOJA" })] })
 									}),
-									loja.ativa ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: `rounded-2xl px-3.5 sm:px-4 py-3 border flex items-center justify-between gap-3 ${inactivityRemainingMs <= 12e4 ? "bg-white border-2 border-red-500 text-red-800" : "bg-gradient-to-r from-[#FFF7F0] to-[#FFF0E6] border-[#FFC69E] text-neutral-800"}`,
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "min-w-0",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-												className: "text-xs font-extrabold flex items-center gap-1.5",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: `w-4 h-4 shrink-0 ${inactivityRemainingMs <= 12e4 ? "text-red-600" : "text-[#FF6A00]"}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-													className: "truncate",
-													children: "Cronômetro de inatividade (15 min)"
-												})]
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-												className: "text-[11px] text-neutral-600 mt-0.5 leading-snug",
-												children: "Se ninguém mexer na tela, a loja pausa sozinha. Qualquer toque reinicia para 15:00."
-											})]
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: `px-3.5 py-2 rounded-xl font-mono-num tabular-nums text-lg sm:text-xl font-black shrink-0 ${inactivityRemainingMs <= 12e4 ? "bg-white border-2 border-red-500 text-red-600 animate-pulse" : "bg-[#FF6A00] text-white shadow-xs shadow-[#FF6A00]/30"}`,
-											children: formatLojaCountdownMMSS(inactivityRemainingMs)
-										})]
-									}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									loja.ativa ? (() => {
+										const totalDurationMs = Math.max(6e4, inactivityDurationMin * 60 * 1e3);
+										const progressRatio = Math.max(0, Math.min(1, inactivityRemainingMs / totalDurationMs));
+										const isAlertZone = inactivityRemainingMs <= Math.min(12e4, Math.round(totalDurationMs * .2));
+										return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											"data-inactivity-control": "true",
+											className: `rounded-2xl px-3.5 sm:px-4 py-3.5 border space-y-3 transition-colors ${isAlertZone ? "bg-red-50/70 border-2 border-red-500 text-red-900" : "bg-[#FFF9F4] border-[#FFD6BA] text-neutral-800"}`,
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "flex items-center justify-between gap-2",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "min-w-0",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+															className: "text-xs sm:text-sm font-extrabold flex items-center gap-1.5 text-neutral-900",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: `w-4 h-4 shrink-0 ${isAlertZone ? "text-red-600" : "text-[#FF6A00]"}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "truncate",
+																children: "Fechamento por inatividade"
+															})]
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+															className: "text-[11px] text-neutral-600 mt-0.5 leading-snug",
+															children: [
+																"Limite atual: ",
+																/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
+																	className: "font-mono-num text-neutral-900",
+																	children: [inactivityDurationMin, " min"]
+																}),
+																" · Fecha sozinha ao zerar"
+															]
+														})]
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+														className: `px-3 py-1.5 rounded-xl font-mono-num tabular-nums text-lg sm:text-xl font-black shrink-0 ${isAlertZone ? "bg-red-600 text-white shadow-xs" : "bg-[#FF6A00] text-white shadow-xs shadow-[#FF6A00]/25"}`,
+														children: formatLojaCountdownMMSS(inactivityRemainingMs)
+													})]
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "flex items-center gap-2.5",
+													children: [
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => handleAdjustInactivityMinutes(-1),
+															disabled: inactivityDurationMin <= 1,
+															"aria-label": "Diminuir tempo de inatividade em 1 minuto",
+															title: "Diminuir 1 minuto",
+															className: "w-11 h-11 rounded-xl bg-white hover:bg-[#FFF0E6] active:scale-95 border-2 border-[#FF6A00]/60 text-[#FF6A00] flex items-center justify-center shrink-0 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Minus, { className: "w-5 h-5 stroke-[2.75]" })
+														}),
+														/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															role: "progressbar",
+															"aria-label": "Tempo restante de inatividade da loja",
+															"aria-valuemin": 0,
+															"aria-valuemax": inactivityDurationMin,
+															"aria-valuenow": Math.ceil(inactivityRemainingMs / 6e4),
+															className: "flex-1 min-w-0 space-y-1",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																className: "h-4 w-full rounded-full bg-[#FFE2CC] overflow-hidden relative border border-[#FF6A00]/20",
+																children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																	className: `h-full w-full rounded-full origin-left transition-transform duration-200 ease-linear ${isAlertZone ? "bg-gradient-to-r from-red-600 via-red-500 to-orange-500" : "bg-gradient-to-r from-[#FF4800] via-[#FF6A00] to-[#FF9238]"}`,
+																	style: { transform: `scaleX(${progressRatio})` }
+																})
+															}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																className: "flex items-center justify-between text-[10px] font-semibold text-neutral-500 px-0.5",
+																children: [
+																	/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "−1 min" }),
+																	/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+																		className: "font-mono-num tabular-nums text-[#D94E00] font-bold",
+																		children: [Math.round(progressRatio * 100), "% restante"]
+																	}),
+																	/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "+1 min" })
+																]
+															})]
+														}),
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => handleAdjustInactivityMinutes(1),
+															disabled: inactivityDurationMin >= 120,
+															"aria-label": "Aumentar tempo de inatividade em 1 minuto",
+															title: "Aumentar 1 minuto",
+															className: "w-11 h-11 rounded-xl bg-white hover:bg-[#FFF0E6] active:scale-95 border-2 border-[#FF6A00]/60 text-[#FF6A00] flex items-center justify-center shrink-0 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-5 h-5 stroke-[2.75]" })
+														})
+													]
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+													className: "text-[11px] text-neutral-500 leading-snug",
+													children: [
+														"Qualquer toque fora desta barra reinicia para",
+														" ",
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+															className: "font-mono-num text-neutral-700",
+															children: formatLojaCountdownMMSS(totalDurationMs)
+														}),
+														". Se ficar inativo até zerar, a loja fecha automaticamente."
+													]
+												})
+											]
+										});
+									})() : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 										className: "text-xs text-neutral-600 text-center font-medium",
 										children: "Enquanto pausada, sua loja não recebe pedidos."
 									})
@@ -3430,11 +3721,47 @@ var LojaApp = ({ data, busy, userEmail, apiFetch, menuSignal, customSessionTarge
 						})]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "flex items-center gap-2 shrink-0",
-						children: [loja.ativa && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							title: "Cronômetro de inatividade (15 minutos)",
-							className: `h-10 px-2.5 rounded-xl font-mono-num tabular-nums text-xs font-extrabold inline-flex items-center gap-1 border ${inactivityRemainingMs <= 12e4 ? "bg-red-50 border-red-300 text-red-700 animate-pulse" : "bg-[#FFF8F3] border-[#FFD6BA] text-[#FF6A00]"}`,
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: "w-3.5 h-3.5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: formatLojaCountdownMMSS(inactivityRemainingMs) })]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						children: [loja.ativa && (() => {
+							const compactTotalMs = Math.max(6e4, inactivityDurationMin * 60 * 1e3);
+							const compactRatio = Math.max(0, Math.min(1, inactivityRemainingMs / compactTotalMs));
+							const compactAlert = inactivityRemainingMs <= Math.min(12e4, Math.round(compactTotalMs * .2));
+							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								"data-inactivity-control": "true",
+								title: `Inatividade (${inactivityDurationMin} min) — use − ou + para ajustar`,
+								className: `h-10 px-1.5 rounded-xl border inline-flex items-center gap-1.5 ${compactAlert ? "bg-red-50 border-red-400 text-red-700" : "bg-[#FFF8F3] border-[#FFD6BA] text-[#FF6A00]"}`,
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => handleAdjustInactivityMinutes(-1),
+										disabled: inactivityDurationMin <= 1,
+										"aria-label": "Diminuir 1 minuto de inatividade",
+										className: "w-7 h-7 rounded-lg bg-white hover:bg-[#FFF0E6] border border-[#FF6A00]/40 text-[#FF6A00] flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Minus, { className: "w-3.5 h-3.5 stroke-[2.5]" })
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex flex-col items-center justify-center min-w-[52px]",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "font-mono-num tabular-nums text-[11px] font-black leading-none flex items-center gap-1",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: "w-3 h-3 shrink-0" }), formatLojaCountdownMMSS(inactivityRemainingMs)]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: "w-full h-1.5 mt-1 rounded-full bg-[#FFE2CC] overflow-hidden",
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: `h-full w-full rounded-full origin-left transition-transform duration-200 ease-linear ${compactAlert ? "bg-red-600" : "bg-[#FF6A00]"}`,
+												style: { transform: `scaleX(${compactRatio})` }
+											})
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => handleAdjustInactivityMinutes(1),
+										disabled: inactivityDurationMin >= 120,
+										"aria-label": "Aumentar 1 minuto de inatividade",
+										className: "w-7 h-7 rounded-lg bg-white hover:bg-[#FFF0E6] border border-[#FF6A00]/40 text-[#FF6A00] flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-3.5 h-3.5 stroke-[2.5]" })
+									})
+								]
+							});
+						})(), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 							type: "button",
 							disabled: busy,
 							onClick: () => {
@@ -4067,7 +4394,11 @@ var LojaApp = ({ data, busy, userEmail, apiFetch, menuSignal, customSessionTarge
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "ABRIR LOJA" }),
 										" e confirmar o aviso."
 									] }),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "• O cronômetro de 15 minutos de inatividade continua valendo sempre que a loja estiver aberta." })
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+										"• O cronômetro de inatividade (",
+										inactivityDurationMin,
+										" min, ajustável com − e +) continua valendo sempre que a loja estiver aberta."
+									] })
 								]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -7089,7 +7420,9 @@ var LojaApp = ({ data, busy, userEmail, apiFetch, menuSignal, customSessionTarge
 								children: [
 									"Horário cadastrado (",
 									lojaTodayScheduleLabel,
-									"). O cronômetro de 15 minutos de inatividade continuará valendo normalmente."
+									"). O cronômetro de inatividade (",
+									inactivityDurationMin,
+									" min) continuará valendo normalmente."
 								]
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {

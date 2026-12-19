@@ -18,6 +18,7 @@ import {
   OperationType,
 } from './firebase.ts';
 import {
+  buildLojaInactivityPauseReason,
   hasConfiguredLojaSchedule,
   isWithinLojaSchedule,
   type Loja,
@@ -27,22 +28,36 @@ import {
 const SENTINEL_DOC_ID = '_init';
 const lojaDocIdCache = new Map<number, string>();
 
+const LOJA_INACTIVITY_REMOTE_GRACE_MS = 10_000;
+
 /**
  * Verifica se a loja está aberta e apta a receber pedidos.
- * Respeita o horário semanal cadastrado (fechando fora do horário),
- * exceto quando o lojista confirmou abertura fora do horário normal (`abertaForaDoHorario: true`).
+ * Respeita o horário semanal cadastrado (fechando fora do horário, exceto com `abertaForaDoHorario: true`)
+ * e também respeita o prazo de inatividade (`inatividadeAteMs`), garantindo fechamento automático em todos os apps.
  */
 export function isLojaOnlineAndOpen(
   loja:
     | Pick<
         Loja,
-        'ativa' | 'onlineHeartbeatMs' | 'horariosSemana' | 'abertaForaDoHorario'
+        | 'ativa'
+        | 'onlineHeartbeatMs'
+        | 'inatividadeAteMs'
+        | 'horariosSemana'
+        | 'abertaForaDoHorario'
       >
     | null
     | undefined,
   nowDate: Date = new Date()
 ): boolean {
   if (!loja?.ativa) return false;
+  if (
+    typeof loja.inatividadeAteMs === 'number' &&
+    Number.isFinite(loja.inatividadeAteMs) &&
+    loja.inatividadeAteMs > 0 &&
+    nowDate.getTime() >= loja.inatividadeAteMs + LOJA_INACTIVITY_REMOTE_GRACE_MS
+  ) {
+    return false;
+  }
   if (
     hasConfiguredLojaSchedule(loja.horariosSemana) &&
     !loja.abertaForaDoHorario &&
@@ -56,14 +71,30 @@ export function isLojaOnlineAndOpen(
 /**
  * Mantém a assinatura de normalização compatível com o restante do app.
  */
-export function normalizeLojaOnlineStatus<T extends Loja>(loja: T): T {
-  const effectiveOpen = isLojaOnlineAndOpen(loja);
+export function normalizeLojaOnlineStatus<T extends Loja>(
+  loja: T,
+  nowDate: Date = new Date()
+): T {
+  const effectiveOpen = isLojaOnlineAndOpen(loja, nowDate);
   if (loja.ativa === effectiveOpen) {
     return loja;
   }
+  const expiredByInactivity =
+    Boolean(loja.ativa) &&
+    typeof loja.inatividadeAteMs === 'number' &&
+    Number.isFinite(loja.inatividadeAteMs) &&
+    loja.inatividadeAteMs > 0 &&
+    nowDate.getTime() >= loja.inatividadeAteMs + LOJA_INACTIVITY_REMOTE_GRACE_MS;
   return {
     ...loja,
     ativa: effectiveOpen,
+    ...(expiredByInactivity && !loja.pausaMotivo
+      ? {
+          pausaMotivo: buildLojaInactivityPauseReason(
+            loja.inatividadeMinutos ?? 15
+          ),
+        }
+      : {}),
   };
 }
 
@@ -109,21 +140,26 @@ export function getCachedLojaDocId(lojaId: number): string {
 }
 
 /**
- * Fecha a loja no Firestore imediatamente (usado quando o lojista sai / não está logado).
+ * Fecha a loja no Firestore imediatamente (usado ao sair, encerrar sessão ou por inatividade).
  */
-export async function closeLojaNowFirestore(lojaId: number): Promise<void> {
+export async function closeLojaNowFirestore(
+  lojaId: number,
+  pausaMotivo?: string
+): Promise<void> {
   if (!auth.currentUser) return;
   try {
     const docId = await resolveLojaDocId(lojaId);
-    await setDoc(
-      doc(db, 'lojas', docId),
-      {
-        ativa: false,
-        abertaForaDoHorario: false,
-        onlineHeartbeatMs: null,
-      },
-      { merge: true }
-    );
+    const payload: Record<string, unknown> = {
+      ativa: false,
+      abertaForaDoHorario: false,
+      onlineHeartbeatMs: null,
+      inatividadeAteMs: null,
+      pausadaEm: new Date().toISOString(),
+    };
+    if (pausaMotivo && pausaMotivo.trim()) {
+      payload.pausaMotivo = pausaMotivo.trim().slice(0, 180);
+    }
+    await setDoc(doc(db, 'lojas', docId), payload, { merge: true });
   } catch (err) {
     console.warn(
       'Erro ao fechar loja no Firestore:',

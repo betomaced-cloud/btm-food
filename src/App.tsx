@@ -138,7 +138,6 @@ import {
   closeLojaImmediatelyKeepalive,
   closeLojaNowFirestore,
   resolveLojaDocId,
-  subscribeLojasRealtime,
 } from './lib/loja-presence.ts';
 import {
   isLojaBellEnabled,
@@ -2951,28 +2950,54 @@ const BtmfoodWorkspace: React.FC = () => {
     sendDriverKeepAliveHeartbeat,
   ]);
 
-  // Sincronização em tempo real do status aberta/fechada das lojas
-  useEffect(() => {
-    if (!isAuthenticated || !isEmailConfirmed || !enteredPortal || !firebaseUid) return;
+  // Callback estável para abrir/fechar a loja (evita recriar referência a cada render e zerar o cronômetro de inatividade)
+  const handleToggleLoja = useCallback(
+    async (
+      id: number,
+      ativa: boolean,
+      climaDeclarado?: 'TEMPO_BOM' | 'MAU_TEMPO',
+      options?: {
+        abertaForaDoHorario?: boolean;
+        pausaMotivo?: string;
+        inatividadeMinutos?: number;
+        inatividadeAteMs?: number | null;
+      }
+    ) => {
+      const toastMessage = ativa
+        ? options?.abertaForaDoHorario
+          ? 'Loja aberta fora do horário normal!'
+          : climaDeclarado === 'MAU_TEMPO'
+          ? 'Loja aberta com aviso de MAU TEMPO sincronizado!'
+          : 'Loja aberta com tempo registrado!'
+        : options?.pausaMotivo || 'Loja pausada!';
+      await runAction(
+        () =>
+          apiFetch(`/api/lojas/${id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              ativa,
+              ...(climaDeclarado ? { climaDeclarado } : {}),
+              ...(options?.abertaForaDoHorario !== undefined
+                ? { abertaForaDoHorario: options.abertaForaDoHorario }
+                : {}),
+              ...(options?.pausaMotivo !== undefined
+                ? { pausaMotivo: options.pausaMotivo }
+                : {}),
+              ...(options?.inatividadeMinutos !== undefined
+                ? { inatividadeMinutos: options.inatividadeMinutos }
+                : {}),
+              ...(options?.inatividadeAteMs !== undefined
+                ? { inatividadeAteMs: options.inatividadeAteMs }
+                : {}),
+            }),
+          }),
+        toastMessage
+      );
+    },
+    [runAction, apiFetch]
+  );
 
-    const unsubscribeLojas = subscribeLojasRealtime((liveLojas) => {
-      setData((prev) => {
-        if (!prev) return prev;
-        const next: BootstrapData = {
-          ...prev,
-          lojas: liveLojas,
-        };
-        latestDataRef.current = next;
-        return next;
-      });
-    });
-
-    return () => {
-      unsubscribeLojas();
-    };
-  }, [isAuthenticated, isEmailConfirmed, enteredPortal, firebaseUid]);
-
-  // Sincronização em tempo real (< 1s) de pedidos, entregadores, chat e notificações
+  // Sincronização em tempo real (< 1s) de pedidos, lojas, entregadores, chat e notificações
   // em TODOS os apps (Loja, Entregador, Cliente e ADM) via Firestore onSnapshot.
   const prevTerminalOrderStatusesRef = useRef<Map<number, string>>(new Map());
   useEffect(() => {
@@ -8199,32 +8224,7 @@ const BtmfoodWorkspace: React.FC = () => {
                     `Pedido #${id} excluído.`
                   );
                 }}
-                onToggleLoja={async (id, ativa, climaDeclarado, options) => {
-                  const toastMessage = ativa
-                    ? options?.abertaForaDoHorario
-                      ? 'Loja aberta fora do horário normal!'
-                      : climaDeclarado === 'MAU_TEMPO'
-                      ? 'Loja aberta com aviso de MAU TEMPO sincronizado!'
-                      : 'Loja aberta com tempo registrado!'
-                    : options?.pausaMotivo || 'Loja pausada!';
-                  await runAction(
-                    () =>
-                      apiFetch(`/api/lojas/${id}`, {
-                        method: 'PATCH',
-                        body: JSON.stringify({
-                          ativa,
-                          ...(climaDeclarado ? { climaDeclarado } : {}),
-                          ...(options?.abertaForaDoHorario !== undefined
-                            ? { abertaForaDoHorario: options.abertaForaDoHorario }
-                            : {}),
-                          ...(options?.pausaMotivo !== undefined
-                            ? { pausaMotivo: options.pausaMotivo }
-                            : {}),
-                        }),
-                      }),
-                    toastMessage
-                  );
-                }}
+                onToggleLoja={handleToggleLoja}
                 onUpdateLojaConfig={async (id, payload) => {
                   await runAction(
                     () =>

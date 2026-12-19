@@ -448,6 +448,8 @@ export interface Loja {
   ativa: boolean;
   bloqueadaAdm?: boolean;
   onlineHeartbeatMs?: number | null;
+  inatividadeMinutos?: number | null;
+  inatividadeAteMs?: number | null;
   bellTestAt?: number | null;
   horariosSemana?: LojaHorariosSemana | null;
   abertaForaDoHorario?: boolean;
@@ -511,7 +513,11 @@ export const DEFAULT_LOJA_HORARIOS_SEMANA: LojaHorariosSemana = {
   '6': { ativo: true, abre: '08:00', fecha: '22:00' },
 };
 
-export const LOJA_INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000;
+export const LOJA_INACTIVITY_DEFAULT_MINUTES = 15;
+export const LOJA_INACTIVITY_MIN_MINUTES = 1;
+export const LOJA_INACTIVITY_MAX_MINUTES = 120;
+export const LOJA_INACTIVITY_TIMEOUT_MS =
+  LOJA_INACTIVITY_DEFAULT_MINUTES * 60 * 1000;
 export const LOJA_ORDER_RING_TIMEOUT_MS = 2 * 60 * 1000;
 export const LOJA_PAUSA_MOTIVO_NAO_ATENDEU =
   'Loja pausada por não atender pedido';
@@ -521,6 +527,23 @@ export const LOJA_PAUSA_MOTIVO_FORA_HORARIO =
   'Loja fechada automaticamente fora do horário cadastrado';
 export const LOJA_FORA_HORARIO_CONFIRM_MSG =
   'Você está fora do seu horário normal. Deseja abrir mesmo assim?';
+
+export function clampLojaInactivityMinutes(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) {
+    return LOJA_INACTIVITY_DEFAULT_MINUTES;
+  }
+  return Math.max(
+    LOJA_INACTIVITY_MIN_MINUTES,
+    Math.min(LOJA_INACTIVITY_MAX_MINUTES, Math.round(n))
+  );
+}
+
+export function buildLojaInactivityPauseReason(minutes: number): string {
+  const safeMin = clampLojaInactivityMinutes(minutes);
+  const unit = safeMin === 1 ? 'minuto' : 'minutos';
+  return `Loja fechada por inatividade (${safeMin} ${unit} sem atividade na tela)`;
+}
 
 export const LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS = 36;
 export const LOJA_DELIVERY_SWITCH_COOLDOWN_MS =

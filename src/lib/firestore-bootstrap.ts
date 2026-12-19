@@ -24,6 +24,7 @@ import {
   canDriverSeeCustomerName,
   sanitizePedidoForDriver,
 } from './delivery-pin.ts';
+import { normalizeLojaOnlineStatus } from './loja-presence.ts';
 
 type BootstrapCollectionKey =
   | 'lojas'
@@ -228,8 +229,13 @@ export async function loadBootstrapFromFirestore(): Promise<BootstrapData> {
       if (snap.empty) {
         emptyCollections.push(colName);
       }
+      const mappedDocs = mapCollectionDocs(snap.docs);
       (bootstrap as unknown as Record<string, unknown>)[colName] =
-        mapCollectionDocs(snap.docs);
+        colName === 'lojas'
+          ? (mappedDocs as unknown as BootstrapData['lojas']).map((l) =>
+              normalizeLojaOnlineStatus(l)
+            )
+          : mappedDocs;
     } else {
       console.warn(
         `Firestore read ${colName} warning:`,
@@ -270,9 +276,12 @@ export async function loadPublicCatalogFromFirestore(): Promise<BootstrapData> {
   try {
     const q = query(collection(db, 'lojas'), limit(200));
     const snap = await getDocs(q);
+    const rawLojas = mapCollectionDocs(
+      snap.docs
+    ) as unknown as BootstrapData['lojas'];
     return {
       ...empty,
-      lojas: mapCollectionDocs(snap.docs) as unknown as BootstrapData['lojas'],
+      lojas: rawLojas.map((l) => normalizeLojaOnlineStatus(l)),
     };
   } catch (err) {
     console.warn(
@@ -684,7 +693,10 @@ export function subscribeRealtimeOrderSync(
         q,
         (snap) => {
           if (disposed) return;
-          onLojas(mapCollectionDocs(snap.docs) as unknown as BootstrapData['lojas']);
+          const rawLojas = mapCollectionDocs(
+            snap.docs
+          ) as unknown as BootstrapData['lojas'];
+          onLojas(rawLojas.map((l) => normalizeLojaOnlineStatus(l)));
         },
         (err) => {
           console.warn(
