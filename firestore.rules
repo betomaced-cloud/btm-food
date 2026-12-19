@@ -95,7 +95,23 @@ service cloud.firestore {
       return !(key in data) || data[key] == null || data[key] is timestamp || (data[key] is string && data[key].size() <= maxLen);
     }
 
-    // Ownership checks (cryptographic UID works with or without email verification; email fallback requires email_verified == true)
+    function isOptStrOrNum(data, key, maxLen) {
+      return !(key in data) || data[key] == null || data[key] is int || data[key] is float || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function hasPasswordAuthEmail(targetEmail) {
+      return isSignedIn() &&
+        'firebase' in request.auth.token &&
+        'sign_in_provider' in request.auth.token.firebase &&
+        request.auth.token.firebase.sign_in_provider == 'password' &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        targetEmail is string &&
+        targetEmail.size() > 0 &&
+        request.auth.token.email.lower() == targetEmail.lower();
+    }
+
+    // Ownership checks (cryptographic UID works with or without email verification; admin checks strictly require email_verified == true)
     function isClienteOwner(data) {
       return isSignedIn() && (
         ('uid' in data && data.uid == request.auth.uid) ||
@@ -121,7 +137,9 @@ service cloud.firestore {
         ('uid' in data && data.uid == request.auth.uid) ||
         ('authUid' in data && data.authUid == request.auth.uid) ||
         ('email' in data && hasVerifiedEmail(data.email)) ||
-        ('authEmail' in data && hasVerifiedEmail(data.authEmail))
+        ('authEmail' in data && hasVerifiedEmail(data.authEmail)) ||
+        ('email' in data && hasPasswordAuthEmail(data.email)) ||
+        ('authEmail' in data && hasPasswordAuthEmail(data.authEmail))
       );
     }
 
@@ -343,7 +361,7 @@ service cloud.firestore {
     function isValidEntregador(data) {
       return (isAdmin() && isSentinel(data)) || (
         data.keys().hasAll(['id', 'nome']) &&
-        data.keys().size() <= 95 &&
+        data.keys().size() <= 120 &&
         (data.id is int || isStrLen(data.id, 1, 64)) &&
         isStrLen(data.nome, 1, 140) &&
         isOptStrLen(data, 'email', 160) &&
@@ -354,10 +372,14 @@ service cloud.firestore {
         isOptBool(data, 'aprovado') &&
         isOptBool(data, 'aprovadoAdm') &&
         isOptBool(data, 'bloqueado') &&
-        isOptStrLen(data, 'saldoReceber', 24) &&
-        isOptStrLen(data, 'saldoDevedor', 24) &&
-        isOptStrLen(data, 'totalPago', 24) &&
+        isOptStrOrNum(data, 'saldoReceber', 24) &&
+        isOptStrOrNum(data, 'saldoDevedor', 24) &&
+        isOptStrOrNum(data, 'totalPago', 24) &&
         isOptNumber(data, 'ultimoPedidoLiquidadoId') &&
+        isOptStrLen(data, 'fotoRosto', 900000) &&
+        isOptStrLen(data, 'fotoVerificacaoLogin', 900000) &&
+        isOptBool(data, 'verificacaoFacialFeita') &&
+        isOptTsOrStr(data, 'dataVerificacaoFacial', 64) &&
         isOptListMax(data, 'dispositivosConfiaveis', 20)
       );
     }
@@ -955,7 +977,9 @@ service cloud.firestore {
       allow create: if isValidId(entregadorId) && isSignedIn() && isValidEntregador(incoming()) && (
         isAdmin() ||
         (
-          isEntregadorOwner(incoming()) &&
+          (isOwnerUid(entregadorId) || isEntregadorOwner(incoming())) &&
+          (!('uid' in incoming()) || incoming().uid == request.auth.uid) &&
+          (!('authUid' in incoming()) || incoming().authUid == request.auth.uid) &&
           (!('saldoReceber' in incoming()) || incoming().saldoReceber == '0.00') &&
           (!('saldoDevedor' in incoming()) || incoming().saldoDevedor == '0.00') &&
           (!('totalPago' in incoming()) || incoming().totalPago == '0.00') &&
@@ -966,7 +990,9 @@ service cloud.firestore {
       allow update: if isValidId(entregadorId) && isSignedIn() && isValidEntregador(incoming()) && (
         isAdmin() ||
         (
-          isEntregadorOwner(existing()) &&
+          (isOwnerUid(entregadorId) || isEntregadorOwner(existing())) &&
+          (!('uid' in incoming().diff(existing()).affectedKeys()) || incoming().uid == request.auth.uid) &&
+          (!('authUid' in incoming().diff(existing()).affectedKeys()) || incoming().authUid == request.auth.uid) &&
           !incoming().diff(existing()).affectedKeys().hasAny(['id', 'bloqueado', 'aprovado', 'aprovadoAdm', 'saldoReceber', 'saldoDevedor', 'totalPago'])
         ) ||
         (
@@ -989,14 +1015,14 @@ service cloud.firestore {
     match /entregadorLogins/{loginId} {
       allow get, list: if isAdmin() || (
         isSignedIn() && (
-          ('email' in existing() && hasVerifiedEmail(existing().email)) ||
+          ('email' in existing() && (hasVerifiedEmail(existing().email) || hasPasswordAuthEmail(existing().email))) ||
           (isEntregadorCaller() && 'entregadorId' in existing() && existing().entregadorId == getCallerPortalId('ENTREGADOR'))
         )
       );
       allow create: if isValidId(loginId) && isSignedIn() && isValidEntregadorLogin(incoming()) && (
         isAdmin() ||
-        ('email' in incoming() && hasVerifiedEmail(incoming().email)) ||
-        (isEntregadorCaller() && incoming().entregadorId == getCallerPortalId('ENTREGADOR'))
+        ('email' in incoming() && (hasVerifiedEmail(incoming().email) || hasPasswordAuthEmail(incoming().email))) ||
+        isEntregadorOwnedByCallerId(incoming().entregadorId)
       );
       allow update, delete: if isValidId(loginId) && isAdmin();
     }

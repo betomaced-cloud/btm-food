@@ -16,6 +16,7 @@ import {
 } from '../types/btm';
 import {
   compareDriverSelfiesBrowser,
+  compressSelfieDataUrl,
   FACE_MISMATCH_MESSAGE,
   preloadFaceModels,
   validateDriverSelfieBrowser,
@@ -50,6 +51,8 @@ interface SecuritySessionStatus {
 }
 
 const DEVICE_STORAGE_KEY = 'btm_entregador_device_id';
+const STATUS_LOAD_TIMEOUT_MS = 10000;
+const VERIFY_TOTAL_TIMEOUT_MS = 28000;
 
 function getOrCreateDeviceId(): string {
   try {
@@ -77,12 +80,57 @@ function getDeviceInfoLabel(): string {
   return `${platform} | ${ua.slice(0, 80)}`;
 }
 
+function formatFriendlyFaceError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes('missing or insufficient permissions') ||
+    lower.includes('permission-denied')
+  ) {
+    return 'Não foi possível salvar a verificação da sua conta agora. Toque em "Confirmar e Entrar" ou saia e entre novamente.';
+  }
+  if (lower.includes('network') || lower.includes('failed to fetch') || lower.includes('offline')) {
+    return 'Sem conexão com a internet no momento. Verifique seu sinal e toque em "Confirmar e Entrar" novamente.';
+  }
+  if (raw.trim().startsWith('{') && raw.trim().endsWith('}')) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: string; message?: string };
+      if (parsed.message) return parsed.message;
+      if (parsed.error && !parsed.error.toLowerCase().includes('missing or insufficient')) {
+        return parsed.error;
+      }
+      return 'Não foi possível concluir a verificação facial agora. Tente de novo.';
+    } catch {
+      return 'Não foi possível concluir a verificação facial agora. Tente de novo.';
+    }
+  }
+  return raw || 'Não foi possível concluir a comparação facial. Tente de novo.';
+}
+
+function runWithTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error(timeoutMessage));
+    }, ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        window.clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
 async function getCurrentCoords(): Promise<{ lat: number | null; lng: number | null }> {
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
     return { lat: null, lng: null };
   }
   return new Promise((resolve) => {
-    const timer = window.setTimeout(() => resolve({ lat: null, lng: null }), 2500);
+    const timer = window.setTimeout(() => resolve({ lat: null, lng: null }), 2000);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         window.clearTimeout(timer);
@@ -92,7 +140,7 @@ async function getCurrentCoords(): Promise<{ lat: number | null; lng: number | n
         window.clearTimeout(timer);
         resolve({ lat: null, lng: null });
       },
-      { enableHighAccuracy: false, timeout: 2200, maximumAge: 60000 }
+      { enableHighAccuracy: false, timeout: 1800, maximumAge: 60000 }
     );
   });
 }
@@ -128,6 +176,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
   const [regSubmitting, setRegSubmitting] = useState(false);
 
   const mountedRef = useRef(true);
+  const verifyingRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -144,7 +193,9 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
       const byId = entregadores.find((e) => e.id === selectedEntregadorId);
       if (byId) return byId;
     }
-    return entregadores.find((e) => e.email.trim().toLowerCase() === emailNorm) ?? null;
+    return (
+      entregadores.find((e) => e.email.trim().toLowerCase() === emailNorm) ?? null
+    );
   }, [entregadores, selectedEntregadorId, userEmail]);
 
   const activeEntregadorId =
@@ -168,8 +219,12 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
         if (explicitEntregadorId) {
           params.set('entregadorId', String(explicitEntregadorId));
         }
-        const res = await apiFetch<SecuritySessionStatus>(
-          `/api/entregador/security/session-status?${params.toString()}`
+        const res = await runWithTimeout(
+          apiFetch<SecuritySessionStatus>(
+            `/api/entregador/security/session-status?${params.toString()}`
+          ),
+          STATUS_LOAD_TIMEOUT_MS,
+          'Tempo esgotado ao carregar dados do reconhecimento facial.'
         );
         if (!mountedRef.current) return;
         setStatus(res);
@@ -178,65 +233,79 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
         }
       } catch (err) {
         if (!mountedRef.current) return;
-        setGeneralError(
-          err instanceof Error
-            ? err.message
-            : 'Erro ao carregar os dados de verificação facial.'
-        );
+        // Se já temos o cadastro local do entregador em memória, não bloqueia a tela
+        if (!matchedLocalEntregador) {
+          setGeneralError(formatFriendlyFaceError(err));
+        }
       } finally {
         if (mountedRef.current) {
           setStatusLoading(false);
         }
       }
     },
-    [apiFetch, deviceId]
+    [apiFetch, deviceId, matchedLocalEntregador]
   );
 
   useEffect(() => {
     void loadStatus();
-  }, [loadStatus]);
+    // Carrega uma vez na abertura da tela
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deviceId]);
 
   const runFaceComparison = useCallback(
     async (capturedPhoto: string) => {
-      if (!activeEntregadorId || !capturedPhoto) return;
+      if (!activeEntregadorId || !capturedPhoto || verifyingRef.current) return;
+      verifyingRef.current = true;
       setVerifying(true);
       setMismatchError(null);
       setGeneralError(null);
       setSuccessMsg(null);
 
       try {
+        const compactPhoto = await compressSelfieDataUrl(capturedPhoto, 420, 0.78);
+        if (!mountedRef.current) return;
+
         // Caso seja um cadastro antigo sem foto oficial no Firebase, valida que há um rosto e salva como foto oficial
         if (!registeredFoto) {
-          const faceCheck = await validateDriverSelfieBrowser(capturedPhoto);
+          const faceCheck = await runWithTimeout(
+            validateDriverSelfieBrowser(compactPhoto),
+            VERIFY_TOTAL_TIMEOUT_MS,
+            'A validação facial demorou demais. Tente de novo.'
+          );
           if (!mountedRef.current) return;
           if (!faceCheck.faceDetected) {
             setMismatchError(FACE_MISMATCH_MESSAGE);
             return;
           }
-          await apiFetch<{ ok: boolean; entregador: Entregador }>(
-            '/api/entregador/security/save-official-face',
-            {
-              method: 'POST',
-              body: JSON.stringify({
-                entregadorId: activeEntregadorId,
-                fotoRosto: capturedPhoto,
-                deviceId,
-                deviceInfo: getDeviceInfoLabel(),
-              }),
-            }
+          await runWithTimeout(
+            apiFetch<{ ok: boolean; entregador: Entregador }>(
+              '/api/entregador/security/save-official-face',
+              {
+                method: 'POST',
+                body: JSON.stringify({
+                  entregadorId: activeEntregadorId,
+                  fotoRosto: compactPhoto,
+                  deviceId,
+                  deviceInfo: getDeviceInfoLabel(),
+                }),
+              }
+            ),
+            15000,
+            'Tempo esgotado ao salvar sua foto de verificação. Tente de novo.'
           );
           if (!mountedRef.current) return;
           setSuccessMsg('Identidade confirmada! Entrando no app...');
           window.setTimeout(() => {
             if (mountedRef.current) onVerified(activeEntregadorId);
-          }, 450);
+          }, 300);
           return;
         }
 
-        // Comparação facial real no navegador entre a selfie atual e a selfie salva no Firebase
-        const comparison = await compareDriverSelfiesBrowser(
-          registeredFoto,
-          capturedPhoto
+        // Comparação facial real no navegador entre a foto capturada agora e a foto salva no cadastro
+        const comparison = await runWithTimeout(
+          compareDriverSelfiesBrowser(registeredFoto, compactPhoto),
+          VERIFY_TOTAL_TIMEOUT_MS,
+          'A comparação facial demorou demais. Toque em "Confirmar e Entrar" ou tire outra foto.'
         );
         if (!mountedRef.current) return;
 
@@ -244,7 +313,6 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
         if (!mountedRef.current) return;
 
         if (!comparison.matched) {
-          // Registra tentativa negada no Firestore sem bloquear permanentemente o botão "Tentar de novo"
           void apiFetch('/api/entregador/security/verify-face', {
             method: 'POST',
             body: JSON.stringify({
@@ -263,20 +331,25 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
           return;
         }
 
-        const res = await apiFetch<{ verified: boolean; entregador?: Entregador }>(
-          '/api/entregador/security/verify-face',
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              entregadorId: activeEntregadorId,
-              matched: true,
-              distance: comparison.distance,
-              deviceId,
-              deviceInfo: getDeviceInfoLabel(),
-              lat: coords.lat,
-              lng: coords.lng,
-            }),
-          }
+        const res = await runWithTimeout(
+          apiFetch<{ verified: boolean; entregador?: Entregador }>(
+            '/api/entregador/security/verify-face',
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                entregadorId: activeEntregadorId,
+                matched: true,
+                distance: comparison.distance,
+                fotoRosto: compactPhoto,
+                deviceId,
+                deviceInfo: getDeviceInfoLabel(),
+                lat: coords.lat,
+                lng: coords.lng,
+              }),
+            }
+          ),
+          15000,
+          'Tempo esgotado ao registrar sua verificação. Toque em "Confirmar e Entrar" novamente.'
         );
 
         if (!mountedRef.current) return;
@@ -286,18 +359,15 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
             if (mountedRef.current) {
               onVerified(res.entregador?.id ?? activeEntregadorId);
             }
-          }, 450);
+          }, 300);
         } else {
           setMismatchError(FACE_MISMATCH_MESSAGE);
         }
       } catch (err) {
         if (!mountedRef.current) return;
-        setGeneralError(
-          err instanceof Error
-            ? err.message
-            : 'Não foi possível concluir a comparação facial. Tente de novo.'
-        );
+        setGeneralError(formatFriendlyFaceError(err));
       } finally {
+        verifyingRef.current = false;
         if (mountedRef.current) {
           setVerifying(false);
         }
@@ -306,17 +376,17 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
     [activeEntregadorId, apiFetch, deviceId, onVerified, registeredFoto]
   );
 
+  // Ao tirar a foto, exibe a foto capturada na hora com os botões "Confirmar e Entrar" e "Tirar de novo"
   const handlePhotoCaptured = (dataUrl: string) => {
     setLiveFoto(dataUrl);
     setMismatchError(null);
     setGeneralError(null);
     setSuccessMsg(null);
-    if (dataUrl && activeEntregadorId) {
-      void runFaceComparison(dataUrl);
-    }
   };
 
   const handleRetry = () => {
+    verifyingRef.current = false;
+    setVerifying(false);
     setLiveFoto('');
     setMismatchError(null);
     setGeneralError(null);
@@ -334,13 +404,18 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
       return;
     }
     if (!regFoto) {
-      setGeneralError('Tire uma selfie na hora com a câmera frontal para continuar.');
+      setGeneralError('Tire uma foto do rosto na hora com a câmera frontal para continuar.');
       return;
     }
 
     setRegSubmitting(true);
     try {
-      const faceCheck = await validateDriverSelfieBrowser(regFoto);
+      const compactRegFoto = await compressSelfieDataUrl(regFoto, 420, 0.78);
+      const faceCheck = await runWithTimeout(
+        validateDriverSelfieBrowser(compactRegFoto),
+        VERIFY_TOTAL_TIMEOUT_MS,
+        'A análise facial demorou demais. Tire a foto de novo.'
+      );
       if (!faceCheck.faceDetected) {
         setGeneralError(
           faceCheck.reason ||
@@ -349,39 +424,39 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
         return;
       }
 
-      const res = await apiFetch<{ verified: boolean; entregador: Entregador }>(
-        '/api/entregadores/self-register',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            nome: regNome.trim(),
-            telefone: regTelefone.trim(),
-            cpf: regCpf.trim(),
-            cidade: regCidade.trim(),
-            tipoVeiculo: regTipoVeiculo,
-            veiculo: getDriverVehicleDisplayLabel(regTipoVeiculo),
-            pix: regPix.trim(),
-            fotoRosto: regFoto,
-            deviceId,
-            deviceInfo: getDeviceInfoLabel(),
-          }),
-        }
+      const res = await runWithTimeout(
+        apiFetch<{ verified: boolean; entregador: Entregador }>(
+          '/api/entregadores/self-register',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              nome: regNome.trim(),
+              telefone: regTelefone.trim(),
+              cpf: regCpf.trim(),
+              cidade: regCidade.trim(),
+              tipoVeiculo: regTipoVeiculo,
+              veiculo: getDriverVehicleDisplayLabel(regTipoVeiculo),
+              pix: regPix.trim(),
+              fotoRosto: compactRegFoto,
+              deviceId,
+              deviceInfo: getDeviceInfoLabel(),
+            }),
+          }
+        ),
+        15000,
+        'Tempo esgotado ao salvar seu cadastro. Tente novamente.'
       );
 
       if (!mountedRef.current) return;
       if (res.verified && res.entregador?.id) {
-        setSuccessMsg('Cadastro e selfie salvos com sucesso! Entrando no app...');
+        setSuccessMsg('Cadastro e foto salvos com sucesso! Entrando no app...');
         window.setTimeout(() => {
           if (mountedRef.current) onVerified(res.entregador.id);
-        }, 450);
+        }, 300);
       }
     } catch (err) {
       if (!mountedRef.current) return;
-      setGeneralError(
-        err instanceof Error
-          ? err.message
-          : 'Erro ao salvar seu cadastro de entregador.'
-      );
+      setGeneralError(formatFriendlyFaceError(err));
     } finally {
       if (mountedRef.current) {
         setRegSubmitting(false);
@@ -418,9 +493,9 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
           <p className="text-xs text-white/90 mt-1">
             {hasDriverRecord
               ? registeredFoto
-                ? 'Tire uma selfie na hora com a câmera frontal para comparar com a foto do seu cadastro.'
-                : 'Tire sua selfie oficial na hora com a câmera frontal para proteger sua conta de entregador.'
-              : 'Complete seus dados e tire sua selfie oficial na hora para acessar o App Entregador.'}
+                ? 'Tire uma foto do seu rosto agora e toque em "Confirmar e Entrar" para comparar com a foto do cadastro.'
+                : 'Tire sua foto oficial na hora com a câmera frontal para proteger sua conta de entregador.'
+              : 'Complete seus dados e tire sua foto oficial na hora para acessar o App Entregador.'}
           </p>
         </div>
       </div>
@@ -428,7 +503,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
       {/* Corpo em tela cheia */}
       <div className="flex-1 w-full flex flex-col">
         <div className="flex-1 w-full max-w-lg mx-auto px-5 py-5 flex flex-col gap-4">
-          {statusLoading ? (
+          {statusLoading && !hasDriverRecord ? (
             <div className="py-12 text-center space-y-3">
               <RefreshCw className="w-8 h-8 text-[#FF6A00] animate-spin mx-auto" />
               <p className="text-sm font-extrabold text-neutral-800">
@@ -454,20 +529,24 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
                 </span>
               </div>
 
-              {!registeredFoto && (
+              {!registeredFoto && !statusLoading && (
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900">
-                  Seu cadastro ainda não tinha uma selfie salva no Firebase. Tire uma selfie nítida do seu rosto agora com a câmera frontal para registrar sua selfie oficial.
+                  Seu cadastro ainda não tinha uma foto salva. Tire uma foto nítida do seu rosto agora com a câmera frontal e toque em <strong>Confirmar e Entrar</strong>.
                 </div>
               )}
 
-              {/* Câmera frontal — somente selfie ao vivo na hora (sem envio da galeria) */}
+              {/* Câmera frontal — mostra a foto tirada na hora */}
               <FaceCameraCapture
                 key={captureSessionKey}
                 value={liveFoto}
                 onChange={handlePhotoCaptured}
-                title="Câmera Frontal"
-                subtitle="Centralize seu rosto em um local bem iluminado, sem óculos escuros ou boné."
-                captureLabel="Tirar Selfie e Confirmar"
+                title={liveFoto ? 'Foto capturada agora' : 'Câmera Frontal'}
+                subtitle={
+                  liveFoto
+                    ? 'Confira sua foto abaixo e toque em "Confirmar e Entrar" ou em "Tirar de novo".'
+                    : 'Centralize seu rosto em um local bem iluminado, sem óculos escuros ou boné.'
+                }
+                captureLabel="Tirar Foto"
                 autoStart={true}
                 disabled={verifying || Boolean(successMsg)}
                 hideRetakeButton={true}
@@ -480,7 +559,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
                   <RefreshCw className="w-5 h-5 text-[#FF6A00] animate-spin shrink-0" />
                   <div>
                     <p className="text-xs font-extrabold text-[#FF6A00]">
-                      Comparando seu rosto com o cadastro...
+                      Comparando sua foto com o cadastro...
                     </p>
                     <p className="text-[11px] text-neutral-600">
                       Aguarde alguns segundos enquanto validamos sua identidade.
@@ -497,7 +576,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
                 </div>
               )}
 
-              {/* Erro exato quando rosto não confere + botão "Tentar de novo" */}
+              {/* Erro exato quando a foto não confere */}
               {mismatchError && !verifying && (
                 <div className="p-4 rounded-2xl bg-red-50 border-2 border-red-300 space-y-3">
                   <div className="flex items-start gap-2.5">
@@ -507,7 +586,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
                         {mismatchError}
                       </p>
                       <p className="text-xs text-red-600 mt-0.5">
-                        Acesso bloqueado. Tire uma nova selfie em um ambiente bem iluminado com o mesmo rosto do cadastro.
+                        Tire uma nova foto em local bem iluminado olhando diretamente para a câmera.
                       </p>
                     </div>
                   </div>
@@ -517,55 +596,70 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
                     className="w-full h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm"
                   >
                     <RefreshCw className="w-4 h-4" />
-                    Tentar de novo
+                    Tirar de novo
                   </button>
                 </div>
               )}
 
-              {/* Erro genérico (ex: erro de rede / leitura de imagem) + botão "Tentar de novo" */}
+              {/* Erro de conexão / permissão amigável (nunca trava a tela) */}
               {generalError && !mismatchError && !verifying && (
                 <div className="p-4 rounded-2xl bg-red-50 border border-red-200 space-y-3">
-                  <p className="text-xs font-bold text-red-700">{generalError}</p>
-                  <button
-                    type="button"
-                    onClick={handleRetry}
-                    className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2"
-                  >
-                    <RefreshCw className="w-4 h-4" />
-                    Tentar de novo
-                  </button>
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                    <p className="text-xs font-bold text-red-700">{generalError}</p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {liveFoto && (
+                      <button
+                        type="button"
+                        onClick={() => void runFaceComparison(liveFoto)}
+                        className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2"
+                      >
+                        <ShieldCheck className="w-4 h-4" />
+                        Confirmar e Entrar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleRetry}
+                      className="w-full h-11 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-2"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                      Tirar de novo
+                    </button>
+                  </div>
                 </div>
               )}
 
-              {/* Botão secundário "Tentar de novo" caso tenha foto capturada sem erro/sucesso ativo */}
+              {/* Botões principais após tirar a foto: "Confirmar e Entrar" e "Tirar de novo" */}
               {liveFoto && !verifying && !mismatchError && !generalError && !successMsg && (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   <button
                     type="button"
                     onClick={() => void runFaceComparison(liveFoto)}
-                    className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm"
+                    className="w-full h-12 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
                   >
                     <ShieldCheck className="w-4 h-4" />
-                    Confirmar identidade
+                    Confirmar e Entrar
                   </button>
                   <button
                     type="button"
                     onClick={handleRetry}
-                    className="w-full h-10 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-bold inline-flex items-center justify-center gap-2"
+                    className="w-full h-11 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Tentar de novo
+                    <RefreshCw className="w-4 h-4" />
+                    Tirar de novo
                   </button>
                 </div>
               )}
             </div>
           ) : (
-            /* Caso o e-mail logado ainda não possua perfil na coleção entregadores */
+            /* Caso o usuário autenticado ainda não possua perfil na coleção entregadores */
             <form onSubmit={handleCompleteMissingProfile} className="space-y-3">
               <div className="p-3 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-xs font-semibold text-neutral-800 flex items-start gap-2">
                 <UserPlus className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
                 <span>
-                  Complete seu perfil de entregador para <strong>{userEmail}</strong> e tire sua selfie oficial.
+                  Complete seu perfil de entregador para <strong>{userEmail}</strong> e tire sua foto oficial.
                 </span>
               </div>
 
@@ -625,9 +719,10 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
               <FaceCameraCapture
                 value={regFoto}
                 onChange={setRegFoto}
-                title="Selfie Oficial do Cadastro *"
-                subtitle="Tire a selfie na hora com a câmera frontal. Esta foto será salva para confirmar sua identidade nos próximos logins."
-                captureLabel="Tirar Selfie"
+                title="Foto Oficial do Cadastro *"
+                subtitle="Tire a foto na hora com a câmera frontal. Esta foto será salva para confirmar sua identidade nos próximos logins."
+                captureLabel="Tirar Foto"
+                retakeLabel="Tirar de novo"
                 autoStart={true}
                 disabled={regSubmitting}
                 allowGalleryFallback={false}
@@ -658,7 +753,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
                 ) : (
                   <>
                     <ShieldCheck className="w-4 h-4" />
-                    Salvar Selfie e Entrar
+                    Confirmar e Entrar
                   </>
                 )}
               </button>

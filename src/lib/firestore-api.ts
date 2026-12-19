@@ -5587,7 +5587,7 @@ export async function executeFirestoreApi<T = unknown>(
       .toLowerCase();
     const cpfRaw = String(body.cpf ?? '').trim();
     const uid = callerEntCreate.isAdm
-      ? String(body.uid || auth.currentUser?.uid || '').trim()
+      ? String(body.uid || '').trim()
       : callerEntCreate.uid;
 
     const id = generateNumericId();
@@ -5606,6 +5606,7 @@ export async function executeFirestoreApi<T = unknown>(
     const cidadeEntClean = String(body.cidade ?? '').trim();
     const estadoEntClean = String(body.estado ?? '').trim().toUpperCase();
     const enderecoEntClean = String(body.endereco ?? '').trim();
+    const fotoRostoClean = String(body.fotoRosto ?? '').trim();
     const entregador: Entregador = {
       id,
       nome: String(body.nome ?? '').trim(),
@@ -5622,7 +5623,10 @@ export async function executeFirestoreApi<T = unknown>(
       veiculo: getDriverVehicleDisplayLabel(tipoVeiculo, String(body.veiculo ?? '')),
       tipoVeiculo,
       distanciaMaxKm: Number(body.distanciaMaxKm ?? 7),
-      fotoRosto: String(body.fotoRosto ?? ''),
+      fotoRosto: fotoRostoClean,
+      fotoVerificacaoLogin: fotoRostoClean || undefined,
+      verificacaoFacialFeita: Boolean(fotoRostoClean),
+      dataVerificacaoFacial: fotoRostoClean ? createdAtIso : null,
       dispensaReconhecimentoFacial: false,
       dispositivosConfiaveis: deviceId ? [deviceId] : [],
       tentativasFalhasSenha: 0,
@@ -5648,15 +5652,15 @@ export async function executeFirestoreApi<T = unknown>(
       createdAt: createdAtIso,
     };
     const authEmailNorm = String(
-      body.authEmail || auth.currentUser?.email || emailNorm
+      body.authEmail || (callerEntCreate.isAdm ? emailNorm : auth.currentUser?.email || emailNorm)
     )
       .trim()
       .toLowerCase();
     await putDoc('entregadores', String(id), {
       ...(entregador as unknown as Record<string, unknown>),
-      uid,
+      uid: uid || undefined,
       authEmail: authEmailNorm,
-      authUid: uid,
+      authUid: uid || undefined,
     });
     if (!aprovadoInicial || hasSubmittedDocs) {
       const reviewRecord: SignatureReviewRecord = {
@@ -6056,11 +6060,28 @@ export async function executeFirestoreApi<T = unknown>(
   if (pathname === '/api/entregador/security/session-status' && method === 'GET') {
     const deviceId = parsedUrl.searchParams.get('deviceId') || '';
     const requestedEntId = Number(parsedUrl.searchParams.get('entregadorId') || 0);
-    const ents = await listCollection<Entregador>('entregadores');
+    const ents = await listCollection<
+      Entregador & { uid?: string; authUid?: string; authEmail?: string }
+    >('entregadores');
+    const curUid = (auth.currentUser?.uid || '').trim();
     const emailNorm = (auth.currentUser?.email || '').trim().toLowerCase();
     const matched =
-      (requestedEntId ? ents.find((e) => e.id === requestedEntId) : undefined) ||
-      ents.find((e) => e.email.trim().toLowerCase() === emailNorm) ||
+      (requestedEntId ? ents.find((e) => Number(e.id) === requestedEntId) : undefined) ||
+      (curUid
+        ? ents.find(
+            (e) =>
+              String(e.id) === curUid ||
+              String(e.uid || '').trim() === curUid ||
+              String(e.authUid || '').trim() === curUid
+          )
+        : undefined) ||
+      (emailNorm
+        ? ents.find(
+            (e) =>
+              normAuthEmail(e.email) === emailNorm ||
+              normAuthEmail(e.authEmail) === emailNorm
+          )
+        : undefined) ||
       null;
     const trusted = Boolean(
       matched &&
@@ -6068,12 +6089,15 @@ export async function executeFirestoreApi<T = unknown>(
         Array.isArray(matched.dispositivosConfiaveis) &&
         matched.dispositivosConfiaveis.includes(deviceId)
     );
+    const registeredFoto = String(matched?.fotoRosto ?? '').trim();
     return {
       hasEntregador: Boolean(matched),
       entregadorId: matched?.id ?? null,
       entregadorNome: matched?.nome ?? '',
       entregadorEmail: matched?.email ?? emailNorm,
-      hasFotoRosto: Boolean(matched?.fotoRosto),
+      hasOfficialFace: Boolean(registeredFoto),
+      hasFotoRosto: Boolean(registeredFoto),
+      fotoRosto: registeredFoto,
       dispensaReconhecimentoFacial: Boolean(matched?.dispensaReconhecimentoFacial),
       deviceAlreadyConfirmed: trusted || Boolean(matched?.dispensaReconhecimentoFacial),
       needsDeviceVerification: Boolean(matched && !trusted && !matched.dispensaReconhecimentoFacial),
@@ -6096,7 +6120,7 @@ export async function executeFirestoreApi<T = unknown>(
       if (found) {
         const list = Array.from(
           new Set([...(found.data.dispositivosConfiaveis || []), deviceId])
-        );
+        ).slice(-20);
         await putDoc('entregadores', found.docId, { dispositivosConfiaveis: list });
       }
     }
@@ -6105,39 +6129,72 @@ export async function executeFirestoreApi<T = unknown>(
 
   if (pathname === '/api/entregador/security/save-official-face' && method === 'POST') {
     const entId = Number(body.entregadorId);
-    const callerFace = await resolveCallerAuthContext();
+    let callerFace = await resolveCallerAuthContext();
     if (
       !callerFace.authenticated ||
       (!callerFace.isAdm && !callerFace.ownedEntregadorIds.has(entId))
     ) {
+      callerFace = await resolveCallerAuthContext(true);
+    }
+    const found = await findDocById<
+      Entregador & { uid?: string; authUid?: string; authEmail?: string }
+    >('entregadores', entId);
+    if (!found) throw new Error('Entregador não encontrado.');
+    const curUid = callerFace.uid || (auth.currentUser?.uid || '').trim();
+    const curEmail = callerFace.email || normAuthEmail(auth.currentUser?.email);
+    const isOwner =
+      callerFace.isAdm ||
+      callerFace.ownedEntregadorIds.has(entId) ||
+      (curUid !== '' && found.docId === curUid) ||
+      matchesCallerIdentity(found.data, curUid, curEmail);
+    if (!callerFace.authenticated || !isOwner) {
       throw new Error(
         'Acesso negado: você só pode cadastrar a selfie oficial da sua própria conta.'
       );
     }
-    const found = await findDocById<Entregador>('entregadores', entId);
-    if (!found) throw new Error('Entregador não encontrado.');
     const fotoRosto = String(body.fotoRosto ?? '').trim();
     if (!fotoRosto || !fotoRosto.startsWith('data:image/')) {
       throw new Error('Selfie facial inválida. Tire a foto pela câmera frontal novamente.');
     }
     const deviceId = String(body.deviceId ?? '').trim();
-    const devices = deviceId
-      ? Array.from(new Set([...(found.data.dispositivosConfiaveis || []), deviceId]))
-      : found.data.dispositivosConfiaveis || [];
+    const devices = (
+      deviceId
+        ? Array.from(new Set([...(found.data.dispositivosConfiaveis || []), deviceId]))
+        : found.data.dispositivosConfiaveis || []
+    ).slice(-20);
     const tsFace = nowIso();
     const updatedEnt: Entregador = {
       ...found.data,
       fotoRosto,
+      fotoVerificacaoLogin: fotoRosto,
+      verificacaoFacialFeita: true,
+      dataVerificacaoFacial: tsFace,
       dispositivosConfiaveis: devices,
       ultimoLoginEm: tsFace,
       ultimoDispositivo: String(body.deviceInfo ?? deviceId),
     };
     await putDoc('entregadores', found.docId, {
       fotoRosto,
+      fotoVerificacaoLogin: fotoRosto,
+      verificacaoFacialFeita: true,
+      dataVerificacaoFacial: tsFace,
       dispositivosConfiaveis: devices,
       ultimoLoginEm: tsFace,
       ultimoDispositivo: updatedEnt.ultimoDispositivo,
+      ...(curUid && !callerFace.isAdm ? { uid: curUid, authUid: curUid } : {}),
     });
+    if (curUid && !callerFace.isAdm) {
+      void putDoc('users', curUid, {
+        uid: curUid,
+        email: found.data.email || curEmail,
+        authEmail: curEmail || found.data.authEmail || found.data.email,
+        nome: found.data.nome,
+        portal: 'ENTREGADOR',
+        targetId: found.data.id,
+        portals: { ENTREGADOR: found.data.id },
+        updatedAt: tsFace,
+      }).catch(() => {});
+    }
     const loginId = generateNumericId();
     await putDoc('entregadorLogins', String(loginId), {
       id: loginId,
@@ -6155,28 +6212,42 @@ export async function executeFirestoreApi<T = unknown>(
       sucesso: true,
       motivo: 'Selfie oficial registrada pelo entregador',
       createdAt: tsFace,
-    });
+    }).catch(() => {});
+    cachedCallerAuth = null;
     return { ok: true, entregador: updatedEnt } as T;
   }
 
   if (pathname === '/api/entregador/security/verify-face' && method === 'POST') {
     const entId = Number(body.entregadorId);
-    const callerVerify = await resolveCallerAuthContext();
+    let callerVerify = await resolveCallerAuthContext();
     if (
       !callerVerify.authenticated ||
       (!callerVerify.isAdm && !callerVerify.ownedEntregadorIds.has(entId))
     ) {
+      callerVerify = await resolveCallerAuthContext(true);
+    }
+    const found = await findDocById<
+      Entregador & { uid?: string; authUid?: string; authEmail?: string }
+    >('entregadores', entId);
+    if (!found) throw new Error('Entregador não encontrado.');
+    const curUid = callerVerify.uid || (auth.currentUser?.uid || '').trim();
+    const curEmail = callerVerify.email || normAuthEmail(auth.currentUser?.email);
+    const isOwner =
+      callerVerify.isAdm ||
+      callerVerify.ownedEntregadorIds.has(entId) ||
+      (curUid !== '' && found.docId === curUid) ||
+      matchesCallerIdentity(found.data, curUid, curEmail);
+    if (!callerVerify.authenticated || !isOwner) {
       throw new Error(
         'Acesso negado: você só pode verificar o rosto da sua própria conta de entregador.'
       );
     }
-    const found = await findDocById<Entregador>('entregadores', entId);
-    if (!found) throw new Error('Entregador não encontrado.');
     const matched = body.matched !== false;
     const deviceId = String(body.deviceId ?? '').trim();
     const deviceInfo = String(body.deviceInfo ?? deviceId);
     const parsedLat = Number.isFinite(Number(body.lat)) ? Number(body.lat) : null;
     const parsedLng = Number.isFinite(Number(body.lng)) ? Number(body.lng) : null;
+    const loginPhoto = String(body.fotoRosto ?? '').trim();
     const tsVerify = nowIso();
 
     if (!matched) {
@@ -6200,17 +6271,26 @@ export async function executeFirestoreApi<T = unknown>(
         ),
         rostoReconhecido: false,
         sucesso: false,
-        motivo: String(body.reason || 'Rosto não reconhecido na verificação facial'),
+        motivo: String(body.reason || 'Foto não confere, tente de novo'),
         createdAt: tsVerify,
-      });
+      }).catch(() => {});
       return { verified: false } as T;
     }
 
-    const devices = deviceId
-      ? Array.from(new Set([...(found.data.dispositivosConfiaveis || []), deviceId]))
-      : found.data.dispositivosConfiaveis || [];
+    const devices = (
+      deviceId
+        ? Array.from(new Set([...(found.data.dispositivosConfiaveis || []), deviceId]))
+        : found.data.dispositivosConfiaveis || []
+    ).slice(-20);
+    const validLoginPhoto =
+      loginPhoto && loginPhoto.startsWith('data:image/') && loginPhoto.length <= 850000
+        ? loginPhoto
+        : undefined;
     const updatedEnt: Entregador = {
       ...found.data,
+      ...(validLoginPhoto ? { fotoVerificacaoLogin: validLoginPhoto } : {}),
+      verificacaoFacialFeita: true,
+      dataVerificacaoFacial: tsVerify,
       dispositivosConfiaveis: devices,
       ultimoLoginEm: tsVerify,
       ultimoDispositivo: deviceInfo,
@@ -6218,12 +6298,28 @@ export async function executeFirestoreApi<T = unknown>(
       ultimoLoginLng: parsedLng,
     };
     await putDoc('entregadores', found.docId, {
+      ...(validLoginPhoto ? { fotoVerificacaoLogin: validLoginPhoto } : {}),
+      verificacaoFacialFeita: true,
+      dataVerificacaoFacial: tsVerify,
       dispositivosConfiaveis: devices,
       ultimoLoginEm: updatedEnt.ultimoLoginEm,
       ultimoDispositivo: updatedEnt.ultimoDispositivo,
       ultimoLoginLat: updatedEnt.ultimoLoginLat,
       ultimoLoginLng: updatedEnt.ultimoLoginLng,
+      ...(curUid && !callerVerify.isAdm ? { uid: curUid, authUid: curUid } : {}),
     });
+    if (curUid && !callerVerify.isAdm) {
+      void putDoc('users', curUid, {
+        uid: curUid,
+        email: found.data.email || curEmail,
+        authEmail: curEmail || found.data.authEmail || found.data.email,
+        nome: found.data.nome,
+        portal: 'ENTREGADOR',
+        targetId: found.data.id,
+        portals: { ENTREGADOR: found.data.id },
+        updatedAt: tsVerify,
+      }).catch(() => {});
+    }
     const loginId = generateNumericId();
     await putDoc('entregadorLogins', String(loginId), {
       id: loginId,
@@ -6244,7 +6340,8 @@ export async function executeFirestoreApi<T = unknown>(
       sucesso: true,
       motivo: 'Verificado pelo app',
       createdAt: tsVerify,
-    });
+    }).catch(() => {});
+    cachedCallerAuth = null;
     return { verified: true, entregador: updatedEnt } as T;
   }
 

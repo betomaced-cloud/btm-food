@@ -33,6 +33,50 @@ import {
   CustomPortalSessionInfo,
   useAuth,
 } from './context/AuthContext.tsx';
+import {
+  compressSelfieDataUrl,
+  validateDriverSelfieBrowser,
+} from './lib/browser-face-match.ts';
+
+const DRIVER_PHONE_EMAIL_MAP_KEY = 'btm_driver_phone_email_map_v1';
+
+function normalizeDriverPhoneDigits(value: string): string {
+  const digits = String(value ?? '').replace(/\D/g, '');
+  if (digits.length === 13 && digits.startsWith('55')) return digits.slice(2);
+  if (digits.length === 12 && digits.startsWith('55')) return digits.slice(2);
+  return digits;
+}
+
+function rememberDriverPhoneEmail(phone: string, email: string): void {
+  const digits = normalizeDriverPhoneDigits(phone);
+  const cleanEmail = String(email ?? '').trim().toLowerCase();
+  if (digits.length < 10 || !cleanEmail.includes('@')) return;
+  try {
+    const raw = window.localStorage.getItem(DRIVER_PHONE_EMAIL_MAP_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    const next = parsed && typeof parsed === 'object' ? { ...parsed } : {};
+    next[digits] = cleanEmail;
+    window.localStorage.setItem(DRIVER_PHONE_EMAIL_MAP_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function resolveDriverEmailByPhone(phone: string): string | null {
+  const digits = normalizeDriverPhoneDigits(phone);
+  if (digits.length < 10) return null;
+  try {
+    const raw = window.localStorage.getItem(DRIVER_PHONE_EMAIL_MAP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    const matched = parsed?.[digits];
+    return typeof matched === 'string' && matched.includes('@')
+      ? matched.trim().toLowerCase()
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 // Carregamento sob demanda (code-splitting): cada portal carrega apenas o próprio código,
 // deixando o carregamento inicial muito mais leve e mantendo a resposta imediata ao toque/teclado.
@@ -3468,9 +3512,23 @@ const BtmfoodWorkspace: React.FC = () => {
     setPortalFormError(null);
     setGateError(null);
     setGateInfo(null);
-    const normalizedIdentifier = loginIdentifier.trim().toLowerCase();
+    let normalizedIdentifier = loginIdentifier.trim().toLowerCase();
+    if (portal === 'ENTREGADOR' && !normalizedIdentifier.includes('@')) {
+      const resolvedPhoneEmail = resolveDriverEmailByPhone(loginIdentifier);
+      if (!resolvedPhoneEmail) {
+        setPortalFormError(
+          'Para o primeiro acesso neste aparelho, informe seu e-mail cadastrado. Depois você poderá entrar usando seu telefone e senha.'
+        );
+        return;
+      }
+      normalizedIdentifier = resolvedPhoneEmail;
+    }
     if (!isValidEmail(normalizedIdentifier)) {
-      setPortalFormError('Informe um endereço de e-mail válido.');
+      setPortalFormError(
+        portal === 'ENTREGADOR'
+          ? 'Informe seu telefone cadastrado ou um endereço de e-mail válido.'
+          : 'Informe um endereço de e-mail válido.'
+      );
       return;
     }
     if (!loginPassword) {
@@ -3518,7 +3576,15 @@ const BtmfoodWorkspace: React.FC = () => {
       if (session.targetId) {
         setVerifiedEntregadorId(session.targetId);
       }
-      // Sempre exigir reconhecimento facial ("Confirme sua identidade") a cada login após e-mail verificado no Firebase
+      const matchedDriver = latestDataRef.current?.entregadores.find(
+        (ent) =>
+          (session.targetId && ent.id === session.targetId) ||
+          ent.email.trim().toLowerCase() === normalizedIdentifier
+      );
+      if (matchedDriver?.telefone) {
+        rememberDriverPhoneEmail(matchedDriver.telefone, matchedDriver.email || normalizedIdentifier);
+      }
+      // Sempre exigir reconhecimento facial ("Confirme sua identidade") a cada login
       setEntregadorFaceSessionOk(false);
     }
     pendingPortalRef.current = null;
@@ -3807,13 +3873,28 @@ const BtmfoodWorkspace: React.FC = () => {
         return;
       }
       if (!signupForm.fotoRosto) {
-        setPortalFormError('Tire uma SELFIE pela câmera frontal para reconhecimento facial.');
+        setPortalFormError('Tire uma foto do rosto pela câmera frontal para reconhecimento facial.');
         return;
       }
     }
 
     setPortalSubmitting(true);
     pendingPortalRef.current = portal;
+
+    let preparedDriverFoto: string | undefined = undefined;
+    if (portal === 'ENTREGADOR') {
+      preparedDriverFoto = await compressSelfieDataUrl(signupForm.fotoRosto, 420, 0.78);
+      const faceValidation = await validateDriverSelfieBrowser(preparedDriverFoto);
+      if (!faceValidation.faceDetected) {
+        pendingPortalRef.current = null;
+        setPortalSubmitting(false);
+        setPortalFormError(
+          faceValidation.reason ||
+            'Não foi possível reconhecer seu rosto na foto. Tire uma nova foto em local bem iluminado.'
+        );
+        return;
+      }
+    }
 
     const result = await portalSignup({
       portal,
@@ -3842,7 +3923,7 @@ const BtmfoodWorkspace: React.FC = () => {
       cidadeCapital: signupForm.cidadeCapital,
       chavePix: signupForm.chavePix.trim(),
       tipoVeiculo: signupForm.tipoVeiculo,
-      fotoRosto: portal === 'ENTREGADOR' ? signupForm.fotoRosto : undefined,
+      fotoRosto: portal === 'ENTREGADOR' ? preparedDriverFoto : undefined,
       logoDataUrl: portal === 'LOJA' ? signupForm.logoDataUrl : undefined,
       termoAssinadoDataUrl:
         portal === 'LOJA' || portal === 'ENTREGADOR'
@@ -3906,9 +3987,10 @@ const BtmfoodWorkspace: React.FC = () => {
     }
 
     if (portal === 'ENTREGADOR' && result.targetId) {
+      rememberDriverPhoneEmail(signupForm.telefone, normalizedSignupEmail);
       selfRegisteredEntregadorRef.current = result.targetId;
       setVerifiedEntregadorId(result.targetId);
-      // Selfie oficial já foi tirada no cadastro; e-mail será exigido pelo link do Firebase antes de entrar
+      // Foto facial oficial já foi validada e salva no cadastro em entregadores/{id}
       setEntregadorFaceSessionOk(true);
     }
 
@@ -5395,13 +5477,21 @@ const BtmfoodWorkspace: React.FC = () => {
                             : 'block text-xs font-bold text-neutral-700 mb-1'
                         }
                       >
-                        E-mail *
+                        {activePortalMeta.id === 'ENTREGADOR'
+                          ? 'Telefone ou E-mail *'
+                          : 'E-mail *'}
                       </label>
                       <input
-                        type="email"
+                        type={activePortalMeta.id === 'ENTREGADOR' ? 'text' : 'email'}
                         required
-                        autoComplete="email"
-                        placeholder="seu@email.com"
+                        autoComplete={
+                          activePortalMeta.id === 'ENTREGADOR' ? 'username' : 'email'
+                        }
+                        placeholder={
+                          activePortalMeta.id === 'ENTREGADOR'
+                            ? '(00) 00000-0000 ou seu@email.com'
+                            : 'seu@email.com'
+                        }
                         value={loginIdentifier}
                         onChange={(e) => {
                           setLoginIdentifier(e.target.value);
@@ -7039,10 +7129,12 @@ const BtmfoodWorkspace: React.FC = () => {
                                 onChange={(img) =>
                                   setSignupForm((f) => ({ ...f, fotoRosto: img }))
                                 }
-                                title="Selfie para Reconhecimento Facial *"
-                                subtitle="Esta selfie será usada para confirmar seu rosto sempre que você entrar no App Entregador."
-                                captureLabel="Tirar Selfie"
+                                title="Reconhecimento Facial do Cadastro *"
+                                subtitle="Tire uma foto do seu rosto pela câmera frontal. Ela será salva para comparar no login."
+                                captureLabel="Tirar Foto"
+                                retakeLabel="Tirar de novo"
                                 autoStart={false}
+                                allowGalleryFallback={false}
                               />
                             </div>
                           </>
@@ -8238,6 +8330,15 @@ const BtmfoodWorkspace: React.FC = () => {
                   entregadores={data.entregadores}
                   apiFetch={apiFetch}
                   onVerified={(entId) => {
+                    const matchedDriver = latestDataRef.current?.entregadores.find(
+                      (e) => e.id === entId
+                    );
+                    if (matchedDriver?.telefone && matchedDriver?.email) {
+                      rememberDriverPhoneEmail(
+                        matchedDriver.telefone,
+                        matchedDriver.email
+                      );
+                    }
                     setVerifiedEntregadorId(entId);
                     setEntregadorFaceSessionOk(true);
                     void refreshSignatureReview();

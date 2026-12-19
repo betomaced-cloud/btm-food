@@ -116,11 +116,12 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
   }, [disabled]);
 
   const startCamera = useCallback(async () => {
-    if (disabled) return;
+    if (disabled || startingRef.current) return;
     if (isNative) {
       await openNativeCamera();
       return;
     }
+    startingRef.current = true;
     stopStream();
     setCameraError(null);
     setStarting(true);
@@ -134,11 +135,12 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
         setCameraError(
           allowGalleryFallback
             ? 'Seu navegador não suporta a câmera frontal. Use o botão "Enviar foto da galeria" abaixo.'
-            : 'Seu navegador não suporta a câmera frontal. Para entrar, utilize um dispositivo ou navegador com câmera frontal para tirar a selfie na hora.'
+            : 'Seu navegador não liberou acesso à câmera frontal. Verifique se o site está em HTTPS e toque em "Permitir Câmera e Tentar de Novo".'
         );
         return;
       }
-      const stream = await navigator.mediaDevices.getUserMedia({
+
+      const streamPromise = navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: { ideal: 'user' },
           width: { ideal: 640 },
@@ -146,6 +148,23 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
         },
         audio: false,
       });
+
+      const stream = await new Promise<MediaStream>((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          reject(new Error('CAMERA_TIMEOUT'));
+        }, 12000);
+        streamPromise.then(
+          (s) => {
+            window.clearTimeout(timer);
+            resolve(s);
+          },
+          (e) => {
+            window.clearTimeout(timer);
+            reject(e);
+          }
+        );
+      });
+
       setCameraUnsupported(false);
       streamRef.current = stream;
       setCameraActive(true);
@@ -153,15 +172,48 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
         videoRef.current.srcObject = stream;
         await videoRef.current.play().catch(() => {});
       }
-    } catch {
+    } catch (err: unknown) {
+      const errName =
+        err && typeof err === 'object' && 'name' in err
+          ? String((err as { name?: unknown }).name ?? '')
+          : '';
+      const errMsg = err instanceof Error ? err.message : '';
+      const isPermissionDenied =
+        errName === 'NotAllowedError' ||
+        errName === 'PermissionDeniedError' ||
+        errName === 'SecurityError';
+      const isNotFound =
+        errName === 'NotFoundError' || errName === 'DevicesNotFoundError';
+      const isBusy =
+        errName === 'NotReadableError' || errName === 'TrackStartError';
+
       setCameraUnsupported(true);
-      setCameraError(
-        allowGalleryFallback
-          ? 'Não foi possível abrir a câmera frontal. Permita o acesso ou clique em "Enviar foto da galeria".'
-          : 'Não foi possível abrir a câmera frontal. Permita o acesso à câmera nas configurações do navegador e toque em "Abrir Câmera Frontal" novamente.'
-      );
+      if (errMsg === 'CAMERA_TIMEOUT') {
+        setCameraError(
+          'A câmera demorou para responder. Permita o uso da câmera no celular e toque em "Permitir Câmera e Tentar de Novo".'
+        );
+      } else if (isPermissionDenied) {
+        setCameraError(
+          'Permissão da câmera bloqueada. Permita o acesso à câmera no celular ou navegador e toque em "Permitir Câmera e Tentar de Novo".'
+        );
+      } else if (isNotFound) {
+        setCameraError(
+          'Nenhuma câmera frontal foi encontrada neste aparelho. Verifique a câmera e tente de novo.'
+        );
+      } else if (isBusy) {
+        setCameraError(
+          'A câmera está sendo usada por outro aplicativo. Feche o outro app e toque em tentar de novo.'
+        );
+      } else {
+        setCameraError(
+          allowGalleryFallback
+            ? 'Não foi possível abrir a câmera frontal. Permita o acesso ou clique em "Enviar foto da galeria".'
+            : 'Não foi possível abrir a câmera frontal. Libere a permissão da câmera no celular e toque em "Permitir Câmera e Tentar de Novo".'
+        );
+      }
       stopStream();
     } finally {
+      startingRef.current = false;
       setStarting(false);
     }
   }, [allowGalleryFallback, disabled, isNative, openNativeCamera, stopStream]);
@@ -242,14 +294,14 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
   };
 
   const handleRetake = () => {
+    setCameraError(null);
+    setCameraUnsupported(false);
     onChange('');
     if (isNative) {
       void openNativeCamera();
       return;
     }
-    if (!cameraUnsupported) {
-      void startCamera();
-    }
+    void startCamera();
   };
 
   const openGalleryPicker = async () => {
@@ -423,6 +475,8 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
                 <Camera className="w-4 h-4" />
                 {starting
                   ? 'Abrindo câmera...'
+                  : cameraError
+                  ? 'Permitir Câmera e Tentar de Novo'
                   : isNative
                   ? 'Abrir Câmera do Celular'
                   : 'Abrir Câmera Frontal'}

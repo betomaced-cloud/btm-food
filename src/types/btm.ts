@@ -855,6 +855,9 @@ export interface Entregador {
   tipoVeiculo?: DriverVehicleType | string;
   distanciaMaxKm?: number;
   fotoRosto: string;
+  fotoVerificacaoLogin?: string;
+  verificacaoFacialFeita?: boolean;
+  dataVerificacaoFacial?: string | null;
   dispensaReconhecimentoFacial?: boolean;
   dispositivosConfiaveis: string[];
   tentativasFalhasSenha: number;

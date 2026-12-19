@@ -150,7 +150,11 @@
         "saldoReceber": { "type": "string", "maxLength": 24 },
         "saldoDevedor": { "type": "string", "maxLength": 24 },
         "totalPago": { "type": "string", "maxLength": 24 },
-        "ultimoPedidoLiquidadoId": { "type": "integer" }
+        "ultimoPedidoLiquidadoId": { "type": "integer" },
+        "fotoRosto": { "type": "string", "maxLength": 900000 },
+        "fotoVerificacaoLogin": { "type": "string", "maxLength": 900000 },
+        "verificacaoFacialFeita": { "type": "boolean" },
+        "dataVerificacaoFacial": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "nome"]
     },
