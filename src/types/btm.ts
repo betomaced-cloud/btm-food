@@ -4820,10 +4820,217 @@ export function getDevolucaoUnrecoveredLossCents(
   );
 }
 
+export function getPedidoCashDueCents(
+  pedido: Pick<
+    Pedido,
+    | 'formaPagamento'
+    | 'tipoEntrega'
+    | 'creditoUsado'
+    | 'valorTotal'
+    | 'subtotal'
+    | 'taxaEntrega'
+    | 'descontoCupom'
+    | 'valorLoja'
+    | 'valorEntregador'
+    | 'valorApp'
+  >
+): number {
+  if (String(pedido.formaPagamento ?? '').toUpperCase() !== 'DINHEIRO') {
+    return 0;
+  }
+  const totalCents = getPedidoEffectiveTotalCents(pedido);
+  const credCents = Math.min(totalCents, Math.max(0, toCents(pedido.creditoUsado)));
+  return Math.max(0, totalCents - credCents);
+}
+
 export function isPedidoCashInDriverHand(
-  pedido: Pick<Pedido, 'formaPagamento' | 'tipoEntrega'>
+  pedido: Pick<Pedido, 'formaPagamento' | 'tipoEntrega'> &
+    Partial<
+      Pick<
+        Pedido,
+        | 'creditoUsado'
+        | 'valorTotal'
+        | 'subtotal'
+        | 'taxaEntrega'
+        | 'descontoCupom'
+        | 'valorLoja'
+        | 'valorEntregador'
+        | 'valorApp'
+      >
+    >
 ): boolean {
-  return String(pedido.formaPagamento ?? '').toUpperCase() === 'DINHEIRO';
+  if (String(pedido.formaPagamento ?? '').toUpperCase() !== 'DINHEIRO') {
+    return false;
+  }
+  const totalCents =
+    pedido.valorTotal !== undefined || pedido.subtotal !== undefined
+      ? getPedidoEffectiveTotalCents({
+          valorTotal: pedido.valorTotal ?? '0.00',
+          subtotal: pedido.subtotal ?? '0.00',
+          taxaEntrega: pedido.taxaEntrega ?? '0.00',
+          descontoCupom: pedido.descontoCupom ?? '0.00',
+          valorLoja: pedido.valorLoja ?? '0.00',
+          valorEntregador: pedido.valorEntregador ?? '0.00',
+          valorApp: pedido.valorApp ?? '0.00',
+        })
+      : 0;
+  if (totalCents > 0) {
+    const credCents = Math.max(0, toCents(pedido.creditoUsado));
+    return totalCents - credCents > 0;
+  }
+  return true;
+}
+
+export interface SignedBalanceDeltaResult {
+  nextReceberCents: number;
+  nextDevedorCents: number;
+  deductedFromReceberCents: number;
+  addedToDevedorCents: number;
+  offsetDevedorCents: number;
+  addedToReceberCents: number;
+}
+
+/**
+ * Aplica um delta financeiro assinado (+/- centavos) no par (saldoReceber, saldoDevedor):
+ * - Delta negativo (ex: taxa de R$ 0,94 em retirada em dinheiro): desconta primeiro do saldoReceber;
+ *   apenas o eventual excedente vai para saldoDevedor.
+ * - Delta positivo (ex: repasse Pix/Cartão/Saldo): quita primeiro eventual saldoDevedor pendente
+ *   e credita o restante em saldoReceber.
+ * Invariante garantida: (nextReceber - nextDevedor) === (curReceber - curDevedor) + deltaCents.
+ */
+export function applySignedDeltaToReceberDevedor(
+  curReceberCents: number,
+  curDevedorCents: number,
+  deltaCents: number
+): SignedBalanceDeltaResult {
+  const safeReceber = Math.max(0, Math.round(curReceberCents));
+  const safeDevedor = Math.max(0, Math.round(curDevedorCents));
+  const delta = Math.round(deltaCents);
+
+  if (delta >= 0) {
+    const offsetDevedorCents = Math.min(safeDevedor, delta);
+    const nextDevedorCents = safeDevedor - offsetDevedorCents;
+    const addedToReceberCents = delta - offsetDevedorCents;
+    const nextReceberCents = safeReceber + addedToReceberCents;
+    return {
+      nextReceberCents,
+      nextDevedorCents,
+      deductedFromReceberCents: 0,
+      addedToDevedorCents: 0,
+      offsetDevedorCents,
+      addedToReceberCents,
+    };
+  }
+
+  const debitCents = Math.abs(delta);
+  const deductedFromReceberCents = Math.min(safeReceber, debitCents);
+  const nextReceberCents = safeReceber - deductedFromReceberCents;
+  const addedToDevedorCents = debitCents - deductedFromReceberCents;
+  const nextDevedorCents = safeDevedor + addedToDevedorCents;
+  return {
+    nextReceberCents,
+    nextDevedorCents,
+    deductedFromReceberCents,
+    addedToDevedorCents,
+    offsetDevedorCents: 0,
+    addedToReceberCents: 0,
+  };
+}
+
+export interface PedidoStorePaymentSummary {
+  totalPedidoCents: number;
+  creditoUsadoCents: number;
+  valorLojaCents: number;
+  taxaLojaCents: number;
+  valorAppCents: number;
+  cashDueCents: number;
+  isStoreDirectCash: boolean;
+  isPaidOnlineOrCredit: boolean;
+  paidByFullCredit: boolean;
+  hasPartialCredit: boolean;
+  netStoreSaldoDeltaCents: number;
+  feeDeductedFromSaldoCents: number;
+  creditToSaldoCents: number;
+  paymentMethodLabel: string;
+}
+
+export function computePedidoStorePaymentSummary(
+  pedido: Pick<
+    Pedido,
+    | 'formaPagamento'
+    | 'parcelasCartao'
+    | 'tipoEntrega'
+    | 'entregadorOrigem'
+    | 'entregadorId'
+    | 'creditoUsado'
+    | 'valorTotal'
+    | 'subtotal'
+    | 'taxaEntrega'
+    | 'descontoCupom'
+    | 'valorLoja'
+    | 'taxaLoja'
+    | 'valorEntregador'
+    | 'valorApp'
+  >,
+  waitFeeCents = 0
+): PedidoStorePaymentSummary {
+  const totalPedidoCents = getPedidoEffectiveTotalCents(pedido);
+  const creditoUsadoCents = Math.min(
+    totalPedidoCents,
+    Math.max(0, toCents(pedido.creditoUsado))
+  );
+  const valorLojaCents = Math.max(0, toCents(pedido.valorLoja));
+  const taxaLojaCents = Math.max(0, toCents(pedido.taxaLoja));
+  const valorAppCents = Math.max(0, toCents(pedido.valorApp));
+  const cashDueCents = getPedidoCashDueCents(pedido);
+  const paidByFullCredit =
+    totalPedidoCents > 0 && creditoUsadoCents >= totalPedidoCents;
+  const hasPartialCredit = creditoUsadoCents > 0 && !paidByFullCredit;
+  const isStoreDirectCash =
+    cashDueCents > 0 &&
+    (pedido.tipoEntrega === 'RETIRADA' ||
+      pedido.entregadorOrigem === 'PROPRIO' ||
+      !pedido.entregadorId);
+  const isPaidOnlineOrCredit = cashDueCents === 0;
+  const safeWaitFeeCents = Math.max(0, Math.round(waitFeeCents));
+  const netStoreSaldoDeltaCents = isStoreDirectCash
+    ? valorLojaCents - cashDueCents - safeWaitFeeCents
+    : valorLojaCents - safeWaitFeeCents;
+  const feeDeductedFromSaldoCents =
+    netStoreSaldoDeltaCents < 0 ? Math.abs(netStoreSaldoDeltaCents) : 0;
+  const creditToSaldoCents =
+    netStoreSaldoDeltaCents > 0 ? netStoreSaldoDeltaCents : 0;
+
+  const rawForma = String(pedido.formaPagamento ?? 'PIX').toUpperCase();
+  const baseLabel = paidByFullCredit
+    ? 'Saldo BTM'
+    : rawForma === 'DINHEIRO'
+    ? 'Dinheiro'
+    : rawForma === 'CARTAO'
+    ? pedido.parcelasCartao && pedido.parcelasCartao > 1
+      ? `Cartão (${pedido.parcelasCartao}x)`
+      : 'Cartão'
+    : 'Pix';
+  const paymentMethodLabel = hasPartialCredit
+    ? `Saldo BTM + ${baseLabel}`
+    : baseLabel;
+
+  return {
+    totalPedidoCents,
+    creditoUsadoCents,
+    valorLojaCents,
+    taxaLojaCents,
+    valorAppCents,
+    cashDueCents,
+    isStoreDirectCash,
+    isPaidOnlineOrCredit,
+    paidByFullCredit,
+    hasPartialCredit,
+    netStoreSaldoDeltaCents,
+    feeDeductedFromSaldoCents,
+    creditToSaldoCents,
+    paymentMethodLabel,
+  };
 }
 
 export function formatCaixaFormaFromPedido(

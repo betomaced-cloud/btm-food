@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowLeftRight,
+  Banknote,
   BellRing,
   Bike,
   Building2,
@@ -89,6 +90,7 @@ import {
   PedidoStatus,
   STORE_CATEGORY_PRESETS,
   calculateStoreWaitFee,
+  computePedidoStorePaymentSummary,
   formatBRL,
   formatCentsBRL,
   formatClimaDeclaracaoLabel,
@@ -393,6 +395,16 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     targetSection?: LojaSectionKey;
     targetLabel?: string;
     afterUnlock?: () => void;
+  } | null>(null);
+  const [lastRetiradaReceipt, setLastRetiradaReceipt] = useState<{
+    pedidoId: number;
+    clienteNome: string;
+    paymentMethodLabel: string;
+    cashDueCents: number;
+    valorLojaCents: number;
+    feeDeductedFromSaldoCents: number;
+    creditToSaldoCents: number;
+    taxaLojaCents: number;
   } | null>(null);
 
   const loadStorePanelPinStatus = useCallback(
@@ -3227,6 +3239,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       <p className="text-lg sm:text-2xl font-black text-white font-mono-num tabular-nums tracking-tight drop-shadow-xs truncate leading-tight">
                         {formatBRL(loja.saldoReceber)}
                       </p>
+                      {toCents(loja.saldoDevedor) > 0 && (
+                        <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-black/45 border border-amber-300/60 px-2 py-0.5 text-[10px] font-extrabold text-amber-200 font-mono-num">
+                          Taxa a descontar: -{formatBRL(loja.saldoDevedor)}
+                        </p>
+                      )}
                       <div
                         aria-hidden="true"
                         className="mt-2 h-1 w-10 rounded-full bg-white/85"
@@ -6907,6 +6924,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 0
               );
               const saldoAReceberCaixaCents = Math.max(0, toCents(loja?.saldoReceber));
+              const saldoDevedorCaixaCents = Math.max(0, toCents(loja?.saldoDevedor));
               const totalJaPagoCaixaCents = Math.max(0, toCents(loja?.totalPago));
               const totalReceberLojaCents = validPedidos.reduce(
                 (acc, p) => acc + toCents(p.valorLoja),
@@ -6984,31 +7002,59 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   };
                 }),
                 ...validPedidos.map((p) => {
-                  const valorPedidoCents = Math.max(
-                    0,
-                    toCents(p.valorLoja) + toCents(p.taxaLoja)
-                  );
+                  const ps = computePedidoStorePaymentSummary(p);
                   return {
                     id: `ext-loja-${p.id}`,
                     dataHora: p.createdAt,
                     titulo: `Pedido #${p.id} · ${p.clienteNome}`,
-                    subtitulo: `${formatDateTime(p.createdAt)} · ${formatOrderStatusLabel(p.status, p)}`,
+                    subtitulo: `${formatDateTime(p.createdAt)} · ${formatOrderStatusLabel(p.status, p)} · ${ps.paymentMethodLabel}${
+                      p.tipoEntrega === 'RETIRADA' ? ' (Retirada)' : ''
+                    }`,
                     detalheDireita: (
                       <div className="flex flex-wrap items-center gap-3 font-mono-num text-[11px]">
                         <span>
                           Total:{' '}
                           <strong className="text-neutral-900">
-                            {formatCentsBRL(valorPedidoCents)}
+                            {formatCentsBRL(ps.totalPedidoCents)}
                           </strong>
                         </span>
-                        <span>
-                          Taxa App:{' '}
-                          <strong className="text-[#FF6A00]">- {formatBRL(p.taxaLoja)}</strong>
-                        </span>
-                        <span>
-                          Loja recebe:{' '}
-                          <strong className="text-emerald-700">{formatBRL(p.valorLoja)}</strong>
-                        </span>
+                        {ps.isStoreDirectCash && ps.feeDeductedFromSaldoCents > 0 ? (
+                          <>
+                            <span>
+                              Cobrado em dinheiro:{' '}
+                              <strong className="text-amber-700">
+                                {formatCentsBRL(ps.cashDueCents)}
+                              </strong>
+                            </span>
+                            <span>
+                              Taxa descontada no saldo:{' '}
+                              <strong className="text-red-600">
+                                - {formatCentsBRL(ps.feeDeductedFromSaldoCents)}
+                              </strong>
+                            </span>
+                            <span>
+                              Líquido loja:{' '}
+                              <strong className="text-emerald-700">
+                                {formatCentsBRL(ps.valorLojaCents)}
+                              </strong>
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span>
+                              Taxa App:{' '}
+                              <strong className="text-[#FF6A00]">
+                                - {formatBRL(p.taxaLoja)}
+                              </strong>
+                            </span>
+                            <span>
+                              Loja recebe:{' '}
+                              <strong className="text-emerald-700">
+                                {formatBRL(p.valorLoja)}
+                              </strong>
+                            </span>
+                          </>
+                        )}
                       </div>
                     ),
                   };
@@ -7070,6 +7116,21 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           </span>
                         </div>
                       </div>
+
+                      {saldoDevedorCaixaCents > 0 && (
+                        <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2 text-amber-950">
+                            <AlertTriangle className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                            <span>
+                              <strong>Taxa pendente de pedidos em dinheiro:</strong>{' '}
+                              será descontada automaticamente dos próximos pedidos pagos no app.
+                            </span>
+                          </div>
+                          <strong className="font-mono-num text-sm font-black text-red-700">
+                            - {formatCentsBRL(saldoDevedorCaixaCents)}
+                          </strong>
+                        </div>
+                      )}
 
                       {statementEntries.length > 0 ? (
                         <div className="divide-y divide-[#FFE5D4] border border-[#FFD6BA] rounded-2xl overflow-hidden">
@@ -7245,6 +7306,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     const isRetirada = p.tipoEntrega === 'RETIRADA';
                     const storeConfiguredOwnDriver =
                       lojaUsesCustomOwnDelivery || Boolean(loja.usaEntregadorProprio);
+                    const paySummary = computePedidoStorePaymentSummary(p);
                     return (
                       <div
                         key={p.id}
@@ -7257,11 +7319,19 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                 Pedido #{p.id}
                               </span>
                               <span className="text-neutral-300">·</span>
-                              <span className="text-xs font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-md">
-                                {p.formaPagamento === 'DINHEIRO'
-                                  ? 'Pagar na Retirada (Dinheiro)'
+                              <span
+                                className={`text-xs font-bold px-2 py-0.5 rounded-md border ${
+                                  paySummary.cashDueCents > 0
+                                    ? 'text-amber-900 bg-amber-100 border-amber-300'
+                                    : 'text-emerald-800 bg-emerald-100 border-emerald-200'
+                                }`}
+                              >
+                                {paySummary.cashDueCents > 0
+                                  ? `Cobrar na Retirada: ${formatCentsBRL(paySummary.cashDueCents)} (Dinheiro)`
+                                  : paySummary.paidByFullCredit
+                                  ? 'Pago com Saldo BTM (Não cobrar)'
                                   : p.pixConfirmado
-                                  ? 'Pagamento Aprovado'
+                                  ? `Pago via ${paySummary.paymentMethodLabel}`
                                   : 'NOVO'}
                               </span>
                               {isRetirada && (
@@ -7279,13 +7349,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           </div>
                           <div className="text-right">
                             <p className="font-mono-num font-bold text-base text-[#FF6A00]">
-                              {formatBRL(p.valorLoja)}
+                              {isRetirada && paySummary.cashDueCents > 0
+                                ? formatCentsBRL(paySummary.cashDueCents)
+                                : formatBRL(p.valorLoja)}
                             </p>
                             <p className="text-[11px] text-neutral-500">
-                              {p.formaPagamento}
-                              {p.parcelasCartao && p.parcelasCartao > 1
-                                ? ` (${p.parcelasCartao}x)`
-                                : ''}
+                              {isRetirada && paySummary.cashDueCents > 0
+                                ? 'Cobrar em dinheiro'
+                                : paySummary.paymentMethodLabel}
                             </p>
                           </div>
                         </div>
@@ -7333,14 +7404,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               Valor do pedido
                             </span>
                             <strong className="font-mono-num text-neutral-900">
-                              {formatCentsBRL(
-                                Math.max(0, toCents(p.valorLoja) + toCents(p.taxaLoja))
-                              )}
+                              {formatCentsBRL(paySummary.totalPedidoCents)}
                             </strong>
                           </div>
                           <div>
                             <span className="text-neutral-500 block">
-                              Loja recebe
+                              Loja recebe líquido
                             </span>
                             <strong className="font-mono-num text-emerald-700">
                               {formatBRL(p.valorLoja)}
@@ -7681,6 +7750,66 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   ? `Prontos & Em Rota (${pedidosAtivosOutros.length})`
                   : `Histórico de Pedidos (${pedidosHistoricoFinalizados.length})`}
               </h2>
+
+              {lastRetiradaReceipt && (
+                <div className="rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-4 shadow-sm flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                    <div className="space-y-1 text-xs text-emerald-950">
+                      <p className="font-extrabold text-sm text-emerald-800">
+                        Retirada #{lastRetiradaReceipt.pedidoId} confirmada ·{' '}
+                        {lastRetiradaReceipt.clienteNome}
+                      </p>
+                      {lastRetiradaReceipt.cashDueCents > 0 ? (
+                        <>
+                          <p className="font-mono-num">
+                            Recebido do cliente em dinheiro:{' '}
+                            <strong className="text-neutral-900">
+                              {formatCentsBRL(lastRetiradaReceipt.cashDueCents)}
+                            </strong>{' '}
+                            · Seu líquido:{' '}
+                            <strong className="text-emerald-700">
+                              {formatCentsBRL(lastRetiradaReceipt.valorLojaCents)}
+                            </strong>
+                          </p>
+                          {lastRetiradaReceipt.feeDeductedFromSaldoCents > 0 ? (
+                            <p className="font-bold text-[#B83200]">
+                              Foi descontada uma taxa de{' '}
+                              <span className="font-mono-num">
+                                {formatCentsBRL(lastRetiradaReceipt.feeDeductedFromSaldoCents)}
+                              </span>{' '}
+                              no seu saldo.
+                            </p>
+                          ) : lastRetiradaReceipt.creditToSaldoCents > 0 ? (
+                            <p className="font-bold text-emerald-800">
+                              +{formatCentsBRL(lastRetiradaReceipt.creditToSaldoCents)} creditado no seu saldo (taxa de{' '}
+                              {formatCentsBRL(lastRetiradaReceipt.taxaLojaCents)} já descontada).
+                            </p>
+                          ) : null}
+                        </>
+                      ) : (
+                        <p className="font-mono-num">
+                          Pedido já pago via{' '}
+                          <strong>{lastRetiradaReceipt.paymentMethodLabel}</strong> · Entrou{' '}
+                          <strong className="text-emerald-700">
+                            {formatCentsBRL(lastRetiradaReceipt.valorLojaCents)}
+                          </strong>{' '}
+                          líquido no seu saldo.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLastRetiradaReceipt(null)}
+                    className="p-1 rounded-lg text-emerald-700 hover:bg-emerald-100 shrink-0 cursor-pointer"
+                    aria-label="Fechar resumo da retirada"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
               <div className="bg-white border border-[#FFD6BA] rounded-2xl divide-y divide-[#FFF0E6]">
                 {(pedidosViewTab === 'ativos'
                   ? pedidosAtivosOutros
@@ -7690,6 +7819,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     ? entregadorById[p.entregadorId]
                     : null;
                   const isRetirada = p.tipoEntrega === 'RETIRADA';
+                  const paySummary = computePedidoStorePaymentSummary(p);
+                  const isCashRetiradaPendingConfirm =
+                    p.status === 'PRONTO' && isRetirada && paySummary.cashDueCents > 0;
+                  const isPaidRetiradaPendingConfirm =
+                    p.status === 'PRONTO' && isRetirada && paySummary.cashDueCents === 0;
                   const isProprio =
                     !p.entregadorId &&
                     (p.entregadorOrigem === 'PROPRIO' ||
@@ -7792,31 +7926,181 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               )
                               .join(', ')}
                           </p>
-                          <p className="text-[11px] font-mono-num text-neutral-600 mt-1">
-                            Valor do pedido{' '}
-                            <strong className="text-neutral-900">
-                              {formatCentsBRL(
-                                Math.max(0, toCents(p.valorLoja) + toCents(p.taxaLoja))
-                              )}
-                            </strong>{' '}
-                            · Loja recebe{' '}
-                            <strong className="text-emerald-700">
-                              {formatBRL(p.valorLoja)}
-                            </strong>
-                          </p>
+                          {!isCashRetiradaPendingConfirm && (
+                            <p className="text-[11px] font-mono-num text-neutral-600 mt-1">
+                              Valor do pedido{' '}
+                              <strong className="text-neutral-900">
+                                {formatCentsBRL(paySummary.totalPedidoCents)}
+                              </strong>{' '}
+                              · {paySummary.paymentMethodLabel} · Loja recebe{' '}
+                              <strong className="text-emerald-700">
+                                {formatBRL(p.valorLoja)}
+                              </strong>
+                              {effectiveStatus === 'ENTREGUE' &&
+                                isRetirada &&
+                                paySummary.cashDueCents > 0 &&
+                                paySummary.feeDeductedFromSaldoCents > 0 && (
+                                  <>
+                                    {' '}
+                                    · Taxa descontada no saldo:{' '}
+                                    <strong className="text-red-600">
+                                      -{formatCentsBRL(paySummary.feeDeductedFromSaldoCents)}
+                                    </strong>
+                                  </>
+                                )}
+                            </p>
+                          )}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <div className="text-right mr-1">
-                            <p className="font-mono-num font-bold text-sm text-emerald-700">
-                              {formatBRL(p.valorLoja)}
-                            </p>
-                            <p className="text-[11px] text-neutral-500">
-                              {p.pagoLoja ? 'Repasse pago' : 'Valor que a loja recebe'}
-                            </p>
+                        {!isCashRetiradaPendingConfirm && !isPaidRetiradaPendingConfirm && (
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <div className="text-right mr-1">
+                              <p className="font-mono-num font-bold text-sm text-emerald-700">
+                                {formatBRL(p.valorLoja)}
+                              </p>
+                              <p className="text-[11px] text-neutral-500">
+                                {p.pagoLoja
+                                  ? isRetirada && paySummary.cashDueCents > 0
+                                    ? 'Cobrado na retirada'
+                                    : 'Repasse pago'
+                                  : 'Valor que a loja recebe'}
+                              </p>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {isCashRetiradaPendingConfirm && (
+                        <div className="rounded-2xl border-2 border-[#FF6A00] bg-gradient-to-br from-[#FFF4EB] via-amber-50 to-orange-100/80 p-4 space-y-3 shadow-md ring-2 ring-[#FF6A00]/25">
+                          <div className="animate-pulse rounded-xl bg-[#FF6A00] text-white px-4 py-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                            <div className="flex items-center gap-2.5">
+                              <span className="relative flex h-3.5 w-3.5 shrink-0">
+                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-90" />
+                                <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-amber-200" />
+                              </span>
+                              <div>
+                                <p className="text-[11px] font-black uppercase tracking-wider text-amber-100">
+                                  Cobrar do cliente no dinheiro
+                                </p>
+                                <p className="text-xs text-white/95 font-semibold">
+                                  {paySummary.hasPartialCredit
+                                    ? `Saldo BTM já pago: ${formatCentsBRL(paySummary.creditoUsadoCents)} · Receba o restante no caixa`
+                                    : 'Receba este valor do cliente antes de entregar'}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 sm:text-right">
+                              <Banknote className="w-6 h-6 text-amber-200 shrink-0" />
+                              <span className="font-mono-num tabular-nums text-2xl sm:text-3xl font-black tracking-tight text-white">
+                                {formatCentsBRL(paySummary.cashDueCents)}
+                              </span>
+                            </div>
                           </div>
 
-                          {p.status === 'PRONTO' && isRetirada && (
+                          <button
+                            type="button"
+                            disabled={Boolean(orderBusyById[p.id])}
+                            onClick={() =>
+                              void runOrderAction(
+                                p.id,
+                                'Confirmar retirada',
+                                async () => {
+                                  await onUpdatePedidoStatus(p.id, 'ENTREGUE');
+                                  setLastRetiradaReceipt({
+                                    pedidoId: p.id,
+                                    clienteNome: p.clienteNome || 'Cliente',
+                                    paymentMethodLabel: paySummary.paymentMethodLabel,
+                                    cashDueCents: paySummary.cashDueCents,
+                                    valorLojaCents: paySummary.valorLojaCents,
+                                    feeDeductedFromSaldoCents:
+                                      paySummary.feeDeductedFromSaldoCents,
+                                    creditToSaldoCents: paySummary.creditToSaldoCents,
+                                    taxaLojaCents: paySummary.taxaLojaCents,
+                                  });
+                                  onNotify?.(
+                                    'ok',
+                                    paySummary.feeDeductedFromSaldoCents > 0
+                                      ? `Retirada #${p.id} confirmada! Recebido ${formatCentsBRL(
+                                          paySummary.cashDueCents
+                                        )} em dinheiro · Líquido ${formatCentsBRL(
+                                          paySummary.valorLojaCents
+                                        )} (taxa de ${formatCentsBRL(
+                                          paySummary.feeDeductedFromSaldoCents
+                                        )} descontada do seu saldo).`
+                                      : `Retirada #${p.id} confirmada! Recebido ${formatCentsBRL(
+                                          paySummary.cashDueCents
+                                        )} em dinheiro · Líquido ${formatCentsBRL(
+                                          paySummary.valorLojaCents
+                                        )}.`
+                                  );
+                                }
+                              )
+                            }
+                            className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-5 h-5 shrink-0" />
+                            {orderBusyById[p.id]
+                              ? 'Finalizando retirada...'
+                              : `Confirmar Retirada · ${formatCentsBRL(paySummary.cashDueCents)}`}
+                          </button>
+
+                          <div className="rounded-xl bg-white/90 border border-[#FFD6BA] px-3 py-2 text-[11px] text-neutral-700 leading-relaxed">
+                            {paySummary.feeDeductedFromSaldoCents > 0 ? (
+                              <p>
+                                Após confirmar: seu valor líquido será{' '}
+                                <strong className="font-mono-num text-emerald-700">
+                                  {formatCentsBRL(paySummary.valorLojaCents)}
+                                </strong>{' '}
+                                e será descontada uma taxa de{' '}
+                                <strong className="font-mono-num text-[#FF6A00]">
+                                  {formatCentsBRL(paySummary.feeDeductedFromSaldoCents)}
+                                </strong>{' '}
+                                no seu saldo.
+                              </p>
+                            ) : paySummary.creditToSaldoCents > 0 ? (
+                              <p>
+                                Após confirmar: você recebe{' '}
+                                <strong className="font-mono-num text-neutral-900">
+                                  {formatCentsBRL(paySummary.cashDueCents)}
+                                </strong>{' '}
+                                em dinheiro e entra{' '}
+                                <strong className="font-mono-num text-emerald-700">
+                                  +{formatCentsBRL(paySummary.creditToSaldoCents)}
+                                </strong>{' '}
+                                no seu saldo (líquido{' '}
+                                <strong className="font-mono-num text-emerald-700">
+                                  {formatCentsBRL(paySummary.valorLojaCents)}
+                                </strong>
+                                , taxa de {formatCentsBRL(paySummary.taxaLojaCents)} já descontada).
+                              </p>
+                            ) : (
+                              <p>
+                                Após confirmar: seu valor líquido será{' '}
+                                <strong className="font-mono-num text-emerald-700">
+                                  {formatCentsBRL(paySummary.valorLojaCents)}
+                                </strong>{' '}
+                                (sem desconto adicional no saldo).
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {isPaidRetiradaPendingConfirm && (
+                        <div className="rounded-2xl border border-emerald-300 bg-emerald-50/90 p-3.5 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wide text-emerald-800 bg-emerald-100 border border-emerald-300 px-2.5 py-0.5 rounded-md">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Já pago no app ({paySummary.paymentMethodLabel}) · Não cobrar
+                              </span>
+                              <p className="text-xs text-emerald-950 mt-1 font-mono-num">
+                                Entra líquido no seu saldo:{' '}
+                                <strong className="text-emerald-700 text-sm">
+                                  {formatCentsBRL(paySummary.valorLojaCents)}
+                                </strong>
+                              </p>
+                            </div>
                             <button
                               type="button"
                               disabled={Boolean(orderBusyById[p.id])}
@@ -7824,16 +8108,39 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                 void runOrderAction(
                                   p.id,
                                   'Confirmar retirada',
-                                  () => onUpdatePedidoStatus(p.id, 'ENTREGUE')
+                                  async () => {
+                                    await onUpdatePedidoStatus(p.id, 'ENTREGUE');
+                                    setLastRetiradaReceipt({
+                                      pedidoId: p.id,
+                                      clienteNome: p.clienteNome || 'Cliente',
+                                      paymentMethodLabel: paySummary.paymentMethodLabel,
+                                      cashDueCents: 0,
+                                      valorLojaCents: paySummary.valorLojaCents,
+                                      feeDeductedFromSaldoCents: 0,
+                                      creditToSaldoCents: paySummary.creditToSaldoCents,
+                                      taxaLojaCents: paySummary.taxaLojaCents,
+                                    });
+                                    onNotify?.(
+                                      'ok',
+                                      `Retirada #${p.id} confirmada! Pedido já pago via ${paySummary.paymentMethodLabel} · ${formatCentsBRL(
+                                        paySummary.valorLojaCents
+                                      )} creditado no seu saldo.`
+                                    );
+                                  }
                                 )
                               }
-                              className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
+                              className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
                             >
+                              <CheckCircle2 className="w-4 h-4 shrink-0" />
                               {orderBusyById[p.id]
                                 ? 'Finalizando...'
-                                : 'Confirmar Retirada'}
+                                : 'Confirmar Retirada (Já Pago)'}
                             </button>
-                          )}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2.5">
 
                           {effectiveStatus === 'PRONTO' &&
                             !isRetirada &&
@@ -7984,7 +8291,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               Excluir
                             </button>
                           )}
-                        </div>
                       </div>
 
                       {renderOrderActionError(p.id)}

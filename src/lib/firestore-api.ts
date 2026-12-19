@@ -81,11 +81,13 @@ import {
   type CaixaPedidoClienteRef,
   BLOCKED_DELIVERED_CANCEL_LOG,
   LOJA_LOCKED_BY_DRIVER_ERROR,
+  applySignedDeltaToReceberDevedor,
   clampLojaInactivityMinutes,
   computeCardInstallmentDetails,
   didPedidoReceiveOnlinePayment,
   formatCaixaFormaFromPedido,
   canClienteCancelPedido,
+  getPedidoCashDueCents,
   getPedidoEffectiveTotalCents,
   getPedidoRefundEligibility,
   isCaixaSaldoCompromissoTipo,
@@ -880,7 +882,12 @@ function buildPedidoCaixaEntradaMov(
   const clienteNome = String(pedido.clienteNome || 'Cliente').trim() || 'Cliente';
   const lojaNome = loja?.nome || `Loja #${pedido.lojaId}`;
   const formaPagamento = formatCaixaFormaFromPedido(pedido);
-  const isCash = isPedidoCashInDriverHand(pedido);
+  const isCash = getPedidoCashDueCents(pedido) > 0;
+  const isCashStorePickup =
+    isCash &&
+    (pedido.tipoEntrega === 'RETIRADA' || pedido.entregadorOrigem === 'PROPRIO');
+  const cashDueCents = getPedidoCashDueCents(pedido);
+  const cashDueBr = fromCents(cashDueCents).toFixed(2).replace('.', ',');
 
   return {
     id: `cx-ped-${pedido.id}`,
@@ -889,10 +896,14 @@ function buildPedidoCaixaEntradaMov(
     valor: valorStr,
     dataHora: pedido.createdAt || nowIso(),
     quemFez: clienteNome,
-    paraQuem: isCash
+    paraQuem: isCashStorePickup
+      ? `Retirada em dinheiro · Taxa descontada da loja ${lojaNome}`
+      : isCash
       ? `A receber do entregador / ${lojaNome}`
       : `Caixa BTMFood / ${lojaNome}`,
-    motivo: isCash
+    motivo: isCashStorePickup
+      ? `Retirada em dinheiro - Pedido #${pedido.id} - Cliente ${clienteNome} - Cobrar R$ ${cashDueBr} na loja (taxa descontada do saldo)`
+      : isCash
       ? `A receber do entregador - Pedido #${pedido.id} - Cliente ${clienteNome} - R$ ${valorBr}`
       : `Entrada - Pedido #${pedido.id} - Cliente ${clienteNome} - R$ ${valorBr}`,
     formaPagamento,
@@ -8213,11 +8224,7 @@ export async function executeFirestoreApi<T = unknown>(
               freshP.esperaLojaMinutos ?? computedWait.totalMinutes;
           }
 
-          const totalPedidoCents = getPedidoEffectiveTotalCents(freshP);
-          const creditoUsadoCents = Math.max(0, toCents(freshP.creditoUsado));
-          const cashCollectedCents = isPedidoCashInDriverHand(freshP)
-            ? Math.max(0, totalPedidoCents - creditoUsadoCents)
-            : 0;
+          const cashCollectedCents = getPedidoCashDueCents(freshP);
           const isStoreDirectCash =
             cashCollectedCents > 0 &&
             (freshP.tipoEntrega === 'RETIRADA' ||
@@ -8229,33 +8236,24 @@ export async function executeFirestoreApi<T = unknown>(
             const curLojaReceber = Math.max(0, toCents(lData.saldoReceber));
             const curLojaDevedor = Math.max(0, toCents(lData.saldoDevedor));
             const valorLojaCents = Math.max(0, toCents(freshP.valorLoja));
-            if (isStoreDirectCash) {
-              // Loja já recebeu em dinheiro na mão: abate do repasse e lança comissão do app em saldoDevedor
-              const netStoreCents = valorLojaCents - cashCollectedCents - waitFeeCents;
-              tx.set(
-                lojaRef,
-                {
-                  ...(netStoreCents > 0
-                    ? { saldoReceber: fromCents(curLojaReceber + netStoreCents).toFixed(2) }
-                    : {}),
-                  ...(netStoreCents < 0
-                    ? { saldoDevedor: fromCents(curLojaDevedor + Math.abs(netStoreCents)).toFixed(2) }
-                    : {}),
-                },
-                { merge: true }
-              );
-            } else {
-              const netStoreAfterWaitCents = valorLojaCents - waitFeeCents;
-              tx.set(
-                lojaRef,
-                {
-                  ...(netStoreAfterWaitCents >= 0
-                    ? { saldoReceber: fromCents(curLojaReceber + netStoreAfterWaitCents).toFixed(2) }
-                    : { saldoDevedor: fromCents(curLojaDevedor + Math.abs(netStoreAfterWaitCents)).toFixed(2) }),
-                },
-                { merge: true }
-              );
-            }
+            // Loja recebeu dinheiro direto na retirada/balcão: desconta a taxa do saldoReceber primeiro;
+            // se não houver saldo suficiente, o excedente fica em saldoDevedor e é abatido automaticamente no próximo pedido online.
+            const netStoreDeltaCents = isStoreDirectCash
+              ? valorLojaCents - cashCollectedCents - waitFeeCents
+              : valorLojaCents - waitFeeCents;
+            const settledStore = applySignedDeltaToReceberDevedor(
+              curLojaReceber,
+              curLojaDevedor,
+              netStoreDeltaCents
+            );
+            tx.set(
+              lojaRef,
+              {
+                saldoReceber: fromCents(settledStore.nextReceberCents).toFixed(2),
+                saldoDevedor: fromCents(settledStore.nextDevedorCents).toFixed(2),
+              },
+              { merge: true }
+            );
             txPedidoPatch.pagoLoja = true;
             patch.pagoLoja = true;
           }
@@ -8282,34 +8280,25 @@ export async function executeFirestoreApi<T = unknown>(
             const curEntReceber = Math.max(0, toCents(eData.saldoReceber));
             const curEntDevedor = Math.max(0, toCents(eData.saldoDevedor));
             const valorEntCents = Math.max(0, toCents(freshP.valorEntregador)) + waitFeeCents;
-            if (cashCollectedCents > 0 && !isStoreDirectCash) {
-              // Entregador do App recebeu em dinheiro na mão: desconta o frete + espera dele e lança a diferença em saldoDevedor
-              const netDriverCents = valorEntCents - cashCollectedCents;
-              tx.set(
-                entRef,
-                {
-                  status: driverStillOnlineAfterDeliver,
-                  ...driverGpsPatchAfterDeliver,
-                  ...(netDriverCents > 0
-                    ? { saldoReceber: fromCents(curEntReceber + netDriverCents).toFixed(2) }
-                    : {}),
-                  ...(netDriverCents < 0
-                    ? { saldoDevedor: fromCents(curEntDevedor + Math.abs(netDriverCents)).toFixed(2) }
-                    : {}),
-                },
-                { merge: true }
-              );
-            } else {
-              tx.set(
-                entRef,
-                {
-                  status: driverStillOnlineAfterDeliver,
-                  ...driverGpsPatchAfterDeliver,
-                  saldoReceber: fromCents(curEntReceber + valorEntCents).toFixed(2),
-                },
-                { merge: true }
-              );
-            }
+            const netDriverDeltaCents =
+              cashCollectedCents > 0 && !isStoreDirectCash
+                ? valorEntCents - cashCollectedCents
+                : valorEntCents;
+            const settledDriver = applySignedDeltaToReceberDevedor(
+              curEntReceber,
+              curEntDevedor,
+              netDriverDeltaCents
+            );
+            tx.set(
+              entRef,
+              {
+                status: driverStillOnlineAfterDeliver,
+                ...driverGpsPatchAfterDeliver,
+                saldoReceber: fromCents(settledDriver.nextReceberCents).toFixed(2),
+                saldoDevedor: fromCents(settledDriver.nextDevedorCents).toFixed(2),
+              },
+              { merge: true }
+            );
             txPedidoPatch.pagoEntregador = true;
             patch.pagoEntregador = true;
           } else if (freshP.entregadorId && entRef && eSnap?.exists()) {
@@ -9305,11 +9294,7 @@ export async function executeFirestoreApi<T = unknown>(
             freshP.esperaLojaMinutos ?? computedWaitAdm.totalMinutes;
         }
 
-        const totalPedidoCents = getPedidoEffectiveTotalCents(freshP);
-        const creditoUsadoCents = Math.max(0, toCents(freshP.creditoUsado));
-        const cashCollectedCents = isPedidoCashInDriverHand(freshP)
-          ? Math.max(0, totalPedidoCents - creditoUsadoCents)
-          : 0;
+        const cashCollectedCents = getPedidoCashDueCents(freshP);
         const isStoreDirectCash =
           cashCollectedCents > 0 &&
           (freshP.tipoEntrega === 'RETIRADA' ||
@@ -9321,32 +9306,22 @@ export async function executeFirestoreApi<T = unknown>(
           const curLojaReceber = Math.max(0, toCents(lData.saldoReceber));
           const curLojaDevedor = Math.max(0, toCents(lData.saldoDevedor));
           const valorLojaCents = Math.max(0, toCents(freshP.valorLoja));
-          if (isStoreDirectCash) {
-            const netStoreCents = valorLojaCents - cashCollectedCents - waitFeeCentsAdm;
-            tx.set(
-              lojaRef,
-              {
-                ...(netStoreCents > 0
-                  ? { saldoReceber: fromCents(curLojaReceber + netStoreCents).toFixed(2) }
-                  : {}),
-                ...(netStoreCents < 0
-                  ? { saldoDevedor: fromCents(curLojaDevedor + Math.abs(netStoreCents)).toFixed(2) }
-                  : {}),
-              },
-              { merge: true }
-            );
-          } else {
-            const netStoreAfterWaitCents = valorLojaCents - waitFeeCentsAdm;
-            tx.set(
-              lojaRef,
-              {
-                ...(netStoreAfterWaitCents >= 0
-                  ? { saldoReceber: fromCents(curLojaReceber + netStoreAfterWaitCents).toFixed(2) }
-                  : { saldoDevedor: fromCents(curLojaDevedor + Math.abs(netStoreAfterWaitCents)).toFixed(2) }),
-              },
-              { merge: true }
-            );
-          }
+          const netStoreDeltaCents = isStoreDirectCash
+            ? valorLojaCents - cashCollectedCents - waitFeeCentsAdm
+            : valorLojaCents - waitFeeCentsAdm;
+          const settledStore = applySignedDeltaToReceberDevedor(
+            curLojaReceber,
+            curLojaDevedor,
+            netStoreDeltaCents
+          );
+          tx.set(
+            lojaRef,
+            {
+              saldoReceber: fromCents(settledStore.nextReceberCents).toFixed(2),
+              saldoDevedor: fromCents(settledStore.nextDevedorCents).toFixed(2),
+            },
+            { merge: true }
+          );
           txPedidoPatch.pagoLoja = true;
           basePatch.pagoLoja = true;
         }
@@ -9369,33 +9344,25 @@ export async function executeFirestoreApi<T = unknown>(
             const curEntReceber = Math.max(0, toCents(eData.saldoReceber));
             const curEntDevedor = Math.max(0, toCents(eData.saldoDevedor));
             const valorEntCents = Math.max(0, toCents(freshP.valorEntregador)) + waitFeeCentsAdm;
-            if (cashCollectedCents > 0 && !isStoreDirectCash) {
-              const netDriverCents = valorEntCents - cashCollectedCents;
-              tx.set(
-                entRef,
-                {
-                  status: resolvedAdmFinDriverStatus,
-                  ...admFinGpsPatch,
-                  ...(netDriverCents > 0
-                    ? { saldoReceber: fromCents(curEntReceber + netDriverCents).toFixed(2) }
-                    : {}),
-                  ...(netDriverCents < 0
-                    ? { saldoDevedor: fromCents(curEntDevedor + Math.abs(netDriverCents)).toFixed(2) }
-                    : {}),
-                },
-                { merge: true }
-              );
-            } else {
-              tx.set(
-                entRef,
-                {
-                  status: resolvedAdmFinDriverStatus,
-                  ...admFinGpsPatch,
-                  saldoReceber: fromCents(curEntReceber + valorEntCents).toFixed(2),
-                },
-                { merge: true }
-              );
-            }
+            const netDriverDeltaCents =
+              cashCollectedCents > 0 && !isStoreDirectCash
+                ? valorEntCents - cashCollectedCents
+                : valorEntCents;
+            const settledDriver = applySignedDeltaToReceberDevedor(
+              curEntReceber,
+              curEntDevedor,
+              netDriverDeltaCents
+            );
+            tx.set(
+              entRef,
+              {
+                status: resolvedAdmFinDriverStatus,
+                ...admFinGpsPatch,
+                saldoReceber: fromCents(settledDriver.nextReceberCents).toFixed(2),
+                saldoDevedor: fromCents(settledDriver.nextDevedorCents).toFixed(2),
+              },
+              { merge: true }
+            );
             txPedidoPatch.pagoEntregador = true;
             basePatch.pagoEntregador = true;
           } else {
