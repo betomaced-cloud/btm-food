@@ -61,6 +61,8 @@ const SupportModal = lazy(() =>
   import('./components/SupportModal.tsx').then((m) => ({ default: m.SupportModal }))
 );
 import { ClientFoodCarousel } from './components/ClientFoodCarousel.tsx';
+import admExcelHeroImg from './assets/images/adm_excel_hero_4k_1797684143666.jpg';
+import admSpreadsheetPreviewImg from './assets/images/adm_spreadsheet_preview_4k_1797684145129.jpg';
 import {
   AdmSupportMessagesModal,
   BirthDateAgeFields,
@@ -305,13 +307,13 @@ const PORTAL_ENTRIES: (PortalEntryMeta & {
   },
   {
     id: 'ADM',
-    homeTitle: 'BTM Área Administrativa',
-    homeSubtitle: 'Gerenciar lojas, entregadores, taxas, cupons e operação',
-    loginTitle: 'BTM Área Administrativa',
-    loginBadge: 'BTM ÁREA ADMINISTRATIVA',
+    homeTitle: 'Administração',
+    homeSubtitle: 'Gerenciar lojas, entregadores, taxas, sócios e operação',
+    loginTitle: 'Administração',
+    loginBadge: 'ADMINISTRAÇÃO',
     loginDescription:
-      'Controle completo da plataforma: aprovações, tabela de taxas, clima, cupons, sócios, chats e mapa ao vivo.',
-    loginButton: 'Entrar na BTM Área Administrativa',
+      'Controle completo da plataforma: fluxo de caixa, relatórios, aprovações, taxas, sócios e mapa ao vivo.',
+    loginButton: 'Entrar na Administração',
     headerLabel: '',
     appIconUrl: BTMFOOD_ICON_ADM_URL,
     routePath: '/administracaobtm1234567',
@@ -868,9 +870,6 @@ const BtmfoodWorkspace: React.FC = () => {
   const [portalAuthView, setPortalAuthView] = useState<
     'login' | 'cadastro' | 'esqueci' | 'cpf_existe' | 'cpf_excluir_confirm' | 'first_adm'
   >('login');
-  const [admSubMode, setAdmSubMode] = useState<'ADMINISTRATIVO' | 'COLABORADOR'>(
-    'ADMINISTRATIVO'
-  );
   const [needsFirstAdmSetup, setNeedsFirstAdmSetup] = useState(false);
   const [firstAdmEmail, setFirstAdmEmail] = useState('beto.maced@gmail.com');
   const [firstAdmPassword, setFirstAdmPassword] = useState('');
@@ -899,7 +898,7 @@ const BtmfoodWorkspace: React.FC = () => {
     setLoginNotRobot(false);
     setSignupNotRobot(false);
     setFirstAdmNotRobot(false);
-  }, [portalAuthView, selectedPortal, enteredPortal, admSubMode]);
+  }, [portalAuthView, selectedPortal, enteredPortal]);
 
   // Atualiza contagem regressiva em tempo real quando a conta estiver bloqueada por 3 erros de senha (15 min no ADM, 5 min nos demais)
   const currentLoginLockedUntil = (() => {
@@ -3465,7 +3464,6 @@ const BtmfoodWorkspace: React.FC = () => {
       portal,
       identifier: normalizedIdentifier,
       password: loginPassword,
-      ...(portal === 'ADM' ? { admSubMode } : {}),
     });
 
     if (!session) {
@@ -3507,7 +3505,6 @@ const BtmfoodWorkspace: React.FC = () => {
     try {
       const result = await portalGoogleLogin({
         portal,
-        ...(portal === 'ADM' ? { admSubMode } : {}),
       });
 
       if (!result?.session) {
@@ -5096,7 +5093,7 @@ const BtmfoodWorkspace: React.FC = () => {
           className={
             isUnifiedLoginPortal
               ? 'min-h-screen w-full max-w-full overflow-x-clip bg-white text-neutral-800 flex flex-col items-center justify-center px-5 py-8 sm:py-10 apk-keyboard-safe'
-              : 'min-h-screen w-full max-w-full overflow-x-clip bg-gradient-to-br from-[#FF6A00] to-[#FF8533] text-white flex items-center justify-center p-3 sm:p-4 apk-keyboard-safe'
+              : 'min-h-screen w-full max-w-full overflow-x-clip bg-gradient-to-br from-[#9A3412] via-[#EA580C] to-[#FF6A00] text-white flex items-center justify-center p-3 sm:p-6 lg:p-8 apk-keyboard-safe'
           }
         >
           <div
@@ -5105,9 +5102,106 @@ const BtmfoodWorkspace: React.FC = () => {
                 ? `w-full ${
                     portalAuthView === 'cadastro' ? 'max-w-lg' : 'max-w-sm'
                   } mx-auto bg-white text-neutral-800 space-y-5`
-                : 'max-w-lg w-full bg-white text-neutral-800 rounded-3xl p-4 sm:p-8 space-y-4 sm:space-y-5 shadow-2xl border border-[#FFF0E6] my-2 sm:my-4 overflow-hidden'
+                : 'max-w-5xl w-full bg-white text-neutral-800 rounded-3xl shadow-2xl shadow-black/25 border border-white/25 overflow-hidden grid grid-cols-1 lg:grid-cols-12 my-2 sm:my-4'
             }
           >
+            {!isUnifiedLoginPortal && (
+              <div className="relative lg:col-span-7 bg-gradient-to-br from-[#7C2D12] via-[#C2410C] to-[#EA580C] text-white p-6 sm:p-8 lg:p-10 flex flex-col justify-between gap-6 overflow-hidden">
+                <img
+                  src={admExcelHeroImg}
+                  alt="Ambiente executivo da Administração BTMFood com planilhas financeiras"
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 w-full h-full object-cover object-center opacity-50"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#1C0A03]/95 via-[#7C2D12]/80 to-[#EA580C]/65" />
+
+                <div className="relative z-10 flex items-center gap-3">
+                  <img
+                    src={activePortalMeta.appIconUrl}
+                    alt="BTMFood Administração"
+                    className="w-11 h-11 rounded-2xl object-contain p-1.5 bg-white/15 backdrop-blur-xs ring-1 ring-white/25 shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-orange-200 leading-none">
+                      BTMFood
+                    </p>
+                    <p className="text-base font-extrabold tracking-tight text-white mt-0.5 leading-tight">
+                      Administração
+                    </p>
+                  </div>
+                </div>
+
+                <div className="relative z-10 space-y-4">
+                  <div className="space-y-2">
+                    <h2 className="font-display text-2xl sm:text-3xl lg:text-[2.05rem] font-extrabold tracking-tight leading-[1.12] text-white [text-wrap:balance]">
+                      Gestão financeira e operacional em um só acesso
+                    </h2>
+                    <p className="text-xs sm:text-sm text-orange-50/90 leading-relaxed max-w-lg">
+                      Administradores, colaboradores e sócios entram pela mesma tela. Seu e-mail identifica automaticamente o seu perfil e as suas permissões.
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl overflow-hidden border border-white/20 bg-[#2A1106]/70 shadow-xl shadow-black/30">
+                    <div className="relative aspect-[16/9] w-full overflow-hidden bg-gradient-to-br from-[#9A3412] to-[#431407]">
+                      <img
+                        src={admSpreadsheetPreviewImg}
+                        alt="Painel financeiro com planilhas e resultados administrativos em 4K"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover object-center"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-4 py-3 flex items-end justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-orange-300">
+                            Centro de Controle
+                          </p>
+                          <p className="text-xs sm:text-sm font-bold text-white leading-snug">
+                            Planilhas de caixa, taxas, repasses e operação
+                          </p>
+                        </div>
+                        <span className="text-[11px] font-extrabold text-orange-200 shrink-0 tabular-nums">
+                          4K
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="relative z-10 pt-4 border-t border-white/20 grid grid-cols-3 gap-3 text-left">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-orange-200/90">
+                      Acesso Único
+                    </p>
+                    <p className="text-xs font-bold text-white mt-0.5 leading-snug">
+                      Identificação por e-mail
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-orange-200/90">
+                      Financeiro
+                    </p>
+                    <p className="text-xs font-bold text-white mt-0.5 leading-snug">
+                      Caixa e planilhas
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-orange-200/90">
+                      Permissões
+                    </p>
+                    <p className="text-xs font-bold text-white mt-0.5 leading-snug">
+                      Perfis protegidos
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div
+              className={
+                isUnifiedLoginPortal
+                  ? 'space-y-5'
+                  : 'lg:col-span-5 p-5 sm:p-8 lg:p-9 bg-white text-neutral-800 flex flex-col justify-center space-y-5'
+              }
+            >
             <div className="flex items-center justify-between gap-2 flex-wrap">
               {isClientePortal ? (
                 <button
@@ -5182,20 +5276,24 @@ const BtmfoodWorkspace: React.FC = () => {
                 </div>
               </div>
             ) : (
-              <div className="flex items-center gap-3 min-w-0">
-                <img
-                  src={activePortalMeta.appIconUrl}
-                  alt={activePortalMeta.loginTitle}
-                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-contain p-1.5 bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#E54D00] shrink-0 shadow-sm shadow-[#FF6600]/20 ring-1 ring-inset ring-white/20"
-                />
-                <div className="min-w-0">
-                  <span className="inline-block text-[11px] font-extrabold text-[#FF6A00] bg-[#FFF0E6] border border-[#FFD6BA] px-2.5 py-0.5 rounded-lg mb-1">
-                    {activePortalMeta.loginBadge}
-                  </span>
-                  <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-neutral-900 leading-tight">
-                    {activePortalMeta.loginTitle}
-                  </h1>
-                </div>
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#EA580C]">
+                  Acesso Restrito
+                </p>
+                <h1 className="font-display text-2xl sm:text-[1.75rem] font-extrabold tracking-tight text-neutral-900 leading-tight">
+                  {portalAuthView === 'esqueci'
+                    ? 'Recuperar acesso'
+                    : portalAuthView === 'first_adm'
+                    ? 'Criar Primeiro ADM'
+                    : activePortalMeta.loginTitle}
+                </h1>
+                <p className="text-xs sm:text-sm text-neutral-500 leading-relaxed">
+                  {portalAuthView === 'esqueci'
+                    ? 'Informe seu e-mail cadastrado para receber o link de redefinição.'
+                    : portalAuthView === 'first_adm'
+                    ? 'Configure a conta principal da Administração no Firebase.'
+                    : 'Entre com seu e-mail e senha. O sistema reconhece automaticamente se você é Administrador, Colaborador ou Sócio.'}
+                </p>
               </div>
             )}
 
@@ -5249,57 +5347,13 @@ const BtmfoodWorkspace: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-4">
-                {activePortalMeta.id === 'ADM' && (
-                  <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-xl px-3.5 py-2.5 text-xs text-neutral-700 font-semibold leading-relaxed">
-                    Acesso restrito com E-mail e Senha cadastrados no sistema.
-                  </div>
-                )}
-
-                {/* ADM: Sou Administrativo vs Sou Colaborador */}
-                {portalAuthView !== 'esqueci' &&
-                  portalAuthView !== 'first_adm' &&
-                  activePortalMeta.id === 'ADM' && (
-                  <div className="grid grid-cols-2 gap-2 bg-[#FFF0E6] p-1 rounded-2xl border border-[#FFD6BA]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAdmSubMode('ADMINISTRATIVO');
-                        setPortalFormError(null);
-                        clearAuthError();
-                      }}
-                      className={`h-10 rounded-xl text-xs font-extrabold transition-colors ${
-                        admSubMode === 'ADMINISTRATIVO'
-                          ? 'bg-[#FF6A00] text-white shadow-xs'
-                          : 'text-[#FF6A00] hover:bg-white/60'
-                      }`}
-                    >
-                      Sou Administrativo
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAdmSubMode('COLABORADOR');
-                        setPortalFormError(null);
-                        clearAuthError();
-                      }}
-                      className={`h-10 rounded-xl text-xs font-extrabold transition-colors ${
-                        admSubMode === 'COLABORADOR'
-                          ? 'bg-[#FF6A00] text-white shadow-xs'
-                          : 'text-[#FF6A00] hover:bg-white/60'
-                      }`}
-                    >
-                      Sou Colaborador / Sócio
-                    </button>
-                  </div>
-                )}
-
                 {/* LOGIN FORM */}
                 {portalAuthView === 'login' && (
                   <form
                     onSubmit={(e) =>
                       handlePortalLoginSubmit(e, activePortalMeta.id)
                     }
-                    className={isClientePortal ? 'space-y-4' : 'space-y-3'}
+                    className={isClientePortal ? 'space-y-4' : 'space-y-3.5'}
                   >
                     <div>
                       <label
@@ -5309,23 +5363,13 @@ const BtmfoodWorkspace: React.FC = () => {
                             : 'block text-xs font-bold text-neutral-700 mb-1'
                         }
                       >
-                        {activePortalMeta.id === 'ADM' &&
-                        admSubMode === 'COLABORADOR'
-                          ? 'E-mail (Colaborador/Sócio) *'
-                          : activePortalMeta.id === 'ADM'
-                          ? 'E-mail Administrativo *'
-                          : 'E-mail *'}
+                        E-mail *
                       </label>
                       <input
                         type="email"
                         required
                         autoComplete="email"
-                        placeholder={
-                          activePortalMeta.id === 'ADM' &&
-                          admSubMode === 'ADMINISTRATIVO'
-                            ? 'E-mail do administrador'
-                            : 'seu@email.com'
-                        }
+                        placeholder="seu@email.com"
                         value={loginIdentifier}
                         onChange={(e) => {
                           setLoginIdentifier(e.target.value);
@@ -5335,7 +5379,7 @@ const BtmfoodWorkspace: React.FC = () => {
                         className={
                           isClientePortal
                             ? 'w-full h-12 px-4 rounded-2xl border border-neutral-200 bg-neutral-50 text-sm text-center placeholder:text-neutral-400 focus:outline-none focus:bg-white focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 transition-all'
-                            : 'w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]'
+                            : 'w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:bg-white focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 transition-all'
                         }
                       />
                     </div>
@@ -5348,10 +5392,7 @@ const BtmfoodWorkspace: React.FC = () => {
                             : 'block text-xs font-bold text-neutral-700 mb-1'
                         }
                       >
-                        {activePortalMeta.id === 'ADM' &&
-                        admSubMode === 'COLABORADOR'
-                          ? 'Senha do Colaborador ou Sócio *'
-                          : 'Senha *'}
+                        Senha *
                       </label>
                       <PasswordInput
                         required
@@ -5571,7 +5612,6 @@ const BtmfoodWorkspace: React.FC = () => {
                     )}
 
                     {activePortalMeta.id === 'ADM' &&
-                      admSubMode === 'ADMINISTRATIVO' &&
                       Boolean(firebaseUid) &&
                       !isAuthenticated &&
                       needsFirstAdmSetup && (
@@ -5978,19 +6018,13 @@ const BtmfoodWorkspace: React.FC = () => {
 
                       <div>
                         <label className="block text-xs font-bold text-neutral-700 mb-1">
-                          {activePortalMeta.id === 'ADM'
-                            ? 'E-mail do ADM cadastrado *'
-                            : 'E-mail cadastrado *'}
+                          E-mail cadastrado *
                         </label>
                         <input
                           type="email"
                           required
                           autoFocus
-                          placeholder={
-                            activePortalMeta.id === 'ADM'
-                              ? 'beto.maced@gmail.com'
-                              : 'seu@email.com'
-                          }
+                          placeholder="seu@email.com"
                           value={resetEmail}
                           onChange={(e) => {
                             setResetEmail(e.target.value);
@@ -7039,6 +7073,7 @@ const BtmfoodWorkspace: React.FC = () => {
                 )}
               </div>
             )}
+            </div>
           </div>
         </div>
       );

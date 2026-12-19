@@ -856,7 +856,6 @@ export async function portalLogin(input: {
   portal: AppMode;
   identifier: string;
   password: string;
-  admSubMode?: 'ADMINISTRATIVO' | 'COLABORADOR';
 }): Promise<PortalAuthSessionPayload> {
   const identifier = String(input.identifier ?? '').trim().toLowerCase();
   const password = String(input.password ?? '');
@@ -1004,17 +1003,19 @@ export async function portalLogin(input: {
 
   if (input.portal === 'ADM') {
     await ensurePricingConfigs();
-    const subMode = input.admSubMode ?? 'ADMINISTRATIVO';
+    const emailNorm = identifier;
+    const identDigits = stripDocumentDigits(identifier);
+
     const tryAuthenticateSocio = async (
       rawIdent: string
     ): Promise<PortalAuthSessionPayload | null> => {
       const identLower = rawIdent.trim().toLowerCase();
-      const identDigits = stripDocumentDigits(rawIdent);
+      const socioDigits = stripDocumentDigits(rawIdent);
       const allSocios = await db.select().from(socios);
       const matchedSocio = allSocios.find(
         (s) =>
           (s.email && s.email.trim().toLowerCase() === identLower) ||
-          (identDigits.length >= 11 && stripDocumentDigits(s.cpfCnpj) === identDigits)
+          (socioDigits.length >= 11 && stripDocumentDigits(s.cpfCnpj) === socioDigits)
       );
       if (!matchedSocio) return null;
       if (!matchedSocio.ativo) {
@@ -1055,56 +1056,7 @@ export async function portalLogin(input: {
       };
     };
 
-    if (subMode === 'COLABORADOR') {
-      const userNorm = identifier;
-      const identDigits = stripDocumentDigits(identifier);
-      const allColabs = await db.select().from(colaboradores);
-      const colab = allColabs.find(
-        (c) =>
-          (c.username && c.username.trim().toLowerCase() === userNorm) ||
-          (c.email || '').trim().toLowerCase() === userNorm ||
-          (identDigits.length === 11 && c.cpf && stripDocumentDigits(c.cpf) === identDigits)
-      );
-      if (colab) {
-        if (!colab.ativo) {
-          throw new ValidationError('Acesso negado. Colaborador inativo ou desativado pelo ADM.');
-        }
-        if (!colab.senhaHash || !verifyPasswordScrypt(password, colab.senhaHash)) {
-          throw new ValidationError(
-            'Senha incorreta, clique em Esqueci a senha',
-            'WRONG_PASSWORD'
-          );
-        }
-        const perms = Array.isArray(colab.permissoes)
-          ? colab.permissoes.filter((p) => colab.isAdmin || p !== 'Configurações')
-          : [];
-        return {
-          portal: 'ADM',
-          targetId: colab.id,
-          email: (colab.email || '').trim().toLowerCase(),
-          nome: colab.nome,
-          isAdmin: Boolean(colab.isAdmin),
-          isSocio: false,
-          canManageMaintenance: Boolean(colab.ativo),
-          username: colab.username || colab.email,
-          permissoes: colab.isAdmin ? [...ADM_SIDEBAR_TABS] : perms,
-          emailVerificado: colab.isAdmin ? true : colab.emailVerificado,
-          senhaNumeric6Changed: Boolean(colab.senhaNumeric6Changed),
-        };
-      }
-
-      const socioSession = await tryAuthenticateSocio(identifier);
-      if (socioSession) return socioSession;
-
-      throw new ValidationError(
-        'E-mail não encontrado, crie uma conta',
-        'EMAIL_NOT_FOUND'
-      );
-    }
-
-    // Sou Administrativo — Email ou CPF do ADM dono / Administrador cadastrado + senha correta
-    const emailNorm = identifier;
-    const identDigits = stripDocumentDigits(identifier);
+    // 1. Verifica Administrador principal (Master ADM)
     const [admPassCfg] = await db
       .select()
       .from(configuracoes)
@@ -1167,38 +1119,44 @@ export async function portalLogin(input: {
       };
     }
 
-    // Also allow another active Administrador collaborator via Email or CPF
-    const matchedAdminColab = allColabs.find(
+    // 2. Verifica Colaborador (Administrador ou Operacional)
+    const matchedColab = allColabs.find(
       (c) =>
-        c.isAdmin &&
-        c.ativo &&
-        ((c.email || '').trim().toLowerCase() === emailNorm ||
-          (c.username && c.username.trim().toLowerCase() === emailNorm) ||
-          (identDigits.length === 11 && c.cpf && stripDocumentDigits(c.cpf) === identDigits))
+        (c.email || '').trim().toLowerCase() === emailNorm ||
+        (c.username && c.username.trim().toLowerCase() === emailNorm) ||
+        (identDigits.length === 11 && c.cpf && stripDocumentDigits(c.cpf) === identDigits)
     );
-    if (matchedAdminColab) {
-      if (
-        !matchedAdminColab.senhaHash ||
-        !verifyPasswordScrypt(password, matchedAdminColab.senhaHash)
-      ) {
+    if (matchedColab) {
+      if (!matchedColab.ativo) {
+        throw new ValidationError('Acesso negado. Colaborador inativo ou desativado pelo ADM.');
+      }
+      if (!matchedColab.senhaHash || !verifyPasswordScrypt(password, matchedColab.senhaHash)) {
         throw new ValidationError(
           'Senha incorreta, clique em Esqueci a senha',
           'WRONG_PASSWORD'
         );
       }
+      const perms = Array.isArray(matchedColab.permissoes)
+        ? matchedColab.permissoes.filter((p) => matchedColab.isAdmin || p !== 'Configurações')
+        : [];
       return {
         portal: 'ADM',
-        targetId: matchedAdminColab.id,
-        email: (matchedAdminColab.email || '').trim().toLowerCase(),
-        nome: matchedAdminColab.nome,
-        isAdmin: true,
+        targetId: matchedColab.id,
+        email: (matchedColab.email || '').trim().toLowerCase(),
+        nome: matchedColab.nome,
+        isAdmin: Boolean(matchedColab.isAdmin),
         isSocio: false,
-        canManageMaintenance: true,
-        username: matchedAdminColab.username || matchedAdminColab.email,
-        permissoes: [...ADM_SIDEBAR_TABS],
-        emailVerificado: true,
+        canManageMaintenance: Boolean(matchedColab.ativo),
+        username: matchedColab.username || matchedColab.email,
+        permissoes: matchedColab.isAdmin ? [...ADM_SIDEBAR_TABS] : perms,
+        emailVerificado: matchedColab.isAdmin ? true : matchedColab.emailVerificado,
+        senhaNumeric6Changed: Boolean(matchedColab.senhaNumeric6Changed),
       };
     }
+
+    // 3. Verifica Sócio ativo
+    const socioSession = await tryAuthenticateSocio(identifier);
+    if (socioSession) return socioSession;
 
     throw new ValidationError(
       'E-mail não encontrado, crie uma conta',

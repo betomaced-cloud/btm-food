@@ -162,12 +162,10 @@ interface AuthContextValue {
     portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
     identifier: string;
     password: string;
-    admSubMode?: 'ADMINISTRATIVO' | 'COLABORADOR';
     skipAutoResend?: boolean;
   }) => Promise<CustomPortalSessionInfo | null>;
   portalGoogleLogin: (payload: {
     portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
-    admSubMode?: 'ADMINISTRATIVO' | 'COLABORADOR';
   }) => Promise<{
     session: CustomPortalSessionInfo | null;
     requiresSignup?: boolean;
@@ -1120,7 +1118,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
       identifier: string;
       password: string;
-      admSubMode?: 'ADMINISTRATIVO' | 'COLABORADOR';
       skipAutoResend?: boolean;
     }): Promise<CustomPortalSessionInfo | null> => {
       setAuthError(null);
@@ -1212,47 +1209,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               emailVerificado: true,
             };
           }
-        } else if (
-          payload.portal === 'ADM' &&
-          payload.admSubMode === 'COLABORADOR'
-        ) {
-          const staff = await findAdmStaffByEmail(cleanEmail);
-          if (!staff) {
-            await firebaseSignOut(auth).catch(() => {});
-            activePortalRef.current = null;
-            setUser(null);
-            setCustomSession(null);
-            setVerificationStatus(null);
-            setAuthError(
-              'Esta conta não está cadastrada como Colaborador ou Sócio ativo. Se você é administrador, selecione "Sou Administrativo".'
-            );
-            return null;
-          }
-          sessionOverrides = {
-            targetId: staff.id > 0 ? staff.id : null,
-            nome: staff.nome,
-            isAdmin: staff.isAdmin,
-            isSocio: staff.isSocio,
-            canManageMaintenance: staff.isAdmin,
-            cidadeTravada: staff.cidadeTravada,
-            permissoes: staff.permissoes,
-            emailVerificado: true,
-          };
-        } else if (payload.portal === 'ADM') {
+        }
+
+        let shouldRegisterMasterAdm = false;
+        if (payload.portal === 'ADM') {
           const isAdm = await isRegisteredAdmInFirestore(
             fbUser.uid,
             cleanEmail
           );
-          if (!isAdm) {
-            await firebaseSignOut(auth).catch(() => {});
-            activePortalRef.current = null;
-            setUser(null);
-            setCustomSession(null);
-            setVerificationStatus(null);
-            setAuthError(
-              'Este e-mail não possui permissão de Administrador no BTMFood.'
-            );
-            return null;
+          if (isAdm) {
+            shouldRegisterMasterAdm = true;
+          } else {
+            const staff = await findAdmStaffByEmail(cleanEmail);
+            if (!staff) {
+              await firebaseSignOut(auth).catch(() => {});
+              activePortalRef.current = null;
+              setUser(null);
+              setCustomSession(null);
+              setVerificationStatus(null);
+              setAuthError(
+                'Este e-mail não possui acesso autorizado na Administração (Administrador, Colaborador ou Sócio ativo).'
+              );
+              return null;
+            }
+            sessionOverrides = {
+              targetId: staff.id > 0 ? staff.id : null,
+              nome: staff.nome,
+              isAdmin: staff.isAdmin,
+              isSocio: staff.isSocio,
+              canManageMaintenance: staff.isAdmin,
+              cidadeTravada: staff.cidadeTravada,
+              permissoes: staff.permissoes,
+              emailVerificado: true,
+            };
           }
         }
 
@@ -1266,7 +1255,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           payload.portal,
           sessionOverrides
         );
-        if (payload.portal === 'ADM' && payload.admSubMode !== 'COLABORADOR') {
+        if (payload.portal === 'ADM' && shouldRegisterMasterAdm) {
           void registerAdmInFirestore({
             uid: fbUser.uid,
             email: cleanEmail,
@@ -1328,7 +1317,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const portalGoogleLogin = useCallback(
     async (payload: {
       portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
-      admSubMode?: 'ADMINISTRATIVO' | 'COLABORADOR';
     }): Promise<{
       session: CustomPortalSessionInfo | null;
       requiresSignup?: boolean;
@@ -1424,57 +1412,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             nome: resolvedTarget.nome || displayName,
             emailVerificado: true,
           };
-        } else if (
-          payload.portal === 'ADM' &&
-          payload.admSubMode === 'COLABORADOR'
-        ) {
-          const staff = await findAdmStaffByEmail(googleEmail);
-          if (!staff) {
-            if (isNewAuthUser) {
-              await fbUser.delete().catch(() => {});
-            }
-            await firebaseSignOut(auth).catch(() => {});
-            activePortalRef.current = null;
-            setUser(null);
-            setCustomSession(null);
-            setVerificationStatus(null);
-            const msg =
-              'Esta conta Google não está cadastrada como Colaborador ou Sócio ativo.';
-            setAuthError(msg);
-            return { session: null, message: msg };
-          }
-          sessionOverrides = {
-            targetId: staff.id > 0 ? staff.id : null,
-            nome: staff.nome,
-            isAdmin: staff.isAdmin,
-            isSocio: staff.isSocio,
-            canManageMaintenance: staff.isAdmin,
-            cidadeTravada: staff.cidadeTravada,
-            permissoes: staff.permissoes,
-            emailVerificado: true,
-          };
         } else if (payload.portal === 'ADM') {
           const isAdm = await isRegisteredAdmInFirestore(
             fbUser.uid,
             googleEmail
           );
-          if (!isAdm) {
-            if (isNewAuthUser) {
-              await fbUser.delete().catch(() => {});
+          if (isAdm) {
+            sessionOverrides = {
+              emailVerificado: true,
+            };
+          } else {
+            const staff = await findAdmStaffByEmail(googleEmail);
+            if (!staff) {
+              if (isNewAuthUser) {
+                await fbUser.delete().catch(() => {});
+              }
+              await firebaseSignOut(auth).catch(() => {});
+              activePortalRef.current = null;
+              setUser(null);
+              setCustomSession(null);
+              setVerificationStatus(null);
+              const msg =
+                'Esta conta Google não possui acesso autorizado na Administração (Administrador, Colaborador ou Sócio ativo).';
+              setAuthError(msg);
+              return { session: null, message: msg };
             }
-            await firebaseSignOut(auth).catch(() => {});
-            activePortalRef.current = null;
-            setUser(null);
-            setCustomSession(null);
-            setVerificationStatus(null);
-            const msg =
-              'Esta conta Google não possui permissão de Administrador no BTMFood.';
-            setAuthError(msg);
-            return { session: null, message: msg };
+            sessionOverrides = {
+              targetId: staff.id > 0 ? staff.id : null,
+              nome: staff.nome,
+              isAdmin: staff.isAdmin,
+              isSocio: staff.isSocio,
+              canManageMaintenance: staff.isAdmin,
+              cidadeTravada: staff.cidadeTravada,
+              permissoes: staff.permissoes,
+              emailVerificado: true,
+            };
           }
-          sessionOverrides = {
-            emailVerificado: true,
-          };
         }
 
         clearForcedPasswordResetState(googleEmail);
