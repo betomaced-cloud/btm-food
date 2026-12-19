@@ -3506,39 +3506,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
             )}
 
-            {!loja.emailVerificado && (
-              <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div className="flex items-start gap-2.5 text-xs text-amber-900">
-                  <Mail className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-extrabold text-[#FF6A00]">
-                      Verifique seu email e clique no link para confirmar
-                    </p>
-                    <p className="mt-0.5">
-                      E-mail da loja:{' '}
-                      <strong>{loja.email || 'Não informado'}</strong>. A loja
-                      permanece pausada até confirmar o e-mail.
-                    </p>
-                  </div>
-                </div>
-                {loja.email && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPendingVerify({
-                        email: loja.email,
-                        tipo: 'LOJA',
-                        targetId: loja.id,
-                        nome: loja.nome,
-                      })
-                    }
-                    className="h-10 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    Confirmar E-mail
-                  </button>
-                )}
-              </div>
-            )}
+
 
             <div className="flex items-center justify-between pt-2">
               <div className="border-l-4 border-[#FF6A00] pl-3">

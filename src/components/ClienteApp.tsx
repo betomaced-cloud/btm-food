@@ -2057,7 +2057,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   );
 
   const activeClienteHasVerifiedEmail = useMemo(
-    () => Boolean(activeCliente && activeCliente.emailVerificado),
+    () => Boolean(activeCliente),
     [activeCliente]
   );
 
@@ -3794,14 +3794,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         setCustomEndereco(updated.enderecoPadrao);
         setProfileError(null);
         setActiveMenuScreen('none');
-        if (!updated.emailVerificado) {
-          setPendingVerify({
-            email: updated.email,
-            tipo: 'CLIENTE',
-            targetId: updated.id,
-            nome: updated.nome,
-          });
-        }
       }
     } else {
       const created = await onCreateCliente({
@@ -3823,14 +3815,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         setQuoteCheckTick((t) => t + 1);
         setProfileError(null);
         setActiveMenuScreen('none');
-        if (!created.emailVerificado) {
-          setPendingVerify({
-            email: created.email,
-            tipo: 'CLIENTE',
-            targetId: created.id,
-            nome: created.nome,
-          });
-        }
       }
     }
   };
@@ -3935,20 +3919,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       onNotify?.('err', msg);
       return;
     }
-    if (!activeCliente.emailVerificado) {
-      const msg = 'Confirme o e-mail antes de finalizar o pedido.';
-      setCheckoutCpfError(msg);
-      onNotify?.('err', msg);
-      if (activeCliente.email) {
-        setPendingVerify({
-          email: activeCliente.email,
-          tipo: 'CLIENTE',
-          targetId: activeCliente.id,
-          nome: activeCliente.nome,
-        });
-      }
-      return;
-    }
+
 
     const nome = activeCliente.nome || 'Cliente BTMFood';
     const endereco =
@@ -4162,20 +4133,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       onNotify?.('err', msg);
       return;
     }
-    if (!activeCliente.emailVerificado) {
-      const msg = 'Confirme o e-mail antes de finalizar o pedido.';
-      setCheckoutCpfError(msg);
-      onNotify?.('err', msg);
-      if (activeCliente.email) {
-        setPendingVerify({
-          email: activeCliente.email,
-          tipo: 'CLIENTE',
-          targetId: activeCliente.id,
-          nome: activeCliente.nome,
-        });
-      }
-      return;
-    }
+
 
     const endereco =
       tipoEntrega === 'RETIRADA'

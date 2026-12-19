@@ -1865,39 +1865,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
               </div>
             </div>
 
-            {!activeEntregador.emailVerificado && (
-              <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div className="flex items-start gap-2.5 text-xs text-amber-900">
-                  <Mail className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-extrabold text-[#FF6A00]">
-                      Verifique seu email e clique no link para confirmar
-                    </p>
-                    <p className="mt-0.5">
-                      E-mail cadastrado:{' '}
-                      <strong>{activeEntregador.email || 'Não informado'}</strong>.
-                      Seu cadastro só pode ser ativado após confirmar o e-mail.
-                    </p>
-                  </div>
-                </div>
-                {activeEntregador.email && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPendingVerify({
-                        email: activeEntregador.email,
-                        tipo: 'ENTREGADOR',
-                        targetId: activeEntregador.id,
-                        nome: activeEntregador.nome,
-                      })
-                    }
-                    className="h-9 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold whitespace-nowrap shrink-0"
-                  >
-                    Confirmar E-mail
-                  </button>
-                )}
-              </div>
-            )}
+
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-[#FFF0E6] rounded-2xl p-4 text-xs font-mono-num">
               <div>

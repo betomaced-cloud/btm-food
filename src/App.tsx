@@ -1373,8 +1373,7 @@ const BtmfoodWorkspace: React.FC = () => {
       isEmailConfirmed &&
       customSession &&
       enteredPortal &&
-      customSession.portal === enteredPortal &&
-      (customSession.portal === 'ADM' || Boolean(user?.emailVerified === true))
+      customSession.portal === enteredPortal
   );
 
   const resolvedBootstrapPortal: AppMode =
@@ -3488,15 +3487,10 @@ const BtmfoodWorkspace: React.FC = () => {
       // Sempre exigir reconhecimento facial ("Confirme sua identidade") a cada login após e-mail verificado no Firebase
       setEntregadorFaceSessionOk(false);
     }
-    if (session.emailVerificado) {
-      pendingPortalRef.current = null;
-      setBootstrapError(null);
-      setUsingFallbackData(false);
-      enterPortalWithSplash(portal);
-    } else {
-      setGateError(null);
-      setGateInfo('Verifique seu email e clique no link para confirmar.');
-    }
+    pendingPortalRef.current = null;
+    setBootstrapError(null);
+    setUsingFallbackData(false);
+    enterPortalWithSplash(portal);
     setPortalSubmitting(false);
   };
 
@@ -3548,13 +3542,7 @@ const BtmfoodWorkspace: React.FC = () => {
       pendingPortalRef.current = null;
       setBootstrapError(null);
       setUsingFallbackData(false);
-      if (portal === 'ADM' || session.emailVerificado === true) {
-        enterPortalWithSplash(portal);
-      } else {
-        setEnteredPortal(null);
-        setGateError('Confirme seu email antes de entrar.');
-        setGateInfo(null);
-      }
+      enterPortalWithSplash(portal);
     } finally {
       setGoogleLoginBusy(false);
     }
@@ -3891,22 +3879,14 @@ const BtmfoodWorkspace: React.FC = () => {
       setEntregadorFaceSessionOk(true);
     }
 
-    if (result.session?.emailVerificado === true) {
+    if (result.session) {
       enterPortalWithSplash(portal);
       pendingPortalRef.current = null;
     } else {
       pendingPortalRef.current = null;
       setEnteredPortal(null);
       if (result.error) {
-        setGateError(result.error);
-        setGateInfo(null);
-        setGateResendCooldown(0);
-      } else {
-        setGateError(null);
-        setGateResendCooldown(result.sent ? 60 : 0);
-        setGateInfo(
-          `Link de confirmação enviado pelo Firebase para ${normalizedSignupEmail}. Verifique sua caixa de entrada ou spam e clique no link para confirmar.`
-        );
+        setPortalFormError(result.error);
       }
     }
     setPortalSubmitting(false);
@@ -5049,131 +5029,7 @@ const BtmfoodWorkspace: React.FC = () => {
     );
   }
 
-  // Mandatory email verification gate (bloqueia cadastro não confirmado, restauração de sessão e qualquer tentativa de login sem emailVerified = true no Firebase)
-  const emailGateMatchesActiveApp = Boolean(
-    isAuthenticated && !isEmailConfirmed && portalAuthView !== 'esqueci'
-  );
-  const blockedUnverifiedLoginScreen = Boolean(
-    !isAuthenticated &&
-      unverifiedEmailBlock &&
-      portalAuthView !== 'esqueci'
-  );
-  if (emailGateMatchesActiveApp || blockedUnverifiedLoginScreen) {
-    const displayGateEmail =
-      activeUserEmail || unverifiedEmailBlock?.email || 'Sem e-mail';
-    const isLoggedOutUnverifiedBlock =
-      blockedUnverifiedLoginScreen && !emailGateMatchesActiveApp;
-    const effectiveGateError =
-      gateError ||
-      (isLoggedOutUnverifiedBlock
-        ? unverifiedEmailBlock?.sendError
-          ? `${unverifiedEmailBlock.message}. ${unverifiedEmailBlock.sendError}`
-          : unverifiedEmailBlock?.message ||
-            'Confirme seu email antes de entrar'
-        : null);
-    const effectiveGateInfo =
-      gateInfo ||
-      (isLoggedOutUnverifiedBlock && unverifiedEmailBlock?.sent
-        ? `Enviamos um link de confirmação pelo Firebase para ${displayGateEmail}. Abra sua caixa de entrada (ou Spam), clique no link e depois clique em "Já verifiquei, tentar de novo".`
-        : null);
-
-    return (
-      <div className="fixed inset-0 z-[95] min-h-[100dvh] w-full overflow-y-auto bg-gradient-to-br from-[#FF6A00] to-[#FF8533] text-white flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white text-neutral-800 rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl border border-[#FFF0E6]">
-          <div className="flex items-center gap-3.5">
-            <div className="w-14 h-14 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
-              <Mail className="w-7 h-7" />
-            </div>
-            <div>
-              <span className="inline-block text-[11px] font-extrabold text-[#FF6A00] bg-[#FFF0E6] border border-[#FFD6BA] px-2.5 py-0.5 rounded-lg">
-                VERIFICAÇÃO DE E-MAIL · FIREBASE
-              </span>
-              <h1 className="text-lg font-extrabold text-neutral-900 mt-1 leading-tight">
-                Verifique seu email e clique no link
-              </h1>
-            </div>
-          </div>
-
-          <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-4 space-y-2 text-xs text-neutral-700 leading-relaxed">
-            <p>
-              E-mail:{' '}
-              <strong className="text-neutral-900 break-all">
-                {displayGateEmail}
-              </strong>
-            </p>
-            <p>
-              Enviamos um link oficial pelo <strong>Firebase Authentication</strong>.
-              Abra sua caixa de entrada (verifique também a pasta de <strong>Spam / Lixo eletrônico</strong>) e <strong>clique no link de confirmação</strong> para liberar seu acesso.
-            </p>
-          </div>
-
-          {effectiveGateError && (
-            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 break-words leading-relaxed">
-              {effectiveGateError}
-            </div>
-          )}
-
-          {effectiveGateInfo && (
-            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700 leading-relaxed">
-              {effectiveGateInfo}
-            </div>
-          )}
-
-          <div className="space-y-2.5 pt-2 border-t border-[#FFF0E6]">
-            <button
-              type="button"
-              disabled={gateBusy}
-              onClick={handleCheckLinkNow}
-              className="w-full h-12 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              {gateBusy
-                ? 'Verificando no Firebase...'
-                : 'Já verifiquei, tentar de novo'}
-            </button>
-
-            <button
-              type="button"
-              disabled={gateBusy || gateResendCooldown > 0}
-              onClick={handleResendGateCode}
-              className="w-full h-11 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
-            >
-              <RefreshCw className={`w-4 h-4 ${gateBusy ? 'animate-spin' : ''}`} />
-              {gateResendCooldown > 0
-                ? `Reenviar link em ${gateResendCooldown}s`
-                : 'Reenviar link'}
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              const targetEmail =
-                displayGateEmail !== 'Sem e-mail' ? displayGateEmail : '';
-              const targetPortal = unverifiedEmailBlock?.portal || selectedPortal;
-              clearUnverifiedEmailBlock();
-              setGateError(null);
-              setGateInfo(null);
-              if (targetEmail) {
-                setLoginIdentifier(targetEmail);
-              }
-              if (targetPortal && targetPortal !== 'CLIENTE') {
-                setSelectedPortal(targetPortal);
-              } else if (targetPortal === 'CLIENTE') {
-                setSelectedPortal('CLIENTE');
-              }
-              setPortalAuthView('login');
-              void handleSignOutAll();
-            }}
-            className="w-full h-9 rounded-xl text-xs font-bold text-neutral-500 hover:text-[#FF6A00] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Voltar para o Login / usar outro e-mail
-          </button>
-        </div>
-      </div>
-    );
-  }
+  // Acesso liberado diretamente após autenticação válida sem tela de verificação de e-mail obrigatória.
 
   // Launcher & Portal Auth Screens
   if (
