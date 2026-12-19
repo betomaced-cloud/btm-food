@@ -1172,8 +1172,6 @@ export interface Pedido {
   gorjetaPaga?: boolean;
   saldoAntesGorjeta?: string;
   saldoDepoisGorjeta?: string;
-  fidelidadeResgatada?: boolean;
-  fidelidadeResgatadaEm?: string | null;
   taxaServicoLojaProprio?: string;
   taxaDevolucaoKm?: string;
   pagoLoja: boolean;
@@ -1543,14 +1541,6 @@ export const DEFAULT_TAXA_LOJA_APP_PCT = 4.9;
 export const DEFAULT_ENTREGADOR_APP_TAXA_INICIAL = 3.5;
 export const DEFAULT_ENTREGADOR_APP_VALOR_KM = 1.0;
 
-// Programa de Fidelidade BTMFood — parâmetros sustentáveis (impossível gerar prejuízo ao App)
-export const DEFAULT_FIDELIDADE_ATIVA = true;
-export const DEFAULT_FIDELIDADE_CASHBACK_PCT = 1; // 1% sobre produtos pagos em dinheiro novo (sem frete e sem saldo BTM)
-export const MAX_SAFE_FIDELIDADE_CASHBACK_PCT = 2; // Trava máxima de segurança (2%)
-export const DEFAULT_FIDELIDADE_TETO_LUCRO_APP_PCT = 25; // Cashback nunca consome mais que 25% do valorApp do pedido
-export const MAX_SAFE_FIDELIDADE_TETO_LUCRO_APP_PCT = 40;
-export const DEFAULT_FIDELIDADE_MIN_RESGATE = 20; // R$ 20,00 (2.000 pontos)
-
 export const DEFAULT_TRANSITO_MENSAGENS: string[] = [
   'Use sempre o capacete bem afivelado — sua segurança vem em primeiro lugar.',
   'Respeite o sinal vermelho e a faixa de pedestres em todas as entregas.',
@@ -1585,10 +1575,6 @@ export interface GfoodPlatformRules {
   lojaEntregadorUrl: string;
   transitoMensagensAtivo: boolean;
   transitoMensagens: string[];
-  fidelidadeAtiva: boolean;
-  fidelidadeCashbackPct: number;
-  fidelidadeTetoLucroAppPct: number;
-  fidelidadeMinimoResgate: number;
   tabelaTaxasLoja: GfoodStoreFeeRow[];
 }
 
@@ -1734,35 +1720,6 @@ export function parseGfoodPlatformRules(
         .filter(Boolean);
       return lines.length > 0 ? lines : DEFAULT_TRANSITO_MENSAGENS;
     })(),
-    fidelidadeAtiva:
-      String(strMap.fidelidade_ativa ?? String(DEFAULT_FIDELIDADE_ATIVA)).toLowerCase() !== 'false',
-    fidelidadeCashbackPct: Math.min(
-      MAX_SAFE_FIDELIDADE_CASHBACK_PCT,
-      Math.max(
-        0,
-        Math.round(
-          (numMap.fidelidade_cashback_pct ?? DEFAULT_FIDELIDADE_CASHBACK_PCT) * 100
-        ) / 100
-      )
-    ),
-    fidelidadeTetoLucroAppPct: Math.min(
-      MAX_SAFE_FIDELIDADE_TETO_LUCRO_APP_PCT,
-      Math.max(
-        0,
-        Math.round(
-          (numMap.fidelidade_teto_lucro_app_pct ?? DEFAULT_FIDELIDADE_TETO_LUCRO_APP_PCT) * 100
-        ) / 100
-      )
-    ),
-    fidelidadeMinimoResgate: Math.min(
-      200,
-      Math.max(
-        5,
-        Math.round(
-          (numMap.fidelidade_minimo_resgate ?? DEFAULT_FIDELIDADE_MIN_RESGATE) * 100
-        ) / 100
-      )
-    ),
     tabelaTaxasLoja: parseGfoodStoreFeeTable(Array.isArray(configs) ? configs : []),
   };
 }
@@ -4125,155 +4082,6 @@ export function isOrderRatedByCustomer(
   return Number.isFinite(driverStars) && driverStars >= 1;
 }
 
-export interface OrderLoyaltyCalculation {
-  pontos: number;
-  reais: number;
-  baseElegivelCents: number;
-  tetoLucroAppCents: number;
-  cappedByProfit: boolean;
-}
-
-/**
- * Calcula pontos de fidelidade de forma 100% sustentável (Anti-Prejuízo):
- * 1. Incide apenas sobre o valor de produtos efetivamente pago em dinheiro novo
- *    (exclui frete, cupons e pagamentos feitos com Saldo BTM, evitando bola de neve).
- * 2. Aplica teto rígido sobre o lucro real do App (valorApp) no pedido (padrão máx. 25%),
- *    garantindo que o App nunca pague mais cashback do que lucrou.
- * 3. Bloqueia pontos em pedidos cancelados, devolvidos, reembolsados ou com valorApp <= 0.
- * 1 ponto = R$ 0,01.
- */
-export function calculateOrderLoyaltyPoints(
-  pedido: Partial<
-    Pick<
-      Pedido,
-      | 'status'
-      | 'devolucaoStatus'
-      | 'valorTotal'
-      | 'subtotal'
-      | 'taxaEntrega'
-      | 'descontoCupom'
-      | 'creditoUsado'
-      | 'valorApp'
-    >
-  >,
-  rules?: Partial<
-    Pick<
-      GfoodPlatformRules,
-      'fidelidadeAtiva' | 'fidelidadeCashbackPct' | 'fidelidadeTetoLucroAppPct'
-    >
-  >
-): OrderLoyaltyCalculation {
-  if (rules?.fidelidadeAtiva === false) {
-    return { pontos: 0, reais: 0, baseElegivelCents: 0, tetoLucroAppCents: 0, cappedByProfit: false };
-  }
-  const status = String(pedido.status ?? '');
-  if (
-    status === 'CANCELADO' ||
-    status === 'DEVOLVIDO' ||
-    status === 'NAO_DEVOLVIDO' ||
-    pedido.devolucaoStatus === 'DEVOLVIDO'
-  ) {
-    return { pontos: 0, reais: 0, baseElegivelCents: 0, tetoLucroAppCents: 0, cappedByProfit: false };
-  }
-
-  const totalCents = Math.max(0, toCents(pedido.valorTotal));
-  const freteCents = Math.max(0, toCents(pedido.taxaEntrega));
-  const rawSubCents = Math.max(0, toCents(pedido.subtotal));
-  const subtotalCents = rawSubCents > 0 ? rawSubCents : Math.max(0, totalCents - freteCents);
-  const descontoCents = Math.max(0, toCents(pedido.descontoCupom));
-  const creditoUsadoCents = Math.max(0, toCents(pedido.creditoUsado));
-  const valorAppCents = Math.max(0, toCents(pedido.valorApp));
-
-  if (totalCents <= 0 || valorAppCents <= 0) {
-    return { pontos: 0, reais: 0, baseElegivelCents: 0, tetoLucroAppCents: 0, cappedByProfit: false };
-  }
-
-  // Exclui frete, cupons e parte paga com Saldo BTM (impede loop infinito de pontos sobre pontos)
-  const valorProdutosLiquidoCents = Math.max(0, subtotalCents - descontoCents);
-  const pagoDinheiroNovoCents = Math.max(0, totalCents - creditoUsadoCents);
-  const baseElegivelCents = Math.min(valorProdutosLiquidoCents, pagoDinheiroNovoCents);
-  if (baseElegivelCents <= 0) {
-    return { pontos: 0, reais: 0, baseElegivelCents: 0, tetoLucroAppCents: 0, cappedByProfit: false };
-  }
-
-  const cashbackPct = Math.min(
-    MAX_SAFE_FIDELIDADE_CASHBACK_PCT,
-    Math.max(
-      0,
-      Number.isFinite(rules?.fidelidadeCashbackPct)
-        ? Number(rules?.fidelidadeCashbackPct)
-        : DEFAULT_FIDELIDADE_CASHBACK_PCT
-    )
-  );
-  const tetoLucroPct = Math.min(
-    MAX_SAFE_FIDELIDADE_TETO_LUCRO_APP_PCT,
-    Math.max(
-      0,
-      Number.isFinite(rules?.fidelidadeTetoLucroAppPct)
-        ? Number(rules?.fidelidadeTetoLucroAppPct)
-        : DEFAULT_FIDELIDADE_TETO_LUCRO_APP_PCT
-    )
-  );
-
-  const rawPointsCents = Math.floor((baseElegivelCents * cashbackPct) / 100);
-  const tetoLucroAppCents = Math.floor((valorAppCents * tetoLucroPct) / 100);
-  const pontos = Math.max(0, Math.min(rawPointsCents, tetoLucroAppCents));
-
-  return {
-    pontos,
-    reais: fromCents(pontos),
-    baseElegivelCents,
-    tetoLucroAppCents,
-    cappedByProfit: rawPointsCents > tetoLucroAppCents,
-  };
-}
-
-export function isOrderEligibleForLoyaltyPoints(
-  pedido: Pick<
-    Pedido,
-    | 'status'
-    | 'valorTotal'
-    | 'tipoEntrega'
-    | 'avaliacaoLoja'
-    | 'avaliacaoEntregador'
-  > &
-    Partial<
-      Pick<
-        Pedido,
-        | 'devolucaoStatus'
-        | 'subtotal'
-        | 'taxaEntrega'
-        | 'descontoCupom'
-        | 'creditoUsado'
-        | 'valorApp'
-        | 'pixConfirmado'
-        | 'formaPagamento'
-      >
-    >,
-  rules?: Partial<
-    Pick<
-      GfoodPlatformRules,
-      'fidelidadeAtiva' | 'fidelidadeCashbackPct' | 'fidelidadeTetoLucroAppPct'
-    >
-  >
-): boolean {
-  if (!isOrderRatedByCustomer(pedido)) return false;
-  if (pedido.devolucaoStatus === 'DEVOLVIDO') return false;
-  if (
-    pedido.formaPagamento !== undefined &&
-    !isPedidoConfirmedPaid({
-      status: pedido.status,
-      pixConfirmado: Boolean(pedido.pixConfirmado),
-      formaPagamento: pedido.formaPagamento,
-      creditoUsado: pedido.creditoUsado ?? '0.00',
-      valorTotal: pedido.valorTotal,
-    })
-  ) {
-    return false;
-  }
-  return calculateOrderLoyaltyPoints(pedido, rules).pontos > 0;
-}
-
 // =========================================================================
 // CAIXA DO ADM (MOVIMENTAÇÕES, PAGAMENTOS, DEVOLUÇÕES & AJUSTE FINANCEIRO)
 // =========================================================================
@@ -4314,7 +4122,6 @@ export type CaixaMovimentacaoTipo =
   | 'DEVOLUCAO_CLIENTE'
   | 'RECEBIMENTO_LOJA'
   | 'RECEBIMENTO_ENTREGADOR'
-  | 'RESGATE_FIDELIDADE'
   | 'BONUS_SALDO_LOJA'
   | 'BONUS_SALDO_ENTREGADOR'
   | 'BONUS_SALDO_CLIENTE'
@@ -4387,7 +4194,6 @@ export function getCaixaProfitAdjustmentCents(
   const valCents = Math.max(0, toCents(m.valor));
   if (valCents <= 0) return 0;
   if (
-    m.tipo === 'RESGATE_FIDELIDADE' ||
     m.tipo === 'BONUS_SALDO_CLIENTE' ||
     m.tipo === 'BONUS_SALDO_LOJA' ||
     m.tipo === 'BONUS_SALDO_ENTREGADOR'
@@ -4418,8 +4224,6 @@ export function formatCaixaMovimentacaoTipoLabel(tipo: CaixaMovimentacaoTipo): s
       return 'Saída (Repasse Entregador)';
     case 'PAGAMENTO_SOCIO':
       return 'Saída (Repasse Sócio)';
-    case 'RESGATE_FIDELIDADE':
-      return 'Saída (Resgate Fidelidade)';
     case 'BONUS_SALDO_LOJA':
       return 'Saída (Saldo Dado — Loja)';
     case 'BONUS_SALDO_ENTREGADOR':
@@ -4692,7 +4496,8 @@ export function getPedidoRefundEligibility(
     | 'valorLoja'
     | 'valorEntregador'
     | 'valorApp'
-  >
+  >,
+  hasFinancialRefundMov = false
 ): PedidoRefundEligibility {
   const totalCents = getPedidoEffectiveTotalCents(pedido);
   const credCents = Math.min(totalCents, Math.max(0, toCents(pedido.creditoUsado)));
@@ -4706,20 +4511,33 @@ export function getPedidoRefundEligibility(
   const paidInCashCents =
     isCash && pedido.status === 'ENTREGUE' && externalCents > 0 ? externalCents : 0;
   const wasPaid = isCash
-    ? paidByFullCredit || pedido.status === 'ENTREGUE'
+    ? paidByFullCredit || credCents > 0 || pedido.status === 'ENTREGUE'
     : Boolean(pedido.pixConfirmado) || paidByFullCredit;
+
+  if (hasFinancialRefundMov) {
+    return {
+      wasPaid,
+      paidInCaixaCents,
+      paidWithCreditCents: credCents,
+      paidInCashCents,
+      refundableCents: 0,
+      canRefund: false,
+      isPendingRefund: false,
+      blockedReason: 'Devolução financeira já concluída para este pedido.',
+    };
+  }
 
   // Pedido CANCELADO: Saldo BTM (creditoUsado) já é estornado automaticamente no cancelamento.
   // Só existe devolução manual no Caixa se o cliente realmente pagou Pix/Cartão externo.
   if (pedido.status === 'CANCELADO') {
     if (paidInCaixaCents <= 0) {
-      const blockedReason = paidByFullCredit
+      const blockedReason = paidByFullCredit || credCents > 0
         ? 'Pedido pago com Saldo BTM já foi estornado automaticamente no cancelamento. Não há valor a devolver no Caixa.'
         : isCash
         ? 'Pedido em Dinheiro cancelado antes da entrega. O cliente não pagou ao Caixa.'
         : 'Cliente não concluiu o pagamento deste pedido. Não há valor pago para devolver.';
       return {
-        wasPaid: paidByFullCredit,
+        wasPaid: paidByFullCredit || credCents > 0,
         paidInCaixaCents: 0,
         paidWithCreditCents: credCents,
         paidInCashCents: 0,
@@ -4756,6 +4574,8 @@ export function getPedidoRefundEligibility(
     };
   }
 
+  // Para pedidos devolvidos fisicamente à loja (DEVOLVIDO) ou extraviados (NAO_DEVOLVIDO),
+  // todo valor efetivamente pago pelo cliente (Pix/Cartão + Saldo BTM usado) é elegível para reembolso no Caixa.
   const refundableCents = Math.min(
     totalCents,
     paidInCaixaCents + credCents + paidInCashCents
@@ -4764,6 +4584,7 @@ export function getPedidoRefundEligibility(
   const isPendingRefund =
     canRefund &&
     (pedido.devolucaoStatus === 'AGUARDANDO_DEVOLUCAO' ||
+      pedido.status === 'DEVOLVIDO' ||
       pedido.status === 'NAO_DEVOLVIDO');
 
   return {
@@ -4778,14 +4599,19 @@ export function getPedidoRefundEligibility(
   };
 }
 
-export function getDevolucaoUnrecoveredLossCents(
-  mov: Pick<CaixaMovimentacao, 'valor' | 'descontoLojista' | 'descontoEntregador'>,
-  linkedPedido?: Pick<
+/**
+ * Retorna quanto efetivamente entrou no Caixa do App por este pedido:
+ * - CANCELADO: apenas Pix/Cartão externo pago (creditoUsado já foi devolvido automaticamente ao cliente).
+ * - Pedido confirmado não cancelado: Pix + Cartão + Saldo BTM usado (exclui apenas a parcela a pagar em Dinheiro na entrega/retirada).
+ * - Dinheiro puro: R$ 0,00 (valor fica com a loja ou entregador, e a taxa entra via saldoReceber/saldoDevedor).
+ */
+export function getPedidoCaixaInflowCents(
+  pedido: Pick<
     Pedido,
     | 'status'
-    | 'devolucaoStatus'
     | 'pixConfirmado'
     | 'formaPagamento'
+    | 'tipoEntrega'
     | 'creditoUsado'
     | 'valorTotal'
     | 'subtotal'
@@ -4794,6 +4620,181 @@ export function getDevolucaoUnrecoveredLossCents(
     | 'valorLoja'
     | 'valorEntregador'
     | 'valorApp'
+  >
+): number {
+  if (pedido.status === 'CANCELADO') {
+    return didPedidoReceiveOnlinePayment(pedido)
+      ? getPedidoRefundEligibility(pedido).paidInCaixaCents
+      : 0;
+  }
+  if (!isPedidoConfirmedPaid(pedido)) {
+    return 0;
+  }
+  const totalCents = getPedidoEffectiveTotalCents(pedido);
+  const cashDueCents = getPedidoCashDueCents(pedido);
+  return Math.max(0, totalCents - cashDueCents);
+}
+
+/**
+ * Verdadeiro somente quando a receita do pedido (valorApp) já foi realizada:
+ * - Online (Pix/Cartão/Saldo integral): assim que o pagamento é confirmado (exceto cancelado/devolvido/não devolvido).
+ * - Dinheiro (integral ou parcial): somente após a entrega/retirada ser concluída (ENTREGUE).
+ */
+export function isPedidoRevenueRealized(
+  pedido: Pick<
+    Pedido,
+    | 'status'
+    | 'pixConfirmado'
+    | 'formaPagamento'
+    | 'tipoEntrega'
+    | 'creditoUsado'
+    | 'valorTotal'
+    | 'subtotal'
+    | 'taxaEntrega'
+    | 'descontoCupom'
+    | 'valorLoja'
+    | 'valorEntregador'
+    | 'valorApp'
+  >
+): boolean {
+  if (
+    pedido.status === 'CANCELADO' ||
+    pedido.status === 'DEVOLVIDO' ||
+    pedido.status === 'NAO_DEVOLVIDO'
+  ) {
+    return false;
+  }
+  if (!isPedidoConfirmedPaid(pedido)) return false;
+  const cashDueCents = getPedidoCashDueCents(pedido);
+  if (cashDueCents > 0) {
+    return pedido.status === 'ENTREGUE';
+  }
+  return true;
+}
+
+/**
+ * Verdadeiro apenas quando existe dinheiro físico pendente de recebimento por um entregador do APP
+ * (nunca para Retirada na Loja, Entregador Próprio ou pedido já liquidado no saldo do entregador).
+ */
+export function isPedidoDriverCashPending(
+  pedido: Pick<
+    Pedido,
+    | 'status'
+    | 'formaPagamento'
+    | 'tipoEntrega'
+    | 'entregadorOrigem'
+    | 'pagoEntregador'
+    | 'creditoUsado'
+    | 'valorTotal'
+    | 'subtotal'
+    | 'taxaEntrega'
+    | 'descontoCupom'
+    | 'valorLoja'
+    | 'valorEntregador'
+    | 'valorApp'
+  >
+): boolean {
+  if (
+    pedido.status === 'CANCELADO' ||
+    pedido.status === 'DEVOLVIDO' ||
+    pedido.status === 'NAO_DEVOLVIDO'
+  ) {
+    return false;
+  }
+  if (pedido.tipoEntrega === 'RETIRADA' || pedido.entregadorOrigem === 'PROPRIO') {
+    return false;
+  }
+  if (pedido.pagoEntregador) return false;
+  return getPedidoCashDueCents(pedido) > 0;
+}
+
+/**
+ * Calcula o delta líquido (em centavos) que a loja e o entregador efetivamente receberam
+ * no fechamento de um pedido (considerando taxa de espera na loja e dinheiro recebido direto).
+ */
+export function getPedidoSettledPartyDeltas(
+  pedido: Pick<
+    Pedido,
+    | 'formaPagamento'
+    | 'parcelasCartao'
+    | 'tipoEntrega'
+    | 'entregadorOrigem'
+    | 'entregadorId'
+    | 'creditoUsado'
+    | 'valorTotal'
+    | 'subtotal'
+    | 'taxaEntrega'
+    | 'descontoCupom'
+    | 'valorLoja'
+    | 'taxaLoja'
+    | 'valorEntregador'
+    | 'valorApp'
+    | 'taxaEsperaLoja'
+    | 'pagoLoja'
+    | 'pagoEntregador'
+    | 'status'
+  >
+): {
+  waitFeeCents: number;
+  storeNetDeltaCents: number;
+  driverNetDeltaCents: number;
+  isStoreDirectCash: boolean;
+  cashDueCents: number;
+} {
+  const waitFeeCents = Math.min(
+    STORE_WAIT_FEE_MAX_CENTS,
+    Math.max(0, toCents(pedido.taxaEsperaLoja))
+  );
+  const summary = computePedidoStorePaymentSummary(pedido, waitFeeCents);
+  const valorEntCents = Math.max(0, toCents(pedido.valorEntregador));
+  const driverBaseCents =
+    pedido.status === 'DEVOLVIDO'
+      ? valorEntCents
+      : valorEntCents + (pedido.entregadorId && pedido.entregadorOrigem !== 'PROPRIO' ? waitFeeCents : 0);
+  const driverNetDeltaCents =
+    summary.cashDueCents > 0 && !summary.isStoreDirectCash
+      ? driverBaseCents - summary.cashDueCents
+      : driverBaseCents;
+
+  return {
+    waitFeeCents,
+    storeNetDeltaCents: summary.netStoreSaldoDeltaCents,
+    driverNetDeltaCents,
+    isStoreDirectCash: summary.isStoreDirectCash,
+    cashDueCents: summary.cashDueCents,
+  };
+}
+
+/**
+ * Impacto líquido exato (em centavos) de uma DEVOLUCAO_CLIENTE no Lucro do App.
+ * Fórmula de conservação contábil:
+ *   impacto = entradaNoCaixa - saldoCreditadoLoja - saldoCreditadoEntregador + descontoLoja + descontoEntregador - valorDevolvido
+ * - Negativo = prejuízo líquido real absorvido pelo App (ex: taxa de retorno 75% do entregador ou devolução sem desconto).
+ * - Zero = devolução 100% neutra (sem prejuízo).
+ * - Positivo = taxa de retenção líquida mantida pelo App em reembolso parcial.
+ */
+export function getDevolucaoNetProfitImpactCents(
+  mov: Pick<CaixaMovimentacao, 'valor' | 'descontoLojista' | 'descontoEntregador'>,
+  linkedPedido?: Pick<
+    Pedido,
+    | 'status'
+    | 'devolucaoStatus'
+    | 'pixConfirmado'
+    | 'formaPagamento'
+    | 'parcelasCartao'
+    | 'tipoEntrega'
+    | 'entregadorOrigem'
+    | 'entregadorId'
+    | 'creditoUsado'
+    | 'valorTotal'
+    | 'subtotal'
+    | 'taxaEntrega'
+    | 'descontoCupom'
+    | 'valorLoja'
+    | 'taxaLoja'
+    | 'valorEntregador'
+    | 'valorApp'
+    | 'taxaEsperaLoja'
     | 'pagoLoja'
     | 'pagoEntregador'
   >
@@ -4802,22 +4803,45 @@ export function getDevolucaoUnrecoveredLossCents(
   const descLojaCents = Math.max(0, toCents(mov.descontoLojista));
   const descEntCents = Math.max(0, toCents(mov.descontoEntregador));
   if (!linkedPedido) {
-    return Math.max(0, valCents - descLojaCents - descEntCents);
+    return descLojaCents + descEntCents - valCents;
   }
-  const elig = getPedidoRefundEligibility(linkedPedido);
-  if (!elig.wasPaid) {
-    // Devolução indevida em pedido que nunca foi pago pelo cliente
-    return Math.max(0, valCents - descLojaCents - descEntCents);
-  }
-  const pedidoAppCents = Math.max(0, toCents(linkedPedido.valorApp));
-  const heldLojaCents = linkedPedido.pagoLoja ? 0 : Math.max(0, toCents(linkedPedido.valorLoja));
-  const heldEntCents = linkedPedido.pagoEntregador
-    ? 0
-    : Math.max(0, toCents(linkedPedido.valorEntregador));
-  return Math.max(
-    0,
-    valCents - descLojaCents - descEntCents - pedidoAppCents - heldLojaCents - heldEntCents
-  );
+  const inflowCents = getPedidoCaixaInflowCents(linkedPedido);
+  const settled = getPedidoSettledPartyDeltas(linkedPedido);
+  const creditedStoreCents =
+    linkedPedido.pagoLoja || descLojaCents > 0 ? settled.storeNetDeltaCents : 0;
+  const creditedDriverCents =
+    linkedPedido.pagoEntregador || descEntCents > 0 ? settled.driverNetDeltaCents : 0;
+  return inflowCents - creditedStoreCents - creditedDriverCents + descLojaCents + descEntCents - valCents;
+}
+
+export function getDevolucaoUnrecoveredLossCents(
+  mov: Pick<CaixaMovimentacao, 'valor' | 'descontoLojista' | 'descontoEntregador'>,
+  linkedPedido?: Pick<
+    Pedido,
+    | 'status'
+    | 'devolucaoStatus'
+    | 'pixConfirmado'
+    | 'formaPagamento'
+    | 'parcelasCartao'
+    | 'tipoEntrega'
+    | 'entregadorOrigem'
+    | 'entregadorId'
+    | 'creditoUsado'
+    | 'valorTotal'
+    | 'subtotal'
+    | 'taxaEntrega'
+    | 'descontoCupom'
+    | 'valorLoja'
+    | 'taxaLoja'
+    | 'valorEntregador'
+    | 'valorApp'
+    | 'taxaEsperaLoja'
+    | 'pagoLoja'
+    | 'pagoEntregador'
+  >
+): number {
+  const impact = getDevolucaoNetProfitImpactCents(mov, linkedPedido);
+  return impact < 0 ? Math.abs(impact) : 0;
 }
 
 export function getPedidoCashDueCents(
@@ -5168,6 +5192,337 @@ export function parseAtendimentoSaldoMovs(
   } catch {
     return [];
   }
+}
+
+export interface CaixaFinancialSnapshot {
+  entradasCents: number;
+  saidasCents: number;
+  devolucoesCents: number;
+  saldoEmCaixaCents: number;
+  aReceberEntregadorCents: number;
+  totalTaxaAppCents: number;
+  ajusteLucroManualCents: number;
+  impactoLiquidoDevolucoesCents: number;
+  perdaNaoRecuperadaDevolucoesCents: number;
+  custoRetornoSemEntradaCents: number;
+  lucroLiquidoTotalCents: number;
+  lucroBrutoHojeCents: number;
+  lucroBrutoSemanaCents: number;
+  lucroBrutoMesCents: number;
+  lucroHojeCents: number;
+  lucroSemanaCents: number;
+  lucroMesCents: number;
+  totalPagarLojistasCents: number;
+  totalPagarEntregadoresCents: number;
+  totalSaldoDevedorLojasCents: number;
+  totalSaldoDevedorEntregadoresCents: number;
+  totalSaldoDevedorCents: number;
+  reservadoPedidosEmAndamentoCents: number;
+  reservadoDevolucoesPendentesCents: number;
+  totalPagoSociosCents: number;
+  saldoLiquidoLivreCaixaCents: number;
+  patrimonioLiquidoEsperadoCents: number;
+  reconciliacaoDiferencaCents: number;
+  refundedPedidoIds: Set<number>;
+}
+
+/**
+ * Motor único e determinístico do Caixa do ADM (Prova dos 9 — Zero Prejuízo).
+ * Garante a identidade contábil exata em centavos:
+ *   (Saldo em Caixa - A Pagar Lojas - A Pagar Entregadores - Reservado em Andamento - Devoluções Pendentes)
+ *   + Saldo Devedor (Lojas + Entregadores)
+ *   === Lucro Líquido Total do App - Repasses a Sócios
+ */
+export function computeCaixaFinancialSnapshot(params: {
+  pedidos: Pedido[];
+  lojas: Array<Pick<Loja, 'saldoReceber' | 'saldoDevedor'>>;
+  entregadores: Array<Pick<Entregador, 'saldoReceber' | 'saldoDevedor'>>;
+  movimentacoes: CaixaMovimentacao[];
+  resetAtMs?: number;
+  nowMs?: number;
+}): CaixaFinancialSnapshot {
+  const { pedidos, lojas, entregadores, movimentacoes } = params;
+  const resetAtMs = Math.max(0, Number(params.resetAtMs ?? 0) || 0);
+  const hasResetCutoff = resetAtMs > 0;
+  const now = new Date(params.nowMs ?? Date.now());
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const weekStart = todayStart - 6 * 24 * 60 * 60 * 1000;
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+
+  const pedidoById = new Map<number, Pedido>();
+  for (const p of pedidos) {
+    pedidoById.set(p.id, p);
+  }
+
+  const effectiveMovs = hasResetCutoff
+    ? movimentacoes.filter((m) => {
+        const ms = Date.parse(m.dataHora || '');
+        return Number.isFinite(ms) && ms >= resetAtMs;
+      })
+    : movimentacoes;
+
+  const effectivePedidos = hasResetCutoff
+    ? pedidos.filter((p) => {
+        const ms = Date.parse(p.updatedAt || p.createdAt || '');
+        return Number.isFinite(ms) && ms >= resetAtMs;
+      })
+    : pedidos;
+
+  const refundedPedidoIds = new Set<number>();
+  for (const m of effectiveMovs) {
+    if (m.tipo === 'DEVOLUCAO_CLIENTE' && m.pedidoId) {
+      refundedPedidoIds.add(Number(m.pedidoId));
+    }
+  }
+
+  let entradasCents = 0;
+  let saidasCents = 0;
+  let devolucoesCents = 0;
+  let aReceberEntregadorCents = 0;
+  let ajusteLucroManualCents = 0;
+  let ajusteLucroHojeCents = 0;
+  let ajusteLucroSemanaCents = 0;
+  let ajusteLucroMesCents = 0;
+  let impactoLiquidoDevolucoesCents = 0;
+  let perdaNaoRecuperadaDevolucoesCents = 0;
+  let totalPagoSociosCents = 0;
+
+  const recordedOrderIds = new Set<number>();
+  const recordedTipOrderIds = new Set<number>();
+  const recordedDriverCashIds = new Set<number>();
+
+  for (const m of effectiveMovs) {
+    const valCents = Math.max(0, toCents(m.valor));
+    const ms = Date.parse(m.dataHora || '');
+
+    if (m.tipo === 'ENTRADA_PEDIDO') {
+      const linkedP = m.pedidoId ? pedidoById.get(Number(m.pedidoId)) : undefined;
+      if (linkedP) {
+        if (recordedOrderIds.has(linkedP.id)) continue;
+        recordedOrderIds.add(linkedP.id);
+        entradasCents += getPedidoCaixaInflowCents(linkedP);
+      } else {
+        entradasCents += valCents;
+      }
+      continue;
+    }
+
+    if (m.tipo === 'ENTRADA_GORJETA') {
+      if (m.pedidoId) {
+        const pid = Number(m.pedidoId);
+        if (recordedTipOrderIds.has(pid)) continue;
+        recordedTipOrderIds.add(pid);
+      }
+      entradasCents += valCents;
+      continue;
+    }
+
+    if (m.tipo === 'A_RECEBER_ENTREGADOR') {
+      const linkedP = m.pedidoId ? pedidoById.get(Number(m.pedidoId)) : undefined;
+      if (linkedP) {
+        if (recordedDriverCashIds.has(linkedP.id)) continue;
+        recordedDriverCashIds.add(linkedP.id);
+        if (isPedidoDriverCashPending(linkedP)) {
+          aReceberEntregadorCents += getPedidoCashDueCents(linkedP);
+        }
+        if (!recordedOrderIds.has(linkedP.id)) {
+          const inflow = getPedidoCaixaInflowCents(linkedP);
+          if (inflow > 0) {
+            recordedOrderIds.add(linkedP.id);
+            entradasCents += inflow;
+          }
+        }
+      }
+      continue;
+    }
+
+    if (m.tipo === 'DEVOLUCAO_CLIENTE') {
+      devolucoesCents += valCents;
+      const linkedP = m.pedidoId ? pedidoById.get(Number(m.pedidoId)) : undefined;
+      const impact = getDevolucaoNetProfitImpactCents(m, linkedP);
+      impactoLiquidoDevolucoesCents += impact;
+      if (impact < 0) {
+        perdaNaoRecuperadaDevolucoesCents += Math.abs(impact);
+      }
+      if (Number.isFinite(ms)) {
+        if (ms >= todayStart) ajusteLucroHojeCents += impact;
+        if (ms >= weekStart) ajusteLucroSemanaCents += impact;
+        if (ms >= monthStart) ajusteLucroMesCents += impact;
+      }
+      continue;
+    }
+
+    const profitDelta = getCaixaProfitAdjustmentCents(m);
+    if (profitDelta !== 0) {
+      ajusteLucroManualCents += profitDelta;
+      if (Number.isFinite(ms)) {
+        if (ms >= todayStart) ajusteLucroHojeCents += profitDelta;
+        if (ms >= weekStart) ajusteLucroSemanaCents += profitDelta;
+        if (ms >= monthStart) ajusteLucroMesCents += profitDelta;
+      }
+      if (isCaixaSaldoCompromissoTipo(m.tipo)) {
+        continue;
+      }
+    }
+
+    if (m.tipo === 'PAGAMENTO_SOCIO') {
+      totalPagoSociosCents += valCents;
+    }
+
+    if (m.direcao === 'ENTRADA') {
+      entradasCents += valCents;
+    } else if (m.direcao === 'SAIDA') {
+      saidasCents += valCents;
+    }
+  }
+
+  // Garante que todo pedido pago ou gorjeta paga sem movimentação persistida ainda entre no Caixa (zero omissão)
+  for (const p of effectivePedidos) {
+    if (!recordedOrderIds.has(p.id)) {
+      const inflow = getPedidoCaixaInflowCents(p);
+      if (inflow > 0) {
+        recordedOrderIds.add(p.id);
+        entradasCents += inflow;
+      }
+    }
+    if (!recordedDriverCashIds.has(p.id) && isPedidoDriverCashPending(p)) {
+      recordedDriverCashIds.add(p.id);
+      aReceberEntregadorCents += getPedidoCashDueCents(p);
+    }
+    if (
+      p.gorjetaPaga &&
+      toCents(p.gorjetaEntregador) > 0 &&
+      !recordedTipOrderIds.has(p.id) &&
+      p.status !== 'CANCELADO'
+    ) {
+      recordedTipOrderIds.add(p.id);
+      entradasCents += Math.max(0, toCents(p.gorjetaEntregador));
+    }
+  }
+
+  let totalTaxaAppCents = 0;
+  let lucroBrutoHojeCents = 0;
+  let lucroBrutoSemanaCents = 0;
+  let lucroBrutoMesCents = 0;
+  let reservadoPedidosEmAndamentoCents = 0;
+  let reservadoDevolucoesPendentesCents = 0;
+  let custoRetornoSemEntradaCents = 0;
+
+  for (const p of effectivePedidos) {
+    const isRefunded = refundedPedidoIds.has(p.id);
+    if (isRefunded) continue;
+
+    const inflowCents = getPedidoCaixaInflowCents(p);
+    const settled = getPedidoSettledPartyDeltas(p);
+    const creditedStoreCents = p.pagoLoja ? settled.storeNetDeltaCents : 0;
+    const creditedDriverCents = p.pagoEntregador ? settled.driverNetDeltaCents : 0;
+
+    if (isPedidoRevenueRealized(p)) {
+      const appFeeCents = Math.max(0, toCents(p.valorApp));
+      totalTaxaAppCents += appFeeCents;
+      const ms = Date.parse(p.createdAt || '');
+      if (Number.isFinite(ms)) {
+        if (ms >= todayStart) lucroBrutoHojeCents += appFeeCents;
+        if (ms >= weekStart) lucroBrutoSemanaCents += appFeeCents;
+        if (ms >= monthStart) lucroBrutoMesCents += appFeeCents;
+      }
+      const pendingStoreCents = p.pagoLoja ? 0 : settled.storeNetDeltaCents;
+      const pendingDriverCents =
+        p.pagoEntregador || settled.driverNetDeltaCents === 0
+          ? 0
+          : settled.driverNetDeltaCents;
+      reservadoPedidosEmAndamentoCents += pendingStoreCents + pendingDriverCents;
+    } else if (
+      p.status === 'CANCELADO' ||
+      p.status === 'DEVOLVIDO' ||
+      p.status === 'NAO_DEVOLVIDO'
+    ) {
+      const pendingRefundNetCents = inflowCents - creditedStoreCents - creditedDriverCents;
+      if (pendingRefundNetCents > 0) {
+        reservadoDevolucoesPendentesCents += pendingRefundNetCents;
+      } else if (pendingRefundNetCents < 0) {
+        custoRetornoSemEntradaCents += Math.abs(pendingRefundNetCents);
+      }
+    } else {
+      const pendingCashOrderNetCents = inflowCents - creditedStoreCents - creditedDriverCents;
+      if (pendingCashOrderNetCents > 0) {
+        reservadoPedidosEmAndamentoCents += pendingCashOrderNetCents;
+      }
+    }
+  }
+
+  const saldoEmCaixaCents = entradasCents - saidasCents - devolucoesCents;
+  const totalPagarLojistasCents = lojas.reduce(
+    (acc, l) => acc + Math.max(0, toCents(l.saldoReceber)),
+    0
+  );
+  const totalPagarEntregadoresCents = entregadores.reduce(
+    (acc, e) => acc + Math.max(0, toCents(e.saldoReceber)),
+    0
+  );
+  const totalSaldoDevedorLojasCents = lojas.reduce(
+    (acc, l) => acc + Math.max(0, toCents(l.saldoDevedor)),
+    0
+  );
+  const totalSaldoDevedorEntregadoresCents = entregadores.reduce(
+    (acc, e) => acc + Math.max(0, toCents(e.saldoDevedor)),
+    0
+  );
+  const totalSaldoDevedorCents =
+    totalSaldoDevedorLojasCents + totalSaldoDevedorEntregadoresCents;
+
+  const lucroLiquidoTotalCents =
+    totalTaxaAppCents +
+    ajusteLucroManualCents +
+    impactoLiquidoDevolucoesCents -
+    custoRetornoSemEntradaCents;
+
+  const lucroHojeCents = lucroBrutoHojeCents + ajusteLucroHojeCents;
+  const lucroSemanaCents = lucroBrutoSemanaCents + ajusteLucroSemanaCents;
+  const lucroMesCents = lucroBrutoMesCents + ajusteLucroMesCents;
+
+  const saldoLiquidoLivreCaixaCents =
+    saldoEmCaixaCents -
+    totalPagarLojistasCents -
+    totalPagarEntregadoresCents -
+    reservadoPedidosEmAndamentoCents -
+    reservadoDevolucoesPendentesCents;
+
+  const patrimonioLiquidoEsperadoCents = lucroLiquidoTotalCents - totalPagoSociosCents;
+  const reconciliacaoDiferencaCents =
+    saldoLiquidoLivreCaixaCents + totalSaldoDevedorCents - patrimonioLiquidoEsperadoCents;
+
+  return {
+    entradasCents,
+    saidasCents,
+    devolucoesCents,
+    saldoEmCaixaCents,
+    aReceberEntregadorCents,
+    totalTaxaAppCents,
+    ajusteLucroManualCents,
+    impactoLiquidoDevolucoesCents,
+    perdaNaoRecuperadaDevolucoesCents,
+    custoRetornoSemEntradaCents,
+    lucroLiquidoTotalCents,
+    lucroBrutoHojeCents,
+    lucroBrutoSemanaCents,
+    lucroBrutoMesCents,
+    lucroHojeCents,
+    lucroSemanaCents,
+    lucroMesCents,
+    totalPagarLojistasCents,
+    totalPagarEntregadoresCents,
+    totalSaldoDevedorLojasCents,
+    totalSaldoDevedorEntregadoresCents,
+    totalSaldoDevedorCents,
+    reservadoPedidosEmAndamentoCents,
+    reservadoDevolucoesPendentesCents,
+    totalPagoSociosCents,
+    saldoLiquidoLivreCaixaCents,
+    patrimonioLiquidoEsperadoCents,
+    reconciliacaoDiferencaCents,
+    refundedPedidoIds,
+  };
 }
 
 

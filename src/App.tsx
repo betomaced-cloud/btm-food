@@ -233,7 +233,6 @@ export type PortalMenuSignalType =
   | 'ENDERECO'
   | 'MEU_VEICULO'
   | 'CARTOES'
-  | 'FIDELIDADE'
   | 'SACOLA'
   | 'CHAT';
 export interface PortalMenuSignal {
@@ -4310,7 +4309,6 @@ const BtmfoodWorkspace: React.FC = () => {
       | 'CARTOES'
       | 'TROCAR_SENHA'
       | 'CHAT'
-      | 'FIDELIDADE'
       | 'FEEDBACK'
       | 'SUPORTE'
       | 'MENSAGENS_SUPORTE'

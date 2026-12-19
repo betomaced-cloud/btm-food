@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Award,
   Bell,
   Bike,
   Bot,
@@ -263,7 +262,6 @@ interface GfoodBellAndMenuProps {
       | 'CARTOES'
       | 'TROCAR_SENHA'
       | 'CHAT'
-      | 'FIDELIDADE'
       | 'FEEDBACK'
       | 'SUPORTE'
       | 'MENSAGENS_SUPORTE'
@@ -767,20 +765,6 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
                 >
                   <MessageCircle className="w-4 h-4 text-[#FF6A00]" />
                   Chat
-                </button>
-              )}
-
-              {portal === 'CLIENTE' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onSelectMenuAction('FIDELIDADE');
-                  }}
-                  className="w-full px-4 py-2.5 text-left text-xs font-bold text-neutral-800 hover:bg-[#FFF0E6] hover:text-[#FF6A00] flex items-center gap-2.5 transition-colors"
-                >
-                  <Award className="w-4 h-4 text-[#FF6A00]" />
-                  Programa de Fidelidade
                 </button>
               )}
 

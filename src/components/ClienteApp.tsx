@@ -4,7 +4,6 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
-  Award,
   Banknote,
   Bell,
   BellOff,
@@ -82,7 +81,6 @@ import {
   BLOCKED_DELIVERED_CANCEL_LOG,
   areSameCity,
   calculateCustomerStoreFreight,
-  calculateOrderLoyaltyPoints,
   canClienteCancelPedido,
   computeCardInstallmentDetails,
   CustomerStoreFreightInfo,
@@ -104,12 +102,12 @@ import {
   isDeliveryAutoConfirmedByApp,
   isDeliveryCategory,
   isFarmaciaCategory,
-  isOrderEligibleForLoyaltyPoints,
   isOrderRatedByCustomer,
   isSupermercadoCategory,
   isValidCpf,
   isValidEmail,
   maskCpf,
+  parseCaixaAjusteFinanceiro,
   parseDeliveryPricingRules,
   parseGfoodPlatformRules,
   stripDocumentDigits,
@@ -215,98 +213,6 @@ function formatCardExpiryInput(value: string): string {
   const digits = value.replace(/\D/g, '').slice(0, 4);
   if (digits.length <= 2) return digits;
   return `${digits.slice(0, 2)}/${digits.slice(2)}`;
-}
-
-const LOYALTY_VALIDITY_DAYS = 365;
-const LOYALTY_WARN_BEFORE_DAYS = 7;
-const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-
-interface LoyaltyRedemptionState {
-  redeemedOrderIds: number[];
-  totalRedeemedReais: number;
-  lastRedeemedAt?: string;
-}
-
-function getLoyaltyStorageKey(clienteId?: number | null): string {
-  return `btmfood_loyalty_v1_${clienteId ?? 'guest'}`;
-}
-
-function getLoyaltyNotifTrackerKey(clienteId?: number | null): string {
-  return `btmfood_loyalty_expiry_notifs_v1_${clienteId ?? 'guest'}`;
-}
-
-function readLoyaltyNotifTracker(clienteId?: number | null): Record<string, boolean> {
-  try {
-    const raw = window.localStorage.getItem(getLoyaltyNotifTrackerKey(clienteId));
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeLoyaltyNotifTracker(
-  clienteId: number | null | undefined,
-  tracker: Record<string, boolean>
-): void {
-  try {
-    window.localStorage.setItem(
-      getLoyaltyNotifTrackerKey(clienteId),
-      JSON.stringify(tracker)
-    );
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function formatBrDate(date: Date): string {
-  const dd = String(date.getDate()).padStart(2, '0');
-  const mm = String(date.getMonth() + 1).padStart(2, '0');
-  const yyyy = date.getFullYear();
-  return `${dd}/${mm}/${yyyy}`;
-}
-
-function computeLoyaltyExpiry(isoDate: string, nowMs: number): {
-  earnedDateLabel: string;
-  expiresDateLabel: string;
-  daysUntilExpiry: number;
-  expired: boolean;
-  expiringSoon: boolean;
-} {
-  const parsed = new Date(isoDate);
-  const earnedDate = Number.isNaN(parsed.getTime()) ? new Date(nowMs) : parsed;
-  const earnedDayStart = new Date(
-    earnedDate.getFullYear(),
-    earnedDate.getMonth(),
-    earnedDate.getDate()
-  );
-  // Exatamente 365 dias após a data em que os pontos foram ganhos
-  const expiresDayStart = new Date(
-    earnedDayStart.getTime() + LOYALTY_VALIDITY_DAYS * ONE_DAY_MS
-  );
-
-  const nowDate = new Date(nowMs);
-  const todayStart = new Date(
-    nowDate.getFullYear(),
-    nowDate.getMonth(),
-    nowDate.getDate()
-  );
-
-  const daysUntilExpiry = Math.round(
-    (expiresDayStart.getTime() - todayStart.getTime()) / ONE_DAY_MS
-  );
-  const expired = daysUntilExpiry < 0;
-  const expiringSoon =
-    !expired && daysUntilExpiry <= LOYALTY_WARN_BEFORE_DAYS;
-
-  return {
-    earnedDateLabel: formatBrDate(earnedDayStart),
-    expiresDateLabel: formatBrDate(expiresDayStart),
-    daysUntilExpiry,
-    expired,
-    expiringSoon,
-  };
 }
 
 interface CartEntry {
@@ -764,6 +670,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     [data.configuracoes]
   );
 
+  const formasPagamentoAceitas = useMemo(
+    () => parseCaixaAjusteFinanceiro(data.configuracoes).formasPagamentoAceitas,
+    [data.configuracoes]
+  );
+
   const visibleLojas = useMemo(
     () => data.lojas.filter((l) => l.aprovadoAdm !== false),
     [data.lojas]
@@ -901,7 +812,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const [viewMode, setViewMode] = useState<'cardapio' | 'pedidos'>('cardapio');
   const [storeMenuOpen, setStoreMenuOpen] = useState(false);
   const [activeMenuScreen, setActiveMenuScreen] = useState<
-    'none' | 'perfil' | 'enderecos' | 'cartoes' | 'fidelidade'
+    'none' | 'perfil' | 'enderecos' | 'cartoes'
   >('none');
   const [bagModalOpen, setBagModalOpen] = useState(false);
   const [promoPageCategory, setPromoPageCategory] = useState<
@@ -919,12 +830,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       setProductModalQty(1);
     }
   }, [selectedProductModal]);
-  const [loyaltyState, setLoyaltyState] = useState<LoyaltyRedemptionState>({
-    redeemedOrderIds: [],
-    totalRedeemedReais: 0,
-  });
-  const [loyaltyRedeemBusy, setLoyaltyRedeemBusy] = useState(false);
-  const [loyaltyRedeemMsg, setLoyaltyRedeemMsg] = useState<string | null>(null);
   const [showBalance, setShowBalance] = useState(true);
   const [savedAddresses, setSavedAddresses] = useState<SavedClientAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string>('');
@@ -1026,7 +931,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const [tipValue, setTipValue] = useState<string>('0');
   const [ratingBusy, setRatingBusy] = useState(false);
   const ratingBusyRef = useRef(false);
-  const loyaltyRedeemBusyRef = useRef(false);
   const autoConfirmInFlightRef = useRef<Set<number>>(new Set());
   const submittingOrderRef = useRef(false);
   const orderRequestIdRef = useRef<string | null>(null);
@@ -1122,10 +1026,24 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   }, []);
 
   useEffect(() => {
-    if (tipoEntrega !== 'RETIRADA' && formaPagamento === 'DINHEIRO') {
-      setFormaPagamento('PIX');
+    if (usarCreditos && !formasPagamentoAceitas.saldo) {
+      setUsarCreditos(false);
     }
-  }, [tipoEntrega, formaPagamento]);
+    const isDinheiroValid = tipoEntrega === 'RETIRADA' && formasPagamentoAceitas.dinheiro;
+    const isCurrentValid =
+      (formaPagamento === 'PIX' && formasPagamentoAceitas.pix) ||
+      (formaPagamento === 'CARTAO' && formasPagamentoAceitas.cartao) ||
+      (formaPagamento === 'DINHEIRO' && isDinheiroValid);
+    if (!isCurrentValid) {
+      if (formasPagamentoAceitas.pix) {
+        setFormaPagamento('PIX');
+      } else if (formasPagamentoAceitas.cartao) {
+        setFormaPagamento('CARTAO');
+      } else if (isDinheiroValid) {
+        setFormaPagamento('DINHEIRO');
+      }
+    }
+  }, [tipoEntrega, formaPagamento, formasPagamentoAceitas, usarCreditos]);
 
   const detectCityFromCoords = useCallback(
     async (coords: { lat: number; lng: number }): Promise<string | null> => {
@@ -1366,10 +1284,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       setShowAddCardForm(false);
       setCardFormError(null);
       setActiveMenuScreen('cartoes');
-    } else if (menuSignal.type === 'FIDELIDADE') {
-      setBagModalOpen(false);
-      setLoyaltyRedeemMsg(null);
-      setActiveMenuScreen('fidelidade');
     } else if (menuSignal.type === 'SACOLA') {
       setActiveMenuScreen('none');
       setBagModalOpen(true);
@@ -3819,47 +3733,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     }
   };
 
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(
-        getLoyaltyStorageKey(activeCliente?.id)
-      );
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<LoyaltyRedemptionState>;
-        setLoyaltyState({
-          redeemedOrderIds: Array.isArray(parsed.redeemedOrderIds)
-            ? parsed.redeemedOrderIds.filter((n) => typeof n === 'number')
-            : [],
-          totalRedeemedReais:
-            typeof parsed.totalRedeemedReais === 'number' &&
-            Number.isFinite(parsed.totalRedeemedReais)
-              ? Math.max(0, parsed.totalRedeemedReais)
-              : 0,
-          lastRedeemedAt:
-            typeof parsed.lastRedeemedAt === 'string'
-              ? parsed.lastRedeemedAt
-              : undefined,
-        });
-        return;
-      }
-    } catch {
-      // ignore storage errors
-    }
-    setLoyaltyState({ redeemedOrderIds: [], totalRedeemedReais: 0 });
-  }, [activeCliente?.id]);
-
-  const persistLoyaltyState = (next: LoyaltyRedemptionState) => {
-    setLoyaltyState(next);
-    try {
-      window.localStorage.setItem(
-        getLoyaltyStorageKey(activeCliente?.id),
-        JSON.stringify(next)
-      );
-    } catch {
-      // ignore storage errors
-    }
-  };
-
   const submitOrder = async (orderStatus?: 'AGUARDANDO_CONFIRMACAO' | 'NOVO') => {
     if (submittingOrder || submittingOrderRef.current) return;
     if (!currentLoja || cartEntries.length === 0) {
@@ -3906,6 +3779,32 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       setCheckoutCpfError(msg);
       onNotify?.('err', msg);
       return;
+    }
+    if (usarCreditos && !formasPagamentoAceitas.saldo) {
+      const msg = 'Pagamento com Saldo BTM está temporariamente desativado.';
+      setCheckoutCpfError(msg);
+      onNotify?.('err', msg);
+      return;
+    }
+    if (valorRestantePagar > 0) {
+      if (formaPagamento === 'PIX' && !formasPagamentoAceitas.pix) {
+        const msg = 'Pagamento via Pix está temporariamente desativado.';
+        setCheckoutCpfError(msg);
+        onNotify?.('err', msg);
+        return;
+      }
+      if (formaPagamento === 'CARTAO' && !formasPagamentoAceitas.cartao) {
+        const msg = 'Pagamento via Cartão está temporariamente desativado.';
+        setCheckoutCpfError(msg);
+        onNotify?.('err', msg);
+        return;
+      }
+      if (formaPagamento === 'DINHEIRO' && !formasPagamentoAceitas.dinheiro) {
+        const msg = 'Pagamento em Dinheiro está temporariamente desativado.';
+        setCheckoutCpfError(msg);
+        onNotify?.('err', msg);
+        return;
+      }
     }
     if (formaPagamento === 'DINHEIRO' && tipoEntrega !== 'RETIRADA' && valorRestantePagar > 0) {
       const msg = 'Pagamento em dinheiro disponível somente para retirada na loja.';
@@ -4513,10 +4412,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       }
       await refreshLiveClienteSaldo();
       await onRefresh();
-      const earnedPts =
-        modalOrder && Number(modalOrder.valorTotal || 0) > 0
-          ? calculateOrderLoyaltyPoints(modalOrder, platformRules).pontos
-          : 0;
       const tipMsg =
         gorjetaCents > 0
           ? ` Gorjeta de ${formatBRL(gorjetaVal)} descontada do saldo e enviada ao entregador${
@@ -4527,9 +4422,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           : '';
       onNotify?.(
         'ok',
-        earnedPts > 0
-          ? `Entrega confirmada e avaliada! Você acumulou +${earnedPts.toLocaleString('pt-BR')} pontos na Fidelidade.${tipMsg}`
-          : `Recebimento confirmado e avaliação enviada!${tipMsg}`
+        `Recebimento confirmado e avaliação enviada!${tipMsg}`
       );
       setRatingModalOrderId(null);
       setStoreRatingStars(5);
@@ -4567,11 +4460,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     return map;
   }, [data.entregadores]);
 
-  const [loyaltyNowMs, setLoyaltyNowMs] = useState<number>(() => Date.now());
-  const loyaltyNotifInFlightRef = useRef<Set<string>>(new Set());
+  const [deliveryClockNowMs, setDeliveryClockNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
-    const refreshClock = () => setLoyaltyNowMs(Date.now());
+    const refreshClock = () => setDeliveryClockNowMs(Date.now());
     const intervalId = window.setInterval(refreshClock, 60_000);
     window.addEventListener('focus', refreshClock);
     return () => {
@@ -4587,7 +4479,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       (p) =>
         p.status === 'ENTREGUE' &&
         !p.clienteConfirmouRecebimento &&
-        isDeliveryAutoConfirmedByApp(p, loyaltyNowMs)
+        isDeliveryAutoConfirmedByApp(p, deliveryClockNowMs)
     );
     if (expiredDelivered.length === 0) return;
 
@@ -4614,7 +4506,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [clientOrders, loyaltyNowMs, onRefresh]);
+  }, [clientOrders, deliveryClockNowMs, onRefresh]);
 
   const pendingDeliveryConfirmOrders = useMemo(
     () =>
@@ -4622,249 +4514,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         (p) =>
           p.status === 'ENTREGUE' &&
           !p.clienteConfirmouRecebimento &&
-          !isDeliveryAutoConfirmedByApp(p, loyaltyNowMs)
+          !isDeliveryAutoConfirmedByApp(p, deliveryClockNowMs)
       ),
-    [clientOrders, loyaltyNowMs]
+    [clientOrders, deliveryClockNowMs]
   );
-
-  const unratedDeliveredOrders = useMemo(
-    () =>
-      clientOrders.filter(
-        (p) =>
-          p.status === 'ENTREGUE' &&
-          Number(p.valorTotal || 0) > 0 &&
-          !isOrderRatedByCustomer(p)
-      ),
-    [clientOrders]
-  );
-
-  const loyaltySummary = useMemo(() => {
-    const redeemedSet = new Set(loyaltyState.redeemedOrderIds);
-    const minRedeemReais = Math.max(5, platformRules.fidelidadeMinimoResgate || 20);
-    // Regra obrigatória: só acumula pontos no Programa de Fidelidade o pedido
-    // pago, com entrega concluída E avaliado com estrelas, usando fórmula sustentável anti-prejuízo.
-    const qualifyingOrders = (activeCliente
-      ? data.pedidos.filter(
-          (p) =>
-            (p.clienteId === activeCliente.id ||
-              (activeCliente.nome && p.clienteNome === activeCliente.nome)) &&
-            isOrderEligibleForLoyaltyPoints(p, platformRules)
-        )
-      : []
-    ).map((p) => {
-      const { reais, pontos } = calculateOrderLoyaltyPoints(p, platformRules);
-      const lojaNome = lojaById[p.lojaId]?.nome ?? 'BTMFood';
-      const redeemed = Boolean(p.fidelidadeResgatada) || redeemedSet.has(p.id);
-      const expiry = computeLoyaltyExpiry(p.createdAt, loyaltyNowMs);
-      const expired = !redeemed && expiry.expired;
-      const expiringSoon = !redeemed && expiry.expiringSoon;
-      return {
-        pedidoId: p.id,
-        lojaNome,
-        valor: Number(p.valorTotal || 0),
-        reais,
-        pontos,
-        dateLabel: expiry.earnedDateLabel,
-        expiresDateLabel: expiry.expiresDateLabel,
-        daysUntilExpiry: expiry.daysUntilExpiry,
-        redeemed,
-        expired,
-        expiringSoon,
-      };
-    });
-
-    // Só os pontos NÃO resgatados e NÃO vencidos entram no saldo de pontos!
-    // Pontos vencidos somem automaticamente; pontos novos permanecem intactos;
-    // saldo já resgatado (Saldo BTM) nunca vence.
-    const activeUnredeemed = qualifyingOrders.filter(
-      (item) => !item.redeemed && !item.expired
-    );
-    const pontosAcumulados = activeUnredeemed.reduce(
-      (acc, item) => acc + item.pontos,
-      0
-    );
-    const saldoParaResgatar = Math.round((pontosAcumulados / 100) * 100) / 100;
-    const voceJaGanhou =
-      Math.round((loyaltyState.totalRedeemedReais + saldoParaResgatar) * 100) / 100;
-    const faltamParaResgatar = Math.max(
-      0,
-      Math.round((minRedeemReais - saldoParaResgatar) * 100) / 100
-    );
-    const progressoPct = Math.min(
-      100,
-      Math.round((saldoParaResgatar / minRedeemReais) * 100)
-    );
-
-    return {
-      history: qualifyingOrders,
-      unredeemedOrderIds: activeUnredeemed.map((item) => item.pedidoId),
-      pontosAcumulados,
-      saldoParaResgatar,
-      voceJaGanhou,
-      faltamParaResgatar,
-      minRedeemReais,
-      progressoPct,
-      canRedeem:
-        platformRules.fidelidadeAtiva && saldoParaResgatar >= minRedeemReais,
-    };
-  }, [activeCliente, data.pedidos, lojaById, loyaltyState, loyaltyNowMs, platformRules]);
-
-  // Notificação automática: 7 dias antes de vencer e no dia que vencer (sem duplicar)
-  useEffect(() => {
-    if (!activeCliente || loyaltySummary.history.length === 0) return;
-
-    const tracker = readLoyaltyNotifTracker(activeCliente.id);
-    const existingMessages = new Set(
-      data.notificacoes
-        .filter(
-          (n) =>
-            (n.portal === 'CLIENTE' || n.portal === 'ALL') &&
-            (!n.targetId || n.targetId === activeCliente.id)
-        )
-        .map((n) => `${n.titulo}|${n.mensagem}`)
-    );
-
-    const toSend: Array<{ key: string; titulo: string; mensagem: string }> = [];
-
-    for (const item of loyaltySummary.history) {
-      if (item.redeemed || item.pontos <= 0) continue;
-
-      if (item.expired) {
-        const key = `expired_${item.pedidoId}`;
-        const titulo = 'Pontos de Fidelidade vencidos';
-        const mensagem = `Seus ${item.pontos.toLocaleString('pt-BR')} pontos venceram`;
-        if (
-          !tracker[key] &&
-          !loyaltyNotifInFlightRef.current.has(key) &&
-          !existingMessages.has(`${titulo}|${mensagem}`)
-        ) {
-          toSend.push({ key, titulo, mensagem });
-        }
-      } else if (item.expiringSoon) {
-        const key = `warn7d_${item.pedidoId}`;
-        const titulo = 'Pontos prestes a vencer';
-        const prazoTexto =
-          item.daysUntilExpiry === 0
-            ? 'hoje'
-            : item.daysUntilExpiry === 1
-            ? '1 dia'
-            : `${item.daysUntilExpiry} dias`;
-        const mensagem =
-          item.daysUntilExpiry === 0
-            ? `Seus ${item.pontos.toLocaleString('pt-BR')} pontos vencem hoje, peça agora para não perder!`
-            : `Seus ${item.pontos.toLocaleString('pt-BR')} pontos vencem em ${prazoTexto}, peça agora para não perder!`;
-        if (
-          !tracker[key] &&
-          !loyaltyNotifInFlightRef.current.has(key) &&
-          !existingMessages.has(`${titulo}|${mensagem}`)
-        ) {
-          toSend.push({ key, titulo, mensagem });
-        }
-      }
-    }
-
-    if (toSend.length === 0) return;
-
-    let cancelled = false;
-    void (async () => {
-      let sentAny = false;
-      const nextTracker = { ...tracker };
-      for (const notif of toSend) {
-        if (cancelled) break;
-        loyaltyNotifInFlightRef.current.add(notif.key);
-        try {
-          await apiFetch('/api/notificacoes', {
-            method: 'POST',
-            body: JSON.stringify({
-              portal: 'CLIENTE',
-              targetId: activeCliente.id,
-              durationDays: 5,
-              titulo: notif.titulo,
-              mensagem: notif.mensagem,
-            }),
-          });
-          nextTracker[notif.key] = true;
-          sentAny = true;
-        } catch {
-          // tenta novamente em uma próxima abertura
-        } finally {
-          loyaltyNotifInFlightRef.current.delete(notif.key);
-        }
-      }
-      if (sentAny) {
-        writeLoyaltyNotifTracker(activeCliente.id, nextTracker);
-        if (!cancelled) {
-          await onRefresh();
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeCliente, loyaltySummary.history, data.notificacoes, apiFetch, onRefresh]);
-
-  const handleRedeemLoyaltyPoints = async () => {
-    if (
-      !activeCliente ||
-      !loyaltySummary.canRedeem ||
-      loyaltyRedeemBusy ||
-      loyaltyRedeemBusyRef.current
-    ) {
-      return;
-    }
-    loyaltyRedeemBusyRef.current = true;
-    setLoyaltyRedeemBusy(true);
-    setLoyaltyRedeemMsg(null);
-    try {
-      const res = await apiFetch<{
-        ok: boolean;
-        redeemedOrderIds: number[];
-        pontosResgatados: number;
-        valorResgatado: number;
-        saldoCreditos: string;
-        saldoBTM: number;
-      }>(`/api/clientes/${activeCliente.id}/resgatar-fidelidade`, {
-        method: 'POST',
-        body: JSON.stringify({
-          pedidoIds: loyaltySummary.unredeemedOrderIds,
-        }),
-      });
-      if (res.saldoCreditos !== undefined) {
-        setLiveSaldoCreditos(fromCents(Math.max(0, toCents(res.saldoCreditos))));
-      }
-      const redeemedIdsFromServer = Array.isArray(res.redeemedOrderIds)
-        ? res.redeemedOrderIds
-        : loyaltySummary.unredeemedOrderIds;
-      const mergedIds = Array.from(
-        new Set([...loyaltyState.redeemedOrderIds, ...redeemedIdsFromServer])
-      );
-      const valorResgatadoFinal =
-        typeof res.valorResgatado === 'number' && Number.isFinite(res.valorResgatado)
-          ? res.valorResgatado
-          : loyaltySummary.saldoParaResgatar;
-      persistLoyaltyState({
-        redeemedOrderIds: mergedIds,
-        totalRedeemedReais:
-          Math.round((loyaltyState.totalRedeemedReais + valorResgatadoFinal) * 100) / 100,
-        lastRedeemedAt: new Date().toISOString(),
-      });
-      await refreshLiveClienteSaldo();
-      await onRefresh();
-      const msg = 'Parabéns! Seu saldo foi adicionado';
-      setLoyaltyRedeemMsg(msg);
-      onNotify?.('ok', msg);
-    } catch (error: unknown) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : 'Não foi possível resgatar os pontos agora.';
-      onNotify?.('err', message);
-    } finally {
-      loyaltyRedeemBusyRef.current = false;
-      setLoyaltyRedeemBusy(false);
-    }
-  };
 
   const mySupportTickets = useMemo(() => {
     const myNameNorm = (activeCliente?.nome || userName || '').trim().toLowerCase();
@@ -5138,7 +4791,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               const deliveredLoja = lojaById[deliveredOrder.lojaId];
               const remainingMs = getDeliveryAutoConfirmRemainingMs(
                 deliveredOrder,
-                loyaltyNowMs
+                deliveryClockNowMs
               );
               const remainingHours = Math.floor(remainingMs / (60 * 60 * 1000));
               const remainingMins = Math.max(
@@ -5149,10 +4802,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 remainingHours > 0
                   ? `${remainingHours}h ${String(remainingMins % 60).padStart(2, '0')}min`
                   : `${remainingMins}min`;
-              const ptsPreview =
-                Number(deliveredOrder.valorTotal || 0) > 0
-                  ? calculateOrderLoyaltyPoints(deliveredOrder, platformRules).pontos
-                  : 0;
               return (
                 <div
                   key={`pending-confirm-${deliveredOrder.id}`}
@@ -5167,10 +4816,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         Entrega concluída · Pedido #{deliveredOrder.id}
                       </p>
                       <p className="text-xs font-semibold text-emerald-900">
-                        {deliveredLoja?.nome ?? 'Sua loja'} · Confirme abaixo e dê estrelas para a loja e o entregador
-                        {ptsPreview > 0
-                          ? ` para ganhar +${ptsPreview.toLocaleString('pt-BR')} pontos na Fidelidade.`
-                          : '.'}
+                        {deliveredLoja?.nome ?? 'Sua loja'} · Confirme abaixo e dê estrelas para a loja e o entregador.
                       </p>
                       <p className="text-[11px] font-bold text-emerald-700">
                         Se não confirmar agora, este aviso some e fica como entregue pelo app em {remainingLabel}.
@@ -5605,27 +5251,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             </div>
                           </div>
 
-                          {Number(p.valorTotal || 0) > 0 && (() => {
-                            const { pontos } = calculateOrderLoyaltyPoints(p, platformRules);
-                            if (pontos <= 0) return null;
-                            const ratedForLoyalty = isOrderEligibleForLoyaltyPoints(p, platformRules);
-                            return ratedForLoyalty ? (
-                              <div className="flex items-center gap-2 text-xs bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl px-3 py-2 font-bold">
-                                <span className="inline-flex items-center gap-1.5">
-                                  <Award className="w-4 h-4 shrink-0 text-emerald-600" />
-                                  Você acumulou {pontos.toLocaleString('pt-BR')} pontos na Fidelidade
-                                </span>
-                              </div>
-                            ) : (
-                              <div className="flex items-center gap-2 text-xs bg-[#FFF8F3] border border-[#FFD6BA] text-[#FF6A00] rounded-xl px-3 py-2 font-bold">
-                                <span className="inline-flex items-center gap-1.5">
-                                  <Star className="w-4 h-4 shrink-0" />
-                                  Avalie com estrelas após a entrega para ganhar +{pontos.toLocaleString('pt-BR')} pontos
-                                </span>
-                              </div>
-                            );
-                          })()}
-
                           {Number(p.creditoUsado || 0) > 0 && (
                             <div className="flex items-center justify-between text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl px-3 py-2">
                               <span>Créditos utilizados neste pedido</span>
@@ -5768,7 +5393,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             });
                         const isDelivered = p.status === 'ENTREGUE';
                         const autoConfirmed = isDelivered
-                          ? isDeliveryAutoConfirmedByApp(p, loyaltyNowMs)
+                          ? isDeliveryAutoConfirmedByApp(p, deliveryClockNowMs)
                           : false;
                         const isConfirmedOrAuto =
                           Boolean(p.clienteConfirmouRecebimento) || autoConfirmed;
@@ -6946,50 +6571,80 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
-                  onClick={() => setFormaPagamento('PIX')}
-                  className={`h-14 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-1 transition-colors ${
-                    formaPagamento === 'PIX'
-                      ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                      : 'bg-[#FFF0E6] text-[#FF6A00] border-[#FFD6BA] hover:bg-[#FFE3D1]'
-                  }`}
-                >
-                  <QrCode className="w-4 h-4" />
-                  Pix
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFormaPagamento('CARTAO')}
-                  className={`h-14 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-1 transition-colors ${
-                    formaPagamento === 'CARTAO'
-                      ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                      : 'bg-[#FFF0E6] text-[#FF6A00] border-[#FFD6BA] hover:bg-[#FFE3D1]'
-                  }`}
-                >
-                  <CreditCard className="w-4 h-4" />
-                  Cartão
-                </button>
-                <button
-                  type="button"
-                  disabled={tipoEntrega !== 'RETIRADA'}
+                  disabled={!formasPagamentoAceitas.pix}
                   onClick={() => {
-                    if (tipoEntrega === 'RETIRADA') setFormaPagamento('DINHEIRO');
+                    if (formasPagamentoAceitas.pix) setFormaPagamento('PIX');
                   }}
                   title={
-                    tipoEntrega === 'RETIRADA'
+                    formasPagamentoAceitas.pix
+                      ? 'Pagar via Pix'
+                      : 'Pix temporariamente indisponível'
+                  }
+                  className={`h-14 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-1 transition-colors ${
+                    formaPagamento === 'PIX' && formasPagamentoAceitas.pix
+                      ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                      : 'bg-[#FFF0E6] text-[#FF6A00] border-[#FFD6BA] hover:bg-[#FFE3D1]'
+                  } disabled:opacity-40 disabled:cursor-not-allowed`}
+                >
+                  <QrCode className="w-4 h-4" />
+                  <span>Pix</span>
+                  {!formasPagamentoAceitas.pix && (
+                    <span className="text-[9px] leading-none">Indisponível</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={!formasPagamentoAceitas.cartao}
+                  onClick={() => {
+                    if (formasPagamentoAceitas.cartao) setFormaPagamento('CARTAO');
+                  }}
+                  title={
+                    formasPagamentoAceitas.cartao
+                      ? 'Pagar com Cartão'
+                      : 'Cartão temporariamente indisponível'
+                  }
+                  className={`h-14 rounded-xl border text-xs font-bold flex flex-col items-center justify-center gap-1 transition-colors ${
+                    formaPagamento === 'CARTAO' && formasPagamentoAceitas.cartao
+                      ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                      : 'bg-[#FFF0E6] text-[#FF6A00] border-[#FFD6BA] hover:bg-[#FFE3D1]'
+                  } disabled:opacity-40 disabled:cursor-not-allowed`}
+                >
+                  <CreditCard className="w-4 h-4" />
+                  <span>Cartão</span>
+                  {!formasPagamentoAceitas.cartao && (
+                    <span className="text-[9px] leading-none">Indisponível</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={tipoEntrega !== 'RETIRADA' || !formasPagamentoAceitas.dinheiro}
+                  onClick={() => {
+                    if (tipoEntrega === 'RETIRADA' && formasPagamentoAceitas.dinheiro) {
+                      setFormaPagamento('DINHEIRO');
+                    }
+                  }}
+                  title={
+                    !formasPagamentoAceitas.dinheiro
+                      ? 'Dinheiro temporariamente indisponível'
+                      : tipoEntrega === 'RETIRADA'
                       ? 'Pagar em dinheiro ao retirar na loja'
                       : 'Dinheiro disponível apenas para retirada na loja'
                   }
                   className={`h-14 rounded-xl border text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition-colors ${
-                    formaPagamento === 'DINHEIRO' && tipoEntrega === 'RETIRADA'
+                    formaPagamento === 'DINHEIRO' &&
+                    tipoEntrega === 'RETIRADA' &&
+                    formasPagamentoAceitas.dinheiro
                       ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
                       : 'bg-[#FFF0E6] text-[#FF6A00] border-[#FFD6BA] hover:bg-[#FFE3D1]'
                   } disabled:opacity-40 disabled:cursor-not-allowed`}
                 >
                   <Banknote className="w-4 h-4" />
                   <span>Dinheiro</span>
-                  {tipoEntrega !== 'RETIRADA' && (
+                  {!formasPagamentoAceitas.dinheiro ? (
+                    <span className="text-[9px] leading-none">Indisponível</span>
+                  ) : tipoEntrega !== 'RETIRADA' ? (
                     <span className="text-[9px] leading-none">Só retirada</span>
-                  )}
+                  ) : null}
                 </button>
               </div>
 
@@ -7467,7 +7122,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       </div>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      {clienteSaldoCreditos > 0 ? (
+                      {!formasPagamentoAceitas.saldo ? (
+                        <span className="text-[11px] text-neutral-500">
+                          Uso de Saldo BTM temporariamente desativado.
+                        </span>
+                      ) : clienteSaldoCreditos > 0 ? (
                         <label className="flex items-center gap-2 cursor-pointer select-none">
                           <input
                             type="checkbox"
@@ -8739,10 +8398,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         const modalEntregador =
           modalOrder?.entregadorId ? entregadorById[modalOrder.entregadorId] : null;
         const isRetiradaModal = modalOrder?.tipoEntrega === 'RETIRADA';
-        const modalLoyalty =
-          modalOrder && Number(modalOrder.valorTotal || 0) > 0
-            ? calculateOrderLoyaltyPoints(modalOrder, platformRules)
-            : null;
         return (
           <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4">
             <div className="bg-white border-2 border-[#FF6A00] rounded-3xl w-full max-w-md shadow-2xl apk-modal-card">
@@ -8771,19 +8426,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               </div>
 
               <div className="p-4 sm:p-5 space-y-4 apk-modal-scroll">
-                {modalLoyalty && modalLoyalty.pontos > 0 && (
-                  <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3 flex items-center gap-2.5 text-xs text-[#FF6A00] font-bold">
-                    <Award className="w-5 h-5 shrink-0" />
-                    <span>
-                      Dê estrelas para {isRetiradaModal ? 'a loja' : 'a loja e o entregador'} para acumular{' '}
-                      <strong className="font-mono-num">
-                        +{modalLoyalty.pontos.toLocaleString('pt-BR')} pontos
-                      </strong>{' '}
-                      na Fidelidade!
-                    </span>
-                  </div>
-                )}
-
                 {/* Estrelas para a Loja */}
                 <div className="bg-white border border-[#FFD6BA] rounded-2xl p-3.5 space-y-2">
                   <label className="text-xs font-extrabold text-neutral-900 flex items-center gap-1.5">
@@ -10056,288 +9698,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   </button>
                 </form>
               )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Tela Programa de Fidelidade BTMFood */}
-      {activeMenuScreen === 'fidelidade' && (
-        <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
-          onClick={closeMenuModalToHome}
-        >
-          <div
-            className="bg-white border-2 border-[#FF6A00] rounded-3xl max-w-lg w-full shadow-2xl apk-modal-card overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Banner Laranja Superior */}
-            <div className="bg-gradient-to-br from-[#FF6A00] to-[#FF8533] text-white px-4 sm:px-5 pt-4 pb-5 space-y-3 shrink-0">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  {showBackButtons && (
-                    <button
-                      type="button"
-                      onClick={closeMenuModalToHome}
-                      aria-label="Voltar"
-                      className="w-8 h-8 rounded-xl bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0 cursor-pointer"
-                    >
-                      <ArrowLeft className="w-4 h-4 text-white" />
-                    </button>
-                  )}
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Award className="w-5 h-5 text-white shrink-0" />
-                    <h3 className="text-sm sm:text-base font-black truncate">
-                      Programa de Fidelidade BTMFood
-                    </h3>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={closeMenuModalToHome}
-                  aria-label="Fechar"
-                  className="w-8 h-8 rounded-xl bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0 cursor-pointer"
-                >
-                  <X className="w-4 h-4 text-white" />
-                </button>
-              </div>
-
-              <div className="bg-white/15 border border-white/25 rounded-2xl p-3.5 space-y-2.5">
-                <div className="space-y-0.5">
-                  <p className="text-sm sm:text-base font-extrabold leading-snug">
-                    Você tem:{' '}
-                    <span className="font-mono-num">
-                      {loyaltySummary.pontosAcumulados.toLocaleString('pt-BR')} pontos
-                    </span>{' '}
-                    ={' '}
-                    <span className="font-mono-num underline decoration-white/60">
-                      {formatBRL(loyaltySummary.saldoParaResgatar)}
-                    </span>{' '}
-                    de saldo
-                  </p>
-                  <p className="text-xs font-bold text-white/90">
-                    Seus pontos vencem em 1 ano
-                  </p>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-bold text-white/95">
-                    <span>
-                      {loyaltySummary.canRedeem
-                        ? 'Resgate liberado!'
-                        : 'Continue pedindo para resgatar'}
-                    </span>
-                    <span className="font-mono-num">
-                      {loyaltySummary.progressoPct}%
-                    </span>
-                  </div>
-                  <div className="w-full h-3 rounded-full bg-black/20 overflow-hidden">
-                    <div
-                      className="h-full bg-white rounded-full transition-all duration-500"
-                      style={{ width: `${loyaltySummary.progressoPct}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Corpo da Tela de Fidelidade */}
-            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto max-h-[70vh]">
-              {/* 3 Caixinhas no meio */}
-              <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3 text-center space-y-1">
-                  <p className="text-[10px] sm:text-[11px] font-bold text-neutral-600 leading-tight">
-                    Pontos acumulados
-                  </p>
-                  <p className="text-sm sm:text-base font-black text-[#FF6A00] font-mono-num">
-                    {loyaltySummary.pontosAcumulados.toLocaleString('pt-BR')} pts
-                  </p>
-                </div>
-
-                <div className="bg-[#FFF0E6] border-2 border-[#FF6A00] rounded-2xl p-3 text-center space-y-1">
-                  <p className="text-[10px] sm:text-[11px] font-bold text-neutral-700 leading-tight">
-                    Saldo para resgatar
-                  </p>
-                  <p className="text-sm sm:text-base font-black text-[#FF6A00] font-mono-num">
-                    {formatBRL(loyaltySummary.saldoParaResgatar)}
-                  </p>
-                </div>
-
-                <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3 text-center space-y-1">
-                  <p className="text-[10px] sm:text-[11px] font-bold text-neutral-600 leading-tight">
-                    Você já ganhou
-                  </p>
-                  <p className="text-sm sm:text-base font-black text-emerald-700 font-mono-num">
-                    {formatBRL(loyaltySummary.voceJaGanhou)}
-                  </p>
-                </div>
-              </div>
-
-              {/* Mensagem de Parabéns ao resgatar */}
-              {loyaltyRedeemMsg && (
-                <div className="bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-3.5 text-center space-y-1">
-                  <p className="text-sm font-black text-emerald-800">
-                    {loyaltyRedeemMsg}
-                  </p>
-                  <p className="text-xs font-bold text-emerald-700">
-                    Seu saldo atual BTMFood: {formatBRL(clienteSaldoCreditos)}
-                  </p>
-                </div>
-              )}
-
-              {/* Área Central de Resgate */}
-              {loyaltySummary.canRedeem ? (
-                <div className="bg-[#FFF8F3] border-2 border-emerald-500 rounded-2xl p-4 text-center space-y-3">
-                  <p className="text-base font-black text-neutral-900 leading-snug">
-                    Você possui{' '}
-                    <span className="text-[#FF6A00] font-mono-num">
-                      {loyaltySummary.pontosAcumulados.toLocaleString('pt-BR')} pontos
-                    </span>
-                    , deseja resgatar agora?
-                  </p>
-                  <button
-                    type="button"
-                    disabled={loyaltyRedeemBusy || busy}
-                    onClick={() => void handleRedeemLoyaltyPoints()}
-                    className="w-full min-h-[54px] py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-base font-black tracking-wide shadow-lg shadow-emerald-600/25 transition-all disabled:opacity-60 cursor-pointer"
-                  >
-                    {loyaltyRedeemBusy
-                      ? 'RESGATANDO PONTOS...'
-                      : '✅ RESGATAR PONTOS'}
-                  </button>
-                </div>
-              ) : (
-                <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-4 text-center space-y-1">
-                  <p className="text-base font-black text-[#FF6A00]">
-                    Avalie suas entregas para acumular pontos
-                  </p>
-                  <p className="text-xs font-semibold text-neutral-600">
-                    Após cada entrega concluída, dê estrelas para a loja e para o entregador para liberar seus pontos de troca. Cada ponto vale por 1 ano.
-                  </p>
-                </div>
-              )}
-
-              {unratedDeliveredOrders.length > 0 && (
-                <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-3.5 space-y-2">
-                  <p className="text-xs font-black text-amber-900 flex items-center gap-1.5">
-                    <Star className="w-4 h-4 fill-amber-400 text-amber-600 shrink-0" />
-                    Pedidos entregues aguardando suas estrelas ({unratedDeliveredOrders.length})
-                  </p>
-                  <div className="space-y-1.5">
-                    {unratedDeliveredOrders.slice(0, 3).map((ord) => {
-                      const ordLoja = lojaById[ord.lojaId];
-                      const ordPts = calculateOrderLoyaltyPoints(
-                        ord,
-                        platformRules
-                      ).pontos;
-                      return (
-                        <div
-                          key={`unrated-loyalty-${ord.id}`}
-                          className="bg-white border border-amber-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-xs font-extrabold text-neutral-900 truncate">
-                              Pedido #{ord.id} · {ordLoja?.nome || 'Loja'}
-                            </p>
-                            <p className="text-[11px] font-bold text-[#FF6A00]">
-                              Libere +{ordPts.toLocaleString('pt-BR')} pontos avaliando
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveMenuScreen('none');
-                              openDeliveryRatingModal(ord);
-                            }}
-                            className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[11px] font-extrabold shrink-0 cursor-pointer"
-                          >
-                            Avaliar
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Histórico de Pontos */}
-              <div className="space-y-2.5 pt-1">
-                <h4 className="text-xs font-extrabold uppercase tracking-wide text-[#FF6A00]">
-                  Histórico de pontos
-                </h4>
-                {loyaltySummary.history.length === 0 ? (
-                  <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-4 text-center text-xs text-neutral-600 space-y-1">
-                    <p className="font-bold text-neutral-800">
-                      Faça seu primeiro pedido para começar a acumular pontos!
-                    </p>
-                    <p>
-                      A cada compra no BTMFood seus pontos entram automaticamente aqui e valem por 1 ano.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="bg-white border border-[#FFD6BA] rounded-2xl divide-y divide-[#FFF0E6] overflow-hidden">
-                    {loyaltySummary.history.map((item) => (
-                      <div
-                        key={item.pedidoId}
-                        className={`px-3.5 py-3 flex items-start justify-between gap-2 text-xs ${
-                          item.expired ? 'bg-neutral-50/90 opacity-75' : ''
-                        }`}
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <p
-                            className={`font-bold leading-snug ${
-                              item.expired
-                                ? 'text-neutral-500 line-through'
-                                : 'text-neutral-900'
-                            }`}
-                          >
-                            {item.dateLabel} - Pedido {item.lojaNome} - Ganhou +
-                            {item.pontos.toLocaleString('pt-BR')} pontos (
-                            {formatBRL(item.reais)})
-                            {!item.redeemed && (
-                              <>
-                                {' '}
-                                -{' '}
-                                <span
-                                  className={
-                                    item.expired
-                                      ? 'text-red-600 font-extrabold'
-                                      : item.expiringSoon
-                                      ? 'text-amber-700 font-extrabold'
-                                      : 'text-[#FF6A00] font-extrabold'
-                                  }
-                                >
-                                  {item.expired
-                                    ? `Vencido em ${item.expiresDateLabel}`
-                                    : `Vence em ${item.expiresDateLabel}`}
-                                </span>
-                              </>
-                            )}
-                          </p>
-                          {item.expiringSoon && !item.redeemed && (
-                            <p className="text-[11px] font-extrabold text-amber-700">
-                              {item.daysUntilExpiry === 0
-                                ? 'Vence hoje! Peça agora para não perder.'
-                                : `Vence em ${item.daysUntilExpiry} ${
-                                    item.daysUntilExpiry === 1 ? 'dia' : 'dias'
-                                  }! Peça agora para não perder.`}
-                            </p>
-                          )}
-                        </div>
-                        {item.redeemed ? (
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 text-[10px] font-extrabold shrink-0">
-                            Resgatado
-                          </span>
-                        ) : item.expired ? (
-                          <span className="px-2 py-0.5 rounded-md bg-red-100 text-red-700 text-[10px] font-extrabold shrink-0">
-                            Vencido
-                          </span>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
             </div>
           </div>
         </div>

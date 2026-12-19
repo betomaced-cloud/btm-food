@@ -766,9 +766,7 @@ export function AdmAtendimentosTab({
         id: entry.id,
         dataHora: entry.dataHora,
         titulo:
-          entry.tipo === 'resgate_fidelidade'
-            ? 'Resgate de Pontos de Fidelidade'
-            : entry.tipo === 'pedido_saldo'
+          entry.tipo === 'pedido_saldo'
             ? `Pagamento de Pedido${entry.pedidoId ? ` #${entry.pedidoId}` : ''}`
             : entry.tipo === 'gorjeta'
             ? `Gorjeta Entregador${entry.pedidoId ? ` #${entry.pedidoId}` : ''}`

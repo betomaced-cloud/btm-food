@@ -62,20 +62,22 @@ import {
 import {
   AGUA_E_GAS_COMMISSION_PCT,
   ADM_SIDEBAR_TABS,
+  applySignedDeltaToReceberDevedor,
   CAIXA_MOVIMENTACOES_CONFIG_KEY,
   CAIXA_PIN_CONFIG_KEY,
   CAIXA_RESET_AT_CONFIG_KEY,
   type CaixaFormaPagamento,
   type CaixaMovimentacao,
   type CaixaPedidoClienteRef,
-  calculateOrderLoyaltyPoints,
   computeCardInstallmentDetails,
   formatCaixaFormaFromPedido,
+  getPedidoCaixaInflowCents,
   getPedidoEffectiveTotalCents,
   getPedidoRefundEligibility,
-  isOrderEligibleForLoyaltyPoints,
+  getPedidoSettledPartyDeltas,
   isPedidoCashInDriverHand,
   isPedidoConfirmedPaid,
+  isPedidoDriverCashPending,
   parseCaixaMovimentacoes,
   parseCaixaResetAtMs,
   type AppMode,
@@ -4016,183 +4018,6 @@ export async function confirmarRecebimentoAvaliarGorjeta(input: {
   };
 }
 
-const LOYALTY_REDEEMED_ORDERS_CONFIG_KEY = 'btm_fidelidade_resgatados_v1';
-
-export async function resgatarFidelidadeCliente(
-  clienteId: number,
-  requestedPedidoIds: number[]
-) {
-  const uniqueIds = Array.from(
-    new Set(
-      (Array.isArray(requestedPedidoIds) ? requestedPedidoIds : [])
-        .map((n) => Number(n))
-        .filter((n) => Number.isInteger(n) && n > 0)
-    )
-  );
-  if (uniqueIds.length === 0) {
-    throw new ValidationError('Nenhum pedido elegível encontrado para resgatar pontos.');
-  }
-
-  const nowMs = Date.now();
-  const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
-
-  return await db.transaction(async (tx) => {
-    const [cli] = await tx
-      .select()
-      .from(clientes)
-      .where(eq(clientes.id, clienteId))
-      .limit(1);
-    if (!cli) {
-      throw new ValidationError('Cliente não encontrado.');
-    }
-
-    const allConfigs = await tx.select().from(configuracoes);
-    const platformRules = parseGfoodPlatformRules(allConfigs);
-    if (!platformRules.fidelidadeAtiva) {
-      throw new ValidationError('O Programa de Fidelidade está temporariamente pausado.');
-    }
-    const MIN_REDEEM_CENTS = Math.max(
-      500,
-      toCents(platformRules.fidelidadeMinimoResgate)
-    );
-    const minResgateLabel = fromCents(MIN_REDEEM_CENTS).toFixed(2).replace('.', ',');
-
-    const cfgRow = allConfigs.find(
-      (c) => c.chave === LOYALTY_REDEEMED_ORDERS_CONFIG_KEY
-    );
-
-    let redeemedSet = new Set<number>();
-    try {
-      const parsed = cfgRow?.valor ? JSON.parse(cfgRow.valor) : [];
-      if (Array.isArray(parsed)) {
-        redeemedSet = new Set(parsed.map((v) => Number(v)).filter((n) => Number.isInteger(n)));
-      }
-    } catch {
-      redeemedSet = new Set();
-    }
-
-    const clientPedidos = await tx
-      .select()
-      .from(pedidos)
-      .where(eq(pedidos.clienteId, clienteId));
-
-    const metaMap = parsePedidoDeliveryMetaMap(allConfigs);
-
-    const eligibleIds: number[] = [];
-    let totalPontos = 0;
-
-    for (const p of clientPedidos) {
-      if (!uniqueIds.includes(p.id)) continue;
-      if (redeemedSet.has(p.id)) continue;
-      const orderMeta = metaMap[String(p.id)];
-      const pForLoyalty = {
-        status: p.status as any,
-        devolucaoStatus: p.devolucaoStatus as any,
-        valorTotal: String(p.valorTotal ?? '0.00'),
-        subtotal: String(p.subtotal ?? '0.00'),
-        taxaEntrega: String(p.taxaEntrega ?? '0.00'),
-        descontoCupom: String(p.descontoCupom ?? '0.00'),
-        creditoUsado: String(p.creditoUsado ?? '0.00'),
-        valorApp: String(p.valorApp ?? '0.00'),
-        tipoEntrega: p.tipoEntrega as any,
-        avaliacaoLoja: orderMeta?.avaliacaoLoja ?? null,
-        avaliacaoEntregador: p.avaliacaoEntregador,
-        pixConfirmado: Boolean(p.pixConfirmado),
-        formaPagamento: p.formaPagamento as any,
-      };
-      if (!isOrderEligibleForLoyaltyPoints(pForLoyalty, platformRules)) continue;
-      const createdMs = p.createdAt ? new Date(p.createdAt).getTime() : NaN;
-      if (Number.isFinite(createdMs) && nowMs - createdMs > ONE_YEAR_MS) continue;
-
-      const { pontos } = calculateOrderLoyaltyPoints(pForLoyalty, platformRules);
-      if (pontos <= 0) continue;
-
-      totalPontos += pontos;
-      eligibleIds.push(p.id);
-    }
-
-    if (eligibleIds.length === 0 || totalPontos < MIN_REDEEM_CENTS) {
-      throw new ValidationError(
-        `Você precisa de pelo menos R$ ${minResgateLabel} em pontos elegíveis e não resgatados para trocar por saldo.`
-      );
-    }
-
-    for (const id of eligibleIds) redeemedSet.add(id);
-    const serialized = JSON.stringify(Array.from(redeemedSet));
-    if (cfgRow) {
-      await tx
-        .update(configuracoes)
-        .set({ valor: serialized })
-        .where(eq(configuracoes.chave, LOYALTY_REDEEMED_ORDERS_CONFIG_KEY));
-    } else {
-      await tx.insert(configuracoes).values({
-        chave: LOYALTY_REDEEMED_ORDERS_CONFIG_KEY,
-        valor: serialized,
-      });
-    }
-
-    const saldoAntesCents = Math.max(0, toCents(cli.saldoCreditos));
-    const saldoDepoisCents = saldoAntesCents + totalPontos;
-    const saldoDepoisStr = toMoneyString(fromCents(saldoDepoisCents));
-
-    await tx
-      .update(clientes)
-      .set({ saldoCreditos: saldoDepoisStr })
-      .where(eq(clientes.id, clienteId));
-
-    const valorResgatado = fromCents(totalPontos);
-    const valorStr = valorResgatado.toFixed(2);
-    const caixaRow = allConfigs.find(
-      (c) => c.chave === CAIXA_MOVIMENTACOES_CONFIG_KEY
-    );
-    const existingMovs = parseCaixaMovimentacoes(allConfigs);
-    const movFidelidade: CaixaMovimentacao = {
-      id: `cx-fid-${clienteId}-${Date.now()}`,
-      tipo: 'RESGATE_FIDELIDADE',
-      direcao: 'SAIDA',
-      valor: valorStr,
-      dataHora: new Date().toISOString(),
-      quemFez: 'Programa de Fidelidade',
-      paraQuem: cli.nome || `Cliente #${clienteId}`,
-      motivo: `Resgate Fidelidade (${totalPontos} pts) - ${eligibleIds.length} pedido(s)`,
-      formaPagamento: 'Crédito no App',
-      status: 'PAGO',
-      alvoId: clienteId,
-      alvoTipo: 'CLIENTE',
-      clienteNome: cli.nome || `Cliente #${clienteId}`,
-    };
-    const nextMovsJson = JSON.stringify([movFidelidade, ...existingMovs].slice(0, 1500));
-    if (caixaRow) {
-      await tx
-        .update(configuracoes)
-        .set({ valor: nextMovsJson })
-        .where(eq(configuracoes.chave, CAIXA_MOVIMENTACOES_CONFIG_KEY));
-    } else {
-      await tx.insert(configuracoes).values({
-        chave: CAIXA_MOVIMENTACOES_CONFIG_KEY,
-        valor: nextMovsJson,
-      });
-    }
-
-    await logRegistro(
-      'RESGATE_FIDELIDADE',
-      `Cliente #${clienteId} resgatou ${totalPontos} pontos (+R$ ${valorResgatado
-        .toFixed(2)
-        .replace('.', ',')}) - Saldo atual R$ ${saldoDepoisStr.replace('.', ',')}`,
-      valorResgatado
-    );
-
-    return {
-      ok: true,
-      redeemedOrderIds: eligibleIds,
-      pontosResgatados: totalPontos,
-      valorResgatado,
-      saldoCreditos: saldoDepoisStr,
-      saldoBTM: fromCents(saldoDepoisCents),
-    };
-  });
-}
-
 export async function autoConfirmarEntregaPedido(pedidoId: number) {
   const [pedido] = await db
     .select()
@@ -5271,19 +5096,26 @@ function buildPedidoCaixaEntradaMovDb(
     valorEntregador: String(pedido.valorEntregador ?? '0.00'),
     valorApp: String(pedido.valorApp ?? '0.00'),
   };
-  if (!isPedidoConfirmedPaid(pedidoLike)) return null;
+  const inflowCents = getPedidoCaixaInflowCents(pedidoLike);
   const totalCents = getPedidoEffectiveTotalCents(pedidoLike);
-  if (totalCents <= 0) return null;
-  const valorStr = fromCents(totalCents).toFixed(2);
+  const isDriverCash = isPedidoDriverCashPending({
+    ...pedidoLike,
+    entregadorOrigem: (pedido as any).entregadorOrigem,
+    pagoEntregador: Boolean(pedido.pagoEntregador),
+  });
+  if (inflowCents <= 0 && !isDriverCash) return null;
+  const movValCents = inflowCents > 0 ? inflowCents : totalCents;
+  if (movValCents <= 0) return null;
+  const valorStr = fromCents(movValCents).toFixed(2);
   const valorBr = valorStr.replace('.', ',');
   const clienteNome = String(pedido.clienteNome || 'Cliente').trim() || 'Cliente';
   const lojaNome = loja?.nome || `Loja #${pedido.lojaId}`;
   const formaPagamento = formatCaixaFormaFromPedido(pedidoLike);
-  const isCash = isPedidoCashInDriverHand(pedidoLike);
+  const isEntradaCaixa = inflowCents > 0;
 
   return {
     id: `cx-ped-${pedido.id}`,
-    tipo: isCash ? 'A_RECEBER_ENTREGADOR' : 'ENTRADA_PEDIDO',
+    tipo: isEntradaCaixa ? 'ENTRADA_PEDIDO' : 'A_RECEBER_ENTREGADOR',
     direcao: 'ENTRADA',
     valor: valorStr,
     dataHora:
@@ -5291,14 +5123,14 @@ function buildPedidoCaixaEntradaMovDb(
         ? pedido.createdAt.toISOString()
         : String(pedido.createdAt || new Date().toISOString()),
     quemFez: clienteNome,
-    paraQuem: isCash
-      ? `A receber do entregador / ${lojaNome}`
-      : `Caixa BTMFood / ${lojaNome}`,
-    motivo: isCash
-      ? `A receber do entregador - Pedido #${pedido.id} - Cliente ${clienteNome} - R$ ${valorBr}`
-      : `Entrada - Pedido #${pedido.id} - Cliente ${clienteNome} - R$ ${valorBr}`,
+    paraQuem: isEntradaCaixa
+      ? `Caixa BTMFood / ${lojaNome}`
+      : `A receber do entregador / ${lojaNome}`,
+    motivo: isEntradaCaixa
+      ? `Entrada - Pedido #${pedido.id} - Cliente ${clienteNome} - R$ ${valorBr}`
+      : `A receber do entregador - Pedido #${pedido.id} - Cliente ${clienteNome} - R$ ${valorBr}`,
     formaPagamento,
-    status: isCash ? 'A_RECEBER_ENTREGADOR' : 'RECEBIDO',
+    status: isEntradaCaixa ? 'RECEBIDO' : 'A_RECEBER_ENTREGADOR',
     alvoId: pedido.clienteId ?? null,
     alvoTipo: 'CLIENTE',
     pedidoId: pedido.id,
@@ -5541,9 +5373,9 @@ function computeConfirmedCaixaBalanceDb(
       valorEntregador: String(p.valorEntregador ?? '0.00'),
       valorApp: String(p.valorApp ?? '0.00'),
     };
-    if (!isPedidoConfirmedPaid(like)) continue;
-    if (isPedidoCashInDriverHand(like)) continue;
-    entradas += getPedidoEffectiveTotalCents(like);
+    const inflowCents = getPedidoCaixaInflowCents(like);
+    if (inflowCents <= 0) continue;
+    entradas += inflowCents;
   }
   return entradas - saidas - devolucoes;
 }
@@ -5632,12 +5464,20 @@ export async function registrarPagamentoCaixa(input: {
       const [loja] = await tx.select().from(lojas).where(eq(lojas.id, input.id)).limit(1);
       if (!loja) throw new ValidationError('Loja não encontrada.');
       const curReceberCents = Math.max(0, toCents(loja.saldoReceber));
+      const curDevedorCents = Math.max(0, toCents(loja.saldoDevedor));
+      const offsetDevedorCents = Math.min(curReceberCents, curDevedorCents);
+      const netReceberCents = Math.max(0, curReceberCents - offsetDevedorCents);
+      const nextDevedorCents = Math.max(0, curDevedorCents - offsetDevedorCents);
       const payCents =
         typeof input.valor === 'number' && Number.isFinite(input.valor) && input.valor > 0
-          ? Math.min(curReceberCents, toCents(input.valor))
-          : curReceberCents;
+          ? Math.min(netReceberCents, toCents(input.valor))
+          : netReceberCents;
       if (payCents <= 0) {
-        throw new ValidationError('Esta loja não possui saldo pendente para pagamento.');
+        throw new ValidationError(
+          offsetDevedorCents > 0
+            ? 'O saldo desta loja foi compensado contra o saldo devedor pendente.'
+            : 'Esta loja não possui saldo pendente para pagamento.'
+        );
       }
       if (saldoDisponivelCents < payCents) {
         throw new ValidationError(
@@ -5648,12 +5488,13 @@ export async function registrarPagamentoCaixa(input: {
             .replace('.', ',')}).`
         );
       }
-      const nextReceberCents = Math.max(0, curReceberCents - payCents);
+      const nextReceberCents = Math.max(0, netReceberCents - payCents);
       const nextTotalPagoCents = Math.max(0, toCents(loja.totalPago)) + payCents;
       await tx
         .update(lojas)
         .set({
           saldoReceber: toMoneyString(fromCents(nextReceberCents)),
+          saldoDevedor: toMoneyString(fromCents(nextDevedorCents)),
           totalPago: toMoneyString(fromCents(nextTotalPagoCents)),
         })
         .where(eq(lojas.id, loja.id));
@@ -5711,12 +5552,20 @@ export async function registrarPagamentoCaixa(input: {
       .limit(1);
     if (!ent) throw new ValidationError('Entregador não encontrado.');
     const curReceberCents = Math.max(0, toCents(ent.saldoReceber));
+    const curDevedorCents = Math.max(0, toCents(ent.saldoDevedor));
+    const offsetDevedorCents = Math.min(curReceberCents, curDevedorCents);
+    const netReceberCents = Math.max(0, curReceberCents - offsetDevedorCents);
+    const nextDevedorCents = Math.max(0, curDevedorCents - offsetDevedorCents);
     const payCents =
       typeof input.valor === 'number' && Number.isFinite(input.valor) && input.valor > 0
-        ? Math.min(curReceberCents, toCents(input.valor))
-        : curReceberCents;
+        ? Math.min(netReceberCents, toCents(input.valor))
+        : netReceberCents;
     if (payCents <= 0) {
-      throw new ValidationError('Este entregador não possui saldo pendente para pagamento.');
+      throw new ValidationError(
+        offsetDevedorCents > 0
+          ? 'O saldo deste entregador foi compensado contra o saldo devedor pendente.'
+          : 'Este entregador não possui saldo pendente para pagamento.'
+      );
     }
     if (saldoDisponivelCents < payCents) {
       throw new ValidationError(
@@ -5727,12 +5576,13 @@ export async function registrarPagamentoCaixa(input: {
           .replace('.', ',')}).`
       );
     }
-    const nextReceberCents = Math.max(0, curReceberCents - payCents);
+    const nextReceberCents = Math.max(0, netReceberCents - payCents);
     const nextTotalPagoCents = Math.max(0, toCents(ent.totalPago)) + payCents;
     await tx
       .update(entregadores)
       .set({
         saldoReceber: toMoneyString(fromCents(nextReceberCents)),
+        saldoDevedor: toMoneyString(fromCents(nextDevedorCents)),
         totalPago: toMoneyString(fromCents(nextTotalPagoCents)),
       })
       .where(eq(entregadores.id, ent.id));
@@ -5829,20 +5679,23 @@ export async function registrarDevolucaoClienteCaixa(input: {
     throw new ValidationError(`O Pedido #${pedido.id} já foi devolvido/reembolsado.`);
   }
 
-  const refundElig = getPedidoRefundEligibility({
-    status: pedido.status as PedidoStatus,
-    devolucaoStatus: (pedido.devolucaoStatus || '') as '' | 'AGUARDANDO_DEVOLUCAO' | 'DEVOLVIDO' | 'NAO_DEVOLVIDO' | 'LOCALIZADO_ENTREGUE',
-    pixConfirmado: Boolean(pedido.pixConfirmado),
-    formaPagamento: (String(pedido.formaPagamento || 'PIX').toUpperCase() as 'PIX' | 'DINHEIRO' | 'CARTAO'),
-    creditoUsado: String(pedido.creditoUsado ?? '0.00'),
-    valorTotal: String(pedido.valorTotal ?? '0.00'),
-    subtotal: String(pedido.subtotal ?? '0.00'),
-    taxaEntrega: String(pedido.taxaEntrega ?? '0.00'),
-    descontoCupom: String(pedido.descontoCupom ?? '0.00'),
-    valorLoja: String(pedido.valorLoja ?? '0.00'),
-    valorEntregador: String(pedido.valorEntregador ?? '0.00'),
-    valorApp: String(pedido.valorApp ?? '0.00'),
-  });
+  const refundElig = getPedidoRefundEligibility(
+    {
+      status: pedido.status as PedidoStatus,
+      devolucaoStatus: (pedido.devolucaoStatus || '') as '' | 'AGUARDANDO_DEVOLUCAO' | 'DEVOLVIDO' | 'NAO_DEVOLVIDO' | 'LOCALIZADO_ENTREGUE',
+      pixConfirmado: Boolean(pedido.pixConfirmado),
+      formaPagamento: (String(pedido.formaPagamento || 'PIX').toUpperCase() as 'PIX' | 'DINHEIRO' | 'CARTAO'),
+      creditoUsado: String(pedido.creditoUsado ?? '0.00'),
+      valorTotal: String(pedido.valorTotal ?? '0.00'),
+      subtotal: String(pedido.subtotal ?? '0.00'),
+      taxaEntrega: String(pedido.taxaEntrega ?? '0.00'),
+      descontoCupom: String(pedido.descontoCupom ?? '0.00'),
+      valorLoja: String(pedido.valorLoja ?? '0.00'),
+      valorEntregador: String(pedido.valorEntregador ?? '0.00'),
+      valorApp: String(pedido.valorApp ?? '0.00'),
+    },
+    false
+  );
   if (!refundElig.canRefund || refundElig.refundableCents <= 0) {
     throw new ValidationError(
       refundElig.blockedReason ||
@@ -5862,48 +5715,75 @@ export async function registrarDevolucaoClienteCaixa(input: {
     .from(lojas)
     .where(eq(lojas.id, pedido.lojaId))
     .limit(1);
-  const pedidoValorLojaCents = Math.max(0, toCents(pedido.valorLoja));
-  const descontoLojistaCents =
-    pedidoValorLojaCents > 0
-      ? Math.min(valorDevolucaoCents, pedidoValorLojaCents)
-      : valorDevolucaoCents;
+  const settledDeltas = getPedidoSettledPartyDeltas({
+    status: pedido.status as PedidoStatus,
+    tipoEntrega: (pedido.tipoEntrega || 'ENTREGA') as 'ENTREGA' | 'RETIRADA',
+    formaPagamento: (String(pedido.formaPagamento || 'PIX').toUpperCase() as 'PIX' | 'DINHEIRO' | 'CARTAO'),
+    parcelasCartao: (pedido as any).parcelasCartao ?? 1,
+    entregadorOrigem: (pedido as any).entregadorOrigem,
+    entregadorId: pedido.entregadorId ?? null,
+    valorTotal: String(pedido.valorTotal ?? '0.00'),
+    subtotal: String(pedido.subtotal ?? '0.00'),
+    taxaEntrega: String(pedido.taxaEntrega ?? '0.00'),
+    descontoCupom: String(pedido.descontoCupom ?? '0.00'),
+    creditoUsado: String(pedido.creditoUsado ?? '0.00'),
+    valorLoja: String(pedido.valorLoja ?? '0.00'),
+    taxaLoja: String((pedido as any).taxaLoja ?? '0.00'),
+    valorEntregador: String(pedido.valorEntregador ?? '0.00'),
+    valorApp: String(pedido.valorApp ?? '0.00'),
+    taxaEsperaLoja: String((pedido as any).taxaEsperaLoja ?? '0.00'),
+    pagoLoja: Boolean(pedido.pagoLoja),
+    pagoEntregador: Boolean(pedido.pagoEntregador),
+  });
+  const descontoLojistaCents = pedido.pagoLoja
+    ? Math.min(valorDevolucaoCents, Math.max(0, settledDeltas.storeNetDeltaCents))
+    : 0;
 
   if (loja && descontoLojistaCents > 0) {
-    const curLojaSaldo = Math.max(0, toCents(loja.saldoReceber));
-    const curLojaDevedor = Math.max(0, toCents(loja.saldoDevedor));
-    const deductedFromSaldo = Math.min(curLojaSaldo, descontoLojistaCents);
-    const remainingDebit = Math.max(0, descontoLojistaCents - deductedFromSaldo);
+    const nextStore = applySignedDeltaToReceberDevedor(
+      toCents(loja.saldoReceber),
+      toCents(loja.saldoDevedor),
+      -descontoLojistaCents
+    );
     await db
       .update(lojas)
       .set({
-        saldoReceber: toMoneyString(fromCents(Math.max(0, curLojaSaldo - deductedFromSaldo))),
-        ...(remainingDebit > 0
-          ? { saldoDevedor: toMoneyString(fromCents(curLojaDevedor + remainingDebit)) }
-          : {}),
+        saldoReceber: toMoneyString(fromCents(nextStore.nextReceberCents)),
+        saldoDevedor: toMoneyString(fromCents(nextStore.nextDevedorCents)),
       })
       .where(eq(lojas.id, loja.id));
   }
 
-  // Abate também do entregador se ainda não tiver sido pago
+  // Abate do entregador apenas o valor líquido da entrega creditado neste pedido (nunca toca na gorjeta nem na taxa de 75% de devolução física)
   let descontoEntregadorCents = 0;
-  const pedidoValorDriverCents = Math.max(0, toCents(pedido.valorEntregador));
-  if (pedido.entregadorId && pedidoValorDriverCents > 0) {
+  const maxDriverRefundReverseCents = pedido.pagoEntregador
+    ? Math.max(0, settledDeltas.driverNetDeltaCents)
+    : 0;
+  const remainingAfterStoreCents = Math.max(0, valorDevolucaoCents - descontoLojistaCents);
+  if (
+    pedido.entregadorId &&
+    maxDriverRefundReverseCents > 0 &&
+    remainingAfterStoreCents > 0 &&
+    pedido.devolucaoStatus !== 'DEVOLVIDO'
+  ) {
     const [ent] = await db
       .select()
       .from(entregadores)
       .where(eq(entregadores.id, pedido.entregadorId))
       .limit(1);
     if (ent) {
-      const curEntSaldo = Math.max(0, toCents(ent.saldoReceber));
-      descontoEntregadorCents = Math.min(
-        curEntSaldo,
-        Math.min(valorDevolucaoCents, pedidoValorDriverCents)
-      );
+      descontoEntregadorCents = Math.min(remainingAfterStoreCents, maxDriverRefundReverseCents);
       if (descontoEntregadorCents > 0) {
+        const nextEnt = applySignedDeltaToReceberDevedor(
+          toCents(ent.saldoReceber),
+          toCents(ent.saldoDevedor),
+          -descontoEntregadorCents
+        );
         await db
           .update(entregadores)
           .set({
-            saldoReceber: toMoneyString(fromCents(Math.max(0, curEntSaldo - descontoEntregadorCents))),
+            saldoReceber: toMoneyString(fromCents(nextEnt.nextReceberCents)),
+            saldoDevedor: toMoneyString(fromCents(nextEnt.nextDevedorCents)),
           })
           .where(eq(entregadores.id, ent.id));
       }

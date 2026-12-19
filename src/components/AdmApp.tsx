@@ -101,12 +101,14 @@ import {
   formatOrderStatusLabel,
   generateRandomBtmPixKey,
   getCaixaProfitAdjustmentCents,
+  getDevolucaoNetProfitImpactCents,
   getDevolucaoUnrecoveredLossCents,
   getLojaDeliverySwitchCooldown,
   getPlatformPixConfig,
   getVehicleMaxKm,
   isEmailLikePixKey,
   isPedidoConfirmedPaid,
+  isPedidoRevenueRealized,
   isSameDay,
   maskCpf,
   maskCpfOrCnpj,
@@ -1023,7 +1025,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         return false;
       }
       if (refundedPedidoIdsPanel.has(p.id)) return false;
-      return isPedidoConfirmedPaid(p);
+      return isPedidoRevenueRealized(p);
     });
   }, [data.pedidos, caixaResetAtMsPanel, refundedPedidoIdsPanel]);
 
@@ -1535,13 +1537,26 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       saidaMoedasCuponsCents += toCents(p.creditoUsado) + toCents(p.descontoCupom);
     }
 
+    let ajustePositivoCents = 0;
     for (const m of caixaMovsForPanel) {
-      if (m.tipo === 'RESGATE_FIDELIDADE') {
-        prejuizosCents += Math.max(0, toCents(m.valor));
+      const adj = getCaixaProfitAdjustmentCents(m);
+      if (adj < 0) {
+        prejuizosCents += Math.abs(adj);
+      } else if (adj > 0) {
+        ajustePositivoCents += adj;
+      }
+      if (m.direcao === 'DEVOLUCAO') {
+        const linkedP = m.pedidoId ? pedidosByIdPanel.get(Number(m.pedidoId)) : undefined;
+        const impact = getDevolucaoNetProfitImpactCents(m, linkedP);
+        if (impact < 0) {
+          prejuizosCents += Math.abs(impact);
+        } else if (impact > 0) {
+          ajustePositivoCents += impact;
+        }
       }
     }
 
-    const totalEntradasCents = taxaLojaCents + taxaEntregaAppCents;
+    const totalEntradasCents = taxaLojaCents + taxaEntregaAppCents + ajustePositivoCents;
     const lucroLiquidoCents = totalEntradasCents - prejuizosCents;
     return {
       taxaLojaCents,
@@ -1554,7 +1569,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       totalEntregasValorCents,
       totalRepasseEntregadoresCents,
     };
-  }, [validPaidPedidosPanel, caixaMovsForPanel]);
+  }, [validPaidPedidosPanel, caixaMovsForPanel, pedidosByIdPanel]);
 
   // ========================
   // TAB 10: REGISTROS STATE

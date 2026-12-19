@@ -4,7 +4,6 @@ import {
   ArrowDownLeft,
   ArrowLeft,
   ArrowUpRight,
-  Award,
   Check,
   CheckCircle2,
   Copy,
@@ -37,11 +36,9 @@ import {
   CaixaMovimentacao,
   GfoodPlatformRules,
   Loja,
-  MAX_SAFE_FIDELIDADE_CASHBACK_PCT,
-  MAX_SAFE_FIDELIDADE_TETO_LUCRO_APP_PCT,
   Pedido,
   auditOrderFinancialSplit,
-  calculateOrderLoyaltyPoints,
+  computeCaixaFinancialSnapshot,
   didPedidoReceiveOnlinePayment,
   formatBRL,
   formatCaixaFormaFromPedido,
@@ -53,13 +50,16 @@ import {
   getCaixaProfitAdjustmentCents,
   getDevolucaoUnrecoveredLossCents,
   getPedidoAdmFinalizacaoInfo,
+  getPedidoCaixaInflowCents,
+  getPedidoCashDueCents,
   getPedidoEffectiveTotalCents,
   getPedidoRefundEligibility,
   isCaixaSaldoCompromissoTipo,
   isEmailLikePixKey,
-  isOrderEligibleForLoyaltyPoints,
   isPedidoCashInDriverHand,
   isPedidoConfirmedPaid,
+  isPedidoDriverCashPending,
+  isPedidoRevenueRealized,
   normalizeVehicleCoverageKm,
   parseCaixaAjusteFinanceiro,
   parseCaixaMovimentacoes,
@@ -435,100 +435,6 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     admPlatformRules.entregadorAppValorKm,
   ]);
 
-  // Programa de Fidelidade (Cashback Anti-Prejuízo)
-  const [fidelidadeAtivaInput, setFidelidadeAtivaInput] = useState(
-    admPlatformRules.fidelidadeAtiva
-  );
-  const [fidelidadeCashbackPctInput, setFidelidadeCashbackPctInput] = useState(
-    String(admPlatformRules.fidelidadeCashbackPct).replace('.', ',')
-  );
-  const [fidelidadeTetoLucroPctInput, setFidelidadeTetoLucroPctInput] = useState(
-    String(admPlatformRules.fidelidadeTetoLucroAppPct).replace('.', ',')
-  );
-  const [fidelidadeMinResgateInput, setFidelidadeMinResgateInput] = useState(
-    admPlatformRules.fidelidadeMinimoResgate.toFixed(2).replace('.', ',')
-  );
-
-  useEffect(() => {
-    setFidelidadeAtivaInput(admPlatformRules.fidelidadeAtiva);
-    setFidelidadeCashbackPctInput(
-      String(admPlatformRules.fidelidadeCashbackPct).replace('.', ',')
-    );
-    setFidelidadeTetoLucroPctInput(
-      String(admPlatformRules.fidelidadeTetoLucroAppPct).replace('.', ',')
-    );
-    setFidelidadeMinResgateInput(
-      admPlatformRules.fidelidadeMinimoResgate.toFixed(2).replace('.', ',')
-    );
-  }, [
-    admPlatformRules.fidelidadeAtiva,
-    admPlatformRules.fidelidadeCashbackPct,
-    admPlatformRules.fidelidadeTetoLucroAppPct,
-    admPlatformRules.fidelidadeMinimoResgate,
-  ]);
-
-  const handleSaveFidelidadeRules = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cashbackPct = Number(fidelidadeCashbackPctInput.replace(',', '.').trim());
-    const tetoLucroPct = Number(fidelidadeTetoLucroPctInput.replace(',', '.').trim());
-    const minResgate = Number(fidelidadeMinResgateInput.replace(',', '.').trim());
-
-    if (
-      !Number.isFinite(cashbackPct) ||
-      cashbackPct < 0 ||
-      cashbackPct > MAX_SAFE_FIDELIDADE_CASHBACK_PCT
-    ) {
-      onNotify(
-        'err',
-        `Cashback deve ficar entre 0% e ${MAX_SAFE_FIDELIDADE_CASHBACK_PCT}% (trava anti-prejuízo).`
-      );
-      return;
-    }
-    if (
-      !Number.isFinite(tetoLucroPct) ||
-      tetoLucroPct < 0 ||
-      tetoLucroPct > MAX_SAFE_FIDELIDADE_TETO_LUCRO_APP_PCT
-    ) {
-      onNotify(
-        'err',
-        `Teto sobre o lucro do App deve ficar entre 0% e ${MAX_SAFE_FIDELIDADE_TETO_LUCRO_APP_PCT}%.`
-      );
-      return;
-    }
-    if (!Number.isFinite(minResgate) || minResgate < 5 || minResgate > 200) {
-      onNotify('err', 'Mínimo para resgate deve ficar entre R$ 5,00 e R$ 200,00.');
-      return;
-    }
-
-    await runAdmCall(
-      () =>
-        apiFetch('/api/configuracoes', {
-          method: 'POST',
-          body: JSON.stringify({
-            items: [
-              {
-                chave: 'fidelidade_ativa',
-                valor: fidelidadeAtivaInput ? 'true' : 'false',
-              },
-              {
-                chave: 'fidelidade_cashback_pct',
-                valor: String(Math.round(cashbackPct * 100) / 100),
-              },
-              {
-                chave: 'fidelidade_teto_lucro_app_pct',
-                valor: String(Math.round(tetoLucroPct * 100) / 100),
-              },
-              {
-                chave: 'fidelidade_minimo_resgate',
-                valor: String(Math.round(minResgate * 100) / 100),
-              },
-            ],
-          }),
-        }),
-      'Regras do Programa de Fidelidade salvas com trava anti-prejuízo!'
-    );
-  };
-
   // Auditoria e correção retroativa de Saldo BTM (pedidos antigos sem baixa no banco)
   const [saldoAuditBusy, setSaldoAuditBusy] = useState(false);
   const [saldoAuditZerarAbusadores, setSaldoAuditZerarAbusadores] = useState(false);
@@ -720,173 +626,52 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   }, [activeCaixaPedidos, persistedEntradaPedidoIds]);
 
   const metrics = useMemo(() => {
-    const now = new Date();
-    const nowMs = now.getTime();
+    const snap = computeCaixaFinancialSnapshot({
+      pedidos: data.pedidos,
+      lojas: data.lojas,
+      entregadores: data.entregadores,
+      movimentacoes,
+      resetAtMs: caixaResetAtMs,
+    });
 
     let totalVendidoBrutoCents = 0;
-    let totalTaxaAppCents = 0;
-    let lucroHojeCents = 0;
-    let lucroSemanaCents = 0;
-    let lucroMesCents = 0;
-
-    let entradasPedidosEmCaixaCents = 0;
-    let aReceberEntregadorCents = 0;
-    let recebimentosExtrasCents = 0;
-    let saidasPagamentosCents = 0;
-    let devolucoesCents = 0;
-    let perdaNaoRecuperadaDevolucaoTotalCents = 0;
-    let custoFidelidadeResgatesCents = 0;
-    let custoBonificacoesSaldosCents = 0;
-
-    const pedidosById = pedidosByIdAll;
-
-    // 1. Contabiliza movimentações persistidas no extrato do Caixa (ignorando pedidos CANCELADOS)
-    for (const m of movimentacoes) {
-      const valCents = Math.max(0, toCents(m.valor));
-      const profitAdjCents = getCaixaProfitAdjustmentCents(m);
-      if (profitAdjCents !== 0) {
-        if (m.tipo === 'RESGATE_FIDELIDADE') {
-          custoFidelidadeResgatesCents += valCents;
-        } else {
-          // profitAdjCents é negativo para saídas/bonificações e positivo para estornos/reduções
-          custoBonificacoesSaldosCents -= profitAdjCents;
-        }
-        if (isInPeriod(m.dataHora, 'HOJE', nowMs)) {
-          lucroHojeCents += profitAdjCents;
-        }
-        if (isInPeriod(m.dataHora, '7D', nowMs)) {
-          lucroSemanaCents += profitAdjCents;
-        }
-        if (isSameCalendarMonth(m.dataHora, now)) {
-          lucroMesCents += profitAdjCents;
-        }
-      }
-
-      if (isCaixaSaldoCompromissoTipo(m.tipo)) {
-        // Compromisso de Loja/Entregador entra no Extrato, no "A Pagar" e no Lucro do App;
-        // só sai do dinheiro físico em Caixa quando o repasse Pix for pago (evita desconto duplo).
-        continue;
-      }
-
-      if (m.tipo === 'ENTRADA_PEDIDO') {
-        const linkedP = m.pedidoId ? pedidosById.get(Number(m.pedidoId)) : undefined;
-        if (linkedP && linkedP.status === 'CANCELADO' && !didPedidoReceiveOnlinePayment(linkedP)) {
-          continue;
-        }
-        entradasPedidosEmCaixaCents += valCents;
-        if (!linkedP || linkedP.status !== 'CANCELADO') {
-          totalVendidoBrutoCents += valCents;
-        }
-      } else if (m.tipo === 'A_RECEBER_ENTREGADOR') {
-        const linkedP = m.pedidoId ? pedidosById.get(Number(m.pedidoId)) : undefined;
-        if (linkedP && linkedP.status === 'CANCELADO') continue;
-        aReceberEntregadorCents += valCents;
-        totalVendidoBrutoCents += valCents;
-      } else if (m.direcao === 'ENTRADA') {
-        recebimentosExtrasCents += valCents;
-      } else if (m.direcao === 'SAIDA') {
-        saidasPagamentosCents += valCents;
-      } else if (m.direcao === 'DEVOLUCAO') {
-        devolucoesCents += valCents;
-        // O valorApp do pedido devolvido já é excluído abaixo (!isRefunded).
-        // Só abate do lucro eventual prejuízo líquido real não recuperado.
-        const linkedPedido = m.pedidoId ? pedidosById.get(Number(m.pedidoId)) : undefined;
-        const perdaAppExtraCents = getDevolucaoUnrecoveredLossCents(m, linkedPedido);
-        perdaNaoRecuperadaDevolucaoTotalCents += perdaAppExtraCents;
-        if (perdaAppExtraCents > 0) {
-          if (isInPeriod(m.dataHora, 'HOJE', nowMs)) {
-            lucroHojeCents -= perdaAppExtraCents;
-          }
-          if (isInPeriod(m.dataHora, '7D', nowMs)) {
-            lucroSemanaCents -= perdaAppExtraCents;
-          }
-          if (isSameCalendarMonth(m.dataHora, now)) {
-            lucroMesCents -= perdaAppExtraCents;
-          }
-        }
-      }
-    }
-
-    // 2. Soma pedidos confirmados/pagos após a última limpeza que ainda não foram migrados
-    //    e calcula o Lucro do App (soma exata das Taxas do App: % produtos + % frete dos pedidos pagos e válidos)
     for (const p of activeCaixaPedidos) {
-      if (p.status === 'CANCELADO') {
-        // Se houve pagamento Pix/Cartão confirmado antes do cancelamento, o dinheiro entrou no Caixa até a devolução
-        if (!persistedEntradaPedidoIds.has(p.id) && didPedidoReceiveOnlinePayment(p)) {
-          entradasPedidosEmCaixaCents += getPedidoRefundEligibility(p).paidInCaixaCents;
-        }
-        continue;
-      }
-      if (!isPedidoConfirmedPaid(p)) continue;
-      const brutoCents = getPedidoEffectiveTotalCents(p);
-
-      if (!persistedEntradaPedidoIds.has(p.id) && brutoCents > 0) {
-        totalVendidoBrutoCents += brutoCents;
-        if (isPedidoCashInDriverHand(p)) {
-          aReceberEntregadorCents += brutoCents;
-        } else {
-          entradasPedidosEmCaixaCents += brutoCents;
-        }
-      }
-
-      const isRefunded = p.status === 'DEVOLVIDO' || refundedPedidoIds.has(p.id);
-      if (p.status !== 'NAO_DEVOLVIDO' && !isRefunded) {
-        const appCents = Math.max(0, toCents(p.valorApp));
-        totalTaxaAppCents += appCents;
-        if (isInPeriod(p.createdAt, 'HOJE', nowMs)) {
-          lucroHojeCents += appCents;
-        }
-        if (isInPeriod(p.createdAt, '7D', nowMs)) {
-          lucroSemanaCents += appCents;
-        }
-        if (isSameCalendarMonth(p.createdAt, now)) {
-          lucroMesCents += appCents;
-        }
-      }
+      if (!isPedidoRevenueRealized(p) || snap.refundedPedidoIds.has(p.id)) continue;
+      totalVendidoBrutoCents += getPedidoEffectiveTotalCents(p);
     }
-
-    const totalPagarLojistasCents = data.lojas.reduce(
-      (sum, l) => sum + Math.max(0, toCents(l.saldoReceber)),
-      0
-    );
-    const totalPagarEntregadoresCents = data.entregadores.reduce(
-      (sum, e) => sum + Math.max(0, toCents(e.saldoReceber)),
-      0
-    );
-
-    const entradasCents = entradasPedidosEmCaixaCents + recebimentosExtrasCents;
-    const saldoEmCaixaCents = entradasCents - saidasPagamentosCents - devolucoesCents;
-    const lucroLiquidoTotalCents =
-      totalTaxaAppCents -
-      perdaNaoRecuperadaDevolucaoTotalCents -
-      custoFidelidadeResgatesCents -
-      custoBonificacoesSaldosCents;
 
     return {
-      lucroHojeCents,
-      lucroSemanaCents,
-      lucroMesCents,
-      lucroLiquidoTotalCents,
+      lucroHojeCents: snap.lucroHojeCents,
+      lucroSemanaCents: snap.lucroSemanaCents,
+      lucroMesCents: snap.lucroMesCents,
+      lucroLiquidoTotalCents: snap.lucroLiquidoTotalCents,
       totalVendidoBrutoCents,
-      totalTaxaAppCents,
-      custoFidelidadeResgatesCents,
-      custoBonificacoesSaldosCents,
-      totalPagarLojistasCents,
-      totalPagarEntregadoresCents,
-      totalDevolucoesCents: devolucoesCents,
-      entradasCents,
-      aReceberEntregadorCents,
-      saidasCents: saidasPagamentosCents,
-      saldoEmCaixaCents,
+      totalTaxaAppCents: snap.totalTaxaAppCents,
+      custoBonificacoesSaldosCents: -snap.ajusteLucroManualCents,
+      totalPagarLojistasCents: snap.totalPagarLojistasCents,
+      totalPagarEntregadoresCents: snap.totalPagarEntregadoresCents,
+      totalSaldoDevedorLojasCents: snap.totalSaldoDevedorLojasCents,
+      totalSaldoDevedorEntregadoresCents: snap.totalSaldoDevedorEntregadoresCents,
+      totalSaldoDevedorCents: snap.totalSaldoDevedorCents,
+      reservadoPedidosEmAndamentoCents: snap.reservadoPedidosEmAndamentoCents,
+      reservadoDevolucoesPendentesCents: snap.reservadoDevolucoesPendentesCents,
+      totalPagoSociosCents: snap.totalPagoSociosCents,
+      saldoLiquidoLivreCaixaCents: snap.saldoLiquidoLivreCaixaCents,
+      patrimonioLiquidoEsperadoCents: snap.patrimonioLiquidoEsperadoCents,
+      reconciliacaoDiferencaCents: snap.reconciliacaoDiferencaCents,
+      totalDevolucoesCents: snap.devolucoesCents,
+      entradasCents: snap.entradasCents,
+      aReceberEntregadorCents: snap.aReceberEntregadorCents,
+      saidasCents: snap.saidasCents,
+      saldoEmCaixaCents: snap.saldoEmCaixaCents,
     };
   }, [
     activeCaixaPedidos,
+    data.pedidos,
     data.lojas,
     data.entregadores,
     movimentacoes,
-    refundedPedidoIds,
-    persistedEntradaPedidoIds,
-    pedidosByIdAll,
+    caixaResetAtMs,
   ]);
 
   // Resumo de pagamento do cliente por Loja e por Entregador (para exibir + travar pagamento)
@@ -912,17 +697,20 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     const record = (map: Map<number, TargetCustomerPaySummary>, keyId: number, p: Pedido) => {
       const cur = map.get(keyId) ?? empty();
       const confirmed = isPedidoConfirmedPaid(p);
-      const isCash = isPedidoCashInDriverHand(p);
       const totalCents = getPedidoEffectiveTotalCents(p);
-      const entrouNoCaixa = confirmed && !isCash;
+      const inflowCents = getPedidoCaixaInflowCents(p);
+      const cashDueCents = getPedidoCashDueCents(p);
+      const isCashOnly = inflowCents === 0 && cashDueCents > 0;
+      const entrouNoCaixa = confirmed && inflowCents > 0;
 
       if (confirmed) {
         cur.confirmedCount += 1;
         cur.totalClientePagoCents += totalCents;
-        if (isCash) {
-          cur.totalDinheiroEntregadorCents += totalCents;
-        } else {
-          cur.totalEmCaixaCents += totalCents;
+        if (inflowCents > 0) {
+          cur.totalEmCaixaCents += inflowCents;
+        }
+        if (cashDueCents > 0 && isPedidoDriverCashPending(p)) {
+          cur.totalDinheiroEntregadorCents += cashDueCents;
         }
       } else {
         cur.unconfirmedCount += 1;
@@ -936,7 +724,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           formaPagamento: formatCaixaFormaFromPedido(p),
           confirmed,
           entrouNoCaixa,
-          isCash,
+          isCash: isCashOnly,
         });
       }
 
@@ -1117,8 +905,8 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const pedidosDevolucao = useMemo(() => {
     const q = normStr(devolucaoSearch);
     return activeCaixaPedidos.filter((p) => {
-      const alreadyRefunded = p.status === 'DEVOLVIDO' || refundedPedidoIds.has(p.id);
-      const elig = getPedidoRefundEligibility(p);
+      const alreadyRefunded = refundedPedidoIds.has(p.id);
+      const elig = getPedidoRefundEligibility(p, alreadyRefunded);
       const isPending = !alreadyRefunded && elig.isPendingRefund;
       if (devolucaoFilter === 'PENDENTES' && !isPending) return false;
       if (devolucaoFilter === 'DEVOLVIDOS' && !alreadyRefunded) return false;
@@ -1138,9 +926,9 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const pendingDevolucoesCount = useMemo(
     () =>
       activeCaixaPedidos.filter((p) => {
-        const alreadyRefunded = p.status === 'DEVOLVIDO' || refundedPedidoIds.has(p.id);
+        const alreadyRefunded = refundedPedidoIds.has(p.id);
         if (alreadyRefunded) return false;
-        return getPedidoRefundEligibility(p).isPendingRefund;
+        return getPedidoRefundEligibility(p, false).isPendingRefund;
       }).length,
     [activeCaixaPedidos, refundedPedidoIds]
   );
@@ -1188,24 +976,27 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     for (const p of activeCaixaPedidos) {
       if (persistedEntradaPedidoIds.has(p.id)) continue;
       if (!isPedidoConfirmedPaid(p)) continue;
+      const inflowCents = getPedidoCaixaInflowCents(p);
+      const driverCashPending = isPedidoDriverCashPending(p);
+      if (inflowCents <= 0 && !driverCashPending) continue;
       const brutoCents = getPedidoEffectiveTotalCents(p);
-      if (brutoCents <= 0) continue;
       const lojaNome = lojasById.get(p.lojaId)?.nome || `Loja #${p.lojaId}`;
-      const isCash = isPedidoCashInDriverHand(p);
+      const isCashAReceber = inflowCents === 0 && driverCashPending;
+      const rowCents = isCashAReceber ? getPedidoCashDueCents(p) : inflowCents;
       const clienteNome = p.clienteNome || 'Cliente';
       rows.push({
         id: `pedido-${p.id}`,
         dataHora: p.createdAt,
-        tipoLabel: isCash ? 'A receber do entregador' : 'Entrada (Pedido Pago)',
-        direcao: isCash ? 'A_RECEBER' : 'ENTRADA',
+        tipoLabel: isCashAReceber ? 'A receber do entregador' : 'Entrada (Pedido Pago)',
+        direcao: isCashAReceber ? 'A_RECEBER' : 'ENTRADA',
         quemFez: clienteNome,
-        paraQuem: isCash ? `Entregador / ${lojaNome}` : `Caixa BTMFood / ${lojaNome}`,
+        paraQuem: isCashAReceber ? `Entregador / ${lojaNome}` : `Caixa BTMFood / ${lojaNome}`,
         formaPagamento: formatCaixaFormaFromPedido(p),
-        motivo: isCash
-          ? `A receber do entregador - Pedido #${p.id} - Cliente ${clienteNome} - ${formatBRL(brutoCents / 100)}`
-          : `Entrada - Pedido #${p.id} - Cliente ${clienteNome} - ${formatBRL(brutoCents / 100)}`,
+        motivo: isCashAReceber
+          ? `A receber do entregador - Pedido #${p.id} - Cliente ${clienteNome} - ${formatBRL(rowCents / 100)}`
+          : `Entrada - Pedido #${p.id} - Cliente ${clienteNome} - ${formatBRL(rowCents / 100)}`,
         clienteInfo: `Cliente ${clienteNome} pagou ${formatBRL(brutoCents / 100)}`,
-        valorCents: brutoCents,
+        valorCents: rowCents,
         pedidoId: p.id,
       });
     }
@@ -1705,29 +1496,18 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
   // Auditoria contábil completa para a aba Planilha & Fórmulas (Prova dos 9 — Zero Prejuízo)
   const financialAudit = useMemo(() => {
-    const totalSaldoDevedorLojasCents = data.lojas.reduce(
-      (sum, l) => sum + Math.max(0, toCents(l.saldoDevedor)),
-      0
-    );
-    const totalSaldoDevedorEntregadoresCents = data.entregadores.reduce(
-      (sum, e) => sum + Math.max(0, toCents(e.saldoDevedor)),
-      0
-    );
-    const totalSaldoDevedorCents =
-      totalSaldoDevedorLojasCents + totalSaldoDevedorEntregadoresCents;
+    const totalSaldoDevedorLojasCents = metrics.totalSaldoDevedorLojasCents;
+    const totalSaldoDevedorEntregadoresCents = metrics.totalSaldoDevedorEntregadoresCents;
+    const totalSaldoDevedorCents = metrics.totalSaldoDevedorCents;
     const totalCompromissosPagarCents =
-      metrics.totalPagarLojistasCents + metrics.totalPagarEntregadoresCents;
-    const saldoLiquidoLivreCaixaCents =
-      metrics.saldoEmCaixaCents - totalCompromissosPagarCents;
+      metrics.totalPagarLojistasCents +
+      metrics.totalPagarEntregadoresCents +
+      metrics.reservadoPedidosEmAndamentoCents +
+      metrics.reservadoDevolucoesPendentesCents;
+    const saldoLiquidoLivreCaixaCents = metrics.saldoLiquidoLivreCaixaCents;
 
     const rows = [...activeCaixaPedidos]
-      .filter(
-        (p) =>
-          p.status !== 'CANCELADO' &&
-          p.status !== 'DEVOLVIDO' &&
-          p.status !== 'NAO_DEVOLVIDO' &&
-          isPedidoConfirmedPaid(p)
-      )
+      .filter((p) => isPedidoRevenueRealized(p) && !refundedPedidoIds.has(p.id))
       .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''))
       .map((p) => {
         const audit = auditOrderFinancialSplit(p);
@@ -1782,22 +1562,17 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       }
     );
 
-    const loyaltyExpiryMs = Date.now() - 365 * 24 * 60 * 60 * 1000;
-    const passivoFidelidadePendenteCents = data.pedidos.reduce((sum, p) => {
-      if (p.fidelidadeResgatada) return sum;
-      if (!isOrderEligibleForLoyaltyPoints(p, admPlatformRules)) return sum;
-      const createdMs = Date.parse(p.createdAt || '');
-      if (Number.isFinite(createdMs) && createdMs < loyaltyExpiryMs) return sum;
-      return sum + calculateOrderLoyaltyPoints(p, admPlatformRules).pontos;
-    }, 0);
-
     return {
       totalSaldoDevedorLojasCents,
       totalSaldoDevedorEntregadoresCents,
       totalSaldoDevedorCents,
       totalCompromissosPagarCents,
+      reservadoPedidosEmAndamentoCents: metrics.reservadoPedidosEmAndamentoCents,
+      reservadoDevolucoesPendentesCents: metrics.reservadoDevolucoesPendentesCents,
+      totalPagoSociosCents: metrics.totalPagoSociosCents,
       saldoLiquidoLivreCaixaCents,
-      passivoFidelidadePendenteCents,
+      patrimonioLiquidoEsperadoCents: metrics.patrimonioLiquidoEsperadoCents,
+      reconciliacaoDiferencaCents: metrics.reconciliacaoDiferencaCents,
       allRowsCount: rows.length,
       auditedOkCount,
       divergentRows,
@@ -1806,14 +1581,9 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     };
   }, [
     activeCaixaPedidos,
-    admPlatformRules,
-    data.pedidos,
-    data.lojas,
-    data.entregadores,
     lojasById,
-    metrics.saldoEmCaixaCents,
-    metrics.totalPagarLojistasCents,
-    metrics.totalPagarEntregadoresCents,
+    metrics,
+    refundedPedidoIds,
     planilhaSearch,
     planilhaOnlyDivergent,
   ]);
@@ -2726,126 +2496,6 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           </button>
         </form>
 
-        {/* 3.65 Programa de Fidelidade (Cashback Anti-Prejuízo) */}
-        {(() => {
-          const previewCashbackPct = Math.min(
-            MAX_SAFE_FIDELIDADE_CASHBACK_PCT,
-            Math.max(0, Number(fidelidadeCashbackPctInput.replace(',', '.').trim()) || 0)
-          );
-          const previewTetoPct = Math.min(
-            MAX_SAFE_FIDELIDADE_TETO_LUCRO_APP_PCT,
-            Math.max(0, Number(fidelidadeTetoLucroPctInput.replace(',', '.').trim()) || 0)
-          );
-          const simSubtotal = 100;
-          const simValorApp = Number(
-            ((simSubtotal * admPlatformRules.taxaLojaAppPct) / 100).toFixed(2)
-          );
-          const simRawPts = Math.floor(simSubtotal * 100 * (previewCashbackPct / 100));
-          const simCapPts = Math.floor(simValorApp * 100 * (previewTetoPct / 100));
-          const simFinalPts = fidelidadeAtivaInput ? Math.min(simRawPts, simCapPts) : 0;
-          const simCashbackReais = simFinalPts / 100;
-          const simLucroLiquidoApp = Math.max(0, simValorApp - simCashbackReais);
-          return (
-            <form
-              onSubmit={handleSaveFidelidadeRules}
-              className="bg-white border border-orange-200 rounded-xl p-5 space-y-3.5 shadow-xs"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
-                <div className="flex items-start gap-2">
-                  <Award className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
-                  <div>
-                    <h2 className="text-sm font-extrabold text-slate-900">
-                      Programa de Fidelidade (Cashback Anti-Prejuízo)
-                    </h2>
-                    <p className="text-[11px] text-slate-500">
-                      Pontos incidem apenas sobre produtos pagos com dinheiro novo (exclui frete, cupom e Saldo BTM) e são limitados por um teto sobre o lucro real do App.
-                    </p>
-                  </div>
-                </div>
-                <label className="inline-flex items-center gap-2 text-xs font-extrabold text-slate-800 cursor-pointer select-none px-3 py-1.5 rounded-lg border border-orange-200 bg-[#FFF4EC]">
-                  <input
-                    type="checkbox"
-                    checked={fidelidadeAtivaInput}
-                    onChange={(e) => setFidelidadeAtivaInput(e.target.checked)}
-                    className="w-4 h-4 accent-[#FF6A00] cursor-pointer"
-                  />
-                  <span>{fidelidadeAtivaInput ? 'Programa Ativo' : 'Programa Pausado'}</span>
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Cashback sobre produtos (% · máx {MAX_SAFE_FIDELIDADE_CASHBACK_PCT}%) *
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    required
-                    value={fidelidadeCashbackPctInput}
-                    onChange={(e) => setFidelidadeCashbackPctInput(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Teto máximo do lucro do App (% · máx {MAX_SAFE_FIDELIDADE_TETO_LUCRO_APP_PCT}%) *
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    required
-                    value={fidelidadeTetoLucroPctInput}
-                    onChange={(e) => setFidelidadeTetoLucroPctInput(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Mínimo para resgatar (R$) *
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    required
-                    value={fidelidadeMinResgateInput}
-                    onChange={(e) => setFidelidadeMinResgateInput(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00]"
-                  />
-                </div>
-              </div>
-
-              <div className="rounded-lg bg-emerald-50/70 border border-emerald-200 p-3 text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  Simulação em pedido de <strong>R$ 100,00</strong> (Taxa Loja {formatPctLabel(admPlatformRules.taxaLojaAppPct)}% ={' '}
-                  <strong className="font-mono-num">{formatBRL(simValorApp)}</strong>): Cliente ganha{' '}
-                  <strong className="font-mono-num text-[#FF6A00]">
-                    {simFinalPts} pts ({formatBRL(simCashbackReais)})
-                  </strong>{' '}
-                  · Lucro líquido garantido do App:{' '}
-                  <strong className="font-mono-num text-emerald-700">
-                    {formatBRL(simLucroLiquidoApp)}
-                  </strong>
-                  .
-                </span>
-                <span className="font-mono-num font-bold text-slate-600">
-                  Passivo pendente: {formatBRL(financialAudit.passivoFidelidadePendenteCents / 100)} · Resgatado: {formatBRL(metrics.custoFidelidadeResgatesCents / 100)}
-                </span>
-              </div>
-
-              <button
-                type="submit"
-                disabled={isWorking}
-                className="h-10 px-5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
-              >
-                Salvar Regras de Fidelidade
-              </button>
-            </form>
-          );
-        })()}
-
         {/* 3.7 Auditoria e Correção Retroativa de Saldos BTM */}
         <div className="bg-white border border-orange-200 rounded-xl p-5 space-y-3.5 shadow-xs">
           <div className="flex items-start gap-2.5 border-b border-slate-100 pb-2.5">
@@ -3170,6 +2820,22 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                     </strong>
                   </span>
                 )}
+                {metrics.reservadoPedidosEmAndamentoCents > 0 && (
+                  <span className="px-2.5 py-1 rounded-lg bg-white/15 font-bold">
+                    Reservado em andamento:{' '}
+                    <strong className="font-mono-num tabular-nums">
+                      {formatBRL(metrics.reservadoPedidosEmAndamentoCents / 100)}
+                    </strong>
+                  </span>
+                )}
+                {metrics.reservadoDevolucoesPendentesCents > 0 && (
+                  <span className="px-2.5 py-1 rounded-lg bg-white/15 font-bold">
+                    Devoluções pendentes:{' '}
+                    <strong className="font-mono-num tabular-nums">
+                      {formatBRL(metrics.reservadoDevolucoesPendentesCents / 100)}
+                    </strong>
+                  </span>
+                )}
                 {metrics.aReceberEntregadorCents > 0 && (
                   <span className="px-2.5 py-1 rounded-lg bg-white/15 font-bold">
                     A receber do entregador (Dinheiro):{' '}
@@ -3180,7 +2846,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 )}
               </div>
               <span className="text-[11px] text-orange-100">
-                Lucro do App já desconta repasses, devoluções, fidelidade e saldos dados pelo ADM.
+                Lucro do App já desconta repasses, devoluções e saldos dados pelo ADM.
               </span>
             </div>
           </div>
@@ -3339,14 +3005,23 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
             <div className="bg-white border border-orange-200 rounded-xl p-4 shadow-xs">
               <p className="text-[11px] font-bold uppercase text-[#FF6A00]">
-                Compromissos a Repassar
+                Compromissos + Reservas
               </p>
               <p className="text-xl font-extrabold font-mono-num tabular-nums text-[#FF6A00] mt-1">
                 {formatBRL(financialAudit.totalCompromissosPagarCents / 100)}
               </p>
               <p className="text-[11px] text-slate-500 mt-1">
-                Lojas {formatBRL(metrics.totalPagarLojistasCents / 100)} + Entreg.{' '}
+                Lojas {formatBRL(metrics.totalPagarLojistasCents / 100)} · Entreg.{' '}
                 {formatBRL(metrics.totalPagarEntregadoresCents / 100)}
+                {financialAudit.reservadoPedidosEmAndamentoCents +
+                  financialAudit.reservadoDevolucoesPendentesCents >
+                0
+                  ? ` · Reservas ${formatBRL(
+                      (financialAudit.reservadoPedidosEmAndamentoCents +
+                        financialAudit.reservadoDevolucoesPendentesCents) /
+                        100
+                    )}`
+                  : ''}
               </p>
             </div>
 
@@ -3364,7 +3039,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 {formatBRL(financialAudit.saldoLiquidoLivreCaixaCents / 100)}
               </p>
               <p className="text-[11px] text-slate-500 mt-1">
-                Caixa após quitar todas as lojas e entregadores
+                Caixa livre após quitar lojas, entregadores, andamento e reembolsos
               </p>
             </div>
 
@@ -3385,13 +3060,15 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           {/* Selo de Auditoria Contábil Automática */}
           <div
             className={`rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs ${
-              financialAudit.divergentRows.length === 0
+              financialAudit.divergentRows.length === 0 &&
+              financialAudit.reconciliacaoDiferencaCents === 0
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                 : 'bg-amber-50 border-amber-300 text-amber-900'
             }`}
           >
             <div className="flex items-start gap-2.5">
-              {financialAudit.divergentRows.length === 0 ? (
+              {financialAudit.divergentRows.length === 0 &&
+              financialAudit.reconciliacaoDiferencaCents === 0 ? (
                 <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
               ) : (
                 <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
@@ -3403,7 +3080,13 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                     : `Atenção: ${financialAudit.divergentRows.length} pedido(s) histórico(s) com diferença de centavos em relação ao Total Pago.`}
                 </p>
                 <p className="text-[11px] opacity-90">
-                  Fórmula auditada em cada pedido: <strong>Repasse Loja + Repasse Entregador + Taxa BTM = Total Pago pelo Cliente</strong> (sem valores negativos).
+                  Balanço do Caixa: Livre ({formatBRL(financialAudit.saldoLiquidoLivreCaixaCents / 100)}) + Devedor ({formatBRL(financialAudit.totalSaldoDevedorCents / 100)}) ={' '}
+                  <strong>{formatBRL((financialAudit.saldoLiquidoLivreCaixaCents + financialAudit.totalSaldoDevedorCents) / 100)}</strong>{' '}
+                  · Lucro Líquido − Sócios ={' '}
+                  <strong>{formatBRL(financialAudit.patrimonioLiquidoEsperadoCents / 100)}</strong>
+                  {financialAudit.reconciliacaoDiferencaCents === 0
+                    ? ' · Diferença R$ 0,00'
+                    : ` · Diferença ${formatBRL(financialAudit.reconciliacaoDiferencaCents / 100)}`}
                 </p>
               </div>
             </div>
@@ -3512,7 +3195,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                     </td>
                     <td className="py-2.5 px-3 font-bold text-slate-800">Frete 100% Loja</td>
                     <td className="py-2.5 px-3 text-slate-700 font-mono-num text-[11px]">
-                      Taxa App incide sobre (Subtotal + Frete Próprio − Cupom)
+                      Taxa App incide sobre Subtotal · Frete Próprio 100% da Loja
                     </td>
                     <td className="py-2.5 px-3 text-slate-600 text-[11px]">
                       Repasse Entregador App = R$ 0,00; loja recebe líquido corretamente.
@@ -3551,30 +3234,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                       Estorno ≤ Valor Devolvido · Devolução na loja paga 75% ao entreg.
                     </td>
                     <td className="py-2.5 px-3 text-slate-600 text-[11px]">
-                      Nunca desconta dobrado em reembolso parcial; se já foi pago, lança em Saldo Devedor.
-                    </td>
-                  </tr>
-                  <tr className="hover:bg-orange-50/20">
-                    <td className="py-2.5 px-3 font-extrabold text-slate-900">
-                      Programa de Fidelidade
-                    </td>
-                    <td className="py-2.5 px-3 font-bold text-[#FF6A00]">
-                      {admPlatformRules.fidelidadeAtiva
-                        ? `${formatPctLabel(admPlatformRules.fidelidadeCashbackPct)}% (teto ${formatPctLabel(admPlatformRules.fidelidadeTetoLucroAppPct)}% lucro)`
-                        : 'Pausado'}
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-700 font-mono-num text-[11px]">
-                      min(Produtos Dinheiro Novo × {formatPctLabel(admPlatformRules.fidelidadeCashbackPct)}%, Taxa BTM × {formatPctLabel(admPlatformRules.fidelidadeTetoLucroAppPct)}%)
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-600 text-[11px]">
-                      Exclui frete, cupom e Saldo BTM; resgate entra como SAÍDA no Caixa. Pendente:{' '}
-                      <strong className="font-mono-num text-slate-800">
-                        {formatBRL(financialAudit.passivoFidelidadePendenteCents / 100)}
-                      </strong>{' '}
-                      · Resgatado:{' '}
-                      <strong className="font-mono-num text-slate-800">
-                        {formatBRL(metrics.custoFidelidadeResgatesCents / 100)}
-                      </strong>.
+                      Nunca desconta gorjeta nem cobra dobrado; se já foi pago, lança em Saldo Devedor.
                     </td>
                   </tr>
                 </tbody>
@@ -4468,8 +4128,8 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   const mov = movimentacoes.find(
                     (m) => m.tipo === 'DEVOLUCAO_CLIENTE' && m.pedidoId === p.id
                   );
-                  const isRefunded = p.status === 'DEVOLVIDO' || Boolean(mov);
-                  const elig = getPedidoRefundEligibility(p);
+                  const isRefunded = Boolean(mov);
+                  const elig = getPedidoRefundEligibility(p, isRefunded);
                   const isInvalidUnpaidRefund = Boolean(mov) && !elig.wasPaid;
                   return (
                     <tr key={p.id} className="hover:bg-orange-50/30">
@@ -4630,7 +4290,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 <option value="TODOS">Tipo: Todas movimentações</option>
                 <option value="ENTRADA">Somente Entradas em Caixa</option>
                 <option value="A_RECEBER">Somente A receber do entregador</option>
-                <option value="SAIDA">Somente Saídas (Repasses, Saldos e Fidelidade)</option>
+                <option value="SAIDA">Somente Saídas (Repasses e Saldos)</option>
                 <option value="DEVOLUCAO">Somente Devoluções</option>
               </select>
             </div>

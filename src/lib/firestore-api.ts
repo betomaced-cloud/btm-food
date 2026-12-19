@@ -83,23 +83,26 @@ import {
   LOJA_LOCKED_BY_DRIVER_ERROR,
   applySignedDeltaToReceberDevedor,
   clampLojaInactivityMinutes,
+  computeCaixaFinancialSnapshot,
   computeCardInstallmentDetails,
   didPedidoReceiveOnlinePayment,
   formatCaixaFormaFromPedido,
   canClienteCancelPedido,
+  getPedidoCaixaInflowCents,
   getPedidoCashDueCents,
   getPedidoEffectiveTotalCents,
   getPedidoRefundEligibility,
+  getPedidoSettledPartyDeltas,
   isCaixaSaldoCompromissoTipo,
-  isOrderEligibleForLoyaltyPoints,
   isPedidoCashInDriverHand,
   isPedidoConfirmedPaid,
+  isPedidoDriverCashPending,
   isPedidoLockedByAppDriver,
   parseAtendimentoSaldoMovs,
+  parseCaixaAjusteFinanceiro,
   parseCaixaMovimentacoes,
   parseCaixaResetAtMs,
   areSameCity,
-  calculateOrderLoyaltyPoints,
   calculateOrderPricing,
   getLojaFreteProprio,
   evaluateOrderWeightRules,
@@ -877,37 +880,65 @@ function buildPedidoCaixaEntradaMov(
   if (!isPedidoConfirmedPaid(pedido)) return null;
   const totalCents = getPedidoEffectiveTotalCents(pedido);
   if (totalCents <= 0) return null;
-  const valorStr = fromCents(totalCents).toFixed(2);
-  const valorBr = valorStr.replace('.', ',');
+  const inflowCents = getPedidoCaixaInflowCents(pedido);
+  const cashDueCents = getPedidoCashDueCents(pedido);
+  const driverCashPending = isPedidoDriverCashPending(pedido);
+
+  // Retirada/Entrega Própria 100% em dinheiro não entra no Caixa nem em "A receber do entregador"
+  // (a taxa do App é descontada automaticamente do saldoReceber/saldoDevedor da loja na entrega).
+  if (inflowCents <= 0 && !driverCashPending) {
+    return null;
+  }
+
+  const totalStr = fromCents(totalCents).toFixed(2);
   const clienteNome = String(pedido.clienteNome || 'Cliente').trim() || 'Cliente';
   const lojaNome = loja?.nome || `Loja #${pedido.lojaId}`;
   const formaPagamento = formatCaixaFormaFromPedido(pedido);
-  const isCash = getPedidoCashDueCents(pedido) > 0;
-  const isCashStorePickup =
-    isCash &&
-    (pedido.tipoEntrega === 'RETIRADA' || pedido.entregadorOrigem === 'PROPRIO');
-  const cashDueCents = getPedidoCashDueCents(pedido);
-  const cashDueBr = fromCents(cashDueCents).toFixed(2).replace('.', ',');
 
+  if (inflowCents > 0) {
+    const inflowStr = fromCents(inflowCents).toFixed(2);
+    const inflowBr = inflowStr.replace('.', ',');
+    const partialCashNote =
+      cashDueCents > 0
+        ? ` (Saldo BTM R$ ${inflowBr} no Caixa + R$ ${fromCents(cashDueCents)
+            .toFixed(2)
+            .replace('.', ',')} em dinheiro)`
+        : '';
+    return {
+      id: `cx-ped-${pedido.id}`,
+      tipo: 'ENTRADA_PEDIDO',
+      direcao: 'ENTRADA',
+      valor: inflowStr,
+      dataHora: pedido.createdAt || nowIso(),
+      quemFez: clienteNome,
+      paraQuem: `Caixa BTMFood / ${lojaNome}`,
+      motivo: `Entrada - Pedido #${pedido.id} - Cliente ${clienteNome} - R$ ${inflowBr}${partialCashNote}`,
+      formaPagamento: cashDueCents > 0 ? 'Saldo' : formaPagamento,
+      status: 'RECEBIDO',
+      alvoId: pedido.clienteId ?? null,
+      alvoTipo: 'CLIENTE',
+      pedidoId: pedido.id,
+      lojaId: pedido.lojaId,
+      lojaNome,
+      cidade: loja?.cidade || '',
+      clienteNome,
+      valorClientePago: totalStr,
+    };
+  }
+
+  const cashDueStr = fromCents(cashDueCents).toFixed(2);
+  const cashDueBr = cashDueStr.replace('.', ',');
   return {
     id: `cx-ped-${pedido.id}`,
-    tipo: isCash ? 'A_RECEBER_ENTREGADOR' : 'ENTRADA_PEDIDO',
+    tipo: 'A_RECEBER_ENTREGADOR',
     direcao: 'ENTRADA',
-    valor: valorStr,
+    valor: cashDueStr,
     dataHora: pedido.createdAt || nowIso(),
     quemFez: clienteNome,
-    paraQuem: isCashStorePickup
-      ? `Retirada em dinheiro · Taxa descontada da loja ${lojaNome}`
-      : isCash
-      ? `A receber do entregador / ${lojaNome}`
-      : `Caixa BTMFood / ${lojaNome}`,
-    motivo: isCashStorePickup
-      ? `Retirada em dinheiro - Pedido #${pedido.id} - Cliente ${clienteNome} - Cobrar R$ ${cashDueBr} na loja (taxa descontada do saldo)`
-      : isCash
-      ? `A receber do entregador - Pedido #${pedido.id} - Cliente ${clienteNome} - R$ ${valorBr}`
-      : `Entrada - Pedido #${pedido.id} - Cliente ${clienteNome} - R$ ${valorBr}`,
+    paraQuem: `A receber do entregador / ${lojaNome}`,
+    motivo: `A receber do entregador - Pedido #${pedido.id} - Cliente ${clienteNome} - R$ ${cashDueBr}`,
     formaPagamento,
-    status: isCash ? 'A_RECEBER_ENTREGADOR' : 'RECEBIDO',
+    status: 'A_RECEBER_ENTREGADOR',
     alvoId: pedido.clienteId ?? null,
     alvoTipo: 'CLIENTE',
     pedidoId: pedido.id,
@@ -915,7 +946,7 @@ function buildPedidoCaixaEntradaMov(
     lojaNome,
     cidade: loja?.cidade || '',
     clienteNome,
-    valorClientePago: valorStr,
+    valorClientePago: totalStr,
   };
 }
 
@@ -974,6 +1005,41 @@ async function removePedidoCaixaEntradaFirestore(pedidoId: number): Promise<void
   }
 }
 
+async function syncCancelledPedidoCaixaEntradaFirestore(pedido: Pedido): Promise<void> {
+  const paidInCaixaCents = didPedidoReceiveOnlinePayment(pedido)
+    ? getPedidoRefundEligibility(pedido).paidInCaixaCents
+    : 0;
+  if (paidInCaixaCents <= 0) {
+    await removePedidoCaixaEntradaFirestore(pedido.id);
+    return;
+  }
+  const cfgs = await getConfiguracoesFirestore();
+  const existing = parseCaixaMovimentacoes(cfgs);
+  const paidStr = fromCents(paidInCaixaCents).toFixed(2);
+  let changed = false;
+  const updated = existing.map((m) => {
+    if (
+      m.pedidoId &&
+      Number(m.pedidoId) === pedido.id &&
+      m.tipo === 'ENTRADA_PEDIDO' &&
+      toCents(m.valor) !== paidInCaixaCents
+    ) {
+      changed = true;
+      return {
+        ...m,
+        valor: paidStr,
+        motivo: `Entrada (Pix/Cartão aguardando devolução) - Pedido #${pedido.id} - R$ ${paidStr.replace('.', ',')}`,
+      };
+    }
+    return m;
+  });
+  if (changed) {
+    await upsertConfiguracoesFirestore([
+      { chave: CAIXA_MOVIMENTACOES_CONFIG_KEY, valor: JSON.stringify(updated) },
+    ]);
+  }
+}
+
 function computeConfirmedCaixaBalanceCents(
   allPedidos: Pedido[],
   movimentacoes: CaixaMovimentacao[],
@@ -984,65 +1050,18 @@ function computeConfirmedCaixaBalanceCents(
   devolucoesCents: number;
   saldoCents: number;
 } {
-  const pedidosById = new Map<number, Pedido>();
-  for (const p of allPedidos) {
-    pedidosById.set(p.id, p);
-  }
-  const persistedEntradaPedidoIds = new Set<number>();
-  let entradasCents = 0;
-  let saidasCents = 0;
-  let devolucoesCents = 0;
-
-  for (const m of movimentacoes) {
-    const valCents = Math.max(0, toCents(m.valor));
-    if (isCaixaSaldoCompromissoTipo(m.tipo)) {
-      // Compromisso em saldoReceber (Loja/Entregador) afeta Lucro e A Pagar, não duplica saída física antes do Pix
-      continue;
-    }
-    if (m.tipo === 'ENTRADA_PEDIDO') {
-      const linked = m.pedidoId ? pedidosById.get(Number(m.pedidoId)) : undefined;
-      if (linked && linked.status === 'CANCELADO' && !didPedidoReceiveOnlinePayment(linked)) {
-        continue;
-      }
-      if (m.pedidoId) persistedEntradaPedidoIds.add(Number(m.pedidoId));
-      entradasCents += valCents;
-    } else if (m.tipo === 'A_RECEBER_ENTREGADOR') {
-      const linked = m.pedidoId ? pedidosById.get(Number(m.pedidoId)) : undefined;
-      if (linked && linked.status === 'CANCELADO') continue;
-      if (m.pedidoId) persistedEntradaPedidoIds.add(Number(m.pedidoId));
-      // Dinheiro com entregador não entra em saldo disponível em caixa ainda
-    } else if (m.direcao === 'ENTRADA') {
-      entradasCents += valCents;
-    } else if (m.direcao === 'SAIDA') {
-      saidasCents += valCents;
-    } else if (m.direcao === 'DEVOLUCAO') {
-      devolucoesCents += valCents;
-    }
-  }
-
-  for (const p of allPedidos) {
-    if (resetAtMs > 0) {
-      const pMs = Date.parse(p.createdAt || '');
-      if (Number.isFinite(pMs) && pMs <= resetAtMs) continue;
-    }
-    if (persistedEntradaPedidoIds.has(p.id)) continue;
-    if (p.status === 'CANCELADO') {
-      // Se o cliente pagou Pix/Cartão antes de cancelar, o valor entrou no Caixa até ser devolvido
-      if (didPedidoReceiveOnlinePayment(p)) {
-        entradasCents += getPedidoRefundEligibility(p).paidInCaixaCents;
-      }
-      continue;
-    }
-    if (!isPedidoConfirmedPaid(p)) continue;
-    if (isPedidoCashInDriverHand(p)) continue;
-    entradasCents += getPedidoEffectiveTotalCents(p);
-  }
-
+  const snap = computeCaixaFinancialSnapshot({
+    pedidos: allPedidos,
+    lojas: [],
+    entregadores: [],
+    movimentacoes,
+    resetAtMs,
+  });
   return {
-    entradasCents,
-    saidasCents,
-    devolucoesCents,
-    saldoCents: entradasCents - saidasCents - devolucoesCents,
+    entradasCents: snap.entradasCents,
+    saidasCents: snap.saidasCents,
+    devolucoesCents: snap.devolucoesCents,
+    saldoCents: snap.saldoEmCaixaCents,
   };
 }
 
@@ -2251,6 +2270,22 @@ export async function executeFirestoreApi<T = unknown>(
       throw new Error(`${tipo === 'LOJA' ? 'Loja' : 'Entregador'} não encontrado.`);
     }
 
+    const [cfgsPre, allPedidosPre] =
+      action === 'PAGAR'
+        ? await Promise.all([
+            getConfiguracoesFirestore(),
+            listCollection<Pedido>('pedidos', 1000),
+          ])
+        : [[], []];
+    const balancePre =
+      action === 'PAGAR'
+        ? computeConfirmedCaixaBalanceCents(
+            allPedidosPre,
+            parseCaixaMovimentacoes(cfgsPre),
+            parseCaixaResetAtMs(cfgsPre)
+          )
+        : null;
+
     const targetRef = doc(db, colName, found.docId);
     const settledCents = await runTransaction(db, async (tx) => {
       const snap = await tx.get(targetRef);
@@ -2267,17 +2302,35 @@ export async function executeFirestoreApi<T = unknown>(
       const freshTotalPagoCents = Math.max(0, toCents(fresh.totalPago));
 
       if (action === 'PAGAR') {
+        // Compensa eventual saldoDevedor antes de liberar repasse (impede pagar bruto com débito pendente)
+        const offsetCents = Math.min(freshReceberCents, freshDevedorCents);
+        const netReceberCents = freshReceberCents - offsetCents;
+        const nextDevedorAfterOffset = freshDevedorCents - offsetCents;
         const payCents =
           requestedAmount !== undefined && Number.isFinite(requestedAmount) && requestedAmount > 0
-            ? Math.min(freshReceberCents, toCents(requestedAmount))
-            : freshReceberCents;
+            ? Math.min(netReceberCents, toCents(requestedAmount))
+            : netReceberCents;
         if (payCents <= 0) {
-          throw new Error('Não há saldo a pagar para este cadastro.');
+          throw new Error(
+            offsetCents > 0
+              ? 'O saldo a receber é totalmente compensado pelo saldo devedor pendente.'
+              : 'Não há saldo a pagar para este cadastro.'
+          );
+        }
+        if (balancePre && balancePre.saldoCents < payCents) {
+          throw new Error(
+            `Pagamento bloqueado: saldo confirmado em Caixa insuficiente (disponível: R$ ${fromCents(
+              balancePre.saldoCents
+            )
+              .toFixed(2)
+              .replace('.', ',')}).`
+          );
         }
         tx.set(
           targetRef,
           {
-            saldoReceber: fromCents(Math.max(0, freshReceberCents - payCents)).toFixed(2),
+            saldoReceber: fromCents(Math.max(0, netReceberCents - payCents)).toFixed(2),
+            saldoDevedor: fromCents(nextDevedorAfterOffset).toFixed(2),
             totalPago: fromCents(freshTotalPagoCents + payCents).toFixed(2),
             updatedAt: nowIso(),
           },
@@ -2574,6 +2627,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/adm/caixa/pagar' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem realizar pagamentos pelo Caixa.');
     const pinValid = await verifyCaixaPinFirestore(body.pin);
     if (!pinValid) {
       throw new Error('PIN de pagamento (4 dígitos) incorreto.');
@@ -2598,6 +2652,7 @@ export async function executeFirestoreApi<T = unknown>(
         nome: string;
         cidade?: string;
         saldoReceber?: string;
+        saldoDevedor?: string;
         totalPago?: string;
       }>(colName, id),
       listCollection<Pedido>('pedidos', 1000),
@@ -2608,17 +2663,22 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     const curReceberCents = Math.max(0, toCents(found.data.saldoReceber));
-    const curTotalPagoCents = Math.max(0, toCents(found.data.totalPago));
+    const curDevedorCents = Math.max(0, toCents(found.data.saldoDevedor));
+    const netReceberCents = Math.max(0, curReceberCents - curDevedorCents);
     const requestedValor =
       body.valor !== undefined && body.valor !== null && body.valor !== ''
         ? Number(String(body.valor).replace(',', '.'))
         : undefined;
     const payCents =
       requestedValor !== undefined && Number.isFinite(requestedValor) && requestedValor > 0
-        ? Math.min(curReceberCents, toCents(requestedValor))
-        : curReceberCents;
+        ? Math.min(netReceberCents, toCents(requestedValor))
+        : netReceberCents;
     if (payCents <= 0) {
-      throw new Error('Não há saldo a pagar para este cadastro.');
+      throw new Error(
+        curDevedorCents > 0 && curReceberCents > 0
+          ? 'O saldo a receber é compensado pelo saldo devedor pendente deste cadastro.'
+          : 'Não há saldo a pagar para este cadastro.'
+      );
     }
 
     const existing = parseCaixaMovimentacoes(cfgs);
@@ -2658,7 +2718,7 @@ export async function executeFirestoreApi<T = unknown>(
       clienteNome: String(p.clienteNome || 'Cliente').trim() || 'Cliente',
       valorTotal: fromCents(getPedidoEffectiveTotalCents(p)).toFixed(2),
       formaPagamento: formatCaixaFormaFromPedido(p),
-      entrouNoCaixa: !isPedidoCashInDriverHand(p),
+      entrouNoCaixa: getPedidoCaixaInflowCents(p) > 0,
     }));
     const clientePrincipal = pedidosRef[0]?.clienteNome || '';
     const clienteResumo =
@@ -2678,18 +2738,23 @@ export async function executeFirestoreApi<T = unknown>(
       }
       const freshData = freshSnap.data() as {
         saldoReceber?: string;
+        saldoDevedor?: string;
         totalPago?: string;
       };
       const freshReceberCents = Math.max(0, toCents(freshData.saldoReceber));
+      const freshDevedorCents = Math.max(0, toCents(freshData.saldoDevedor));
       const freshTotalPagoCents = Math.max(0, toCents(freshData.totalPago));
-      const actualPayCents = Math.min(freshReceberCents, payCents);
+      const offsetCents = Math.min(freshReceberCents, freshDevedorCents);
+      const freshNetReceber = freshReceberCents - offsetCents;
+      const actualPayCents = Math.min(freshNetReceber, payCents);
       if (actualPayCents <= 0) {
-        throw new Error('Este saldo já foi pago. Atualize a tela.');
+        throw new Error('Este saldo já foi pago ou compensado. Atualize a tela.');
       }
       tx.set(
         targetRef,
         {
-          saldoReceber: fromCents(Math.max(0, freshReceberCents - actualPayCents)).toFixed(2),
+          saldoReceber: fromCents(Math.max(0, freshNetReceber - actualPayCents)).toFixed(2),
+          saldoDevedor: fromCents(Math.max(0, freshDevedorCents - offsetCents)).toFixed(2),
           totalPago: fromCents(freshTotalPagoCents + actualPayCents).toFixed(2),
         },
         { merge: true }
@@ -2745,6 +2810,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/adm/caixa/receber-debito' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem registrar recebimento de débito no Caixa.');
     const pinValid = await verifyCaixaPinFirestore(body.pin);
     if (!pinValid) {
       throw new Error('PIN de pagamento (4 dígitos) incorreto.');
@@ -2939,10 +3005,7 @@ export async function executeFirestoreApi<T = unknown>(
         throw new Error('Pedido não encontrado.');
       }
       const freshPedido = pSnap.data() as Pedido;
-      if (freshPedido.devolucaoStatus === 'DEVOLVIDO' || freshPedido.status === 'DEVOLVIDO') {
-        throw new Error(`O Pedido #${pedido.id} já foi devolvido/reembolsado.`);
-      }
-      const freshRefundElig = getPedidoRefundEligibility(freshPedido);
+      const freshRefundElig = getPedidoRefundEligibility(freshPedido, false);
       if (!freshRefundElig.canRefund || freshRefundElig.refundableCents <= 0) {
         throw new Error(
           freshRefundElig.blockedReason ||
@@ -2960,74 +3023,74 @@ export async function executeFirestoreApi<T = unknown>(
         updatedAt: ts,
       };
 
-      // Rateio exato do reembolso: a soma abatida da loja + entregador NUNCA excede o valor devolvido ao cliente.
-      // Se loja ou entregador já receberam repasse (saldoReceber insuficiente), o restante vai para saldoDevedor
-      // para evitar prejuízo silencioso no Caixa.
+      // Rateio exato do reembolso (Zero Prejuízo):
+      // - Desconta da loja apenas o valor líquido que ela efetivamente recebeu (considerando taxa de espera).
+      // - Desconta do entregador apenas o frete/espera recebido (NUNCA mexe na gorjeta do entregador e
+      //   preserva os 75% de retorno caso o pedido já tenha sido devolvido fisicamente à loja).
+      // - Mantém pagoLoja/pagoEntregador como registro histórico para auditoria exata no Caixa.
+      const settledFresh = getPedidoSettledPartyDeltas(freshPedido);
       let remainingRefundCents = valorDevolucaoCents;
 
-      // Só desconta do lojista se o pedido JÁ havia sido creditado para a loja (impede descontar de outros pedidos!)
-      const pedidoValorLojaCents = Math.max(0, toCents(freshPedido.valorLoja));
+      const storeReversalCapCents = Math.max(
+        0,
+        Math.max(0, toCents(freshPedido.valorLoja)) - settledFresh.waitFeeCents
+      );
       if (
         freshPedido.pagoLoja &&
         lojaRef &&
         lSnap?.exists() &&
-        pedidoValorLojaCents > 0 &&
+        storeReversalCapCents > 0 &&
         remainingRefundCents > 0
       ) {
-        txDescontoLojistaCents = Math.min(remainingRefundCents, pedidoValorLojaCents);
+        txDescontoLojistaCents = Math.min(remainingRefundCents, storeReversalCapCents);
         remainingRefundCents = Math.max(0, remainingRefundCents - txDescontoLojistaCents);
         const lData = lSnap.data() as Loja;
-        const curLojaSaldo = Math.max(0, toCents(lData.saldoReceber));
-        const curLojaDevedor = Math.max(0, toCents(lData.saldoDevedor));
-        const deductedFromSaldo = Math.min(curLojaSaldo, txDescontoLojistaCents);
-        const remainingDebit = Math.max(0, txDescontoLojistaCents - deductedFromSaldo);
+        const settledStoreRev = applySignedDeltaToReceberDevedor(
+          Math.max(0, toCents(lData.saldoReceber)),
+          Math.max(0, toCents(lData.saldoDevedor)),
+          -txDescontoLojistaCents
+        );
         tx.set(
           lojaRef,
           {
-            saldoReceber: fromCents(Math.max(0, curLojaSaldo - deductedFromSaldo)).toFixed(2),
-            ...(remainingDebit > 0
-              ? { saldoDevedor: fromCents(curLojaDevedor + remainingDebit).toFixed(2) }
-              : {}),
+            saldoReceber: fromCents(settledStoreRev.nextReceberCents).toFixed(2),
+            saldoDevedor: fromCents(settledStoreRev.nextDevedorCents).toFixed(2),
             updatedAt: ts,
           },
           { merge: true }
         );
-        pedidoPatch.pagoLoja = false;
       }
 
-      // Só desconta do entregador o saldo restante do reembolso e apenas se o pedido JÁ havia sido creditado
-      const pedidoValorDriverCents = Math.max(0, toCents(freshPedido.valorEntregador));
-      const pedidoTipCents = freshPedido.gorjetaPaga ? Math.max(0, toCents(freshPedido.gorjetaEntregador)) : 0;
-      const totalDriverCreditedCents =
-        (freshPedido.pagoEntregador ? pedidoValorDriverCents : 0) + pedidoTipCents;
+      const isAlreadyPhysicalReturn = freshPedido.status === 'DEVOLVIDO';
+      const driverReversalCapCents =
+        freshPedido.pagoEntregador && !isAlreadyPhysicalReturn
+          ? Math.max(0, toCents(freshPedido.valorEntregador)) +
+            (freshPedido.entregadorOrigem !== 'PROPRIO' ? settledFresh.waitFeeCents : 0)
+          : 0;
       if (
         freshPedido.entregadorId &&
         entRef &&
         eSnap?.exists() &&
-        totalDriverCreditedCents > 0 &&
+        driverReversalCapCents > 0 &&
         remainingRefundCents > 0
       ) {
         const eData = eSnap.data() as Entregador;
-        const curEntSaldo = Math.max(0, toCents(eData.saldoReceber));
-        const curEntDevedor = Math.max(0, toCents(eData.saldoDevedor));
-        txDescontoEntregadorCents = Math.min(remainingRefundCents, totalDriverCreditedCents);
+        txDescontoEntregadorCents = Math.min(remainingRefundCents, driverReversalCapCents);
         remainingRefundCents = Math.max(0, remainingRefundCents - txDescontoEntregadorCents);
-        const deductedEntFromSaldo = Math.min(curEntSaldo, txDescontoEntregadorCents);
-        const entRemainingDebit = Math.max(0, txDescontoEntregadorCents - deductedEntFromSaldo);
+        const settledEntRev = applySignedDeltaToReceberDevedor(
+          Math.max(0, toCents(eData.saldoReceber)),
+          Math.max(0, toCents(eData.saldoDevedor)),
+          -txDescontoEntregadorCents
+        );
         tx.set(
           entRef,
           {
-            saldoReceber: fromCents(Math.max(0, curEntSaldo - deductedEntFromSaldo)).toFixed(2),
-            ...(entRemainingDebit > 0
-              ? { saldoDevedor: fromCents(curEntDevedor + entRemainingDebit).toFixed(2) }
-              : {}),
+            saldoReceber: fromCents(settledEntRev.nextReceberCents).toFixed(2),
+            saldoDevedor: fromCents(settledEntRev.nextDevedorCents).toFixed(2),
             updatedAt: ts,
           },
           { merge: true }
         );
-        if (freshPedido.pagoEntregador) {
-          pedidoPatch.pagoEntregador = false;
-        }
       }
 
       // Se devolução for em Crédito no App, credita atomicamente em clientes + users + extrato
@@ -3262,32 +3325,38 @@ export async function executeFirestoreApi<T = unknown>(
 
       if (descLojaCents > 0 && lojaRef && lSnap?.exists()) {
         const lData = lSnap.data() as Loja;
-        const curDevedor = Math.max(0, toCents(lData.saldoDevedor));
-        if (curDevedor > 0) {
-          tx.set(
-            lojaRef,
-            {
-              saldoDevedor: fromCents(Math.max(0, curDevedor - descLojaCents)).toFixed(2),
-              updatedAt: ts,
-            },
-            { merge: true }
-          );
-        }
+        const restoredLoja = applySignedDeltaToReceberDevedor(
+          Math.max(0, toCents(lData.saldoReceber)),
+          Math.max(0, toCents(lData.saldoDevedor)),
+          descLojaCents
+        );
+        tx.set(
+          lojaRef,
+          {
+            saldoReceber: fromCents(restoredLoja.nextReceberCents).toFixed(2),
+            saldoDevedor: fromCents(restoredLoja.nextDevedorCents).toFixed(2),
+            updatedAt: ts,
+          },
+          { merge: true }
+        );
       }
 
       if (descEntCents > 0 && entRef && eSnap?.exists()) {
         const eData = eSnap.data() as Entregador;
-        const curDevedor = Math.max(0, toCents(eData.saldoDevedor));
-        if (curDevedor > 0) {
-          tx.set(
-            entRef,
-            {
-              saldoDevedor: fromCents(Math.max(0, curDevedor - descEntCents)).toFixed(2),
-              updatedAt: ts,
-            },
-            { merge: true }
-          );
-        }
+        const restoredEnt = applySignedDeltaToReceberDevedor(
+          Math.max(0, toCents(eData.saldoReceber)),
+          Math.max(0, toCents(eData.saldoDevedor)),
+          descEntCents
+        );
+        tx.set(
+          entRef,
+          {
+            saldoReceber: fromCents(restoredEnt.nextReceberCents).toFixed(2),
+            saldoDevedor: fromCents(restoredEnt.nextDevedorCents).toFixed(2),
+            updatedAt: ts,
+          },
+          { merge: true }
+        );
       }
 
       if (pedidoRef && pSnap?.exists()) {
@@ -4128,21 +4197,63 @@ export async function executeFirestoreApi<T = unknown>(
 
     let novoSaldo: string | undefined;
     if (isCard && Number.isFinite(clienteId) && clienteId > 0) {
-      const cli = await findDocById<Cliente>('clientes', clienteId);
+      const cli = await resolveClienteDocForSaldo(clienteId);
       if (cli) {
         const cliRef = doc(db, 'clientes', cli.docId);
+        const resolvedUid = String(
+          cli.data.uid || cli.data.authUid || auth.currentUser?.uid || ''
+        ).trim();
+        const userRef = resolvedUid ? doc(db, 'users', resolvedUid) : null;
+        const ledgerRef = doc(db, 'transacoesSaldo', `recarga_${id}`);
+        const tsRec = nowIso();
         novoSaldo = await runTransaction(db, async (tx) => {
-          const snap = await tx.get(cliRef);
+          const [snap, lockSnap] = await Promise.all([
+            tx.get(cliRef),
+            tx.get(ledgerRef),
+          ]);
           const curCents = snap.exists()
-            ? Math.max(0, toCents((snap.data() as Cliente).saldoCreditos))
+            ? readSaldoCentsFromClienteDoc(
+                snap.data() as Partial<Cliente & { saldoBTM?: number | string }>
+              )
             : 0;
+          if (lockSnap.exists()) {
+            return fromCents(curCents).toFixed(2);
+          }
           const nextCents = curCents + toCents(valor);
-          const next = fromCents(nextCents).toFixed(2);
+          const nextNum = fromCents(nextCents);
+          const next = nextNum.toFixed(2);
           tx.set(
             cliRef,
-            { saldoCreditos: next, saldoBTM: fromCents(nextCents), updatedAt: nowIso() },
+            { saldoCreditos: next, saldoBTM: nextNum, updatedAt: tsRec },
             { merge: true }
           );
+          if (userRef) {
+            tx.set(
+              userRef,
+              { saldoCreditos: next, saldoBTM: nextNum, updatedAt: tsRec },
+              { merge: true }
+            );
+          }
+          const ledgerPayload = {
+            id: `recarga_${id}`,
+            tipo: 'recarga_cartao',
+            clienteId: cli.data.id ?? clienteId,
+            clienteDocId: cli.docId,
+            userId: resolvedUid || null,
+            valorCreditado: valor,
+            saldoAntes: fromCents(curCents),
+            saldoDepois: nextNum,
+            descricao: `Recarga Carteira (Cartão) - +R$ ${valor.toFixed(2).replace('.', ',')} - Saldo atual R$ ${next.replace('.', ',')}`,
+            data: tsRec,
+            createdAt: tsRec,
+          };
+          tx.set(ledgerRef, ledgerPayload);
+          if (resolvedUid) {
+            tx.set(
+              doc(db, 'users', resolvedUid, 'extratoSaldo', `recarga_${id}`),
+              ledgerPayload
+            );
+          }
           return next;
         });
       }
@@ -4203,14 +4314,18 @@ export async function executeFirestoreApi<T = unknown>(
     const existingPre = await readJsonConfigArray<WalletRechargeRecord>(WALLET_TOPUPS_CONFIG_KEY);
     const targetPre = existingPre.find((r) => r.id === recId);
     if (!targetPre) throw new Error('Recarga não encontrada.');
-    const cli = await findDocById<Cliente>('clientes', targetPre.clienteId);
+    const cli = await resolveClienteDocForSaldo(targetPre.clienteId);
     if (!cli) throw new Error('Cliente não encontrado para creditar a recarga.');
     const cliRef = doc(db, 'clientes', cli.docId);
+    const resolvedUid = String(cli.data.uid || cli.data.authUid || '').trim();
+    const userRef = resolvedUid ? doc(db, 'users', resolvedUid) : null;
+    const ledgerRef = doc(db, 'transacoesSaldo', `recarga_${recId}`);
 
     const confirmRes = await runTransaction(db, async (tx) => {
-      const [cfgSnap, cliSnap] = await Promise.all([
+      const [cfgSnap, cliSnap, lockSnap] = await Promise.all([
         tx.get(topupCfgRef),
         tx.get(cliRef),
+        tx.get(ledgerRef),
       ]);
       const rawVal = cfgSnap.exists()
         ? String((cfgSnap.data() as Configuracao).valor ?? '[]')
@@ -4225,9 +4340,11 @@ export async function executeFirestoreApi<T = unknown>(
       const target = list.find((r) => r.id === recId);
       if (!target) throw new Error('Recarga não encontrada.');
       const curSaldoCents = cliSnap.exists()
-        ? Math.max(0, toCents((cliSnap.data() as Cliente).saldoCreditos))
+        ? readSaldoCentsFromClienteDoc(
+            cliSnap.data() as Partial<Cliente & { saldoBTM?: number | string }>
+          )
         : 0;
-      if (target.status === 'APROVADO') {
+      if (target.status === 'APROVADO' || lockSnap.exists()) {
         return {
           payment: target,
           novoSaldo: fromCents(curSaldoCents).toFixed(2),
@@ -4236,12 +4353,14 @@ export async function executeFirestoreApi<T = unknown>(
       if (target.status === 'CANCELADO') {
         throw new Error('Este PIX de recarga expirou. Gere um novo código PIX.');
       }
+      const tsRec = nowIso();
       const nextSaldoCents = curSaldoCents + toCents(target.valor);
-      const nextSaldo = fromCents(nextSaldoCents).toFixed(2);
+      const nextSaldoNum = fromCents(nextSaldoCents);
+      const nextSaldo = nextSaldoNum.toFixed(2);
       const approvedPayment: WalletRechargeRecord = {
         ...target,
         status: 'APROVADO',
-        aprovadoEm: nowIso(),
+        aprovadoEm: tsRec,
       };
       const updated = list.map((r) => (r.id === recId ? approvedPayment : r));
       tx.set(
@@ -4249,15 +4368,42 @@ export async function executeFirestoreApi<T = unknown>(
         {
           chave: WALLET_TOPUPS_CONFIG_KEY,
           valor: JSON.stringify(updated),
-          updatedAt: nowIso(),
+          updatedAt: tsRec,
         },
         { merge: true }
       );
       tx.set(
         cliRef,
-        { saldoCreditos: nextSaldo, saldoBTM: fromCents(nextSaldoCents), updatedAt: nowIso() },
+        { saldoCreditos: nextSaldo, saldoBTM: nextSaldoNum, updatedAt: tsRec },
         { merge: true }
       );
+      if (userRef) {
+        tx.set(
+          userRef,
+          { saldoCreditos: nextSaldo, saldoBTM: nextSaldoNum, updatedAt: tsRec },
+          { merge: true }
+        );
+      }
+      const ledgerPayload = {
+        id: `recarga_${recId}`,
+        tipo: 'recarga_pix',
+        clienteId: cli.data.id ?? target.clienteId,
+        clienteDocId: cli.docId,
+        userId: resolvedUid || null,
+        valorCreditado: target.valor,
+        saldoAntes: fromCents(curSaldoCents),
+        saldoDepois: nextSaldoNum,
+        descricao: `Recarga Carteira (Pix) - +R$ ${Number(target.valor).toFixed(2).replace('.', ',')} - Saldo atual R$ ${nextSaldo.replace('.', ',')}`,
+        data: tsRec,
+        createdAt: tsRec,
+      };
+      tx.set(ledgerRef, ledgerPayload);
+      if (resolvedUid) {
+        tx.set(
+          doc(db, 'users', resolvedUid, 'extratoSaldo', `recarga_${recId}`),
+          ledgerPayload
+        );
+      }
       return { payment: approvedPayment, novoSaldo: nextSaldo };
     });
 
@@ -4333,24 +4479,65 @@ export async function executeFirestoreApi<T = unknown>(
       const ok = await verifyAdmMasterPassword(String(body.admPassword));
       if (!ok) throw new Error('Senha ADM incorreta.');
     }
-    const found = await findDocById<Socio>('socios', id);
+    const [found, cfgsSocio, allPedidosSocio, lojasSocio, entsSocio] = await Promise.all([
+      findDocById<Socio>('socios', id),
+      getConfiguracoesFirestore(),
+      listCollection<Pedido>('pedidos', 1000),
+      listCollection<Loja>('lojas', 500),
+      listCollection<Entregador>('entregadores', 500),
+    ]);
     if (!found) throw new Error('Sócio não encontrado.');
-    const valorCents =
+    const existingMovs = parseCaixaMovimentacoes(cfgsSocio);
+    const snapSocio = computeCaixaFinancialSnapshot({
+      pedidos: allPedidosSocio,
+      lojas: lojasSocio,
+      entregadores: entsSocio,
+      movimentacoes: existingMovs,
+      resetAtMs: parseCaixaResetAtMs(cfgsSocio),
+    });
+
+    const requestedSocioCents =
       body.valor !== undefined && Number(body.valor) > 0
         ? toCents(Number(body.valor))
-        : toCents(found.data.saldoReceber);
-    const nextReceber = Math.max(0, toCents(found.data.saldoReceber) - valorCents);
-    const nextPago = toCents(found.data.totalPago) + valorCents;
+        : null;
     const tsSocio = nowIso();
-    await putDoc('socios', found.docId, {
-      saldoReceber: fromCents(nextReceber).toFixed(2),
-      totalPago: fromCents(nextPago).toFixed(2),
-      updatedAt: tsSocio,
+    const socioRef = doc(db, 'socios', found.docId);
+    const paidSocioCents = await runTransaction(db, async (tx) => {
+      const sSnap = await tx.get(socioRef);
+      if (!sSnap.exists()) throw new Error('Sócio não encontrado.');
+      const freshSocio = sSnap.data() as Socio;
+      const freshReceberCents = Math.max(0, toCents(freshSocio.saldoReceber));
+      const freshTotalPagoCents = Math.max(0, toCents(freshSocio.totalPago));
+      const payCents =
+        requestedSocioCents !== null
+          ? Math.min(freshReceberCents, requestedSocioCents)
+          : freshReceberCents;
+      if (payCents <= 0) {
+        throw new Error('Não há saldo a pagar para este sócio.');
+      }
+      if (snapSocio.saldoLiquidoLivreCaixaCents < payCents) {
+        throw new Error(
+          `Repasse bloqueado: saldo livre do App no Caixa insuficiente (disponível livre: R$ ${fromCents(
+            Math.max(0, snapSocio.saldoLiquidoLivreCaixaCents)
+          )
+            .toFixed(2)
+            .replace('.', ',')}). O repasse a sócios nunca pode usar valores de lojistas, entregadores ou devoluções pendentes.`
+        );
+      }
+      tx.set(
+        socioRef,
+        {
+          saldoReceber: fromCents(Math.max(0, freshReceberCents - payCents)).toFixed(2),
+          totalPago: fromCents(freshTotalPagoCents + payCents).toFixed(2),
+          updatedAt: tsSocio,
+        },
+        { merge: true }
+      );
+      return payCents;
     });
-    if (valorCents > 0) {
-      const valStr = fromCents(valorCents).toFixed(2);
-      const cfgsSocio = await getConfiguracoesFirestore();
-      const existingMovs = parseCaixaMovimentacoes(cfgsSocio);
+
+    if (paidSocioCents > 0) {
+      const valStr = fromCents(paidSocioCents).toFixed(2);
       const movSocio: CaixaMovimentacao = {
         id: `cx-socio-${id}-${Date.now()}`,
         tipo: 'PAGAMENTO_SOCIO',
@@ -4377,9 +4564,9 @@ export async function executeFirestoreApi<T = unknown>(
     await appendRegistro(
       'REPASSE_SOCIO',
       `Repasse pago ao sócio ${found.data.nome}.`,
-      fromCents(valorCents).toFixed(2)
+      fromCents(paidSocioCents).toFixed(2)
     );
-    return { ok: true } as T;
+    return { ok: true, pago: fromCents(paidSocioCents).toFixed(2) } as T;
   }
 
   // ------------------------------------------
@@ -4930,10 +5117,17 @@ export async function executeFirestoreApi<T = unknown>(
 
   if (pathname === '/api/lojas/pagar-todas' && method === 'POST') {
     await requireAdmCaller('Apenas administradores podem pagar repasses em lote.');
-    const [lojas, cfgs] = await Promise.all([
+    const [lojas, cfgs, allPedidosLote] = await Promise.all([
       listCollection<Loja>('lojas'),
       getConfiguracoesFirestore(),
+      listCollection<Pedido>('pedidos', 1000),
     ]);
+    const existingMovs = parseCaixaMovimentacoes(cfgs);
+    const balanceLote = computeConfirmedCaixaBalanceCents(
+      allPedidosLote,
+      existingMovs,
+      parseCaixaResetAtMs(cfgs)
+    );
     let totalCents = 0;
     const paidMovs: CaixaMovimentacao[] = [];
     const batch = writeBatch(db);
@@ -4943,43 +5137,61 @@ export async function executeFirestoreApi<T = unknown>(
     ).trim();
     for (const l of lojas) {
       const rec = Math.max(0, toCents(l.saldoReceber));
-      if (rec > 0) {
-        totalCents += rec;
-        const valStr = fromCents(rec).toFixed(2);
+      const dev = Math.max(0, toCents(l.saldoDevedor));
+      const offset = Math.min(rec, dev);
+      const netPay = rec - offset;
+      if (netPay > 0 || offset > 0) {
+        totalCents += netPay;
         batch.set(
           doc(db, 'lojas', String(l.id)),
           {
             saldoReceber: '0.00',
-            totalPago: fromCents(toCents(l.totalPago) + rec).toFixed(2),
+            saldoDevedor: fromCents(Math.max(0, dev - offset)).toFixed(2),
+            totalPago: fromCents(toCents(l.totalPago) + netPay).toFixed(2),
           },
           { merge: true }
         );
-        paidMovs.push({
-          id: `cx-lote-loja-${l.id}-${Date.now()}`,
-          tipo: 'PAGAMENTO_LOJA',
-          direcao: 'SAIDA',
-          valor: valStr,
-          dataHora: tsBatch,
-          quemFez: admNome,
-          paraQuem: l.nome,
-          motivo: `Saída - Repasse Lojista em Lote - R$ ${valStr.replace('.', ',')}`,
-          formaPagamento: 'Pix',
-          status: 'PAGO',
-          alvoTipo: 'LOJA',
-          alvoId: l.id,
-          lojaId: l.id,
-          lojaNome: l.nome,
-          ...(l.cidade ? { cidade: l.cidade } : {}),
-        });
+        if (netPay > 0) {
+          const valStr = fromCents(netPay).toFixed(2);
+          paidMovs.push({
+            id: `cx-lote-loja-${l.id}-${Date.now()}`,
+            tipo: 'PAGAMENTO_LOJA',
+            direcao: 'SAIDA',
+            valor: valStr,
+            dataHora: tsBatch,
+            quemFez: admNome,
+            paraQuem: l.nome,
+            motivo: `Saída - Repasse Lojista em Lote - R$ ${valStr.replace('.', ',')}`,
+            formaPagamento: 'Pix',
+            status: 'PAGO',
+            alvoTipo: 'LOJA',
+            alvoId: l.id,
+            lojaId: l.id,
+            lojaNome: l.nome,
+            ...(l.cidade ? { cidade: l.cidade } : {}),
+          });
+        }
       }
     }
-    if (totalCents > 0) {
-      await batch.commit();
-      const existingMovs = parseCaixaMovimentacoes(cfgs);
-      await saveJsonConfigArray(
-        CAIXA_MOVIMENTACOES_CONFIG_KEY,
-        [...paidMovs, ...existingMovs].slice(0, 1500)
+    if (totalCents > balanceLote.saldoCents) {
+      throw new Error(
+        `Repasse em lote bloqueado: saldo confirmado em Caixa insuficiente (disponível: R$ ${fromCents(
+          balanceLote.saldoCents
+        )
+          .toFixed(2)
+          .replace('.', ',')}, necessário: R$ ${fromCents(totalCents)
+          .toFixed(2)
+          .replace('.', ',')}).`
       );
+    }
+    if (totalCents > 0 || paidMovs.length > 0) {
+      await batch.commit();
+      if (paidMovs.length > 0) {
+        await saveJsonConfigArray(
+          CAIXA_MOVIMENTACOES_CONFIG_KEY,
+          [...paidMovs, ...existingMovs].slice(0, 1500)
+        );
+      }
       await appendRegistro(
         'REPASSE_LOJAS_LOTE',
         'Repasse liquidado para todas as lojas.',
@@ -5311,10 +5523,17 @@ export async function executeFirestoreApi<T = unknown>(
 
   if (pathname === '/api/entregadores/pagar-todos' && method === 'POST') {
     await requireAdmCaller('Apenas administradores podem pagar entregadores em lote.');
-    const [ents, cfgs] = await Promise.all([
+    const [ents, cfgs, allPedidosLoteEnt] = await Promise.all([
       listCollection<Entregador>('entregadores'),
       getConfiguracoesFirestore(),
+      listCollection<Pedido>('pedidos', 1000),
     ]);
+    const existingMovs = parseCaixaMovimentacoes(cfgs);
+    const balanceLoteEnt = computeConfirmedCaixaBalanceCents(
+      allPedidosLoteEnt,
+      existingMovs,
+      parseCaixaResetAtMs(cfgs)
+    );
     let totalCents = 0;
     const paidMovs: CaixaMovimentacao[] = [];
     const batch = writeBatch(db);
@@ -5324,41 +5543,59 @@ export async function executeFirestoreApi<T = unknown>(
     ).trim();
     for (const e of ents) {
       const rec = Math.max(0, toCents(e.saldoReceber));
-      if (rec > 0) {
-        totalCents += rec;
-        const valStr = fromCents(rec).toFixed(2);
+      const dev = Math.max(0, toCents(e.saldoDevedor));
+      const offset = Math.min(rec, dev);
+      const netPay = rec - offset;
+      if (netPay > 0 || offset > 0) {
+        totalCents += netPay;
         batch.set(
           doc(db, 'entregadores', String(e.id)),
           {
             saldoReceber: '0.00',
-            totalPago: fromCents(toCents(e.totalPago) + rec).toFixed(2),
+            saldoDevedor: fromCents(Math.max(0, dev - offset)).toFixed(2),
+            totalPago: fromCents(toCents(e.totalPago) + netPay).toFixed(2),
           },
           { merge: true }
         );
-        paidMovs.push({
-          id: `cx-lote-ent-${e.id}-${Date.now()}`,
-          tipo: 'PAGAMENTO_ENTREGADOR',
-          direcao: 'SAIDA',
-          valor: valStr,
-          dataHora: tsBatch,
-          quemFez: admNome,
-          paraQuem: e.nome,
-          motivo: `Saída - Repasse Entregador em Lote - R$ ${valStr.replace('.', ',')}`,
-          formaPagamento: 'Pix',
-          status: 'PAGO',
-          alvoTipo: 'ENTREGADOR',
-          alvoId: e.id,
-          ...(e.cidade ? { cidade: e.cidade } : {}),
-        });
+        if (netPay > 0) {
+          const valStr = fromCents(netPay).toFixed(2);
+          paidMovs.push({
+            id: `cx-lote-ent-${e.id}-${Date.now()}`,
+            tipo: 'PAGAMENTO_ENTREGADOR',
+            direcao: 'SAIDA',
+            valor: valStr,
+            dataHora: tsBatch,
+            quemFez: admNome,
+            paraQuem: e.nome,
+            motivo: `Saída - Repasse Entregador em Lote - R$ ${valStr.replace('.', ',')}`,
+            formaPagamento: 'Pix',
+            status: 'PAGO',
+            alvoTipo: 'ENTREGADOR',
+            alvoId: e.id,
+            ...(e.cidade ? { cidade: e.cidade } : {}),
+          });
+        }
       }
     }
-    if (totalCents > 0) {
-      await batch.commit();
-      const existingMovs = parseCaixaMovimentacoes(cfgs);
-      await saveJsonConfigArray(
-        CAIXA_MOVIMENTACOES_CONFIG_KEY,
-        [...paidMovs, ...existingMovs].slice(0, 1500)
+    if (totalCents > balanceLoteEnt.saldoCents) {
+      throw new Error(
+        `Repasse em lote bloqueado: saldo confirmado em Caixa insuficiente (disponível: R$ ${fromCents(
+          balanceLoteEnt.saldoCents
+        )
+          .toFixed(2)
+          .replace('.', ',')}, necessário: R$ ${fromCents(totalCents)
+          .toFixed(2)
+          .replace('.', ',')}).`
       );
+    }
+    if (totalCents > 0 || paidMovs.length > 0) {
+      await batch.commit();
+      if (paidMovs.length > 0) {
+        await saveJsonConfigArray(
+          CAIXA_MOVIMENTACOES_CONFIG_KEY,
+          [...paidMovs, ...existingMovs].slice(0, 1500)
+        );
+      }
       await appendRegistro(
         'REPASSE_ENTREGADORES_LOTE',
         'Repasse liquidado para todos os entregadores.',
@@ -5669,7 +5906,6 @@ export async function executeFirestoreApi<T = unknown>(
       delete patch.saldoBTM;
       delete patch.saldoCarteira;
       delete patch.saldoAtual;
-      delete patch.pontosFidelidade;
       delete patch.bloqueado;
       delete patch.estradaDeChaoTravada;
       delete patch.emailVerificado;
@@ -5750,249 +5986,10 @@ export async function executeFirestoreApi<T = unknown>(
     return fresh as T;
   }
 
-  // Resgate atômico e verificado de Pontos de Fidelidade (impede resgate infinito limpando localStorage)
-  const cliLoyaltyMatch = pathname.match(/^\/api\/clientes\/([^/]+)\/resgatar-fidelidade$/);
-  if (cliLoyaltyMatch && method === 'POST') {
-    const rawCliId = decodeURIComponent(cliLoyaltyMatch[1]);
-    const found = await resolveClienteDocForSaldo(rawCliId);
-    if (!found) throw new Error('Cliente não encontrado.');
-    const caller = await resolveCallerAuthContext();
-    if (
-      !caller.authenticated ||
-      (!caller.isAdm && !caller.ownedClienteIds.has(Number(found.data.id)))
-    ) {
-      throw new Error('Acesso negado: você só pode resgatar pontos da sua própria conta.');
-    }
-
-    const requestedIds: number[] = Array.isArray(body.pedidoIds)
-      ? Array.from(
-          new Set(
-            body.pedidoIds
-              .map((v: unknown) => Number(v))
-              .filter((n: number) => Number.isInteger(n) && n > 0)
-          )
-        )
-      : [];
-    if (requestedIds.length === 0) {
-      throw new Error('Nenhum pedido elegível encontrado para resgatar pontos.');
-    }
-
-    const cfgs = await getConfiguracoesFirestore();
-    const platformRules = parseGfoodPlatformRules(cfgs);
-    if (!platformRules.fidelidadeAtiva) {
-      throw new Error('O Programa de Fidelidade está temporariamente pausado.');
-    }
-
-    const clienteRef = doc(db, 'clientes', found.docId);
-    const resolvedUserUid = String(
-      found.data.uid || found.data.authUid || auth.currentUser?.uid || ''
-    ).trim();
-    const userRef = resolvedUserUid ? doc(db, 'users', resolvedUserUid) : null;
-    const nowMs = Date.now();
-    const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
-    const MIN_LOYALTY_REDEEM_CENTS = Math.max(
-      500,
-      toCents(platformRules.fidelidadeMinimoResgate)
-    );
-    const minResgateLabel = fromCents(MIN_LOYALTY_REDEEM_CENTS)
-      .toFixed(2)
-      .replace('.', ',');
-
-    // Resolve os docIds reais dos pedidos antes da transação
-    const foundPedidos = await Promise.all(
-      requestedIds.map((pid) => findDocById<Pedido>('pedidos', pid))
-    );
-    const validPedidoDocs = foundPedidos.filter(
-      (item): item is { docId: string; data: Pedido } => Boolean(item)
-    );
-    if (validPedidoDocs.length === 0) {
-      throw new Error('Pedidos para resgate não encontrados.');
-    }
-
-    const redeemKey = `fidelidade_${found.data.id ?? found.docId}_${Date.now()}`;
-    const ledgerRef = doc(db, 'transacoesSaldo', redeemKey);
-
-    const txRes = await runTransaction(db, async (tx) => {
-      const [cliSnap, ...pedidoSnaps] = await Promise.all([
-        tx.get(clienteRef),
-        ...validPedidoDocs.map((p) => tx.get(doc(db, 'pedidos', p.docId))),
-      ]);
-      if (!cliSnap.exists()) {
-        throw new Error('Cliente não encontrado.');
-      }
-      const cliData = cliSnap.data() as Cliente & { saldoBTM?: number | string };
-      const cliIdNum = Number(cliData.id ?? found.data.id ?? 0);
-      const cliNomeNorm = String(cliData.nome ?? '').trim().toLowerCase();
-
-      const eligibleRefs: Array<{ ref: ReturnType<typeof doc>; pedidoId: number; pontos: number }> = [];
-      let totalPontos = 0;
-
-      for (let i = 0; i < validPedidoDocs.length; i += 1) {
-        const snap = pedidoSnaps[i];
-        if (!snap.exists()) continue;
-        const p = snap.data() as Pedido;
-        if (p.fidelidadeResgatada) continue;
-        const belongsToClient =
-          (cliIdNum > 0 && Number(p.clienteId) === cliIdNum) ||
-          (cliNomeNorm && String(p.clienteNome ?? '').trim().toLowerCase() === cliNomeNorm);
-        if (!belongsToClient) continue;
-        if (!isOrderEligibleForLoyaltyPoints(p, platformRules)) continue;
-
-        const createdMs = Date.parse(String(p.createdAt || ''));
-        if (Number.isFinite(createdMs) && nowMs - createdMs > ONE_YEAR_MS) continue;
-
-        // Fórmula sustentável anti-prejuízo: só sobre produtos pagos em dinheiro novo e limitado ao teto do valorApp
-        const { pontos } = calculateOrderLoyaltyPoints(p, platformRules);
-        if (pontos <= 0) continue;
-
-        totalPontos += pontos;
-        eligibleRefs.push({
-          ref: doc(db, 'pedidos', validPedidoDocs[i].docId),
-          pedidoId: p.id,
-          pontos,
-        });
-      }
-
-      // 1 ponto = R$ 0,01 (ou seja, totalPontos === totalCents)
-      const valorResgateCents = totalPontos;
-      if (eligibleRefs.length === 0 || valorResgateCents < MIN_LOYALTY_REDEEM_CENTS) {
-        throw new Error(
-          `Você precisa de pelo menos R$ ${minResgateLabel} em pontos elegíveis e não resgatados para trocar por saldo.`
-        );
-      }
-
-      const ts = nowIso();
-      const saldoAntesCents = readSaldoCentsFromClienteDoc(cliData);
-      const saldoDepoisCents = saldoAntesCents + valorResgateCents;
-      const saldoAntesNum = fromCents(saldoAntesCents);
-      const saldoDepoisNum = fromCents(saldoDepoisCents);
-      const saldoDepoisStr = saldoDepoisNum.toFixed(2);
-      const valorResgateNum = fromCents(valorResgateCents);
-
-      for (const item of eligibleRefs) {
-        tx.set(
-          item.ref,
-          {
-            fidelidadeResgatada: true,
-            fidelidadeResgatadaEm: ts,
-            updatedAt: ts,
-          },
-          { merge: true }
-        );
-      }
-
-      tx.set(
-        clienteRef,
-        {
-          saldoCreditos: saldoDepoisStr,
-          saldoBTM: saldoDepoisNum,
-          updatedAt: ts,
-        },
-        { merge: true }
-      );
-      if (userRef) {
-        tx.set(
-          userRef,
-          {
-            saldoCreditos: saldoDepoisStr,
-            saldoBTM: saldoDepoisNum,
-            updatedAt: ts,
-          },
-          { merge: true }
-        );
-      }
-
-      const ledgerPayload = {
-        id: redeemKey,
-        tipo: 'resgate_fidelidade',
-        clienteId: cliData.id ?? found.data.id ?? null,
-        clienteDocId: found.docId,
-        userId: resolvedUserUid || null,
-        pedidoIds: eligibleRefs.map((e) => e.pedidoId),
-        pontosResgatados: totalPontos,
-        valorCreditado: valorResgateNum,
-        saldoAntes: saldoAntesNum,
-        saldoDepois: saldoDepoisNum,
-        descricao: `Resgate Fidelidade (${totalPontos} pontos) - +R$ ${valorResgateNum
-          .toFixed(2)
-          .replace('.', ',')} - Saldo atual R$ ${saldoDepoisStr.replace('.', ',')}`,
-        data: ts,
-        createdAt: ts,
-      };
-      tx.set(ledgerRef, ledgerPayload);
-      if (resolvedUserUid) {
-        tx.set(
-          doc(db, 'users', resolvedUserUid, 'extratoSaldo', redeemKey),
-          ledgerPayload
-        );
-      }
-
-      return {
-        redeemedOrderIds: eligibleRefs.map((e) => e.pedidoId),
-        pontosResgatados: totalPontos,
-        valorResgatado: valorResgateNum,
-        saldoCreditos: saldoDepoisStr,
-        saldoBTM: saldoDepoisNum,
-        clienteNome: String(cliData.nome || found.data.nome || 'Cliente').trim(),
-      };
-    });
-
-    // Registra o custo do resgate de fidelidade no Caixa (SAIDA) para abater do Lucro BTM
-    // e evitar dinheiro fantasma quando o cliente gastar esse crédito na próxima compra.
-    try {
-      const latestCfgs = await getConfiguracoesFirestore();
-      const existingMovs = parseCaixaMovimentacoes(latestCfgs);
-      const valorStr = txRes.valorResgatado.toFixed(2);
-      const movFidelidade: CaixaMovimentacao = {
-        id: `cx-fid-${found.data.id ?? found.docId}-${Date.now()}`,
-        tipo: 'RESGATE_FIDELIDADE',
-        direcao: 'SAIDA',
-        valor: valorStr,
-        dataHora: nowIso(),
-        quemFez: 'Programa de Fidelidade',
-        paraQuem: txRes.clienteNome,
-        motivo: `Resgate Fidelidade (${txRes.pontosResgatados} pts) - ${txRes.redeemedOrderIds.length} pedido(s)`,
-        formaPagamento: 'Crédito no App',
-        status: 'PAGO',
-        alvoId: found.data.id ?? null,
-        alvoTipo: 'CLIENTE',
-        clienteNome: txRes.clienteNome,
-      };
-      await upsertConfiguracoesFirestore([
-        {
-          chave: CAIXA_MOVIMENTACOES_CONFIG_KEY,
-          valor: JSON.stringify([movFidelidade, ...existingMovs].slice(0, 1500)),
-        },
-      ]);
-      await appendRegistro(
-        'RESGATE_FIDELIDADE',
-        `${txRes.clienteNome} resgatou ${txRes.pontosResgatados} pontos (+R$ ${valorStr.replace('.', ',')} em Saldo BTM) — lançado como custo de fidelidade no Caixa.`,
-        valorStr
-      );
-    } catch {
-      // Não falha o resgate já concluído se o registro auxiliar de caixa falhar
-    }
-
-    return {
-      ok: true,
-      redeemedOrderIds: txRes.redeemedOrderIds,
-      pontosResgatados: txRes.pontosResgatados,
-      valorResgatado: txRes.valorResgatado,
-      saldoCreditos: txRes.saldoCreditos,
-      saldoBTM: txRes.saldoBTM,
-    } as T;
-  }
-
   const cliCreditsMatch = pathname.match(/^\/api\/clientes\/([^/]+)\/creditos$/);
   if (cliCreditsMatch && method === 'POST') {
     await requireAdmCaller('Apenas administradores podem ajustar créditos de cliente.');
     const rawId = decodeURIComponent(cliCreditsMatch[1]);
-    const origem = String(body.origem ?? '').trim().toUpperCase();
-    if (origem === 'FIDELIDADE') {
-      throw new Error(
-        'Use o resgate verificado de fidelidade para converter pontos em saldo.'
-      );
-    }
     const found = await resolveClienteDocForSaldo(rawId);
     if (!found) throw new Error('Cliente não encontrado.');
     const deltaCents = toCents(Number(body.valor ?? 0));
@@ -6887,6 +6884,33 @@ export async function executeFirestoreApi<T = unknown>(
         ? 'DINHEIRO'
         : 'PIX'
     ) as Pedido['formaPagamento'];
+
+    const ajusteFinanceiro = parseCaixaAjusteFinanceiro(cfgs);
+    if (usarCreditoRequested && !ajusteFinanceiro.formasPagamentoAceitas.saldo) {
+      throw new Error('Pagamento com Saldo BTM está temporariamente desativado pelo administrador.');
+    }
+    const totalQuoteCents = Math.max(0, toCents(pricing.valorTotalCliente));
+    const availableCliCreditCents =
+      usarCreditoRequested && clienteRec
+        ? readSaldoCentsFromClienteDoc(
+            clienteRec.data as Partial<Cliente & { saldoBTM?: number | string }>
+          )
+        : 0;
+    const willPayEntirelyWithSaldo =
+      usarCreditoRequested &&
+      totalQuoteCents > 0 &&
+      availableCliCreditCents >= totalQuoteCents;
+    if (!willPayEntirelyWithSaldo) {
+      if (formaPagamento === 'PIX' && !ajusteFinanceiro.formasPagamentoAceitas.pix) {
+        throw new Error('Pagamento via PIX está temporariamente desativado pelo administrador.');
+      }
+      if (formaPagamento === 'CARTAO' && !ajusteFinanceiro.formasPagamentoAceitas.cartao) {
+        throw new Error('Pagamento via Cartão está temporariamente desativado pelo administrador.');
+      }
+      if (formaPagamento === 'DINHEIRO' && !ajusteFinanceiro.formasPagamentoAceitas.dinheiro) {
+        throw new Error('Pagamento em Dinheiro está temporariamente desativado pelo administrador.');
+      }
+    }
 
     const callerCreate = await resolveCallerAuthContext();
     if (
@@ -7802,15 +7826,20 @@ export async function executeFirestoreApi<T = unknown>(
             }
           }
 
-          // Se a loja já havia sido creditada, estorna saldoReceber da loja
-          if (freshP.pagoLoja && toCents(freshP.valorLoja) > 0 && lojaRef && lSnap?.exists()) {
-            const curLoja = Math.max(0, toCents((lSnap.data() as Loja).saldoReceber));
+          // Se a loja ou entregador já haviam sido liquidados, estorna exatamente o delta aplicado
+          const settledCancel = getPedidoSettledPartyDeltas(freshP);
+          if (freshP.pagoLoja && lojaRef && lSnap?.exists()) {
+            const lDataCancel = lSnap.data() as Loja;
+            const reversedLoja = applySignedDeltaToReceberDevedor(
+              Math.max(0, toCents(lDataCancel.saldoReceber)),
+              Math.max(0, toCents(lDataCancel.saldoDevedor)),
+              -settledCancel.storeNetDeltaCents
+            );
             tx.set(
               lojaRef,
               {
-                saldoReceber: fromCents(
-                  Math.max(0, curLoja - toCents(freshP.valorLoja))
-                ).toFixed(2),
+                saldoReceber: fromCents(reversedLoja.nextReceberCents).toFixed(2),
+                saldoDevedor: fromCents(reversedLoja.nextDevedorCents).toFixed(2),
                 updatedAt: tsCancel,
               },
               { merge: true }
@@ -7819,7 +7848,7 @@ export async function executeFirestoreApi<T = unknown>(
             patch.pagoLoja = false;
           }
 
-          // Libera entregador e estorna saldoReceber se já havia sido creditado
+          // Libera entregador e estorna exatamente o delta aplicado se já havia sido creditado
           if (entRef && eSnap?.exists()) {
             const eData = eSnap.data() as Entregador;
             const entPatch: Record<string, unknown> = {};
@@ -7834,14 +7863,17 @@ export async function executeFirestoreApi<T = unknown>(
                 entPatch.gpsAtivo = false;
               }
             }
-            const driverReversalCents =
-              (freshP.pagoEntregador ? Math.max(0, toCents(freshP.valorEntregador)) : 0) +
+            const driverNetToReverseCents =
+              (freshP.pagoEntregador ? settledCancel.driverNetDeltaCents : 0) +
               tipPaidCents;
-            if (driverReversalCents > 0) {
-              const curEnt = Math.max(0, toCents(eData.saldoReceber));
-              entPatch.saldoReceber = fromCents(
-                Math.max(0, curEnt - driverReversalCents)
-              ).toFixed(2);
+            if (driverNetToReverseCents !== 0) {
+              const reversedEnt = applySignedDeltaToReceberDevedor(
+                Math.max(0, toCents(eData.saldoReceber)),
+                Math.max(0, toCents(eData.saldoDevedor)),
+                -driverNetToReverseCents
+              );
+              entPatch.saldoReceber = fromCents(reversedEnt.nextReceberCents).toFixed(2);
+              entPatch.saldoDevedor = fromCents(reversedEnt.nextDevedorCents).toFixed(2);
               txPedidoPatch.pagoEntregador = false;
               patch.pagoEntregador = false;
             }
@@ -7877,13 +7909,11 @@ export async function executeFirestoreApi<T = unknown>(
           );
         }
 
-        // Remove eventual entrada no Caixa somente se não houve pagamento Pix/Cartão confirmado;
-        // se o cliente pagou Pix/Cartão, o valor permanece no Caixa até o ADM concluir a devolução.
-        if (!didPedidoReceiveOnlinePayment(pedido)) {
-          await removePedidoCaixaEntradaFirestore(pedido.id).catch(() => {});
-        }
-
+        // Ajusta a entrada no Caixa para manter apenas eventual Pix/Cartão externo aguardando devolução
+        // (remove completamente a parcela de Saldo BTM que já foi estornada automaticamente).
         const updatedCancelPedido = { ...pedido, ...patch } as Pedido;
+        await syncCancelledPedidoCaixaEntradaFirestore(updatedCancelPedido).catch(() => {});
+
         return updatedCancelPedido as T;
       }
       if (nextStatus === 'EM_ENTREGA' && body.entregadorId) {
@@ -8844,13 +8874,20 @@ export async function executeFirestoreApi<T = unknown>(
             const devGpsPatch =
               resolvedDevStatus === 'OFFLINE' ? { gpsAtivo: false } : {};
             const curEntReceber = Math.max(0, toCents(eDataDev.saldoReceber));
+            const curEntDevedor = Math.max(0, toCents(eDataDev.saldoDevedor));
             if (!freshP.pagoEntregador && payout75Cents > 0) {
+              const settledReturnDriver = applySignedDeltaToReceberDevedor(
+                curEntReceber,
+                curEntDevedor,
+                payout75Cents
+              );
               tx.set(
                 entRef,
                 {
                   status: resolvedDevStatus,
                   ...devGpsPatch,
-                  saldoReceber: fromCents(curEntReceber + payout75Cents).toFixed(2),
+                  saldoReceber: fromCents(settledReturnDriver.nextReceberCents).toFixed(2),
+                  saldoDevedor: fromCents(settledReturnDriver.nextDevedorCents).toFixed(2),
                 },
                 { merge: true }
               );
