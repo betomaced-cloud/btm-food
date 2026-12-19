@@ -2209,7 +2209,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   [
                     { key: 'pix', label: 'Pix' },
                     { key: 'cartao', label: 'Cartão' },
-                    { key: 'dinheiro', label: 'Dinheiro' },
+                    { key: 'dinheiro', label: 'Dinheiro (só retirada)' },
                     { key: 'saldo', label: 'Saldo BTM' },
                   ] as const
                 ).map((item) => (

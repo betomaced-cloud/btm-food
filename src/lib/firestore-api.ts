@@ -7280,8 +7280,8 @@ export async function executeFirestoreApi<T = unknown>(
       if (formaPagamento === 'CARTAO' && !ajusteFinanceiro.formasPagamentoAceitas.cartao) {
         throw new Error('Pagamento via Cartão está temporariamente desativado pelo administrador.');
       }
-      if (formaPagamento === 'DINHEIRO' && !ajusteFinanceiro.formasPagamentoAceitas.dinheiro) {
-        throw new Error('Pagamento em Dinheiro está temporariamente desativado pelo administrador.');
+      if (formaPagamento === 'DINHEIRO' && quote.tipoEntrega !== 'RETIRADA') {
+        throw new Error('Pagamento em Dinheiro está disponível apenas para retirada na loja.');
       }
     }
 

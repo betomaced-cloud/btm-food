@@ -5156,7 +5156,7 @@ export function parseCaixaAjusteFinanceiro(
       formasPagamentoAceitas: {
         pix: parsed.formasPagamentoAceitas?.pix !== false,
         cartao: parsed.formasPagamentoAceitas?.cartao !== false,
-        dinheiro: parsed.formasPagamentoAceitas?.dinheiro !== false,
+        dinheiro: true,
         saldo: parsed.formasPagamentoAceitas?.saldo !== false,
       },
       repasseModo: parsed.repasseModo === 'AUTOMATICO' ? 'AUTOMATICO' : 'MANUAL',

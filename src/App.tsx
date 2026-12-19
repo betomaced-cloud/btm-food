@@ -5169,16 +5169,13 @@ const BtmfoodWorkspace: React.FC = () => {
                     <h2 className="font-display text-2xl sm:text-3xl lg:text-[2.05rem] font-extrabold tracking-tight leading-[1.12] text-white [text-wrap:balance]">
                       Gestão financeira e operacional em um só acesso
                     </h2>
-                    <p className="text-xs sm:text-sm text-orange-50/90 leading-relaxed max-w-lg">
-                      Administradores, colaboradores e sócios entram pela mesma tela. Seu e-mail identifica automaticamente o seu perfil e as suas permissões.
-                    </p>
                   </div>
 
                   <div className="rounded-2xl overflow-hidden border border-white/20 bg-[#2A1106]/70 shadow-xl shadow-black/30">
                     <div className="relative aspect-[16/9] w-full overflow-hidden bg-gradient-to-br from-[#9A3412] to-[#431407]">
                       <img
                         src={admSpreadsheetPreviewImg}
-                        alt="Painel financeiro com planilhas e resultados administrativos em 4K"
+                        alt="Painel financeiro com planilhas e resultados administrativos"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover object-center"
                       />
@@ -5191,9 +5188,6 @@ const BtmfoodWorkspace: React.FC = () => {
                             Planilhas de caixa, taxas, repasses e operação
                           </p>
                         </div>
-                        <span className="text-[11px] font-extrabold text-orange-200 shrink-0 tabular-nums">
-                          4K
-                        </span>
                       </div>
                     </div>
                   </div>
@@ -5320,13 +5314,14 @@ const BtmfoodWorkspace: React.FC = () => {
                     ? 'Criar Primeiro ADM'
                     : activePortalMeta.loginTitle}
                 </h1>
-                <p className="text-xs sm:text-sm text-neutral-500 leading-relaxed">
-                  {portalAuthView === 'esqueci'
-                    ? 'Informe seu e-mail cadastrado para receber o link de redefinição.'
-                    : portalAuthView === 'first_adm'
-                    ? 'Configure a conta principal da Administração no Firebase.'
-                    : 'Entre com seu e-mail e senha. O sistema reconhece automaticamente se você é Administrador, Colaborador ou Sócio.'}
-                </p>
+                {(portalAuthView === 'esqueci' ||
+                  portalAuthView === 'first_adm') && (
+                  <p className="text-xs sm:text-sm text-neutral-500 leading-relaxed">
+                    {portalAuthView === 'esqueci'
+                      ? 'Informe seu e-mail cadastrado para receber o link de redefinição.'
+                      : 'Configure a conta principal da Administração no Firebase.'}
+                  </p>
+                )}
               </div>
             )}
 

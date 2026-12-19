@@ -10,6 +10,8 @@ import {
   CornerUpLeft,
   CornerUpRight,
   Download,
+  Eye,
+  EyeOff,
   Flag,
   LocateFixed,
   Maximize2,
@@ -618,6 +620,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     readGpsVoiceConfig()
   );
   const [voicePanelOpen, setVoicePanelOpen] = useState(false);
+  const [cleanMapMode, setCleanMapMode] = useState(false);
   const [is3D, setIs3D] = useState(true);
   const [followMode, setFollowMode] = useState(true);
   const [headingDeg, setHeadingDeg] = useState<number>(0);
@@ -658,6 +661,95 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const lastStyleThemeRef = useRef<DriverMapTheme>(theme);
   const lastVoiceRouteKeyRef = useRef<string>('');
   const lastVoiceArrivalKeyRef = useRef<string>('');
+  const cleanSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const handleToggleCleanMapMode = useCallback(() => {
+    setCleanMapMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setVoicePanelOpen(false);
+      }
+      return next;
+    });
+  }, []);
+
+  const isCleanToggleTarget = (target: EventTarget | null) =>
+    target instanceof Element && Boolean(target.closest('[data-clean-toggle="true"]'));
+
+  const handleMapTouchStartCapture = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (!cleanMapMode || isCleanToggleTarget(e.target)) {
+        cleanSwipeStartRef.current = null;
+        return;
+      }
+      const touch = e.touches[0];
+      if (touch) {
+        cleanSwipeStartRef.current = { x: touch.clientX, y: touch.clientY };
+      }
+    },
+    [cleanMapMode]
+  );
+
+  const handleMapTouchMoveCapture = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (!cleanMapMode || !cleanSwipeStartRef.current) return;
+      const touch = e.touches[0];
+      if (!touch) return;
+      const dx = touch.clientX - cleanSwipeStartRef.current.x;
+      const dy = touch.clientY - cleanSwipeStartRef.current.y;
+      if (Math.hypot(dx, dy) >= 16) {
+        cleanSwipeStartRef.current = null;
+        setCleanMapMode(false);
+      }
+    },
+    [cleanMapMode]
+  );
+
+  const handleMapTouchEndCapture = useCallback(() => {
+    cleanSwipeStartRef.current = null;
+  }, []);
+
+  const handleMapPointerDownCapture = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (
+        !cleanMapMode ||
+        e.pointerType === 'touch' ||
+        isCleanToggleTarget(e.target)
+      ) {
+        return;
+      }
+      cleanSwipeStartRef.current = { x: e.clientX, y: e.clientY };
+    },
+    [cleanMapMode]
+  );
+
+  const handleMapPointerMoveCapture = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (
+        !cleanMapMode ||
+        e.pointerType === 'touch' ||
+        e.buttons === 0 ||
+        !cleanSwipeStartRef.current
+      ) {
+        return;
+      }
+      const dx = e.clientX - cleanSwipeStartRef.current.x;
+      const dy = e.clientY - cleanSwipeStartRef.current.y;
+      if (Math.hypot(dx, dy) >= 16) {
+        cleanSwipeStartRef.current = null;
+        setCleanMapMode(false);
+      }
+    },
+    [cleanMapMode]
+  );
+
+  useEffect(() => {
+    if (!mapReady) return;
+    const rafId = window.requestAnimationFrame(() => {
+      mapRef.current?.resize();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [cleanMapMode, mapReady]);
 
   useEffect(() => {
     preloadFemaleGpsVoices();
@@ -1454,71 +1546,81 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         </div>
       )}
       {/* Barra superior estilo GPS 99 */}
-      <div
-        className={`px-3 py-2.5 flex items-center justify-between gap-2 shrink-0 ${
-          isDarkTheme
-            ? 'bg-[#1D1924] text-white border-b border-[#FF6A00]/35'
-            : 'bg-gradient-to-r from-[#FF6A00] to-[#E85900] text-white'
-        }`}
-      >
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <div className="w-8 h-8 rounded-xl bg-white/18 flex items-center justify-center shrink-0">
-            <Navigation className="w-4 h-4 text-white" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <p className="text-xs sm:text-sm font-black truncate leading-tight">
-                {destinoTitulo}
-              </p>
-              {pedido && (
-                <span className="font-mono-num text-[11px] font-black bg-white text-[#FF6A00] px-1.5 py-0.5 rounded-md shrink-0">
-                  {activeDistKm.toFixed(1)} km · ~{activeEtaMin} min
-                </span>
-              )}
+      {!cleanMapMode && (
+        <div
+          className={`px-3 py-2.5 flex items-center justify-between gap-2 shrink-0 ${
+            isDarkTheme
+              ? 'bg-[#1D1924] text-white border-b border-[#FF6A00]/35'
+              : 'bg-gradient-to-r from-[#FF6A00] to-[#E85900] text-white'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div className="w-8 h-8 rounded-xl bg-white/18 flex items-center justify-center shrink-0">
+              <Navigation className="w-4 h-4 text-white" />
             </div>
-            <p className="text-[11px] font-semibold text-white/90 truncate">
-              {destinoSubtitulo}
-            </p>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <p className="text-xs sm:text-sm font-black truncate leading-tight">
+                  {destinoTitulo}
+                </p>
+                {pedido && (
+                  <span className="font-mono-num text-[11px] font-black bg-white text-[#FF6A00] px-1.5 py-0.5 rounded-md shrink-0">
+                    {activeDistKm.toFixed(1)} km · ~{activeEtaMin} min
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] font-semibold text-white/90 truncate">
+                {destinoSubtitulo}
+              </p>
+            </div>
           </div>
-        </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {onOpenOfflineMaps && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenOfflineMaps && (
+              <button
+                type="button"
+                onClick={onOpenOfflineMaps}
+                title="Filtrar e baixar mapa offline de qualquer cidade do Brasil"
+                className="h-8 px-2.5 rounded-lg bg-white text-[#FF6A00] hover:bg-[#FFF3E8] text-[11px] font-black inline-flex items-center gap-1 shadow-xs cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden xs:inline">Cidades BR</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={onOpenOfflineMaps}
-              title="Filtrar e baixar mapa offline de qualquer cidade do Brasil"
-              className="h-8 px-2.5 rounded-lg bg-white text-[#FF6A00] hover:bg-[#FFF3E8] text-[11px] font-black inline-flex items-center gap-1 shadow-xs cursor-pointer"
+              onClick={() => setFullscreen(!isFullscreen)}
+              aria-label={
+                isFullscreen ? 'Sair da tela cheia' : 'Abrir mapa 3D em tela cheia'
+              }
+              className="h-8 px-2.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden xs:inline">Cidades BR</span>
+              {isFullscreen ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  Fechar
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  Tela cheia
+                </>
+              )}
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setFullscreen(!isFullscreen)}
-            aria-label={
-              isFullscreen ? 'Sair da tela cheia' : 'Abrir mapa 3D em tela cheia'
-            }
-            className="h-8 px-2.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
-          >
-            {isFullscreen ? (
-              <>
-                <Minimize2 className="w-3.5 h-3.5" />
-                Fechar
-              </>
-            ) : (
-              <>
-                <Maximize2 className="w-3.5 h-3.5" />
-                Tela cheia
-              </>
-            )}
-          </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Área interativa do Mapa 3D MapLibre */}
       <div
+        onTouchStartCapture={handleMapTouchStartCapture}
+        onTouchMoveCapture={handleMapTouchMoveCapture}
+        onTouchEndCapture={handleMapTouchEndCapture}
+        onTouchCancelCapture={handleMapTouchEndCapture}
+        onPointerDownCapture={handleMapPointerDownCapture}
+        onPointerMoveCapture={handleMapPointerMoveCapture}
+        onPointerUpCapture={handleMapTouchEndCapture}
+        onPointerCancelCapture={handleMapTouchEndCapture}
         className={`relative w-full overflow-hidden ${
           isFullscreen ? 'flex-1' : 'h-[340px] sm:h-[400px]'
         } ${isDarkTheme ? 'bg-[#15131B]' : 'bg-[#FFF8F2]'}`}
@@ -1530,244 +1632,282 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         />
 
         {/* Banner de Navegação GPS Curva a Curva (estilo 99 / Waze) */}
-        {nextManeuver ? (
-          <div className="absolute top-3 left-3 right-16 z-20 pointer-events-none">
-            <div className="bg-[#1A1622]/95 border-2 border-[#FF6A00] text-white rounded-2xl px-3 py-2 shadow-xl backdrop-blur-xs flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-[#FF6A00] flex items-center justify-center shrink-0 shadow-md">
-                {renderManeuverIcon(
-                  nextManeuver.step.maneuverType,
-                  nextManeuver.step.modifier
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline gap-1.5">
-                  <span className="font-mono-num text-sm font-black text-[#FF9447] shrink-0">
-                    {nextManeuver.distanceLabel}
-                  </span>
-                  <span className="text-[10px] font-bold text-white/70 truncate">
-                    {goingToStore ? 'até a loja' : 'até o cliente'}
-                  </span>
+        {!cleanMapMode &&
+          (nextManeuver ? (
+            <div className="absolute top-3 left-3 right-16 z-20 pointer-events-none">
+              <div className="bg-[#1A1622]/95 border-2 border-[#FF6A00] text-white rounded-2xl px-3 py-2 shadow-xl backdrop-blur-xs flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-[#FF6A00] flex items-center justify-center shrink-0 shadow-md">
+                  {renderManeuverIcon(
+                    nextManeuver.step.maneuverType,
+                    nextManeuver.step.modifier
+                  )}
                 </div>
-                <p className="text-xs font-extrabold text-white truncate leading-snug">
-                  {nextManeuver.step.instruction}
-                </p>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="font-mono-num text-sm font-black text-[#FF9447] shrink-0">
+                      {nextManeuver.distanceLabel}
+                    </span>
+                    <span className="text-[10px] font-bold text-white/70 truncate">
+                      {goingToStore ? 'até a loja' : 'até o cliente'}
+                    </span>
+                  </div>
+                  <p className="text-xs font-extrabold text-white truncate leading-snug">
+                    {nextManeuver.step.instruction}
+                  </p>
+                </div>
               </div>
+              {hasOutdatedMapPack && onOpenOfflineMaps && (
+                <button
+                  type="button"
+                  onClick={onOpenOfflineMaps}
+                  className="mt-1.5 pointer-events-auto bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-black px-2.5 py-1 rounded-lg shadow-lg inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                  <span>Mapa desatualizado, atualizar</span>
+                </button>
+              )}
             </div>
-            {hasOutdatedMapPack && onOpenOfflineMaps && (
+          ) : hasOutdatedMapPack && onOpenOfflineMaps ? (
+            <div className="absolute top-3 left-3 right-16 z-20 pointer-events-auto">
               <button
                 type="button"
                 onClick={onOpenOfflineMaps}
-                className="mt-1.5 pointer-events-auto bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-black px-2.5 py-1 rounded-lg shadow-lg inline-flex items-center gap-1 cursor-pointer"
+                className="max-w-full bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-black px-3 py-1.5 rounded-xl shadow-lg inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <AlertTriangle className="w-3 h-3 shrink-0" />
-                <span>Mapa desatualizado, atualizar</span>
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Mapa desatualizado, atualizar</span>
               </button>
-            )}
-          </div>
-        ) : hasOutdatedMapPack && onOpenOfflineMaps ? (
-          <div className="absolute top-3 left-3 right-16 z-20 pointer-events-auto">
-            <button
-              type="button"
-              onClick={onOpenOfflineMaps}
-              className="max-w-full bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-black px-3 py-1.5 rounded-xl shadow-lg inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Mapa desatualizado, atualizar</span>
-            </button>
-          </div>
-        ) : (
-          <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 pointer-events-none">
-            <span
-              className={`px-2.5 py-1 rounded-xl text-[10px] font-black shadow-md backdrop-blur-xs border ${
-                isDarkTheme
-                  ? 'bg-[#1D1924]/90 text-[#FF9447] border-[#FF6A00]/40'
-                  : 'bg-white/95 text-[#FF6A00] border-[#FFD6BA]'
-              }`}
-            >
-              {is3D ? 'GPS 3D ATIVO' : 'GPS 2D'} ·{' '}
-              {followMode ? 'Seguindo moto' : 'Mapa livre'}
-            </span>
-            {!isOnline && downloadedPacksCount > 0 && (
-              <span className="px-2.5 py-1 rounded-xl text-[10px] font-black bg-emerald-600 text-white shadow-md">
-                Mapa offline ativo
+            </div>
+          ) : (
+            <div className="absolute top-3 left-3 right-16 z-20 flex flex-wrap items-center gap-1.5 pointer-events-none">
+              <span
+                className={`px-2.5 py-1 rounded-xl text-[10px] font-black shadow-md backdrop-blur-xs border ${
+                  isDarkTheme
+                    ? 'bg-[#1D1924]/90 text-[#FF9447] border-[#FF6A00]/40'
+                    : 'bg-white/95 text-[#FF6A00] border-[#FFD6BA]'
+                }`}
+              >
+                {is3D ? 'GPS 3D ATIVO' : 'GPS 2D'} ·{' '}
+                {followMode ? 'Seguindo moto' : 'Mapa livre'}
               </span>
-            )}
-          </div>
-        )}
+              {!isOnline && downloadedPacksCount > 0 && (
+                <span className="px-2.5 py-1 rounded-xl text-[10px] font-black bg-emerald-600 text-white shadow-md">
+                  Mapa offline ativo
+                </span>
+              )}
+            </div>
+          ))}
 
-        {/* Controles flutuantes na direita (estilo 99) */}
-        <div className="absolute top-3 right-3 z-20 flex flex-col gap-2">
-          {/* Botão Voz Feminina do GPS (liga/desliga + seletor de pacote offline) */}
+        {/* Controles flutuantes na direita: botão de olho SEMPRE visível + controles do mapa */}
+        <div className="absolute top-3 right-3 z-40 flex flex-col items-end gap-2">
+          {/* Botão fixo de modo limpo (olho) — nunca some */}
           <button
             type="button"
-            onClick={() => setVoicePanelOpen((prev) => !prev)}
-            title="Pacote de voz feminina do GPS (PT-BR offline)"
-            aria-label="Configurar voz feminina do GPS"
-            className={`w-11 h-11 rounded-xl shadow-lg border flex flex-col items-center justify-center cursor-pointer transition-all active:scale-95 ${
-              voiceConfig.enabled
-                ? 'bg-[#FF6A00] border-white text-white'
-                : isDarkTheme
-                ? 'bg-[#241F2D] border-[#FF6A00]/50 text-neutral-300'
-                : 'bg-white border-[#FFD6BA] text-neutral-500'
-            }`}
-          >
-            {voiceConfig.enabled ? (
-              <Volume2 className="w-4 h-4" />
-            ) : (
-              <VolumeX className="w-4 h-4" />
-            )}
-            <span className="text-[8px] font-black leading-none mt-0.5">
-              {voiceConfig.enabled ? 'VOZ' : 'MUDO'}
-            </span>
-          </button>
-
-          {/* Modo Claro Laranja (Dia) / Escuro Laranja (Noite) */}
-          <button
-            type="button"
-            onClick={handleToggleTheme}
+            data-clean-toggle="true"
+            onClick={handleToggleCleanMapMode}
             title={
-              isDarkTheme
-                ? 'Trocar para modo claro laranja (dia)'
-                : 'Trocar para modo escuro laranja (noite)'
+              cleanMapMode
+                ? 'Mostrar botões e cartões do mapa'
+                : 'Esconder botões e ver mapa limpo para pilotar'
             }
-            className={`w-11 h-11 rounded-xl shadow-lg border flex flex-col items-center justify-center cursor-pointer transition-all active:scale-95 ${
-              isDarkTheme
-                ? 'bg-[#241F2D] border-[#FF6A00]/60 text-[#FFB27A]'
-                : 'bg-white border-[#FFD6BA] text-[#FF6A00]'
-            }`}
-          >
-            {isDarkTheme ? (
-              <Sun className="w-4 h-4" />
-            ) : (
-              <Moon className="w-4 h-4" />
-            )}
-            <span className="text-[8px] font-black leading-none mt-0.5">
-              {isDarkTheme ? 'DIA' : 'NOITE'}
-            </span>
-          </button>
-
-          {/* Alternar 3D / 2D */}
-          <button
-            type="button"
-            onClick={() => setIs3D((prev) => !prev)}
-            title="Alternar visão 3D / 2D"
-            className={`w-10 h-10 rounded-xl shadow-lg border flex flex-col items-center justify-center cursor-pointer transition-all active:scale-95 ${
-              is3D
+            aria-label={
+              cleanMapMode
+                ? 'Mostrar botões e cartões do mapa'
+                : 'Esconder botões e ver mapa limpo'
+            }
+            aria-pressed={cleanMapMode}
+            className={`w-9 h-9 rounded-xl shadow-lg border flex items-center justify-center cursor-pointer transition-all active:scale-95 ${
+              cleanMapMode
                 ? 'bg-[#FF6A00] border-white text-white'
                 : isDarkTheme
-                ? 'bg-[#241F2D] border-[#FF6A00]/50 text-white'
-                : 'bg-white border-[#FFD6BA] text-neutral-700'
+                ? 'bg-[#241F2D]/95 border-[#FF6A00]/60 text-[#FFB27A]'
+                : 'bg-white/95 border-[#FFD6BA] text-[#FF6A00]'
             }`}
           >
-            <Box className="w-4 h-4" />
-            <span className="text-[8px] font-black leading-none mt-0.5">
-              {is3D ? '3D' : '2D'}
-            </span>
+            {cleanMapMode ? (
+              <Eye className="w-4 h-4" />
+            ) : (
+              <EyeOff className="w-4 h-4" />
+            )}
           </button>
 
-          {/* Zoom + / - */}
-          <div
-            className={`rounded-xl shadow-lg border overflow-hidden flex flex-col ${
-              isDarkTheme
-                ? 'bg-[#241F2D] border-[#FF6A00]/50 text-white'
-                : 'bg-white border-[#FFD6BA] text-neutral-800'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => handleZoom(1)}
-              aria-label="Aumentar zoom"
-              className="w-10 h-9 flex items-center justify-center hover:bg-[#FF6A00]/15 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-            <div
-              className={`h-px ${
-                isDarkTheme ? 'bg-white/10' : 'bg-[#FFE4D1]'
-              }`}
-            />
-            <button
-              type="button"
-              onClick={() => handleZoom(-1)}
-              aria-label="Diminuir zoom"
-              className="w-10 h-9 flex items-center justify-center hover:bg-[#FF6A00]/15 cursor-pointer"
-            >
-              <Minus className="w-4 h-4" />
-            </button>
-          </div>
+          {!cleanMapMode && (
+            <>
+              {/* Botão Voz Feminina do GPS (liga/desliga + seletor de pacote offline) */}
+              <button
+                type="button"
+                onClick={() => setVoicePanelOpen((prev) => !prev)}
+                title="Pacote de voz feminina do GPS (PT-BR offline)"
+                aria-label="Configurar voz feminina do GPS"
+                className={`w-11 h-11 rounded-xl shadow-lg border flex flex-col items-center justify-center cursor-pointer transition-all active:scale-95 ${
+                  voiceConfig.enabled
+                    ? 'bg-[#FF6A00] border-white text-white'
+                    : isDarkTheme
+                    ? 'bg-[#241F2D] border-[#FF6A00]/50 text-neutral-300'
+                    : 'bg-white border-[#FFD6BA] text-neutral-500'
+                }`}
+              >
+                {voiceConfig.enabled ? (
+                  <Volume2 className="w-4 h-4" />
+                ) : (
+                  <VolumeX className="w-4 h-4" />
+                )}
+                <span className="text-[8px] font-black leading-none mt-0.5">
+                  {voiceConfig.enabled ? 'VOZ' : 'MUDO'}
+                </span>
+              </button>
 
-          {/* Ver rota completa (Loja + Cliente + Moto) */}
-          {pedido && (
-            <button
-              type="button"
-              onClick={handleFitFullRoute}
-              title="Ver rota completa"
-              className={`w-10 h-10 rounded-xl shadow-lg border flex items-center justify-center cursor-pointer transition-all active:scale-95 ${
-                isDarkTheme
-                  ? 'bg-[#241F2D] border-[#FF6A00]/50 text-[#FFB27A]'
-                  : 'bg-white border-[#FFD6BA] text-[#FF6A00]'
-              }`}
-            >
-              <Compass className="w-4 h-4" />
-            </button>
+              {/* Modo Claro Laranja (Dia) / Escuro Laranja (Noite) */}
+              <button
+                type="button"
+                onClick={handleToggleTheme}
+                title={
+                  isDarkTheme
+                    ? 'Trocar para modo claro laranja (dia)'
+                    : 'Trocar para modo escuro laranja (noite)'
+                }
+                className={`w-11 h-11 rounded-xl shadow-lg border flex flex-col items-center justify-center cursor-pointer transition-all active:scale-95 ${
+                  isDarkTheme
+                    ? 'bg-[#241F2D] border-[#FF6A00]/60 text-[#FFB27A]'
+                    : 'bg-white border-[#FFD6BA] text-[#FF6A00]'
+                }`}
+              >
+                {isDarkTheme ? (
+                  <Sun className="w-4 h-4" />
+                ) : (
+                  <Moon className="w-4 h-4" />
+                )}
+                <span className="text-[8px] font-black leading-none mt-0.5">
+                  {isDarkTheme ? 'DIA' : 'NOITE'}
+                </span>
+              </button>
+
+              {/* Alternar 3D / 2D */}
+              <button
+                type="button"
+                onClick={() => setIs3D((prev) => !prev)}
+                title="Alternar visão 3D / 2D"
+                className={`w-10 h-10 rounded-xl shadow-lg border flex flex-col items-center justify-center cursor-pointer transition-all active:scale-95 ${
+                  is3D
+                    ? 'bg-[#FF6A00] border-white text-white'
+                    : isDarkTheme
+                    ? 'bg-[#241F2D] border-[#FF6A00]/50 text-white'
+                    : 'bg-white border-[#FFD6BA] text-neutral-700'
+                }`}
+              >
+                <Box className="w-4 h-4" />
+                <span className="text-[8px] font-black leading-none mt-0.5">
+                  {is3D ? '3D' : '2D'}
+                </span>
+              </button>
+
+              {/* Zoom + / - */}
+              <div
+                className={`rounded-xl shadow-lg border overflow-hidden flex flex-col ${
+                  isDarkTheme
+                    ? 'bg-[#241F2D] border-[#FF6A00]/50 text-white'
+                    : 'bg-white border-[#FFD6BA] text-neutral-800'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => handleZoom(1)}
+                  aria-label="Aumentar zoom"
+                  className="w-10 h-9 flex items-center justify-center hover:bg-[#FF6A00]/15 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+                <div
+                  className={`h-px ${
+                    isDarkTheme ? 'bg-white/10' : 'bg-[#FFE4D1]'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => handleZoom(-1)}
+                  aria-label="Diminuir zoom"
+                  className="w-10 h-9 flex items-center justify-center hover:bg-[#FF6A00]/15 cursor-pointer"
+                >
+                  <Minus className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Ver rota completa (Loja + Cliente + Moto) */}
+              {pedido && (
+                <button
+                  type="button"
+                  onClick={handleFitFullRoute}
+                  title="Ver rota completa"
+                  className={`w-10 h-10 rounded-xl shadow-lg border flex items-center justify-center cursor-pointer transition-all active:scale-95 ${
+                    isDarkTheme
+                      ? 'bg-[#241F2D] border-[#FF6A00]/50 text-[#FFB27A]'
+                      : 'bg-white border-[#FFD6BA] text-[#FF6A00]'
+                  }`}
+                >
+                  <Compass className="w-4 h-4" />
+                </button>
+              )}
+            </>
           )}
         </div>
 
         {/* Barra flutuante inferior esquerda/direita: Velocímetro GPS + Baixar Cidades BR + Seguir Moto */}
-        <div className="absolute bottom-3 left-3 right-3 z-20 flex items-end justify-between gap-2 pointer-events-none">
-          <div className="flex items-center gap-2 pointer-events-auto">
-            {/* Velocímetro em tempo real (km/h) estilo GPS profissional */}
-            <div
-              className={`w-12 h-12 rounded-2xl shadow-lg border-2 flex flex-col items-center justify-center leading-none ${
-                isDarkTheme
-                  ? 'bg-[#1D1924]/95 border-[#FF6A00] text-white'
-                  : 'bg-white/95 border-[#FF6A00] text-neutral-900'
-              }`}
-            >
-              <span className="font-mono-num text-base font-black leading-none">
-                {speedKmh}
-              </span>
-              <span className="text-[8px] font-black text-[#FF6A00] uppercase mt-0.5">
-                km/h
-              </span>
-            </div>
-
-            {onOpenOfflineMaps && (
-              <button
-                type="button"
-                onClick={onOpenOfflineMaps}
-                className={`h-10 px-3 rounded-xl shadow-lg border text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+        {!cleanMapMode && (
+          <div className="absolute bottom-3 left-3 right-3 z-20 flex items-end justify-between gap-2 pointer-events-none">
+            <div className="flex items-center gap-2 pointer-events-auto">
+              {/* Velocímetro em tempo real (km/h) estilo GPS profissional */}
+              <div
+                className={`w-12 h-12 rounded-2xl shadow-lg border-2 flex flex-col items-center justify-center leading-none ${
                   isDarkTheme
-                    ? 'bg-[#241F2D]/95 border-[#FF6A00]/50 text-[#FFB27A]'
-                    : 'bg-white/95 border-[#FFD6BA] text-[#FF6A00]'
+                    ? 'bg-[#1D1924]/95 border-[#FF6A00] text-white'
+                    : 'bg-white/95 border-[#FF6A00] text-neutral-900'
                 }`}
               >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {downloadedPacksCount > 0
-                    ? `Offline (${downloadedPacksCount})`
-                    : 'Baixar mapa'}
+                <span className="font-mono-num text-base font-black leading-none">
+                  {speedKmh}
                 </span>
-              </button>
-            )}
-          </div>
+                <span className="text-[8px] font-black text-[#FF6A00] uppercase mt-0.5">
+                  km/h
+                </span>
+              </div>
 
-          <button
-            type="button"
-            onClick={handleRecenterFollow}
-            className={`pointer-events-auto h-10 px-3.5 rounded-xl shadow-lg text-xs font-black inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
-              followMode
-                ? 'bg-[#FF6A00] text-white border-2 border-white'
-                : 'bg-neutral-950 text-white border-2 border-[#FF6A00]'
-            }`}
-          >
-            <LocateFixed className="w-4 h-4 shrink-0" />
-            <span>{followMode ? 'Seguindo' : 'Seguir moto'}</span>
-          </button>
-        </div>
+              {onOpenOfflineMaps && (
+                <button
+                  type="button"
+                  onClick={onOpenOfflineMaps}
+                  className={`h-10 px-3 rounded-xl shadow-lg border text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                    isDarkTheme
+                      ? 'bg-[#241F2D]/95 border-[#FF6A00]/50 text-[#FFB27A]'
+                      : 'bg-white/95 border-[#FFD6BA] text-[#FF6A00]'
+                  }`}
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {downloadedPacksCount > 0
+                      ? `Offline (${downloadedPacksCount})`
+                      : 'Baixar mapa'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleRecenterFollow}
+              className={`pointer-events-auto h-10 px-3.5 rounded-xl shadow-lg text-xs font-black inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                followMode
+                  ? 'bg-[#FF6A00] text-white border-2 border-white'
+                  : 'bg-neutral-950 text-white border-2 border-[#FF6A00]'
+              }`}
+            >
+              <LocateFixed className="w-4 h-4 shrink-0" />
+              <span>{followMode ? 'Seguindo' : 'Seguir moto'}</span>
+            </button>
+          </div>
+        )}
 
         {/* Painel rápido do Pacote de Voz Feminina PT-BR (Offline e Online) */}
-        {voicePanelOpen && (
+        {!cleanMapMode && voicePanelOpen && (
           <div
             className={`absolute bottom-16 left-3 right-3 sm:left-auto sm:right-3 sm:w-80 z-30 rounded-2xl shadow-2xl border-2 p-3.5 space-y-3 ${
               isDarkTheme
@@ -1869,7 +2009,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       </div>
 
       {/* Rodapé resumido em tela cheia para sair rapidamente sem perder a corrida */}
-      {isFullscreen && (
+      {isFullscreen && !cleanMapMode && (
         <div
           className={`px-4 py-3 flex items-center justify-between gap-3 shrink-0 border-t ${
             isDarkTheme

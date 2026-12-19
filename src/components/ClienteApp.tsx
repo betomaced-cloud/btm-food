@@ -1029,7 +1029,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     if (usarCreditos && !formasPagamentoAceitas.saldo) {
       setUsarCreditos(false);
     }
-    const isDinheiroValid = tipoEntrega === 'RETIRADA' && formasPagamentoAceitas.dinheiro;
+    const isDinheiroValid = tipoEntrega === 'RETIRADA';
     const isCurrentValid =
       (formaPagamento === 'PIX' && formasPagamentoAceitas.pix) ||
       (formaPagamento === 'CARTAO' && formasPagamentoAceitas.cartao) ||
@@ -3799,12 +3799,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         onNotify?.('err', msg);
         return;
       }
-      if (formaPagamento === 'DINHEIRO' && !formasPagamentoAceitas.dinheiro) {
-        const msg = 'Pagamento em Dinheiro está temporariamente desativado.';
-        setCheckoutCpfError(msg);
-        onNotify?.('err', msg);
-        return;
-      }
     }
     if (formaPagamento === 'DINHEIRO' && tipoEntrega !== 'RETIRADA' && valorRestantePagar > 0) {
       const msg = 'Pagamento em dinheiro disponível somente para retirada na loja.';
@@ -4921,7 +4915,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         (p.status === 'ACEITO' ||
                           p.status === 'PRONTO' ||
                           p.status === 'EM_ENTREGA');
-                      const showLiveMap =
+                      const showDeliveryStatusBar =
                         !isRetiradaPedido &&
                         (p.status === 'EM_ENTREGA' ||
                           p.status === 'AGUARDANDO_ENTREGADOR' ||
@@ -5180,7 +5174,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             />
                           )}
 
-                          {showLiveMap && (
+                          {showDeliveryStatusBar && (
                             <ClienteTrackingMap
                               pedido={p}
                               loja={l}
@@ -6598,34 +6592,28 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={tipoEntrega !== 'RETIRADA' || !formasPagamentoAceitas.dinheiro}
+                  disabled={tipoEntrega !== 'RETIRADA'}
                   onClick={() => {
-                    if (tipoEntrega === 'RETIRADA' && formasPagamentoAceitas.dinheiro) {
+                    if (tipoEntrega === 'RETIRADA') {
                       setFormaPagamento('DINHEIRO');
                     }
                   }}
                   title={
-                    !formasPagamentoAceitas.dinheiro
-                      ? 'Dinheiro temporariamente indisponível'
-                      : tipoEntrega === 'RETIRADA'
+                    tipoEntrega === 'RETIRADA'
                       ? 'Pagar em dinheiro ao retirar na loja'
                       : 'Dinheiro disponível apenas para retirada na loja'
                   }
                   className={`h-14 rounded-xl border text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition-colors ${
-                    formaPagamento === 'DINHEIRO' &&
-                    tipoEntrega === 'RETIRADA' &&
-                    formasPagamentoAceitas.dinheiro
+                    formaPagamento === 'DINHEIRO' && tipoEntrega === 'RETIRADA'
                       ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
                       : 'bg-[#FFF0E6] text-[#FF6A00] border-[#FFD6BA] hover:bg-[#FFE3D1]'
                   } disabled:opacity-40 disabled:cursor-not-allowed`}
                 >
                   <Banknote className="w-4 h-4" />
                   <span>Dinheiro</span>
-                  {!formasPagamentoAceitas.dinheiro ? (
-                    <span className="text-[9px] leading-none">Indisponível</span>
-                  ) : tipoEntrega !== 'RETIRADA' ? (
+                  {tipoEntrega !== 'RETIRADA' && (
                     <span className="text-[9px] leading-none">Só retirada</span>
-                  ) : null}
+                  )}
                 </button>
               </div>
 
