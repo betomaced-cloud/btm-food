@@ -369,14 +369,35 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const [planilhaOnlyDivergent, setPlanilhaOnlyDivergent] = useState(false);
 
   // Trocar PIN de 4 dígitos do Caixa (Ajuste Financeiro)
+  const [caixaPinConfigured, setCaixaPinConfigured] = useState(true);
   const [pinAtualInput, setPinAtualInput] = useState('');
   const [pinNovoInput, setPinNovoInput] = useState('');
   const [pinConfirmInput, setPinConfirmInput] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    void apiFetch<{ configured: boolean }>('/api/adm/caixa/pin-status')
+      .then((res) => {
+        if (active && typeof res?.configured === 'boolean') {
+          setCaixaPinConfigured(res.configured);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Exclusivo: Limpar / Zerar Saldos para começar do zero
   const [resetConfirmText, setResetConfirmText] = useState('');
   const [resetPinInput, setResetPinInput] = useState('');
   const [resetZerarClientes, setResetZerarClientes] = useState(false);
+
+  const [caixaNowMs, setCaixaNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setCaixaNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // Distância de cobertura do entregador / loja e alcance por veículo (sincronizado com a aba Map)
   const [raioEntregadorKmInput, setRaioEntregadorKmInput] = useState(
@@ -794,7 +815,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
   const filteredLojistas = useMemo(() => {
     const q = normStr(lojaSearch);
-    const nowMs = Date.now();
+    const nowMs = caixaNowMs;
     return data.lojas
       .filter((l) => {
         const aReceberCents = Math.max(0, toCents(l.saldoReceber));
@@ -831,11 +852,12 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     lojaCityFilter,
     lojaPeriodFilter,
     lastPayByLojaId,
+    caixaNowMs,
   ]);
 
   const filteredLojistaPagamentos = useMemo(() => {
     const q = normStr(lojaSearch);
-    const nowMs = Date.now();
+    const nowMs = caixaNowMs;
     return movimentacoes.filter((m) => {
       if (m.tipo !== 'PAGAMENTO_LOJA') return false;
       if (lojaCityFilter !== 'TODAS' && normStr(m.cidade) !== normStr(lojaCityFilter)) {
@@ -848,11 +870,11 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       }
       return true;
     });
-  }, [movimentacoes, lojaSearch, lojaCityFilter, lojaPeriodFilter]);
+  }, [movimentacoes, lojaSearch, lojaCityFilter, lojaPeriodFilter, caixaNowMs]);
 
   const filteredEntregadores = useMemo(() => {
     const q = normStr(driverSearch);
-    const nowMs = Date.now();
+    const nowMs = caixaNowMs;
     return data.entregadores
       .filter((e) => {
         const aReceberCents = Math.max(0, toCents(e.saldoReceber));
@@ -885,11 +907,12 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     driverStatusFilter,
     driverPeriodFilter,
     lastPayByDriverId,
+    caixaNowMs,
   ]);
 
   const filteredDriverPagamentos = useMemo(() => {
     const q = normStr(driverSearch);
-    const nowMs = Date.now();
+    const nowMs = caixaNowMs;
     return movimentacoes.filter((m) => {
       if (m.tipo !== 'PAGAMENTO_ENTREGADOR') return false;
       if (!isInPeriod(m.dataHora, driverPeriodFilter, nowMs)) return false;
@@ -899,7 +922,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       }
       return true;
     });
-  }, [movimentacoes, driverSearch, driverPeriodFilter]);
+  }, [movimentacoes, driverSearch, driverPeriodFilter, caixaNowMs]);
 
   // Devoluções list (NUNCA pede devolução para pedidos sem pagamento concluído)
   const pedidosDevolucao = useMemo(() => {
@@ -1004,7 +1027,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     rows.sort((a, b) => Date.parse(b.dataHora || '') - Date.parse(a.dataHora || ''));
 
     const q = normStr(extratoSearch);
-    const nowMs = Date.now();
+    const nowMs = caixaNowMs;
     return rows.filter((r) => {
       if (extratoDirFilter !== 'TODOS' && r.direcao !== extratoDirFilter) return false;
       if (!isInPeriod(r.dataHora, extratoPeriodFilter, nowMs)) return false;
@@ -1024,6 +1047,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     extratoDirFilter,
     extratoPeriodFilter,
     extratoSearch,
+    caixaNowMs,
   ]);
 
   const handleMigrarEntradasAntigas = async () => {
@@ -1308,7 +1332,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     const cur = pinAtualInput.replace(/\D/g, '');
     const next = pinNovoInput.replace(/\D/g, '');
     const conf = pinConfirmInput.replace(/\D/g, '');
-    if (cur.length !== 4) {
+    if (caixaPinConfigured && cur.length !== 4) {
       onNotify('err', 'Informe o PIN atual de 4 dígitos.');
       return;
     }
@@ -1331,9 +1355,12 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             admNome,
           }),
         }),
-      'PIN de pagamento do Caixa alterado com sucesso!'
+      caixaPinConfigured
+        ? 'PIN de pagamento do Caixa alterado com sucesso!'
+        : 'PIN de pagamento do Caixa cadastrado com sucesso!'
     );
     if (ok) {
+      setCaixaPinConfigured(true);
       setPinAtualInput('');
       setPinNovoInput('');
       setPinConfirmInput('');
@@ -2286,17 +2313,20 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                PIN Atual (4 dígitos) *
+                {caixaPinConfigured
+                  ? 'PIN Atual (4 dígitos) *'
+                  : 'PIN Atual (Primeiro cadastro — deixe em branco)'}
               </label>
               <input
                 type="password"
                 inputMode="numeric"
                 maxLength={4}
-                required
+                required={caixaPinConfigured}
+                disabled={!caixaPinConfigured}
                 value={pinAtualInput}
                 onChange={(e) => setPinAtualInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                placeholder="••••"
-                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold tracking-widest focus:outline-none focus:border-[#FF6A00]"
+                placeholder={caixaPinConfigured ? '••••' : 'Primeiro PIN'}
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-sm font-mono-num font-extrabold tracking-widest focus:outline-none focus:border-[#FF6A00] disabled:bg-slate-50 disabled:text-slate-400"
               />
             </div>
 

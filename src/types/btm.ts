@@ -1128,6 +1128,7 @@ export interface Pedido {
   id: number;
   lojaId: number;
   clienteId: number | null;
+  clienteUid?: string;
   entregadorId: number | null;
   clienteNome: string;
   enderecoEntrega: string;
@@ -1536,10 +1537,10 @@ export const DEFAULT_GFOOD_STORE_FEE_TABLE: GfoodStoreFeeRow[] = [
   { id: 'f6', label: 'R$ 150,00 ACIMA', minCents: 15000, maxCents: null, ate2kmCents: 100, ate5kmCents: 300, ate7kmCents: 500, ate9kmCents: 700, ate11kmCents: 1000 },
 ];
 
-export const DEFAULT_TAXA_ENTREGADOR_APP_PCT = 25;
+export const DEFAULT_TAXA_ENTREGADOR_APP_PCT = 22;
 export const DEFAULT_TAXA_LOJA_APP_PCT = 4.9;
-export const DEFAULT_ENTREGADOR_APP_TAXA_INICIAL = 3.5;
-export const DEFAULT_ENTREGADOR_APP_VALOR_KM = 1.0;
+export const DEFAULT_ENTREGADOR_APP_TAXA_INICIAL = 4.9;
+export const DEFAULT_ENTREGADOR_APP_VALOR_KM = 0.0;
 
 export const DEFAULT_TRANSITO_MENSAGENS: string[] = [
   'Use sempre o capacete bem afivelado — sua segurança vem em primeiro lugar.',
@@ -1747,11 +1748,11 @@ export interface DeliveryPricingRules {
 }
 
 export const DEFAULT_DELIVERY_PRICING: DeliveryPricingRules = {
-  taxaMinimaCliente: 5.0,
-  repasseMinimoEntregador: 4.0,
-  kmInclusosTaxaMinima: 4,
-  valorKmExtraCliente: 1.0,
-  pctEntregadorKmExtra: 80,
+  taxaMinimaCliente: 4.9,
+  repasseMinimoEntregador: 3.82,
+  kmInclusosTaxaMinima: 7,
+  valorKmExtraCliente: 0.0,
+  pctEntregadorKmExtra: 78,
   taxaPedidoLoja: 0.0,
 };
 
@@ -1763,9 +1764,21 @@ export const PRICING_CONFIG_KEYS: Array<{
 }> = [
   {
     chave: 'taxa_entregador_app_pct',
-    defaultValor: '25',
+    defaultValor: '22',
     label: '% do entregador para o app',
-    hint: 'Percentual descontado da taxa de entrega para o app (padrão 25%).',
+    hint: 'Percentual descontado da taxa de entrega para o app (padrão 22%, entregador fica com 78%).',
+  },
+  {
+    chave: 'entregador_app_taxa_inicial',
+    defaultValor: '4.90',
+    label: 'Taxa fixa / inicial de entrega do app (R$)',
+    hint: 'Valor pago pelo cliente na entrega pelo app (padrão R$ 4,90 fixo).',
+  },
+  {
+    chave: 'entregador_app_valor_km',
+    defaultValor: '0.00',
+    label: 'Valor adicional por km no frete do app (R$/km)',
+    hint: 'Padrão R$ 0,00 para manter o frete fixo de R$ 4,90.',
   },
   {
     chave: 'taxa_loja_app_pct',
@@ -1793,33 +1806,33 @@ export const PRICING_CONFIG_KEYS: Array<{
   },
   {
     chave: 'taxa_minima_cliente',
-    defaultValor: '5.00',
+    defaultValor: '4.90',
     label: 'Taxa mínima de entrega (Cliente paga - R$)',
-    hint: 'Valor base exibido quando aplicável.',
+    hint: 'Valor base fixo exibido para o cliente (padrão R$ 4,90).',
   },
   {
     chave: 'repasse_minimo_entregador',
-    defaultValor: '4.00',
+    defaultValor: '3.82',
     label: 'Repasse mínimo do entregador (R$)',
-    hint: 'Valor mínimo repassado ao entregador por corrida.',
+    hint: 'Valor repassado ao entregador por corrida (78% de R$ 4,90 = R$ 3,82).',
   },
   {
     chave: 'km_inclusos_taxa_minima',
-    defaultValor: '4',
+    defaultValor: '7',
     label: 'Distância inclusa na taxa mínima (km)',
     hint: 'Até essa quilometragem vale a taxa fixa.',
   },
   {
     chave: 'valor_km_extra_cliente',
-    defaultValor: '1.00',
+    defaultValor: '0.00',
     label: 'Valor por km extra (R$/km)',
     hint: 'Valor por km adicional.',
   },
   {
     chave: 'pct_entregador_km_extra',
-    defaultValor: '80',
+    defaultValor: '78',
     label: 'Percentual do entregador no km extra (%)',
-    hint: 'Ex: 80% vai para o entregador e 20% fica para o app.',
+    hint: 'Ex: 78% vai para o entregador e 22% fica para o app.',
   },
   {
     chave: 'taxa_pedido_loja',

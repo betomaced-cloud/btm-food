@@ -251,7 +251,7 @@ const DriverAvatarCard: React.FC<{ entregador: Entregador }> = ({
 }) => (
   <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-2.5 flex items-center gap-3">
     <div className="w-11 h-11 rounded-full border-2 border-[#FF6A00] bg-[#FFF0E6] overflow-hidden flex items-center justify-center shrink-0">
-      {entregador.fotoRosto ? (
+      {isSafeImageSrc(entregador.fotoRosto) ? (
         <img
           src={entregador.fotoRosto}
           alt={entregador.nome}
@@ -2615,9 +2615,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     setPendingDeliverySwitchOwnDriver(nextOwnDriver);
   };
 
+  const configSaveInFlightRef = useRef(false);
+
   const handleSaveQuickOwnDeliveryFee = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!loja || !onUpdateLojaConfig) return;
+    if (!loja || !onUpdateLojaConfig || configSaveInFlightRef.current) return;
     const parsedInicial = parseDecimalBr(configValorInicial);
     const parsedPorKm = parseDecimalBr(configValorPorKm);
     if (!Number.isFinite(parsedInicial) || parsedInicial < 0 || parsedInicial > 500) {
@@ -2634,18 +2636,30 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     }
     const valorInicial = Math.round(parsedInicial * 100) / 100;
     const valorPorKm = Math.round(parsedPorKm * 100) / 100;
-    await onUpdateLojaConfig(loja.id, {
-      valor_inicial: valorInicial,
-      valor_por_km: valorPorKm,
-      taxaEntregaModo: 'FIXO',
-      taxaEntregaValor: valorInicial,
-    });
-    setDeliverySwitchNotice('Frete de entrega própria atualizado com sucesso!');
+    configSaveInFlightRef.current = true;
+    try {
+      await onUpdateLojaConfig(loja.id, {
+        valor_inicial: valorInicial,
+        valor_por_km: valorPorKm,
+        taxaEntregaModo: 'FIXO',
+        taxaEntregaValor: valorInicial,
+      });
+      setDeliverySwitchNotice('Frete de entrega própria atualizado com sucesso!');
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Erro ao atualizar frete de entrega própria.';
+      setDeliverySwitchNotice(msg);
+      onNotify?.('err', msg);
+    } finally {
+      configSaveInFlightRef.current = false;
+    }
   };
 
   const handleSaveLojaPesoConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!loja || !onUpdateLojaConfig) return;
+    if (!loja || !onUpdateLojaConfig || configSaveInFlightRef.current) return;
     setConfigFeedback(null);
     const isRestricted = isSupermercadoCategory(
       configCategoria,
@@ -2698,27 +2712,37 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     const valorInicial = Math.round(parsedInicial * 100) / 100;
     const valorPorKm = Math.round(parsedPorKm * 100) / 100;
 
-    await onUpdateLojaConfig(loja.id, {
-      categoria: configCategoria.trim() || loja.categoria,
-      categoriaOutro: '',
-      usaEntregadorProprio: nextProprio,
-      limitePesoKg: nextLimite,
-      ...(usesCustomFeeNext
-        ? {
-            valor_inicial: valorInicial,
-            valor_por_km: valorPorKm,
-            taxaEntregaModo: 'FIXO',
-            taxaEntregaValor: valorInicial,
-          }
-        : {}),
-    });
-    setConfigFeedback(
-      isAguaGasNext
-        ? 'Configuração de Água e Gás (entrega própria e frete) salva!'
-        : isDeliveryNext && nextProprio
-        ? 'Configuração de Entrega PRÓPRIA e frete salva!'
-        : 'Configuração da loja, categoria e peso salva!'
-    );
+    configSaveInFlightRef.current = true;
+    try {
+      await onUpdateLojaConfig(loja.id, {
+        categoria: configCategoria.trim() || loja.categoria,
+        categoriaOutro: '',
+        usaEntregadorProprio: nextProprio,
+        limitePesoKg: nextLimite,
+        ...(usesCustomFeeNext
+          ? {
+              valor_inicial: valorInicial,
+              valor_por_km: valorPorKm,
+              taxaEntregaModo: 'FIXO',
+              taxaEntregaValor: valorInicial,
+            }
+          : {}),
+      });
+      setConfigFeedback(
+        isAguaGasNext
+          ? 'Configuração de Água e Gás (entrega própria e frete) salva!'
+          : isDeliveryNext && nextProprio
+          ? 'Configuração de Entrega PRÓPRIA e frete salva!'
+          : 'Configuração da loja, categoria e peso salva!'
+      );
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Erro ao salvar configuração da loja.';
+      setConfigFeedback(msg);
+      onNotify?.('err', msg);
+    } finally {
+      configSaveInFlightRef.current = false;
+    }
   };
 
   const parseDecimalBr = (raw: string): number => {

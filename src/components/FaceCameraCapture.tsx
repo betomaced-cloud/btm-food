@@ -73,6 +73,10 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
   const [cameraUnsupported, setCameraUnsupported] = useState(false);
   const [processingFile, setProcessingFile] = useState(false);
 
+  const startingRef = useRef(false);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
   const stopStream = useCallback(() => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
@@ -85,7 +89,8 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
   }, []);
 
   const openNativeCamera = useCallback(async () => {
-    if (disabled || starting) return;
+    if (disabled || startingRef.current) return;
+    startingRef.current = true;
     setCameraError(null);
     setStarting(true);
     try {
@@ -96,7 +101,7 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
         quality: 85,
       });
       if (dataUrl) {
-        onChange(dataUrl);
+        onChangeRef.current(dataUrl);
       }
     } catch (err) {
       setCameraError(
@@ -105,9 +110,10 @@ export const FaceCameraCapture: React.FC<FaceCameraCaptureProps> = ({
           : 'Não foi possível abrir a câmera nativa do celular.'
       );
     } finally {
+      startingRef.current = false;
       setStarting(false);
     }
-  }, [disabled, starting, onChange]);
+  }, [disabled]);
 
   const startCamera = useCallback(async () => {
     if (disabled) return;

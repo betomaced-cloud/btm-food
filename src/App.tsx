@@ -829,6 +829,16 @@ const BtmfoodWorkspace: React.FC = () => {
       return { ...prev, [portal]: nextVal };
     });
   }, []);
+  useEffect(() => {
+    const portalMoneyHidden =
+      enteredPortal &&
+      (enteredPortal === 'CLIENTE' ||
+        enteredPortal === 'LOJA' ||
+        enteredPortal === 'ENTREGADOR')
+        ? moneyHiddenByPortal[enteredPortal]
+        : false;
+    setMoneyValuesHidden(portalMoneyHidden);
+  }, [enteredPortal, moneyHiddenByPortal]);
   const [clientCartSummary, setClientCartSummary] = useState<{
     itemCount: number;
     total: number;
@@ -1424,7 +1434,9 @@ const BtmfoodWorkspace: React.FC = () => {
     const reqSeq = ++bootstrapSeqRef.current;
     setFetching(true);
     try {
-      const payload = await loadBootstrapFromFirestore();
+      const payload = await loadBootstrapFromFirestore(
+        enteredPortal ?? resolvedBootstrapPortal
+      );
       if (reqSeq < bootstrapSeqRef.current) return;
       const normalizedBase =
         normalizeBootstrapData(payload) ?? EMPTY_BOOTSTRAP_FALLBACK;
@@ -1469,7 +1481,13 @@ const BtmfoodWorkspace: React.FC = () => {
     } finally {
       setFetching(false);
     }
-  }, [isAuthenticated, isEmailConfirmed, scopeForActivePortal]);
+  }, [
+    isAuthenticated,
+    isEmailConfirmed,
+    scopeForActivePortal,
+    enteredPortal,
+    resolvedBootstrapPortal,
+  ]);
 
   const reloadDataWithFreshToken = useCallback(async () => {
     await refreshAll();
@@ -1482,7 +1500,9 @@ const BtmfoodWorkspace: React.FC = () => {
     const reqSeq = ++bootstrapSeqRef.current;
     silentFetchingRef.current = true;
     try {
-      const payload = await loadBootstrapFromFirestore();
+      const payload = await loadBootstrapFromFirestore(
+        enteredPortal ?? resolvedBootstrapPortal
+      );
       if (reqSeq < bootstrapSeqRef.current) return;
       const normalized =
         normalizeBootstrapData(payload) ?? EMPTY_BOOTSTRAP_FALLBACK;
@@ -1497,7 +1517,13 @@ const BtmfoodWorkspace: React.FC = () => {
     } finally {
       silentFetchingRef.current = false;
     }
-  }, [isAuthenticated, isEmailConfirmed, scopeForActivePortal]);
+  }, [
+    isAuthenticated,
+    isEmailConfirmed,
+    scopeForActivePortal,
+    enteredPortal,
+    resolvedBootstrapPortal,
+  ]);
 
   const handleFlushOfflineQueue = useCallback(async () => {
     if (flushingOfflineRef.current || !isAuthenticated || !isEmailConfirmed)
@@ -3015,6 +3041,8 @@ const BtmfoodWorkspace: React.FC = () => {
     };
 
     const unsubscribeRealtime = subscribeRealtimeOrderSync({
+      portalHint: enteredPortal,
+      isAdm: enteredPortal === 'ADM',
       onPedidos: (livePedidos) => {
         latestRealtimeSlicesRef.current.pedidos = livePedidos;
         let shouldSyncWalletAndTotals = false;
@@ -7081,8 +7109,6 @@ const BtmfoodWorkspace: React.FC = () => {
 
     // Tela inicial do Cliente antes do login: carrossel automático 4K em tela cheia com pratos em destaque
     if (!showPortalLauncher) {
-      setMoneyValuesHidden(false);
-
       return (
         <div className="min-h-screen w-full max-w-full overflow-x-clip bg-neutral-950 text-white flex flex-col">
           <header className="sticky top-0 z-40 w-full bg-[#FF6A00] text-white shadow-sm">
@@ -7198,7 +7224,7 @@ const BtmfoodWorkspace: React.FC = () => {
             <main className="flex-1 w-full">
               <ClientFoodCarousel
                 variant="fullscreen-prelogin"
-                configuracoes={data?.configuracoes}
+                configuracoes={data?.configuracoes ?? publicCatalogData?.configuracoes}
                 onOrderNow={() => openClienteLoginModal('login')}
               />
             </main>
@@ -7284,14 +7310,6 @@ const BtmfoodWorkspace: React.FC = () => {
       setMaintenanceBusy(false);
     }
   };
-
-  const activePortalMoneyHidden =
-    enteredPortal === 'CLIENTE' ||
-    enteredPortal === 'LOJA' ||
-    enteredPortal === 'ENTREGADOR'
-      ? moneyHiddenByPortal[enteredPortal]
-      : false;
-  setMoneyValuesHidden(activePortalMoneyHidden);
 
   const isEntregadorFaceGateActive =
     enteredPortal === 'ENTREGADOR' && !entregadorFaceSessionOk;

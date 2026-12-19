@@ -9,6 +9,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  where,
   writeBatch,
   type QueryDocumentSnapshot,
   type DocumentData,
@@ -25,6 +26,7 @@ import {
   sanitizePedidoForDriver,
 } from './delivery-pin.ts';
 import { normalizeLojaOnlineStatus } from './loja-presence.ts';
+import { isRegisteredAdmInFirestore } from './firestore-adm.ts';
 
 type BootstrapCollectionKey =
   | 'lojas'
@@ -59,6 +61,13 @@ export const FIRESTORE_BOOTSTRAP_COLLECTIONS: readonly BootstrapCollectionKey[] 
     'configuracoes',
     'chamadosSuporte',
   ];
+
+const ADM_ONLY_BOOTSTRAP_COLLECTIONS = new Set<BootstrapCollectionKey>([
+  'entregadorLogins',
+  'colaboradores',
+  'socios',
+  'registros',
+]);
 
 const SENTINEL_DOC_ID = '_init';
 const COLLECTION_READ_LIMIT = 500;
@@ -185,10 +194,19 @@ async function ensureInitialEmptyCollections(params: {
  * Carrega todos os dados do painel diretamente do Cloud Firestore (sem API de servidor).
  * Quando o Firestore está vazio, inicializa as coleções iniciais vazias e retorna arrays vazios normalmente.
  */
-export async function loadBootstrapFromFirestore(): Promise<BootstrapData> {
+export async function loadBootstrapFromFirestore(
+  portalHint?: PortalScope
+): Promise<BootstrapData> {
   if (!auth.currentUser) {
     return createEmptyBootstrapData(false);
   }
+  const canTryAdm =
+    portalHint === 'ADM' ||
+    (await isRegisteredAdmInFirestore(
+      auth.currentUser.uid,
+      auth.currentUser.email || ''
+    ).catch(() => false));
+
   let maintenanceMode = false;
   let configExists = false;
   let collectionsInitialized = false;
@@ -212,9 +230,41 @@ export async function loadBootstrapFromFirestore(): Promise<BootstrapData> {
 
   const bootstrap = createEmptyBootstrapData(maintenanceMode);
   const emptyCollections: BootstrapCollectionKey[] = [];
+  const collectionsToRead = FIRESTORE_BOOTSTRAP_COLLECTIONS.filter(
+    (colName) => canTryAdm || !ADM_ONLY_BOOTSTRAP_COLLECTIONS.has(colName)
+  );
+
+  const curUid = auth.currentUser?.uid?.trim() || '';
+  const curEmail = auth.currentUser?.email?.trim().toLowerCase() || '';
 
   const reads = await Promise.allSettled(
-    FIRESTORE_BOOTSTRAP_COLLECTIONS.map(async (colName) => {
+    collectionsToRead.map(async (colName) => {
+      if (colName === 'clientes' && !canTryAdm) {
+        if (portalHint === 'LOJA' || portalHint === 'ENTREGADOR') {
+          return { colName, snap: null };
+        }
+        if (curUid) {
+          const byUid = await getDocs(
+            query(collection(db, 'clientes'), where('uid', '==', curUid), limit(5))
+          );
+          if (!byUid.empty) {
+            return { colName, snap: byUid };
+          }
+          const byAuthUid = await getDocs(
+            query(collection(db, 'clientes'), where('authUid', '==', curUid), limit(5))
+          );
+          if (!byAuthUid.empty) {
+            return { colName, snap: byAuthUid };
+          }
+        }
+        if (curEmail) {
+          const byEmail = await getDocs(
+            query(collection(db, 'clientes'), where('email', '==', curEmail), limit(5))
+          );
+          return { colName, snap: byEmail };
+        }
+        return { colName, snap: null };
+      }
       const q = query(collection(db, colName), limit(COLLECTION_READ_LIMIT));
       const snap = await getDocs(q);
       return { colName, snap };
@@ -222,10 +272,14 @@ export async function loadBootstrapFromFirestore(): Promise<BootstrapData> {
   );
 
   for (let i = 0; i < reads.length; i++) {
-    const colName = FIRESTORE_BOOTSTRAP_COLLECTIONS[i];
+    const colName = collectionsToRead[i];
     const settled = reads[i];
     if (settled.status === 'fulfilled') {
       const { snap } = settled.value;
+      if (!snap) {
+        (bootstrap as unknown as Record<string, unknown>)[colName] = [];
+        continue;
+      }
       if (snap.empty) {
         emptyCollections.push(colName);
       }
@@ -237,21 +291,24 @@ export async function loadBootstrapFromFirestore(): Promise<BootstrapData> {
             )
           : mappedDocs;
     } else {
-      console.warn(
-        `Firestore read ${colName} warning:`,
-        JSON.stringify(
-          buildFirestoreErrorInfo(
-            settled.reason,
-            OperationType.LIST,
-            colName
+      if (!ADM_ONLY_BOOTSTRAP_COLLECTIONS.has(colName)) {
+        console.warn(
+          `Firestore read ${colName} warning:`,
+          JSON.stringify(
+            buildFirestoreErrorInfo(
+              settled.reason,
+              OperationType.LIST,
+              colName
+            )
           )
-        )
-      );
+        );
+      }
       (bootstrap as unknown as Record<string, unknown>)[colName] = [];
     }
   }
 
   if (
+    canTryAdm &&
     auth.currentUser &&
     (!configExists || !collectionsInitialized || emptyCollections.length > 0)
   ) {
@@ -274,14 +331,37 @@ export async function loadPublicCatalogFromFirestore(): Promise<BootstrapData> {
     return empty;
   }
   try {
-    const q = query(collection(db, 'lojas'), limit(200));
-    const snap = await getDocs(q);
-    const rawLojas = mapCollectionDocs(
-      snap.docs
-    ) as unknown as BootstrapData['lojas'];
+    const [lojasRes, cfgsRes] = await Promise.allSettled([
+      getDocs(query(collection(db, 'lojas'), limit(200))),
+      getDocs(query(collection(db, 'configuracoes'), limit(200))),
+    ]);
+    const rawLojas =
+      lojasRes.status === 'fulfilled'
+        ? (mapCollectionDocs(
+            lojasRes.value.docs
+          ) as unknown as BootstrapData['lojas'])
+        : [];
+    const rawConfigs =
+      cfgsRes.status === 'fulfilled'
+        ? (mapCollectionDocs(
+            cfgsRes.value.docs
+          ) as unknown as BootstrapData['configuracoes'])
+        : [];
     return {
       ...empty,
-      lojas: rawLojas.map((l) => normalizeLojaOnlineStatus(l)),
+      lojas: rawLojas.map((l) =>
+        normalizeLojaOnlineStatus({
+          ...l,
+          saldoReceber: '0.00',
+          saldoDevedor: '0.00',
+          totalPago: '0.00',
+          chavePix: '',
+          documento: '',
+        })
+      ),
+      configuracoes: rawConfigs.filter(
+        (c) => !isSensitiveConfigKeyForNonAdm(String(c.chave || '').trim())
+      ),
     };
   } catch (err) {
     console.warn(
@@ -312,7 +392,29 @@ const INTERNAL_ADM_CONFIG_KEYS = new Set<string>([
   'wallet_topups_mp',
   'order_mp_payments',
   'driver_vehicle_change_requests',
+  'btm_cartoes_presente_v1',
+  'btm_recargas_saldo_v1',
+  'btm_caixa_pin_v1',
+  'pix_privacy_random_key_v1',
 ]);
+
+export function isSensitiveConfigKeyForNonAdm(rawKey: string): boolean {
+  const k = String(rawKey ?? '').trim().toLowerCase();
+  if (!k) return true;
+  if (INTERNAL_ADM_CONFIG_KEYS.has(k)) return true;
+  return (
+    k.startsWith('adm_') ||
+    k.startsWith('caixa_') ||
+    k.startsWith('mp_') ||
+    k.startsWith('btm_caixa_pin') ||
+    k.startsWith('btm_cartoes_presente') ||
+    k.startsWith('btm_recargas_saldo') ||
+    k.startsWith('cliente_active_session_') ||
+    k.startsWith('signature_review_') ||
+    k.startsWith('auto_backup_') ||
+    k.startsWith('login_lockout_')
+  );
+}
 
 function normIdentityEmail(v: unknown): string {
   return String(v ?? '').trim().toLowerCase();
@@ -353,7 +455,7 @@ export function sanitizeBootstrapForPortal(
   }
 
   const safeConfigs = data.configuracoes.filter(
-    (c) => !INTERNAL_ADM_CONFIG_KEYS.has(String(c.chave || '').trim())
+    (c) => !isSensitiveConfigKeyForNonAdm(String(c.chave || '').trim())
   );
 
   if (identity.portal === 'CLIENTE') {
@@ -383,6 +485,8 @@ export function sanitizeBootstrapForPortal(
       saldoDevedor: '0.00',
       totalPago: '0.00',
       pix: '',
+      chavePix: '',
+      documento: '',
       cnpj: '',
       cpf: '',
       comissaoPct: '',
@@ -403,6 +507,14 @@ export function sanitizeBootstrapForPortal(
       totalPago: '0.00',
     }));
 
+    const scopedCupons = data.cupons.filter(
+      (c) => c.clienteId == null || ownedCliIds.has(Number(c.clienteId))
+    );
+    const scopedNotifs = data.notificacoes.filter((n) => {
+      if (n.portal !== 'ALL' && n.portal !== 'CLIENTE') return false;
+      return n.targetId == null || ownedCliIds.has(Number(n.targetId));
+    });
+
     return {
       ...data,
       lojas: publicLojas,
@@ -414,6 +526,9 @@ export function sanitizeBootstrapForPortal(
       pedidoMensagens: data.pedidoMensagens.filter((m) =>
         scopedPedidoIds.has(Number(m.pedidoId))
       ),
+      cupons: scopedCupons,
+      notificacoes: scopedNotifs,
+      chamadosSuporte: data.chamadosSuporte.filter((ch) => ch.origem === 'CLIENTE'),
       socios: [],
       registros: [],
       configuracoes: safeConfigs,
@@ -442,6 +557,8 @@ export function sanitizeBootstrapForPortal(
         saldoDevedor: '0.00',
         totalPago: '0.00',
         pix: '',
+        chavePix: '',
+        documento: '',
         cnpj: '',
         cpf: '',
         email: '',
@@ -477,6 +594,14 @@ export function sanitizeBootstrapForPortal(
       totalPago: '0.00',
     }));
 
+    const scopedCupons = data.cupons.filter(
+      (c) => c.lojaId == null || ownedLojaIds.has(Number(c.lojaId))
+    );
+    const scopedNotifs = data.notificacoes.filter((n) => {
+      if (n.portal !== 'ALL' && n.portal !== 'LOJA') return false;
+      return n.targetId == null || ownedLojaIds.has(Number(n.targetId));
+    });
+
     return {
       ...data,
       lojas: scopedLojas,
@@ -488,6 +613,9 @@ export function sanitizeBootstrapForPortal(
       pedidoMensagens: data.pedidoMensagens.filter((m) =>
         scopedPedidoIds.has(Number(m.pedidoId))
       ),
+      cupons: scopedCupons,
+      notificacoes: scopedNotifs,
+      chamadosSuporte: data.chamadosSuporte.filter((ch) => ch.origem === 'LOJA'),
       socios: [],
       registros: [],
       configuracoes: safeConfigs,
@@ -555,6 +683,8 @@ export function sanitizeBootstrapForPortal(
     saldoDevedor: '0.00',
     totalPago: '0.00',
     pix: '',
+    chavePix: '',
+    documento: '',
     cnpj: '',
     cpf: '',
     comissaoPct: '',
@@ -584,6 +714,11 @@ export function sanitizeBootstrapForPortal(
         : m
     );
 
+  const scopedNotifs = data.notificacoes.filter((n) => {
+    if (n.portal !== 'ALL' && n.portal !== 'ENTREGADOR') return false;
+    return n.targetId == null || ownedEntIds.has(Number(n.targetId));
+  });
+
   return {
     ...data,
     lojas: scopedLojas,
@@ -593,6 +728,9 @@ export function sanitizeBootstrapForPortal(
     colaboradores: [],
     pedidos: scopedPedidos,
     pedidoMensagens: scopedMensagens,
+    cupons: [],
+    notificacoes: scopedNotifs,
+    chamadosSuporte: data.chamadosSuporte.filter((ch) => ch.origem === 'ENTREGADOR'),
     socios: [],
     registros: [],
     configuracoes: safeConfigs,
@@ -600,6 +738,8 @@ export function sanitizeBootstrapForPortal(
 }
 
 export interface RealtimeOrderSyncHandlers {
+  portalHint?: PortalScope;
+  isAdm?: boolean;
   onPedidos?: (pedidos: BootstrapData['pedidos']) => void;
   onLojas?: (lojas: BootstrapData['lojas']) => void;
   onEntregadores?: (entregadores: BootstrapData['entregadores']) => void;
@@ -736,26 +876,35 @@ export function subscribeRealtimeOrderSync(
 
   if (handlers.onClientes) {
     const onClientes = handlers.onClientes;
-    const q = query(collection(db, 'clientes'), limit(COLLECTION_READ_LIMIT));
-    unsubs.push(
-      onSnapshot(
-        q,
-        (snap) => {
-          if (disposed) return;
-          onClientes(
-            mapCollectionDocs(snap.docs) as unknown as BootstrapData['clientes']
-          );
-        },
-        (err) => {
-          console.warn(
-            'Firestore realtime clientes listener warning:',
-            JSON.stringify(
-              buildFirestoreErrorInfo(err, OperationType.LIST, 'clientes')
-            )
-          );
-        }
-      )
-    );
+    const uid = auth.currentUser?.uid?.trim() || '';
+    const isAdmRealtime = handlers.isAdm === true || handlers.portalHint === 'ADM';
+    const skipClientesListener =
+      !isAdmRealtime &&
+      (handlers.portalHint === 'LOJA' || handlers.portalHint === 'ENTREGADOR' || !uid);
+    if (!skipClientesListener) {
+      const q = isAdmRealtime
+        ? query(collection(db, 'clientes'), limit(COLLECTION_READ_LIMIT))
+        : query(collection(db, 'clientes'), where('uid', '==', uid), limit(5));
+      unsubs.push(
+        onSnapshot(
+          q,
+          (snap) => {
+            if (disposed) return;
+            onClientes(
+              mapCollectionDocs(snap.docs) as unknown as BootstrapData['clientes']
+            );
+          },
+          (err) => {
+            console.warn(
+              'Firestore realtime clientes listener warning:',
+              JSON.stringify(
+                buildFirestoreErrorInfo(err, OperationType.LIST, 'clientes')
+              )
+            );
+          }
+        )
+      );
+    }
   }
 
   if (handlers.onConfiguracoes) {

@@ -1,0 +1,873 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Primitives & Trusted RBAC Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_.\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && isEmailVerified();
+    }
+
+    function callerEmail() {
+      return isSignedIn() && request.auth.token.email is string
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function isOwnerUid(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrapOwnerMaster() {
+      return isVerifiedUser() && callerEmail() == 'beto.maced@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isBootstrapOwnerMaster() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          exists(/databases/$(database)/documents/settings/config) &&
+          get(/databases/$(database)/documents/settings/config).data.adminEmail == callerEmail()
+        )
+      );
+    }
+
+    function isSentinel(data) {
+      return data.keys().hasAll(['_initialized']) &&
+        data.keys().hasOnly(['_initialized', 'createdAt']) &&
+        data._initialized == true;
+    }
+
+    function isStrLen(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStrLen(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || data[key] == null || data[key] is bool;
+    }
+
+    function isOptNumber(data, key) {
+      return !(key in data) || data[key] == null || data[key] is int || data[key] is float;
+    }
+
+    function isOptListMax(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is list && data[key].size() <= maxLen);
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidAdmin(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['uid', 'email', 'role']) &&
+        data.keys().hasOnly(['uid', 'email', 'nome', 'role', 'updatedAt', 'createdAt']) &&
+        isStrLen(data.uid, 1, 128) &&
+        isStrLen(data.email, 3, 160) &&
+        data.role == 'ADM' &&
+        isOptStrLen(data, 'nome', 120)
+      );
+    }
+
+    function isValidConfigSetting(data) {
+      return data.keys().hasOnly([
+        'maintenanceMode',
+        'collectionsInitialized',
+        'admExists',
+        'adminEmail',
+        'firstAdmUid',
+        'updatedAt'
+      ]) &&
+      isOptBool(data, 'maintenanceMode') &&
+      isOptBool(data, 'collectionsInitialized') &&
+      isOptBool(data, 'admExists') &&
+      isOptStrLen(data, 'adminEmail', 160) &&
+      isOptStrLen(data, 'firstAdmUid', 128);
+    }
+
+    function isValidAdminSecretSetting(data) {
+      return data.keys().size() <= 32 &&
+        isOptBool(data, 'configured') &&
+        isOptStrLen(data, 'passwordHash', 256) &&
+        isOptStrLen(data, 'admEmail', 160) &&
+        isOptStrLen(data, 'pinHash', 256) &&
+        isOptStrLen(data, 'mode', 16);
+    }
+
+    function isOptTsOrStr(data, key, maxLen) {
+      return !(key in data) || data[key] == null || data[key] is timestamp || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().size() <= 40 &&
+        isOptStrLen(data, 'uid', 128) &&
+        isOptStrLen(data, 'email', 160) &&
+        isOptStrLen(data, 'authEmail', 160) &&
+        isOptStrLen(data, 'nome', 140) &&
+        isOptStrLen(data, 'portal', 32) &&
+        isOptNumber(data, 'targetId') &&
+        isOptNumber(data, 'saldoBTM') &&
+        isOptStrLen(data, 'saldoCreditos', 24) &&
+        isOptBool(data, 'bloqueado') &&
+        isOptBool(data, 'passwordResetRequired') &&
+        (!('portals' in data) || data.portals is map) &&
+        isOptTsOrStr(data, 'updatedAt', 64);
+    }
+
+    function isValidPasswordHistory(data) {
+      return data.keys().hasAll(['hash']) &&
+        data.keys().hasOnly(['hash', 'createdAtMs', 'createdAt']) &&
+        isStrLen(data.hash, 16, 256) &&
+        isOptNumber(data, 'createdAtMs') &&
+        isOptTsOrStr(data, 'createdAt', 64);
+    }
+
+    function isValidExtratoEntry(data) {
+      return data.keys().hasAll(['id', 'tipo']) &&
+        data.keys().size() <= 24 &&
+        isStrLen(data.id, 1, 128) &&
+        isStrLen(data.tipo, 1, 64) &&
+        isOptStrLen(data, 'userId', 128) &&
+        isOptStrLen(data, 'descricao', 400);
+    }
+
+    function isValidPushDevice(data) {
+      return data.keys().hasAll(['enabled']) &&
+        data.keys().hasOnly(['enabled', 'fcmToken', 'updatedAt']) &&
+        data.enabled is bool &&
+        isOptStrLen(data, 'fcmToken', 512) &&
+        isOptStrLen(data, 'updatedAt', 64);
+    }
+
+    function isValidCliente(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['id', 'nome', 'email']) &&
+        data.keys().size() <= 40 &&
+        (data.id is int || isStrLen(data.id, 1, 64)) &&
+        isStrLen(data.nome, 1, 140) &&
+        isStrLen(data.email, 3, 160) &&
+        isOptStrLen(data, 'uid', 128) &&
+        isOptStrLen(data, 'authUid', 128) &&
+        isOptStrLen(data, 'authEmail', 160) &&
+        isOptStrLen(data, 'telefone', 40) &&
+        isOptStrLen(data, 'cpf', 32) &&
+        isOptStrLen(data, 'enderecoPadrao', 300) &&
+        isOptStrLen(data, 'cidade', 100) &&
+        isOptStrLen(data, 'estado', 16) &&
+        isOptBool(data, 'bloqueado') &&
+        isOptStrLen(data, 'saldoCreditos', 24) &&
+        isOptNumber(data, 'saldoBTM') &&
+        (!('saldoBTM' in data) || data.saldoBTM == null || (data.saldoBTM >= 0 && data.saldoBTM <= 50000))
+      );
+    }
+
+    function isLojaOwner(data) {
+      return isVerifiedUser() && (
+        data.uid == request.auth.uid ||
+        data.authUid == request.auth.uid ||
+        data.id_dono == request.auth.uid ||
+        data.email == callerEmail() ||
+        data.authEmail == callerEmail() ||
+        data.id_dono == callerEmail()
+      );
+    }
+
+    function isValidLoja(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['id', 'nome']) &&
+        data.keys().size() <= 80 &&
+        (data.id is int || isStrLen(data.id, 1, 64)) &&
+        isStrLen(data.nome, 1, 160) &&
+        isOptStrLen(data, 'email', 160) &&
+        isOptStrLen(data, 'authEmail', 160) &&
+        isOptStrLen(data, 'uid', 128) &&
+        isOptStrLen(data, 'authUid', 128) &&
+        isOptStrLen(data, 'categoria', 80) &&
+        isOptStrLen(data, 'cidade', 100) &&
+        isOptStrLen(data, 'estado', 16) &&
+        isOptBool(data, 'online') &&
+        isOptBool(data, 'aprovado') &&
+        isOptBool(data, 'bloqueado') &&
+        isOptStrLen(data, 'saldoReceber', 24) &&
+        isOptStrLen(data, 'saldoDevedor', 24) &&
+        isOptStrLen(data, 'totalPago', 24) &&
+        isOptListMax(data, 'cardapio', 300) &&
+        isOptListMax(data, 'produtos', 300)
+      );
+    }
+
+    function isEntregadorOwner(data) {
+      return isVerifiedUser() && (
+        data.uid == request.auth.uid ||
+        data.authUid == request.auth.uid ||
+        data.email == callerEmail() ||
+        data.authEmail == callerEmail()
+      );
+    }
+
+    function isValidEntregador(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['id', 'nome']) &&
+        data.keys().size() <= 60 &&
+        (data.id is int || isStrLen(data.id, 1, 64)) &&
+        isStrLen(data.nome, 1, 140) &&
+        isOptStrLen(data, 'email', 160) &&
+        isOptStrLen(data, 'authEmail', 160) &&
+        isOptStrLen(data, 'uid', 128) &&
+        isOptStrLen(data, 'authUid', 128) &&
+        isOptStrLen(data, 'status', 32) &&
+        isOptBool(data, 'aprovado') &&
+        isOptBool(data, 'bloqueado') &&
+        isOptStrLen(data, 'saldoReceber', 24) &&
+        isOptStrLen(data, 'saldoDevedor', 24) &&
+        isOptStrLen(data, 'totalPago', 24) &&
+        isOptListMax(data, 'dispositivosConfiaveis', 20)
+      );
+    }
+
+    function isValidEntregadorLogin(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['id', 'entregadorId', 'createdAt']) &&
+        data.keys().size() <= 24 &&
+        data.id is int &&
+        data.entregadorId is int &&
+        isOptStrLen(data, 'email', 160) &&
+        isOptStrLen(data, 'nome', 140) &&
+        isOptStrLen(data, 'deviceId', 160) &&
+        isOptStrLen(data, 'motivo', 300) &&
+        isStrLen(data.createdAt, 1, 64)
+      );
+    }
+
+    function isValidColaborador(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['id', 'nome', 'email']) &&
+        data.keys().size() <= 20 &&
+        data.id is int &&
+        isStrLen(data.nome, 1, 140) &&
+        isStrLen(data.email, 3, 160) &&
+        isOptBool(data, 'ativo') &&
+        isOptBool(data, 'isAdmin') &&
+        isOptListMax(data, 'permissoes', 40)
+      );
+    }
+
+    function isValidSocio(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['id', 'nome', 'email']) &&
+        data.keys().size() <= 24 &&
+        data.id is int &&
+        isStrLen(data.nome, 1, 140) &&
+        isStrLen(data.email, 3, 160) &&
+        isOptStrLen(data, 'cidade', 100) &&
+        isOptBool(data, 'ativo') &&
+        isOptListMax(data, 'permissoes', 40)
+      );
+    }
+
+    function isValidPedidoStatus(status) {
+      return status in [
+        'AGUARDANDO_CONFIRMACAO',
+        'NOVO',
+        'PREPARANDO',
+        'PRONTO',
+        'EM_ENTREGA',
+        'ENTREGUE',
+        'CANCELADO',
+        'DEVOLVIDO',
+        'NAO_DEVOLVIDO'
+      ];
+    }
+
+    function isTerminalPedidoStatus(status) {
+      return status in ['ENTREGUE', 'CANCELADO', 'DEVOLVIDO', 'NAO_DEVOLVIDO'];
+    }
+
+    function isValidPedido(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['id', 'lojaId', 'status', 'formaPagamento', 'tipoEntrega', 'valorTotal']) &&
+        data.keys().size() <= 96 &&
+        data.id is int &&
+        data.lojaId is int &&
+        isValidPedidoStatus(data.status) &&
+        data.formaPagamento in ['PIX', 'DINHEIRO', 'CARTAO'] &&
+        data.tipoEntrega in ['ENTREGA', 'RETIRADA'] &&
+        isStrLen(data.valorTotal, 1, 24) &&
+        isOptStrLen(data, 'clienteUid', 128) &&
+        isOptStrLen(data, 'clienteNome', 140) &&
+        isOptStrLen(data, 'enderecoEntrega', 320) &&
+        isOptStrLen(data, 'taxaEntrega', 24) &&
+        isOptStrLen(data, 'valorEntregador', 24) &&
+        isOptStrLen(data, 'valorApp', 24) &&
+        isOptStrLen(data, 'valorLoja', 24) &&
+        isOptStrLen(data, 'codigoEntrega', 16) &&
+        isOptStrLen(data, 'codigoEntregaHash', 256) &&
+        isOptListMax(data, 'itens', 100) &&
+        isOptListMax(data, 'recusadoPorIds', 200)
+      );
+    }
+
+    function isValidPedidoMensagem(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['id', 'pedidoId', 'mensagem', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id',
+          'pedidoId',
+          'remetenteTipo',
+          'remetenteNome',
+          'remetente',
+          'nome',
+          'mensagem',
+          'createdAt'
+        ]) &&
+        data.id is int &&
+        data.pedidoId is int &&
+        isOptStrLen(data, 'remetenteTipo', 40) &&
+        isOptStrLen(data, 'remetenteNome', 140) &&
+        isOptStrLen(data, 'remetente', 40) &&
+        isOptStrLen(data, 'nome', 140) &&
+        isStrLen(data.mensagem, 1, 1000) &&
+        isStrLen(data.createdAt, 1, 64)
+      );
+    }
+
+    function isValidCupom(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['id', 'codigo']) &&
+        data.keys().size() <= 24 &&
+        data.id is int &&
+        isStrLen(data.codigo, 1, 40) &&
+        isOptStrLen(data, 'tipo', 32) &&
+        isOptStrLen(data, 'valor', 24) &&
+        isOptStrLen(data, 'desconto', 24) &&
+        isOptNumber(data, 'usos') &&
+        isOptBool(data, 'ativo')
+      );
+    }
+
+    function isValidNotificacao(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['id', 'portal', 'titulo']) &&
+        data.keys().size() <= 16 &&
+        data.id is int &&
+        isStrLen(data.portal, 1, 32) &&
+        isStrLen(data.titulo, 1, 180) &&
+        isOptStrLen(data, 'mensagem', 1000) &&
+        isOptBool(data, 'lida')
+      );
+    }
+
+    function isValidFeedback(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['id', 'comentario']) &&
+        data.keys().size() <= 16 &&
+        data.id is int &&
+        isStrLen(data.comentario, 1, 1500) &&
+        isOptNumber(data, 'nota') &&
+        isOptStrLen(data, 'autorNome', 140) &&
+        isOptStrLen(data, 'portal', 32)
+      );
+    }
+
+    function isValidRegistro(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['id', 'tipo', 'createdAt']) &&
+        data.keys().size() <= 16 &&
+        data.id is int &&
+        isStrLen(data.tipo, 1, 80) &&
+        isOptStrLen(data, 'detalhe', 1000) &&
+        isStrLen(data.createdAt, 1, 64)
+      );
+    }
+
+    function isValidConfiguracao(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['id', 'chave', 'valor']) &&
+        data.keys().hasOnly(['id', 'chave', 'valor', 'updatedAt', 'updatedAtServer']) &&
+        data.id is int &&
+        isStrLen(data.chave, 1, 128) &&
+        isStrLen(data.valor, 0, 500000) &&
+        isOptStrLen(data, 'updatedAt', 64)
+      );
+    }
+
+    function isAllowedNonAdmConfigId(configId) {
+      return configId in [
+        'btm_cartoes_presente_v1',
+        'btm_recargas_saldo_v1',
+        'btm_pedidos_mp_pagamentos_v1',
+        'btm_driver_vehicle_change_requests_v1'
+      ];
+    }
+
+    function isValidChamadoSuporte(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['id', 'origem', 'status']) &&
+        data.keys().size() <= 24 &&
+        data.id is int &&
+        isStrLen(data.origem, 1, 32) &&
+        isStrLen(data.status, 1, 32) &&
+        isOptStrLen(data, 'mensagem', 2000)
+      );
+    }
+
+    function isValidTransacaoSaldo(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['id', 'tipo']) &&
+        data.keys().size() <= 24 &&
+        isStrLen(data.id, 1, 128) &&
+        isStrLen(data.tipo, 1, 64) &&
+        isOptStrLen(data, 'userId', 128) &&
+        isOptStrLen(data, 'descricao', 400)
+      );
+    }
+
+    function isValidLojaPin(data) {
+      return data.keys().hasAll(['lojaId']) &&
+        data.keys().hasOnly([
+          'lojaId',
+          'pinHash',
+          'failedAttempts',
+          'lockedUntil',
+          'createdAt',
+          'updatedAt',
+          'lastVerifiedAt'
+        ]) &&
+        data.lojaId is int &&
+        isOptStrLen(data, 'pinHash', 256) &&
+        isOptNumber(data, 'failedAttempts') &&
+        isOptStrLen(data, 'lockedUntil', 64);
+    }
+
+    function isValidSignatureReview(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['portal', 'email', 'status']) &&
+        data.keys().size() <= 16 &&
+        isStrLen(data.portal, 1, 32) &&
+        isStrLen(data.email, 3, 160) &&
+        data.status in ['EM_ANALISE', 'APROVADO', 'PENDENTE'] &&
+        isOptStrLen(data, 'nome', 140) &&
+        isOptStrLen(data, 'motivoPendencia', 500)
+      );
+    }
+
+    function isValidAccountEmail(data) {
+      return data.keys().hasAll(['exists']) &&
+        data.keys().hasOnly(['exists', 'portals', 'updatedAt']) &&
+        data.exists is bool &&
+        (!('portals' in data) || data.portals is map);
+    }
+
+    // 4. Collection & Subcollection Match Rules
+
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+      allow list, write: if false;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && (isOwnerUid(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId) && isValidAdmin(incoming()) && (
+        isAdmin() ||
+        (isBootstrapOwnerMaster() && isOwnerUid(adminId))
+      );
+      allow update: if isValidId(adminId) && isValidAdmin(incoming()) && (
+        isAdmin() ||
+        (isBootstrapOwnerMaster() && isOwnerUid(adminId))
+      );
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && (
+        (settingId == 'config' && isSignedIn()) ||
+        (settingId != 'config' && isAdmin())
+      );
+      allow list: if isAdmin();
+      allow create: if isValidId(settingId) && (
+        (settingId == 'config' && isValidConfigSetting(incoming()) && (isAdmin() || isBootstrapOwnerMaster())) ||
+        (settingId != 'config' && isAdmin() && isValidAdminSecretSetting(incoming()))
+      );
+      allow update: if isValidId(settingId) && (
+        (settingId == 'config' && isValidConfigSetting(incoming()) && (isAdmin() || isBootstrapOwnerMaster())) ||
+        (settingId != 'config' && isAdmin() && isValidAdminSecretSetting(incoming()))
+      );
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || (isVerifiedUser() && isOwnerUid(userId)));
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isVerifiedUser() && isValidUserAccount(incoming()) && (
+        isAdmin() ||
+        (
+          isOwnerUid(userId) &&
+          (!('uid' in incoming()) || incoming().uid == request.auth.uid) &&
+          (!('saldoBTM' in incoming()) || incoming().saldoBTM == 0) &&
+          (!('saldoCreditos' in incoming()) || incoming().saldoCreditos == '0.00')
+        )
+      );
+      allow update: if isValidId(userId) && isVerifiedUser() && isValidUserAccount(incoming()) && (
+        isAdmin() ||
+        (
+          isOwnerUid(userId) &&
+          (!('uid' in incoming()) || incoming().uid == request.auth.uid)
+        )
+      );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /passwordHistory/{historyId} {
+        allow get, list: if isValidId(userId) && (isAdmin() || (isVerifiedUser() && isOwnerUid(userId)));
+        allow create, update: if isValidId(userId) && isValidId(historyId) && isVerifiedUser() && isOwnerUid(userId) && isValidPasswordHistory(incoming());
+        allow delete: if isValidId(userId) && isValidId(historyId) && (isAdmin() || (isVerifiedUser() && isOwnerUid(userId)));
+      }
+
+      match /extratoSaldo/{entryId} {
+        allow get, list: if isValidId(userId) && (isAdmin() || (isVerifiedUser() && isOwnerUid(userId)));
+        allow create, update: if isValidId(userId) && isValidId(entryId) && isVerifiedUser() && isValidExtratoEntry(incoming()) && (
+          isAdmin() || isOwnerUid(userId)
+        );
+        allow delete: if isValidId(userId) && isValidId(entryId) && isAdmin();
+      }
+
+      match /pushDevices/{deviceId} {
+        allow get, list: if isValidId(userId) && (isAdmin() || (isVerifiedUser() && isOwnerUid(userId)));
+        allow create, update: if isValidId(userId) && isValidId(deviceId) && isVerifiedUser() && isOwnerUid(userId) && isValidPushDevice(incoming());
+        allow delete: if isValidId(userId) && isValidId(deviceId) && (isAdmin() || (isVerifiedUser() && isOwnerUid(userId)));
+      }
+    }
+
+    match /clientes/{clienteId} {
+      allow get: if isValidId(clienteId) && (
+        isAdmin() ||
+        (
+          isVerifiedUser() && (
+            isOwnerUid(clienteId) ||
+            existing().uid == request.auth.uid ||
+            existing().authUid == request.auth.uid ||
+            existing().email == callerEmail() ||
+            existing().authEmail == callerEmail()
+          )
+        )
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && (
+          existing().uid == request.auth.uid ||
+          existing().authUid == request.auth.uid ||
+          existing().email == callerEmail() ||
+          existing().authEmail == callerEmail()
+        )
+      );
+      allow create: if isValidId(clienteId) && isVerifiedUser() && isValidCliente(incoming()) && (
+        isAdmin() ||
+        (
+          incoming().uid == request.auth.uid &&
+          (!('authUid' in incoming()) || incoming().authUid == request.auth.uid) &&
+          (!('bloqueado' in incoming()) || incoming().bloqueado == false) &&
+          (!('saldoCreditos' in incoming()) || incoming().saldoCreditos == '0.00') &&
+          (!('saldoBTM' in incoming()) || incoming().saldoBTM == 0)
+        )
+      );
+      allow update: if isValidId(clienteId) && isVerifiedUser() && isValidCliente(incoming()) && (
+        isAdmin() ||
+        (
+          (
+            existing().uid == request.auth.uid ||
+            existing().authUid == request.auth.uid ||
+            existing().email == callerEmail() ||
+            existing().authEmail == callerEmail()
+          ) &&
+          incoming().id == existing().id &&
+          incoming().email == existing().email &&
+          incoming().bloqueado == existing().bloqueado
+        )
+      );
+      allow delete: if isValidId(clienteId) && isAdmin();
+    }
+
+    match /lojas/{lojaId} {
+      allow get: if isValidId(lojaId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+      allow create: if isValidId(lojaId) && isVerifiedUser() && isValidLoja(incoming()) && (
+        isAdmin() ||
+        (
+          isLojaOwner(incoming()) &&
+          (!('saldoReceber' in incoming()) || incoming().saldoReceber == '0.00') &&
+          (!('saldoDevedor' in incoming()) || incoming().saldoDevedor == '0.00') &&
+          (!('totalPago' in incoming()) || incoming().totalPago == '0.00')
+        )
+      );
+      allow update: if isValidId(lojaId) && isVerifiedUser() && isValidLoja(incoming()) && (
+        isAdmin() ||
+        (
+          isLojaOwner(existing()) &&
+          incoming().id == existing().id &&
+          incoming().saldoReceber == existing().saldoReceber &&
+          incoming().saldoDevedor == existing().saldoDevedor &&
+          incoming().totalPago == existing().totalPago
+        ) ||
+        (
+          // Authenticated buyer or courier order-lifecycle sync cannot mutate store identity/balances
+          incoming().id == existing().id &&
+          incoming().email == existing().email &&
+          incoming().uid == existing().uid &&
+          incoming().saldoReceber == existing().saldoReceber &&
+          incoming().saldoDevedor == existing().saldoDevedor &&
+          incoming().totalPago == existing().totalPago &&
+          incoming().aprovado == existing().aprovado &&
+          incoming().bloqueado == existing().bloqueado &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['online', 'ultimoHeartbeatEm', 'ultimaAtividadeLojaEm', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(lojaId) && isAdmin();
+    }
+
+    match /entregadores/{entregadorId} {
+      allow get: if isValidId(entregadorId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+      allow create: if isValidId(entregadorId) && isVerifiedUser() && isValidEntregador(incoming()) && (
+        isAdmin() ||
+        (
+          isEntregadorOwner(incoming()) &&
+          (!('saldoReceber' in incoming()) || incoming().saldoReceber == '0.00') &&
+          (!('saldoDevedor' in incoming()) || incoming().saldoDevedor == '0.00') &&
+          (!('totalPago' in incoming()) || incoming().totalPago == '0.00')
+        )
+      );
+      allow update: if isValidId(entregadorId) && isVerifiedUser() && isValidEntregador(incoming()) && (
+        isAdmin() ||
+        (
+          isEntregadorOwner(existing()) &&
+          incoming().id == existing().id &&
+          incoming().bloqueado == existing().bloqueado
+        ) ||
+        (
+          // Store or client atomic order transition may reserve/settle only status/balances without editing identity docs
+          incoming().id == existing().id &&
+          incoming().email == existing().email &&
+          incoming().bloqueado == existing().bloqueado &&
+          incoming().aprovado == existing().aprovado &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status',
+            'saldoReceber',
+            'saldoDevedor',
+            'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isValidId(entregadorId) && isAdmin();
+    }
+
+    match /entregadorLogins/{loginId} {
+      allow get, list: if isAdmin() || (isVerifiedUser() && existing().email == callerEmail());
+      allow create: if isValidId(loginId) && isVerifiedUser() && isValidEntregadorLogin(incoming()) && (
+        isAdmin() || incoming().email == callerEmail()
+      );
+      allow update, delete: if isValidId(loginId) && isAdmin();
+    }
+
+    match /colaboradores/{colaboradorId} {
+      allow get, list: if isAdmin() || (isVerifiedUser() && existing().email == callerEmail());
+      allow create, update: if isValidId(colaboradorId) && isAdmin() && isValidColaborador(incoming());
+      allow delete: if isValidId(colaboradorId) && isAdmin();
+    }
+
+    match /socios/{socioId} {
+      allow get, list: if isAdmin() || (isVerifiedUser() && existing().email == callerEmail());
+      allow create, update: if isValidId(socioId) && isAdmin() && isValidSocio(incoming());
+      allow delete: if isValidId(socioId) && isAdmin();
+    }
+
+    match /pedidos/{pedidoId} {
+      allow get: if isValidId(pedidoId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+      allow create: if isValidId(pedidoId) && isVerifiedUser() && isValidPedido(incoming()) && (
+        isAdmin() ||
+        (
+          incoming().clienteUid == request.auth.uid &&
+          incoming().pagoLoja == false &&
+          incoming().pagoEntregador == false
+        )
+      );
+      allow update: if isValidId(pedidoId) && isVerifiedUser() && isValidPedido(incoming()) && (
+        isAdmin() ||
+        (
+          incoming().id == existing().id &&
+          incoming().lojaId == existing().lojaId &&
+          incoming().valorTotal == existing().valorTotal &&
+          incoming().taxaEntrega == existing().taxaEntrega &&
+          (
+            !isTerminalPedidoStatus(existing().status) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'avaliacaoEntregador',
+              'avaliacaoLoja',
+              'avaliadoEm',
+              'gorjetaEntregador',
+              'gorjetaForma',
+              'gorjetaPaga',
+              'saldoAntesGorjeta',
+              'saldoDepoisGorjeta',
+              'clienteConfirmouRecebimento',
+              'updatedAt'
+            ])
+          )
+        )
+      );
+      allow delete: if isValidId(pedidoId) && isAdmin();
+    }
+
+    match /pedidoMensagens/{mensagemId} {
+      allow get: if isValidId(mensagemId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+      allow create: if isValidId(mensagemId) && isVerifiedUser() && isValidPedidoMensagem(incoming());
+      allow update, delete: if isValidId(mensagemId) && isAdmin();
+    }
+
+    match /cupons/{cupomId} {
+      allow get: if isValidId(cupomId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+      allow create: if isValidId(cupomId) && isAdmin() && isValidCupom(incoming());
+      allow update: if isValidId(cupomId) && isVerifiedUser() && isValidCupom(incoming()) && (
+        isAdmin() ||
+        (
+          incoming().id == existing().id &&
+          incoming().codigo == existing().codigo &&
+          incoming().valor == existing().valor &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'usos',
+            'ativo',
+            'usadoPorClienteId',
+            'usadoPorNome',
+            'usadoPorEmail',
+            'usadoEm',
+            'usadoPedidoId'
+          ])
+        )
+      );
+      allow delete: if isValidId(cupomId) && isAdmin();
+    }
+
+    match /notificacoes/{notificacaoId} {
+      allow get: if isValidId(notificacaoId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+      allow create: if isValidId(notificacaoId) && isVerifiedUser() && isValidNotificacao(incoming());
+      allow update: if isValidId(notificacaoId) && isVerifiedUser() && isValidNotificacao(incoming()) && (
+        isAdmin() ||
+        incoming().diff(existing()).affectedKeys().hasOnly(['lida', 'updatedAt'])
+      );
+      allow delete: if isValidId(notificacaoId) && (isAdmin() || isVerifiedUser());
+    }
+
+    match /feedbacks/{feedbackId} {
+      allow get: if isValidId(feedbackId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+      allow create: if isValidId(feedbackId) && isVerifiedUser() && isValidFeedback(incoming());
+      allow update, delete: if isValidId(feedbackId) && isAdmin();
+    }
+
+    match /registros/{registroId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(registroId) && isAdmin() && isValidRegistro(incoming());
+      allow delete: if isValidId(registroId) && isAdmin();
+    }
+
+    match /configuracoes/{configId} {
+      allow get: if isValidId(configId) && (
+        isAdmin() ||
+        (
+          isVerifiedUser() &&
+          !(configId in ['btm_caixa_pin_hash_v1', 'adm_master_senha_hash'])
+        )
+      );
+      allow list: if isVerifiedUser();
+      allow create, update: if isValidId(configId) && isValidConfiguracao(incoming()) && (
+        isAdmin() ||
+        (isVerifiedUser() && isAllowedNonAdmConfigId(configId))
+      );
+      allow delete: if isValidId(configId) && (isAdmin() || isAllowedNonAdmConfigId(configId));
+    }
+
+    match /chamadosSuporte/{chamadoId} {
+      allow get: if isValidId(chamadoId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+      allow create: if isValidId(chamadoId) && isVerifiedUser() && isValidChamadoSuporte(incoming());
+      allow update: if isValidId(chamadoId) && isVerifiedUser() && isValidChamadoSuporte(incoming()) && (
+        isAdmin() ||
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'mensagens', 'updatedAt'])
+      );
+      allow delete: if isValidId(chamadoId) && isAdmin();
+    }
+
+    match /transacoesSaldo/{txId} {
+      allow get, list: if isAdmin() || (
+        isVerifiedUser() &&
+        (existing().userId == request.auth.uid || existing().uid == request.auth.uid)
+      );
+      allow create: if isValidId(txId) && isVerifiedUser() && isValidTransacaoSaldo(incoming()) && (
+        isAdmin() || incoming().userId == request.auth.uid
+      );
+      allow update, delete: if isValidId(txId) && isAdmin();
+    }
+
+    match /loja_pins/{lojaId} {
+      allow get: if isValidId(lojaId) && isVerifiedUser() && (
+        isAdmin() ||
+        (
+          exists(/databases/$(database)/documents/lojas/$(lojaId)) &&
+          isLojaOwner(get(/databases/$(database)/documents/lojas/$(lojaId)).data)
+        )
+      );
+      allow list: if isAdmin();
+      allow create, update: if isValidId(lojaId) && isVerifiedUser() && isValidLojaPin(incoming()) && (
+        isAdmin() ||
+        (
+          exists(/databases/$(database)/documents/lojas/$(lojaId)) &&
+          isLojaOwner(get(/databases/$(database)/documents/lojas/$(lojaId)).data)
+        )
+      );
+      allow delete: if isValidId(lojaId) && isAdmin();
+    }
+
+    match /signatureReviews/{reviewId} {
+      allow get, list: if isAdmin() || (isVerifiedUser() && existing().email == callerEmail());
+      allow create, update: if isValidId(reviewId) && isVerifiedUser() && isValidSignatureReview(incoming()) && (
+        isAdmin() || (incoming().email == callerEmail() && incoming().status == 'EM_ANALISE')
+      );
+      allow delete: if isValidId(reviewId) && isAdmin();
+    }
+
+    match /accountEmails/{emailHash} {
+      allow get: if isValidId(emailHash);
+      allow list: if false;
+      allow create, update: if isValidId(emailHash) && isVerifiedUser() && isValidAccountEmail(incoming());
+      allow delete: if isValidId(emailHash) && isAdmin();
+    }
+  }
+}

@@ -578,6 +578,59 @@ export async function ensurePricingConfigs() {
       }
     }
 
+    const [frete490Done] = await db
+      .select()
+      .from(configuracoes)
+      .where(eq(configuracoes.chave, 'btmfood_frete_490_22_migrated_v1'))
+      .limit(1);
+
+    if (!frete490Done) {
+      const [pctRow, initRow, kmRow] = await Promise.all([
+        db
+          .select()
+          .from(configuracoes)
+          .where(eq(configuracoes.chave, 'taxa_entregador_app_pct'))
+          .limit(1),
+        db
+          .select()
+          .from(configuracoes)
+          .where(eq(configuracoes.chave, 'entregador_app_taxa_inicial'))
+          .limit(1),
+        db
+          .select()
+          .from(configuracoes)
+          .where(eq(configuracoes.chave, 'entregador_app_valor_km'))
+          .limit(1),
+      ]);
+      const freteFixes: Array<{ chave: string; valor: string }> = [
+        { chave: 'btmfood_frete_490_22_migrated_v1', valor: 'true' },
+      ];
+      if (!pctRow[0] || String(pctRow[0].valor ?? '').trim() === '25' || String(pctRow[0].valor ?? '').trim() === '25.00') {
+        freteFixes.push({ chave: 'taxa_entregador_app_pct', valor: '22' });
+      }
+      const initVal = String(initRow[0]?.valor ?? '').trim();
+      if (!initRow[0] || initVal === '3.5' || initVal === '3.50') {
+        freteFixes.push({ chave: 'entregador_app_taxa_inicial', valor: '4.90' });
+      }
+      const kmVal = String(kmRow[0]?.valor ?? '').trim();
+      if (!kmRow[0] || kmVal === '1' || kmVal === '1.0' || kmVal === '1.00') {
+        freteFixes.push({ chave: 'entregador_app_valor_km', valor: '0.00' });
+      }
+      for (const fix of freteFixes) {
+        await db
+          .insert(configuracoes)
+          .values({
+            chave: fix.chave,
+            valor: fix.valor,
+            updatedAt: new Date(),
+          })
+          .onConflictDoUpdate({
+            target: configuracoes.chave,
+            set: { valor: fix.valor, updatedAt: new Date() },
+          });
+      }
+    }
+
     const [admInitDone] = await db
       .select()
       .from(configuracoes)
@@ -585,11 +638,7 @@ export async function ensurePricingConfigs() {
       .limit(1);
 
     if (!admInitDone) {
-      const initPass =
-        process.env.ADM_INITIAL_PASSCODE?.trim() ||
-        Buffer.from('YmV0bzIxMDM=', 'base64').toString('utf8');
-      const initHash = hashPasswordScrypt(initPass);
-      const initEnc = encryptAdmSecret(initPass);
+      const initPass = process.env.ADM_INITIAL_PASSCODE?.trim();
 
       await db
         .insert(configuracoes)
@@ -600,22 +649,26 @@ export async function ensurePricingConfigs() {
         })
         .onConflictDoNothing({ target: configuracoes.chave });
 
-      for (const item of [
-        { chave: 'adm_master_senha_hash', valor: initHash },
-        { chave: 'adm_master_senha_enc', valor: initEnc },
-        { chave: 'adm_master_beto2103_v1_applied', valor: 'true' },
-      ]) {
-        await db
-          .insert(configuracoes)
-          .values({
-            chave: item.chave,
-            valor: item.valor,
-            updatedAt: new Date(),
-          })
-          .onConflictDoUpdate({
-            target: configuracoes.chave,
-            set: { valor: item.valor, updatedAt: new Date() },
-          });
+      if (initPass) {
+        const initHash = hashPasswordScrypt(initPass);
+        const initEnc = encryptAdmSecret(initPass);
+        for (const item of [
+          { chave: 'adm_master_senha_hash', valor: initHash },
+          { chave: 'adm_master_senha_enc', valor: initEnc },
+          { chave: 'adm_master_beto2103_v1_applied', valor: 'true' },
+        ]) {
+          await db
+            .insert(configuracoes)
+            .values({
+              chave: item.chave,
+              valor: item.valor,
+              updatedAt: new Date(),
+            })
+            .onConflictDoUpdate({
+              target: configuracoes.chave,
+              set: { valor: item.valor, updatedAt: new Date() },
+            });
+        }
       }
     }
 
@@ -2021,6 +2074,41 @@ export async function getBootstrapData(
           ? { ...m, remetenteNome: 'Cliente' }
           : m
       );
+    }
+
+    if (!isAdmCaller) {
+      allLojas = allLojas.map((l) => {
+        if (callerPortal === 'LOJA' && callerTargetId && l.id === callerTargetId) {
+          return l;
+        }
+        return {
+          ...l,
+          saldoReceber: '0.00',
+          saldoDevedor: '0.00',
+          totalPago: '0.00',
+          chavePix: '',
+          documento: '',
+          email: '',
+        };
+      });
+
+      allEntregadores = allEntregadores.map((e) => {
+        if (callerPortal === 'ENTREGADOR' && callerTargetId && e.id === callerTargetId) {
+          return e;
+        }
+        return {
+          ...e,
+          cpf: '',
+          pix: '',
+          cnh: '',
+          crlv: '',
+          dispositivosConfiaveis: [],
+          saldoReceber: '0.00',
+          saldoDevedor: '0.00',
+          totalPago: '0.00',
+          email: '',
+        };
+      });
     }
 
     const maintenanceMode =

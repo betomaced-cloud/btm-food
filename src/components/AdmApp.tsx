@@ -382,10 +382,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   const [changeAdmCurrentPwd, setChangeAdmCurrentPwd] = useState('');
   const [changeAdmNewPwd, setChangeAdmNewPwd] = useState('');
 
-  const [admPasswordValue, setAdmPasswordValue] = useState<string | null>(null);
   const [admPasswordEmail, setAdmPasswordEmail] = useState('beto.maced@gmail.com');
   const [admPasswordLoading, setAdmPasswordLoading] = useState(false);
-  const [showAdmPassword, setShowAdmPassword] = useState(false);
+  const [configCurrentAdmPwd, setConfigCurrentAdmPwd] = useState('');
   const [configNewAdmPwd, setConfigNewAdmPwd] = useState('');
   const [configConfirmAdmPwd, setConfigConfirmAdmPwd] = useState('');
   const [configTabUnlocked, setConfigTabUnlocked] = useState(false);
@@ -421,11 +420,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     try {
       const res = await apiFetch<{
         configured: boolean;
-        currentPassword: string | null;
         admEmail: string;
       }>('/api/adm/password-config');
       setAdmPasswordConfigured(Boolean(res.configured));
-      setAdmPasswordValue(res.currentPassword ?? null);
       if (res.admEmail) setAdmPasswordEmail(res.admEmail);
     } catch {
       // ignore
@@ -1639,6 +1636,10 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
   const handleChangeMasterPwd = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (admPasswordConfigured && !changeAdmCurrentPwd.trim()) {
+      onNotify('err', 'Informe a senha atual do ADM para alterar.');
+      return;
+    }
     const changePwdErr = validateStrongPassword(changeAdmNewPwd);
     if (changePwdErr) {
       onNotify('err', changePwdErr);
@@ -1649,6 +1650,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         apiFetch('/api/adm/set-master-password', {
           method: 'POST',
           body: JSON.stringify({
+            currentPassword: changeAdmCurrentPwd,
             newPassword: changeAdmNewPwd,
           }),
         }),
@@ -4532,31 +4534,18 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                       <div className="flex items-center gap-2 border-b border-orange-100 pb-2.5">
                         <KeyRound className="w-4 h-4 text-[#FF6A00]" />
                         <h2 className="text-sm font-extrabold text-slate-900">
-                          Senha Atual do ADM ({admPasswordEmail})
+                          Status da Senha Master ({admPasswordEmail})
                         </h2>
                       </div>
                       {admPasswordLoading ? (
                         <p className="text-xs text-slate-500">Carregando...</p>
                       ) : (
                         <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-3 flex items-center justify-between gap-2">
-                          <span className="text-base font-extrabold font-mono-num text-slate-900 break-all">
-                            {admPasswordValue
-                              ? showAdmPassword
-                                ? admPasswordValue
-                                : '•'.repeat(Math.max(8, admPasswordValue.length))
-                              : admPasswordConfigured
-                              ? 'Configurada'
+                          <span className="text-sm font-extrabold text-slate-900">
+                            {admPasswordConfigured
+                              ? 'Protegida por hash criptográfico (nunca exibida)'
                               : 'Não configurada'}
                           </span>
-                          {admPasswordValue && (
-                            <button
-                              type="button"
-                              onClick={() => setShowAdmPassword((v) => !v)}
-                              className="h-8 px-3 rounded-lg bg-[#FF6A00] text-white text-xs font-extrabold shrink-0"
-                            >
-                              {showAdmPassword ? 'Ocultar' : 'Ver'}
-                            </button>
-                          )}
                         </div>
                       )}
                     </div>
@@ -4564,6 +4553,10 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     <form
                       onSubmit={async (e) => {
                         e.preventDefault();
+                        if (admPasswordConfigured && !configCurrentAdmPwd.trim()) {
+                          onNotify('err', 'Informe a senha atual do ADM para confirmar a alteração.');
+                          return;
+                        }
                         const cfgPwdErr = validateStrongPassword(configNewAdmPwd);
                         if (cfgPwdErr) {
                           onNotify('err', cfgPwdErr);
@@ -4577,11 +4570,15 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                           () =>
                             apiFetch('/api/adm/set-master-password', {
                               method: 'POST',
-                              body: JSON.stringify({ newPassword: configNewAdmPwd }),
+                              body: JSON.stringify({
+                                currentPassword: configCurrentAdmPwd,
+                                newPassword: configNewAdmPwd,
+                              }),
                             }),
                           'Senha do ADM atualizada com sucesso!'
                         );
                         if (ok) {
+                          setConfigCurrentAdmPwd('');
                           setConfigNewAdmPwd('');
                           setConfigConfirmAdmPwd('');
                           setAdmPasswordConfigured(true);
@@ -4596,6 +4593,15 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                           Alterar Senha do ADM
                         </h2>
                       </div>
+                      {admPasswordConfigured && (
+                        <PasswordInput
+                          required
+                          value={configCurrentAdmPwd}
+                          onChange={(e) => setConfigCurrentAdmPwd(e.target.value)}
+                          placeholder="Senha atual do ADM"
+                          className="w-full h-9 px-3 rounded-lg border border-orange-200 text-xs"
+                        />
+                      )}
                       <PasswordInput
                         required
                         minLength={8}

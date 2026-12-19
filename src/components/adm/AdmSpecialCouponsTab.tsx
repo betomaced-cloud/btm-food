@@ -219,7 +219,19 @@ export const AdmSpecialCouponsTab: React.FC<AdmSpecialCouponsTabProps> = ({
 
   const handleCopyCode = async (cp: Cupom) => {
     try {
-      await navigator.clipboard.writeText(cp.codigo);
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(cp.codigo);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = cp.codigo;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
       setCopiedId(cp.id);
       onNotify('ok', `Código ${cp.codigo} copiado!`);
       window.setTimeout(() => {

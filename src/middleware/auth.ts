@@ -107,6 +107,8 @@ export function resolveRequestedPortal(
   return null;
 }
 
+const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+
 const SESSION_SECRET =
   process.env.SESSION_SECRET?.trim() ||
   (process.env.SQL_DB_NAME && process.env.SQL_PASSWORD
@@ -116,7 +118,7 @@ const SESSION_SECRET =
           `${process.env.SQL_DB_NAME}:${process.env.SQL_USER || ''}:${process.env.SQL_PASSWORD}:btmfood_portal_key`
         )
         .digest('hex')
-    : crypto.createHash('sha256').update(process.cwd() + ':btmfood_portal_key').digest('hex'));
+    : EPHEMERAL_SESSION_SECRET);
 
 function deriveCipherKeyFromSecret(secret: string): Buffer {
   return crypto.createHash('sha256').update(`${secret}:adm_master_cipher`).digest();

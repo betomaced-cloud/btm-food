@@ -17,6 +17,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
   type DocumentData,
 } from 'firebase/firestore';
@@ -40,6 +41,7 @@ import {
 import { syncDriverGpsToFirestore } from './firestore-gps.ts';
 import { isLojaOnlineAndOpen } from './loja-presence.ts';
 import { isRegisteredAdmInFirestore } from './firestore-adm.ts';
+import { isSensitiveConfigKeyForNonAdm } from './firestore-bootstrap.ts';
 import {
   recordRegisteredAccountEmail,
 } from './firestore-account-lookup.ts';
@@ -426,10 +428,23 @@ export async function findAdmStaffByEmail(email: string): Promise<{
   if (!emailNorm) return null;
 
   try {
-    const colabSnap = await getDocs(
-      query(collection(db, 'colaboradores'), limit(DEFAULT_READ_LIMIT))
-    );
-    for (const d of colabSnap.docs) {
+    let colabDocs = (
+      await getDocs(
+        query(collection(db, 'colaboradores'), where('email', '==', emailNorm), limit(1))
+      )
+    ).docs;
+    if (colabDocs.length === 0 && auth.currentUser) {
+      const isMainAdm = await isRegisteredAdmInFirestore(
+        auth.currentUser.uid,
+        auth.currentUser.email || ''
+      ).catch(() => false);
+      if (isMainAdm) {
+        colabDocs = (
+          await getDocs(query(collection(db, 'colaboradores'), limit(DEFAULT_READ_LIMIT)))
+        ).docs;
+      }
+    }
+    for (const d of colabDocs) {
       if (isSentinelData(d.id, d.data())) continue;
       const raw = d.data();
       if (String(raw?.email ?? '').trim().toLowerCase() === emailNorm) {
@@ -456,10 +471,23 @@ export async function findAdmStaffByEmail(email: string): Promise<{
   }
 
   try {
-    const socioSnap = await getDocs(
-      query(collection(db, 'socios'), limit(DEFAULT_READ_LIMIT))
-    );
-    for (const d of socioSnap.docs) {
+    let socioDocs = (
+      await getDocs(
+        query(collection(db, 'socios'), where('email', '==', emailNorm), limit(1))
+      )
+    ).docs;
+    if (socioDocs.length === 0 && auth.currentUser) {
+      const isMainAdm = await isRegisteredAdmInFirestore(
+        auth.currentUser.uid,
+        auth.currentUser.email || ''
+      ).catch(() => false);
+      if (isMainAdm) {
+        socioDocs = (
+          await getDocs(query(collection(db, 'socios'), limit(DEFAULT_READ_LIMIT)))
+        ).docs;
+      }
+    }
+    for (const d of socioDocs) {
       if (isSentinelData(d.id, d.data())) continue;
       const raw = d.data();
       if (String(raw?.email ?? '').trim().toLowerCase() === emailNorm) {
@@ -564,8 +592,38 @@ async function resolveClienteDocForSaldo(
   const curEmail = auth.currentUser?.email?.trim().toLowerCase() || '';
   if (!curUid && !curEmail) return null;
 
-  const snap = await getDocs(query(collection(db, 'clientes'), limit(DEFAULT_READ_LIMIT)));
-  for (const d of snap.docs) {
+  const isMainAdm = await isRegisteredAdmInFirestore(curUid, curEmail).catch(() => false);
+  const candidateDocs = [];
+  if (curUid) {
+    const [byUid, byAuthUid] = await Promise.all([
+      getDocs(query(collection(db, 'clientes'), where('uid', '==', curUid), limit(5))).catch(
+        () => null
+      ),
+      getDocs(query(collection(db, 'clientes'), where('authUid', '==', curUid), limit(5))).catch(
+        () => null
+      ),
+    ]);
+    if (byUid) candidateDocs.push(...byUid.docs);
+    if (byAuthUid) candidateDocs.push(...byAuthUid.docs);
+  }
+  if (candidateDocs.length === 0 && curEmail) {
+    const [byEmail, byAuthEmail] = await Promise.all([
+      getDocs(query(collection(db, 'clientes'), where('email', '==', curEmail), limit(5))).catch(
+        () => null
+      ),
+      getDocs(
+        query(collection(db, 'clientes'), where('authEmail', '==', curEmail), limit(5))
+      ).catch(() => null),
+    ]);
+    if (byEmail) candidateDocs.push(...byEmail.docs);
+    if (byAuthEmail) candidateDocs.push(...byAuthEmail.docs);
+  }
+  if (candidateDocs.length === 0 && isMainAdm) {
+    const snap = await getDocs(query(collection(db, 'clientes'), limit(DEFAULT_READ_LIMIT)));
+    candidateDocs.push(...snap.docs);
+  }
+
+  for (const d of candidateDocs) {
     const raw = d.data();
     if (isSentinelData(d.id, raw)) continue;
     const docUid = String(raw.uid ?? raw.authUid ?? '').trim();
@@ -822,7 +880,6 @@ async function verifyAdmMasterPassword(rawPassword: string): Promise<boolean> {
 }
 
 const CAIXA_PIN_HASH_NS = 'btm_caixa_pin_v1@security.local';
-const DEFAULT_INITIAL_CAIXA_PIN = '9892';
 
 async function getStoredCaixaPinHashFirestore(): Promise<string> {
   try {
@@ -842,25 +899,28 @@ async function getStoredCaixaPinHashFirestore(): Promise<string> {
 async function verifyCaixaPinFirestore(rawPin: unknown): Promise<boolean> {
   const pin = String(rawPin ?? '').trim();
   if (!/^\d{4}$/.test(pin)) return false;
-  const candidateHash = await hashPasswordForHistory(CAIXA_PIN_HASH_NS, pin);
   const stored = await getStoredCaixaPinHashFirestore();
-  if (stored) {
-    return candidateHash === stored;
+  if (!stored) {
+    throw new Error(
+      'PIN do Caixa ainda não configurado. Cadastre um PIN de 4 dígitos em Caixa -> Ajuste Financeiro antes de confirmar movimentações.'
+    );
   }
-  const defaultHash = await hashPasswordForHistory(
-    CAIXA_PIN_HASH_NS,
-    DEFAULT_INITIAL_CAIXA_PIN
-  );
-  return candidateHash === defaultHash;
+  const candidateHash = await hashPasswordForHistory(CAIXA_PIN_HASH_NS, pin);
+  return candidateHash === stored;
 }
 
 async function updateCaixaPinFirestore(
   currentPin: string,
   newPin: string
 ): Promise<void> {
-  const validCurrent = await verifyCaixaPinFirestore(currentPin);
-  if (!validCurrent) {
-    throw new Error('PIN atual incorreto.');
+  const stored = await getStoredCaixaPinHashFirestore();
+  if (stored) {
+    const candidateHash = /^\d{4}$/.test(String(currentPin ?? '').trim())
+      ? await hashPasswordForHistory(CAIXA_PIN_HASH_NS, String(currentPin ?? '').trim())
+      : '';
+    if (!candidateHash || candidateHash !== stored) {
+      throw new Error('PIN atual incorreto.');
+    }
   }
   const cleanNew = String(newPin ?? '').trim();
   if (!/^\d{4}$/.test(cleanNew)) {
@@ -1380,11 +1440,35 @@ async function resolveCallerAuthContext(forceRefresh = false): Promise<CallerAut
     return cachedCallerAuth.ctx;
   }
 
-  const [isMainAdmin, socios, colaboradores, lojas, entregadores, clientes] =
+  const isMainAdmin = await isRegisteredAdmInFirestore(uid, email).catch(() => false);
+
+  const [socios, colaboradores, lojas, entregadores, clientes] =
     await Promise.all([
-      isRegisteredAdmInFirestore(uid, email).catch(() => false),
-      listCollection<Socio>('socios', 200).catch(() => [] as Socio[]),
-      listCollection<Colaborador>('colaboradores', 200).catch(() => [] as Colaborador[]),
+      isMainAdmin
+        ? listCollection<Socio>('socios', 200).catch(() => [] as Socio[])
+        : email
+        ? getDocs(query(collection(db, 'socios'), where('email', '==', email), limit(5)))
+            .then((s) =>
+              s.docs
+                .filter((d) => !isSentinelData(d.id, d.data()))
+                .map((d) => ({ ...d.data(), id: d.data().id ?? (Number(d.id) || d.id) }) as Socio)
+            )
+            .catch(() => [] as Socio[])
+        : Promise.resolve([] as Socio[]),
+      isMainAdmin
+        ? listCollection<Colaborador>('colaboradores', 200).catch(() => [] as Colaborador[])
+        : email
+        ? getDocs(query(collection(db, 'colaboradores'), where('email', '==', email), limit(5)))
+            .then((s) =>
+              s.docs
+                .filter((d) => !isSentinelData(d.id, d.data()))
+                .map(
+                  (d) =>
+                    ({ ...d.data(), id: d.data().id ?? (Number(d.id) || d.id) }) as Colaborador
+                )
+            )
+            .catch(() => [] as Colaborador[])
+        : Promise.resolve([] as Colaborador[]),
       listCollection<Loja & { uid?: string; authUid?: string; authEmail?: string }>('lojas', 300).catch(
         () => [] as Array<Loja & { uid?: string; authUid?: string; authEmail?: string }>
       ),
@@ -1394,12 +1478,51 @@ async function resolveCallerAuthContext(forceRefresh = false): Promise<CallerAut
       ).catch(
         () => [] as Array<Entregador & { uid?: string; authUid?: string; authEmail?: string }>
       ),
-      listCollection<Cliente & { uid?: string; authUid?: string; authEmail?: string }>(
-        'clientes',
-        500
-      ).catch(
-        () => [] as Array<Cliente & { uid?: string; authUid?: string; authEmail?: string }>
-      ),
+      isMainAdmin
+        ? listCollection<Cliente & { uid?: string; authUid?: string; authEmail?: string }>(
+            'clientes',
+            500
+          ).catch(
+            () => [] as Array<Cliente & { uid?: string; authUid?: string; authEmail?: string }>
+          )
+        : Promise.all([
+            uid
+              ? getDocs(query(collection(db, 'clientes'), where('uid', '==', uid), limit(5))).catch(
+                  () => null
+                )
+              : Promise.resolve(null),
+            uid
+              ? getDocs(
+                  query(collection(db, 'clientes'), where('authUid', '==', uid), limit(5))
+                ).catch(() => null)
+              : Promise.resolve(null),
+            email
+              ? getDocs(
+                  query(collection(db, 'clientes'), where('email', '==', email), limit(5))
+                ).catch(() => null)
+              : Promise.resolve(null),
+          ]).then((snaps) => {
+            const byDoc = new Map<string, Cliente & { uid?: string; authUid?: string; authEmail?: string }>();
+            for (const snap of snaps) {
+              if (!snap) continue;
+              for (const d of snap.docs) {
+                if (isSentinelData(d.id, d.data())) continue;
+                const raw = d.data();
+                const numericDocId = Number(d.id);
+                const id =
+                  typeof raw.id === 'number' && Number.isFinite(raw.id)
+                    ? raw.id
+                    : Number.isInteger(numericDocId) && numericDocId > 0
+                    ? numericDocId
+                    : d.id;
+                byDoc.set(
+                  d.id,
+                  { ...raw, id } as Cliente & { uid?: string; authUid?: string; authEmail?: string }
+                );
+              }
+            }
+            return Array.from(byDoc.values());
+          }),
     ]);
 
   const isSocio = socios.some(
@@ -1516,6 +1639,10 @@ export function reconcileOrderItemsWithStoreMenu(
       } else {
         safePreco = Math.round(basePreco * 100) / 100;
       }
+    } else if (menu.length > 0) {
+      throw new Error(
+        `Item "${rawName}" não encontrado no cardápio atual da loja. Atualize o carrinho e tente novamente.`
+      );
     } else {
       safePreco = Math.round(safePreco * 100) / 100;
     }
@@ -1772,7 +1899,17 @@ export async function executeFirestoreApi<T = unknown>(
     const lojaFound = Number.isFinite(lojaIdNum)
       ? await findDocById<Loja>('lojas', lojaIdNum)
       : null;
-    const pinDocId = lojaFound ? String(lojaFound.data.id) : lojaIdStr;
+    if (!lojaFound) {
+      throw new Error('Loja não encontrada.');
+    }
+    const callerPinStatus = await resolveCallerAuthContext();
+    if (
+      !callerPinStatus.authenticated ||
+      (!callerPinStatus.isAdm && !callerPinStatus.ownedLojaIds.has(lojaFound.data.id))
+    ) {
+      throw new Error('Acesso negado ao PIN desta loja.');
+    }
+    const pinDocId = String(lojaFound.data.id);
     const pinSnap = await getDoc(doc(db, 'loja_pins', pinDocId));
     const pinData = pinSnap.exists()
       ? (pinSnap.data() as {
@@ -1810,6 +1947,13 @@ export async function executeFirestoreApi<T = unknown>(
       : null;
     if (!lojaFound) {
       throw new Error('Loja não encontrada.');
+    }
+    const callerPinCreate = await resolveCallerAuthContext();
+    if (
+      !callerPinCreate.authenticated ||
+      (!callerPinCreate.isAdm && !callerPinCreate.ownedLojaIds.has(lojaFound.data.id))
+    ) {
+      throw new Error('Acesso negado: apenas o dono da loja pode cadastrar o PIN.');
     }
     const pin = String(body.pin ?? '').replace(/\D/g, '').trim();
     if (!/^\d{4}$/.test(pin)) {
@@ -1854,6 +1998,13 @@ export async function executeFirestoreApi<T = unknown>(
       : null;
     if (!lojaFound) {
       throw new Error('Loja não encontrada.');
+    }
+    const callerPinVerify = await resolveCallerAuthContext();
+    if (
+      !callerPinVerify.authenticated ||
+      (!callerPinVerify.isAdm && !callerPinVerify.ownedLojaIds.has(lojaFound.data.id))
+    ) {
+      throw new Error('Acesso negado ao PIN desta loja.');
     }
     const pinDocId = String(lojaFound.data.id);
     const pinRef = doc(db, 'loja_pins', pinDocId);
@@ -1950,6 +2101,13 @@ export async function executeFirestoreApi<T = unknown>(
     if (!lojaFound) {
       throw new Error('Loja não encontrada.');
     }
+    const callerPinChange = await resolveCallerAuthContext();
+    if (
+      !callerPinChange.authenticated ||
+      (!callerPinChange.isAdm && !callerPinChange.ownedLojaIds.has(lojaFound.data.id))
+    ) {
+      throw new Error('Acesso negado: apenas o dono da loja pode alterar o PIN.');
+    }
     const currentPin = String(body.currentPin ?? '').replace(/\D/g, '').trim();
     const newPin = String(body.newPin ?? '').replace(/\D/g, '').trim();
     if (!/^\d{4}$/.test(newPin)) {
@@ -2042,8 +2200,14 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/configuracoes' && method === 'GET') {
-    const cfgs = await getConfiguracoesFirestore();
-    return cfgs.filter((c) => c.chave !== CAIXA_PIN_CONFIG_KEY) as T;
+    const [callerCfg, cfgs] = await Promise.all([
+      resolveCallerAuthContext(),
+      getConfiguracoesFirestore(),
+    ]);
+    return cfgs.filter((c) => {
+      if (c.chave === CAIXA_PIN_CONFIG_KEY) return false;
+      return callerCfg.isAdm || !isSensitiveConfigKeyForNonAdm(c.chave);
+    }) as T;
   }
 
   if (pathname === '/api/configuracoes' && method === 'POST') {
@@ -2141,6 +2305,17 @@ export async function executeFirestoreApi<T = unknown>(
 
   if (pathname === '/api/adm/set-master-password' && method === 'POST') {
     await requireAdmCaller('Apenas administradores podem alterar a senha master ADM.');
+    const sec = await getAdmSecurityDoc();
+    if (sec.configured) {
+      const currentPwd = String(body.currentPassword ?? '');
+      if (!currentPwd.trim()) {
+        throw new Error('Informe a senha atual do ADM para alterar.');
+      }
+      const okCurrent = await verifyAdmMasterPassword(currentPwd);
+      if (!okCurrent) {
+        throw new Error('Senha atual do ADM incorreta.');
+      }
+    }
     const newPassword = String(body.newPassword ?? '');
     await saveAdmMasterPassword(newPassword);
     return { ok: true, configured: true } as T;
@@ -2253,6 +2428,12 @@ export async function executeFirestoreApi<T = unknown>(
     const tipo = String(body.tipo ?? '').toUpperCase();
     const id = Number(body.id);
     const action = String(body.action ?? '').toUpperCase();
+    if (action === 'PAGAR') {
+      const pinValid = await verifyCaixaPinFirestore(body.pin);
+      if (!pinValid) {
+        throw new Error('PIN de pagamento do Caixa (4 dígitos) incorreto ou não informado.');
+      }
+    }
     const requestedAmount =
       body.amount !== undefined && body.amount !== null && body.amount !== ''
         ? Number(body.amount)
@@ -2425,6 +2606,12 @@ export async function executeFirestoreApi<T = unknown>(
       );
     }
     return { ok: true } as T;
+  }
+
+  if (pathname === '/api/adm/caixa/pin-status' && method === 'GET') {
+    await requireAdmCaller('Apenas administradores podem consultar o PIN do Caixa.');
+    const stored = await getStoredCaixaPinHashFirestore();
+    return { configured: Boolean(stored) } as T;
   }
 
   if (pathname === '/api/adm/caixa/pin' && method === 'POST') {
@@ -3794,9 +3981,14 @@ export async function executeFirestoreApi<T = unknown>(
     >();
 
     try {
-      const snap = await getDocs(
-        query(collection(db, 'transacoesSaldo'), limit(DEFAULT_READ_LIMIT))
-      );
+      const txQuery = caller.isAdm
+        ? query(collection(db, 'transacoesSaldo'), limit(DEFAULT_READ_LIMIT))
+        : query(
+            collection(db, 'transacoesSaldo'),
+            where('userId', '==', resolvedUid || caller.uid),
+            limit(DEFAULT_READ_LIMIT)
+          );
+      const snap = await getDocs(txQuery);
       for (const d of snap.docs) {
         const raw = d.data() as Record<string, unknown>;
         const matchesCli =
@@ -3932,6 +4124,7 @@ export async function executeFirestoreApi<T = unknown>(
   // 4. CARTÕES PRESENTE BTM
   // ------------------------------------------
   if (pathname === '/api/cartoes-presente' && method === 'GET') {
+    await requireAdmCaller('Apenas administradores podem consultar cartões-presente.');
     const cfgs = await getConfiguracoesFirestore();
     return parseGiftCardsBtm(cfgs) as T;
   }
@@ -3985,15 +4178,34 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/cartoes-presente/resgatar' && method === 'POST') {
+    const callerGift = await resolveCallerAuthContext();
+    if (!callerGift.authenticated) {
+      throw new Error('Faça login como cliente para resgatar o Cartão Presente.');
+    }
     const codigo = String(body.codigo ?? '').trim().toUpperCase();
     const rawClienteId = body.clienteId ?? null;
     if (!codigo) {
       throw new Error('Informe o código do Cartão Presente.');
     }
+    if (
+      !callerGift.isAdm &&
+      rawClienteId !== null &&
+      Number.isFinite(Number(rawClienteId)) &&
+      Number(rawClienteId) > 0 &&
+      !callerGift.ownedClienteIds.has(Number(rawClienteId))
+    ) {
+      throw new Error('Acesso negado: você só pode resgatar cartão-presente na sua própria conta.');
+    }
 
     const clienteFound = await resolveClienteDocForSaldo(rawClienteId);
     if (!clienteFound) {
       throw new Error('Faça login como cliente para resgatar o Cartão Presente.');
+    }
+    if (
+      !callerGift.isAdm &&
+      !callerGift.ownedClienteIds.has(Number(clienteFound.data.id))
+    ) {
+      throw new Error('Acesso negado: você só pode resgatar cartão-presente na sua própria conta.');
     }
 
     const giftCfgRef = doc(db, 'configuracoes', GIFT_CARDS_CONFIG_KEY);
@@ -4619,12 +4831,29 @@ export async function executeFirestoreApi<T = unknown>(
   // 8. LOJAS
   // ------------------------------------------
   if (pathname === '/api/lojas' && method === 'POST') {
+    const callerLojaCreate = await resolveCallerAuthContext(true);
+    if (!callerLojaCreate.authenticated) {
+      throw new Error('Faça login antes de cadastrar uma loja.');
+    }
     const emailNorm = String(body.email || auth.currentUser?.email || '')
       .trim()
       .toLowerCase();
-    const uid = String(body.uid || auth.currentUser?.uid || '').trim();
+    if (!callerLojaCreate.isAdm) {
+      const scopedLojaEmail = buildPortalScopedAuthEmail(emailNorm, 'LOJA').toLowerCase();
+      if (
+        emailNorm !== callerLojaCreate.email &&
+        scopedLojaEmail !== callerLojaCreate.email
+      ) {
+        throw new Error('Acesso negado: o e-mail da loja deve pertencer à conta autenticada.');
+      }
+    }
+    const uid = callerLojaCreate.isAdm
+      ? String(body.uid || auth.currentUser?.uid || '').trim()
+      : callerLojaCreate.uid;
     const isAdditionalBranch = Boolean(body.isAdditionalBranch);
-    const idDono = String(body.id_dono || uid || emailNorm).trim();
+    const idDono = callerLojaCreate.isAdm
+      ? String(body.id_dono || uid || emailNorm).trim()
+      : String(callerLojaCreate.uid || callerLojaCreate.email).trim();
     const cidadeClean = String(body.cidade ?? '').trim();
     const nomeClean = String(body.nome ?? '').trim();
     const enderecoClean = String(body.endereco ?? '').trim();
@@ -4754,6 +4983,7 @@ export async function executeFirestoreApi<T = unknown>(
         updatedAt: nowIso(),
       }).catch(() => {});
     }
+    cachedCallerAuth = null;
     await appendRegistro(
       'LOJA_CRIADA',
       `Loja ${loja.nome}${cidadeClean ? ` (${cidadeClean})` : ''} cadastrada.`
@@ -5206,7 +5436,13 @@ export async function executeFirestoreApi<T = unknown>(
     const id = Number(lojaPayMatch[1]);
     return executeFirestoreApi<T>('/api/adm/finance/settle', {
       method: 'POST',
-      body: JSON.stringify({ tipo: 'LOJA', id, action: 'PAGAR' }),
+      body: JSON.stringify({
+        tipo: 'LOJA',
+        id,
+        action: 'PAGAR',
+        pin: body.pin,
+        admNome: body.admNome,
+      }),
     });
   }
 
@@ -5217,11 +5453,17 @@ export async function executeFirestoreApi<T = unknown>(
     (pathname === '/api/entregadores' || pathname === '/api/entregadores/self-register') &&
     method === 'POST'
   ) {
+    const callerEntCreate = await resolveCallerAuthContext(true);
+    if (!callerEntCreate.authenticated) {
+      throw new Error('Faça login antes de cadastrar o entregador.');
+    }
     const emailNorm = String(body.email || auth.currentUser?.email || '')
       .trim()
       .toLowerCase();
     const cpfRaw = String(body.cpf ?? '').trim();
-    const uid = String(body.uid || auth.currentUser?.uid || '').trim();
+    const uid = callerEntCreate.isAdm
+      ? String(body.uid || auth.currentUser?.uid || '').trim()
+      : callerEntCreate.uid;
 
     const id = generateNumericId();
     const tipoVeiculo = normalizeDriverVehicleType(
@@ -5289,6 +5531,7 @@ export async function executeFirestoreApi<T = unknown>(
         updatedAt: nowIso(),
       }).catch(() => {});
     }
+    cachedCallerAuth = null;
     await appendRegistro('ENTREGADOR_CRIADO', `Entregador ${entregador.nome} cadastrado.`);
     if (pathname === '/api/entregadores/self-register') {
       return { verified: true, entregador } as T;
@@ -5818,29 +6061,99 @@ export async function executeFirestoreApi<T = unknown>(
   if (entSecReqMatch && method === 'POST') {
     const entId = Number(entSecReqMatch[1]);
     const kind = entSecReqMatch[2];
-    if (kind === 'confirm-change') {
-      const found = await findDocById<Entregador>('entregadores', entId);
-      if (found) {
-        const patch = stripUndefined({
-          pix: body.pix ? String(body.pix) : undefined,
-          telefone: body.telefone ? String(body.telefone) : undefined,
-          fotoRosto: body.fotoRosto ? String(body.fotoRosto) : undefined,
-        });
-        await putDoc('entregadores', found.docId, patch);
-      }
+    const callerSecChg = await resolveCallerAuthContext();
+    if (
+      !callerSecChg.authenticated ||
+      (!callerSecChg.isAdm && !callerSecChg.ownedEntregadorIds.has(entId))
+    ) {
+      throw new Error(
+        'Acesso negado: você só pode alterar dados sensíveis da sua própria conta.'
+      );
     }
-    return { ok: true, sent: true } as T;
+    const found = await findDocById<
+      Entregador & {
+        pendingSecurityChangeField?: string;
+        pendingSecurityChangeValue?: string;
+        pendingSecurityChangeHash?: string;
+        pendingSecurityChangeExpiresAt?: string;
+      }
+    >('entregadores', entId);
+    if (!found) {
+      throw new Error('Entregador não encontrado.');
+    }
+    if (kind === 'request-change') {
+      const campo = String(body.campo ?? '').toUpperCase();
+      const novoValor = String(body.novoValor ?? '').trim();
+      if ((campo !== 'CPF' && campo !== 'FOTO_ROSTO') || !novoValor) {
+        throw new Error('Dados inválidos para solicitação de alteração.');
+      }
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      const codeHash = await hashPasswordForHistory(
+        `sec-change:${found.data.id}:${campo}`,
+        code
+      );
+      await putDoc('entregadores', found.docId, {
+        pendingSecurityChangeField: campo,
+        pendingSecurityChangeValue: novoValor,
+        pendingSecurityChangeHash: codeHash,
+        pendingSecurityChangeExpiresAt: new Date(
+          Date.now() + 15 * 60 * 1000
+        ).toISOString(),
+      });
+      return {
+        pending: true,
+        email: found.data.email,
+        campo: campo as 'CPF' | 'FOTO_ROSTO',
+      } as T;
+    }
+    const campo = String(body.campo ?? '').toUpperCase();
+    const code = String(body.code ?? '').trim();
+    const storedHash = String(found.data.pendingSecurityChangeHash ?? '').trim();
+    const storedField = String(found.data.pendingSecurityChangeField ?? '').trim();
+    const storedValue = String(found.data.pendingSecurityChangeValue ?? '').trim();
+    const expiresAtMs = found.data.pendingSecurityChangeExpiresAt
+      ? Date.parse(found.data.pendingSecurityChangeExpiresAt)
+      : 0;
+    const candidateHash = code
+      ? await hashPasswordForHistory(`sec-change:${found.data.id}:${campo}`, code)
+      : '';
+    if (
+      !storedHash ||
+      storedField !== campo ||
+      !storedValue ||
+      !expiresAtMs ||
+      Date.now() > expiresAtMs ||
+      candidateHash !== storedHash
+    ) {
+      throw new Error('Código de confirmação inválido ou expirado.');
+    }
+    const patch = stripUndefined({
+      cpf: campo === 'CPF' ? storedValue : undefined,
+      fotoRosto: campo === 'FOTO_ROSTO' ? storedValue : undefined,
+      pendingSecurityChangeField: '',
+      pendingSecurityChangeValue: '',
+      pendingSecurityChangeHash: '',
+      pendingSecurityChangeExpiresAt: '',
+    });
+    await putDoc('entregadores', found.docId, patch);
+    return { ...found.data, ...patch } as T;
   }
 
   // ------------------------------------------
   // 10. CLIENTES
   // ------------------------------------------
   if (pathname === '/api/clientes' && method === 'POST') {
+    const callerCliCreate = await resolveCallerAuthContext(true);
+    if (!callerCliCreate.authenticated) {
+      throw new Error('Faça login antes de criar o cadastro de cliente.');
+    }
     const emailNorm = String(body.email || auth.currentUser?.email || '')
       .trim()
       .toLowerCase();
     const cpfRaw = String(body.cpf ?? '').trim();
-    const uid = String(body.uid || auth.currentUser?.uid || '').trim();
+    const uid = callerCliCreate.isAdm
+      ? String(body.uid || auth.currentUser?.uid || '').trim()
+      : callerCliCreate.uid;
 
     const id = generateNumericId();
     const cliente: Cliente = {
@@ -5884,6 +6197,7 @@ export async function executeFirestoreApi<T = unknown>(
         updatedAt: nowIso(),
       }).catch(() => {});
     }
+    cachedCallerAuth = null;
     return cliente as T;
   }
 
@@ -6563,11 +6877,31 @@ export async function executeFirestoreApi<T = unknown>(
 
   const supMatch = pathname.match(/^\/api\/suporte\/(\d+)$/);
   if (supMatch && method === 'PATCH') {
+    const callerSup = await requireAdmCaller(
+      'Apenas administradores podem atualizar chamados de suporte.'
+    );
     const id = Number(supMatch[1]);
     const found = await findDocById<ChamadoSuporte>('chamadosSuporte', id);
     if (!found) throw new Error('Chamado não encontrado.');
-    await putDoc('chamadosSuporte', found.docId, stripUndefined({ ...body }));
-    return { ...found.data, ...body } as T;
+    const allowedPatch = stripUndefined({
+      status:
+        body.status === 'ABERTO' ||
+        body.status === 'EM_ATENDIMENTO' ||
+        body.status === 'RESOLVIDO'
+          ? body.status
+          : undefined,
+      respostaAdm:
+        typeof body.respostaAdm === 'string'
+          ? body.respostaAdm.trim().slice(0, 2000)
+          : undefined,
+      respondidoPor:
+        typeof body.respondidoPor === 'string'
+          ? body.respondidoPor.trim().slice(0, 80)
+          : callerSup.email || undefined,
+      updatedAt: nowIso(),
+    });
+    await putDoc('chamadosSuporte', found.docId, allowedPatch);
+    return { ...found.data, ...allowedPatch } as T;
   }
 
   if (pathname === '/api/feedbacks' && method === 'POST') {
@@ -6912,13 +7246,13 @@ export async function executeFirestoreApi<T = unknown>(
       }
     }
 
-    const callerCreate = await resolveCallerAuthContext();
+    const callerCreate = await resolveCallerAuthContext(true);
+    if (!callerCreate.authenticated) {
+      throw new Error('Faça login para concluir seu pedido.');
+    }
     if (
-      clienteId !== null &&
-      callerCreate.authenticated &&
       !callerCreate.isAdm &&
-      callerCreate.ownedClienteIds.size > 0 &&
-      !callerCreate.ownedClienteIds.has(clienteId)
+      (clienteId === null || !callerCreate.ownedClienteIds.has(clienteId))
     ) {
       throw new Error('Acesso negado: não é permitido criar pedido em nome de outro cliente.');
     }
@@ -6936,10 +7270,17 @@ export async function executeFirestoreApi<T = unknown>(
     const codigoEntregaHash = isRetiradaOrder ? '' : hashDeliveryPin(id, codigoEntrega);
     const ts = nowIso();
     const totalPedidoCents = Math.max(0, toCents(pricing.valorTotalCliente));
+    const clampedParcelas = Math.min(
+      12,
+      Math.max(1, Math.floor(Number(body.parcelasCartao ?? 1) || 1))
+    );
     const pedido: Pedido = {
       id,
       lojaId,
       clienteId,
+      clienteUid: String(
+        clienteRec?.data.uid || clienteRec?.data.authUid || auth.currentUser?.uid || ''
+      ).trim(),
       entregadorId: null,
       clienteNome: String(body.clienteNome || auth.currentUser?.displayName || 'Cliente').trim(),
       enderecoEntrega: String(body.enderecoEntrega ?? '').trim(),
@@ -6956,7 +7297,7 @@ export async function executeFirestoreApi<T = unknown>(
       taxaLoja: pricing.taxaPedidoLoja.toFixed(2),
       valorApp: pricing.ganhoAppTotal.toFixed(2),
       formaPagamento,
-      parcelasCartao: body.parcelasCartao ? Number(body.parcelasCartao) : 1,
+      parcelasCartao: clampedParcelas,
       tipoEntrega: quote.tipoEntrega,
       cupomCodigo: quote.cupomValido ? quote.cupomCodigo : '',
       descontoCupom: pricing.descontoCupom.toFixed(2),
@@ -7215,6 +7556,7 @@ export async function executeFirestoreApi<T = unknown>(
           tipo: 'lock_pedido',
           pedidoId: id,
           clienteId: clienteId ?? null,
+          userId: resolvedUserUid || null,
           valorUsado: valorUsadoNum,
           data: ts,
           createdAt: ts,
@@ -7297,7 +7639,7 @@ export async function executeFirestoreApi<T = unknown>(
       }
       const [cfgs, mpStored] = await Promise.all([
         getConfiguracoesFirestore(),
-        getStoredMpConfig(),
+        getStoredMpConfig().catch(() => ({} as Partial<StoredMpConfig>)),
       ]);
       const pixCfg = getPlatformPixConfig(cfgs);
       const valor = Math.max(
@@ -7369,7 +7711,7 @@ export async function executeFirestoreApi<T = unknown>(
         return { pedido, payment: existingPay } as T;
       }
       const [mpStored, cfgsForCard] = await Promise.all([
-        getStoredMpConfig(),
+        getStoredMpConfig().catch(() => ({} as Partial<StoredMpConfig>)),
         getConfiguracoesFirestore(),
       ]);
       const cardRules = parseGfoodPlatformRules(cfgsForCard);
@@ -8966,6 +9308,16 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     if (action === 'receber-avaliar-gorjeta' && method === 'POST') {
+      const callerTip = await resolveCallerAuthContext();
+      const ownsTipPedido =
+        pedido.clienteId !== null &&
+        pedido.clienteId !== undefined &&
+        callerTip.ownedClienteIds.has(Number(pedido.clienteId));
+      if (!callerTip.authenticated || (!callerTip.isAdm && !ownsTipPedido)) {
+        throw new Error(
+          'Acesso negado: apenas o cliente titular do pedido pode avaliar e enviar gorjeta.'
+        );
+      }
       const isRetirada = pedido.tipoEntrega === 'RETIRADA';
       const rawStore = body.avaliacaoLoja;
       const storeStars =
@@ -9010,9 +9362,12 @@ export async function executeFirestoreApi<T = unknown>(
         }
       }
 
+      const targetClienteIdForTip = callerTip.isAdm
+        ? body.clienteId ?? pedido.clienteId
+        : pedido.clienteId;
       const [cliFound, entFound] = await Promise.all([
         tipCents > 0
-          ? resolveClienteDocForSaldo(body.clienteId ?? pedido.clienteId)
+          ? resolveClienteDocForSaldo(targetClienteIdForTip)
           : Promise.resolve(null),
         tipCents > 0 && pedido.entregadorId
           ? findDocById<Entregador>('entregadores', pedido.entregadorId)
@@ -9501,10 +9856,14 @@ export async function executeFirestoreApi<T = unknown>(
   // ------------------------------------------
   if (pathname === '/api/signature-review/me' && method === 'GET') {
     const emailNorm = (auth.currentUser?.email || '').trim().toLowerCase();
-    const list = await listCollection<Record<string, unknown>>('signatureReviews', 200);
-    const mine = list.find(
-      (r) => String(r.email ?? '').trim().toLowerCase() === emailNorm
+    if (!emailNorm) return { status: 'APROVADO' } as T;
+    const snap = await getDocs(
+      query(collection(db, 'signatureReviews'), where('email', '==', emailNorm), limit(5))
     );
+    const mine = snap.docs
+      .filter((d) => !isSentinelData(d.id, d.data()))
+      .map((d) => d.data() as Record<string, unknown>)
+      .find((r) => String(r.email ?? '').trim().toLowerCase() === emailNorm);
     return (mine ?? { status: 'APROVADO' }) as T;
   }
 
@@ -9514,7 +9873,18 @@ export async function executeFirestoreApi<T = unknown>(
       throw new Error('Sessão expirada. Faça login novamente.');
     }
     const portal = String(body.portal ?? 'LOJA').toUpperCase();
-    const targetId = String(body.targetId ?? auth.currentUser?.uid ?? Date.now());
+    const rawTargetId = String(body.targetId ?? '').trim();
+    const targetNum = Number(rawTargetId);
+    const ownsTarget =
+      callerResub.isAdm ||
+      (portal === 'LOJA' && callerResub.ownedLojaIds.has(targetNum)) ||
+      (portal === 'ENTREGADOR' && callerResub.ownedEntregadorIds.has(targetNum)) ||
+      (portal === 'CLIENTE' && callerResub.ownedClienteIds.has(targetNum)) ||
+      (!rawTargetId && Boolean(callerResub.uid));
+    if (!ownsTarget) {
+      throw new Error('Acesso negado ao envio de assinatura deste cadastro.');
+    }
+    const targetId = rawTargetId || String(auth.currentUser?.uid ?? Date.now());
     const docId = `${portal}_${targetId}`;
     const record = {
       portal,

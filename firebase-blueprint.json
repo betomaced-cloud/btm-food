@@ -1,0 +1,482 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Administrador principal cadastrado no painel ADM.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "nome": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["ADM"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "PlatformSetting": {
+      "title": "PlatformSetting",
+      "description": "Documentos de configuração do sistema (config público autenticado e documentos restritos ao ADM).",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": { "type": "boolean" },
+        "collectionsInitialized": { "type": "boolean" },
+        "admExists": { "type": "boolean" },
+        "adminEmail": { "type": "string", "maxLength": 160 },
+        "firstAdmUid": { "type": "string", "maxLength": 128 },
+        "configured": { "type": "boolean" },
+        "passwordHash": { "type": "string", "maxLength": 256 },
+        "admEmail": { "type": "string", "maxLength": 160 },
+        "pinHash": { "type": "string", "maxLength": 256 },
+        "mode": { "type": "string", "enum": ["TESTE", "REAL"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Perfil espelho por UID no Firebase Authentication com portais vinculados e saldo BTM.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "authEmail": { "type": "string", "maxLength": 160 },
+        "nome": { "type": "string", "maxLength": 140 },
+        "portal": { "type": "string", "enum": ["CLIENTE", "LOJA", "ENTREGADOR", "ADM"] },
+        "targetId": { "type": "integer" },
+        "saldoBTM": { "type": "number" },
+        "saldoCreditos": { "type": "string", "maxLength": 24 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid"]
+    },
+    "PasswordHistoryEntry": {
+      "title": "PasswordHistoryEntry",
+      "description": "Histórico dos hashes das últimas senhas de um usuário para impedir reutilização.",
+      "type": "object",
+      "properties": {
+        "hash": { "type": "string", "minLength": 16, "maxLength": 256 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["hash"]
+    },
+    "ExtratoSaldoEntry": {
+      "title": "ExtratoSaldoEntry",
+      "description": "Movimentação imutável de crédito/débito na carteira do cliente.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tipo": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "clienteId": { "type": "integer" },
+        "valorDelta": { "type": "number" },
+        "saldoAntes": { "type": "number" },
+        "saldoDepois": { "type": "number" },
+        "descricao": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "tipo"]
+    },
+    "PushDevice": {
+      "title": "PushDevice",
+      "description": "Preferência de notificação push do dispositivo vinculado ao UID.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "fcmToken": { "type": "string", "maxLength": 512 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["enabled"]
+    },
+    "Cliente": {
+      "title": "Cliente",
+      "description": "Cadastro privado do cliente, endereço e saldo da carteira.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "authUid": { "type": "string", "maxLength": 128 },
+        "nome": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "email": { "type": "string", "maxLength": 160 },
+        "authEmail": { "type": "string", "maxLength": 160 },
+        "telefone": { "type": "string", "maxLength": 40 },
+        "cpf": { "type": "string", "maxLength": 32 },
+        "enderecoPadrao": { "type": "string", "maxLength": 300 },
+        "cidade": { "type": "string", "maxLength": 100 },
+        "estado": { "type": "string", "maxLength": 8 },
+        "bloqueado": { "type": "boolean" },
+        "saldoCreditos": { "type": "string", "maxLength": 24 },
+        "saldoBTM": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "nome", "email"]
+    },
+    "Loja": {
+      "title": "Loja",
+      "description": "Estabelecimento parceiro com cardápio, status operacional e saldo financeiro.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "authUid": { "type": "string", "maxLength": 128 },
+        "nome": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "email": { "type": "string", "maxLength": 160 },
+        "authEmail": { "type": "string", "maxLength": 160 },
+        "categoria": { "type": "string", "maxLength": 80 },
+        "cidade": { "type": "string", "maxLength": 100 },
+        "estado": { "type": "string", "maxLength": 8 },
+        "online": { "type": "boolean" },
+        "aprovado": { "type": "boolean" },
+        "bloqueado": { "type": "boolean" },
+        "saldoReceber": { "type": "string", "maxLength": 24 },
+        "saldoDevedor": { "type": "string", "maxLength": 24 },
+        "totalPago": { "type": "string", "maxLength": 24 }
+      },
+      "required": ["id", "nome"]
+    },
+    "Entregador": {
+      "title": "Entregador",
+      "description": "Entregador parceiro com documentos, localização em rota e saldo.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "authUid": { "type": "string", "maxLength": 128 },
+        "nome": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "email": { "type": "string", "maxLength": 160 },
+        "authEmail": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "maxLength": 32 },
+        "aprovado": { "type": "boolean" },
+        "bloqueado": { "type": "boolean" },
+        "saldoReceber": { "type": "string", "maxLength": 24 },
+        "saldoDevedor": { "type": "string", "maxLength": 24 },
+        "totalPago": { "type": "string", "maxLength": 24 }
+      },
+      "required": ["id", "nome"]
+    },
+    "EntregadorLogin": {
+      "title": "EntregadorLogin",
+      "description": "Log de verificação facial e dispositivo confiável do entregador.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "entregadorId": { "type": "integer" },
+        "email": { "type": "string", "maxLength": 160 },
+        "deviceId": { "type": "string", "maxLength": 160 },
+        "sucesso": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "entregadorId", "createdAt"]
+    },
+    "Colaborador": {
+      "title": "Colaborador",
+      "description": "Colaborador administrativo com permissões específicas.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "nome": { "type": "string", "maxLength": 140 },
+        "email": { "type": "string", "maxLength": 160 },
+        "ativo": { "type": "boolean" },
+        "isAdmin": { "type": "boolean" },
+        "permissoes": { "type": "array" }
+      },
+      "required": ["id", "nome", "email"]
+    },
+    "Socio": {
+      "title": "Socio",
+      "description": "Sócio regional vinculado a uma cidade.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "nome": { "type": "string", "maxLength": 140 },
+        "email": { "type": "string", "maxLength": 160 },
+        "cidade": { "type": "string", "maxLength": 100 },
+        "ativo": { "type": "boolean" }
+      },
+      "required": ["id", "nome", "email"]
+    },
+    "Pedido": {
+      "title": "Pedido",
+      "description": "Pedido com itens, pagamento, taxa fixa de R$ 4,90 e divisão 22% BTM / 78% entregador.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "lojaId": { "type": "integer" },
+        "clienteId": { "type": "integer" },
+        "clienteUid": { "type": "string", "maxLength": 128 },
+        "entregadorId": { "type": "integer" },
+        "status": {
+          "type": "string",
+          "enum": [
+            "AGUARDANDO_CONFIRMACAO",
+            "NOVO",
+            "PREPARANDO",
+            "PRONTO",
+            "EM_ENTREGA",
+            "ENTREGUE",
+            "CANCELADO",
+            "DEVOLVIDO",
+            "NAO_DEVOLVIDO"
+          ]
+        },
+        "formaPagamento": { "type": "string", "enum": ["PIX", "DINHEIRO", "CARTAO"] },
+        "tipoEntrega": { "type": "string", "enum": ["ENTREGA", "RETIRADA"] },
+        "taxaEntrega": { "type": "string", "maxLength": 24 },
+        "valorTotal": { "type": "string", "maxLength": 24 },
+        "valorEntregador": { "type": "string", "maxLength": 24 },
+        "valorApp": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "lojaId", "status", "formaPagamento", "tipoEntrega", "valorTotal"]
+    },
+    "PedidoMensagem": {
+      "title": "PedidoMensagem",
+      "description": "Mensagem de chat vinculada a um pedido.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "pedidoId": { "type": "integer" },
+        "remetenteTipo": { "type": "string", "maxLength": 40 },
+        "remetenteNome": { "type": "string", "maxLength": 140 },
+        "mensagem": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "pedidoId", "mensagem", "createdAt"]
+    },
+    "Cupom": {
+      "title": "Cupom",
+      "description": "Cupom promocional da plataforma.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "codigo": { "type": "string", "maxLength": 40 },
+        "valor": { "type": "string", "maxLength": 24 },
+        "usos": { "type": "integer" },
+        "ativo": { "type": "boolean" }
+      },
+      "required": ["id", "codigo"]
+    },
+    "Notificacao": {
+      "title": "Notificacao",
+      "description": "Notificação operacional direcionada a um portal ou usuário.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "portal": { "type": "string", "maxLength": 32 },
+        "titulo": { "type": "string", "maxLength": 180 },
+        "mensagem": { "type": "string", "maxLength": 1000 },
+        "lida": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "portal", "titulo"]
+    },
+    "Feedback": {
+      "title": "Feedback",
+      "description": "Feedback enviado por cliente, loja ou entregador.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "autorNome": { "type": "string", "maxLength": 140 },
+        "portal": { "type": "string", "maxLength": 32 },
+        "nota": { "type": "integer" },
+        "comentario": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "comentario"]
+    },
+    "RegistroAuditoria": {
+      "title": "RegistroAuditoria",
+      "description": "Registro interno de auditoria administrativa.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "tipo": { "type": "string", "maxLength": 80 },
+        "detalhe": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "tipo", "createdAt"]
+    },
+    "Configuracao": {
+      "title": "Configuracao",
+      "description": "Chave/valor de configuração operacional da plataforma.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "chave": { "type": "string", "maxLength": 128 },
+        "valor": { "type": "string", "maxLength": 500000 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "chave", "valor"]
+    },
+    "ChamadoSuporte": {
+      "title": "ChamadoSuporte",
+      "description": "Chamado aberto no suporte por cliente, loja ou entregador.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "origem": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "maxLength": 32 },
+        "mensagem": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "origem", "status"]
+    },
+    "TransacaoSaldo": {
+      "title": "TransacaoSaldo",
+      "description": "Lançamento e trava idempotente de saldo de cliente.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tipo": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "clienteId": { "type": "integer" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "tipo"]
+    },
+    "LojaPin": {
+      "title": "LojaPin",
+      "description": "Hash do PIN de 4 dígitos do painel da loja e controle de bloqueio.",
+      "type": "object",
+      "properties": {
+        "lojaId": { "type": "integer" },
+        "pinHash": { "type": "string", "maxLength": 256 },
+        "failedAttempts": { "type": "integer" },
+        "lockedUntil": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["lojaId", "pinHash"]
+    },
+    "SignatureReview": {
+      "title": "SignatureReview",
+      "description": "Revisão de termo assinado para liberação de conta.",
+      "type": "object",
+      "properties": {
+        "portal": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["EM_ANALISE", "APROVADO", "PENDENTE"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["portal", "email", "status"]
+    },
+    "AccountEmailIndex": {
+      "title": "AccountEmailIndex",
+      "description": "Índice com hash SHA-256 de e-mails cadastrados para consulta segura de existência.",
+      "type": "object",
+      "properties": {
+        "exists": { "type": "boolean" },
+        "portals": { "type": "object" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["exists"]
+    },
+    "HealthTestDoc": {
+      "title": "HealthTestDoc",
+      "description": "Documento mínimo para verificação de conexão com Firestore.",
+      "type": "object",
+      "properties": {
+        "ok": { "type": "boolean" }
+      }
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Administradores principais do painel ADM."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSetting" },
+      "description": "Configurações globais e documentos de segurança ADM."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Perfil por UID do usuário autenticado."
+    },
+    "/users/{userId}/passwordHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/PasswordHistoryEntry" },
+      "description": "Hashes das últimas senhas de um usuário."
+    },
+    "/users/{userId}/extratoSaldo/{entryId}": {
+      "schema": { "$ref": "#/entities/ExtratoSaldoEntry" },
+      "description": "Extrato de saldo privado do usuário."
+    },
+    "/users/{userId}/pushDevices/{deviceId}": {
+      "schema": { "$ref": "#/entities/PushDevice" },
+      "description": "Tokens e preferências de push do dispositivo."
+    },
+    "/clientes/{clienteId}": {
+      "schema": { "$ref": "#/entities/Cliente" },
+      "description": "Cadastros e saldos de clientes."
+    },
+    "/lojas/{lojaId}": {
+      "schema": { "$ref": "#/entities/Loja" },
+      "description": "Lojas parceiras e cardápios."
+    },
+    "/entregadores/{entregadorId}": {
+      "schema": { "$ref": "#/entities/Entregador" },
+      "description": "Entregadores parceiros e status."
+    },
+    "/entregadorLogins/{loginId}": {
+      "schema": { "$ref": "#/entities/EntregadorLogin" },
+      "description": "Logs de verificação facial/dispositivo dos entregadores."
+    },
+    "/colaboradores/{colaboradorId}": {
+      "schema": { "$ref": "#/entities/Colaborador" },
+      "description": "Colaboradores do painel administrativo."
+    },
+    "/socios/{socioId}": {
+      "schema": { "$ref": "#/entities/Socio" },
+      "description": "Sócios regionais por cidade."
+    },
+    "/pedidos/{pedidoId}": {
+      "schema": { "$ref": "#/entities/Pedido" },
+      "description": "Pedidos realizados na plataforma."
+    },
+    "/pedidoMensagens/{mensagemId}": {
+      "schema": { "$ref": "#/entities/PedidoMensagem" },
+      "description": "Mensagens de chat entre cliente, loja e entregador."
+    },
+    "/cupons/{cupomId}": {
+      "schema": { "$ref": "#/entities/Cupom" },
+      "description": "Cupons de desconto."
+    },
+    "/notificacoes/{notificacaoId}": {
+      "schema": { "$ref": "#/entities/Notificacao" },
+      "description": "Notificações operacionais."
+    },
+    "/feedbacks/{feedbackId}": {
+      "schema": { "$ref": "#/entities/Feedback" },
+      "description": "Avaliações e feedbacks dos portais."
+    },
+    "/registros/{registroId}": {
+      "schema": { "$ref": "#/entities/RegistroAuditoria" },
+      "description": "Registros de auditoria exclusivos do ADM."
+    },
+    "/configuracoes/{configId}": {
+      "schema": { "$ref": "#/entities/Configuracao" },
+      "description": "Chaves de configuração operacional da plataforma."
+    },
+    "/chamadosSuporte/{chamadoId}": {
+      "schema": { "$ref": "#/entities/ChamadoSuporte" },
+      "description": "Chamados de suporte."
+    },
+    "/transacoesSaldo/{txId}": {
+      "schema": { "$ref": "#/entities/TransacaoSaldo" },
+      "description": "Transações e travas de idempotência do saldo de clientes."
+    },
+    "/loja_pins/{lojaId}": {
+      "schema": { "$ref": "#/entities/LojaPin" },
+      "description": "Hash do PIN de segurança por loja."
+    },
+    "/signatureReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/SignatureReview" },
+      "description": "Revisões de termos assinados."
+    },
+    "/accountEmails/{emailHash}": {
+      "schema": { "$ref": "#/entities/AccountEmailIndex" },
+      "description": "Índice por hash SHA-256 de e-mails cadastrados."
+    },
+    "/test/{docId}": {
+      "schema": { "$ref": "#/entities/HealthTestDoc" },
+      "description": "Teste de conectividade inicial do Firestore."
+    }
+  }
+}

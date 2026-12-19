@@ -93,11 +93,48 @@ function readActiveLockoutSnapshot(): string | null {
   }
 }
 
+const PRESERVED_LOCAL_KEYS = new Set<string>([
+  PRESERVED_LOCKOUT_STORAGE_KEY,
+  'btm_device_id_v1',
+  'btm_driver_map_theme_v1',
+  'btm_ofm_tile_template_v1',
+  'btm_offline_map_auto_check_v1',
+  'btm_ibge_brazil_cities_v1',
+  'btm_resolved_city_coords_v1',
+  'btm_gps_female_voice_pack_v1',
+  'btmfood_failed_pwd_attempts_v3',
+  'btmfood_forced_pwd_reset_v3',
+  'btmfood_pwd_hash_mirror_v2',
+  'btmfood_registered_accounts_v1',
+  'btmfood_offline_delivery_packages_v1',
+]);
+
+const PRESERVED_IDB_NAMES = new Set<string>(['btm_offline_maps_v1']);
+
 export function purgeBrowserStorageSync(): void {
   if (typeof window === 'undefined') return;
   try {
     const preservedLockout = readActiveLockoutSnapshot();
+    const preservedEntries: Array<[string, string]> = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (!k) continue;
+      if (
+        PRESERVED_LOCAL_KEYS.has(k) ||
+        k.startsWith('btm_hide_money_') ||
+        k.startsWith('btm_loja_inactivity_') ||
+        k.startsWith('btmfood_frete_')
+      ) {
+        const val = window.localStorage.getItem(k);
+        if (val !== null) preservedEntries.push([k, val]);
+      }
+    }
     window.localStorage.clear();
+    for (const [k, v] of preservedEntries) {
+      if (k !== PRESERVED_LOCKOUT_STORAGE_KEY) {
+        window.localStorage.setItem(k, v);
+      }
+    }
     if (preservedLockout) {
       window.localStorage.setItem(
         PRESERVED_LOCKOUT_STORAGE_KEY,
@@ -136,7 +173,8 @@ export function purgeBrowserStorageSync(): void {
 
 /**
  * Limpeza completa assíncrona (logout e encerramento):
- * apaga localStorage, sessionStorage, Cache Storage, cookies e bancos IndexedDB.
+ * apaga dados de sessão, cookies e bancos IndexedDB do Firebase Auth,
+ * preservando pacotes de mapas offline baixados pelo usuário e identificador do aparelho.
  */
 export async function purgeAllBrowserCachesAndStorage(): Promise<void> {
   if (typeof window === 'undefined') return;
@@ -161,14 +199,18 @@ export async function purgeAllBrowserCachesAndStorage(): Promise<void> {
         try {
           const dbs = await idbWithList.databases();
           for (const dbInfo of dbs) {
-            if (dbInfo?.name) names.add(dbInfo.name);
+            if (dbInfo?.name && !PRESERVED_IDB_NAMES.has(dbInfo.name)) {
+              names.add(dbInfo.name);
+            }
           }
         } catch {
           // Safari/private mode fallback uses KNOWN_IDB_NAMES
         }
       }
       await Promise.allSettled(
-        Array.from(names).map((dbName) => deleteIndexedDbByName(dbName))
+        Array.from(names)
+          .filter((name) => !PRESERVED_IDB_NAMES.has(name))
+          .map((dbName) => deleteIndexedDbByName(dbName))
       );
     }
   } catch {

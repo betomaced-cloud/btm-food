@@ -669,6 +669,11 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     try {
       await onToggleGps(activeEntregador.id, true);
       setPresenceNowMs(Date.now());
+    } catch (err: unknown) {
+      onNotify?.(
+        'err',
+        err instanceof Error ? err.message : 'Não foi possível ficar online agora.'
+      );
     } finally {
       setTogglePendingTarget(null);
     }
@@ -680,6 +685,11 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     try {
       await onToggleGps(activeEntregador.id, false);
       setPresenceNowMs(Date.now());
+    } catch (err: unknown) {
+      onNotify?.(
+        'err',
+        err instanceof Error ? err.message : 'Não foi possível ficar offline agora.'
+      );
     } finally {
       setTogglePendingTarget(null);
     }
@@ -1701,10 +1711,10 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
       {mode === 'painel' &&
         activeEntregador &&
         activeEntregador.inativoAte &&
-        new Date(activeEntregador.inativoAte).getTime() > Date.now() && (() => {
+        new Date(activeEntregador.inativoAte).getTime() > presenceNowMs && (() => {
           const remMs = Math.max(
             0,
-            new Date(activeEntregador.inativoAte).getTime() - Date.now()
+            new Date(activeEntregador.inativoAte).getTime() - presenceNowMs
           );
           const remMin = Math.max(1, Math.ceil(remMs / 60000));
           const remLabel =
@@ -2372,6 +2382,13 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                       activeEntregador.id
                                     );
                                   }
+                                } catch (err: unknown) {
+                                  onNotify?.(
+                                    'err',
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Erro ao confirmar coleta do lote.'
+                                  );
                                 } finally {
                                   setBatchPickupBusy(false);
                                 }
@@ -2483,6 +2500,13 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                 liveLat,
                                 liveLng
                               );
+                              if (!ok) {
+                                onNotify?.(
+                                  'err',
+                                  'Não foi possível concluir a entrega agora. Verifique sua conexão e tente novamente.'
+                                );
+                                return;
+                              }
                               if (ok) {
                                 const isSecondaryStop =
                                   Number(activeRun.rotaOrdem ?? 1) > 1;
@@ -2758,13 +2782,22 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                       );
                                       return;
                                     }
-                                    await onRequestVehicleHandoff(
-                                      activeRun.id,
-                                      activeEntregador.id,
-                                      clean
-                                    );
-                                    setBreakdownOpen(false);
-                                    setBreakdownMotivo('');
+                                    setBreakdownErro(null);
+                                    try {
+                                      await onRequestVehicleHandoff(
+                                        activeRun.id,
+                                        activeEntregador.id,
+                                        clean
+                                      );
+                                      setBreakdownOpen(false);
+                                      setBreakdownMotivo('');
+                                    } catch (err: unknown) {
+                                      setBreakdownErro(
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Não foi possível enviar o aviso ao suporte.'
+                                      );
+                                    }
                                   }}
                                   className="w-full h-10 rounded-xl bg-[#FF6A00] text-white text-xs font-extrabold disabled:opacity-50"
                                 >

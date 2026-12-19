@@ -191,10 +191,37 @@
 
           var clearStoragePreservingLockout = function () {
             try {
-              var savedLockout = window.localStorage.getItem('btmfood_login_lockout_v4');
-              window.localStorage.clear();
-              if (savedLockout) {
-                window.localStorage.setItem('btmfood_login_lockout_v4', savedLockout);
+              var preserveExact = {
+                btmfood_login_lockout_v4: true,
+                btm_device_id_v1: true,
+                btm_driver_map_theme_v1: true,
+                btm_ofm_tile_template_v1: true,
+                btm_offline_map_auto_check_v1: true,
+                btm_ibge_brazil_cities_v1: true,
+                btm_resolved_city_coords_v1: true,
+                btm_gps_female_voice_pack_v1: true,
+                btmfood_failed_pwd_attempts_v3: true,
+                btmfood_forced_pwd_reset_v3: true,
+                btmfood_pwd_hash_mirror_v2: true,
+                btmfood_registered_accounts_v1: true,
+                btmfood_offline_delivery_packages_v1: true
+              };
+              var toRemove = [];
+              for (var i = 0; i < window.localStorage.length; i++) {
+                var k = window.localStorage.key(i);
+                if (!k) continue;
+                if (
+                  preserveExact[k] ||
+                  k.indexOf('btm_hide_money_') === 0 ||
+                  k.indexOf('btm_loja_inactivity_') === 0 ||
+                  k.indexOf('btmfood_frete_') === 0
+                ) {
+                  continue;
+                }
+                toRemove.push(k);
+              }
+              for (var j = 0; j < toRemove.length; j++) {
+                window.localStorage.removeItem(toRemove[j]);
               }
             } catch (_) {}
           };

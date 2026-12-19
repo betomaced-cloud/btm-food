@@ -686,6 +686,9 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     nextCoordsRef.current = nextRouteCoords;
   }, [activeRouteCoords, nextRouteCoords]);
 
+  const batchStopsRef = useRef(batchStops);
+  batchStopsRef.current = batchStops;
+
   const driverPos = useMemo(() => {
     if (isValidNonZeroCoords(entregador.lat, entregador.lng)) {
       return { lat: Number(entregador.lat), lng: Number(entregador.lng) };
@@ -1049,7 +1052,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     pedido?.chegouLojaEm,
     pedido?.coletadoLojaEm,
     multiStopSignature,
-    batchStops,
   ]);
 
   // Busca rota pelas ruas (online via OSRM + salva em IndexedDB; offline lê do cache ou linha direta)
@@ -1104,12 +1106,13 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
 
         // Em rota múltipla (2 ou 3 pedidos), traça também o preview pontilhado até as próximas paradas
         const upcomingChain: [number, number][] = [];
-        if (batchStops.length > 1) {
-          const curIdx = batchStops.findIndex((s) => s.pedido.id === pedido.id);
+        const currentStops = batchStopsRef.current;
+        if (currentStops.length > 1) {
+          const curIdx = currentStops.findIndex((s) => s.pedido.id === pedido.id);
           const restStops =
             curIdx >= 0
-              ? batchStops.slice(curIdx + 1)
-              : batchStops.filter((s) => s.pedido.id !== pedido.id);
+              ? currentStops.slice(curIdx + 1)
+              : currentStops.filter((s) => s.pedido.id !== pedido.id);
           if (restStops.length > 0) {
             upcomingChain.push([customerPos.lng, customerPos.lat]);
             for (const s of restStops) {
@@ -1144,7 +1147,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     customerKey,
     isOnline,
     multiStopSignature,
-    batchStops,
   ]);
 
   // Sincroniza geometria das rotas nas camadas MapLibre

@@ -206,11 +206,18 @@ function AvatarFrame({
       ? 'w-10 h-10 text-xs rounded-xl'
       : 'w-12 h-12 text-sm rounded-xl';
 
-  const validSrc = typeof src === 'string' && src.trim().length > 4 && !failed;
+  const trimmedSrc = typeof src === 'string' ? src.trim() : '';
+  const isSafeAvatar =
+    trimmedSrc.length > 4 &&
+    (trimmedSrc.startsWith('https://') ||
+      trimmedSrc.startsWith('http://') ||
+      trimmedSrc.startsWith('data:image/') ||
+      trimmedSrc.startsWith('/'));
+  const validSrc = isSafeAvatar && !failed;
   if (validSrc) {
     return (
       <img
-        src={src!}
+        src={trimmedSrc}
         alt={name}
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
@@ -305,6 +312,7 @@ export function AdmAtendimentosTab({
     saldoReceberCents: number;
   } | null>(null);
   const [payValorInput, setPayValorInput] = useState('');
+  const [payPinInput, setPayPinInput] = useState('');
   const [payConfirmStep, setPayConfirmStep] = useState(false);
   const [payBusy, setPayBusy] = useState(false);
   const [copiedPix, setCopiedPix] = useState(false);
@@ -607,14 +615,28 @@ export function AdmAtendimentosTab({
     }
     setPayModal({ tipo, id, nome, pix, saldoReceberCents });
     setPayValorInput(fromCents(saldoReceberCents).toFixed(2).replace('.', ','));
+    setPayPinInput('');
     setPayConfirmStep(false);
     setCopiedPix(false);
   };
 
   const handleCopyPayPix = async (pix: string) => {
-    if (!pix.trim()) return;
+    const clean = pix.trim();
+    if (!clean) return;
     try {
-      await navigator.clipboard.writeText(pix.trim());
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(clean);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = clean;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
       setCopiedPix(true);
       onNotify('ok', 'Chave Pix copiada!');
       window.setTimeout(() => setCopiedPix(false), 2000);
@@ -630,6 +652,11 @@ export function AdmAtendimentosTab({
       onNotify('err', 'Informe um valor válido maior que R$ 0,00.');
       return;
     }
+    const cleanPin = payPinInput.replace(/\D/g, '');
+    if (cleanPin.length !== 4) {
+      onNotify('err', 'Digite o PIN de 4 dígitos do Caixa para confirmar o pagamento.');
+      return;
+    }
     setPayBusy(true);
     try {
       const res = await runAdmCall(
@@ -641,6 +668,7 @@ export function AdmAtendimentosTab({
               id: payModal.id,
               action: 'PAGAR',
               amount: Math.min(amount, fromCents(payModal.saldoReceberCents)),
+              pin: cleanPin,
               admNome,
             }),
           }),
@@ -648,6 +676,7 @@ export function AdmAtendimentosTab({
       );
       if (res) {
         setPayModal(null);
+        setPayPinInput('');
         setPayConfirmStep(false);
       }
     } finally {
@@ -3555,6 +3584,22 @@ export function AdmAtendimentosTab({
                       className="w-full h-11 px-3.5 rounded-xl border border-orange-200 text-base font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00]"
                     />
                   </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      PIN de 4 dígitos do Caixa *
+                    </label>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={payPinInput}
+                      onChange={(e) =>
+                        setPayPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                      }
+                      placeholder="••••"
+                      className="w-full h-11 px-3.5 rounded-xl border border-orange-200 text-base font-mono-num font-extrabold tracking-widest focus:outline-none focus:border-[#FF6A00]"
+                    />
+                  </div>
                   <div className="flex items-center justify-end gap-2">
                     <button
                       type="button"
@@ -3565,7 +3610,13 @@ export function AdmAtendimentosTab({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setPayConfirmStep(true)}
+                      onClick={() => {
+                        if (payPinInput.replace(/\D/g, '').length !== 4) {
+                          onNotify('err', 'Digite o PIN de 4 dígitos do Caixa para continuar.');
+                          return;
+                        }
+                        setPayConfirmStep(true);
+                      }}
                       className="h-10 px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer"
                     >
                       Continuar

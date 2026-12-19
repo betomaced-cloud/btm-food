@@ -132,6 +132,7 @@ import {
   getPasswordResetLinkInfo,
   handleMercadoPagoWebhookPayment,
   isAdmMasterPasswordConfigured,
+  isCaixaPinConfiguredDb,
   isPortalEmailVerifiedInDb,
   issuePortalEmailOtp,
   saveLojaOwnerPin,
@@ -200,8 +201,6 @@ import {
   issueNewDeviceVerificationCode,
   logRegistro,
   marcarChegadaClientePedido,
-  pagarEntregador,
-  pagarLoja,
   syncRegisteredStoresRealLocations,
   pagarTodasLojas,
   pagarTodosEntregadores,
@@ -1588,9 +1587,20 @@ app.post('/api/auth/adm-first-setup', async (req, res) => {
     return;
   }
   try {
-    const { email, password, dataNascimento } = req.body ?? {};
+    const bearer = extractBearerToken(req);
+    if (!bearer) {
+      res.status(401).json({ error: 'Autenticação obrigatória para configurar o ADM.' });
+      return;
+    }
+    const decoded = await adminAuth.verifyIdToken(bearer);
+    const verifiedEmail = String(decoded.email || '').trim().toLowerCase();
+    if (!verifiedEmail || !decoded.email_verified || !isOwnerBypassEmail(verifiedEmail)) {
+      res.status(403).json({ error: 'Apenas o e-mail master verificado pode configurar o primeiro ADM.' });
+      return;
+    }
+    const { password, dataNascimento } = req.body ?? {};
     const session = await completeFirstAdmSetup({
-      email: String(email ?? ''),
+      email: verifiedEmail,
       password: String(password ?? ''),
       dataNascimento: typeof dataNascimento === 'string' ? dataNascimento : '',
     });
@@ -2643,6 +2653,7 @@ app.post(
   requireVerifiedEmail,
   async (req: AuthRequest, res) => {
     try {
+      const isAdm = isAdmPortalSession(req);
       const sessionEntId =
         req.customSession?.portal === 'ENTREGADOR' && req.customSession.targetId
           ? req.customSession.targetId
@@ -2650,16 +2661,30 @@ app.post(
       const bodyEntId = req.body?.entregadorId
         ? Number(req.body.entregadorId)
         : null;
-      const resolvedEntId =
-        sessionEntId ??
-        (bodyEntId && Number.isInteger(bodyEntId) && bodyEntId > 0
-          ? bodyEntId
-          : null);
-      const email = String(
-        req.customSession?.email || req.user?.email || req.dbUser?.email || ''
-      ).trim();
+      if (!isAdm && sessionEntId && bodyEntId && bodyEntId !== sessionEntId) {
+        res.status(403).json({ error: 'Acesso negado a conta de outro entregador.' });
+        return;
+      }
+      const verifiedEmail = String(
+        req.user?.email || req.customSession?.email || req.dbUser?.email || ''
+      )
+        .trim()
+        .toLowerCase();
+      let resolvedEntId = isAdm ? (bodyEntId ?? sessionEntId) : sessionEntId;
+      if (!isAdm && !resolvedEntId && bodyEntId && Number.isInteger(bodyEntId) && bodyEntId > 0) {
+        const [entRow] = await db
+          .select({ id: entregadores.id, email: entregadores.email })
+          .from(entregadores)
+          .where(eq(entregadores.id, bodyEntId))
+          .limit(1);
+        if (!entRow || String(entRow.email || '').trim().toLowerCase() !== verifiedEmail) {
+          res.status(403).json({ error: 'Acesso negado a conta de outro entregador.' });
+          return;
+        }
+        resolvedEntId = entRow.id;
+      }
       const result = await issueNewDeviceVerificationCode({
-        email,
+        email: verifiedEmail,
         entregadorId: resolvedEntId,
       });
       res.json(result);
@@ -2679,20 +2704,39 @@ app.post(
   async (req: AuthRequest, res) => {
     try {
       const { entregadorId, deviceId, code } = req.body ?? {};
+      const isAdm = isAdmPortalSession(req);
       const sessionEntId =
         req.customSession?.portal === 'ENTREGADOR' && req.customSession.targetId
           ? req.customSession.targetId
           : null;
-      const resolvedEntId =
-        sessionEntId ??
-        (entregadorId && Number.isInteger(Number(entregadorId))
+      const bodyEntId =
+        entregadorId && Number.isInteger(Number(entregadorId))
           ? Number(entregadorId)
-          : null);
-      const email = String(
-        req.customSession?.email || req.user?.email || req.dbUser?.email || ''
-      ).trim();
+          : null;
+      if (!isAdm && sessionEntId && bodyEntId && bodyEntId !== sessionEntId) {
+        res.status(403).json({ error: 'Acesso negado a conta de outro entregador.' });
+        return;
+      }
+      const verifiedEmail = String(
+        req.user?.email || req.customSession?.email || req.dbUser?.email || ''
+      )
+        .trim()
+        .toLowerCase();
+      let resolvedEntId = isAdm ? (bodyEntId ?? sessionEntId) : sessionEntId;
+      if (!isAdm && !resolvedEntId && bodyEntId && bodyEntId > 0) {
+        const [entRow] = await db
+          .select({ id: entregadores.id, email: entregadores.email })
+          .from(entregadores)
+          .where(eq(entregadores.id, bodyEntId))
+          .limit(1);
+        if (!entRow || String(entRow.email || '').trim().toLowerCase() !== verifiedEmail) {
+          res.status(403).json({ error: 'Acesso negado a conta de outro entregador.' });
+          return;
+        }
+        resolvedEntId = entRow.id;
+      }
       const result = await verifyNewDeviceEmailCode({
-        email,
+        email: verifiedEmail,
         entregadorId: resolvedEntId,
         deviceId: String(deviceId ?? ''),
         code: String(code ?? ''),
@@ -2726,20 +2770,39 @@ app.post(
         ? forwarded.split(',')[0].trim()
         : req.socket.remoteAddress || '';
 
+      const isAdm = isAdmPortalSession(req);
       const sessionEntId =
         req.customSession?.portal === 'ENTREGADOR' && req.customSession.targetId
           ? req.customSession.targetId
           : null;
-      const resolvedEntId =
-        sessionEntId ??
-        (entregadorId && Number.isInteger(Number(entregadorId))
+      const bodyEntId =
+        entregadorId && Number.isInteger(Number(entregadorId))
           ? Number(entregadorId)
-          : null);
-      const email = String(
-        req.customSession?.email || req.user?.email || req.dbUser?.email || ''
-      ).trim();
+          : null;
+      if (!isAdm && sessionEntId && bodyEntId && bodyEntId !== sessionEntId) {
+        res.status(403).json({ error: 'Acesso negado a conta de outro entregador.' });
+        return;
+      }
+      const verifiedEmail = String(
+        req.user?.email || req.customSession?.email || req.dbUser?.email || ''
+      )
+        .trim()
+        .toLowerCase();
+      let resolvedEntId = isAdm ? (bodyEntId ?? sessionEntId) : sessionEntId;
+      if (!isAdm && !resolvedEntId && bodyEntId && bodyEntId > 0) {
+        const [entRow] = await db
+          .select({ id: entregadores.id, email: entregadores.email })
+          .from(entregadores)
+          .where(eq(entregadores.id, bodyEntId))
+          .limit(1);
+        if (!entRow || String(entRow.email || '').trim().toLowerCase() !== verifiedEmail) {
+          res.status(403).json({ error: 'Acesso negado a conta de outro entregador.' });
+          return;
+        }
+        resolvedEntId = entRow.id;
+      }
       const result = await verifyEntregadorFaceAndLogin({
-        email,
+        email: verifiedEmail,
         entregadorId: resolvedEntId,
         deviceId: String(deviceId ?? ''),
         deviceInfo: String(deviceInfo ?? ''),
@@ -2782,13 +2845,36 @@ app.post(
         ? forwarded.split(',')[0].trim()
         : req.socket.remoteAddress || '';
 
-      const email = String(req.user?.email || req.dbUser?.email || '').trim();
+      const isAdm = isAdmPortalSession(req);
+      const sessionEntId =
+        req.customSession?.portal === 'ENTREGADOR' && req.customSession.targetId
+          ? req.customSession.targetId
+          : null;
+      const bodyEntId =
+        entregadorId && Number.isInteger(Number(entregadorId))
+          ? Number(entregadorId)
+          : null;
+      if (!isAdm && sessionEntId && bodyEntId && bodyEntId !== sessionEntId) {
+        res.status(403).json({ error: 'Acesso negado a conta de outro entregador.' });
+        return;
+      }
+      const email = String(req.user?.email || req.dbUser?.email || '').trim().toLowerCase();
+      let resolvedEntId = isAdm ? (bodyEntId ?? sessionEntId) : sessionEntId;
+      if (!isAdm && !resolvedEntId && bodyEntId && bodyEntId > 0) {
+        const [entRow] = await db
+          .select({ id: entregadores.id, email: entregadores.email })
+          .from(entregadores)
+          .where(eq(entregadores.id, bodyEntId))
+          .limit(1);
+        if (!entRow || String(entRow.email || '').trim().toLowerCase() !== email) {
+          res.status(403).json({ error: 'Acesso negado a conta de outro entregador.' });
+          return;
+        }
+        resolvedEntId = entRow.id;
+      }
       const result = await verifyEntregadorCameraCodeAndLogin({
         email,
-        entregadorId:
-          entregadorId && Number.isInteger(Number(entregadorId))
-            ? Number(entregadorId)
-            : null,
+        entregadorId: resolvedEntId,
         deviceId: String(deviceId ?? ''),
         deviceInfo: String(deviceInfo ?? ''),
         ipAddress,
@@ -2812,10 +2898,15 @@ app.post(
   requireVerifiedEmail,
   async (req: AuthRequest, res) => {
     try {
+      if (!assertAdmPortalSession(req, res)) return;
       const id = Number(req.params.id);
       if (!Number.isInteger(id) || id <= 0) {
         res.status(400).json({ error: 'ID de entregador inválido.' });
         return;
+      }
+      if (req.customSession?.isSocio) {
+        const [ent] = await db.select().from(entregadores).where(eq(entregadores.id, id)).limit(1);
+        if (ent && !assertSocioEntityCity(req, res, ent.cidade, ent.endereco)) return;
       }
       const generated = await generateEntregadorCameraBypassCode(id);
       if (!generated) {
@@ -2840,6 +2931,13 @@ app.post(
   async (req: AuthRequest, res) => {
     try {
       const id = Number(req.params.id);
+      const isAdm = isAdmPortalSession(req);
+      const isOwnDriver =
+        req.customSession?.portal === 'ENTREGADOR' && req.customSession.targetId === id;
+      if (!isAdm && !isOwnDriver) {
+        res.status(403).json({ error: 'Sem permissão para alterar dados de outro entregador.' });
+        return;
+      }
       const { campo, novoValor } = req.body ?? {};
       if (
         !Number.isInteger(id) ||
@@ -2872,6 +2970,13 @@ app.post(
   async (req: AuthRequest, res) => {
     try {
       const id = Number(req.params.id);
+      const isAdm = isAdmPortalSession(req);
+      const isOwnDriver =
+        req.customSession?.portal === 'ENTREGADOR' && req.customSession.targetId === id;
+      if (!isAdm && !isOwnDriver) {
+        res.status(403).json({ error: 'Sem permissão para confirmar alteração de outro entregador.' });
+        return;
+      }
       const { campo, code } = req.body ?? {};
       if (
         !Number.isInteger(id) ||
@@ -2902,10 +3007,15 @@ app.post(
   requireVerifiedEmail,
   async (req: AuthRequest, res) => {
     try {
+      if (!assertAdmPortalSession(req, res)) return;
       const id = Number(req.params.id);
       if (!Number.isInteger(id) || id <= 0) {
         res.status(400).json({ error: 'ID inválido.' });
         return;
+      }
+      if (req.customSession?.isSocio) {
+        const [ent] = await db.select().from(entregadores).where(eq(entregadores.id, id)).limit(1);
+        if (ent && !assertSocioEntityCity(req, res, ent.cidade, ent.endereco)) return;
       }
       const updated = await unlockEntregadorSecurity(id);
       if (!updated) {
@@ -2961,8 +3071,9 @@ app.post('/api/adm/verify-password', requireAuth, requireVerifiedEmail, async (r
 app.post('/api/adm/set-master-password', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     if (!assertMainAdmOnly(req, res)) return;
-    const { emailCode, newPassword } = req.body ?? {};
+    const { currentPassword, emailCode, newPassword } = req.body ?? {};
     const result = await setAdmMasterPassword({
+      currentPassword: typeof currentPassword === 'string' ? currentPassword : undefined,
       emailCode: typeof emailCode === 'string' ? emailCode : undefined,
       newPassword: String(newPassword ?? ''),
       admNome: getAdmActorName(req),
@@ -3077,7 +3188,7 @@ app.post('/api/adm/reset-temp-password', requireAuth, requireVerifiedEmail, asyn
 app.post('/api/adm/finance/settle', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     if (!assertAdmPortalSession(req, res)) return;
-    const { tipo, id, action, amount, admPassword } = req.body ?? {};
+    const { tipo, id, action, amount, admPassword, pin } = req.body ?? {};
     if (
       !['LOJA', 'ENTREGADOR'].includes(tipo) ||
       !['PAGAR', 'RECEBER'].includes(action) ||
@@ -3099,7 +3210,8 @@ app.post('/api/adm/finance/settle', requireAuth, requireVerifiedEmail, async (re
       id: numericId,
       action,
       amount: amount !== undefined && amount !== null ? Number(amount) : undefined,
-      admPassword: String(admPassword ?? ''),
+      admPassword: typeof admPassword === 'string' ? admPassword : undefined,
+      pin: typeof pin === 'string' ? pin : undefined,
       admNome: getAdmActorName(req),
     });
     res.json(updated);
@@ -3107,6 +3219,17 @@ app.post('/api/adm/finance/settle', requireAuth, requireVerifiedEmail, async (re
     const status = error instanceof ValidationError ? 400 : 500;
     const message = error instanceof Error ? error.message : 'Erro ao liquidar movimentação.';
     res.status(status).json({ error: message });
+  }
+});
+
+app.get('/api/adm/caixa/pin-status', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertAdmPortalSession(req, res)) return;
+    const configured = await isCaixaPinConfiguredDb();
+    res.json({ configured });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Erro ao consultar PIN do Caixa.';
+    res.status(500).json({ error: message });
   }
 });
 
@@ -3329,15 +3452,31 @@ app.post('/api/adm/confirm-user-email', requireAuth, requireVerifiedEmail, async
 // LOJAS
 app.get('/api/lojas', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
+    const isAdm = isAdmPortalSession(req);
+    const ownLojaId = req.customSession?.portal === 'LOJA' ? req.customSession.targetId : null;
     const allLojas = await db.select().from(lojas);
+    const sanitized = allLojas.map(({ senhaHash: _s, ...safe }) => {
+      if (isAdm || (ownLojaId && safe.id === ownLojaId)) {
+        return safe;
+      }
+      return {
+        ...safe,
+        saldoReceber: '0.00',
+        saldoDevedor: '0.00',
+        totalPago: '0.00',
+        chavePix: '',
+        documento: '',
+        email: '',
+      };
+    });
     if (req.customSession?.isSocio && req.customSession.cidadeTravada) {
       const allowed = req.customSession.cidadeTravada;
       res.json(
-        allLojas.filter((l) => cityMatchesTarget(l.cidade, l.endereco, allowed))
+        sanitized.filter((l) => cityMatchesTarget(l.cidade, l.endereco, allowed))
       );
       return;
     }
-    res.json(allLojas);
+    res.json(sanitized);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Erro ao listar lojas.';
     res.status(500).json({ error: message });
@@ -3807,15 +3946,19 @@ app.post('/api/lojas/:id/pagar', requireAuth, requireVerifiedEmail, async (req: 
         return;
       }
     }
-    const updated = await pagarLoja(id);
-    if (!updated) {
-      res.status(404).json({ error: 'Loja não encontrada.' });
-      return;
-    }
+    const updated = await settleEntityFinance({
+      tipo: 'LOJA',
+      id,
+      action: 'PAGAR',
+      pin: typeof req.body?.pin === 'string' ? req.body.pin : undefined,
+      admPassword: typeof req.body?.admPassword === 'string' ? req.body.admPassword : undefined,
+      admNome: getAdmActorName(req),
+    });
     res.json(updated);
   } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
     const message = error instanceof Error ? error.message : 'Erro ao pagar loja.';
-    res.status(500).json({ error: message });
+    res.status(status).json({ error: message });
   }
 });
 
@@ -3995,6 +4138,17 @@ app.patch('/api/entregadores/:id/status', requireAuth, requireVerifiedEmail, asy
       res.status(400).json({ error: 'Status permitido: RESERVA, ONLINE ou OFFLINE.' });
       return;
     }
+    const isAdm = isAdmPortalSession(req);
+    const isOwnDriver =
+      req.customSession?.portal === 'ENTREGADOR' && req.customSession.targetId === id;
+    if (status === 'RESERVA' && !isAdm) {
+      res.status(403).json({ error: 'Apenas Administradores podem colocar um entregador na reserva.' });
+      return;
+    }
+    if (!isAdm && !isOwnDriver) {
+      res.status(403).json({ error: 'Sem permissão para alterar o status de outro entregador.' });
+      return;
+    }
     if (req.customSession?.isSocio) {
       const [ent] = await db.select().from(entregadores).where(eq(entregadores.id, id)).limit(1);
       if (ent && !assertSocioEntityCity(req, res, ent.cidade, ent.endereco)) return;
@@ -4116,16 +4270,20 @@ app.post('/api/entregadores/:id/pagar', requireAuth, requireVerifiedEmail, async
       const [ent] = await db.select().from(entregadores).where(eq(entregadores.id, id)).limit(1);
       if (ent && !assertSocioEntityCity(req, res, ent.cidade, ent.endereco)) return;
     }
-    const updated = await pagarEntregador(id);
-    if (!updated) {
-      res.status(404).json({ error: 'Entregador não encontrado.' });
-      return;
-    }
+    const updated = await settleEntityFinance({
+      tipo: 'ENTREGADOR',
+      id,
+      action: 'PAGAR',
+      pin: typeof req.body?.pin === 'string' ? req.body.pin : undefined,
+      admPassword: typeof req.body?.admPassword === 'string' ? req.body.admPassword : undefined,
+      admNome: getAdmActorName(req),
+    });
     res.json(updated);
   } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
     const message =
       error instanceof Error ? error.message : 'Erro ao pagar entregador.';
-    res.status(500).json({ error: message });
+    res.status(status).json({ error: message });
   }
 });
 
@@ -6322,6 +6480,10 @@ app.post('/api/configuracoes', requireAuth, requireVerifiedEmail, async (req: Au
 const supportRobotRateBucket = new Map<string, { count: number; resetAt: number }>();
 
 app.post('/api/suporte/robo', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
   try {
     const clientIp =
       String(req.headers['x-forwarded-for'] ?? req.socket?.remoteAddress ?? 'local')
@@ -6448,6 +6610,10 @@ app.post('/api/suporte/robo', async (req, res) => {
 const logoModerationRateBucket = new Map<string, { count: number; resetAt: number }>();
 
 app.post('/api/lojas/validar-logo', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
   try {
     const clientIp =
       String(req.headers['x-forwarded-for'] ?? req.socket?.remoteAddress ?? 'local')
@@ -6740,6 +6906,24 @@ app.post('/api/pedidos/:id/incidente-barro', requireAuth, requireVerifiedEmail, 
       res.status(400).json({ error: 'ID de pedido inválido.' });
       return;
     }
+    const [existing] = await db
+      .select({ entregadorId: pedidos.entregadorId })
+      .from(pedidos)
+      .where(eq(pedidos.id, id))
+      .limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    const isAdm = isAdmPortalSession(req);
+    const isAssignedDriver =
+      req.customSession?.portal === 'ENTREGADOR' &&
+      existing.entregadorId !== null &&
+      req.customSession.targetId === existing.entregadorId;
+    if (!isAdm && !isAssignedDriver) {
+      res.status(403).json({ error: 'Apenas o entregador designado ou ADM pode registrar ocorrência neste pedido.' });
+      return;
+    }
     const { autorNome, mensagem, clienteMentiuEstradaDeChao } = req.body ?? {};
     const cleanMsg = String(mensagem ?? '').trim();
     if (!cleanMsg) {
@@ -6837,6 +7021,28 @@ app.post('/api/pedidos/:id/auto-confirmar-entrega', requireAuth, requireVerified
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    const [existing] = await db
+      .select({
+        lojaId: pedidos.lojaId,
+        clienteId: pedidos.clienteId,
+        entregadorId: pedidos.entregadorId,
+      })
+      .from(pedidos)
+      .where(eq(pedidos.id, id))
+      .limit(1);
+    if (!existing) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    const isAdm = isAdmPortalSession(req);
+    const isParticipant =
+      (req.customSession?.portal === 'CLIENTE' && existing.clienteId === req.customSession.targetId) ||
+      (req.customSession?.portal === 'ENTREGADOR' && existing.entregadorId === req.customSession.targetId) ||
+      (req.customSession?.portal === 'LOJA' && existing.lojaId === req.customSession.targetId);
+    if (!isAdm && !isParticipant) {
+      res.status(403).json({ error: 'Sem permissão para confirmar este pedido.' });
       return;
     }
     const updated = await autoConfirmarEntregaPedido(id);
@@ -7061,9 +7267,11 @@ app.post('/api/notificacoes', requireAuth, requireVerifiedEmail, async (req: Aut
 
 app.post('/api/notificacoes/ler', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
-    const result = await markNotificacoesLidas(
-      typeof req.body?.portal === 'string' ? req.body.portal : undefined
-    );
+    const requestedPortal = typeof req.body?.portal === 'string' ? req.body.portal : undefined;
+    const resolvedPortal = isAdmPortalSession(req)
+      ? requestedPortal
+      : req.customSession?.portal;
+    const result = await markNotificacoesLidas(resolvedPortal);
     res.json(result);
   } catch (error: unknown) {
     res.status(500).json({ error: 'Erro ao marcar notificações como lidas.' });
@@ -7109,9 +7317,17 @@ app.delete('/api/notificacoes', requireAuth, requireVerifiedEmail, async (req: A
 app.post('/api/feedbacks', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     const { portal, autorNome, nota, comentario } = req.body ?? {};
+    const isAdm = isAdmPortalSession(req);
+    const sessionPortal = req.customSession?.portal;
+    const resolvedPortal = !isAdm && sessionPortal
+      ? (sessionPortal === 'LOJA' || sessionPortal === 'ENTREGADOR' ? sessionPortal : 'CLIENTE')
+      : (portal === 'LOJA' || portal === 'ENTREGADOR' ? portal : 'CLIENTE');
+    const resolvedAutor = !isAdm && req.customSession
+      ? String(req.customSession.nome || req.user?.email || 'Usuário').trim()
+      : String(autorNome ?? 'Usuário').trim();
     const created = await createFeedback({
-      portal: portal === 'LOJA' || portal === 'ENTREGADOR' ? portal : 'CLIENTE',
-      autorNome: String(autorNome ?? 'Usuário'),
+      portal: resolvedPortal,
+      autorNome: resolvedAutor,
       nota: Number(nota) || 5,
       comentario: String(comentario ?? ''),
     });
@@ -7277,7 +7493,7 @@ async function startServer() {
   });
 
   if (process.env.NODE_ENV !== 'production') {
-    const vite = await createViteServer({
+    const vitePromise = createViteServer({
       server: {
         middlewareMode: true,
         hmr: { overlay: false },
@@ -7285,8 +7501,12 @@ async function startServer() {
       },
       appType: 'spa',
     });
+    vitePromise.catch((err) => {
+      console.error('Vite dev middleware initialization error:', err);
+    });
     app.get('/@vite/client', async (_req, res, next) => {
       try {
+        const vite = await vitePromise;
         const result = await vite.transformRequest('/@vite/client');
         if (!result) {
           next();
@@ -7334,6 +7554,7 @@ async function startServer() {
           next();
           return;
         }
+        const vite = await vitePromise;
         const rawTemplate = fs.readFileSync(templatePath, 'utf8');
         const cleanDevPath = (req.path || '/').replace(/\/+$/, '').toLowerCase();
         const allowDevIndex =
@@ -7353,7 +7574,14 @@ async function startServer() {
         next(err);
       }
     });
-    app.use(vite.middlewares);
+    app.use(async (req, res, next) => {
+      try {
+        const vite = await vitePromise;
+        vite.middlewares(req, res, next);
+      } catch (err) {
+        next(err);
+      }
+    });
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
 

@@ -4630,7 +4630,7 @@ export async function getAdmPasswordConfig(): Promise<{
   admEmail: string;
 }> {
   await ensurePricingConfigs();
-  const [hashRow, encRow, emailRow] = await Promise.all([
+  const [hashRow, emailRow] = await Promise.all([
     db
       .select()
       .from(configuracoes)
@@ -4639,18 +4639,12 @@ export async function getAdmPasswordConfig(): Promise<{
     db
       .select()
       .from(configuracoes)
-      .where(eq(configuracoes.chave, 'adm_master_senha_enc'))
-      .limit(1),
-    db
-      .select()
-      .from(configuracoes)
       .where(eq(configuracoes.chave, 'adm_master_email'))
       .limit(1),
   ]);
-  const decrypted = decryptAdmSecret(encRow[0]?.valor);
   return {
     configured: Boolean(hashRow[0]?.valor && hashRow[0].valor.trim().length > 0),
-    currentPassword: decrypted,
+    currentPassword: null,
     admEmail: emailRow[0]?.valor || OWNER_BYPASS_EMAIL,
   };
 }
@@ -4689,6 +4683,7 @@ export async function verifyAdmPassword(password: string): Promise<boolean> {
 
 export async function setAdmMasterPassword(input: {
   newPassword: string;
+  currentPassword?: string;
   emailCode?: string;
   admNome?: string;
 }) {
@@ -4714,33 +4709,37 @@ export async function setAdmMasterPassword(input: {
   }
   const configured = await isAdmMasterPasswordConfigured();
   if (configured) {
+    const cleanCurrent = String(input.currentPassword ?? '').trim();
     const cleanCode = String(input.emailCode ?? '').trim();
-    if (!/^\d{6}$/.test(cleanCode)) {
+    if (cleanCurrent) {
+      await verifyAdmPassword(cleanCurrent);
+    } else if (/^\d{6}$/.test(cleanCode)) {
+      const candidates = await db
+        .select()
+        .from(emailVerificacoes)
+        .where(
+          and(
+            eq(emailVerificacoes.email, masterEmail),
+            eq(emailVerificacoes.tipo, 'PASSWORD_RESET'),
+            eq(emailVerificacoes.consumed, false),
+            gt(emailVerificacoes.expiresAt, new Date())
+          )
+        )
+        .orderBy(desc(emailVerificacoes.id))
+        .limit(5);
+      const matched = candidates.find((c) => verifyOtpCode(cleanCode, c.codeHash));
+      if (!matched) {
+        throw new ValidationError('Código de recuperação inválido ou expirado.');
+      }
+      await db
+        .update(emailVerificacoes)
+        .set({ consumed: true })
+        .where(eq(emailVerificacoes.id, matched.id));
+    } else {
       throw new ValidationError(
-        'Para alterar a senha do ADM, informe o código de 6 dígitos enviado para o e-mail cadastrado.'
+        'Para alterar a senha do ADM, informe a senha atual ou o código de 6 dígitos enviado para o e-mail cadastrado.'
       );
     }
-    const candidates = await db
-      .select()
-      .from(emailVerificacoes)
-      .where(
-        and(
-          eq(emailVerificacoes.email, masterEmail),
-          eq(emailVerificacoes.tipo, 'PASSWORD_RESET'),
-          eq(emailVerificacoes.consumed, false),
-          gt(emailVerificacoes.expiresAt, new Date())
-        )
-      )
-      .orderBy(desc(emailVerificacoes.id))
-      .limit(5);
-    const matched = candidates.find((c) => verifyOtpCode(cleanCode, c.codeHash));
-    if (!matched) {
-      throw new ValidationError('Código de recuperação inválido ou expirado.');
-    }
-    await db
-      .update(emailVerificacoes)
-      .set({ consumed: true })
-      .where(eq(emailVerificacoes.id, matched.id));
   }
   const hash = hashPasswordScrypt(next);
   const enc = encryptAdmSecret(next);
@@ -4848,10 +4847,24 @@ export async function settleEntityFinance(input: {
   id: number;
   action: 'PAGAR' | 'RECEBER';
   amount?: number;
-  admPassword: string;
+  admPassword?: string;
+  pin?: string;
   admNome?: string;
 }) {
-  await verifyAdmPassword(input.admPassword);
+  if (input.admPassword && String(input.admPassword).trim()) {
+    await verifyAdmPassword(input.admPassword);
+  } else if (input.action !== 'PAGAR') {
+    await verifyAdmPassword('');
+  }
+
+  if (input.action === 'PAGAR') {
+    const pinOk = await verifyCaixaPinDb(input.pin);
+    if (!pinOk) {
+      throw new ValidationError(
+        'PIN de 4 dígitos do Caixa incorreto ou não configurado. Configure o PIN na aba Caixa Financeiro.'
+      );
+    }
+  }
 
   if (input.tipo === 'LOJA') {
     const [loja] = await db.select().from(lojas).where(eq(lojas.id, input.id)).limit(1);
@@ -4982,7 +4995,16 @@ export async function settleEntityFinance(input: {
   return safe;
 }
 
-const DEFAULT_INITIAL_CAIXA_PIN_DB = '9892';
+export async function isCaixaPinConfiguredDb(): Promise<boolean> {
+  const [row] = await db
+    .select()
+    .from(configuracoes)
+    .where(eq(configuracoes.chave, CAIXA_PIN_CONFIG_KEY))
+    .limit(1);
+  if (row?.valor && row.valor.includes(':')) return true;
+  const envPin = process.env.INITIAL_CAIXA_PIN?.trim() ?? '';
+  return /^\d{4}$/.test(envPin);
+}
 
 async function verifyCaixaPinDb(rawPin: unknown): Promise<boolean> {
   const pin = String(rawPin ?? '').trim();
@@ -4995,7 +5017,11 @@ async function verifyCaixaPinDb(rawPin: unknown): Promise<boolean> {
   if (row?.valor && row.valor.includes(':')) {
     return verifyPasswordScrypt(pin, row.valor);
   }
-  return pin === DEFAULT_INITIAL_CAIXA_PIN_DB;
+  const envPin = process.env.INITIAL_CAIXA_PIN?.trim() ?? '';
+  if (/^\d{4}$/.test(envPin)) {
+    return pin === envPin;
+  }
+  return false;
 }
 
 export async function alterarPinCaixa(input: {
@@ -5004,9 +5030,12 @@ export async function alterarPinCaixa(input: {
   confirmPin?: string;
   admNome?: string;
 }) {
-  const validCurrent = await verifyCaixaPinDb(input.currentPin);
-  if (!validCurrent) {
-    throw new ValidationError('PIN atual incorreto.');
+  const alreadyConfigured = await isCaixaPinConfiguredDb();
+  if (alreadyConfigured) {
+    const validCurrent = await verifyCaixaPinDb(input.currentPin);
+    if (!validCurrent) {
+      throw new ValidationError('PIN atual incorreto.');
+    }
   }
   const cleanNew = String(input.newPin ?? '').trim();
   const cleanConfirm = String(input.confirmPin ?? cleanNew).trim();
@@ -5029,11 +5058,11 @@ export async function alterarPinCaixa(input: {
     });
   await logRegistro(
     'CAIXA_PIN_ALTERADO',
-    `${String(input.admNome || 'ADM').trim()} alterou o PIN de 4 dígitos de pagamento do Caixa.`,
+    `${String(input.admNome || 'ADM').trim()} ${alreadyConfigured ? 'alterou' : 'definiu'} o PIN de 4 dígitos de pagamento do Caixa.`,
     0,
     String(input.admNome || 'ADM').trim()
   );
-  return { ok: true };
+  return { ok: true, configured: true };
 }
 
 function buildPedidoCaixaEntradaMovDb(
@@ -7752,9 +7781,16 @@ export async function syncOrderMercadoPagoPaymentStatus(input: {
       0,
       toCents(pedido.valorTotal) - toCents(pedido.creditoUsado)
     );
+    const parcelas = Math.max(1, Math.min(12, Math.round(Number(pedido.parcelasCartao ?? 1) || 1)));
+    const expectedInstallmentCents =
+      parcelas > 1
+        ? toCents(computeCardInstallmentDetails(expectedCents / 100, parcelas).totalComJuros)
+        : expectedCents;
     const mpAmountCents = toCents(mp.transactionAmount);
     const amountMatches =
-      expectedCents === 0 || Math.abs(expectedCents - mpAmountCents) <= 2;
+      expectedCents === 0 ||
+      Math.abs(expectedCents - mpAmountCents) <= 2 ||
+      Math.abs(expectedInstallmentCents - mpAmountCents) <= 2;
     const extRef = String(mp.externalReference || '').trim();
     const refMatches = !extRef || extRef === `pedido_${pedido.id}`;
     if (!amountMatches || !refMatches) {
@@ -7886,9 +7922,16 @@ export async function handleMercadoPagoWebhookPayment(
       0,
       toCents(pedidoRow.valorTotal) - toCents(pedidoRow.creditoUsado)
     );
+    const parcelas = Math.max(1, Math.min(12, Math.round(Number(pedidoRow.parcelasCartao ?? 1) || 1)));
+    const expectedInstallmentCents =
+      parcelas > 1
+        ? toCents(computeCardInstallmentDetails(expectedCents / 100, parcelas).totalComJuros)
+        : expectedCents;
     const mpAmountCents = toCents(mp.transactionAmount);
     const amountMatches =
-      expectedCents === 0 || Math.abs(expectedCents - mpAmountCents) <= 2;
+      expectedCents === 0 ||
+      Math.abs(expectedCents - mpAmountCents) <= 2 ||
+      Math.abs(expectedInstallmentCents - mpAmountCents) <= 2;
 
     const metodo: 'PIX' | 'CARTAO' =
       orderTarget?.metodo ?? (pedidoRow.formaPagamento === 'CARTAO' ? 'CARTAO' : 'PIX');
@@ -7956,6 +7999,15 @@ export async function handleMercadoPagoWebhookPayment(
   }
 
   if (mp.status === 'approved') {
+    const expectedTopUpCents = toCents(topUpTarget.valor);
+    const mpAmountCents = toCents(mp.transactionAmount);
+    const topUpAmountMatches =
+      expectedTopUpCents > 0 && Math.abs(expectedTopUpCents - mpAmountCents) <= 2;
+    const topUpRefMatches =
+      !extRef || extRef === topUpTarget.id || extRef === `recarga_${topUpTarget.id}`;
+    if (!topUpAmountMatches || !topUpRefMatches) {
+      return { matched: true, creditedNow: false, status: mp.status };
+    }
     const res = await approveAndCreditWalletTopUp({
       paymentId: topUpTarget.id,
       mpStatus: mp.status,

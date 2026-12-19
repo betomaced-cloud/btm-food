@@ -4440,12 +4440,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   };
 
   const clientOrders = useMemo(() => {
-    if (!activeCliente) return data.pedidos.slice(0, 10);
-    const mine = data.pedidos.filter(
-      (p) =>
-        p.clienteId === activeCliente.id || p.clienteNome === activeCliente.nome
-    );
-    return mine.length > 0 ? mine : data.pedidos.slice(0, 6);
+    if (!activeCliente) return [];
+    return data.pedidos.filter((p) => p.clienteId === activeCliente.id);
   }, [data.pedidos, activeCliente]);
 
   const lojaById = useMemo(() => {
@@ -6243,24 +6239,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       ? `CPF verificado: ${activeCliente.cpf}`
                       : 'CPF obrigatório para pedir'}
                   </span>
-                  {activeCliente.emailVerificado ? (
-                    <span className="text-emerald-700">E-mail confirmado</span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPendingVerify({
-                          email: activeCliente.email,
-                          tipo: 'CLIENTE',
-                          targetId: activeCliente.id,
-                          nome: activeCliente.nome,
-                        })
-                      }
-                      className="text-amber-700 font-bold underline"
-                    >
-                      Confirmar e-mail
-                    </button>
-                  )}
+                  <span className="text-neutral-600 truncate max-w-[180px]">
+                    {activeCliente.email}
+                  </span>
                 </div>
               </div>
             )}
