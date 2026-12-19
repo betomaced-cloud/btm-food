@@ -11,6 +11,7 @@ import {
   setDoc,
   where,
   writeBatch,
+  type Query,
   type QueryDocumentSnapshot,
   type DocumentData,
 } from 'firebase/firestore';
@@ -73,6 +74,90 @@ const SENTINEL_DOC_ID = '_init';
 const COLLECTION_READ_LIMIT = 500;
 
 let initialCollectionsEnsured = false;
+const linkedPortalCache = new Map<string, number>();
+
+export async function ensureUserPortalLink(
+  portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR',
+  targetId: number | null | undefined
+): Promise<boolean> {
+  const uid = auth.currentUser?.uid?.trim() || '';
+  const cleanId = Number(targetId);
+  if (!uid || !Number.isInteger(cleanId) || cleanId <= 0) {
+    return false;
+  }
+  const cacheKey = `${uid}:${portal}`;
+  if (linkedPortalCache.get(cacheKey) === cleanId) {
+    return true;
+  }
+  try {
+    await setDoc(
+      doc(db, 'users', uid),
+      {
+        uid,
+        portal,
+        targetId: cleanId,
+        portals: {
+          [portal]: cleanId,
+        },
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    linkedPortalCache.set(cacheKey, cleanId);
+    return true;
+  } catch (err) {
+    console.warn(
+      `Firestore ensureUserPortalLink(${portal}, ${cleanId}) warning:`,
+      JSON.stringify(
+        buildFirestoreErrorInfo(err, OperationType.WRITE, `users/${uid}`)
+      )
+    );
+    return false;
+  }
+}
+
+function mergeDedupDocs(
+  docArrays: QueryDocumentSnapshot<DocumentData>[][]
+): QueryDocumentSnapshot<DocumentData>[] {
+  const byId = new Map<string, QueryDocumentSnapshot<DocumentData>>();
+  for (const docs of docArrays) {
+    for (const d of docs) {
+      if (!isSentinelDoc(d)) {
+        byId.set(d.id, d);
+      }
+    }
+  }
+  return Array.from(byId.values());
+}
+
+function matchOwnedEntityId(
+  records: Record<string, unknown>[],
+  uid: string,
+  email: string
+): number | null {
+  const emailNorm = email.trim().toLowerCase();
+  for (const rec of records) {
+    const idNum = Number(rec.id);
+    if (!Number.isInteger(idNum) || idNum <= 0) continue;
+    const recUid = String(rec.uid || '').trim();
+    const recAuthUid = String(rec.authUid || '').trim();
+    const recDono = String(rec.id_dono || '').trim();
+    if (uid && (recUid === uid || recAuthUid === uid || recDono === uid)) {
+      return idNum;
+    }
+    const recEmail = String(rec.email || '').trim().toLowerCase();
+    const recAuthEmail = String(rec.authEmail || '').trim().toLowerCase();
+    if (
+      emailNorm &&
+      (recEmail === emailNorm ||
+        recAuthEmail === emailNorm ||
+        recDono.toLowerCase() === emailNorm)
+    ) {
+      return idNum;
+    }
+  }
+  return null;
+}
 
 export function createEmptyBootstrapData(
   maintenanceMode = false
@@ -195,7 +280,8 @@ async function ensureInitialEmptyCollections(params: {
  * Quando o Firestore está vazio, inicializa as coleções iniciais vazias e retorna arrays vazios normalmente.
  */
 export async function loadBootstrapFromFirestore(
-  portalHint?: PortalScope
+  portalHint?: PortalScope,
+  targetId?: number | null
 ): Promise<BootstrapData> {
   if (!auth.currentUser) {
     return createEmptyBootstrapData(false);
@@ -231,7 +317,9 @@ export async function loadBootstrapFromFirestore(
   const bootstrap = createEmptyBootstrapData(maintenanceMode);
   const emptyCollections: BootstrapCollectionKey[] = [];
   const collectionsToRead = FIRESTORE_BOOTSTRAP_COLLECTIONS.filter(
-    (colName) => canTryAdm || !ADM_ONLY_BOOTSTRAP_COLLECTIONS.has(colName)
+    (colName) =>
+      colName !== 'pedidos' &&
+      (canTryAdm || !ADM_ONLY_BOOTSTRAP_COLLECTIONS.has(colName))
   );
 
   const curUid = auth.currentUser?.uid?.trim() || '';
@@ -305,6 +393,149 @@ export async function loadBootstrapFromFirestore(
       }
       (bootstrap as unknown as Record<string, unknown>)[colName] = [];
     }
+  }
+
+  // Carrega `pedidos` com consultas isoladas por papel (single-field queries, sem índice composto)
+  try {
+    if (canTryAdm) {
+      const pedSnap = await getDocs(
+        query(collection(db, 'pedidos'), limit(COLLECTION_READ_LIMIT))
+      );
+      if (pedSnap.empty) {
+        emptyCollections.push('pedidos');
+      }
+      bootstrap.pedidos = mapCollectionDocs(
+        pedSnap.docs
+      ) as unknown as BootstrapData['pedidos'];
+    } else {
+      const effectivePortal: PortalScope = portalHint || 'CLIENTE';
+      const cleanPassedId =
+        targetId !== null && targetId !== undefined && Number(targetId) > 0
+          ? Number(targetId)
+          : null;
+      let resolvedTargetId = cleanPassedId;
+      if (!resolvedTargetId) {
+        if (effectivePortal === 'LOJA') {
+          resolvedTargetId = matchOwnedEntityId(
+            bootstrap.lojas as unknown as Record<string, unknown>[],
+            curUid,
+            curEmail
+          );
+        } else if (effectivePortal === 'ENTREGADOR') {
+          resolvedTargetId = matchOwnedEntityId(
+            bootstrap.entregadores as unknown as Record<string, unknown>[],
+            curUid,
+            curEmail
+          );
+        } else if (effectivePortal === 'CLIENTE') {
+          resolvedTargetId = matchOwnedEntityId(
+            bootstrap.clientes as unknown as Record<string, unknown>[],
+            curUid,
+            curEmail
+          );
+        }
+      }
+
+      if (
+        (effectivePortal === 'LOJA' ||
+          effectivePortal === 'ENTREGADOR' ||
+          effectivePortal === 'CLIENTE') &&
+        resolvedTargetId
+      ) {
+        await ensureUserPortalLink(effectivePortal, resolvedTargetId);
+      }
+
+      const pedidoQueries: Query<DocumentData>[] = [];
+      if (effectivePortal === 'LOJA') {
+        if (resolvedTargetId) {
+          pedidoQueries.push(
+            query(
+              collection(db, 'pedidos'),
+              where('lojaId', '==', resolvedTargetId),
+              limit(300)
+            )
+          );
+        }
+        if (curUid) {
+          pedidoQueries.push(
+            query(
+              collection(db, 'pedidos'),
+              where('lojaUid', '==', curUid),
+              limit(300)
+            )
+          );
+        }
+      } else if (effectivePortal === 'ENTREGADOR') {
+        pedidoQueries.push(
+          query(
+            collection(db, 'pedidos'),
+            where('status', '==', 'AGUARDANDO_ENTREGADOR'),
+            limit(200)
+          ),
+          query(
+            collection(db, 'pedidos'),
+            where('disponivelEntregadorApp', '==', true),
+            limit(200)
+          )
+        );
+        if (resolvedTargetId) {
+          pedidoQueries.push(
+            query(
+              collection(db, 'pedidos'),
+              where('entregadorId', '==', resolvedTargetId),
+              limit(200)
+            )
+          );
+        }
+        if (curUid) {
+          pedidoQueries.push(
+            query(
+              collection(db, 'pedidos'),
+              where('entregadorUid', '==', curUid),
+              limit(200)
+            )
+          );
+        }
+      } else {
+        if (curUid) {
+          pedidoQueries.push(
+            query(
+              collection(db, 'pedidos'),
+              where('clienteUid', '==', curUid),
+              limit(200)
+            )
+          );
+        }
+        if (resolvedTargetId) {
+          pedidoQueries.push(
+            query(
+              collection(db, 'pedidos'),
+              where('clienteId', '==', resolvedTargetId),
+              limit(200)
+            )
+          );
+        }
+      }
+
+      const pedResults = await Promise.allSettled(
+        pedidoQueries.map((q) => getDocs(q))
+      );
+      const docArrays: QueryDocumentSnapshot<DocumentData>[][] = [];
+      for (const res of pedResults) {
+        if (res.status === 'fulfilled') {
+          docArrays.push(res.value.docs);
+        }
+      }
+      bootstrap.pedidos = mapCollectionDocs(
+        mergeDedupDocs(docArrays)
+      ) as unknown as BootstrapData['pedidos'];
+    }
+  } catch (err) {
+    console.warn(
+      'Firestore read pedidos warning:',
+      JSON.stringify(buildFirestoreErrorInfo(err, OperationType.LIST, 'pedidos'))
+    );
+    bootstrap.pedidos = [];
   }
 
   if (
@@ -739,6 +970,7 @@ export function sanitizeBootstrapForPortal(
 
 export interface RealtimeOrderSyncHandlers {
   portalHint?: PortalScope;
+  targetId?: number | null;
   isAdm?: boolean;
   onPedidos?: (pedidos: BootstrapData['pedidos']) => void;
   onLojas?: (lojas: BootstrapData['lojas']) => void;
@@ -793,36 +1025,206 @@ export function subscribeRealtimeOrderSync(
 
   if (handlers.onPedidos) {
     const onPedidos = handlers.onPedidos;
-    const attachPedidos = (useOrderBy: boolean) => {
-      if (disposed) return;
-      const q = useOrderBy
-        ? query(
-            collection(db, 'pedidos'),
-            orderBy('createdAt', 'desc'),
-            limit(COLLECTION_READ_LIMIT)
-          )
-        : query(collection(db, 'pedidos'), limit(COLLECTION_READ_LIMIT));
-      const unsub = onSnapshot(
-        q,
-        (snap) => {
-          if (disposed) return;
-          onPedidos(normalizeRealtimePedidos(snap.docs));
-        },
-        (err) => {
-          console.warn(
-            'Firestore realtime pedidos listener warning:',
-            JSON.stringify(
-              buildFirestoreErrorInfo(err, OperationType.LIST, 'pedidos')
+    const isAdmRealtime = handlers.isAdm === true || handlers.portalHint === 'ADM';
+    const uid = auth.currentUser?.uid?.trim() || '';
+    const email = auth.currentUser?.email?.trim().toLowerCase() || '';
+
+    if (isAdmRealtime) {
+      const attachAdmPedidos = (useOrderBy: boolean) => {
+        if (disposed) return;
+        const q = useOrderBy
+          ? query(
+              collection(db, 'pedidos'),
+              orderBy('createdAt', 'desc'),
+              limit(COLLECTION_READ_LIMIT)
             )
-          );
-          if (useOrderBy && !disposed) {
-            attachPedidos(false);
+          : query(collection(db, 'pedidos'), limit(COLLECTION_READ_LIMIT));
+        const unsub = onSnapshot(
+          q,
+          (snap) => {
+            if (disposed) return;
+            onPedidos(normalizeRealtimePedidos(snap.docs));
+          },
+          (err) => {
+            console.warn(
+              'Firestore realtime pedidos listener warning:',
+              JSON.stringify(
+                buildFirestoreErrorInfo(err, OperationType.LIST, 'pedidos')
+              )
+            );
+            if (useOrderBy && !disposed) {
+              attachAdmPedidos(false);
+            }
+          }
+        );
+        unsubs.push(unsub);
+      };
+      attachAdmPedidos(true);
+    } else {
+      const portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' =
+        handlers.portalHint === 'LOJA' || handlers.portalHint === 'ENTREGADOR'
+          ? handlers.portalHint
+          : 'CLIENTE';
+      const snapshotsByStream = new Map<string, QueryDocumentSnapshot<DocumentData>[]>();
+      const emitMerged = () => {
+        if (disposed) return;
+        const mergedDocs = mergeDedupDocs(Array.from(snapshotsByStream.values()));
+        onPedidos(normalizeRealtimePedidos(mergedDocs));
+      };
+
+      void (async () => {
+        let resolvedTargetId =
+          handlers.targetId !== null &&
+          handlers.targetId !== undefined &&
+          Number(handlers.targetId) > 0
+            ? Number(handlers.targetId)
+            : null;
+
+        if (!resolvedTargetId && (uid || email)) {
+          try {
+            if (portal === 'LOJA') {
+              const s = await getDocs(query(collection(db, 'lojas'), limit(250)));
+              resolvedTargetId = matchOwnedEntityId(
+                mapCollectionDocs(s.docs),
+                uid,
+                email
+              );
+            } else if (portal === 'ENTREGADOR') {
+              const s = await getDocs(
+                query(collection(db, 'entregadores'), limit(250))
+              );
+              resolvedTargetId = matchOwnedEntityId(
+                mapCollectionDocs(s.docs),
+                uid,
+                email
+              );
+            } else if (portal === 'CLIENTE' && uid) {
+              const s = await getDocs(
+                query(collection(db, 'clientes'), where('uid', '==', uid), limit(5))
+              );
+              resolvedTargetId = matchOwnedEntityId(
+                mapCollectionDocs(s.docs),
+                uid,
+                email
+              );
+            }
+          } catch {
+            // segue com filtro por uid
           }
         }
-      );
-      unsubs.push(unsub);
-    };
-    attachPedidos(true);
+
+        if (disposed) return;
+        if (resolvedTargetId) {
+          await ensureUserPortalLink(portal, resolvedTargetId);
+        }
+        if (disposed) return;
+
+        const streams: Array<{ key: string; q: Query<DocumentData> }> = [];
+        if (portal === 'LOJA') {
+          if (resolvedTargetId) {
+            streams.push({
+              key: `lojaId:${resolvedTargetId}`,
+              q: query(
+                collection(db, 'pedidos'),
+                where('lojaId', '==', resolvedTargetId),
+                limit(300)
+              ),
+            });
+          }
+          if (uid) {
+            streams.push({
+              key: `lojaUid:${uid}`,
+              q: query(
+                collection(db, 'pedidos'),
+                where('lojaUid', '==', uid),
+                limit(300)
+              ),
+            });
+          }
+        } else if (portal === 'ENTREGADOR') {
+          streams.push(
+            {
+              key: 'openStatus',
+              q: query(
+                collection(db, 'pedidos'),
+                where('status', '==', 'AGUARDANDO_ENTREGADOR'),
+                limit(200)
+              ),
+            },
+            {
+              key: 'openFlag',
+              q: query(
+                collection(db, 'pedidos'),
+                where('disponivelEntregadorApp', '==', true),
+                limit(200)
+              ),
+            }
+          );
+          if (resolvedTargetId) {
+            streams.push({
+              key: `entId:${resolvedTargetId}`,
+              q: query(
+                collection(db, 'pedidos'),
+                where('entregadorId', '==', resolvedTargetId),
+                limit(200)
+              ),
+            });
+          }
+          if (uid) {
+            streams.push({
+              key: `entUid:${uid}`,
+              q: query(
+                collection(db, 'pedidos'),
+                where('entregadorUid', '==', uid),
+                limit(200)
+              ),
+            });
+          }
+        } else {
+          if (uid) {
+            streams.push({
+              key: `cliUid:${uid}`,
+              q: query(
+                collection(db, 'pedidos'),
+                where('clienteUid', '==', uid),
+                limit(200)
+              ),
+            });
+          }
+          if (resolvedTargetId) {
+            streams.push({
+              key: `cliId:${resolvedTargetId}`,
+              q: query(
+                collection(db, 'pedidos'),
+                where('clienteId', '==', resolvedTargetId),
+                limit(200)
+              ),
+            });
+          }
+        }
+
+        for (const stream of streams) {
+          if (disposed) break;
+          const unsub = onSnapshot(
+            stream.q,
+            (snap) => {
+              if (disposed) return;
+              snapshotsByStream.set(stream.key, snap.docs);
+              emitMerged();
+            },
+            (err) => {
+              console.warn(
+                `Firestore realtime pedidos (${stream.key}) warning:`,
+                JSON.stringify(
+                  buildFirestoreErrorInfo(err, OperationType.LIST, 'pedidos')
+                )
+              );
+            }
+          );
+          unsubs.push(unsub);
+        }
+      })();
+    }
   }
 
   if (handlers.onLojas) {

@@ -32,6 +32,7 @@ import {
   isRegisteredAdmInFirestore,
   registerAdmInFirestore,
 } from '../lib/firestore-adm.ts';
+import { ensureUserPortalLink } from '../lib/firestore-bootstrap.ts';
 import {
   checkAccountLockoutWithRemote,
   clearAccountLockout,
@@ -665,6 +666,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       writeLastFirebasePortal(session.portal);
       if (session.portal === 'CLIENTE' || session.portal === 'LOJA') {
         writePersistedPortalSession(session.portal, fbUser.uid, session);
+      }
+      if (
+        (session.portal === 'CLIENTE' ||
+          session.portal === 'LOJA' ||
+          session.portal === 'ENTREGADOR') &&
+        session.targetId
+      ) {
+        void ensureUserPortalLink(session.portal, session.targetId);
       }
       if (session.portal === 'LOJA') {
         setActiveSingleSessionToken(null);

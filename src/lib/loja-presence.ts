@@ -6,7 +6,9 @@ import {
   limit,
   onSnapshot,
   query,
+  serverTimestamp,
   setDoc,
+  where,
 } from 'firebase/firestore';
 import {
   auth,
@@ -285,47 +287,87 @@ export function subscribeLojaPedidosRealtime(
   onPedidosUpdate: (pedidos: Pedido[]) => void
 ): () => void {
   const targetLojaId = Number(lojaId);
-  if (!auth.currentUser || !Number.isInteger(targetLojaId) || targetLojaId <= 0) {
+  const uid = auth.currentUser?.uid?.trim() || '';
+  if (!uid || !Number.isInteger(targetLojaId) || targetLojaId <= 0) {
     return () => {};
   }
-  const q = query(collection(db, 'pedidos'), limit(200));
-  return onSnapshot(
-    q,
-    (snap) => {
-      const nextPedidos: Pedido[] = [];
-      for (const d of snap.docs) {
-        if (d.id === SENTINEL_DOC_ID) continue;
-        const raw = d.data();
-        if (raw?._initialized === true && Object.keys(raw).length <= 2) continue;
-        const rawLojaId = Number(raw?.lojaId);
-        if (!Number.isFinite(rawLojaId) || rawLojaId !== targetLojaId) continue;
-        const numericId = Number(raw?.id ?? d.id);
-        const rawEntregadorId =
-          raw?.entregadorId !== null && raw?.entregadorId !== undefined
-            ? Number(raw.entregadorId)
-            : null;
-        nextPedidos.push({
-          ...raw,
-          id: Number.isFinite(numericId) ? numericId : d.id,
-          lojaId: rawLojaId,
-          entregadorId:
-            rawEntregadorId !== null && Number.isFinite(rawEntregadorId)
-              ? rawEntregadorId
-              : null,
-        } as Pedido);
-      }
-      nextPedidos.sort((a, b) => {
-        const ta = Date.parse(a.createdAt || '') || 0;
-        const tb = Date.parse(b.createdAt || '') || 0;
-        return tb - ta;
-      });
-      onPedidosUpdate(nextPedidos);
-    },
-    (err) => {
-      console.warn(
-        'Firestore pedidos loja realtime warning:',
-        JSON.stringify(buildFirestoreErrorInfo(err, OperationType.LIST, 'pedidos'))
+
+  let disposed = false;
+  let innerUnsub: (() => void) | null = null;
+
+  void (async () => {
+    try {
+      await setDoc(
+        doc(db, 'users', uid),
+        {
+          uid,
+          portal: 'LOJA',
+          targetId: targetLojaId,
+          portals: { LOJA: targetLojaId },
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
       );
+    } catch {
+      // ADM ou link já sincronizado segue normalmente
     }
-  );
+    if (disposed) return;
+
+    const q = query(
+      collection(db, 'pedidos'),
+      where('lojaId', '==', targetLojaId),
+      limit(200)
+    );
+    innerUnsub = onSnapshot(
+      q,
+      (snap) => {
+        if (disposed) return;
+        const nextPedidos: Pedido[] = [];
+        for (const d of snap.docs) {
+          if (d.id === SENTINEL_DOC_ID) continue;
+          const raw = d.data();
+          if (raw?._initialized === true && Object.keys(raw).length <= 2) continue;
+          const rawLojaId = Number(raw?.lojaId);
+          if (!Number.isFinite(rawLojaId) || rawLojaId !== targetLojaId) continue;
+          const numericId = Number(raw?.id ?? d.id);
+          const rawEntregadorId =
+            raw?.entregadorId !== null && raw?.entregadorId !== undefined
+              ? Number(raw.entregadorId)
+              : null;
+          nextPedidos.push({
+            ...raw,
+            id: Number.isFinite(numericId) ? numericId : d.id,
+            lojaId: rawLojaId,
+            entregadorId:
+              rawEntregadorId !== null && Number.isFinite(rawEntregadorId)
+                ? rawEntregadorId
+                : null,
+          } as Pedido);
+        }
+        nextPedidos.sort((a, b) => {
+          const ta = Date.parse(a.createdAt || '') || 0;
+          const tb = Date.parse(b.createdAt || '') || 0;
+          return tb - ta;
+        });
+        onPedidosUpdate(nextPedidos);
+      },
+      (err) => {
+        console.warn(
+          'Firestore pedidos loja realtime warning:',
+          JSON.stringify(buildFirestoreErrorInfo(err, OperationType.LIST, 'pedidos'))
+        );
+      }
+    );
+  })();
+
+  return () => {
+    disposed = true;
+    if (innerUnsub) {
+      try {
+        innerUnsub();
+      } catch {
+        // ignora erro ao encerrar listener
+      }
+    }
+  };
 }

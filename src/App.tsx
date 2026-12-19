@@ -1435,7 +1435,8 @@ const BtmfoodWorkspace: React.FC = () => {
     setFetching(true);
     try {
       const payload = await loadBootstrapFromFirestore(
-        enteredPortal ?? resolvedBootstrapPortal
+        enteredPortal ?? resolvedBootstrapPortal,
+        customSession?.targetId ?? null
       );
       if (reqSeq < bootstrapSeqRef.current) return;
       const normalizedBase =
@@ -1487,6 +1488,7 @@ const BtmfoodWorkspace: React.FC = () => {
     scopeForActivePortal,
     enteredPortal,
     resolvedBootstrapPortal,
+    customSession?.targetId,
   ]);
 
   const reloadDataWithFreshToken = useCallback(async () => {
@@ -1501,7 +1503,8 @@ const BtmfoodWorkspace: React.FC = () => {
     silentFetchingRef.current = true;
     try {
       const payload = await loadBootstrapFromFirestore(
-        enteredPortal ?? resolvedBootstrapPortal
+        enteredPortal ?? resolvedBootstrapPortal,
+        customSession?.targetId ?? null
       );
       if (reqSeq < bootstrapSeqRef.current) return;
       const normalized =
@@ -1523,6 +1526,7 @@ const BtmfoodWorkspace: React.FC = () => {
     scopeForActivePortal,
     enteredPortal,
     resolvedBootstrapPortal,
+    customSession?.targetId,
   ]);
 
   const handleFlushOfflineQueue = useCallback(async () => {
@@ -3042,6 +3046,7 @@ const BtmfoodWorkspace: React.FC = () => {
 
     const unsubscribeRealtime = subscribeRealtimeOrderSync({
       portalHint: enteredPortal,
+      targetId: customSession?.targetId ?? null,
       isAdm: enteredPortal === 'ADM',
       onPedidos: (livePedidos) => {
         latestRealtimeSlicesRef.current.pedidos = livePedidos;
@@ -3186,7 +3191,7 @@ const BtmfoodWorkspace: React.FC = () => {
       }
       unsubscribeRealtime();
     };
-  }, [isAuthenticated, isEmailConfirmed, enteredPortal, firebaseUid, silentRefresh, scopeForActivePortal]);
+  }, [isAuthenticated, isEmailConfirmed, enteredPortal, firebaseUid, customSession?.targetId, silentRefresh, scopeForActivePortal]);
 
   const [selectedLojaId, setSelectedLojaId] = useState<number | null>(() => {
     if (typeof window === 'undefined') return null;

@@ -128,7 +128,8 @@
         "bloqueado": { "type": "boolean" },
         "saldoReceber": { "type": "string", "maxLength": 24 },
         "saldoDevedor": { "type": "string", "maxLength": 24 },
-        "totalPago": { "type": "string", "maxLength": 24 }
+        "totalPago": { "type": "string", "maxLength": 24 },
+        "ultimoPedidoLiquidadoId": { "type": "integer" }
       },
       "required": ["id", "nome"]
     },
@@ -148,7 +149,8 @@
         "bloqueado": { "type": "boolean" },
         "saldoReceber": { "type": "string", "maxLength": 24 },
         "saldoDevedor": { "type": "string", "maxLength": 24 },
-        "totalPago": { "type": "string", "maxLength": 24 }
+        "totalPago": { "type": "string", "maxLength": 24 },
+        "ultimoPedidoLiquidadoId": { "type": "integer" }
       },
       "required": ["id", "nome"]
     },
@@ -200,16 +202,21 @@
       "properties": {
         "id": { "type": "integer" },
         "lojaId": { "type": "integer" },
+        "lojaUid": { "type": "string", "maxLength": 128 },
         "clienteId": { "type": "integer" },
         "clienteUid": { "type": "string", "maxLength": 128 },
         "entregadorId": { "type": "integer" },
+        "entregadorUid": { "type": "string", "maxLength": 128 },
+        "disponivelEntregadorApp": { "type": "boolean" },
         "status": {
           "type": "string",
           "enum": [
             "AGUARDANDO_CONFIRMACAO",
             "NOVO",
+            "ACEITO",
             "PREPARANDO",
             "PRONTO",
+            "AGUARDANDO_ENTREGADOR",
             "EM_ENTREGA",
             "ENTREGUE",
             "CANCELADO",

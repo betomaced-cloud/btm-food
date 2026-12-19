@@ -29,13 +29,15 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && isEmailVerified();
+      return isEmailVerified();
     }
 
-    function callerEmail() {
-      return isSignedIn() && request.auth.token.email is string
-        ? request.auth.token.email.lower()
-        : '';
+    function hasVerifiedEmail(targetEmail) {
+      return isVerifiedUser() &&
+        request.auth.token.email is string &&
+        targetEmail is string &&
+        targetEmail.size() > 0 &&
+        request.auth.token.email.lower() == targetEmail.lower();
     }
 
     function isOwnerUid(uid) {
@@ -43,16 +45,22 @@ service cloud.firestore {
     }
 
     function isBootstrapOwnerMaster() {
-      return isVerifiedUser() && callerEmail() == 'beto.maced@gmail.com';
+      return hasVerifiedEmail('beto.maced@gmail.com');
     }
 
     function isAdmin() {
-      return isVerifiedUser() && (
+      return isSignedIn() && (
         isBootstrapOwnerMaster() ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
         (
           exists(/databases/$(database)/documents/settings/config) &&
-          get(/databases/$(database)/documents/settings/config).data.adminEmail == callerEmail()
+          'firstAdmUid' in get(/databases/$(database)/documents/settings/config).data &&
+          get(/databases/$(database)/documents/settings/config).data.firstAdmUid == request.auth.uid
+        ) ||
+        (
+          exists(/databases/$(database)/documents/settings/config) &&
+          'adminEmail' in get(/databases/$(database)/documents/settings/config).data &&
+          hasVerifiedEmail(get(/databases/$(database)/documents/settings/config).data.adminEmail)
         )
       );
     }
@@ -81,6 +89,124 @@ service cloud.firestore {
 
     function isOptListMax(data, key, maxLen) {
       return !(key in data) || data[key] == null || (data[key] is list && data[key].size() <= maxLen);
+    }
+
+    function isOptTsOrStr(data, key, maxLen) {
+      return !(key in data) || data[key] == null || data[key] is timestamp || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // Ownership checks (cryptographic UID works with or without email verification; email fallback requires email_verified == true)
+    function isClienteOwner(data) {
+      return isSignedIn() && (
+        ('uid' in data && data.uid == request.auth.uid) ||
+        ('authUid' in data && data.authUid == request.auth.uid) ||
+        ('email' in data && hasVerifiedEmail(data.email)) ||
+        ('authEmail' in data && hasVerifiedEmail(data.authEmail))
+      );
+    }
+
+    function isLojaOwner(data) {
+      return isSignedIn() && (
+        ('uid' in data && data.uid == request.auth.uid) ||
+        ('authUid' in data && data.authUid == request.auth.uid) ||
+        ('id_dono' in data && data.id_dono == request.auth.uid) ||
+        ('email' in data && hasVerifiedEmail(data.email)) ||
+        ('authEmail' in data && hasVerifiedEmail(data.authEmail)) ||
+        ('id_dono' in data && hasVerifiedEmail(data.id_dono))
+      );
+    }
+
+    function isEntregadorOwner(data) {
+      return isSignedIn() && (
+        ('uid' in data && data.uid == request.auth.uid) ||
+        ('authUid' in data && data.authUid == request.auth.uid) ||
+        ('email' in data && hasVerifiedEmail(data.email)) ||
+        ('authEmail' in data && hasVerifiedEmail(data.authEmail))
+      );
+    }
+
+    // Verified Portal Link Helpers (backed by ownership-verified /users/{uid}.portals)
+    function hasUserDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function callerUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function getCallerPortalId(portalKey) {
+      return hasUserDoc() &&
+        'portals' in callerUserData() &&
+        callerUserData().portals is map &&
+        portalKey in callerUserData().portals &&
+        callerUserData().portals[portalKey] is int
+        ? callerUserData().portals[portalKey]
+        : (
+          hasUserDoc() &&
+          'portal' in callerUserData() &&
+          callerUserData().portal == portalKey &&
+          'targetId' in callerUserData() &&
+          callerUserData().targetId is int
+          ? callerUserData().targetId
+          : -1
+        );
+    }
+
+    function isEntregadorCaller() {
+      return getCallerPortalId('ENTREGADOR') > 0;
+    }
+
+    function isLojaOwnedByCallerId(lojaIdInt) {
+      return lojaIdInt is int && lojaIdInt > 0 && (
+        getCallerPortalId('LOJA') == lojaIdInt ||
+        (
+          exists(/databases/$(database)/documents/lojas/$(string(lojaIdInt))) &&
+          isLojaOwner(get(/databases/$(database)/documents/lojas/$(string(lojaIdInt))).data)
+        )
+      );
+    }
+
+    function isEntregadorOwnedByCallerId(entIdInt) {
+      return entIdInt is int && entIdInt > 0 && (
+        getCallerPortalId('ENTREGADOR') == entIdInt ||
+        (
+          exists(/databases/$(database)/documents/entregadores/$(string(entIdInt))) &&
+          isEntregadorOwner(get(/databases/$(database)/documents/entregadores/$(string(entIdInt))).data)
+        )
+      );
+    }
+
+    function isClienteOwnedByCallerId(cliIdInt) {
+      return cliIdInt is int && cliIdInt > 0 && (
+        getCallerPortalId('CLIENTE') == cliIdInt ||
+        (
+          exists(/databases/$(database)/documents/clientes/$(string(cliIdInt))) &&
+          isClienteOwner(get(/databases/$(database)/documents/clientes/$(string(cliIdInt))).data)
+        )
+      );
+    }
+
+    function isValidUserPortalClaims(data) {
+      return (!('portal' in data) || data.portal == null || data.portal in ['CLIENTE', 'LOJA', 'ENTREGADOR']) &&
+        (
+          !('portal' in data) ||
+          !('targetId' in data) ||
+          data.targetId == null ||
+          (data.portal == 'LOJA' && data.targetId is int && exists(/databases/$(database)/documents/lojas/$(string(data.targetId))) && isLojaOwner(get(/databases/$(database)/documents/lojas/$(string(data.targetId))).data)) ||
+          (data.portal == 'ENTREGADOR' && data.targetId is int && exists(/databases/$(database)/documents/entregadores/$(string(data.targetId))) && isEntregadorOwner(get(/databases/$(database)/documents/entregadores/$(string(data.targetId))).data)) ||
+          (data.portal == 'CLIENTE' && data.targetId is int && exists(/databases/$(database)/documents/clientes/$(string(data.targetId))) && isClienteOwner(get(/databases/$(database)/documents/clientes/$(string(data.targetId))).data))
+        ) &&
+        (
+          !('portals' in data) ||
+          data.portals == null ||
+          (
+            data.portals is map &&
+            data.portals.keys().hasOnly(['CLIENTE', 'LOJA', 'ENTREGADOR']) &&
+            (!('LOJA' in data.portals) || data.portals.LOJA == null || (data.portals.LOJA is int && exists(/databases/$(database)/documents/lojas/$(string(data.portals.LOJA))) && isLojaOwner(get(/databases/$(database)/documents/lojas/$(string(data.portals.LOJA))).data))) &&
+            (!('ENTREGADOR' in data.portals) || data.portals.ENTREGADOR == null || (data.portals.ENTREGADOR is int && exists(/databases/$(database)/documents/entregadores/$(string(data.portals.ENTREGADOR))) && isEntregadorOwner(get(/databases/$(database)/documents/entregadores/$(string(data.portals.ENTREGADOR))).data))) &&
+            (!('CLIENTE' in data.portals) || data.portals.CLIENTE == null || (data.portals.CLIENTE is int && exists(/databases/$(database)/documents/clientes/$(string(data.portals.CLIENTE))) && isClienteOwner(get(/databases/$(database)/documents/clientes/$(string(data.portals.CLIENTE))).data)))
+          )
+        );
     }
 
     // 3. Entity Validation Blueprints
@@ -120,10 +246,6 @@ service cloud.firestore {
         isOptStrLen(data, 'mode', 16);
     }
 
-    function isOptTsOrStr(data, key, maxLen) {
-      return !(key in data) || data[key] == null || data[key] is timestamp || (data[key] is string && data[key].size() <= maxLen);
-    }
-
     function isValidUserAccount(data) {
       return data.keys().size() <= 40 &&
         isOptStrLen(data, 'uid', 128) &&
@@ -136,7 +258,8 @@ service cloud.firestore {
         isOptStrLen(data, 'saldoCreditos', 24) &&
         isOptBool(data, 'bloqueado') &&
         isOptBool(data, 'passwordResetRequired') &&
-        (!('portals' in data) || data.portals is map) &&
+        isOptNumber(data, 'ultimoPedidoEstornadoId') &&
+        (!('portals' in data) || data.portals == null || data.portals is map) &&
         isOptTsOrStr(data, 'updatedAt', 64);
     }
 
@@ -168,7 +291,7 @@ service cloud.firestore {
     function isValidCliente(data) {
       return (isAdmin() && isSentinel(data)) || (
         data.keys().hasAll(['id', 'nome', 'email']) &&
-        data.keys().size() <= 40 &&
+        data.keys().size() <= 45 &&
         (data.id is int || isStrLen(data.id, 1, 64)) &&
         isStrLen(data.nome, 1, 140) &&
         isStrLen(data.email, 3, 160) &&
@@ -183,58 +306,42 @@ service cloud.firestore {
         isOptBool(data, 'bloqueado') &&
         isOptStrLen(data, 'saldoCreditos', 24) &&
         isOptNumber(data, 'saldoBTM') &&
+        isOptNumber(data, 'ultimoPedidoEstornadoId') &&
         (!('saldoBTM' in data) || data.saldoBTM == null || (data.saldoBTM >= 0 && data.saldoBTM <= 50000))
-      );
-    }
-
-    function isLojaOwner(data) {
-      return isVerifiedUser() && (
-        data.uid == request.auth.uid ||
-        data.authUid == request.auth.uid ||
-        data.id_dono == request.auth.uid ||
-        data.email == callerEmail() ||
-        data.authEmail == callerEmail() ||
-        data.id_dono == callerEmail()
       );
     }
 
     function isValidLoja(data) {
       return (isAdmin() && isSentinel(data)) || (
         data.keys().hasAll(['id', 'nome']) &&
-        data.keys().size() <= 80 &&
+        data.keys().size() <= 110 &&
         (data.id is int || isStrLen(data.id, 1, 64)) &&
         isStrLen(data.nome, 1, 160) &&
         isOptStrLen(data, 'email', 160) &&
         isOptStrLen(data, 'authEmail', 160) &&
         isOptStrLen(data, 'uid', 128) &&
         isOptStrLen(data, 'authUid', 128) &&
+        isOptStrLen(data, 'id_dono', 160) &&
         isOptStrLen(data, 'categoria', 80) &&
         isOptStrLen(data, 'cidade', 100) &&
         isOptStrLen(data, 'estado', 16) &&
         isOptBool(data, 'online') &&
+        isOptBool(data, 'ativa') &&
         isOptBool(data, 'aprovado') &&
         isOptBool(data, 'bloqueado') &&
         isOptStrLen(data, 'saldoReceber', 24) &&
         isOptStrLen(data, 'saldoDevedor', 24) &&
         isOptStrLen(data, 'totalPago', 24) &&
+        isOptNumber(data, 'ultimoPedidoLiquidadoId') &&
         isOptListMax(data, 'cardapio', 300) &&
         isOptListMax(data, 'produtos', 300)
-      );
-    }
-
-    function isEntregadorOwner(data) {
-      return isVerifiedUser() && (
-        data.uid == request.auth.uid ||
-        data.authUid == request.auth.uid ||
-        data.email == callerEmail() ||
-        data.authEmail == callerEmail()
       );
     }
 
     function isValidEntregador(data) {
       return (isAdmin() && isSentinel(data)) || (
         data.keys().hasAll(['id', 'nome']) &&
-        data.keys().size() <= 60 &&
+        data.keys().size() <= 90 &&
         (data.id is int || isStrLen(data.id, 1, 64)) &&
         isStrLen(data.nome, 1, 140) &&
         isOptStrLen(data, 'email', 160) &&
@@ -247,6 +354,7 @@ service cloud.firestore {
         isOptStrLen(data, 'saldoReceber', 24) &&
         isOptStrLen(data, 'saldoDevedor', 24) &&
         isOptStrLen(data, 'totalPago', 24) &&
+        isOptNumber(data, 'ultimoPedidoLiquidadoId') &&
         isOptListMax(data, 'dispositivosConfiaveis', 20)
       );
     }
@@ -295,8 +403,10 @@ service cloud.firestore {
       return status in [
         'AGUARDANDO_CONFIRMACAO',
         'NOVO',
+        'ACEITO',
         'PREPARANDO',
         'PRONTO',
+        'AGUARDANDO_ENTREGADOR',
         'EM_ENTREGA',
         'ENTREGUE',
         'CANCELADO',
@@ -309,10 +419,16 @@ service cloud.firestore {
       return status in ['ENTREGUE', 'CANCELADO', 'DEVOLVIDO', 'NAO_DEVOLVIDO'];
     }
 
+    function isOpenForAppDriver(data) {
+      return data.tipoEntrega == 'ENTREGA' &&
+        (!('entregadorOrigem' in data) || data.entregadorOrigem != 'PROPRIO') &&
+        (!('entregadorId' in data) || data.entregadorId == null);
+    }
+
     function isValidPedido(data) {
       return (isAdmin() && isSentinel(data)) || (
         data.keys().hasAll(['id', 'lojaId', 'status', 'formaPagamento', 'tipoEntrega', 'valorTotal']) &&
-        data.keys().size() <= 96 &&
+        data.keys().size() <= 140 &&
         data.id is int &&
         data.lojaId is int &&
         isValidPedidoStatus(data.status) &&
@@ -320,8 +436,11 @@ service cloud.firestore {
         data.tipoEntrega in ['ENTREGA', 'RETIRADA'] &&
         isStrLen(data.valorTotal, 1, 24) &&
         isOptStrLen(data, 'clienteUid', 128) &&
-        isOptStrLen(data, 'clienteNome', 140) &&
-        isOptStrLen(data, 'enderecoEntrega', 320) &&
+        isOptStrLen(data, 'lojaUid', 128) &&
+        isOptStrLen(data, 'entregadorUid', 128) &&
+        isOptBool(data, 'disponivelEntregadorApp') &&
+        isOptStrLen(data, 'clienteNome', 200) &&
+        isOptStrLen(data, 'enderecoEntrega', 600) &&
         isOptStrLen(data, 'taxaEntrega', 24) &&
         isOptStrLen(data, 'valorEntregador', 24) &&
         isOptStrLen(data, 'valorApp', 24) &&
@@ -329,8 +448,154 @@ service cloud.firestore {
         isOptStrLen(data, 'codigoEntrega', 16) &&
         isOptStrLen(data, 'codigoEntregaHash', 256) &&
         isOptListMax(data, 'itens', 100) &&
-        isOptListMax(data, 'recusadoPorIds', 200)
+        isOptListMax(data, 'recusadoPorIds', 200) &&
+        (data.status != 'AGUARDANDO_ENTREGADOR' || isOpenForAppDriver(data)) &&
+        (!('disponivelEntregadorApp' in data) || data.disponivelEntregadorApp != true || (data.status in ['PRONTO', 'AGUARDANDO_ENTREGADOR'] && isOpenForAppDriver(data)))
       );
+    }
+
+    // Pedido role helpers
+    function isPedidoOwningLoja(data) {
+      return isSignedIn() && (
+        ('lojaUid' in data && data.lojaUid == request.auth.uid) ||
+        ('lojaId' in data && isLojaOwnedByCallerId(data.lojaId))
+      );
+    }
+
+    function isPedidoOwningCliente(data) {
+      return isSignedIn() && (
+        ('clienteUid' in data && data.clienteUid == request.auth.uid) ||
+        ('clienteId' in data && data.clienteId is int && isClienteOwnedByCallerId(data.clienteId))
+      );
+    }
+
+    function isPedidoAssignedEntregador(data) {
+      return isSignedIn() && (
+        ('entregadorUid' in data && data.entregadorUid == request.auth.uid) ||
+        ('entregadorId' in data && data.entregadorId is int && isEntregadorOwnedByCallerId(data.entregadorId))
+      );
+    }
+
+    function isPedidoLockedByAppDriver(data) {
+      return 'entregadorId' in data &&
+        data.entregadorId is int &&
+        data.entregadorId > 0 &&
+        (!('entregadorOrigem' in data) || data.entregadorOrigem != 'PROPRIO') &&
+        data.status in ['EM_ENTREGA', 'ENTREGUE', 'DEVOLVIDO', 'NAO_DEVOLVIDO'];
+    }
+
+    function isPedidoPaid(data) {
+      return data.formaPagamento == 'DINHEIRO' ||
+        ('pixConfirmado' in data && data.pixConfirmado == true);
+    }
+
+    function isPedidoImmutableCoreUnchanged() {
+      return !incoming().diff(existing()).affectedKeys().hasAny([
+        'id',
+        'lojaId',
+        'clienteId',
+        'clienteUid',
+        'valorTotal',
+        'subtotal',
+        'taxaEntrega',
+        'valorLoja',
+        'taxaLoja',
+        'tipoEntrega',
+        'creditoUsado',
+        'cupomCodigo',
+        'descontoCupom',
+        'itens',
+        'createdAt'
+      ]);
+    }
+
+    // Atomic order-settlement / cancellation helpers for lojas, entregadores, clientes
+    function isAtomicLojaOrderSettlement() {
+      return 'ultimoPedidoLiquidadoId' in incoming() &&
+        incoming().ultimoPedidoLiquidadoId is int &&
+        incoming().ultimoPedidoLiquidadoId > 0 &&
+        exists(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))) &&
+        get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.lojaId == existing().id &&
+        (
+          (
+            (!('pagoLoja' in get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data) ||
+              get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.pagoLoja == false) &&
+            getAfter(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.pagoLoja == true &&
+            getAfter(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.status == 'ENTREGUE'
+          ) ||
+          (
+            'pagoLoja' in get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data &&
+            get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.pagoLoja == true &&
+            getAfter(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.pagoLoja == false &&
+            getAfter(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.status == 'CANCELADO'
+          )
+        );
+    }
+
+    function isAtomicEntregadorOrderTransition() {
+      return 'ultimoPedidoLiquidadoId' in incoming() &&
+        incoming().ultimoPedidoLiquidadoId is int &&
+        incoming().ultimoPedidoLiquidadoId > 0 &&
+        exists(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))) &&
+        (
+          (
+            // Driver accepts free order -> EM_ENTREGA
+            getAfter(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.status == 'EM_ENTREGA' &&
+            getAfter(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.entregadorId == existing().id &&
+            !incoming().diff(existing()).affectedKeys().hasAny(['saldoReceber', 'saldoDevedor', 'totalPago'])
+          ) ||
+          (
+            // Atomic delivery / return / cancellation settlement or release
+            'entregadorId' in get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data &&
+            get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.entregadorId == existing().id &&
+            (
+              (
+                (!('pagoEntregador' in get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data) ||
+                  get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.pagoEntregador == false) &&
+                getAfter(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.pagoEntregador == true &&
+                getAfter(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.status in ['ENTREGUE', 'DEVOLVIDO']
+              ) ||
+              (
+                (!('gorjetaPaga' in get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data) ||
+                  get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.gorjetaPaga == false) &&
+                getAfter(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.gorjetaPaga == true
+              ) ||
+              (
+                get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.status != 'CANCELADO' &&
+                getAfter(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.status == 'CANCELADO'
+              ) ||
+              (
+                get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.status == 'EM_ENTREGA' &&
+                getAfter(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoLiquidadoId))).data.status in ['ENTREGUE', 'DEVOLVIDO', 'NAO_DEVOLVIDO'] &&
+                !incoming().diff(existing()).affectedKeys().hasAny(['saldoReceber', 'saldoDevedor', 'totalPago'])
+              )
+            )
+          )
+        );
+    }
+
+    function isAtomicCancelRefundForCliente() {
+      return 'ultimoPedidoEstornadoId' in incoming() &&
+        incoming().ultimoPedidoEstornadoId is int &&
+        incoming().ultimoPedidoEstornadoId > 0 &&
+        exists(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoEstornadoId))) &&
+        get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoEstornadoId))).data.status != 'CANCELADO' &&
+        getAfter(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoEstornadoId))).data.status == 'CANCELADO' &&
+        'clienteId' in get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoEstornadoId))).data &&
+        get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoEstornadoId))).data.clienteId == existing().id &&
+        isPedidoOwningLoja(get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoEstornadoId))).data);
+    }
+
+    function isAtomicCancelRefundForUser(userUid) {
+      return 'ultimoPedidoEstornadoId' in incoming() &&
+        incoming().ultimoPedidoEstornadoId is int &&
+        incoming().ultimoPedidoEstornadoId > 0 &&
+        exists(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoEstornadoId))) &&
+        get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoEstornadoId))).data.status != 'CANCELADO' &&
+        getAfter(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoEstornadoId))).data.status == 'CANCELADO' &&
+        'clienteUid' in get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoEstornadoId))).data &&
+        get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoEstornadoId))).data.clienteUid == userUid &&
+        isPedidoOwningLoja(get(/databases/$(database)/documents/pedidos/$(string(incoming().ultimoPedidoEstornadoId))).data);
     }
 
     function isValidPedidoMensagem(data) {
@@ -355,6 +620,15 @@ service cloud.firestore {
         isStrLen(data.mensagem, 1, 1000) &&
         isStrLen(data.createdAt, 1, 64)
       );
+    }
+
+    function isPedidoChatParticipant(pedidoIdInt) {
+      return pedidoIdInt is int &&
+        exists(/databases/$(database)/documents/pedidos/$(string(pedidoIdInt))) && (
+          isPedidoOwningCliente(get(/databases/$(database)/documents/pedidos/$(string(pedidoIdInt))).data) ||
+          isPedidoOwningLoja(get(/databases/$(database)/documents/pedidos/$(string(pedidoIdInt))).data) ||
+          isPedidoAssignedEntregador(get(/databases/$(database)/documents/pedidos/$(string(pedidoIdInt))).data)
+        );
     }
 
     function isValidCupom(data) {
@@ -423,6 +697,16 @@ service cloud.firestore {
         'btm_recargas_saldo_v1',
         'btm_pedidos_mp_pagamentos_v1',
         'btm_driver_vehicle_change_requests_v1'
+      ];
+    }
+
+    function isSecretConfigId(configId) {
+      return configId in [
+        'btm_caixa_pin_hash_v1',
+        'adm_master_senha_hash',
+        'btm_caixa_pin_v1',
+        'caixa_pin_seguranca',
+        'pix_privacy_random_key_v1'
       ];
     }
 
@@ -523,69 +807,73 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isAdmin() || (isVerifiedUser() && isOwnerUid(userId)));
+      allow get: if isValidId(userId) && (isAdmin() || isOwnerUid(userId));
       allow list: if isAdmin();
-      allow create: if isValidId(userId) && isVerifiedUser() && isValidUserAccount(incoming()) && (
+      allow create: if isValidId(userId) && isSignedIn() && isValidUserAccount(incoming()) && (
         isAdmin() ||
         (
           isOwnerUid(userId) &&
           (!('uid' in incoming()) || incoming().uid == request.auth.uid) &&
           (!('saldoBTM' in incoming()) || incoming().saldoBTM == 0) &&
-          (!('saldoCreditos' in incoming()) || incoming().saldoCreditos == '0.00')
+          (!('saldoCreditos' in incoming()) || incoming().saldoCreditos == '0.00') &&
+          (!('bloqueado' in incoming()) || incoming().bloqueado == false) &&
+          isValidUserPortalClaims(incoming())
         )
       );
-      allow update: if isValidId(userId) && isVerifiedUser() && isValidUserAccount(incoming()) && (
+      allow update: if isValidId(userId) && isSignedIn() && isValidUserAccount(incoming()) && (
         isAdmin() ||
         (
           isOwnerUid(userId) &&
-          (!('uid' in incoming()) || incoming().uid == request.auth.uid)
+          (!('uid' in incoming()) || incoming().uid == request.auth.uid) &&
+          !incoming().diff(existing()).affectedKeys().hasAny(['bloqueado']) &&
+          isValidUserPortalClaims(incoming())
+        ) ||
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['saldoCreditos', 'saldoBTM', 'ultimoPedidoEstornadoId', 'updatedAt']) &&
+          isAtomicCancelRefundForUser(userId)
         )
       );
       allow delete: if isValidId(userId) && isAdmin();
 
       match /passwordHistory/{historyId} {
-        allow get, list: if isValidId(userId) && (isAdmin() || (isVerifiedUser() && isOwnerUid(userId)));
-        allow create, update: if isValidId(userId) && isValidId(historyId) && isVerifiedUser() && isOwnerUid(userId) && isValidPasswordHistory(incoming());
-        allow delete: if isValidId(userId) && isValidId(historyId) && (isAdmin() || (isVerifiedUser() && isOwnerUid(userId)));
+        allow get, list: if isValidId(userId) && (isAdmin() || isOwnerUid(userId));
+        allow create, update: if isValidId(userId) && isValidId(historyId) && isOwnerUid(userId) && isValidPasswordHistory(incoming());
+        allow delete: if isValidId(userId) && isValidId(historyId) && (isAdmin() || isOwnerUid(userId));
       }
 
       match /extratoSaldo/{entryId} {
-        allow get, list: if isValidId(userId) && (isAdmin() || (isVerifiedUser() && isOwnerUid(userId)));
-        allow create, update: if isValidId(userId) && isValidId(entryId) && isVerifiedUser() && isValidExtratoEntry(incoming()) && (
-          isAdmin() || isOwnerUid(userId)
+        allow get, list: if isValidId(userId) && (isAdmin() || isOwnerUid(userId));
+        allow create, update: if isValidId(userId) && isValidId(entryId) && isSignedIn() && isValidExtratoEntry(incoming()) && (
+          isAdmin() ||
+          isOwnerUid(userId) ||
+          (
+            incoming().tipo == 'estorno_cancelamento' &&
+            'pedidoId' in incoming() &&
+            incoming().pedidoId is int &&
+            exists(/databases/$(database)/documents/pedidos/$(string(incoming().pedidoId))) &&
+            get(/databases/$(database)/documents/pedidos/$(string(incoming().pedidoId))).data.status != 'CANCELADO' &&
+            getAfter(/databases/$(database)/documents/pedidos/$(string(incoming().pedidoId))).data.status == 'CANCELADO' &&
+            isPedidoOwningLoja(get(/databases/$(database)/documents/pedidos/$(string(incoming().pedidoId))).data)
+          )
         );
         allow delete: if isValidId(userId) && isValidId(entryId) && isAdmin();
       }
 
       match /pushDevices/{deviceId} {
-        allow get, list: if isValidId(userId) && (isAdmin() || (isVerifiedUser() && isOwnerUid(userId)));
-        allow create, update: if isValidId(userId) && isValidId(deviceId) && isVerifiedUser() && isOwnerUid(userId) && isValidPushDevice(incoming());
-        allow delete: if isValidId(userId) && isValidId(deviceId) && (isAdmin() || (isVerifiedUser() && isOwnerUid(userId)));
+        allow get, list: if isValidId(userId) && (isAdmin() || isOwnerUid(userId));
+        allow create, update: if isValidId(userId) && isValidId(deviceId) && isOwnerUid(userId) && isValidPushDevice(incoming());
+        allow delete: if isValidId(userId) && isValidId(deviceId) && (isAdmin() || isOwnerUid(userId));
       }
     }
 
     match /clientes/{clienteId} {
       allow get: if isValidId(clienteId) && (
         isAdmin() ||
-        (
-          isVerifiedUser() && (
-            isOwnerUid(clienteId) ||
-            existing().uid == request.auth.uid ||
-            existing().authUid == request.auth.uid ||
-            existing().email == callerEmail() ||
-            existing().authEmail == callerEmail()
-          )
-        )
+        isOwnerUid(clienteId) ||
+        isClienteOwner(existing())
       );
-      allow list: if isAdmin() || (
-        isVerifiedUser() && (
-          existing().uid == request.auth.uid ||
-          existing().authUid == request.auth.uid ||
-          existing().email == callerEmail() ||
-          existing().authEmail == callerEmail()
-        )
-      );
-      allow create: if isValidId(clienteId) && isVerifiedUser() && isValidCliente(incoming()) && (
+      allow list: if isAdmin() || isClienteOwner(existing());
+      allow create: if isValidId(clienteId) && isSignedIn() && isValidCliente(incoming()) && (
         isAdmin() ||
         (
           incoming().uid == request.auth.uid &&
@@ -595,54 +883,44 @@ service cloud.firestore {
           (!('saldoBTM' in incoming()) || incoming().saldoBTM == 0)
         )
       );
-      allow update: if isValidId(clienteId) && isVerifiedUser() && isValidCliente(incoming()) && (
+      allow update: if isValidId(clienteId) && isSignedIn() && isValidCliente(incoming()) && (
         isAdmin() ||
         (
-          (
-            existing().uid == request.auth.uid ||
-            existing().authUid == request.auth.uid ||
-            existing().email == callerEmail() ||
-            existing().authEmail == callerEmail()
-          ) &&
-          incoming().id == existing().id &&
-          incoming().email == existing().email &&
-          incoming().bloqueado == existing().bloqueado
+          isClienteOwner(existing()) &&
+          !incoming().diff(existing()).affectedKeys().hasAny(['id', 'email', 'bloqueado'])
+        ) ||
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['saldoCreditos', 'saldoBTM', 'ultimoPedidoEstornadoId', 'updatedAt']) &&
+          isAtomicCancelRefundForCliente()
         )
       );
       allow delete: if isValidId(clienteId) && isAdmin();
     }
 
     match /lojas/{lojaId} {
-      allow get: if isValidId(lojaId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
-      allow create: if isValidId(lojaId) && isVerifiedUser() && isValidLoja(incoming()) && (
+      allow get: if isValidId(lojaId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(lojaId) && isSignedIn() && isValidLoja(incoming()) && (
         isAdmin() ||
         (
           isLojaOwner(incoming()) &&
           (!('saldoReceber' in incoming()) || incoming().saldoReceber == '0.00') &&
           (!('saldoDevedor' in incoming()) || incoming().saldoDevedor == '0.00') &&
-          (!('totalPago' in incoming()) || incoming().totalPago == '0.00')
+          (!('totalPago' in incoming()) || incoming().totalPago == '0.00') &&
+          (!('bloqueado' in incoming()) || incoming().bloqueado == false)
         )
       );
-      allow update: if isValidId(lojaId) && isVerifiedUser() && isValidLoja(incoming()) && (
+      allow update: if isValidId(lojaId) && isSignedIn() && isValidLoja(incoming()) && (
         isAdmin() ||
         (
           isLojaOwner(existing()) &&
-          incoming().id == existing().id &&
-          incoming().saldoReceber == existing().saldoReceber &&
-          incoming().saldoDevedor == existing().saldoDevedor &&
-          incoming().totalPago == existing().totalPago
+          !incoming().diff(existing()).affectedKeys().hasAny(['id', 'saldoReceber', 'saldoDevedor', 'totalPago', 'aprovado', 'bloqueado'])
         ) ||
         (
-          // Authenticated buyer or courier order-lifecycle sync cannot mutate store identity/balances
-          incoming().id == existing().id &&
-          incoming().email == existing().email &&
-          incoming().uid == existing().uid &&
-          incoming().saldoReceber == existing().saldoReceber &&
-          incoming().saldoDevedor == existing().saldoDevedor &&
-          incoming().totalPago == existing().totalPago &&
-          incoming().aprovado == existing().aprovado &&
-          incoming().bloqueado == existing().bloqueado &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['saldoReceber', 'saldoDevedor', 'ultimoPedidoLiquidadoId', 'updatedAt']) &&
+          isAtomicLojaOrderSettlement()
+        ) ||
+        (
           incoming().diff(existing()).affectedKeys().hasOnly(['online', 'ultimoHeartbeatEm', 'ultimaAtividadeLojaEm', 'updatedAt'])
         )
       );
@@ -650,116 +928,388 @@ service cloud.firestore {
     }
 
     match /entregadores/{entregadorId} {
-      allow get: if isValidId(entregadorId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
-      allow create: if isValidId(entregadorId) && isVerifiedUser() && isValidEntregador(incoming()) && (
+      allow get: if isValidId(entregadorId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(entregadorId) && isSignedIn() && isValidEntregador(incoming()) && (
         isAdmin() ||
         (
           isEntregadorOwner(incoming()) &&
           (!('saldoReceber' in incoming()) || incoming().saldoReceber == '0.00') &&
           (!('saldoDevedor' in incoming()) || incoming().saldoDevedor == '0.00') &&
-          (!('totalPago' in incoming()) || incoming().totalPago == '0.00')
+          (!('totalPago' in incoming()) || incoming().totalPago == '0.00') &&
+          (!('bloqueado' in incoming()) || incoming().bloqueado == false)
         )
       );
-      allow update: if isValidId(entregadorId) && isVerifiedUser() && isValidEntregador(incoming()) && (
+      allow update: if isValidId(entregadorId) && isSignedIn() && isValidEntregador(incoming()) && (
         isAdmin() ||
         (
           isEntregadorOwner(existing()) &&
-          incoming().id == existing().id &&
-          incoming().bloqueado == existing().bloqueado
+          !incoming().diff(existing()).affectedKeys().hasAny(['id', 'bloqueado', 'aprovado', 'saldoReceber', 'saldoDevedor', 'totalPago'])
         ) ||
         (
-          // Store or client atomic order transition may reserve/settle only status/balances without editing identity docs
-          incoming().id == existing().id &&
-          incoming().email == existing().email &&
-          incoming().bloqueado == existing().bloqueado &&
-          incoming().aprovado == existing().aprovado &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'status',
             'saldoReceber',
             'saldoDevedor',
+            'gpsAtivo',
+            'gpsUpdatedAt',
+            'ultimaAtividadeEm',
+            'ultimoPedidoLiquidadoId',
             'updatedAt'
-          ])
+          ]) &&
+          isAtomicEntregadorOrderTransition()
         )
       );
       allow delete: if isValidId(entregadorId) && isAdmin();
     }
 
     match /entregadorLogins/{loginId} {
-      allow get, list: if isAdmin() || (isVerifiedUser() && existing().email == callerEmail());
-      allow create: if isValidId(loginId) && isVerifiedUser() && isValidEntregadorLogin(incoming()) && (
-        isAdmin() || incoming().email == callerEmail()
+      allow get, list: if isAdmin() || (
+        isSignedIn() && (
+          ('email' in existing() && hasVerifiedEmail(existing().email)) ||
+          (isEntregadorCaller() && 'entregadorId' in existing() && existing().entregadorId == getCallerPortalId('ENTREGADOR'))
+        )
+      );
+      allow create: if isValidId(loginId) && isSignedIn() && isValidEntregadorLogin(incoming()) && (
+        isAdmin() ||
+        ('email' in incoming() && hasVerifiedEmail(incoming().email)) ||
+        (isEntregadorCaller() && incoming().entregadorId == getCallerPortalId('ENTREGADOR'))
       );
       allow update, delete: if isValidId(loginId) && isAdmin();
     }
 
     match /colaboradores/{colaboradorId} {
-      allow get, list: if isAdmin() || (isVerifiedUser() && existing().email == callerEmail());
+      allow get, list: if isAdmin() || ('email' in existing() && hasVerifiedEmail(existing().email));
       allow create, update: if isValidId(colaboradorId) && isAdmin() && isValidColaborador(incoming());
       allow delete: if isValidId(colaboradorId) && isAdmin();
     }
 
     match /socios/{socioId} {
-      allow get, list: if isAdmin() || (isVerifiedUser() && existing().email == callerEmail());
+      allow get, list: if isAdmin() || ('email' in existing() && hasVerifiedEmail(existing().email));
       allow create, update: if isValidId(socioId) && isAdmin() && isValidSocio(incoming());
       allow delete: if isValidId(socioId) && isAdmin();
     }
 
     match /pedidos/{pedidoId} {
-      allow get: if isValidId(pedidoId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
-      allow create: if isValidId(pedidoId) && isVerifiedUser() && isValidPedido(incoming()) && (
+      allow get: if isValidId(pedidoId) && isSignedIn() && (
+        isAdmin() ||
+        isPedidoOwningLoja(existing()) ||
+        isPedidoOwningCliente(existing()) ||
+        isPedidoAssignedEntregador(existing()) ||
+        (isEntregadorCaller() && existing().status in ['PRONTO', 'AGUARDANDO_ENTREGADOR'] && isOpenForAppDriver(existing()))
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        ('lojaUid' in existing() && existing().lojaUid == request.auth.uid) ||
+        ('lojaId' in existing() && existing().lojaId == getCallerPortalId('LOJA')) ||
+        ('clienteUid' in existing() && existing().clienteUid == request.auth.uid) ||
+        ('clienteId' in existing() && existing().clienteId == getCallerPortalId('CLIENTE')) ||
+        ('entregadorUid' in existing() && existing().entregadorUid == request.auth.uid) ||
+        (isEntregadorCaller() && 'entregadorId' in existing() && existing().entregadorId == getCallerPortalId('ENTREGADOR')) ||
+        (isEntregadorCaller() && existing().status == 'AGUARDANDO_ENTREGADOR') ||
+        (isEntregadorCaller() && 'disponivelEntregadorApp' in existing() && existing().disponivelEntregadorApp == true)
+      );
+
+      allow create: if isValidId(pedidoId) && isSignedIn() && isValidPedido(incoming()) && (
         isAdmin() ||
         (
           incoming().clienteUid == request.auth.uid &&
+          incoming().status in ['AGUARDANDO_CONFIRMACAO', 'NOVO'] &&
           incoming().pagoLoja == false &&
-          incoming().pagoEntregador == false
+          incoming().pagoEntregador == false &&
+          (!('entregadorId' in incoming()) || incoming().entregadorId == null) &&
+          (!('disponivelEntregadorApp' in incoming()) || incoming().disponivelEntregadorApp == false)
         )
       );
-      allow update: if isValidId(pedidoId) && isVerifiedUser() && isValidPedido(incoming()) && (
+
+      allow update: if isValidId(pedidoId) && isSignedIn() && isValidPedido(incoming()) && (
         isAdmin() ||
         (
-          incoming().id == existing().id &&
-          incoming().lojaId == existing().lojaId &&
-          incoming().valorTotal == existing().valorTotal &&
-          incoming().taxaEntrega == existing().taxaEntrega &&
+          // 1. Owning Store workflow updates
+          isPedidoOwningLoja(existing()) &&
+          !incoming().diff(existing()).affectedKeys().hasAny(['formaPagamento', 'pixConfirmado']) &&
           (
-            !isTerminalPedidoStatus(existing().status) ||
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'avaliacaoEntregador',
-              'avaliacaoLoja',
-              'avaliadoEm',
-              'gorjetaEntregador',
-              'gorjetaForma',
-              'gorjetaPaga',
-              'saldoAntesGorjeta',
-              'saldoDepoisGorjeta',
-              'clienteConfirmouRecebimento',
-              'updatedAt'
-            ])
+            // 1a. Normal operational progression before app-driver lock
+            (
+              isPedidoImmutableCoreUnchanged() &&
+              !incoming().diff(existing()).affectedKeys().hasAny(['valorEntregador', 'valorApp']) &&
+              !isTerminalPedidoStatus(existing().status) &&
+              !isPedidoLockedByAppDriver(existing()) &&
+              (
+                incoming().status == 'CANCELADO' ||
+                (
+                  isPedidoPaid(existing()) &&
+                  incoming().status in ['ACEITO', 'PREPARANDO', 'PRONTO', 'AGUARDANDO_ENTREGADOR', 'EM_ENTREGA', 'ENTREGUE'] &&
+                  (
+                    incoming().status in ['ACEITO', 'PREPARANDO', 'PRONTO', 'AGUARDANDO_ENTREGADOR'] ||
+                    existing().tipoEntrega == 'RETIRADA' ||
+                    ('entregadorOrigem' in incoming() && incoming().entregadorOrigem == 'PROPRIO') ||
+                    ('entregadorOrigem' in existing() && existing().entregadorOrigem == 'PROPRIO')
+                  )
+                )
+              ) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'entregadorOrigem',
+                'entregadorId',
+                'entregadorUid',
+                'chamadaEntregadorId',
+                'chamadaIniciadaEm',
+                'proximaTentativaEm',
+                'recusadoPorIds',
+                'disponivelEntregadorApp',
+                'coletadoLojaEm',
+                'chegouClienteEm',
+                'entregueEm',
+                'clienteConfirmouRecebimento',
+                'confirmadoAutomaticamenteApp',
+                'pagoLoja',
+                'pagoEntregador',
+                'taxaEsperaLoja',
+                'esperaLojaMinutos',
+                'minutosEsperaLoja',
+                'tempoEsperaLojaSegundos',
+                'rotaOrdem',
+                'rotaTotalPedidos',
+                'motivoCancelamento',
+                'canceladoPor',
+                'canceladoEm',
+                'updatedAt'
+              ])
+            ) ||
+            // 1b. Handover / return-code generation when an app driver is assigned
+            (
+              isPedidoImmutableCoreUnchanged() &&
+              !incoming().diff(existing()).affectedKeys().hasAny(['valorEntregador', 'valorApp']) &&
+              !isTerminalPedidoStatus(existing().status) &&
+              isPedidoLockedByAppDriver(existing()) &&
+              incoming().status == 'EM_ENTREGA' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'coletadoLojaEm',
+                'taxaEsperaLoja',
+                'esperaLojaMinutos',
+                'minutosEsperaLoja',
+                'tempoEsperaLojaSegundos',
+                'codigoDevolucaoLoja',
+                'disponivelEntregadorApp',
+                'updatedAt'
+              ])
+            ) ||
+            // 1c. Return resolution (DEVOLVIDO / NAO_DEVOLVIDO) when an app driver is assigned
+            (
+              existing().status == 'EM_ENTREGA' &&
+              isPedidoLockedByAppDriver(existing()) &&
+              incoming().status in ['DEVOLVIDO', 'NAO_DEVOLVIDO'] &&
+              !incoming().diff(existing()).affectedKeys().hasAny(['id', 'lojaId', 'clienteId', 'clienteUid', 'valorTotal', 'subtotal', 'taxaEntrega', 'tipoEntrega', 'itens', 'createdAt']) &&
+              (!('valorLoja' in incoming().diff(existing()).affectedKeys()) || incoming().valorLoja == '0.00') &&
+              (!('valorApp' in incoming().diff(existing()).affectedKeys()) || incoming().valorApp == '0.00') &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'devolucaoStatus',
+                'devolucaoResolvidaEm',
+                'valorLoja',
+                'valorApp',
+                'valorEntregador',
+                'pagoEntregador',
+                'disponivelEntregadorApp',
+                'updatedAt'
+              ])
+            )
+          )
+        ) ||
+        (
+          // 2. Assigned or Eligible App Driver updates
+          !incoming().diff(existing()).affectedKeys().hasAny(['formaPagamento', 'pixConfirmado']) &&
+          (
+            // 2a. Accept an unassigned APP delivery order
+            (
+              isPedidoImmutableCoreUnchanged() &&
+              isEntregadorCaller() &&
+              existing().status in ['PRONTO', 'AGUARDANDO_ENTREGADOR'] &&
+              isOpenForAppDriver(existing()) &&
+              isPedidoPaid(existing()) &&
+              incoming().status == 'EM_ENTREGA' &&
+              incoming().entregadorId == getCallerPortalId('ENTREGADOR') &&
+              incoming().entregadorUid == request.auth.uid &&
+              incoming().entregadorOrigem == 'APP' &&
+              (!('disponivelEntregadorApp' in incoming()) || incoming().disponivelEntregadorApp == false) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'entregadorId',
+                'entregadorUid',
+                'entregadorOrigem',
+                'aceitoEntregadorEm',
+                'chamadaEntregadorId',
+                'chamadaIniciadaEm',
+                'coletadoLojaEm',
+                'chegouLojaEm',
+                'chegouClienteEm',
+                'disponivelEntregadorApp',
+                'rotaGrupoId',
+                'rotaOrdem',
+                'rotaTotalPedidos',
+                'rotaBonusEntregador',
+                'rotaTrechoKm',
+                'rotaEconomiaApp',
+                'valorEntregador',
+                'valorApp',
+                'updatedAt'
+              ]) &&
+              (
+                !incoming().diff(existing()).affectedKeys().hasAny(['valorEntregador', 'valorApp']) ||
+                ('rotaTotalPedidos' in incoming() && incoming().rotaTotalPedidos is int && incoming().rotaTotalPedidos >= 2)
+              )
+            ) ||
+            // 2b. Decline / timeout / re-queue a free unassigned APP delivery order
+            (
+              isPedidoImmutableCoreUnchanged() &&
+              isEntregadorCaller() &&
+              existing().status in ['PRONTO', 'AGUARDANDO_ENTREGADOR'] &&
+              isOpenForAppDriver(existing()) &&
+              incoming().status in ['PRONTO', 'AGUARDANDO_ENTREGADOR'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'recusadoPorIds',
+                'chamadaEntregadorId',
+                'chamadaIniciadaEm',
+                'proximaTentativaEm',
+                'disponivelEntregadorApp',
+                'updatedAt'
+              ])
+            ) ||
+            // 2c. Progress an order already assigned to this driver (milestones & ENTREGUE)
+            (
+              isPedidoImmutableCoreUnchanged() &&
+              isPedidoAssignedEntregador(existing()) &&
+              !isTerminalPedidoStatus(existing().status) &&
+              incoming().status in ['EM_ENTREGA', 'ENTREGUE'] &&
+              !incoming().diff(existing()).affectedKeys().hasAny(['entregadorId', 'entregadorUid', 'entregadorOrigem', 'valorEntregador', 'valorApp']) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'chegouLojaEm',
+                'coletadoLojaEm',
+                'chegouClienteEm',
+                'entregueEm',
+                'clienteConfirmouRecebimento',
+                'confirmadoAutomaticamenteApp',
+                'taxaEsperaLoja',
+                'esperaLojaMinutos',
+                'minutosEsperaLoja',
+                'tempoEsperaLojaSegundos',
+                'pagoLoja',
+                'pagoEntregador',
+                'devolucaoStatus',
+                'devolucaoIniciadaEm',
+                'rotaGrupoId',
+                'rotaOrdem',
+                'rotaTotalPedidos',
+                'disponivelEntregadorApp',
+                'updatedAt'
+              ])
+            ) ||
+            // 2d. Driver confirms return at store with store return code (DEVOLVIDO)
+            (
+              isPedidoAssignedEntregador(existing()) &&
+              existing().status == 'EM_ENTREGA' &&
+              incoming().status == 'DEVOLVIDO' &&
+              !incoming().diff(existing()).affectedKeys().hasAny(['id', 'lojaId', 'clienteId', 'clienteUid', 'entregadorId', 'entregadorUid', 'valorTotal', 'subtotal', 'taxaEntrega', 'tipoEntrega', 'itens', 'createdAt']) &&
+              (!('valorLoja' in incoming().diff(existing()).affectedKeys()) || incoming().valorLoja == '0.00') &&
+              (!('valorApp' in incoming().diff(existing()).affectedKeys()) || incoming().valorApp == '0.00') &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'devolucaoStatus',
+                'devolucaoResolvidaEm',
+                'valorLoja',
+                'valorApp',
+                'valorEntregador',
+                'pagoEntregador',
+                'disponivelEntregadorApp',
+                'updatedAt'
+              ])
+            )
+          )
+        ) ||
+        (
+          // 3. Owning Client strictly limited updates (cannot advance preparation/delivery status)
+          isPedidoOwningCliente(existing()) &&
+          isPedidoImmutableCoreUnchanged() &&
+          !incoming().diff(existing()).affectedKeys().hasAny(['valorEntregador', 'valorApp', 'pagoLoja', 'pagoEntregador', 'entregadorId', 'entregadorUid', 'entregadorOrigem']) &&
+          (
+            // 3a. Checkout confirmation from AGUARDANDO_CONFIRMACAO -> NOVO
+            (
+              existing().status == 'AGUARDANDO_CONFIRMACAO' &&
+              incoming().status == 'NOVO' &&
+              incoming().pixConfirmado == true &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'pixConfirmado',
+                'formaPagamento',
+                'parcelasCartao',
+                'updatedAt'
+              ])
+            ) ||
+            // 3b. Pre-accept cancellation ONLY (AGUARDANDO_CONFIRMACAO or NOVO -> CANCELADO)
+            (
+              existing().status in ['AGUARDANDO_CONFIRMACAO', 'NOVO'] &&
+              incoming().status == 'CANCELADO' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'chamadaEntregadorId',
+                'chamadaIniciadaEm',
+                'disponivelEntregadorApp',
+                'motivoCancelamento',
+                'canceladoPor',
+                'canceladoEm',
+                'updatedAt'
+              ])
+            ) ||
+            // 3c. Post-delivery rating, tip, and receipt confirmation ONLY
+            (
+              existing().status == 'ENTREGUE' &&
+              incoming().status == 'ENTREGUE' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'avaliacaoEntregador',
+                'avaliacaoLoja',
+                'avaliadoEm',
+                'gorjetaEntregador',
+                'gorjetaForma',
+                'gorjetaPaga',
+                'saldoAntesGorjeta',
+                'saldoDepoisGorjeta',
+                'clienteConfirmouRecebimento',
+                'updatedAt'
+              ])
+            )
           )
         )
       );
+
       allow delete: if isValidId(pedidoId) && isAdmin();
     }
 
     match /pedidoMensagens/{mensagemId} {
-      allow get: if isValidId(mensagemId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
-      allow create: if isValidId(mensagemId) && isVerifiedUser() && isValidPedidoMensagem(incoming());
+      allow get: if isValidId(mensagemId) && isSignedIn() && (
+        isAdmin() ||
+        ('pedidoId' in existing() && isPedidoChatParticipant(existing().pedidoId))
+      );
+      allow list: if isSignedIn();
+      allow create: if isValidId(mensagemId) && isSignedIn() && isValidPedidoMensagem(incoming()) && (
+        isAdmin() ||
+        isPedidoChatParticipant(incoming().pedidoId)
+      );
       allow update, delete: if isValidId(mensagemId) && isAdmin();
     }
 
     match /cupons/{cupomId} {
-      allow get: if isValidId(cupomId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
+      allow get: if isValidId(cupomId) && isSignedIn();
+      allow list: if isSignedIn();
       allow create: if isValidId(cupomId) && isAdmin() && isValidCupom(incoming());
-      allow update: if isValidId(cupomId) && isVerifiedUser() && isValidCupom(incoming()) && (
+      allow update: if isValidId(cupomId) && isSignedIn() && isValidCupom(incoming()) && (
         isAdmin() ||
         (
-          incoming().id == existing().id &&
-          incoming().codigo == existing().codigo &&
-          incoming().valor == existing().valor &&
+          !incoming().diff(existing()).affectedKeys().hasAny(['id', 'codigo', 'valor', 'tipo']) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'usos',
             'ativo',
@@ -775,20 +1325,20 @@ service cloud.firestore {
     }
 
     match /notificacoes/{notificacaoId} {
-      allow get: if isValidId(notificacaoId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
-      allow create: if isValidId(notificacaoId) && isVerifiedUser() && isValidNotificacao(incoming());
-      allow update: if isValidId(notificacaoId) && isVerifiedUser() && isValidNotificacao(incoming()) && (
+      allow get: if isValidId(notificacaoId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(notificacaoId) && isSignedIn() && isValidNotificacao(incoming());
+      allow update: if isValidId(notificacaoId) && isSignedIn() && isValidNotificacao(incoming()) && (
         isAdmin() ||
         incoming().diff(existing()).affectedKeys().hasOnly(['lida', 'updatedAt'])
       );
-      allow delete: if isValidId(notificacaoId) && (isAdmin() || isVerifiedUser());
+      allow delete: if isValidId(notificacaoId) && (isAdmin() || isSignedIn());
     }
 
     match /feedbacks/{feedbackId} {
-      allow get: if isValidId(feedbackId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
-      allow create: if isValidId(feedbackId) && isVerifiedUser() && isValidFeedback(incoming());
+      allow get: if isValidId(feedbackId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(feedbackId) && isSignedIn() && isValidFeedback(incoming());
       allow update, delete: if isValidId(feedbackId) && isAdmin();
     }
 
@@ -801,24 +1351,21 @@ service cloud.firestore {
     match /configuracoes/{configId} {
       allow get: if isValidId(configId) && (
         isAdmin() ||
-        (
-          isVerifiedUser() &&
-          !(configId in ['btm_caixa_pin_hash_v1', 'adm_master_senha_hash'])
-        )
+        (isSignedIn() && !isSecretConfigId(configId))
       );
-      allow list: if isVerifiedUser();
+      allow list: if isSignedIn();
       allow create, update: if isValidId(configId) && isValidConfiguracao(incoming()) && (
         isAdmin() ||
-        (isVerifiedUser() && isAllowedNonAdmConfigId(configId))
+        (isSignedIn() && isAllowedNonAdmConfigId(configId))
       );
-      allow delete: if isValidId(configId) && (isAdmin() || isAllowedNonAdmConfigId(configId));
+      allow delete: if isValidId(configId) && (isAdmin() || (isSignedIn() && isAllowedNonAdmConfigId(configId)));
     }
 
     match /chamadosSuporte/{chamadoId} {
-      allow get: if isValidId(chamadoId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
-      allow create: if isValidId(chamadoId) && isVerifiedUser() && isValidChamadoSuporte(incoming());
-      allow update: if isValidId(chamadoId) && isVerifiedUser() && isValidChamadoSuporte(incoming()) && (
+      allow get: if isValidId(chamadoId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(chamadoId) && isSignedIn() && isValidChamadoSuporte(incoming());
+      allow update: if isValidId(chamadoId) && isSignedIn() && isValidChamadoSuporte(incoming()) && (
         isAdmin() ||
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'mensagens', 'updatedAt'])
       );
@@ -826,18 +1373,40 @@ service cloud.firestore {
     }
 
     match /transacoesSaldo/{txId} {
-      allow get, list: if isAdmin() || (
-        isVerifiedUser() &&
-        (existing().userId == request.auth.uid || existing().uid == request.auth.uid)
+      allow get: if isValidId(txId) && (
+        isAdmin() ||
+        (isSignedIn() && resource == null) ||
+        (
+          isSignedIn() && (
+            ('userId' in existing() && existing().userId == request.auth.uid) ||
+            ('uid' in existing() && existing().uid == request.auth.uid)
+          )
+        )
       );
-      allow create: if isValidId(txId) && isVerifiedUser() && isValidTransacaoSaldo(incoming()) && (
-        isAdmin() || incoming().userId == request.auth.uid
+      allow list: if isAdmin() || (
+        isSignedIn() && (
+          ('userId' in existing() && existing().userId == request.auth.uid) ||
+          ('uid' in existing() && existing().uid == request.auth.uid)
+        )
+      );
+      allow create: if isValidId(txId) && isSignedIn() && isValidTransacaoSaldo(incoming()) && (
+        isAdmin() ||
+        ('userId' in incoming() && incoming().userId == request.auth.uid) ||
+        (
+          incoming().tipo == 'estorno_cancelamento' &&
+          'pedidoId' in incoming() &&
+          incoming().pedidoId is int &&
+          exists(/databases/$(database)/documents/pedidos/$(string(incoming().pedidoId))) &&
+          get(/databases/$(database)/documents/pedidos/$(string(incoming().pedidoId))).data.status != 'CANCELADO' &&
+          getAfter(/databases/$(database)/documents/pedidos/$(string(incoming().pedidoId))).data.status == 'CANCELADO' &&
+          isPedidoOwningLoja(get(/databases/$(database)/documents/pedidos/$(string(incoming().pedidoId))).data)
+        )
       );
       allow update, delete: if isValidId(txId) && isAdmin();
     }
 
     match /loja_pins/{lojaId} {
-      allow get: if isValidId(lojaId) && isVerifiedUser() && (
+      allow get: if isValidId(lojaId) && isSignedIn() && (
         isAdmin() ||
         (
           exists(/databases/$(database)/documents/lojas/$(lojaId)) &&
@@ -845,7 +1414,7 @@ service cloud.firestore {
         )
       );
       allow list: if isAdmin();
-      allow create, update: if isValidId(lojaId) && isVerifiedUser() && isValidLojaPin(incoming()) && (
+      allow create, update: if isValidId(lojaId) && isSignedIn() && isValidLojaPin(incoming()) && (
         isAdmin() ||
         (
           exists(/databases/$(database)/documents/lojas/$(lojaId)) &&
@@ -856,9 +1425,9 @@ service cloud.firestore {
     }
 
     match /signatureReviews/{reviewId} {
-      allow get, list: if isAdmin() || (isVerifiedUser() && existing().email == callerEmail());
-      allow create, update: if isValidId(reviewId) && isVerifiedUser() && isValidSignatureReview(incoming()) && (
-        isAdmin() || (incoming().email == callerEmail() && incoming().status == 'EM_ANALISE')
+      allow get, list: if isAdmin() || ('email' in existing() && hasVerifiedEmail(existing().email));
+      allow create, update: if isValidId(reviewId) && isValidSignatureReview(incoming()) && (
+        isAdmin() || (hasVerifiedEmail(incoming().email) && incoming().status == 'EM_ANALISE')
       );
       allow delete: if isValidId(reviewId) && isAdmin();
     }
@@ -866,7 +1435,7 @@ service cloud.firestore {
     match /accountEmails/{emailHash} {
       allow get: if isValidId(emailHash);
       allow list: if false;
-      allow create, update: if isValidId(emailHash) && isVerifiedUser() && isValidAccountEmail(incoming());
+      allow create, update: if isValidId(emailHash) && isSignedIn() && isValidAccountEmail(incoming());
       allow delete: if isValidId(emailHash) && isAdmin();
     }
   }

@@ -539,6 +539,37 @@ async function listCollection<T>(colName: string, maxDocs = DEFAULT_READ_LIMIT):
   }
 }
 
+async function listPedidosScoped(
+  field: 'lojaId' | 'entregadorId' | 'clienteUid' | 'status',
+  value: string | number,
+  maxDocs = 200
+): Promise<Pedido[]> {
+  if (value === '' || value === null || value === undefined) {
+    return [];
+  }
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'pedidos'), where(field, '==', value), limit(maxDocs))
+    );
+    const items: Pedido[] = [];
+    for (const d of snap.docs) {
+      const raw = d.data();
+      if (isSentinelData(d.id, raw)) continue;
+      const numericDocId = Number(d.id);
+      const id =
+        typeof raw.id === 'number' && Number.isFinite(raw.id)
+          ? raw.id
+          : Number.isInteger(numericDocId) && numericDocId > 0
+          ? numericDocId
+          : d.id;
+      items.push({ ...raw, id } as Pedido);
+    }
+    return items;
+  } catch {
+    return [];
+  }
+}
+
 async function findDocById<T extends { id: number | string }>(
   colName: string,
   id: number | string
@@ -1397,17 +1428,24 @@ function normAuthEmail(value: unknown): string {
 }
 
 function matchesCallerIdentity(
-  docData: { email?: string; authEmail?: string; uid?: string; authUid?: string },
+  docData: { email?: string; authEmail?: string; uid?: string; authUid?: string; id_dono?: string },
   uid: string,
   email: string
 ): boolean {
-  if (uid && (String(docData.uid || '').trim() === uid || String(docData.authUid || '').trim() === uid)) {
+  const dono = String(docData.id_dono || '').trim();
+  if (
+    uid &&
+    (String(docData.uid || '').trim() === uid ||
+      String(docData.authUid || '').trim() === uid ||
+      dono === uid)
+  ) {
     return true;
   }
   if (email) {
     const e1 = normAuthEmail(docData.email);
     const e2 = normAuthEmail(docData.authEmail);
-    if ((e1 && e1 === email) || (e2 && e2 === email)) return true;
+    const e3 = normAuthEmail(dono);
+    if ((e1 && e1 === email) || (e2 && e2 === email) || (e3 && e3 === email)) return true;
   }
   return false;
 }
@@ -5642,7 +5680,7 @@ export async function executeFirestoreApi<T = unknown>(
     }
     const [found, allPedidosGps] = await Promise.all([
       findDocById<Entregador>('entregadores', id),
-      listCollection<Pedido>('pedidos', 500),
+      listPedidosScoped('entregadorId', id, 150),
     ]);
     const gpsAtivo = Boolean(body.gpsAtivo);
     const hasActiveRun = getDriverActiveBatchOrders(id, allPedidosGps).length > 0;
@@ -7131,11 +7169,12 @@ export async function executeFirestoreApi<T = unknown>(
 
   if (pathname === '/api/pedidos' && method === 'POST') {
     const clientRequestId = String(body.clientRequestId ?? '').trim();
-    if (clientRequestId) {
-      const recentPedidos = await listCollection<Pedido & { clientRequestId?: string }>(
-        'pedidos',
-        120
-      );
+    if (clientRequestId && auth.currentUser?.uid) {
+      const recentPedidos = (await listPedidosScoped(
+        'clienteUid',
+        auth.currentUser.uid,
+        60
+      )) as Array<Pedido & { clientRequestId?: string }>;
       const existingByReq = recentPedidos.find(
         (p) => p.clientRequestId && p.clientRequestId === clientRequestId
       );
@@ -7274,14 +7313,28 @@ export async function executeFirestoreApi<T = unknown>(
       12,
       Math.max(1, Math.floor(Number(body.parcelasCartao ?? 1) || 1))
     );
+    const lojaRecordWithOwners = loja as Loja & {
+      uid?: string;
+      authUid?: string;
+      id_dono?: string;
+    };
     const pedido: Pedido = {
       id,
       lojaId,
+      lojaUid: String(
+        lojaRecordWithOwners.uid ||
+          lojaRecordWithOwners.authUid ||
+          (lojaRecordWithOwners.id_dono && !String(lojaRecordWithOwners.id_dono).includes('@')
+            ? lojaRecordWithOwners.id_dono
+            : '') ||
+          ''
+      ).trim(),
       clienteId,
       clienteUid: String(
         clienteRec?.data.uid || clienteRec?.data.authUid || auth.currentUser?.uid || ''
       ).trim(),
       entregadorId: null,
+      disponivelEntregadorApp: false,
       clienteNome: String(body.clienteNome || auth.currentUser?.displayName || 'Cliente').trim(),
       enderecoEntrega: String(body.enderecoEntrega ?? '').trim(),
       destinoLat: Number(body.destinoLat ?? loja?.lat ?? ALEGRE_ES_CENTER.lat),
@@ -7585,7 +7638,7 @@ export async function executeFirestoreApi<T = unknown>(
 
     const createdFinalPedido = txOutcome.finalPedido;
     if (isPedidoConfirmedPaid(createdFinalPedido)) {
-      await ensurePedidoCaixaEntradaFirestore(createdFinalPedido, loja);
+      await ensurePedidoCaixaEntradaFirestore(createdFinalPedido, loja).catch(() => false);
     }
 
     return createdFinalPedido as T;
@@ -7649,7 +7702,7 @@ export async function executeFirestoreApi<T = unknown>(
       if (valor <= 0) {
         const paidNow = { ...pedido, status: 'NOVO' as const, pixConfirmado: true, updatedAt: nowIso() };
         await putDoc('pedidos', found.docId, { status: 'NOVO', pixConfirmado: true, updatedAt: paidNow.updatedAt });
-        await ensurePedidoCaixaEntradaFirestore(paidNow);
+        await ensurePedidoCaixaEntradaFirestore(paidNow).catch(() => false);
         return { pedido: paidNow, payment: null } as T;
       }
       const qrCode = generatePixBrCode({
@@ -7786,7 +7839,7 @@ export async function executeFirestoreApi<T = unknown>(
         atualizadoEm: approvedAt,
         aprovadoEm: approvedAt,
       };
-      await ensurePedidoCaixaEntradaFirestore(txResult.pedido);
+      await ensurePedidoCaixaEntradaFirestore(txResult.pedido).catch(() => false);
       const existing = await readJsonConfigArray<OrderMercadoPagoPayment>(
         ORDER_MP_PAYMENTS_CONFIG_KEY
       );
@@ -8011,8 +8064,25 @@ export async function executeFirestoreApi<T = unknown>(
         );
       }
 
+      const effectiveOrigemNext =
+        body.entregadorOrigem === 'APP' || body.entregadorOrigem === 'PROPRIO'
+          ? body.entregadorOrigem
+          : pedido.entregadorOrigem;
+      const effectiveEntregadorNext =
+        body.entregadorId !== undefined
+          ? body.entregadorId
+            ? Number(body.entregadorId)
+            : null
+          : body.entregadorOrigem === 'PROPRIO'
+          ? null
+          : pedido.entregadorId;
       const patch: Record<string, unknown> = {
         status: nextStatus,
+        disponivelEntregadorApp:
+          (nextStatus === 'PRONTO' || nextStatus === 'AGUARDANDO_ENTREGADOR') &&
+          pedido.tipoEntrega === 'ENTREGA' &&
+          effectiveOrigemNext !== 'PROPRIO' &&
+          !effectiveEntregadorNext,
         updatedAt: nowIso(),
       };
       if (body.entregadorOrigem === 'APP' || body.entregadorOrigem === 'PROPRIO') {
@@ -8040,16 +8110,19 @@ export async function executeFirestoreApi<T = unknown>(
         }
       }
       if (nextStatus === 'CANCELADO' && pedido.status !== 'CANCELADO') {
+        const needsClientRefundCheck =
+          toCents(pedido.creditoUsado) > 0 ||
+          (Boolean(pedido.gorjetaPaga) && toCents(pedido.gorjetaEntregador) > 0);
         const [entFound, cliFound, lojaFound, allPedidosCancel] = await Promise.all([
           pedido.entregadorId
             ? findDocById<Entregador>('entregadores', pedido.entregadorId)
             : Promise.resolve(null),
-          pedido.clienteId
-            ? resolveClienteDocForSaldo(pedido.clienteId)
+          pedido.clienteId && needsClientRefundCheck
+            ? resolveClienteDocForSaldo(pedido.clienteId).catch(() => null)
             : Promise.resolve(null),
           findDocById<Loja>('lojas', pedido.lojaId),
           pedido.entregadorId
-            ? listCollection<Pedido>('pedidos', 500)
+            ? listPedidosScoped('entregadorId', pedido.entregadorId, 100)
             : Promise.resolve([] as Pedido[]),
         ]);
         const hasOtherActiveAfterCancel = pedido.entregadorId
@@ -8072,8 +8145,8 @@ export async function executeFirestoreApi<T = unknown>(
         await runTransaction(db, async (tx) => {
           const [pSnap, lockSnap, cliSnap, lSnap, eSnap] = await Promise.all([
             tx.get(pedidoRef),
-            tx.get(estornoLockRef),
-            cliRef ? tx.get(cliRef) : Promise.resolve(null),
+            needsClientRefundCheck ? tx.get(estornoLockRef) : Promise.resolve(null),
+            needsClientRefundCheck && cliRef ? tx.get(cliRef) : Promise.resolve(null),
             lojaRef ? tx.get(lojaRef) : Promise.resolve(null),
             entRef ? tx.get(entRef) : Promise.resolve(null),
           ]);
@@ -8103,7 +8176,12 @@ export async function executeFirestoreApi<T = unknown>(
             );
           }
 
-          const txPedidoPatch: Record<string, unknown> = { ...patch, status: 'CANCELADO', updatedAt: tsCancel };
+          const txPedidoPatch: Record<string, unknown> = {
+            ...patch,
+            status: 'CANCELADO',
+            disponivelEntregadorApp: false,
+            updatedAt: tsCancel,
+          };
 
           // Estorna Saldo BTM usado no pedido + eventual gorjeta paga (com lock contra estorno 2x)
           const credCents = Math.max(0, toCents(freshP.creditoUsado));
@@ -8112,7 +8190,7 @@ export async function executeFirestoreApi<T = unknown>(
             : 0;
           const totalRefundClientCents = credCents + tipPaidCents;
 
-          if (!lockSnap.exists() && totalRefundClientCents > 0 && cliRef && cliSnap?.exists()) {
+          if (lockSnap && !lockSnap.exists() && totalRefundClientCents > 0 && cliRef && cliSnap?.exists()) {
             const curCents = readSaldoCentsFromClienteDoc(
               cliSnap.data() as Partial<Cliente & { saldoBTM?: number | string }>
             );
@@ -8127,6 +8205,7 @@ export async function executeFirestoreApi<T = unknown>(
               {
                 saldoCreditos: nextStr,
                 saldoBTM: nextNum,
+                ultimoPedidoEstornadoId: pedido.id,
                 updatedAt: tsCancel,
               },
               { merge: true }
@@ -8137,6 +8216,7 @@ export async function executeFirestoreApi<T = unknown>(
                 {
                   saldoCreditos: nextStr,
                   saldoBTM: nextNum,
+                  ultimoPedidoEstornadoId: pedido.id,
                   updatedAt: tsCancel,
                 },
                 { merge: true }
@@ -8182,6 +8262,7 @@ export async function executeFirestoreApi<T = unknown>(
               {
                 saldoReceber: fromCents(reversedLoja.nextReceberCents).toFixed(2),
                 saldoDevedor: fromCents(reversedLoja.nextDevedorCents).toFixed(2),
+                ultimoPedidoLiquidadoId: pedido.id,
                 updatedAt: tsCancel,
               },
               { merge: true }
@@ -8220,6 +8301,7 @@ export async function executeFirestoreApi<T = unknown>(
               patch.pagoEntregador = false;
             }
             if (Object.keys(entPatch).length > 0) {
+              entPatch.ultimoPedidoLiquidadoId = pedido.id;
               entPatch.updatedAt = tsCancel;
               tx.set(entRef, entPatch, { merge: true });
             }
@@ -8264,7 +8346,7 @@ export async function executeFirestoreApi<T = unknown>(
         const [ent, lojaAccept, allPedidosAccept, cfgsAccept] = await Promise.all([
           findDocById<Entregador>('entregadores', driverId),
           findDocById<Loja>('lojas', pedido.lojaId),
-          listCollection<Pedido>('pedidos', 500),
+          listPedidosScoped('entregadorId', driverId, 100),
           getConfiguracoesFirestore(),
         ]);
 
@@ -8302,9 +8384,14 @@ export async function executeFirestoreApi<T = unknown>(
           );
         }
 
+        const entWithUid = ent.data as Entregador & { uid?: string; authUid?: string };
         patch.aceitoEntregadorEm = pedido.aceitoEntregadorEm || tsAccept;
         patch.entregadorOrigem = 'APP';
         patch.entregadorId = driverId;
+        patch.entregadorUid = String(
+          entWithUid.uid || entWithUid.authUid || auth.currentUser?.uid || ''
+        ).trim();
+        patch.disponivelEntregadorApp = false;
         if (pedido.status !== 'EM_ENTREGA') {
           patch.coletadoLojaEm = null;
           patch.chegouClienteEm = null;
@@ -8399,6 +8486,7 @@ export async function executeFirestoreApi<T = unknown>(
               gpsAtivo: true,
               gpsUpdatedAt: tsAccept,
               ultimaAtividadeEm: tsAccept,
+              ultimoPedidoLiquidadoId: pedido.id,
               updatedAt: tsAccept,
             },
             { merge: true }
@@ -8434,7 +8522,7 @@ export async function executeFirestoreApi<T = unknown>(
         }
 
         if (isPedidoConfirmedPaid(updatedAcceptPedido)) {
-          await ensurePedidoCaixaEntradaFirestore(updatedAcceptPedido);
+          await ensurePedidoCaixaEntradaFirestore(updatedAcceptPedido).catch(() => false);
         }
         const acceptOrigin = String(body.origem ?? '').toUpperCase();
         return (
@@ -8528,7 +8616,7 @@ export async function executeFirestoreApi<T = unknown>(
             ? findDocById<Entregador>('entregadores', pedido.entregadorId)
             : Promise.resolve(null),
           pedido.entregadorId
-            ? listCollection<Pedido>('pedidos', 500)
+            ? listPedidosScoped('entregadorId', pedido.entregadorId, 100)
             : Promise.resolve([] as Pedido[]),
         ]);
         const hasOtherActiveAfterDeliver = pedido.entregadorId
@@ -8618,11 +8706,14 @@ export async function executeFirestoreApi<T = unknown>(
               curLojaDevedor,
               netStoreDeltaCents
             );
+            const tsDeliverSettle = nowIso();
             tx.set(
               lojaRef,
               {
                 saldoReceber: fromCents(settledStore.nextReceberCents).toFixed(2),
                 saldoDevedor: fromCents(settledStore.nextDevedorCents).toFixed(2),
+                ultimoPedidoLiquidadoId: pedido.id,
+                updatedAt: tsDeliverSettle,
               },
               { merge: true }
             );
@@ -8668,6 +8759,8 @@ export async function executeFirestoreApi<T = unknown>(
                 ...driverGpsPatchAfterDeliver,
                 saldoReceber: fromCents(settledDriver.nextReceberCents).toFixed(2),
                 saldoDevedor: fromCents(settledDriver.nextDevedorCents).toFixed(2),
+                ultimoPedidoLiquidadoId: pedido.id,
+                updatedAt: nowIso(),
               },
               { merge: true }
             );
@@ -8696,6 +8789,8 @@ export async function executeFirestoreApi<T = unknown>(
                   : driverStillOnlineAfterDeliver === 'ONLINE'
                   ? { gpsAtivo: true, gpsUpdatedAt: nowIso(), ultimaAtividadeEm: nowIso() }
                   : {}),
+                ultimoPedidoLiquidadoId: pedido.id,
+                updatedAt: nowIso(),
               },
               { merge: true }
             );
@@ -8729,14 +8824,14 @@ export async function executeFirestoreApi<T = unknown>(
 
         const updatedPedido = { ...pedido, ...patch } as Pedido;
         if (isPedidoConfirmedPaid(updatedPedido)) {
-          await ensurePedidoCaixaEntradaFirestore(updatedPedido);
+          await ensurePedidoCaixaEntradaFirestore(updatedPedido).catch(() => false);
         }
         return updatedPedido as T;
       }
       await putDoc('pedidos', found.docId, patch);
       const updatedPedido = { ...pedido, ...patch } as Pedido;
       if (isPedidoConfirmedPaid(updatedPedido)) {
-        await ensurePedidoCaixaEntradaFirestore(updatedPedido);
+        await ensurePedidoCaixaEntradaFirestore(updatedPedido).catch(() => false);
       }
       return updatedPedido as T;
     }
@@ -8759,7 +8854,9 @@ export async function executeFirestoreApi<T = unknown>(
         listCollection<Entregador>('entregadores', 200),
         findDocById<Loja>('lojas', pedido.lojaId),
         getConfiguracoesFirestore(),
-        listCollection<Pedido>('pedidos', 500),
+        callerCall.isAdm
+          ? listCollection<Pedido>('pedidos', 500)
+          : listPedidosScoped('lojaId', pedido.lojaId, 200),
       ]);
       const platformRules = parseGfoodPlatformRules(cfgs);
       const avail = getProximityDispatchQueue(
@@ -8775,6 +8872,7 @@ export async function executeFirestoreApi<T = unknown>(
       const patch = {
         status: 'AGUARDANDO_ENTREGADOR' as const,
         entregadorOrigem: 'APP' as const,
+        disponivelEntregadorApp: pedido.tipoEntrega === 'ENTREGA' && !pedido.entregadorId,
         chamadaEntregadorId: nextDriverId,
         chamadaIniciadaEm: nowIso(),
         updatedAt: nowIso(),
@@ -8819,7 +8917,11 @@ export async function executeFirestoreApi<T = unknown>(
         listCollection<Entregador>('entregadores', 200),
         findDocById<Loja>('lojas', pedido.lojaId),
         getConfiguracoesFirestore(),
-        listCollection<Pedido>('pedidos', 500),
+        callerDisp.isAdm
+          ? listCollection<Pedido>('pedidos', 500)
+          : ownsLojaDisp
+          ? listPedidosScoped('lojaId', pedido.lojaId, 200)
+          : listPedidosScoped('status', 'AGUARDANDO_ENTREGADOR', 200),
       ]);
       const platformRules = parseGfoodPlatformRules(cfgs);
       const nextQueue = getProximityDispatchQueue(
@@ -8840,6 +8942,10 @@ export async function executeFirestoreApi<T = unknown>(
 
       const patch = {
         ...(shouldRevertToPronto ? { status: 'PRONTO' as const } : {}),
+        disponivelEntregadorApp:
+          pedido.tipoEntrega === 'ENTREGA' &&
+          pedido.entregadorOrigem !== 'PROPRIO' &&
+          !pedido.entregadorId,
         recusadoPorIds: recusados,
         chamadaEntregadorId: nextDriver ? nextDriver.id : null,
         chamadaIniciadaEm: nextDriver ? nowStamp : null,
@@ -8880,7 +8986,9 @@ export async function executeFirestoreApi<T = unknown>(
         listCollection<Entregador>('entregadores', 200),
         findDocById<Loja>('lojas', pedido.lojaId),
         getConfiguracoesFirestore(),
-        listCollection<Pedido>('pedidos', 500),
+        callerRetry.isAdm
+          ? listCollection<Pedido>('pedidos', 500)
+          : listPedidosScoped('status', 'AGUARDANDO_ENTREGADOR', 200),
       ]);
       const platformRules = parseGfoodPlatformRules(cfgs);
       const otherAvail = getProximityDispatchQueue(
@@ -9011,7 +9119,7 @@ export async function executeFirestoreApi<T = unknown>(
       });
       // Sincroniza chegada na loja em outros pedidos do mesmo lote (mesmo entregador + mesma loja)
       if (pedido.entregadorId) {
-        const allPedidosArr = await listCollection<Pedido>('pedidos', 500);
+        const allPedidosArr = await listPedidosScoped('entregadorId', pedido.entregadorId, 100);
         const siblingOrders = getDriverActiveBatchOrders(
           pedido.entregadorId,
           allPedidosArr
@@ -9164,7 +9272,7 @@ export async function executeFirestoreApi<T = unknown>(
           ? findDocById<Entregador>('entregadores', pedido.entregadorId)
           : Promise.resolve(null),
         pedido.entregadorId
-          ? listCollection<Pedido>('pedidos', 500)
+          ? listPedidosScoped('entregadorId', pedido.entregadorId, 100)
           : Promise.resolve([] as Pedido[]),
       ]);
       const hasOtherActiveAfterDev = pedido.entregadorId
@@ -9191,6 +9299,7 @@ export async function executeFirestoreApi<T = unknown>(
           status: nextStatus,
           devolucaoStatus: nextStatus,
           devolucaoResolvidaEm: ts,
+          disponivelEntregadorApp: false,
           updatedAt: ts,
         };
 
@@ -9230,12 +9339,23 @@ export async function executeFirestoreApi<T = unknown>(
                   ...devGpsPatch,
                   saldoReceber: fromCents(settledReturnDriver.nextReceberCents).toFixed(2),
                   saldoDevedor: fromCents(settledReturnDriver.nextDevedorCents).toFixed(2),
+                  ultimoPedidoLiquidadoId: pedido.id,
+                  updatedAt: ts,
                 },
                 { merge: true }
               );
               txPedidoPatch.pagoEntregador = true;
             } else {
-              tx.set(entRef, { status: resolvedDevStatus, ...devGpsPatch }, { merge: true });
+              tx.set(
+                entRef,
+                {
+                  status: resolvedDevStatus,
+                  ...devGpsPatch,
+                  ultimoPedidoLiquidadoId: pedido.id,
+                  updatedAt: ts,
+                },
+                { merge: true }
+              );
             }
           }
         } else {
@@ -9260,6 +9380,8 @@ export async function executeFirestoreApi<T = unknown>(
               {
                 status: resolvedDevStatus,
                 ...(resolvedDevStatus === 'OFFLINE' ? { gpsAtivo: false } : {}),
+                ultimoPedidoLiquidadoId: pedido.id,
+                updatedAt: ts,
               },
               { merge: true }
             );
@@ -9469,6 +9591,7 @@ export async function executeFirestoreApi<T = unknown>(
               entRef,
               {
                 saldoReceber: fromCents(curEntCents + tipCents).toFixed(2),
+                ultimoPedidoLiquidadoId: pedido.id,
                 updatedAt: ts,
               },
               { merge: true }
@@ -9711,6 +9834,8 @@ export async function executeFirestoreApi<T = unknown>(
             {
               saldoReceber: fromCents(settledStore.nextReceberCents).toFixed(2),
               saldoDevedor: fromCents(settledStore.nextDevedorCents).toFixed(2),
+              ultimoPedidoLiquidadoId: pedido.id,
+              updatedAt: nowIso(),
             },
             { merge: true }
           );
@@ -9752,6 +9877,8 @@ export async function executeFirestoreApi<T = unknown>(
                 ...admFinGpsPatch,
                 saldoReceber: fromCents(settledDriver.nextReceberCents).toFixed(2),
                 saldoDevedor: fromCents(settledDriver.nextDevedorCents).toFixed(2),
+                ultimoPedidoLiquidadoId: pedido.id,
+                updatedAt: nowIso(),
               },
               { merge: true }
             );
@@ -9760,11 +9887,17 @@ export async function executeFirestoreApi<T = unknown>(
           } else {
             tx.set(
               entRef,
-              { status: resolvedAdmFinDriverStatus, ...admFinGpsPatch },
+              {
+                status: resolvedAdmFinDriverStatus,
+                ...admFinGpsPatch,
+                ultimoPedidoLiquidadoId: pedido.id,
+                updatedAt: nowIso(),
+              },
               { merge: true }
             );
           }
         }
+        txPedidoPatch.disponivelEntregadorApp = false;
         tx.set(pedidoRef, txPedidoPatch, { merge: true });
       });
 

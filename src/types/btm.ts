@@ -1127,9 +1127,12 @@ export type EntregadorOrigem = 'APP' | 'PROPRIO';
 export interface Pedido {
   id: number;
   lojaId: number;
+  lojaUid?: string;
   clienteId: number | null;
   clienteUid?: string;
   entregadorId: number | null;
+  entregadorUid?: string;
+  disponivelEntregadorApp?: boolean;
   clienteNome: string;
   enderecoEntrega: string;
   destinoLat: number;
