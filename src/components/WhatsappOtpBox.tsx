@@ -32,6 +32,7 @@ interface WhatsappOtpBoxProps {
   title?: string;
   subtitle?: string;
   confirmButtonLabel?: string;
+  tone?: 'emerald' | 'orange';
 }
 
 export const WhatsappOtpBox: React.FC<WhatsappOtpBoxProps> = ({
@@ -46,6 +47,7 @@ export const WhatsappOtpBox: React.FC<WhatsappOtpBoxProps> = ({
   title = 'Confirmação por WhatsApp *',
   subtitle,
   confirmButtonLabel = 'Confirmar código',
+  tone = 'emerald',
 }) => {
   const [sending, setSending] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -175,18 +177,38 @@ export const WhatsappOtpBox: React.FC<WhatsappOtpBoxProps> = ({
     }
   };
 
+  const isOrangeTone = tone === 'orange';
+
   return (
     <div
-      className={`rounded-2xl border-2 p-4 space-y-3 transition-colors ${
+      className={`rounded-2xl border p-4 space-y-3 transition-colors ${
         isVerifiedForCurrentPhone
-          ? 'border-emerald-300 bg-emerald-50/70'
+          ? 'border-emerald-300 bg-emerald-50/80'
+          : isOrangeTone
+          ? 'border-[#FFD6BA] bg-[#FFF8F3]'
           : 'border-emerald-200 bg-[#F4FBF6]'
       }`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-xs font-extrabold text-emerald-900 flex items-center gap-1.5">
-            <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+          <p
+            className={`text-xs font-extrabold flex items-center gap-1.5 ${
+              isVerifiedForCurrentPhone
+                ? 'text-emerald-900'
+                : isOrangeTone
+                ? 'text-[#C2410C]'
+                : 'text-emerald-900'
+            }`}
+          >
+            <MessageCircle
+              className={`w-4 h-4 shrink-0 ${
+                isVerifiedForCurrentPhone
+                  ? 'text-emerald-600'
+                  : isOrangeTone
+                  ? 'text-[#FF6A00]'
+                  : 'text-emerald-600'
+              }`}
+            />
             <span>{title}</span>
           </p>
           <p className="text-[11px] text-neutral-600 mt-0.5 leading-relaxed">
@@ -195,15 +217,15 @@ export const WhatsappOtpBox: React.FC<WhatsappOtpBoxProps> = ({
           </p>
         </div>
         {isVerifiedForCurrentPhone && (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-extrabold shrink-0">
-            <CheckCircle2 className="w-3.5 h-3.5" />
+          <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-700 shrink-0">
+            <CheckCircle2 className="w-4 h-4" />
             Confirmado
           </span>
         )}
       </div>
 
       {isVerifiedForCurrentPhone ? (
-        <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-emerald-200 px-3 py-2.5">
+        <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-emerald-200 px-3.5 py-2.5">
           <div className="min-w-0">
             <p className="text-xs font-extrabold text-emerald-800">
               Código do WhatsApp confirmado!
@@ -221,7 +243,11 @@ export const WhatsappOtpBox: React.FC<WhatsappOtpBoxProps> = ({
               type="button"
               onClick={() => void handleSendCode()}
               disabled={disabled || sending || cooldown > 0}
-              className="flex-1 h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+              className={`flex-1 h-11 px-4 rounded-xl text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-50 cursor-pointer ${
+                isOrangeTone
+                  ? 'bg-[#FF6A00] hover:bg-[#E55F00]'
+                  : 'bg-emerald-600 hover:bg-emerald-700'
+              }`}
             >
               {sending ? (
                 <>
@@ -241,7 +267,7 @@ export const WhatsappOtpBox: React.FC<WhatsappOtpBoxProps> = ({
               ) : (
                 <>
                   <Send className="w-3.5 h-3.5" />
-                  Enviar código de 6 dígitos no WhatsApp
+                  Enviar código no WhatsApp
                 </>
               )}
             </button>
@@ -249,7 +275,11 @@ export const WhatsappOtpBox: React.FC<WhatsappOtpBoxProps> = ({
 
           {codeSent && (
             <div className="space-y-2 pt-1">
-              <label className="block text-[11px] font-bold text-emerald-900">
+              <label
+                className={`block text-[11px] font-bold ${
+                  isOrangeTone ? 'text-neutral-800' : 'text-emerald-900'
+                }`}
+              >
                 Digite o código de 6 dígitos recebido no WhatsApp:
               </label>
               <div className="flex flex-col sm:flex-row gap-2">
@@ -266,7 +296,11 @@ export const WhatsappOtpBox: React.FC<WhatsappOtpBoxProps> = ({
                   }}
                   placeholder="000000"
                   disabled={disabled || verifying}
-                  className="flex-1 h-11 px-4 rounded-xl border-2 border-emerald-300 bg-white text-center text-lg font-mono font-black tracking-[0.35em] text-neutral-900 focus:outline-none focus:border-emerald-600"
+                  className={`flex-1 h-11 px-4 rounded-xl border bg-white text-center text-lg font-mono tabular-nums font-black tracking-[0.35em] text-neutral-900 focus:outline-none ${
+                    isOrangeTone
+                      ? 'border-[#FFB88A] focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/20'
+                      : 'border-emerald-300 focus:border-emerald-600'
+                  }`}
                 />
                 <button
                   type="button"
@@ -297,7 +331,7 @@ export const WhatsappOtpBox: React.FC<WhatsappOtpBoxProps> = ({
           )}
 
           {errorMsg && (
-            <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-[11px] font-bold text-red-700 flex items-start gap-2">
+            <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2.5 text-[11px] font-semibold text-red-700 flex items-start gap-2 leading-relaxed">
               <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>

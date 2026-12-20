@@ -1608,6 +1608,8 @@ app.post('/api/auth/cliente-reset-email/confirm', async (req, res) => {
 });
 
 // ================= WHATSAPP 6-DIGIT OTP (+55 28 99914-3389) =================
+app.use('/api/whatsapp-otp', applyEmailOtpCors);
+
 app.get('/api/whatsapp-otp/status', (_req, res) => {
   res.json(getWhatsappProviderStatus());
 });
