@@ -108,6 +108,7 @@ import { ClientFoodCarousel } from './components/ClientFoodCarousel.tsx';
 import admExcelHeroImg from './assets/images/adm_excel_hero_4k_1797684143666.jpg';
 import admSpreadsheetPreviewImg from './assets/images/adm_spreadsheet_preview_4k_1797684145129.jpg';
 import clienteLoginFeastImg from './assets/images/cliente_login_feast_1797767239152.jpg';
+import entregadorMotoboyBg from './assets/images/entregador_motoboy_btm_1797771051444.jpg';
 import {
   AdmSupportMessagesModal,
   BirthDateAgeFields,
@@ -5215,6 +5216,8 @@ const BtmfoodWorkspace: React.FC = () => {
       );
 
       const isClientePortal = activePortalMeta.id === 'CLIENTE';
+      const isEntregadorPortal = activePortalMeta.id === 'ENTREGADOR';
+      const isShowcaseLoginPortal = isClientePortal || isEntregadorPortal;
       const isUnifiedLoginPortal =
         activePortalMeta.id === 'CLIENTE' ||
         activePortalMeta.id === 'LOJA' ||
@@ -5260,7 +5263,7 @@ const BtmfoodWorkspace: React.FC = () => {
       return (
         <div
           className={
-            isClientePortal
+            isShowcaseLoginPortal
               ? 'relative min-h-screen w-full max-w-full overflow-x-clip bg-[#1C120C] text-neutral-800 flex flex-col items-center justify-center px-4 py-6 sm:px-6 sm:py-10 lg:px-10 apk-keyboard-safe'
               : isUnifiedLoginPortal
               ? 'min-h-screen w-full max-w-full overflow-x-clip bg-white text-neutral-800 flex flex-col items-center justify-center px-5 py-8 sm:py-10 apk-keyboard-safe'
@@ -5280,9 +5283,22 @@ const BtmfoodWorkspace: React.FC = () => {
             </div>
           )}
 
+          {isEntregadorPortal && (
+            <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden bg-gradient-to-br from-[#3D1405] via-[#7C2D12] to-[#1F0B04]">
+              <img
+                src={entregadorMotoboyBg}
+                alt="Motoboy entregador parceiro da BTM Food"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-center blur-[2px] scale-[1.04]"
+              />
+              <div className="absolute inset-0 bg-gradient-to-br from-[#1C0A03]/82 via-[#4A1A06]/64 to-[#7C2D12]/66" />
+              <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(255,106,0,0.24)_0%,rgba(15,6,2,0.5)_76%)]" />
+            </div>
+          )}
+
           <div
             className={
-              isClientePortal
+              isShowcaseLoginPortal
                 ? portalAuthView === 'cadastro'
                   ? 'relative z-10 w-full max-w-xl mx-auto my-2'
                   : 'relative z-10 w-full max-w-md lg:max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 items-center gap-8 lg:gap-12 my-2'
@@ -5327,6 +5343,38 @@ const BtmfoodWorkspace: React.FC = () => {
                   <span>Churrasquinho</span>
                   <span aria-hidden="true">·</span>
                   <span>Salgados</span>
+                </div>
+              </div>
+            )}
+
+            {isEntregadorPortal && portalAuthView !== 'cadastro' && (
+              <div className="hidden lg:flex lg:col-span-6 flex-col justify-center space-y-6 text-white pr-2">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={activePortalMeta.appIconUrl}
+                    alt="BTMFood Entregador"
+                    className="w-12 h-12 rounded-2xl object-contain p-1.5 bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#E54D00] shadow-lg shadow-black/30 ring-1 ring-white/25 shrink-0"
+                  />
+                  <span className="font-display text-xl font-extrabold tracking-tight text-white">
+                    BTMFood Entregador
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  <h2 className="font-display text-4xl xl:text-[2.75rem] font-extrabold tracking-tight leading-[1.08] text-white [text-wrap:balance] drop-shadow-sm">
+                    Entregue com liberdade e segurança
+                  </h2>
+                  <p className="text-sm xl:text-base text-orange-50/90 leading-relaxed max-w-md font-medium">
+                    Receba entregas em tempo real, acompanhe suas rotas pelo GPS e controle seus ganhos direto no seu celular.
+                  </p>
+                </div>
+
+                <div className="pt-4 border-t border-white/20 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-orange-100/90">
+                  <span>Rotas GPS</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Repasse Pix</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Reconhecimento Facial</span>
                 </div>
               </div>
             )}
@@ -5417,12 +5465,12 @@ const BtmfoodWorkspace: React.FC = () => {
 
             <div
               className={
-                isClientePortal
+                isShowcaseLoginPortal
                   ? `${
                       portalAuthView === 'cadastro'
                         ? 'w-full'
                         : 'lg:col-span-6 w-full max-w-md mx-auto lg:ml-auto lg:mr-0'
-                    } bg-white/95 backdrop-blur-xl text-neutral-900 rounded-[28px] shadow-2xl shadow-black/45 border border-white/70 p-5 sm:p-7 space-y-5`
+                    } bg-white/95 backdrop-blur-xl text-neutral-900 rounded-[28px] shadow-2xl shadow-black/45 border border-white/75 p-5 sm:p-7 space-y-5`
                   : isUnifiedLoginPortal
                   ? 'space-y-5'
                   : 'lg:col-span-5 p-5 sm:p-8 lg:p-9 bg-white text-neutral-800 flex flex-col justify-center space-y-5'
@@ -5452,8 +5500,8 @@ const BtmfoodWorkspace: React.FC = () => {
                   }}
                   className={
                     isUnifiedLoginPortal
-                      ? 'inline-flex items-center gap-1.5 text-xs font-bold text-neutral-500 hover:text-[#FF6A00] transition-colors'
-                      : 'inline-flex items-center gap-1.5 text-xs font-bold text-[#FF6A00] hover:underline'
+                      ? 'inline-flex items-center gap-1.5 text-xs font-bold text-neutral-600 hover:text-[#FF6A00] transition-colors cursor-pointer'
+                      : 'inline-flex items-center gap-1.5 text-xs font-bold text-[#FF6A00] hover:underline cursor-pointer'
                   }
                 >
                   <ArrowLeft className="w-4 h-4 shrink-0" />
@@ -5470,7 +5518,7 @@ const BtmfoodWorkspace: React.FC = () => {
                   src={activePortalMeta.appIconUrl}
                   alt={activePortalMeta.homeTitle}
                   className={
-                    isClientePortal
+                    isShowcaseLoginPortal
                       ? 'w-20 h-20 sm:w-22 sm:h-22 rounded-3xl object-contain p-2 bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#E54D00] shadow-lg shadow-[#FF6600]/30 ring-1 ring-inset ring-white/25'
                       : 'w-24 h-24 sm:w-28 sm:h-28 rounded-3xl object-contain p-2.5 bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#E54D00] shadow-lg shadow-[#FF6600]/25 ring-1 ring-inset ring-white/20'
                   }
@@ -5479,6 +5527,10 @@ const BtmfoodWorkspace: React.FC = () => {
                   {isClientePortal ? (
                     <p className="text-xs font-bold text-[#EA580C] tracking-wide">
                       BTMFood · App Cliente
+                    </p>
+                  ) : isEntregadorPortal ? (
+                    <p className="text-xs font-bold text-[#EA580C] tracking-wide">
+                      BTMFood · App Entregador
                     </p>
                   ) : (
                     <span className="inline-block text-[11px] font-extrabold text-[#FF6A00] bg-[#FFF0E6] border border-[#FFD6BA] px-2.5 py-0.5 rounded-full">
@@ -5506,7 +5558,7 @@ const BtmfoodWorkspace: React.FC = () => {
                       : activePortalMeta.id === 'LOJA'
                       ? 'Acesse o painel da sua loja ou acompanhe a análise de assinatura'
                       : activePortalMeta.id === 'ENTREGADOR'
-                      ? 'Entre com e-mail/CPF e confirme seu rosto para iniciar entregas'
+                      ? 'Entre com seu telefone ou e-mail e confirme seu rosto para iniciar entregas'
                       : 'Entre para pedir açaí, lanches, pizzas e aproveitar promoções'}
                   </p>
                 </div>
@@ -5622,7 +5674,7 @@ const BtmfoodWorkspace: React.FC = () => {
                           if (authError) clearAuthError();
                         }}
                         className={
-                          isClientePortal
+                          isShowcaseLoginPortal
                             ? 'w-full h-12 px-4 rounded-xl border border-neutral-200 bg-white text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/20 transition-all'
                             : 'w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:bg-white focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 transition-all'
                         }
@@ -5632,7 +5684,7 @@ const BtmfoodWorkspace: React.FC = () => {
                     <div>
                       <label
                         className={
-                          isClientePortal
+                          isShowcaseLoginPortal
                             ? 'block text-xs font-bold text-neutral-700 mb-1.5'
                             : 'block text-xs font-bold text-neutral-700 mb-1'
                         }
@@ -5650,7 +5702,7 @@ const BtmfoodWorkspace: React.FC = () => {
                           if (authError) clearAuthError();
                         }}
                         className={
-                          isClientePortal
+                          isShowcaseLoginPortal
                             ? 'w-full h-12 pl-4 rounded-xl border border-neutral-200 bg-white text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/20 transition-all'
                             : 'w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]'
                         }
