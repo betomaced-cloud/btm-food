@@ -128,6 +128,11 @@ import { AddressPinMap, PinCoords } from './components/AddressPinMap.tsx';
 import { NativeGoogleAuthBridge } from './components/NativeGoogleAuthBridge.tsx';
 import { isNativeGoogleAuthBridgePage } from './lib/native-google-custom-tab.ts';
 import { findPortalTargetByEmail } from './lib/firestore-api.ts';
+import { WhatsappOtpBox } from './components/WhatsappOtpBox.tsx';
+import {
+  consumeWhatsappOtpToken,
+  normalizeWhatsappDigitsKey,
+} from './lib/whatsapp-otp-client.ts';
 import { isValidNonZeroCoords } from './lib/geo-validation.ts';
 import { validateStoreLogoImage } from './lib/logo-moderation.ts';
 import {
@@ -1204,8 +1209,15 @@ const BtmfoodWorkspace: React.FC = () => {
   const [portalFormError, setPortalFormError] = useState<string | null>(null);
   const [signupLogoChecking, setSignupLogoChecking] = useState(false);
   const [signupLogoRejection, setSignupLogoRejection] = useState<string | null>(null);
+  const [signupWhatsappToken, setSignupWhatsappToken] = useState<string | null>(null);
+  const [signupWhatsappPhoneKey, setSignupWhatsappPhoneKey] = useState<string | null>(null);
   const [portalSubmitting, setPortalSubmitting] = useState(false);
   const [googleLoginBusy, setGoogleLoginBusy] = useState(false);
+
+  useEffect(() => {
+    setSignupWhatsappToken(null);
+    setSignupWhatsappPhoneKey(null);
+  }, [selectedPortal, portalAuthView]);
 
   // Signature review status for LOJA & ENTREGADOR
   const [signatureReview, setSignatureReview] =
@@ -3878,6 +3890,19 @@ const BtmfoodWorkspace: React.FC = () => {
       }
     }
 
+    const currentSignupPhoneKey = normalizeWhatsappDigitsKey(signupForm.telefone);
+    if (
+      !signupWhatsappToken ||
+      !signupWhatsappPhoneKey ||
+      !currentSignupPhoneKey ||
+      signupWhatsappPhoneKey !== currentSignupPhoneKey
+    ) {
+      setPortalFormError(
+        'Confirme seu WhatsApp com o código de 6 dígitos antes de criar a conta.'
+      );
+      return;
+    }
+
     setPortalSubmitting(true);
     pendingPortalRef.current = portal;
 
@@ -3894,6 +3919,28 @@ const BtmfoodWorkspace: React.FC = () => {
         );
         return;
       }
+    }
+
+    const whatsappConsume = await consumeWhatsappOtpToken({
+      phone: signupForm.telefone.trim(),
+      portal,
+      purpose: 'SIGNUP',
+      verificationToken: signupWhatsappToken,
+    }).catch(() => ({
+      ok: false,
+      message: 'Erro de conexão ao validar a confirmação do WhatsApp. Tente novamente.',
+    }));
+
+    if (!whatsappConsume.ok) {
+      pendingPortalRef.current = null;
+      setPortalSubmitting(false);
+      setSignupWhatsappToken(null);
+      setSignupWhatsappPhoneKey(null);
+      setPortalFormError(
+        whatsappConsume.message ||
+          'Confirme o código de 6 dígitos enviado no seu WhatsApp antes de criar a conta.'
+      );
+      return;
     }
 
     const result = await portalSignup({
@@ -3995,6 +4042,8 @@ const BtmfoodWorkspace: React.FC = () => {
     }
 
     if (result.session) {
+      setSignupWhatsappToken(null);
+      setSignupWhatsappPhoneKey(null);
       enterPortalWithSplash(portal);
       pendingPortalRef.current = null;
     } else {
@@ -6385,9 +6434,7 @@ const BtmfoodWorkspace: React.FC = () => {
 
                           <div>
                             <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                              {activePortalMeta.id === 'CLIENTE'
-                                ? 'Telefone *'
-                                : 'Telefone / WhatsApp *'}
+                              WhatsApp *
                             </label>
                             <input
                               type="text"
@@ -6548,7 +6595,7 @@ const BtmfoodWorkspace: React.FC = () => {
 
                           <div>
                             <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                              Telefone / WhatsApp *
+                              WhatsApp da Loja *
                             </label>
                             <input
                               type="text"
@@ -7150,6 +7197,30 @@ const BtmfoodWorkspace: React.FC = () => {
                         )}
                         accepted={termsAccepted}
                         onAcceptChange={setTermsAccepted}
+                      />
+                    )}
+
+                    {(activePortalMeta.id === 'CLIENTE' ||
+                      activePortalMeta.id === 'LOJA' ||
+                      activePortalMeta.id === 'ENTREGADOR') && (
+                      <WhatsappOtpBox
+                        phone={signupForm.telefone}
+                        portal={activePortalMeta.id}
+                        purpose="SIGNUP"
+                        verifiedToken={signupWhatsappToken}
+                        verifiedPhoneKey={signupWhatsappPhoneKey}
+                        onVerified={({ verificationToken, phoneKey }) => {
+                          setSignupWhatsappToken(verificationToken);
+                          setSignupWhatsappPhoneKey(phoneKey);
+                          if (portalFormError) setPortalFormError(null);
+                        }}
+                        onResetVerification={() => {
+                          setSignupWhatsappToken(null);
+                          setSignupWhatsappPhoneKey(null);
+                        }}
+                        disabled={portalSubmitting}
+                        title="Confirmação obrigatória pelo WhatsApp *"
+                        subtitle="Enviaremos um código de 6 dígitos pelo WhatsApp oficial BTM Food (+55 28 99914-3389). A conta só será criada após digitar o código correto."
                       />
                     )}
 

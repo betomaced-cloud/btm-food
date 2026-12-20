@@ -6095,6 +6095,7 @@ export async function executeFirestoreApi<T = unknown>(
       entregadorId: matched?.id ?? null,
       entregadorNome: matched?.nome ?? '',
       entregadorEmail: matched?.email ?? emailNorm,
+      entregadorTelefone: matched?.telefone ?? '',
       hasOfficialFace: Boolean(registeredFoto),
       hasFotoRosto: Boolean(registeredFoto),
       fotoRosto: registeredFoto,

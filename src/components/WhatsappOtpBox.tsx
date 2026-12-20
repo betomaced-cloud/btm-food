@@ -1,0 +1,309 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  MessageCircle,
+  RefreshCw,
+  Send,
+  ShieldCheck,
+} from 'lucide-react';
+import {
+  BTM_WHATSAPP_OFFICIAL_DISPLAY,
+  type WhatsappOtpPortal,
+  type WhatsappOtpPurpose,
+  normalizeWhatsappDigitsKey,
+  sendWhatsappOtpCode,
+  verifyWhatsappOtpCode,
+} from '../lib/whatsapp-otp-client';
+
+interface WhatsappOtpBoxProps {
+  phone: string;
+  portal: WhatsappOtpPortal;
+  purpose: WhatsappOtpPurpose;
+  verifiedToken: string | null;
+  verifiedPhoneKey: string | null;
+  onVerified: (result: {
+    verificationToken: string;
+    phoneKey: string;
+    phoneDisplay: string;
+  }) => void;
+  onResetVerification: () => void;
+  disabled?: boolean;
+  title?: string;
+  subtitle?: string;
+  confirmButtonLabel?: string;
+}
+
+export const WhatsappOtpBox: React.FC<WhatsappOtpBoxProps> = ({
+  phone,
+  portal,
+  purpose,
+  verifiedToken,
+  verifiedPhoneKey,
+  onVerified,
+  onResetVerification,
+  disabled = false,
+  title = 'Confirmação por WhatsApp *',
+  subtitle,
+  confirmButtonLabel = 'Confirmar código',
+}) => {
+  const [sending, setSending] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [codeSent, setCodeSent] = useState(false);
+  const [codeInput, setCodeInput] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+  const [sentPhoneDisplay, setSentPhoneDisplay] = useState('');
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const currentPhoneKey = normalizeWhatsappDigitsKey(phone);
+  const isVerifiedForCurrentPhone = Boolean(
+    verifiedToken &&
+      verifiedPhoneKey &&
+      currentPhoneKey &&
+      verifiedPhoneKey === currentPhoneKey
+  );
+
+  const prevPhoneKeyRef = useRef(currentPhoneKey);
+
+  useEffect(() => {
+    if (prevPhoneKeyRef.current !== currentPhoneKey) {
+      prevPhoneKeyRef.current = currentPhoneKey;
+      setCodeSent(false);
+      setCodeInput('');
+      setInfoMsg(null);
+      setErrorMsg(null);
+      setCooldown(0);
+      if (verifiedToken || verifiedPhoneKey) {
+        onResetVerification();
+      }
+    }
+  }, [currentPhoneKey, verifiedToken, verifiedPhoneKey, onResetVerification]);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldown > 0]);
+
+  const handleSendCode = async () => {
+    if (disabled || sending || cooldown > 0) return;
+    setErrorMsg(null);
+    setInfoMsg(null);
+
+    if (!currentPhoneKey || currentPhoneKey.length < 12) {
+      setErrorMsg(
+        'Digite um número de WhatsApp válido com DDD antes de enviar o código (ex.: (28) 99999-9999).'
+      );
+      return;
+    }
+
+    setSending(true);
+    try {
+      const res = await sendWhatsappOtpCode({
+        phone,
+        portal,
+        purpose,
+      });
+
+      if (!res.ok) {
+        setErrorMsg(
+          res.message || 'Não foi possível enviar o código no WhatsApp.'
+        );
+        if (res.resendAfterSeconds && res.resendAfterSeconds > 0) {
+          setCooldown(res.resendAfterSeconds);
+        }
+        return;
+      }
+
+      setCodeSent(true);
+      setCodeInput('');
+      setSentPhoneDisplay(res.phoneDisplay || phone);
+      setCooldown(res.resendAfterSeconds ?? 60);
+      setInfoMsg(
+        res.message ||
+          `Código de 6 dígitos enviado pelo WhatsApp ${BTM_WHATSAPP_OFFICIAL_DISPLAY}.`
+      );
+    } catch {
+      setErrorMsg(
+        'Erro de conexão ao enviar o código no WhatsApp. Tente novamente.'
+      );
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleVerifyCode = async () => {
+    if (disabled || verifying) return;
+    setErrorMsg(null);
+
+    const cleanCode = codeInput.replace(/\D/g, '');
+    if (cleanCode.length !== 6) {
+      setErrorMsg('Digite os 6 números recebidos no seu WhatsApp.');
+      return;
+    }
+
+    setVerifying(true);
+    try {
+      const res = await verifyWhatsappOtpCode({
+        phone,
+        portal,
+        purpose,
+        code: cleanCode,
+      });
+
+      if (!res.ok || !res.verified || !res.verificationToken) {
+        setErrorMsg(
+          res.message || 'Código incorreto ou expirado. Tente novamente.'
+        );
+        return;
+      }
+
+      setErrorMsg(null);
+      setInfoMsg(res.message || 'WhatsApp confirmado com sucesso!');
+      onVerified({
+        verificationToken: res.verificationToken,
+        phoneKey: res.phoneCanonical || currentPhoneKey,
+        phoneDisplay: res.phoneDisplay || sentPhoneDisplay || phone,
+      });
+    } catch {
+      setErrorMsg('Erro de conexão ao validar o código. Tente novamente.');
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  return (
+    <div
+      className={`rounded-2xl border-2 p-4 space-y-3 transition-colors ${
+        isVerifiedForCurrentPhone
+          ? 'border-emerald-300 bg-emerald-50/70'
+          : 'border-emerald-200 bg-[#F4FBF6]'
+      }`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-xs font-extrabold text-emerald-900 flex items-center gap-1.5">
+            <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{title}</span>
+          </p>
+          <p className="text-[11px] text-neutral-600 mt-0.5 leading-relaxed">
+            {subtitle ||
+              `Enviaremos um código de 6 dígitos pelo WhatsApp oficial da BTM Food (${BTM_WHATSAPP_OFFICIAL_DISPLAY}) para confirmar seu número.`}
+          </p>
+        </div>
+        {isVerifiedForCurrentPhone && (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-extrabold shrink-0">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            Confirmado
+          </span>
+        )}
+      </div>
+
+      {isVerifiedForCurrentPhone ? (
+        <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-emerald-200 px-3 py-2.5">
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-emerald-800">
+              Código do WhatsApp confirmado!
+            </p>
+            <p className="text-[11px] text-neutral-600 truncate">
+              Número validado: {sentPhoneDisplay || phone}
+            </p>
+          </div>
+          <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button
+              type="button"
+              onClick={() => void handleSendCode()}
+              disabled={disabled || sending || cooldown > 0}
+              className="flex-1 h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              {sending ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  Enviando código...
+                </>
+              ) : cooldown > 0 ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Reenviar código em {cooldown}s
+                </>
+              ) : codeSent ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Reenviar código no WhatsApp
+                </>
+              ) : (
+                <>
+                  <Send className="w-3.5 h-3.5" />
+                  Enviar código de 6 dígitos no WhatsApp
+                </>
+              )}
+            </button>
+          </div>
+
+          {codeSent && (
+            <div className="space-y-2 pt-1">
+              <label className="block text-[11px] font-bold text-emerald-900">
+                Digite o código de 6 dígitos recebido no WhatsApp:
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={codeInput}
+                  onChange={(e) => {
+                    const onlyDigits = e.target.value.replace(/\D/g, '').slice(0, 6);
+                    setCodeInput(onlyDigits);
+                    if (errorMsg) setErrorMsg(null);
+                  }}
+                  placeholder="000000"
+                  disabled={disabled || verifying}
+                  className="flex-1 h-11 px-4 rounded-xl border-2 border-emerald-300 bg-white text-center text-lg font-mono font-black tracking-[0.35em] text-neutral-900 focus:outline-none focus:border-emerald-600"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleVerifyCode()}
+                  disabled={disabled || verifying || codeInput.replace(/\D/g, '').length !== 6}
+                  className="h-11 px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  {verifying ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      Validando...
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      {confirmButtonLabel}
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {infoMsg && !errorMsg && (
+            <div className="rounded-xl bg-white border border-emerald-200 px-3 py-2 text-[11px] font-semibold text-emerald-800">
+              {infoMsg}
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-[11px] font-bold text-red-700 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+};

@@ -4,7 +4,9 @@ import {
   ArrowLeft,
   Camera,
   CheckCircle2,
+  Lock,
   LogOut,
+  MessageCircle,
   RefreshCw,
   ShieldCheck,
   UserPlus,
@@ -21,7 +23,13 @@ import {
   preloadFaceModels,
   validateDriverSelfieBrowser,
 } from '../lib/browser-face-match';
+import {
+  BTM_WHATSAPP_OFFICIAL_DISPLAY,
+  consumeWhatsappOtpToken,
+  normalizeWhatsappDigitsKey,
+} from '../lib/whatsapp-otp-client';
 import { FaceCameraCapture } from './FaceCameraCapture';
+import { WhatsappOtpBox } from './WhatsappOtpBox';
 
 const VEHICLE_OPTIONS: Array<{ id: DriverVehicleType; label: string }> = [
   { id: 'MOTO', label: 'Moto' },
@@ -44,6 +52,7 @@ interface SecuritySessionStatus {
   entregadorId: number | null;
   entregadorNome?: string;
   entregadorEmail?: string;
+  entregadorTelefone?: string;
   hasOfficialFace?: boolean;
   hasFotoRosto?: boolean;
   fotoRosto?: string;
@@ -158,6 +167,12 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
   const [status, setStatus] = useState<SecuritySessionStatus | null>(null);
   const [selectedEntregadorId, setSelectedEntregadorId] = useState<number | null>(null);
 
+  // Etapa 1 obrigatória em TODO login do entregador: código de 6 dígitos no WhatsApp
+  const [fallbackWhatsappPhone, setFallbackWhatsappPhone] = useState('');
+  const [whatsappLoginToken, setWhatsappLoginToken] = useState<string | null>(null);
+  const [whatsappLoginPhoneKey, setWhatsappLoginPhoneKey] = useState<string | null>(null);
+
+  // Etapa 2 obrigatória: reconhecimento facial
   const [liveFoto, setLiveFoto] = useState('');
   const [captureSessionKey, setCaptureSessionKey] = useState(0);
   const [verifying, setVerifying] = useState(false);
@@ -168,6 +183,8 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
   // Cadastro rápido caso o usuário autenticado ainda não tenha documento em `entregadores`
   const [regNome, setRegNome] = useState('');
   const [regTelefone, setRegTelefone] = useState('');
+  const [regWhatsappToken, setRegWhatsappToken] = useState<string | null>(null);
+  const [regWhatsappPhoneKey, setRegWhatsappPhoneKey] = useState<string | null>(null);
   const [regCpf, setRegCpf] = useState('');
   const [regCidade, setRegCidade] = useState('');
   const [regTipoVeiculo, setRegTipoVeiculo] = useState<DriverVehicleType>('MOTO');
@@ -180,7 +197,6 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
 
   useEffect(() => {
     mountedRef.current = true;
-    // Pré-carrega os pesos neurais em segundo plano para acelerar a comparação facial
     void preloadFaceModels().catch(() => {});
     return () => {
       mountedRef.current = false;
@@ -207,6 +223,21 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
     return String(matchedLocalEntregador?.fotoRosto ?? '').trim();
   }, [status?.fotoRosto, matchedLocalEntregador?.fotoRosto]);
 
+  const registeredTelefone = useMemo(() => {
+    const fromStatus = String(status?.entregadorTelefone ?? '').trim();
+    if (fromStatus) return fromStatus;
+    return String(matchedLocalEntregador?.telefone ?? '').trim();
+  }, [status?.entregadorTelefone, matchedLocalEntregador?.telefone]);
+
+  const activeLoginWhatsapp = registeredTelefone || fallbackWhatsappPhone.trim();
+  const activeLoginWhatsappKey = normalizeWhatsappDigitsKey(activeLoginWhatsapp);
+  const isWhatsappStepDone = Boolean(
+    whatsappLoginToken &&
+      whatsappLoginPhoneKey &&
+      activeLoginWhatsappKey &&
+      whatsappLoginPhoneKey === activeLoginWhatsappKey
+  );
+
   const activeEntregadorNome =
     status?.entregadorNome || matchedLocalEntregador?.nome || userEmail;
 
@@ -224,7 +255,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
             `/api/entregador/security/session-status?${params.toString()}`
           ),
           STATUS_LOAD_TIMEOUT_MS,
-          'Tempo esgotado ao carregar dados do reconhecimento facial.'
+          'Tempo esgotado ao carregar dados de segurança do entregador.'
         );
         if (!mountedRef.current) return;
         setStatus(res);
@@ -233,7 +264,6 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
         }
       } catch (err) {
         if (!mountedRef.current) return;
-        // Se já temos o cadastro local do entregador em memória, não bloqueia a tela
         if (!matchedLocalEntregador) {
           setGeneralError(formatFriendlyFaceError(err));
         }
@@ -248,13 +278,21 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
 
   useEffect(() => {
     void loadStatus();
-    // Carrega uma vez na abertura da tela
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deviceId]);
 
   const runFaceComparison = useCallback(
     async (capturedPhoto: string) => {
       if (!activeEntregadorId || !capturedPhoto || verifyingRef.current) return;
+
+      // Bloqueio rígido: não permite concluir o login sem a Etapa 1 (WhatsApp) confirmada
+      if (!isWhatsappStepDone || !whatsappLoginToken || !activeLoginWhatsapp) {
+        setGeneralError(
+          'Confirme primeiro o código de 6 dígitos enviado no seu WhatsApp para liberar o reconhecimento facial.'
+        );
+        return;
+      }
+
       verifyingRef.current = true;
       setVerifying(true);
       setMismatchError(null);
@@ -265,7 +303,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
         const compactPhoto = await compressSelfieDataUrl(capturedPhoto, 420, 0.78);
         if (!mountedRef.current) return;
 
-        // Caso seja um cadastro antigo sem foto oficial no Firebase, valida que há um rosto e salva como foto oficial
+        // Etapa 2A: Cadastro antigo sem foto oficial no Firebase — valida rosto, consome token WhatsApp e salva foto oficial
         if (!registeredFoto) {
           const faceCheck = await runWithTimeout(
             validateDriverSelfieBrowser(compactPhoto),
@@ -277,6 +315,24 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
             setMismatchError(FACE_MISMATCH_MESSAGE);
             return;
           }
+
+          const whatsappConsume = await consumeWhatsappOtpToken({
+            phone: activeLoginWhatsapp,
+            portal: 'ENTREGADOR',
+            purpose: 'ENTREGADOR_LOGIN',
+            verificationToken: whatsappLoginToken,
+          });
+          if (!mountedRef.current) return;
+          if (!whatsappConsume.ok) {
+            setWhatsappLoginToken(null);
+            setWhatsappLoginPhoneKey(null);
+            setGeneralError(
+              whatsappConsume.message ||
+                'A confirmação do WhatsApp expirou. Peça e confirme um novo código.'
+            );
+            return;
+          }
+
           await runWithTimeout(
             apiFetch<{ ok: boolean; entregador: Entregador }>(
               '/api/entregador/security/save-official-face',
@@ -294,14 +350,14 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
             'Tempo esgotado ao salvar sua foto de verificação. Tente de novo.'
           );
           if (!mountedRef.current) return;
-          setSuccessMsg('Identidade confirmada! Entrando no app...');
+          setSuccessMsg('WhatsApp e reconhecimento facial confirmados! Entrando no app...');
           window.setTimeout(() => {
             if (mountedRef.current) onVerified(activeEntregadorId);
           }, 300);
           return;
         }
 
-        // Comparação facial real no navegador entre a foto capturada agora e a foto salva no cadastro
+        // Etapa 2B: Comparação facial real no navegador entre a foto capturada agora e a foto salva no cadastro
         const comparison = await runWithTimeout(
           compareDriverSelfiesBrowser(registeredFoto, compactPhoto),
           VERIFY_TOTAL_TIMEOUT_MS,
@@ -331,6 +387,24 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
           return;
         }
 
+        // Somente após o rosto bater, consome o token de uso único da Etapa 1 (WhatsApp) no servidor
+        const whatsappConsume = await consumeWhatsappOtpToken({
+          phone: activeLoginWhatsapp,
+          portal: 'ENTREGADOR',
+          purpose: 'ENTREGADOR_LOGIN',
+          verificationToken: whatsappLoginToken,
+        });
+        if (!mountedRef.current) return;
+        if (!whatsappConsume.ok) {
+          setWhatsappLoginToken(null);
+          setWhatsappLoginPhoneKey(null);
+          setGeneralError(
+            whatsappConsume.message ||
+              'A confirmação do WhatsApp expirou. Confirme um novo código de 6 dígitos para entrar.'
+          );
+          return;
+        }
+
         const res = await runWithTimeout(
           apiFetch<{ verified: boolean; entregador?: Entregador }>(
             '/api/entregador/security/verify-face',
@@ -354,7 +428,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
 
         if (!mountedRef.current) return;
         if (res.verified) {
-          setSuccessMsg('Identidade confirmada! Entrando no app...');
+          setSuccessMsg('WhatsApp e reconhecimento facial confirmados! Entrando no app...');
           window.setTimeout(() => {
             if (mountedRef.current) {
               onVerified(res.entregador?.id ?? activeEntregadorId);
@@ -373,10 +447,18 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
         }
       }
     },
-    [activeEntregadorId, apiFetch, deviceId, onVerified, registeredFoto]
+    [
+      activeEntregadorId,
+      activeLoginWhatsapp,
+      apiFetch,
+      deviceId,
+      isWhatsappStepDone,
+      onVerified,
+      registeredFoto,
+      whatsappLoginToken,
+    ]
   );
 
-  // Ao tirar a foto, exibe a foto capturada na hora com os botões "Confirmar e Entrar" e "Tirar de novo"
   const handlePhotoCaptured = (dataUrl: string) => {
     setLiveFoto(dataUrl);
     setMismatchError(null);
@@ -400,9 +482,23 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
     setMismatchError(null);
 
     if (!regNome.trim() || !regTelefone.trim()) {
-      setGeneralError('Preencha seu nome completo e telefone.');
+      setGeneralError('Preencha seu nome completo e WhatsApp.');
       return;
     }
+
+    const regPhoneKey = normalizeWhatsappDigitsKey(regTelefone);
+    if (
+      !regWhatsappToken ||
+      !regWhatsappPhoneKey ||
+      !regPhoneKey ||
+      regWhatsappPhoneKey !== regPhoneKey
+    ) {
+      setGeneralError(
+        'Confirme primeiro o código de 6 dígitos enviado no seu WhatsApp para continuar.'
+      );
+      return;
+    }
+
     if (!regFoto) {
       setGeneralError('Tire uma foto do rosto na hora com a câmera frontal para continuar.');
       return;
@@ -420,6 +516,22 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
         setGeneralError(
           faceCheck.reason ||
             'Nenhum rosto foi detectado na foto. Centralize seu rosto e tente de novo.'
+        );
+        return;
+      }
+
+      const whatsappConsume = await consumeWhatsappOtpToken({
+        phone: regTelefone.trim(),
+        portal: 'ENTREGADOR',
+        purpose: 'SIGNUP',
+        verificationToken: regWhatsappToken,
+      });
+      if (!whatsappConsume.ok) {
+        setRegWhatsappToken(null);
+        setRegWhatsappPhoneKey(null);
+        setGeneralError(
+          whatsappConsume.message ||
+            'Confirme novamente o código de 6 dígitos no seu WhatsApp.'
         );
         return;
       }
@@ -449,7 +561,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
 
       if (!mountedRef.current) return;
       if (res.verified && res.entregador?.id) {
-        setSuccessMsg('Cadastro e foto salvos com sucesso! Entrando no app...');
+        setSuccessMsg('WhatsApp, cadastro e foto confirmados! Entrando no app...');
         window.setTimeout(() => {
           if (mountedRef.current) onVerified(res.entregador.id);
         }, 300);
@@ -474,7 +586,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider bg-white/15 px-2.5 py-1 rounded-lg">
               <ShieldCheck className="w-3.5 h-3.5" />
-              Reconhecimento Facial
+              Dupla Verificação Obrigatória
             </span>
             {onBackHome && (
               <button
@@ -488,14 +600,12 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
             )}
           </div>
           <h1 className="text-2xl font-black tracking-tight">
-            Confirme sua identidade
+            Confirme seu acesso
           </h1>
           <p className="text-xs text-white/90 mt-1">
             {hasDriverRecord
-              ? registeredFoto
-                ? 'Tire uma foto do seu rosto agora e toque em "Confirmar e Entrar" para comparar com a foto do cadastro.'
-                : 'Tire sua foto oficial na hora com a câmera frontal para proteger sua conta de entregador.'
-              : 'Complete seus dados e tire sua foto oficial na hora para acessar o App Entregador.'}
+              ? 'Em todo login de entregador, confirme primeiro o código no WhatsApp e depois faça o reconhecimento facial.'
+              : 'Complete seus dados, confirme seu WhatsApp e tire sua foto oficial para acessar o App Entregador.'}
           </p>
         </div>
       </div>
@@ -507,7 +617,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
             <div className="py-12 text-center space-y-3">
               <RefreshCw className="w-8 h-8 text-[#FF6A00] animate-spin mx-auto" />
               <p className="text-sm font-extrabold text-neutral-800">
-                Preparando reconhecimento facial...
+                Preparando verificação de segurança...
               </p>
             </div>
           ) : hasDriverRecord ? (
@@ -524,132 +634,246 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
                   <p className="text-[11px] text-neutral-500 truncate">{userEmail}</p>
                 </div>
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#FF6A00] bg-[#FFF0E6] border border-[#FFD6BA] px-2.5 py-1 rounded-lg shrink-0">
-                  <Camera className="w-3.5 h-3.5" />
-                  Selfie
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  2 Etapas
                 </span>
               </div>
 
-              {!registeredFoto && !statusLoading && (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900">
-                  Seu cadastro ainda não tinha uma foto salva. Tire uma foto nítida do seu rosto agora com a câmera frontal e toque em <strong>Confirmar e Entrar</strong>.
-                </div>
-              )}
-
-              {/* Câmera frontal — mostra a foto tirada na hora */}
-              <FaceCameraCapture
-                key={captureSessionKey}
-                value={liveFoto}
-                onChange={handlePhotoCaptured}
-                title={liveFoto ? 'Foto capturada agora' : 'Câmera Frontal'}
-                subtitle={
-                  liveFoto
-                    ? 'Confira sua foto abaixo e toque em "Confirmar e Entrar" ou em "Tirar de novo".'
-                    : 'Centralize seu rosto em um local bem iluminado, sem óculos escuros ou boné.'
-                }
-                captureLabel="Tirar Foto"
-                autoStart={true}
-                disabled={verifying || Boolean(successMsg)}
-                hideRetakeButton={true}
-                allowGalleryFallback={false}
-              />
-
-              {/* Estado de comparação em andamento */}
-              {verifying && (
-                <div className="p-4 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] flex items-center gap-3">
-                  <RefreshCw className="w-5 h-5 text-[#FF6A00] animate-spin shrink-0" />
-                  <div>
-                    <p className="text-xs font-extrabold text-[#FF6A00]">
-                      Comparando sua foto com o cadastro...
+              {/* Indicador das 2 verificações obrigatórias */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div
+                  className={`rounded-xl border-2 px-3 py-2.5 flex items-center gap-2 ${
+                    isWhatsappStepDone
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                      : 'border-[#FF6A00] bg-[#FFF4EC] text-neutral-900'
+                  }`}
+                >
+                  {isWhatsappStepDone ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <MessageCircle className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wide opacity-75">
+                      1ª Etapa
                     </p>
-                    <p className="text-[11px] text-neutral-600">
-                      Aguarde alguns segundos enquanto validamos sua identidade.
-                    </p>
+                    <p className="text-xs font-black truncate">Código WhatsApp</p>
                   </div>
                 </div>
-              )}
 
-              {/* Sucesso */}
-              {successMsg && (
-                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center gap-3">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                  <p className="text-xs font-extrabold text-emerald-800">{successMsg}</p>
+                <div
+                  className={`rounded-xl border-2 px-3 py-2.5 flex items-center gap-2 ${
+                    isWhatsappStepDone
+                      ? 'border-[#FF6A00] bg-[#FFF4EC] text-neutral-900'
+                      : 'border-neutral-200 bg-neutral-50 text-neutral-400'
+                  }`}
+                >
+                  {isWhatsappStepDone ? (
+                    <Camera className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                  ) : (
+                    <Lock className="w-4 h-4 text-neutral-400 shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wide opacity-75">
+                      2ª Etapa
+                    </p>
+                    <p className="text-xs font-black truncate">Reconhecimento Facial</p>
+                  </div>
                 </div>
-              )}
+              </div>
 
-              {/* Erro exato quando a foto não confere */}
-              {mismatchError && !verifying && (
-                <div className="p-4 rounded-2xl bg-red-50 border-2 border-red-300 space-y-3">
-                  <div className="flex items-start gap-2.5">
-                    <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="text-sm font-black text-red-700">
-                        {mismatchError}
+              {/* ETAPA 1: Código no WhatsApp */}
+              <div className="space-y-2.5">
+                {registeredTelefone ? (
+                  <div className="rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-extrabold uppercase tracking-wide text-emerald-700">
+                        WhatsApp cadastrado
                       </p>
-                      <p className="text-xs text-red-600 mt-0.5">
-                        Tire uma nova foto em local bem iluminado olhando diretamente para a câmera.
+                      <p className="text-sm font-black text-neutral-900 truncate">
+                        {registeredTelefone}
                       </p>
                     </div>
+                    <span className="text-[10px] font-bold text-neutral-500 shrink-0">
+                      Envio por {BTM_WHATSAPP_OFFICIAL_DISPLAY}
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleRetry}
-                    className="w-full h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm"
-                  >
-                    <RefreshCw className="w-4 h-4" />
-                    Tirar de novo
-                  </button>
-                </div>
-              )}
+                ) : (
+                  <div className="space-y-1">
+                    <label className="block text-xs font-bold text-[#FF6A00]">
+                      Informe seu WhatsApp com DDD para receber o código *
+                    </label>
+                    <input
+                      type="tel"
+                      value={fallbackWhatsappPhone}
+                      onChange={(e) => setFallbackWhatsappPhone(e.target.value)}
+                      placeholder="(28) 99999-9999"
+                      disabled={isWhatsappStepDone || verifying}
+                      className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                    />
+                  </div>
+                )}
 
-              {/* Erro de conexão / permissão amigável (nunca trava a tela) */}
-              {generalError && !mismatchError && !verifying && (
-                <div className="p-4 rounded-2xl bg-red-50 border border-red-200 space-y-3">
-                  <div className="flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                    <p className="text-xs font-bold text-red-700">{generalError}</p>
+                <WhatsappOtpBox
+                  phone={activeLoginWhatsapp}
+                  portal="ENTREGADOR"
+                  purpose="ENTREGADOR_LOGIN"
+                  verifiedToken={whatsappLoginToken}
+                  verifiedPhoneKey={whatsappLoginPhoneKey}
+                  onVerified={({ verificationToken, phoneKey }) => {
+                    setWhatsappLoginToken(verificationToken);
+                    setWhatsappLoginPhoneKey(phoneKey);
+                    setGeneralError(null);
+                  }}
+                  onResetVerification={() => {
+                    setWhatsappLoginToken(null);
+                    setWhatsappLoginPhoneKey(null);
+                  }}
+                  disabled={verifying || Boolean(successMsg)}
+                  title="1º Código no WhatsApp *"
+                  subtitle={`Clique abaixo para receber o código de 6 dígitos pelo WhatsApp oficial BTM Food (${BTM_WHATSAPP_OFFICIAL_DISPLAY}).`}
+                  confirmButtonLabel="Confirmar código"
+                />
+              </div>
+
+              {/* ETAPA 2: Reconhecimento Facial (só libera após Etapa 1) */}
+              {!isWhatsappStepDone ? (
+                <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-4 flex items-start gap-3">
+                  <Lock className="w-5 h-5 text-neutral-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-extrabold text-neutral-700">
+                      2º Reconhecimento Facial bloqueado
+                    </p>
+                    <p className="text-[11px] text-neutral-500 mt-0.5 leading-relaxed">
+                      Digite e confirme primeiro o código de 6 dígitos enviado no seu WhatsApp para liberar a câmera do reconhecimento facial.
+                    </p>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {liveFoto && (
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {!registeredFoto && !statusLoading && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900">
+                      Seu cadastro ainda não tinha uma foto salva. Tire uma foto nítida do seu rosto agora com a câmera frontal e toque em <strong>Confirmar e Entrar</strong>.
+                    </div>
+                  )}
+
+                  <FaceCameraCapture
+                    key={captureSessionKey}
+                    value={liveFoto}
+                    onChange={handlePhotoCaptured}
+                    title={liveFoto ? '2º Foto capturada agora' : '2º Reconhecimento Facial'}
+                    subtitle={
+                      liveFoto
+                        ? 'Confira sua foto abaixo e toque em "Confirmar e Entrar" ou em "Tirar de novo".'
+                        : 'Centralize seu rosto em um local bem iluminado, sem óculos escuros ou boné.'
+                    }
+                    captureLabel="Tirar Foto"
+                    autoStart={true}
+                    disabled={verifying || Boolean(successMsg)}
+                    hideRetakeButton={true}
+                    allowGalleryFallback={false}
+                  />
+
+                  {verifying && (
+                    <div className="p-4 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] flex items-center gap-3">
+                      <RefreshCw className="w-5 h-5 text-[#FF6A00] animate-spin shrink-0" />
+                      <div>
+                        <p className="text-xs font-extrabold text-[#FF6A00]">
+                          Validando código do WhatsApp e reconhecimento facial...
+                        </p>
+                        <p className="text-[11px] text-neutral-600">
+                          Aguarde alguns segundos enquanto confirmamos sua identidade.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {successMsg && (
+                    <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center gap-3">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                      <p className="text-xs font-extrabold text-emerald-800">{successMsg}</p>
+                    </div>
+                  )}
+
+                  {mismatchError && !verifying && (
+                    <div className="p-4 rounded-2xl bg-red-50 border-2 border-red-300 space-y-3">
+                      <div className="flex items-start gap-2.5">
+                        <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                        <div>
+                          <p className="text-sm font-black text-red-700">
+                            {mismatchError}
+                          </p>
+                          <p className="text-xs text-red-600 mt-0.5">
+                            Tire uma nova foto em local bem iluminado olhando diretamente para a câmera.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRetry}
+                        className="w-full h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm"
+                      >
+                        <RefreshCw className="w-4 h-4" />
+                        Tirar de novo
+                      </button>
+                    </div>
+                  )}
+
+                  {generalError && !mismatchError && !verifying && (
+                    <div className="p-4 rounded-2xl bg-red-50 border border-red-200 space-y-3">
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                        <p className="text-xs font-bold text-red-700">{generalError}</p>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {liveFoto && (
+                          <button
+                            type="button"
+                            onClick={() => void runFaceComparison(liveFoto)}
+                            className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2"
+                          >
+                            <ShieldCheck className="w-4 h-4" />
+                            Confirmar e Entrar
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleRetry}
+                          className="w-full h-11 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-2"
+                        >
+                          <RefreshCw className="w-4 h-4" />
+                          Tirar de novo
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {liveFoto && !verifying && !mismatchError && !generalError && !successMsg && (
+                    <div className="space-y-2.5">
                       <button
                         type="button"
                         onClick={() => void runFaceComparison(liveFoto)}
-                        className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2"
+                        className="w-full h-12 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
                       >
                         <ShieldCheck className="w-4 h-4" />
                         Confirmar e Entrar
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleRetry}
-                      className="w-full h-11 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-2"
-                    >
-                      <RefreshCw className="w-4 h-4" />
-                      Tirar de novo
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={handleRetry}
+                        className="w-full h-11 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <RefreshCw className="w-4 h-4" />
+                        Tirar de novo
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* Botões principais após tirar a foto: "Confirmar e Entrar" e "Tirar de novo" */}
-              {liveFoto && !verifying && !mismatchError && !generalError && !successMsg && (
-                <div className="space-y-2.5">
-                  <button
-                    type="button"
-                    onClick={() => void runFaceComparison(liveFoto)}
-                    className="w-full h-12 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-                  >
-                    <ShieldCheck className="w-4 h-4" />
-                    Confirmar e Entrar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRetry}
-                    className="w-full h-11 rounded-xl bg-white hover:bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <RefreshCw className="w-4 h-4" />
-                    Tirar de novo
-                  </button>
+              {generalError && !isWhatsappStepDone && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                  {generalError}
                 </div>
               )}
             </div>
@@ -659,7 +883,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
               <div className="p-3 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-xs font-semibold text-neutral-800 flex items-start gap-2">
                 <UserPlus className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
                 <span>
-                  Complete seu perfil de entregador para <strong>{userEmail}</strong> e tire sua foto oficial.
+                  Complete seu perfil de entregador para <strong>{userEmail}</strong>, confirme seu WhatsApp e tire sua foto oficial.
                 </span>
               </div>
 
@@ -677,7 +901,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
                   required
                   value={regTelefone}
                   onChange={(e) => setRegTelefone(e.target.value)}
-                  placeholder="WhatsApp / Telefone *"
+                  placeholder="WhatsApp com DDD *"
                   className="h-10 px-3 rounded-xl border border-neutral-300 text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
                 />
                 <input
@@ -716,14 +940,34 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
                 />
               </div>
 
+              <WhatsappOtpBox
+                phone={regTelefone}
+                portal="ENTREGADOR"
+                purpose="SIGNUP"
+                verifiedToken={regWhatsappToken}
+                verifiedPhoneKey={regWhatsappPhoneKey}
+                onVerified={({ verificationToken, phoneKey }) => {
+                  setRegWhatsappToken(verificationToken);
+                  setRegWhatsappPhoneKey(phoneKey);
+                  setGeneralError(null);
+                }}
+                onResetVerification={() => {
+                  setRegWhatsappToken(null);
+                  setRegWhatsappPhoneKey(null);
+                }}
+                disabled={regSubmitting}
+                title="1º Confirmação por WhatsApp *"
+                subtitle={`Enviaremos um código de 6 dígitos pelo WhatsApp oficial BTM Food (${BTM_WHATSAPP_OFFICIAL_DISPLAY}).`}
+              />
+
               <FaceCameraCapture
                 value={regFoto}
                 onChange={setRegFoto}
-                title="Foto Oficial do Cadastro *"
+                title="2º Foto Oficial do Cadastro *"
                 subtitle="Tire a foto na hora com a câmera frontal. Esta foto será salva para confirmar sua identidade nos próximos logins."
                 captureLabel="Tirar Foto"
                 retakeLabel="Tirar de novo"
-                autoStart={true}
+                autoStart={false}
                 disabled={regSubmitting}
                 allowGalleryFallback={false}
               />
@@ -742,7 +986,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
 
               <button
                 type="submit"
-                disabled={regSubmitting || !regFoto}
+                disabled={regSubmitting || !regFoto || !regWhatsappToken}
                 className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
               >
                 {regSubmitting ? (
@@ -763,7 +1007,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
           {/* Rodapé: sair */}
           <div className="mt-auto pt-4 border-t border-neutral-100 flex items-center justify-between">
             <span className="text-[11px] text-neutral-400">
-              Verificação biométrica BTM Food
+              Segurança BTM Food · WhatsApp + Biometria
             </span>
             <button
               type="button"

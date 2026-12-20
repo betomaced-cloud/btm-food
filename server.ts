@@ -65,6 +65,15 @@ import {
   getZeComeiaVoiceWav,
   isValidZeComeiaEvent,
 } from './src/lib/ze-comeia-tts-server.ts';
+import {
+  BTM_WHATSAPP_OFFICIAL_DISPLAY,
+  consumeWhatsappVerifiedToken,
+  getWhatsappProviderStatus,
+  normalizeWhatsappPortal,
+  normalizeWhatsappPurpose,
+  requestWhatsappOtp,
+  verifyWhatsappOtp,
+} from './src/lib/whatsapp-otp-server.ts';
 import type {
   SupportCategoryId,
   SupportChatTurn,
@@ -1596,6 +1605,100 @@ app.post('/api/auth/cliente-reset-email/confirm', async (req, res) => {
       error instanceof Error ? error.message : 'Erro ao trocar a senha.';
     res.status(status).json({ error: message });
   }
+});
+
+// ================= WHATSAPP 6-DIGIT OTP (+55 28 99914-3389) =================
+app.get('/api/whatsapp-otp/status', (_req, res) => {
+  res.json(getWhatsappProviderStatus());
+});
+
+app.post('/api/whatsapp-otp/send', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
+  const portal = normalizeWhatsappPortal(req.body?.portal);
+  const purpose = normalizeWhatsappPurpose(req.body?.purpose);
+  if (!portal || !purpose) {
+    res.status(400).json({
+      error: 'Aplicativo ou finalidade de código WhatsApp inválida.',
+      senderDisplay: BTM_WHATSAPP_OFFICIAL_DISPLAY,
+    });
+    return;
+  }
+  const clientIp =
+    (typeof req.headers['x-forwarded-for'] === 'string'
+      ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
+      : '') ||
+    req.socket?.remoteAddress ||
+    'unknown';
+  try {
+    const result = await requestWhatsappOtp({
+      phone: String(req.body?.phone ?? ''),
+      portal,
+      purpose,
+      clientIp,
+    });
+    res.status(result.status).json(result);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Erro ao enviar código pelo WhatsApp.';
+    res.status(500).json({
+      ok: false,
+      senderDisplay: BTM_WHATSAPP_OFFICIAL_DISPLAY,
+      message,
+      error: message,
+    });
+  }
+});
+
+app.post('/api/whatsapp-otp/verify', (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
+  const portal = normalizeWhatsappPortal(req.body?.portal);
+  const purpose = normalizeWhatsappPurpose(req.body?.purpose);
+  if (!portal || !purpose) {
+    res.status(400).json({
+      ok: false,
+      verified: false,
+      message: 'Aplicativo ou finalidade de código WhatsApp inválida.',
+    });
+    return;
+  }
+  const result = verifyWhatsappOtp({
+    phone: String(req.body?.phone ?? ''),
+    portal,
+    purpose,
+    code: String(req.body?.code ?? ''),
+  });
+  res.status(result.status).json(result);
+});
+
+app.post('/api/whatsapp-otp/consume', (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
+  const portal = normalizeWhatsappPortal(req.body?.portal);
+  const purpose = normalizeWhatsappPurpose(req.body?.purpose);
+  if (!portal || !purpose) {
+    res.status(400).json({
+      ok: false,
+      message: 'Aplicativo ou finalidade de código WhatsApp inválida.',
+    });
+    return;
+  }
+  const result = consumeWhatsappVerifiedToken({
+    phone: String(req.body?.phone ?? ''),
+    portal,
+    purpose,
+    verificationToken: String(req.body?.verificationToken ?? ''),
+  });
+  res.status(result.ok ? 200 : 400).json(result);
 });
 
 app.get('/api/auth/adm-first-setup-status', async (_req, res) => {
