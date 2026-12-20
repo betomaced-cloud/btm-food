@@ -27,6 +27,7 @@ import {
 import {
   BTM_WHATSAPP_OFFICIAL_DISPLAY,
   consumeWhatsappOtpToken,
+  formatBrazilianWhatsappFull,
   normalizeWhatsappDigitsKey,
 } from '../lib/whatsapp-otp-client';
 import { FaceCameraCapture } from './FaceCameraCapture';
@@ -230,6 +231,11 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
     if (fromStatus) return fromStatus;
     return String(matchedLocalEntregador?.telefone ?? '').trim();
   }, [status?.entregadorTelefone, matchedLocalEntregador?.telefone]);
+
+  const registeredTelefoneFormatted = useMemo(
+    () => formatBrazilianWhatsappFull(registeredTelefone),
+    [registeredTelefone]
+  );
 
   const activeLoginWhatsapp = registeredTelefone || fallbackWhatsappPhone.trim();
   const activeLoginWhatsappKey = normalizeWhatsappDigitsKey(activeLoginWhatsapp);
@@ -656,13 +662,15 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
                   </span>
                 </div>
 
-                {registeredTelefone && (
-                  <div className="pt-2 mt-1 border-t border-[#FFD6BA]/60 flex items-center justify-between gap-2 text-xs">
-                    <span className="font-bold text-neutral-800 inline-flex items-center gap-1.5 truncate">
+                {registeredTelefoneFormatted && (
+                  <div className="pt-2 mt-1 border-t border-[#FFD6BA]/60 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
+                    <span className="font-bold text-neutral-800 inline-flex items-center gap-1.5 whitespace-nowrap">
                       <Phone className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
-                      <span>WhatsApp: {registeredTelefone}</span>
+                      <span className="tabular-nums">
+                        WhatsApp: {registeredTelefoneFormatted}
+                      </span>
                     </span>
-                    <span className="text-[10px] font-semibold text-neutral-500 shrink-0">
+                    <span className="text-[10px] font-semibold text-neutral-500 whitespace-nowrap">
                       Oficial {BTM_WHATSAPP_OFFICIAL_DISPLAY}
                     </span>
                   </div>
@@ -750,6 +758,7 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
                 }}
                 disabled={verifying || Boolean(successMsg)}
                 tone="orange"
+                variant="driver-login"
                 title="1ª Etapa · Código no WhatsApp"
                 subtitle={`Envie e confirme o código de 6 dígitos enviado pelo WhatsApp oficial BTM Food (${BTM_WHATSAPP_OFFICIAL_DISPLAY}).`}
                 confirmButtonLabel="Confirmar código"

@@ -7514,6 +7514,7 @@ export async function getEntregadorSecurityStatus(params: {
     entregadorId: entRow.id,
     entregadorNome: entRow.nome,
     entregadorEmail: entRow.email || emailNorm,
+    entregadorTelefone: entRow.telefone || '',
     hasOfficialFace: Boolean(entRow.fotoRosto && entRow.fotoRosto.trim()),
     isNewDevice,
     deviceAlreadyConfirmed,
