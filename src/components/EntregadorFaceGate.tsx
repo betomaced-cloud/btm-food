@@ -30,6 +30,7 @@ import {
 } from '../lib/whatsapp-otp-client';
 import { FaceCameraCapture } from './FaceCameraCapture';
 import { WhatsappOtpBox } from './WhatsappOtpBox';
+import entregadorMotoboyBg from '../assets/images/entregador_motoboy_btm_1797771051444.jpg';
 
 const VEHICLE_OPTIONS: Array<{ id: DriverVehicleType; label: string }> = [
   { id: 'MOTO', label: 'Moto' },
@@ -579,12 +580,24 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
   const hasDriverRecord = Boolean(activeEntregadorId);
 
   return (
-    <div className="fixed inset-0 z-[95] min-h-[100dvh] w-full overflow-y-auto bg-white flex flex-col">
+    <div className="fixed inset-0 z-[95] min-h-[100dvh] w-full overflow-y-auto bg-[#2B1004] flex flex-col">
+      {/* Fundo 4K de motoboy BTM com leve desfoque e contraste laranja */}
+      <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden bg-gradient-to-br from-[#431407] via-[#9A3412] to-[#EA580C]">
+        <img
+          src={entregadorMotoboyBg}
+          alt="Motoboy entregador da BTM Food"
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover object-center blur-[3px] scale-105"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#2B1004]/72 via-[#6B2409]/56 to-[#2A1005]/78" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(255,106,0,0.28)_0%,rgba(28,10,3,0.42)_72%)]" />
+      </div>
+
       {/* Cabeçalho em tela cheia */}
-      <div className="w-full bg-gradient-to-br from-[#FF6A00] to-[#E55F00] text-white px-5 pt-6 pb-5 shadow-sm shrink-0">
+      <div className="relative z-10 w-full bg-gradient-to-br from-[#FF6A00]/95 via-[#F05A00]/95 to-[#D94A00]/95 backdrop-blur-md text-white px-5 pt-6 pb-5 border-b border-white/20 shadow-lg shadow-black/20 shrink-0">
         <div className="w-full max-w-lg mx-auto">
           <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider bg-white/15 px-2.5 py-1 rounded-lg">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider bg-white/18 border border-white/20 px-2.5 py-1 rounded-lg">
               <ShieldCheck className="w-3.5 h-3.5" />
               Dupla Verificação Obrigatória
             </span>
@@ -592,17 +605,17 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
               <button
                 type="button"
                 onClick={onBackHome}
-                className="text-xs font-bold text-white/90 hover:text-white inline-flex items-center gap-1"
+                className="text-xs font-bold text-white/90 hover:text-white inline-flex items-center gap-1 cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 Voltar
               </button>
             )}
           </div>
-          <h1 className="text-2xl font-black tracking-tight">
+          <h1 className="font-display text-2xl font-black tracking-tight">
             Confirme seu acesso
           </h1>
-          <p className="text-xs text-white/90 mt-1">
+          <p className="text-xs text-orange-50/95 mt-1 leading-relaxed">
             {hasDriverRecord
               ? 'Em todo login de entregador, confirme primeiro o código no WhatsApp e depois faça o reconhecimento facial.'
               : 'Complete seus dados, confirme seu WhatsApp e tire sua foto oficial para acessar o App Entregador.'}
@@ -610,9 +623,9 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
         </div>
       </div>
 
-      {/* Corpo em tela cheia */}
-      <div className="flex-1 w-full flex flex-col">
-        <div className="flex-1 w-full max-w-lg mx-auto px-5 py-5 flex flex-col gap-4">
+      {/* Corpo sobre o fundo 4K */}
+      <div className="relative z-10 flex-1 w-full flex flex-col justify-center px-4 py-6 sm:px-5 sm:py-8">
+        <div className="w-full max-w-lg mx-auto bg-white/94 backdrop-blur-xl rounded-[28px] border border-white/80 shadow-2xl shadow-black/35 p-5 sm:p-6 flex flex-col gap-4">
           {statusLoading && !hasDriverRecord ? (
             <div className="py-12 text-center space-y-3">
               <RefreshCw className="w-8 h-8 text-[#FF6A00] animate-spin mx-auto" />
@@ -623,17 +636,17 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
           ) : hasDriverRecord ? (
             <div className="space-y-4">
               {/* Identificação do entregador autenticado */}
-              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-neutral-50 border border-neutral-200">
+              <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-gradient-to-r from-[#FFF7F2] to-white border border-[#FFD6BA] shadow-xs">
                 <div className="min-w-0">
-                  <p className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">
+                  <p className="text-[11px] font-extrabold text-[#C2410C] uppercase tracking-wide">
                     Entregador autenticado
                   </p>
-                  <p className="text-sm font-extrabold text-neutral-900 truncate">
+                  <p className="text-sm font-black text-neutral-900 truncate mt-0.5">
                     {activeEntregadorNome}
                   </p>
-                  <p className="text-[11px] text-neutral-500 truncate">{userEmail}</p>
+                  <p className="text-[11px] font-medium text-neutral-600 truncate">{userEmail}</p>
                 </div>
-                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#FF6A00] bg-[#FFF0E6] border border-[#FFD6BA] px-2.5 py-1 rounded-lg shrink-0">
+                <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#FF6A00] bg-[#FFF0E6] border border-[#FFB88A] px-2.5 py-1.5 rounded-xl shrink-0">
                   <ShieldCheck className="w-3.5 h-3.5" />
                   2 Etapas
                 </span>
@@ -642,10 +655,10 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
               {/* Indicador das 2 verificações obrigatórias */}
               <div className="grid grid-cols-2 gap-2.5">
                 <div
-                  className={`rounded-xl border-2 px-3 py-2.5 flex items-center gap-2 ${
+                  className={`rounded-2xl border-2 px-3.5 py-3 flex items-center gap-2.5 shadow-xs ${
                     isWhatsappStepDone
                       ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                      : 'border-[#FF6A00] bg-[#FFF4EC] text-neutral-900'
+                      : 'border-[#FF6A00] bg-gradient-to-br from-[#FFF4EC] to-[#FFE8D6]/70 text-neutral-900'
                   }`}
                 >
                   {isWhatsappStepDone ? (
@@ -654,47 +667,47 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
                     <MessageCircle className="w-4 h-4 text-[#FF6A00] shrink-0" />
                   )}
                   <div className="min-w-0">
-                    <p className="text-[10px] font-extrabold uppercase tracking-wide opacity-75">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wide text-[#C2410C]">
                       1ª Etapa
                     </p>
-                    <p className="text-xs font-black truncate">Código WhatsApp</p>
+                    <p className="text-xs font-black truncate text-neutral-900">Código WhatsApp</p>
                   </div>
                 </div>
 
                 <div
-                  className={`rounded-xl border-2 px-3 py-2.5 flex items-center gap-2 ${
+                  className={`rounded-2xl border-2 px-3.5 py-3 flex items-center gap-2.5 shadow-xs ${
                     isWhatsappStepDone
-                      ? 'border-[#FF6A00] bg-[#FFF4EC] text-neutral-900'
-                      : 'border-neutral-200 bg-neutral-50 text-neutral-400'
+                      ? 'border-[#FF6A00] bg-gradient-to-br from-[#FFF4EC] to-[#FFE8D6]/70 text-neutral-900'
+                      : 'border-[#FFD6BA] bg-[#FFF9F5] text-neutral-600'
                   }`}
                 >
                   {isWhatsappStepDone ? (
                     <Camera className="w-4 h-4 text-[#FF6A00] shrink-0" />
                   ) : (
-                    <Lock className="w-4 h-4 text-neutral-400 shrink-0" />
+                    <Lock className="w-4 h-4 text-[#EA580C]/70 shrink-0" />
                   )}
                   <div className="min-w-0">
-                    <p className="text-[10px] font-extrabold uppercase tracking-wide opacity-75">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wide text-[#C2410C]/80">
                       2ª Etapa
                     </p>
-                    <p className="text-xs font-black truncate">Reconhecimento Facial</p>
+                    <p className="text-xs font-black truncate text-neutral-800">Reconhecimento Facial</p>
                   </div>
                 </div>
               </div>
 
-              {/* ETAPA 1: Código no WhatsApp */}
+              {/* Card WhatsApp cadastrado */}
               <div className="space-y-2.5">
                 {registeredTelefone ? (
-                  <div className="rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <div className="rounded-2xl border border-[#FFD6BA] bg-gradient-to-r from-[#FFF8F3] to-white px-4 py-3 flex items-center justify-between gap-2 shadow-xs">
                     <div className="min-w-0">
-                      <p className="text-[10px] font-extrabold uppercase tracking-wide text-emerald-700">
+                      <p className="text-[10px] font-extrabold uppercase tracking-wide text-[#EA580C]">
                         WhatsApp cadastrado
                       </p>
-                      <p className="text-sm font-black text-neutral-900 truncate">
+                      <p className="text-sm font-black text-neutral-900 truncate mt-0.5">
                         {registeredTelefone}
                       </p>
                     </div>
-                    <span className="text-[10px] font-bold text-neutral-500 shrink-0">
+                    <span className="text-[10px] font-bold text-neutral-600 bg-[#FFF0E6] border border-[#FFD6BA] px-2.5 py-1 rounded-lg shrink-0">
                       Envio por {BTM_WHATSAPP_OFFICIAL_DISPLAY}
                     </span>
                   </div>
@@ -713,43 +726,10 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
                     />
                   </div>
                 )}
-
-                <WhatsappOtpBox
-                  phone={activeLoginWhatsapp}
-                  portal="ENTREGADOR"
-                  purpose="ENTREGADOR_LOGIN"
-                  verifiedToken={whatsappLoginToken}
-                  verifiedPhoneKey={whatsappLoginPhoneKey}
-                  onVerified={({ verificationToken, phoneKey }) => {
-                    setWhatsappLoginToken(verificationToken);
-                    setWhatsappLoginPhoneKey(phoneKey);
-                    setGeneralError(null);
-                  }}
-                  onResetVerification={() => {
-                    setWhatsappLoginToken(null);
-                    setWhatsappLoginPhoneKey(null);
-                  }}
-                  disabled={verifying || Boolean(successMsg)}
-                  title="1º Código no WhatsApp *"
-                  subtitle={`Clique abaixo para receber o código de 6 dígitos pelo WhatsApp oficial BTM Food (${BTM_WHATSAPP_OFFICIAL_DISPLAY}).`}
-                  confirmButtonLabel="Confirmar código"
-                />
               </div>
 
-              {/* ETAPA 2: Reconhecimento Facial (só libera após Etapa 1) */}
-              {!isWhatsappStepDone ? (
-                <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-4 flex items-start gap-3">
-                  <Lock className="w-5 h-5 text-neutral-400 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-xs font-extrabold text-neutral-700">
-                      2º Reconhecimento Facial bloqueado
-                    </p>
-                    <p className="text-[11px] text-neutral-500 mt-0.5 leading-relaxed">
-                      Digite e confirme primeiro o código de 6 dígitos enviado no seu WhatsApp para liberar a câmera do reconhecimento facial.
-                    </p>
-                  </div>
-                </div>
-              ) : (
+              {/* ETAPA 2: Reconhecimento Facial */}
+              {isWhatsappStepDone && (
                 <div className="space-y-4">
                   {!registeredFoto && !statusLoading && (
                     <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900">
@@ -1005,14 +985,14 @@ export const EntregadorFaceGate: React.FC<EntregadorFaceGateProps> = ({
           )}
 
           {/* Rodapé: sair */}
-          <div className="mt-auto pt-4 border-t border-neutral-100 flex items-center justify-between">
-            <span className="text-[11px] text-neutral-400">
+          <div className="mt-2 pt-4 border-t border-[#FFD6BA]/70 flex items-center justify-between">
+            <span className="text-[11px] font-semibold text-neutral-500">
               Segurança BTM Food · WhatsApp + Biometria
             </span>
             <button
               type="button"
               onClick={onSignOut}
-              className="text-xs font-bold text-neutral-500 hover:text-red-600 inline-flex items-center gap-1 cursor-pointer"
+              className="text-xs font-extrabold text-[#EA580C] hover:text-red-600 inline-flex items-center gap-1 cursor-pointer transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
               Sair
