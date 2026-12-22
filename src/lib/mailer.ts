@@ -406,6 +406,192 @@ export async function sendVerificationCodeEmail(params: {
   }
 }
 
+export const DEFAULT_RESEND_FROM = 'BTMFood <nao-responder@btmfood.com.br>';
+const RESEND_FALLBACK_FROM = 'BTMFood <onboarding@resend.dev>';
+const RESEND_USER_ERROR_MSG = 'Não foi possível enviar agora, tente novamente';
+
+function getResendConfig() {
+  const apiKey = cleanEnvValue(process.env.RESEND_API_KEY);
+  const explicitFrom = cleanEnvValue(process.env.RESEND_FROM);
+  const from = explicitFrom
+    ? explicitFrom.includes('<')
+      ? explicitFrom
+      : `BTMFood <${explicitFrom}>`
+    : DEFAULT_RESEND_FROM;
+  return {
+    apiKey,
+    from,
+    hasExplicitFrom: Boolean(explicitFrom),
+    configured: Boolean(apiKey),
+  };
+}
+
+export function isResendConfigured(): boolean {
+  return getResendConfig().configured;
+}
+
+export async function verifyResendEmailConfig(): Promise<{
+  ok: boolean;
+  provider: 'resend';
+  resendConfigured: boolean;
+  smtpConfigured: boolean;
+  from: string;
+  keyPrefix?: string;
+  verifiedDomains?: string[];
+  errorCode?: string;
+  errorMessage?: string;
+}> {
+  const cfg = getResendConfig();
+  const base = {
+    provider: 'resend' as const,
+    resendConfigured: cfg.configured,
+    smtpConfigured: cfg.configured,
+    from: cfg.from,
+    keyPrefix: cfg.apiKey ? `${cfg.apiKey.slice(0, 3)}***` : undefined,
+  };
+
+  if (!cfg.configured) {
+    return {
+      ...base,
+      ok: false,
+      errorCode: 'RESEND_NOT_CONFIGURED',
+      errorMessage: 'RESEND_API_KEY não configurada nas Secrets do servidor.',
+    };
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const resp = await fetch('https://api.resend.com/domains', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${cfg.apiKey}`,
+      },
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+
+    const body = (await resp.json().catch(() => null)) as
+      | { data?: Array<{ name?: string; status?: string }>; message?: string; name?: string }
+      | null;
+
+    if (!resp.ok) {
+      // Keys with send-only permission return 401/403 on GET /domains ("restricted_api_key") even though POST /emails works
+      if (
+        body?.name === 'restricted_api_key' ||
+        /restricted to only send emails/i.test(String(body?.message || ''))
+      ) {
+        return {
+          ...base,
+          ok: true,
+          verifiedDomains: [],
+        };
+      }
+      return {
+        ...base,
+        ok: false,
+        errorCode: `RESEND_${resp.status}`,
+        errorMessage: sanitizeSmtpErrorDetail(
+          String(body?.message || `HTTP ${resp.status}`),
+          cfg.apiKey
+        ),
+      };
+    }
+
+    const verifiedDomains = Array.isArray(body?.data)
+      ? body.data
+          .filter((d) => String(d?.status ?? '').toLowerCase() === 'verified')
+          .map((d) => String(d?.name ?? '').trim())
+          .filter(Boolean)
+      : [];
+
+    return {
+      ...base,
+      ok: true,
+      verifiedDomains,
+    };
+  } catch (err) {
+    return {
+      ...base,
+      ok: false,
+      errorCode: 'RESEND_NETWORK_ERROR',
+      errorMessage: sanitizeSmtpErrorDetail(
+        err instanceof Error ? err.message : String(err),
+        cfg.apiKey
+      ),
+    };
+  }
+}
+
+async function postResendEmail(params: {
+  apiKey: string;
+  from: string;
+  to: string;
+  replyTo: string;
+  subject: string;
+  text: string;
+  html: string;
+}): Promise<{
+  ok: boolean;
+  status: number;
+  id?: string;
+  errorName?: string;
+  errorMessage?: string;
+}> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
+  try {
+    const resp = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: params.from,
+        to: [params.to],
+        reply_to: params.replyTo,
+        subject: params.subject,
+        text: params.text,
+        html: params.html,
+      }),
+      signal: controller.signal,
+    });
+    const body = (await resp.json().catch(() => null)) as
+      | { id?: string; name?: string; message?: string; statusCode?: number }
+      | null;
+
+    if (!resp.ok) {
+      return {
+        ok: false,
+        status: resp.status,
+        errorName: String(body?.name ?? `HTTP_${resp.status}`),
+        errorMessage: sanitizeSmtpErrorDetail(
+          String(body?.message || `Resend HTTP ${resp.status}`),
+          params.apiKey
+        ),
+      };
+    }
+
+    return {
+      ok: true,
+      status: resp.status,
+      id: typeof body?.id === 'string' ? body.id : undefined,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      errorName: 'NETWORK_ERROR',
+      errorMessage: sanitizeSmtpErrorDetail(
+        err instanceof Error ? err.message : String(err),
+        params.apiKey
+      ),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function sendClienteEmailOtpCode(params: {
   to: string;
   code: string;
@@ -413,33 +599,27 @@ export async function sendClienteEmailOtpCode(params: {
   portalLabel?: string;
 }): Promise<{
   sent: boolean;
+  provider: 'resend';
+  resendConfigured: boolean;
   smtpConfigured: boolean;
-  smtpHost?: string;
-  smtpPort?: number;
-  smtpResponse?: string;
+  resendId?: string;
   errorCode?: string;
   errorMessage?: string;
 }> {
-  const cfg = getSmtpConfig();
-  if (!cfg.host || !cfg.user || !cfg.pass) {
-    const missing = [!cfg.user ? 'SMTP_USER' : '', !cfg.pass ? 'SMTP_PASS' : '']
-      .filter(Boolean)
-      .join(', ');
-    const msg = `Envio de e-mail não configurado no servidor: faltando ${
-      missing || 'SMTP_PASS'
-    } nas Secrets.`;
-    console.error('[SMTP OTP Config Missing]', msg);
+  const cfg = getResendConfig();
+  if (!cfg.configured) {
+    console.error(
+      '[Resend OTP Error] RESEND_API_KEY não configurada nas Secrets do servidor.'
+    );
     return {
       sent: false,
+      provider: 'resend',
+      resendConfigured: false,
       smtpConfigured: false,
-      smtpHost: cfg.host,
-      smtpPort: cfg.port,
-      errorCode: 'SMTP_NOT_CONFIGURED',
-      errorMessage: msg,
+      errorCode: 'RESEND_NOT_CONFIGURED',
+      errorMessage: RESEND_USER_ERROR_MSG,
     };
   }
-
-  const transporter = createSmtpTransporter(cfg);
 
   const cleanCode = String(params.code ?? '').replace(/\D/g, '').slice(0, 6);
   const digitCount = cleanCode.length || 4;
@@ -447,17 +627,21 @@ export async function sendClienteEmailOtpCode(params: {
   const cleanPortalLabel = String(params.portalLabel ?? '').trim();
   const portalSuffix = cleanPortalLabel ? ` (${cleanPortalLabel})` : '';
   const subject =
-    params.purpose === 'ENTREGADOR_LOGIN'
+    params.purpose === 'PASSWORD_RESET'
+      ? `Seu código de recuperação BTMFood é ${cleanCode}`
+      : params.purpose === 'ENTREGADOR_LOGIN'
       ? `Seu código de acesso BTM Food Entregador é ${cleanCode}`
       : params.purpose === 'CLIENTE_LOGIN'
       ? `Seu código de acesso BTMFood é ${cleanCode}`
-      : `Seu código BTM Food é ${cleanCode}`;
+      : `Seu código BTMFood é ${cleanCode}`;
   const text =
-    params.purpose === 'ENTREGADOR_LOGIN'
-      ? `Seu código de verificação para entrar no App Entregador BTM Food é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`
+    params.purpose === 'PASSWORD_RESET'
+      ? `Seu código de 4 dígitos para recuperar sua senha no BTMFood${portalSuffix} é: ${cleanCode}. Este código expira em 10 minutos. Não compartilhe com ninguém.`
+      : params.purpose === 'ENTREGADOR_LOGIN'
+      ? `Seu código de verificação para entrar no App Entregador BTMFood é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`
       : params.purpose === 'CLIENTE_LOGIN'
       ? `Seu código de 4 dígitos para entrar no BTMFood é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`
-      : `Seu código do BTM Food${portalSuffix} é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`;
+      : `Seu código do BTMFood${portalSuffix} é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`;
   const subtitle =
     params.purpose === 'PASSWORD_RESET'
       ? `Use o código de ${digitCount} dígitos abaixo para recuperar a senha da sua conta no BTMFood:`
@@ -479,88 +663,68 @@ export async function sendClienteEmailOtpCode(params: {
       <p style="color:#333333;font-size:13px;line-height:1.5;margin:14px 0 0;">
         Seu código do BTMFood é: <strong>${safeCode}</strong>. Vale por 10 minutos. Não compartilhe com ninguém.
       </p>
-      <p style="color:#6B7280;font-size:11px;margin-top:16px;">Enviado por BTMFood (${escapeHtml(
-        cfg.user
-      )}). Se você não solicitou este código, ignore este e-mail.</p>
+      <p style="color:#6B7280;font-size:11px;margin-top:16px;">Enviado por BTMFood (btmfood.com.br). Se você não solicitou este código, ignore este e-mail.</p>
     </div>
   `;
 
-  const mailOptions = {
+  let attempt = await postResendEmail({
+    apiKey: cfg.apiKey,
     from: cfg.from,
-    replyTo: cfg.user,
     to: params.to,
+    replyTo: DEFAULT_SENDER_EMAIL,
     subject,
     text,
     html,
-  };
+  });
 
-  try {
-    const info = await transporter.sendMail(mailOptions);
-    console.info(
-      `[SMTP OTP Sent] host=${cfg.host}:${cfg.port} user=${cfg.user} to=${params.to} accepted=${JSON.stringify(
-        info.accepted
-      )} rejected=${JSON.stringify(info.rejected)} response=${info.response}`
+  // Se o domínio personalizado ainda não foi verificado no Resend e RESEND_FROM não foi forçado,
+  // tenta uma segunda chamada real com onboarding@resend.dev antes de falhar.
+  const isDomainNotVerifiedError =
+    !attempt.ok &&
+    (attempt.status === 403 || attempt.status === 422) &&
+    /domain is not verified|not verified|verify a domain/i.test(
+      String(attempt.errorMessage || '')
     );
-    return {
-      sent: true,
-      smtpConfigured: true,
-      smtpHost: cfg.host,
-      smtpPort: cfg.port,
-      smtpResponse: String(info.response || '250 OK'),
-    };
-  } catch (err) {
-    const diag = formatSmtpDiagnosticError(err, cfg);
+
+  if (isDomainNotVerifiedError && !cfg.hasExplicitFrom && cfg.from !== RESEND_FALLBACK_FROM) {
+    console.warn(
+      `[Resend OTP] Remetente padrão ${cfg.from} recusado (${attempt.errorMessage}). Tentando envio real com ${RESEND_FALLBACK_FROM}.`
+    );
+    attempt = await postResendEmail({
+      apiKey: cfg.apiKey,
+      from: RESEND_FALLBACK_FROM,
+      to: params.to,
+      replyTo: DEFAULT_SENDER_EMAIL,
+      subject,
+      text,
+      html,
+    });
+  }
+
+  if (!attempt.ok) {
     console.error(
-      `[SMTP OTP Error] host=${cfg.host}:${cfg.port} user=${cfg.user} code=${diag.errorCode} detail=${diag.errorMessage}`
+      `[Resend OTP Error] status=${attempt.status} name=${attempt.errorName || 'UNKNOWN'} to=${params.to} detail=${attempt.errorMessage || 'Erro desconhecido'}`
     );
-
-    const isAuthError =
-      diag.errorCode.includes('EAUTH') || diag.errorCode.includes('535');
-
-    if (cfg.port === 587 && !isAuthError) {
-      try {
-        const sslTransporter = createSmtpTransporter({ ...cfg, port: 465 });
-        const info465 = await sslTransporter.sendMail(mailOptions);
-        console.info(
-          `[SMTP OTP Sent 465 Fallback] host=${cfg.host}:465 user=${cfg.user} to=${params.to} accepted=${JSON.stringify(
-            info465.accepted
-          )} response=${info465.response}`
-        );
-        return {
-          sent: true,
-          smtpConfigured: true,
-          smtpHost: cfg.host,
-          smtpPort: 465,
-          smtpResponse: String(info465.response || '250 OK'),
-        };
-      } catch (sslErr) {
-        const diag465 = formatSmtpDiagnosticError(sslErr, {
-          ...cfg,
-          port: 465,
-        });
-        console.error(
-          `[SMTP OTP Error 465 Fallback] host=${cfg.host}:465 user=${cfg.user} code=${diag465.errorCode} detail=${diag465.errorMessage}`
-        );
-        return {
-          sent: false,
-          smtpConfigured: true,
-          smtpHost: cfg.host,
-          smtpPort: 465,
-          errorCode: diag465.errorCode,
-          errorMessage: diag465.errorMessage,
-        };
-      }
-    }
-
     return {
       sent: false,
+      provider: 'resend',
+      resendConfigured: true,
       smtpConfigured: true,
-      smtpHost: cfg.host,
-      smtpPort: cfg.port,
-      errorCode: diag.errorCode,
-      errorMessage: diag.errorMessage,
+      errorCode: attempt.errorName || `RESEND_${attempt.status || 'ERROR'}`,
+      errorMessage: RESEND_USER_ERROR_MSG,
     };
   }
+
+  console.info(
+    `[Resend OTP Sent] id=${attempt.id || 'ok'} to=${params.to} purpose=${params.purpose}`
+  );
+  return {
+    sent: true,
+    provider: 'resend',
+    resendConfigured: true,
+    smtpConfigured: true,
+    resendId: attempt.id,
+  };
 }
 
 export async function sendSecurityAlertEmail(params: {

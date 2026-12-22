@@ -5,7 +5,7 @@ import { configuracoes } from '../db/schema.ts';
 import {
   generateFourDigitCode,
   hashOtpCode,
-  isSmtpConfigured,
+  isResendConfigured,
   sendClienteEmailOtpCode,
   verifyOtpCode,
 } from './mailer.ts';
@@ -33,6 +33,14 @@ const EPHEMERAL_OTP_SECRET = crypto.randomBytes(32).toString('hex');
 function getServerOtpSigningSecret(): string {
   const explicit = process.env.SESSION_SECRET?.trim();
   if (explicit) return explicit;
+
+  const resendKey = String(process.env.RESEND_API_KEY ?? '').trim();
+  if (resendKey) {
+    return crypto
+      .createHash('sha256')
+      .update(`btmfood-email-otp-resend-v1:${resendKey}`)
+      .digest('hex');
+  }
 
   const smtpPass = String(process.env.SMTP_PASS ?? '')
     .trim()
@@ -415,8 +423,11 @@ export interface SendClienteOtpResult {
   ok: boolean;
   status: number;
   sent: boolean;
+  provider?: 'resend';
+  resendConfigured?: boolean;
   smtpConfigured: boolean;
   smtpFallbackAllowed?: boolean;
+  errorCode?: string;
   smtpErrorCode?: string;
   challengeToken?: string;
   codeLength?: number;
@@ -434,13 +445,16 @@ export async function requestClienteEmailOtp(params: {
 }): Promise<SendClienteOtpResult> {
   const email = normalizeEmail(params.email);
   const purpose: ClienteOtpPurpose = normalizeOtpPurpose(params.purpose);
+  const resendReady = isResendConfigured();
 
   if (!isValidClienteOtpEmail(email)) {
     return {
       ok: false,
       status: 400,
       sent: false,
-      smtpConfigured: isSmtpConfigured(),
+      provider: 'resend',
+      resendConfigured: resendReady,
+      smtpConfigured: resendReady,
       error: 'Informe um endereço de e-mail válido.',
     };
   }
@@ -463,7 +477,9 @@ export async function requestClienteEmailOtp(params: {
         ok: false,
         status: 429,
         sent: false,
-        smtpConfigured: isSmtpConfigured(),
+        provider: 'resend',
+        resendConfigured: resendReady,
+        smtpConfigured: resendReady,
         retryAfterSeconds,
         error:
           'Muitas solicitações de código em sequência. Aguarde alguns minutos para tentar novamente.',
@@ -482,7 +498,9 @@ export async function requestClienteEmailOtp(params: {
         ok: false,
         status: 429,
         sent: false,
-        smtpConfigured: isSmtpConfigured(),
+        provider: 'resend',
+        resendConfigured: resendReady,
+        smtpConfigured: resendReady,
         retryAfterSeconds,
         error: `Aguarde ${retryAfterSeconds}s para reenviar um novo código.`,
       };
@@ -518,18 +536,18 @@ export async function requestClienteEmailOtp(params: {
     portalLabel: params.portalLabel,
   });
 
-  if (!mailRes.smtpConfigured) {
+  if (!mailRes.resendConfigured) {
     otpMemoryStore.delete(key);
     return {
       ok: false,
       status: 503,
       sent: false,
+      provider: 'resend',
+      resendConfigured: false,
       smtpConfigured: false,
-      smtpFallbackAllowed: true,
-      smtpErrorCode: mailRes.errorCode || 'SMTP_NOT_CONFIGURED',
-      error:
-        mailRes.errorMessage ||
-        'O envio de e-mail SMTP ainda não está configurado no servidor (configure SMTP_USER e SMTP_PASS nas Secrets).',
+      errorCode: mailRes.errorCode || 'RESEND_NOT_CONFIGURED',
+      smtpErrorCode: mailRes.errorCode || 'RESEND_NOT_CONFIGURED',
+      error: 'Não foi possível enviar agora, tente novamente',
     };
   }
 
@@ -539,12 +557,12 @@ export async function requestClienteEmailOtp(params: {
       ok: false,
       status: 502,
       sent: false,
+      provider: 'resend',
+      resendConfigured: true,
       smtpConfigured: true,
-      smtpFallbackAllowed: true,
-      smtpErrorCode: mailRes.errorCode || 'SMTP_SEND_FAILED',
-      error:
-        mailRes.errorMessage ||
-        'Falha ao enviar o e-mail pelo servidor SMTP. Verifique as credenciais em Secrets.',
+      errorCode: mailRes.errorCode || 'RESEND_SEND_FAILED',
+      smtpErrorCode: mailRes.errorCode || 'RESEND_SEND_FAILED',
+      error: 'Não foi possível enviar agora, tente novamente',
     };
   }
 
@@ -570,6 +588,8 @@ export async function requestClienteEmailOtp(params: {
     ok: true,
     status: 200,
     sent: true,
+    provider: 'resend',
+    resendConfigured: true,
     smtpConfigured: true,
     challengeToken,
     codeLength: CLIENTE_OTP_LENGTH,

@@ -1629,10 +1629,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       };
 
       for (const targetUrl of candidateUrls) {
+        const isCrossOrigin =
+          targetUrl.startsWith('http://') || targetUrl.startsWith('https://');
         try {
           const resp = await fetch(targetUrl, {
             method: 'POST',
-            credentials: 'include',
+            credentials: isCrossOrigin ? 'omit' : 'include',
             headers: {
               'Content-Type': 'application/json',
               'X-Requested-With': 'BTMFood-App',
@@ -1642,6 +1644,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           });
           const ct = (resp.headers.get('content-type') || '').toLowerCase();
           if (!ct.includes('application/json')) {
+            console.error('[BTMFood Email OTP] Resposta não-JSON do servidor:', {
+              url: targetUrl,
+              status: resp.status,
+              contentType: ct,
+            });
             lastRes = { ok: false, status: resp.status, data: null };
             continue;
           }
@@ -1650,8 +1657,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           if (resp.ok || resp.status === 400 || resp.status === 401 || resp.status === 429) {
             return lastRes;
           }
-        } catch {
-          // tenta próximo candidato
+        } catch (err) {
+          console.error('[BTMFood Email OTP] Erro de rede ao chamar API:', {
+            url: targetUrl,
+            error: err,
+          });
         }
       }
 
@@ -1682,6 +1692,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
       const res = await postEmailOtpApi<{
         ok?: boolean;
+        sent?: boolean;
+        errorCode?: string;
         challengeToken?: string;
         resendCooldownSeconds?: number;
         retryAfterSeconds?: number;
@@ -1693,16 +1705,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       });
 
       if (!res.data) {
-        const msg =
-          'Não foi possível conectar ao servidor de envio de código. Tente novamente em instantes.';
+        console.error('[BTMFood Email OTP] Falha ao enviar código via Resend:', {
+          status: res.status,
+          purpose: payload.purpose,
+        });
+        const msg = 'Não foi possível enviar agora, tente novamente';
         setAuthError(msg);
         return { ok: false, error: msg };
       }
 
       if (!res.ok || !res.data.ok) {
+        console.error('[BTMFood Email OTP] Erro retornado pelo Resend/servidor:', {
+          status: res.status,
+          errorCode: res.data.errorCode,
+          error: res.data.error,
+          purpose: payload.purpose,
+        });
         const msg =
-          res.data.error ||
-          'Não foi possível enviar o código para o seu e-mail. Tente novamente.';
+          res.status === 400 || res.status === 429
+            ? res.data.error || 'Não foi possível enviar agora, tente novamente'
+            : 'Não foi possível enviar agora, tente novamente';
         setAuthError(msg);
         return {
           ok: false,

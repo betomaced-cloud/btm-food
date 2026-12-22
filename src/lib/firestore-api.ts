@@ -2431,25 +2431,57 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/adm/reset-temp-password' && method === 'POST') {
-    await requireAdmCaller('Apenas administradores podem gerar senha provisória.');
+    const caller = await requireAdmCaller(
+      'Apenas administradores podem gerar senha provisória.'
+    );
     const entityType = String(body.entityType ?? '').toUpperCase();
     const id = Number(body.id);
-    const tempPassword = `Btm${Math.floor(100000 + Math.random() * 900000)}`;
+    if (!['LOJA', 'ENTREGADOR', 'COLABORADOR', 'SOCIO'].includes(entityType)) {
+      throw new Error('Tipo inválido para geração de senha provisória.');
+    }
+    if ((entityType === 'COLABORADOR' || entityType === 'SOCIO') && !caller.isMainAdmin) {
+      throw new Error(
+        'Apenas o ADM principal pode gerar senha provisória para Funcionários e Sócios.'
+      );
+    }
+    const randBuf = new Uint32Array(1);
+    crypto.getRandomValues(randBuf);
+    const digits = String(100000 + (randBuf[0] % 900000));
+    const tempPassword = `Btm${digits}`;
     const colMap: Record<string, string> = {
       LOJA: 'lojas',
       ENTREGADOR: 'entregadores',
       COLABORADOR: 'colaboradores',
+      SOCIO: 'socios',
     };
     const colName = colMap[entityType];
     if (colName && Number.isFinite(id)) {
-      const found = await findDocById<{ id: number; email?: string }>(colName, id);
-      if (found) {
-        await putDoc(colName, found.docId, {
+      const found = await findDocById<{ id: number; email?: string; nome?: string }>(
+        colName,
+        id
+      );
+      if (!found) {
+        throw new Error('Cadastro não encontrado.');
+      }
+      const targetEmail = String(found.data.email ?? '').trim().toLowerCase();
+      const tempPasswordHash = targetEmail
+        ? await hashPasswordForHistory(targetEmail, tempPassword)
+        : undefined;
+      await putDoc(
+        colName,
+        found.docId,
+        stripUndefined({
           tempPasswordGeneratedAt: nowIso(),
-        });
-        if (found.data.email) {
-          await sendPasswordResetEmail(auth, found.data.email).catch(() => {});
-        }
+          tempPasswordHash,
+          mustChangePassword: true,
+        })
+      );
+      if (
+        targetEmail &&
+        entityType !== 'COLABORADOR' &&
+        entityType !== 'SOCIO'
+      ) {
+        await sendPasswordResetEmail(auth, targetEmail).catch(() => {});
       }
     }
     await appendRegistro(

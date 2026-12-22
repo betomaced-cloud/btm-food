@@ -1690,7 +1690,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   };
 
   const handleGenerateTempPassword = async (
-    entityType: 'LOJA' | 'ENTREGADOR' | 'COLABORADOR',
+    entityType: 'LOJA' | 'ENTREGADOR' | 'COLABORADOR' | 'SOCIO',
     id: number,
     label: string
   ) => {
@@ -3844,6 +3844,17 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                           type="button"
                           disabled={isWorking}
                           onClick={() =>
+                            void handleGenerateTempPassword('SOCIO', s.id, `Sócio ${s.nome}`)
+                          }
+                          className="h-9 px-3 rounded-lg bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#EA580C] text-xs font-bold inline-flex items-center gap-1"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          Senha provisória
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isWorking}
+                          onClick={() =>
                             void runAdmCall(
                               () =>
                                 apiFetch(`/api/socios/${s.id}`, {
@@ -4159,11 +4170,12 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                         type="button"
                         disabled={isWorking}
                         onClick={() =>
-                          void handleGenerateTempPassword('COLABORADOR', c.id, c.nome)
+                          void handleGenerateTempPassword('COLABORADOR', c.id, `Funcionário ${c.nome}`)
                         }
-                        className="h-8 px-2.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-xs font-bold text-white"
+                        className="h-8 px-2.5 rounded-lg bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-xs font-bold text-[#EA580C] inline-flex items-center gap-1"
                       >
-                        Nova senha
+                        <KeyRound className="w-3.5 h-3.5" />
+                        Senha provisória
                       </button>
                       <button
                         type="button"
@@ -6867,6 +6879,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 font-mono-num text-xl font-extrabold tracking-widest text-[#FF6A00]">
                 {tempPwdDialog.password}
               </div>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Após entrar no painel, oriente a trocar a senha pelo menu <strong>Trocar senha</strong>.
+              </p>
               <div className="flex gap-2">
                 <button
                   type="button"

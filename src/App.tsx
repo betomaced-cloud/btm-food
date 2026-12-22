@@ -109,6 +109,7 @@ import admExcelHeroImg from './assets/images/adm_excel_hero_4k_1797684143666.jpg
 import admSpreadsheetPreviewImg from './assets/images/adm_spreadsheet_preview_4k_1797684145129.jpg';
 import clienteLoginFeastImg from './assets/images/cliente_login_feast_1797767239152.jpg';
 import entregadorMotoboyBg from './assets/images/entregador_motoboy_btm_1797771051444.jpg';
+import lojaLoginBtmfoodBg from './assets/images/loja_login_btmfood_1797939813508.jpg';
 import {
   AdmSupportMessagesModal,
   BirthDateAgeFields,
@@ -4102,11 +4103,12 @@ const BtmfoodWorkspace: React.FC = () => {
         portalLabel,
       });
       if (!result.ok) {
+        console.error('[BTMFood Signup OTP] Erro ao enviar código:', result.error);
         if (typeof result.retryAfterSeconds === 'number' && result.retryAfterSeconds > 0) {
           setSignupOtpCooldown(result.retryAfterSeconds);
         }
         setSignupOtpError(
-          result.error || 'Não foi possível enviar o código para o seu e-mail.'
+          result.error || 'Não foi possível enviar agora, tente novamente'
         );
         return;
       }
@@ -4318,14 +4320,17 @@ const BtmfoodWorkspace: React.FC = () => {
     setResetSentMsg(null);
     setResetOtpInfo(null);
 
+    if (portal === 'ADM') {
+      setPortalFormError(
+        'No App ADM a troca de senha é feita somente logado. Funcionário ou Sócio deve solicitar uma senha provisória ao ADM.'
+      );
+      return;
+    }
+
     const rawEmail = portal === 'CLIENTE' ? clienteResetEmail || resetEmail : resetEmail;
     const cleanEmail = rawEmail.trim().toLowerCase();
     if (!isValidEmail(cleanEmail)) {
-      setPortalFormError(
-        portal === 'ADM'
-          ? 'Informe o e-mail do ADM cadastrado.'
-          : 'Informe o e-mail cadastrado na sua conta.'
-      );
+      setPortalFormError('Informe o e-mail cadastrado na sua conta.');
       return;
     }
 
@@ -4336,8 +4341,6 @@ const BtmfoodWorkspace: React.FC = () => {
           ? 'App Loja'
           : portal === 'ENTREGADOR'
           ? 'App Entregador'
-          : portal === 'ADM'
-          ? 'Painel ADM'
           : 'App Cliente';
       const result = await requestEmailOtpCode({
         email: cleanEmail,
@@ -4345,11 +4348,12 @@ const BtmfoodWorkspace: React.FC = () => {
         portalLabel,
       });
       if (!result.ok) {
+        console.error('[BTMFood Password Reset OTP] Erro ao enviar código:', result.error);
         if (typeof result.retryAfterSeconds === 'number' && result.retryAfterSeconds > 0) {
           setResetOtpCooldown(result.retryAfterSeconds);
         }
         setPortalFormError(
-          result.error || 'Não foi possível enviar o código para o seu e-mail.'
+          result.error || 'Não foi possível enviar agora, tente novamente'
         );
         return;
       }
@@ -5443,7 +5447,7 @@ const BtmfoodWorkspace: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setInAppResetError(null);
-                  setPortalAuthView('esqueci');
+                  setPortalAuthView(selectedPortal === 'ADM' ? 'login' : 'esqueci');
                   if (typeof window !== 'undefined') {
                     window.history.replaceState({}, '', window.location.pathname || '/');
                   }
@@ -5617,8 +5621,10 @@ const BtmfoodWorkspace: React.FC = () => {
       );
 
       const isClientePortal = activePortalMeta.id === 'CLIENTE';
+      const isLojaPortal = activePortalMeta.id === 'LOJA';
       const isEntregadorPortal = activePortalMeta.id === 'ENTREGADOR';
-      const isShowcaseLoginPortal = isClientePortal || isEntregadorPortal;
+      const isShowcaseLoginPortal =
+        isClientePortal || isLojaPortal || isEntregadorPortal;
       const isUnifiedLoginPortal =
         activePortalMeta.id === 'CLIENTE' ||
         activePortalMeta.id === 'LOJA' ||
@@ -5684,6 +5690,20 @@ const BtmfoodWorkspace: React.FC = () => {
             </div>
           )}
 
+          {isLojaPortal && (
+            <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden bg-gradient-to-br from-[#2B1004] via-[#5C2008] to-[#1A0903]">
+              <img
+                src={lojaLoginBtmfoodBg}
+                alt="Balcão moderno de restaurante parceiro BTMFood com iluminação laranja, pedidos prontos e tablet de gestão"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-center scale-[1.02]"
+              />
+              <div className="absolute inset-0 bg-gradient-to-br from-[#1A0902]/82 via-[#431605]/56 to-[#7C2D12]/60" />
+              <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(255,106,0,0.30)_0%,rgba(20,8,2,0.46)_72%)]" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#140702]/75 via-transparent to-[#EA580C]/15" />
+            </div>
+          )}
+
           {isEntregadorPortal && (
             <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden bg-gradient-to-br from-[#3D1405] via-[#7C2D12] to-[#1F0B04]">
               <img
@@ -5744,6 +5764,40 @@ const BtmfoodWorkspace: React.FC = () => {
                   <span>Churrasquinho</span>
                   <span aria-hidden="true">·</span>
                   <span>Salgados</span>
+                </div>
+              </div>
+            )}
+
+            {isLojaPortal && portalAuthView !== 'cadastro' && (
+              <div className="hidden lg:flex lg:col-span-6 flex-col justify-center space-y-6 text-white pr-2">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={activePortalMeta.appIconUrl}
+                    alt="BTMFood App Loja"
+                    className="w-12 h-12 rounded-2xl object-contain p-1.5 bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#E54D00] shadow-lg shadow-[#FF6A00]/35 ring-1 ring-white/30 shrink-0"
+                  />
+                  <span className="font-display text-xl font-extrabold tracking-tight text-white">
+                    BTMFood Negócios
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  <h2 className="font-display text-4xl xl:text-[2.85rem] font-extrabold tracking-tight leading-[1.08] text-white [text-wrap:balance] drop-shadow-sm">
+                    Sua loja vendendo mais todos os dias
+                  </h2>
+                  <p className="text-sm xl:text-base text-orange-50/90 leading-relaxed max-w-md font-medium">
+                    Receba pedidos em tempo real, atualize seu cardápio com facilidade e acompanhe entregas e faturamento direto no painel da sua loja.
+                  </p>
+                </div>
+
+                <div className="pt-4 border-t border-white/20 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-orange-100/95">
+                  <span>Pedidos ao vivo</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Cardápio digital</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Repasse Pix</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Gestão completa</span>
                 </div>
               </div>
             )}
@@ -5871,7 +5925,9 @@ const BtmfoodWorkspace: React.FC = () => {
                       portalAuthView === 'cadastro'
                         ? 'w-full'
                         : 'lg:col-span-6 w-full max-w-md mx-auto lg:ml-auto lg:mr-0'
-                    } bg-white/95 backdrop-blur-xl text-neutral-900 rounded-[28px] shadow-2xl shadow-black/45 border border-white/75 p-5 sm:p-7 space-y-5`
+                    } bg-white/95 backdrop-blur-xl text-neutral-900 rounded-[28px] shadow-2xl shadow-black/45 border border-white/80 ${
+                      isLojaPortal ? 'ring-1 ring-[#FF6A00]/25' : ''
+                    } p-5 sm:p-7 space-y-5`
                   : isUnifiedLoginPortal
                   ? 'space-y-5'
                   : 'lg:col-span-5 p-5 sm:p-8 lg:p-9 bg-white text-neutral-800 flex flex-col justify-center space-y-5'
@@ -5929,14 +5985,18 @@ const BtmfoodWorkspace: React.FC = () => {
                     <p className="text-xs font-bold text-[#EA580C] tracking-wide">
                       BTMFood · App Cliente
                     </p>
+                  ) : isLojaPortal ? (
+                    <p className="text-xs font-bold text-[#EA580C] tracking-wide">
+                      BTMFood · App Loja
+                    </p>
                   ) : isEntregadorPortal ? (
                     <p className="text-xs font-bold text-[#EA580C] tracking-wide">
                       BTMFood · App Entregador
                     </p>
                   ) : (
-                    <span className="inline-block text-[11px] font-extrabold text-[#FF6A00] bg-[#FFF0E6] border border-[#FFD6BA] px-2.5 py-0.5 rounded-full">
+                    <p className="text-xs font-bold text-[#EA580C] tracking-wide">
                       {activePortalMeta.loginBadge}
-                    </span>
+                    </p>
                   )}
                   <h1 className="font-display text-2xl sm:text-[1.7rem] font-black tracking-tight text-neutral-900 leading-tight">
                     {portalAuthView === 'cadastro'
@@ -6341,21 +6401,27 @@ const BtmfoodWorkspace: React.FC = () => {
                                 <Clock className="w-4 h-4" />
                                 <span>Tempo restante: {countdownLabel}</span>
                               </div>
-                              <div>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setResetEmail(normalizedEmailInput);
-                                    setResetSentMsg(null);
-                                    setPortalFormError(null);
-                                    clearAuthError();
-                                    setPortalAuthView('esqueci');
-                                  }}
-                                  className="px-3 py-1.5 rounded-xl bg-white border border-red-300 text-red-700 text-xs font-extrabold hover:bg-red-100 transition-colors cursor-pointer"
-                                >
-                                  Esqueci minha senha
-                                </button>
-                              </div>
+                              {activePortalMeta.id !== 'ADM' ? (
+                                <div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setResetEmail(normalizedEmailInput);
+                                      setResetSentMsg(null);
+                                      setPortalFormError(null);
+                                      clearAuthError();
+                                      setPortalAuthView('esqueci');
+                                    }}
+                                    className="px-3 py-1.5 rounded-xl bg-white border border-red-300 text-red-700 text-xs font-extrabold hover:bg-red-100 transition-colors cursor-pointer"
+                                  >
+                                    Esqueci minha senha
+                                  </button>
+                                </div>
+                              ) : (
+                                <p className="text-[11px] font-bold text-red-700">
+                                  Funcionário ou Sócio: solicite uma senha provisória ao ADM.
+                                </p>
+                              )}
                             </div>
                           )}
 
@@ -6431,26 +6497,36 @@ const BtmfoodWorkspace: React.FC = () => {
                         </button>
                       )}
 
-                    <div className="flex items-center justify-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const prefill = loginIdentifier.includes('@')
-                            ? loginIdentifier.trim().toLowerCase()
-                            : '';
-                          setResetEmail(prefill);
-                          setClienteResetEmail(prefill);
-                          resetPasswordOtpFlow();
-                          setPortalAuthView('esqueci');
-                        }}
-                        className="text-xs sm:text-sm font-extrabold text-[#FF6A00] hover:underline inline-flex items-center gap-1"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        {isUnifiedLoginPortal
-                          ? 'Esqueceu a senha'
-                          : 'ESQUECI A SENHA'}
-                      </button>
-                    </div>
+                    {activePortalMeta.id === 'ADM' ? (
+                      <div className="rounded-xl bg-[#FFF8F3] border border-[#FFD6BA] px-3.5 py-2.5 text-center space-y-1">
+                        <p className="text-[11px] font-bold text-neutral-700 leading-relaxed">
+                          A troca de senha é feita somente logado no painel ADM.
+                        </p>
+                        <p className="text-[11px] text-neutral-600 leading-relaxed">
+                          Funcionário ou Sócio que esquecer a senha deve solicitar uma{' '}
+                          <strong className="text-[#EA580C]">senha provisória</strong> ao ADM.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const prefill = loginIdentifier.includes('@')
+                              ? loginIdentifier.trim().toLowerCase()
+                              : '';
+                            setResetEmail(prefill);
+                            setClienteResetEmail(prefill);
+                            resetPasswordOtpFlow();
+                            setPortalAuthView('esqueci');
+                          }}
+                          className="text-xs sm:text-sm font-extrabold text-[#FF6A00] hover:underline inline-flex items-center gap-1"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          Esqueceu a senha
+                        </button>
+                      </div>
+                    )}
                   </form>
                 )}
 
@@ -6604,8 +6680,9 @@ const BtmfoodWorkspace: React.FC = () => {
                     </div>
                   )}
 
-                {/* ESQUECI MINHA SENHA (TODOS OS PORTAIS) — CÓDIGO DE 4 DÍGITOS POR E-MAIL */}
+                {/* ESQUECI MINHA SENHA (CLIENTE, LOJA E ENTREGADOR — BLOQUEADO NO ADM) */}
                 {portalAuthView === 'esqueci' &&
+                  activePortalMeta.id !== 'ADM' &&
                   (() => {
                     const activeResetEmail =
                       activePortalMeta.id === 'CLIENTE'
@@ -6852,8 +6929,7 @@ const BtmfoodWorkspace: React.FC = () => {
                             <p>{portalFormError || authError}</p>
                             {(portalFormError || authError || '')
                               .toLowerCase()
-                              .includes('não tem conta') &&
-                              activePortalMeta.id !== 'ADM' && (
+                              .includes('não tem conta') && (
                                 <button
                                   type="button"
                                   onClick={() => {

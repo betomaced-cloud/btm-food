@@ -42,7 +42,7 @@ import { AMBIENTE } from './src/lib/ambiente.ts';
 import {
   hashPasswordScrypt,
   isSmtpConfigured,
-  verifySmtpConnection,
+  verifyResendEmailConfig,
 } from './src/lib/mailer.ts';
 import {
   consumeClienteVerifiedToken,
@@ -1394,11 +1394,12 @@ const handleSendEmailOtpRoute = async (
     });
     res.status(result.status).json(result);
   } catch (error: unknown) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'Erro ao enviar código de verificação por e-mail.';
-    res.status(500).json({ ok: false, error: message });
+    console.error('[Email OTP Send Route Error]', error);
+    res.status(500).json({
+      ok: false,
+      sent: false,
+      error: 'Não foi possível enviar agora, tente novamente',
+    });
   }
 };
 
@@ -1505,7 +1506,7 @@ app.get('/api/auth/email-otp/health', async (req, res) => {
     res.status(403).json({ ok: false, error: 'Origem não autorizada.' });
     return;
   }
-  const diag = await verifySmtpConnection();
+  const diag = await verifyResendEmailConfig();
   res.status(diag.ok ? 200 : 503).json(diag);
 });
 
@@ -1528,6 +1529,15 @@ const handleResetPasswordWithEmailOtpRoute = async (
     const resetToken = String(req.body?.resetToken ?? '').trim();
     const newPassword = String(req.body?.newPassword ?? '');
     const confirmPassword = String(req.body?.confirmPassword ?? '');
+
+    if (portalRaw === 'ADM') {
+      res.status(403).json({
+        ok: false,
+        error:
+          'No App ADM a troca de senha é feita somente logado. Funcionário ou Sócio deve solicitar uma senha provisória ao ADM.',
+      });
+      return;
+    }
 
     if (!newPassword || newPassword !== confirmPassword) {
       res.status(400).json({
@@ -3313,14 +3323,14 @@ app.post('/api/adm/reset-temp-password', requireAuth, requireVerifiedEmail, asyn
     if (!assertAdmPortalSession(req, res)) return;
     const { entityType, id } = req.body ?? {};
     if (
-      !['LOJA', 'ENTREGADOR', 'COLABORADOR'].includes(entityType) ||
+      !['LOJA', 'ENTREGADOR', 'COLABORADOR', 'SOCIO'].includes(entityType) ||
       !Number.isInteger(Number(id))
     ) {
       res.status(400).json({ error: 'Tipo ou ID inválido.' });
       return;
     }
     const numericId = Number(id);
-    if (entityType === 'COLABORADOR') {
+    if (entityType === 'COLABORADOR' || entityType === 'SOCIO') {
       if (!assertMainAdmOnly(req, res)) return;
     } else if (entityType === 'LOJA') {
       const [row] = await db.select().from(lojas).where(eq(lojas.id, numericId)).limit(1);
@@ -3334,6 +3344,19 @@ app.post('/api/adm/reset-temp-password', requireAuth, requireVerifiedEmail, asyn
       id: numericId,
       admNome: getAdmActorName(req),
     });
+    if (result.email && result.tempPassword) {
+      try {
+        const fbUser = await adminAuth.getUserByEmail(
+          String(result.email).trim().toLowerCase()
+        );
+        await adminAuth.updateUser(fbUser.uid, {
+          password: result.tempPassword,
+          emailVerified: true,
+        });
+      } catch {
+        // Ignora se Admin SDK IAM não estiver disponível no projeto externo
+      }
+    }
     res.json(result);
   } catch (error: unknown) {
     const status = error instanceof ValidationError ? 400 : 500;

@@ -4788,7 +4788,7 @@ function generateTempPassword(): string {
 }
 
 export async function resetEntityTempPassword(input: {
-  entityType: 'LOJA' | 'ENTREGADOR' | 'COLABORADOR';
+  entityType: 'LOJA' | 'ENTREGADOR' | 'COLABORADOR' | 'SOCIO';
   id: number;
   admNome?: string;
 }) {
@@ -4821,6 +4821,22 @@ export async function resetEntityTempPassword(input: {
     await logRegistro(
       'SENHA_PROVISORIA',
       `Senha provisória gerada para o entregador ${updated.nome} (${updated.email}).`,
+      undefined,
+      input.admNome || 'ADM'
+    );
+    return { tempPassword, nome: updated.nome, email: updated.email };
+  }
+
+  if (input.entityType === 'SOCIO') {
+    const [updated] = await db
+      .update(socios)
+      .set({ senhaHash })
+      .where(eq(socios.id, input.id))
+      .returning();
+    if (!updated) throw new ValidationError('Sócio não encontrado.');
+    await logRegistro(
+      'SENHA_PROVISORIA',
+      `Senha provisória gerada para sócio ${updated.nome} (${updated.email}).`,
       undefined,
       input.admNome || 'ADM'
     );
