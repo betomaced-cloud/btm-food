@@ -367,29 +367,76 @@ export async function findPortalTargetByEmail(
   emailVerificado?: boolean;
 } | null> {
   const emailNorm = String(email ?? '').trim().toLowerCase();
-  if (!emailNorm) return null;
+  const curUid = auth.currentUser?.uid?.trim() || '';
+  if (!emailNorm && !curUid) return null;
   const colName = getPortalCollectionName(portal);
+
+  const extractProfile = (
+    dId: string,
+    raw: Record<string, unknown>
+  ): {
+    id: number;
+    nome: string;
+    email: string;
+    authEmail?: string;
+    emailVerificado?: boolean;
+  } | null => {
+    const idNum =
+      typeof raw?.id === 'number' && Number.isFinite(raw.id)
+        ? raw.id
+        : Number(dId);
+    if (!Number.isFinite(idNum) || idNum <= 0) return null;
+    const docEmail = String(raw?.email ?? '').trim().toLowerCase();
+    const docAuthEmail = String(raw?.authEmail ?? '').trim().toLowerCase();
+    return {
+      id: idNum,
+      nome: String(raw?.nome ?? '').trim(),
+      email: docEmail || emailNorm,
+      authEmail: docAuthEmail || undefined,
+      emailVerificado: raw?.emailVerificado !== false,
+    };
+  };
+
+  // Para CLIENTE, consulta primeiro por uid/authUid (exigido pelas regras de segurança do Firestore)
+  if (portal === 'CLIENTE' && curUid) {
+    try {
+      const byUid = await getDocs(
+        query(collection(db, 'clientes'), where('uid', '==', curUid), limit(5))
+      );
+      for (const d of byUid.docs) {
+        if (isSentinelData(d.id, d.data())) continue;
+        const found = extractProfile(d.id, d.data() as Record<string, unknown>);
+        if (found) return found;
+      }
+    } catch {
+      // ignora
+    }
+    try {
+      const byAuthUid = await getDocs(
+        query(collection(db, 'clientes'), where('authUid', '==', curUid), limit(5))
+      );
+      for (const d of byAuthUid.docs) {
+        if (isSentinelData(d.id, d.data())) continue;
+        const found = extractProfile(d.id, d.data() as Record<string, unknown>);
+        if (found) return found;
+      }
+    } catch {
+      // ignora
+    }
+  }
+
+  if (!emailNorm) return null;
+
   try {
     const snap = await getDocs(query(collection(db, colName), limit(DEFAULT_READ_LIMIT)));
     for (const d of snap.docs) {
       if (isSentinelData(d.id, d.data())) continue;
-      const raw = d.data();
+      const raw = d.data() as Record<string, unknown>;
       const docEmail = String(raw?.email ?? '').trim().toLowerCase();
       const docAuthEmail = String(raw?.authEmail ?? '').trim().toLowerCase();
       if (docEmail === emailNorm || (docAuthEmail && docAuthEmail === emailNorm)) {
-        const idNum =
-          typeof raw?.id === 'number' && Number.isFinite(raw.id)
-            ? raw.id
-            : Number(d.id);
-        if (Number.isFinite(idNum) && idNum > 0) {
-          return {
-            id: idNum,
-            nome: String(raw?.nome ?? '').trim(),
-            email: docEmail || emailNorm,
-            authEmail: docAuthEmail || undefined,
-            emailVerificado: raw?.emailVerificado !== false,
-          };
-        }
+        const found = extractProfile(d.id, raw);
+        if (found) return found;
       }
     }
   } catch {

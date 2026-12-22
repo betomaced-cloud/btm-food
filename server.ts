@@ -971,31 +971,97 @@ const ALLOWED_OTP_CORS_ORIGINS = new Set([
   'capacitor://localhost',
   'https://localhost',
   'http://localhost',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
 ]);
+
+function isTrustedOtpOrigin(origin: string, req: express.Request): boolean {
+  const cleanOrigin = origin.trim();
+  if (!cleanOrigin) return true;
+  if (ALLOWED_OTP_CORS_ORIGINS.has(cleanOrigin)) return true;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(cleanOrigin);
+  } catch {
+    return false;
+  }
+
+  const originHost = parsed.host.toLowerCase();
+  const originHostname = parsed.hostname.toLowerCase();
+
+  // Permite mesma origem (incluindo proxies com x-forwarded-host separado por vírgula)
+  const rawForwardedHost = req.headers['x-forwarded-host'];
+  const rawHost = req.headers.host;
+  const candidateHosts = [
+    ...(Array.isArray(rawForwardedHost)
+      ? rawForwardedHost
+      : typeof rawForwardedHost === 'string'
+      ? rawForwardedHost.split(',')
+      : []),
+    ...(Array.isArray(rawHost)
+      ? rawHost
+      : typeof rawHost === 'string'
+      ? rawHost.split(',')
+      : []),
+  ]
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (
+    candidateHosts.some(
+      (h) => h === originHost || h.replace(/:\d+$/, '') === originHostname
+    )
+  ) {
+    return true;
+  }
+
+  // Permite APP_URL configurada no Cloud Run publicado
+  const configuredAppUrl = String(process.env.APP_URL ?? '').trim();
+  if (configuredAppUrl) {
+    try {
+      if (new URL(configuredAppUrl).origin.toLowerCase() === parsed.origin.toLowerCase()) {
+        return true;
+      }
+    } catch {
+      // ignora APP_URL inválida
+    }
+  }
+
+  // Permite origens HTTPS oficiais do BTMFood / AI Studio / Cloud Run / Firebase Hosting
+  if (parsed.protocol === 'https:') {
+    if (
+      originHostname === 'btmfood.com.br' ||
+      originHostname.endsWith('.btmfood.com.br') ||
+      originHostname.endsWith('.run.app') ||
+      originHostname.endsWith('.ai.studio') ||
+      originHostname.endsWith('.web.app') ||
+      originHostname.endsWith('.firebaseapp.com')
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 function isSameOriginRequest(req: express.Request): boolean {
   const origin = req.headers.origin;
   if (!origin) return true;
-  if (ALLOWED_OTP_CORS_ORIGINS.has(origin)) return true;
-  const expectedHostRaw = req.headers['x-forwarded-host'] || req.headers.host;
-  const expectedHost = Array.isArray(expectedHostRaw)
-    ? expectedHostRaw[0]
-    : expectedHostRaw;
-  if (!expectedHost) return true;
-  try {
-    return new URL(origin).host === expectedHost;
-  } catch {
-    return false;
-  }
+  return isTrustedOtpOrigin(origin, req);
 }
 
 const applyEmailOtpCors: express.RequestHandler = (req, res, next) => {
   const origin = req.headers.origin;
-  if (origin && ALLOWED_OTP_CORS_ORIGINS.has(origin)) {
+  if (origin && isTrustedOtpOrigin(origin, req)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization, X-Requested-With, X-Btm-Portal'
+    );
   }
   if (req.method === 'OPTIONS') {
     res.status(204).end();
@@ -1348,8 +1414,49 @@ const handleVerifyEmailOtpRoute = async (
     const email = String(req.body?.email ?? '').trim().toLowerCase();
     const purpose = normalizeOtpPurpose(req.body?.purpose);
     const code = String(req.body?.code ?? '');
+    const challengeToken = String(req.body?.challengeToken ?? '').trim() || undefined;
 
-    const result = await verifyClienteEmailOtp({ email, purpose, code });
+    const result = await verifyClienteEmailOtp({
+      email,
+      purpose,
+      code,
+      challengeToken,
+    });
+
+    if (result.ok && purpose === 'CLIENTE_LOGIN' && result.email) {
+      let targetId: number | null = null;
+      let nome = result.email.split('@')[0] || 'Cliente BTMFood';
+      try {
+        const [cliRow] = await db
+          .select({ id: clientes.id, nome: clientes.nome })
+          .from(clientes)
+          .where(eq(clientes.email, result.email))
+          .limit(1);
+        if (cliRow) {
+          targetId = cliRow.id;
+          if (cliRow.nome?.trim()) nome = cliRow.nome.trim();
+        }
+      } catch {
+        // Perfil principal reside no Cloud Firestore; mantém login normalmente
+      }
+
+      const session = {
+        portal: 'CLIENTE' as const,
+        targetId,
+        email: result.email,
+        nome,
+        isAdmin: false,
+        emailVerificado: true,
+      };
+      const token = setPortalSessionCookie(req, res, session);
+      res.status(result.status).json({
+        ...result,
+        session,
+        token,
+      });
+      return;
+    }
+
     res.status(result.status).json(result);
   } catch (error: unknown) {
     const message =

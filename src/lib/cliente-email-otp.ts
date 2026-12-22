@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { db, isSqlProxySocketReady } from '../db/index.ts';
+import { configuracoes } from '../db/schema.ts';
 import {
-  generateSixDigitCode,
+  generateFourDigitCode,
   hashOtpCode,
   isSmtpConfigured,
   sendClienteEmailOtpCode,
@@ -8,10 +11,12 @@ import {
 } from './mailer.ts';
 
 export type ClienteOtpPurpose =
+  | 'CLIENTE_LOGIN'
   | 'SIGNUP'
   | 'PASSWORD_RESET'
   | 'ENTREGADOR_LOGIN';
 
+export const CLIENTE_OTP_LENGTH = 4;
 export const CLIENTE_OTP_TTL_MS = 10 * 60 * 1000; // 10 minutos
 export const CLIENTE_OTP_RESEND_COOLDOWN_MS = 60 * 1000; // 60 segundos
 export const CLIENTE_OTP_MAX_ATTEMPTS = 3; // Máximo 3 tentativas erradas
@@ -19,8 +24,41 @@ const CLIENTE_VERIFIED_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutos após confir
 const IP_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutos
 const IP_RATE_LIMIT_MAX_SENDS = 15; // Máximo de envios por IP na janela de 15 minutos
 
+const EPHEMERAL_OTP_SECRET = crypto.randomBytes(32).toString('hex');
+
+/**
+ * Chave HMAC estável entre instâncias Cloud Run (preview e publicado) derivada exclusivamente
+ * de segredos de servidor em process.env (nunca exposta ao cliente nem fixa em código).
+ */
+function getServerOtpSigningSecret(): string {
+  const explicit = process.env.SESSION_SECRET?.trim();
+  if (explicit) return explicit;
+
+  const smtpPass = String(process.env.SMTP_PASS ?? '')
+    .trim()
+    .replace(/[\s\u00A0]+/g, '');
+  if (smtpPass) {
+    return crypto
+      .createHash('sha256')
+      .update(`btmfood-email-otp-signing-v1:${smtpPass}`)
+      .digest('hex');
+  }
+
+  if (process.env.SQL_DB_NAME && process.env.SQL_PASSWORD) {
+    return crypto
+      .createHash('sha256')
+      .update(
+        `btmfood-email-otp-sql-v1:${process.env.SQL_DB_NAME}:${process.env.SQL_USER || ''}:${process.env.SQL_PASSWORD}`
+      )
+      .digest('hex');
+  }
+
+  return EPHEMERAL_OTP_SECRET;
+}
+
 export function normalizeOtpPurpose(raw: unknown): ClienteOtpPurpose {
-  const upper = String(raw ?? 'SIGNUP').trim().toUpperCase();
+  const upper = String(raw ?? 'CLIENTE_LOGIN').trim().toUpperCase();
+  if (upper === 'CLIENTE_LOGIN' || upper === 'LOGIN') return 'CLIENTE_LOGIN';
   if (upper === 'PASSWORD_RESET') return 'PASSWORD_RESET';
   if (upper === 'ENTREGADOR_LOGIN') return 'ENTREGADOR_LOGIN';
   return 'SIGNUP';
@@ -28,6 +66,7 @@ export function normalizeOtpPurpose(raw: unknown): ClienteOtpPurpose {
 
 interface StoredOtpRecord {
   key: string;
+  nonce: string;
   email: string;
   purpose: ClienteOtpPurpose;
   codeHash: string;
@@ -38,36 +77,34 @@ interface StoredOtpRecord {
   used: boolean;
 }
 
-interface StoredVerificationToken {
-  tokenHash: string;
+interface ChallengePayload {
+  v: 2;
+  nonce: string;
   email: string;
   purpose: ClienteOtpPurpose;
-  expiresAt: number;
-  used: boolean;
+  codeMac: string;
+  iat: number;
+  exp: number;
+}
+
+interface VerifiedTokenPayload {
+  v: 2;
+  jti: string;
+  email: string;
+  purpose: ClienteOtpPurpose;
+  exp: number;
+}
+
+export interface ClienteOtpFirebaseBridge {
+  authEmail: string;
+  authCredential: string;
 }
 
 const otpMemoryStore = new Map<string, StoredOtpRecord>();
-const verifiedTokenStore = new Map<string, StoredVerificationToken>();
+const consumedNoncesMemory = new Map<string, number>();
+const failedNonceAttemptsMemory = new Map<string, number>();
+const consumedVerifiedJtiMemory = new Map<string, number>();
 const ipSendWindowStore = new Map<string, number[]>();
-
-let firestoreAdminDbPromise: Promise<FirebaseFirestore.Firestore | null> | null =
-  null;
-
-async function getOptionalAdminFirestore(): Promise<FirebaseFirestore.Firestore | null> {
-  if (!firestoreAdminDbPromise) {
-    firestoreAdminDbPromise = (async () => {
-      try {
-        // Ensure admin app is initialized
-        await import('./firebase-admin.ts');
-        const { getFirestore } = await import('firebase-admin/firestore');
-        return getFirestore();
-      } catch {
-        return null;
-      }
-    })();
-  }
-  return firestoreAdminDbPromise;
-}
 
 function normalizeEmail(raw: string): string {
   return String(raw ?? '').trim().toLowerCase();
@@ -82,16 +119,155 @@ function buildOtpKey(email: string, purpose: ClienteOtpPurpose): string {
   return `${purpose}:${normalizeEmail(email)}`;
 }
 
-function buildFirestoreDocId(email: string, purpose: ClienteOtpPurpose): string {
-  return crypto
+function buildSqlConfigKey(email: string, purpose: ClienteOtpPurpose): string {
+  const digest = crypto
     .createHash('sha256')
     .update(buildOtpKey(email, purpose))
     .digest('hex')
-    .slice(0, 40);
+    .slice(0, 36);
+  return `btm_email_otp_v2_${digest}`;
 }
 
-function hashTokenSha256(token: string): string {
-  return crypto.createHash('sha256').update(token).digest('hex');
+function buildSqlNonceKey(nonce: string): string {
+  const digest = crypto
+    .createHash('sha256')
+    .update(nonce)
+    .digest('hex')
+    .slice(0, 32);
+  return `btm_email_otp_nonce_${digest}`;
+}
+
+function computeHmacHex(data: string): string {
+  return crypto
+    .createHmac('sha256', getServerOtpSigningSecret())
+    .update(data)
+    .digest('hex');
+}
+
+function computeHmacBase64Url(data: string): string {
+  return crypto
+    .createHmac('sha256', getServerOtpSigningSecret())
+    .update(data)
+    .digest('base64url');
+}
+
+function timingSafeStringEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function computeChallengeCodeMac(
+  nonce: string,
+  email: string,
+  purpose: ClienteOtpPurpose,
+  code: string
+): string {
+  return computeHmacHex(`otp-code-v2:${nonce}:${email}:${purpose}:${code}`);
+}
+
+function signChallengeToken(payload: ChallengePayload): string {
+  const b64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = computeHmacBase64Url(`otp-challenge-v2:${b64}`);
+  return `${b64}.${sig}`;
+}
+
+function verifyChallengeToken(
+  token: string | undefined | null
+): ChallengePayload | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.trim().split('.');
+  if (parts.length !== 2) return null;
+  const [b64, sig] = parts;
+  if (!b64 || !sig) return null;
+  const expectedSig = computeHmacBase64Url(`otp-challenge-v2:${b64}`);
+  if (!timingSafeStringEqual(sig, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(b64, 'base64url').toString('utf8')
+    ) as ChallengePayload;
+    if (
+      !parsed ||
+      parsed.v !== 2 ||
+      typeof parsed.nonce !== 'string' ||
+      typeof parsed.email !== 'string' ||
+      typeof parsed.codeMac !== 'string' ||
+      typeof parsed.exp !== 'number'
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function signVerifiedToken(payload: VerifiedTokenPayload): string {
+  const b64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = computeHmacBase64Url(`otp-verified-v2:${b64}`);
+  return `${b64}.${sig}`;
+}
+
+function verifySignedVerifiedToken(
+  token: string | undefined | null
+): VerifiedTokenPayload | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.trim().split('.');
+  if (parts.length !== 2) return null;
+  const [b64, sig] = parts;
+  if (!b64 || !sig) return null;
+  const expectedSig = computeHmacBase64Url(`otp-verified-v2:${b64}`);
+  if (!timingSafeStringEqual(sig, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(b64, 'base64url').toString('utf8')
+    ) as VerifiedTokenPayload;
+    if (
+      !parsed ||
+      parsed.v !== 2 ||
+      typeof parsed.jti !== 'string' ||
+      typeof parsed.email !== 'string' ||
+      typeof parsed.exp !== 'number'
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Gera credencial técnica determinística para autenticar o cliente no Firebase Auth
+ * já existente do projeto (btm21-a163c) exclusivamente após confirmação do código de 4 dígitos
+ * enviado para o e-mail real. Nunca expõe a chave secreta do servidor.
+ */
+export function buildClienteOtpFirebaseBridge(
+  email: string
+): ClienteOtpFirebaseBridge {
+  const clean = normalizeEmail(email);
+  const atIdx = clean.lastIndexOf('@');
+  const local =
+    atIdx > 0
+      ? clean.slice(0, atIdx).replace(/[^a-z0-9._+-]/g, '_')
+      : clean.replace(/[^a-z0-9._+-]/g, '_');
+  const domain =
+    atIdx > 0
+      ? clean.slice(atIdx + 1).replace(/[^a-z0-9.-]/g, '_')
+      : 'btmfood.local';
+  const authEmail = `${local}__${domain}.otp@portal.btmfood.app`;
+  const mac = computeHmacHex(`btmfood-cliente-otp-fb-v1:${clean}`).slice(0, 32);
+  const authCredential = `BtmOtp!9${mac}`;
+  return { authEmail, authCredential };
+}
+
+function canUseSqlPersistence(): boolean {
+  return Boolean(
+    process.env.SQL_HOST &&
+      process.env.SQL_DB_NAME &&
+      isSqlProxySocketReady()
+  );
 }
 
 function pruneExpiredStores(now: number): void {
@@ -100,9 +276,15 @@ function pruneExpiredStores(now: number): void {
       otpMemoryStore.delete(k);
     }
   }
-  for (const [k, tok] of verifiedTokenStore.entries()) {
-    if (now > tok.expiresAt || tok.used) {
-      verifiedTokenStore.delete(k);
+  for (const [nonce, exp] of consumedNoncesMemory.entries()) {
+    if (now > exp) {
+      consumedNoncesMemory.delete(nonce);
+      failedNonceAttemptsMemory.delete(nonce);
+    }
+  }
+  for (const [jti, exp] of consumedVerifiedJtiMemory.entries()) {
+    if (now > exp) {
+      consumedVerifiedJtiMemory.delete(jti);
     }
   }
   for (const [ipKey, timestamps] of ipSendWindowStore.entries()) {
@@ -115,32 +297,30 @@ function pruneExpiredStores(now: number): void {
   }
 }
 
-async function persistOtpRecordToFirestore(
-  rec: StoredOtpRecord
-): Promise<void> {
+async function persistOtpRecordToSql(rec: StoredOtpRecord): Promise<void> {
+  if (!canUseSqlPersistence()) return;
   try {
-    const adminDb = await getOptionalAdminFirestore();
-    if (!adminDb) return;
-    const docId = buildFirestoreDocId(rec.email, rec.purpose);
-    await adminDb
-      .collection('email_otp_codes')
-      .doc(docId)
-      .set(
-        {
-          email: rec.email,
-          purpose: rec.purpose,
-          codeHash: rec.codeHash,
-          createdAt: rec.createdAt,
-          lastSentAt: rec.lastSentAt,
-          expiresAt: rec.expiresAt,
-          attempts: rec.attempts,
-          maxAttempts: CLIENTE_OTP_MAX_ATTEMPTS,
-          used: rec.used,
-        },
-        { merge: true }
-      );
+    const chave = buildSqlConfigKey(rec.email, rec.purpose);
+    const valor = JSON.stringify({
+      nonce: rec.nonce,
+      email: rec.email,
+      purpose: rec.purpose,
+      codeHash: rec.codeHash,
+      createdAt: rec.createdAt,
+      lastSentAt: rec.lastSentAt,
+      expiresAt: rec.expiresAt,
+      attempts: rec.attempts,
+      used: rec.used,
+    });
+    await db
+      .insert(configuracoes)
+      .values({ chave, valor, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: configuracoes.chave,
+        set: { valor, updatedAt: new Date() },
+      });
   } catch {
-    // Fallback silencioso quando Admin SDK não possui credenciais IAM no ambiente local
+    // Fallback silencioso caso o banco SQL esteja temporariamente indisponível
   }
 }
 
@@ -150,31 +330,84 @@ async function loadOtpRecord(
 ): Promise<StoredOtpRecord | null> {
   const key = buildOtpKey(email, purpose);
   const inMem = otpMemoryStore.get(key);
-  if (inMem) return inMem;
 
+  if (canUseSqlPersistence()) {
+    try {
+      const chave = buildSqlConfigKey(email, purpose);
+      const [row] = await db
+        .select({ valor: configuracoes.valor })
+        .from(configuracoes)
+        .where(eq(configuracoes.chave, chave))
+        .limit(1);
+      if (row?.valor) {
+        const parsed = JSON.parse(row.valor) as Partial<StoredOtpRecord>;
+        if (parsed && typeof parsed.codeHash === 'string') {
+          const fromSql: StoredOtpRecord = {
+            key,
+            nonce: String(parsed.nonce || ''),
+            email: normalizeEmail(String(parsed.email ?? email)),
+            purpose,
+            codeHash: String(parsed.codeHash),
+            createdAt: Number(parsed.createdAt || 0),
+            lastSentAt: Number(parsed.lastSentAt || 0),
+            expiresAt: Number(parsed.expiresAt || 0),
+            attempts: Number(parsed.attempts || 0),
+            used: Boolean(parsed.used),
+          };
+          // Mantém o registro mais recente entre memória e SQL
+          if (!inMem || fromSql.lastSentAt >= inMem.lastSentAt) {
+            otpMemoryStore.set(key, fromSql);
+            return fromSql;
+          }
+        }
+      }
+    } catch {
+      // Usa cache em memória se SQL falhar
+    }
+  }
+
+  return inMem ?? null;
+}
+
+async function isNonceConsumed(nonce: string): Promise<boolean> {
+  if (!nonce) return false;
+  if (consumedNoncesMemory.has(nonce)) return true;
+  if (!canUseSqlPersistence()) return false;
   try {
-    const adminDb = await getOptionalAdminFirestore();
-    if (!adminDb) return null;
-    const docId = buildFirestoreDocId(email, purpose);
-    const snap = await adminDb.collection('email_otp_codes').doc(docId).get();
-    if (!snap.exists) return null;
-    const data = snap.data();
-    if (!data || typeof data.codeHash !== 'string') return null;
-    const hydrated: StoredOtpRecord = {
-      key,
-      email: normalizeEmail(String(data.email ?? email)),
-      purpose,
-      codeHash: String(data.codeHash),
-      createdAt: Number(data.createdAt || 0),
-      lastSentAt: Number(data.lastSentAt || 0),
-      expiresAt: Number(data.expiresAt || 0),
-      attempts: Number(data.attempts || 0),
-      used: Boolean(data.used),
-    };
-    otpMemoryStore.set(key, hydrated);
-    return hydrated;
+    const [row] = await db
+      .select({ valor: configuracoes.valor })
+      .from(configuracoes)
+      .where(eq(configuracoes.chave, buildSqlNonceKey(nonce)))
+      .limit(1);
+    if (row?.valor) {
+      const parsed = JSON.parse(row.valor) as { used?: boolean; exp?: number };
+      if (parsed?.used) {
+        consumedNoncesMemory.set(nonce, Number(parsed.exp || Date.now() + 600_000));
+        return true;
+      }
+    }
   } catch {
-    return null;
+    // ignora
+  }
+  return false;
+}
+
+async function markNonceConsumed(nonce: string, exp: number): Promise<void> {
+  if (!nonce) return;
+  consumedNoncesMemory.set(nonce, Math.max(exp, Date.now() + 60_000));
+  if (!canUseSqlPersistence()) return;
+  try {
+    const chave = buildSqlNonceKey(nonce);
+    const valor = JSON.stringify({ used: true, exp });
+    await db
+      .insert(configuracoes)
+      .values({ chave, valor, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: configuracoes.chave,
+        set: { valor, updatedAt: new Date() },
+      });
+  } catch {
+    // ignora
   }
 }
 
@@ -185,6 +418,8 @@ export interface SendClienteOtpResult {
   smtpConfigured: boolean;
   smtpFallbackAllowed?: boolean;
   smtpErrorCode?: string;
+  challengeToken?: string;
+  codeLength?: number;
   expiresInSeconds?: number;
   resendCooldownSeconds?: number;
   retryAfterSeconds?: number;
@@ -239,7 +474,7 @@ export async function requestClienteEmailOtp(params: {
   const existing = await loadOtpRecord(email, purpose);
   if (existing && !existing.used && existing.attempts < CLIENTE_OTP_MAX_ATTEMPTS) {
     const elapsed = now - existing.lastSentAt;
-    if (elapsed < CLIENTE_OTP_RESEND_COOLDOWN_MS) {
+    if (elapsed >= 0 && elapsed < CLIENTE_OTP_RESEND_COOLDOWN_MS) {
       const retryAfterSeconds = Math.ceil(
         (CLIENTE_OTP_RESEND_COOLDOWN_MS - elapsed) / 1000
       );
@@ -254,24 +489,27 @@ export async function requestClienteEmailOtp(params: {
     }
   }
 
-  const code = generateSixDigitCode();
+  const code = generateFourDigitCode();
   const codeHash = hashOtpCode(code);
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const expiresAt = now + CLIENTE_OTP_TTL_MS;
   const key = buildOtpKey(email, purpose);
 
   const record: StoredOtpRecord = {
     key,
+    nonce,
     email,
     purpose,
     codeHash,
     createdAt: now,
     lastSentAt: now,
-    expiresAt: now + CLIENTE_OTP_TTL_MS,
+    expiresAt,
     attempts: 0,
     used: false,
   };
 
   otpMemoryStore.set(key, record);
-  await persistOtpRecordToFirestore(record);
+  await persistOtpRecordToSql(record);
 
   const mailRes = await sendClienteEmailOtpCode({
     to: email,
@@ -318,11 +556,23 @@ export async function requestClienteEmailOtp(params: {
     ipSendWindowStore.set(cleanIp, recentForIp);
   }
 
+  const challengeToken = signChallengeToken({
+    v: 2,
+    nonce,
+    email,
+    purpose,
+    codeMac: computeChallengeCodeMac(nonce, email, purpose, code),
+    iat: now,
+    exp: expiresAt,
+  });
+
   return {
     ok: true,
     status: 200,
     sent: true,
     smtpConfigured: true,
+    challengeToken,
+    codeLength: CLIENTE_OTP_LENGTH,
     expiresInSeconds: Math.round(CLIENTE_OTP_TTL_MS / 1000),
     resendCooldownSeconds: Math.round(CLIENTE_OTP_RESEND_COOLDOWN_MS / 1000),
   };
@@ -334,6 +584,7 @@ export interface VerifyClienteOtpResult {
   verificationToken?: string;
   email?: string;
   purpose?: ClienteOtpPurpose;
+  firebaseBridge?: ClienteOtpFirebaseBridge;
   remainingAttempts?: number;
   locked?: boolean;
   expired?: boolean;
@@ -344,6 +595,7 @@ export async function verifyClienteEmailOtp(params: {
   email: string;
   purpose: ClienteOtpPurpose;
   code: string;
+  challengeToken?: string;
 }): Promise<VerifyClienteOtpResult> {
   const email = normalizeEmail(params.email);
   const purpose: ClienteOtpPurpose = normalizeOtpPurpose(params.purpose);
@@ -356,11 +608,11 @@ export async function verifyClienteEmailOtp(params: {
       error: 'E-mail inválido.',
     };
   }
-  if (cleanCode.length !== 6) {
+  if (cleanCode.length !== CLIENTE_OTP_LENGTH) {
     return {
       ok: false,
       status: 400,
-      error: 'Digite os 6 números do código enviado para seu e-mail.',
+      error: `Digite os ${CLIENTE_OTP_LENGTH} dígitos do código enviado para seu e-mail.`,
     };
   }
 
@@ -368,94 +620,210 @@ export async function verifyClienteEmailOtp(params: {
   pruneExpiredStores(now);
 
   const record = await loadOtpRecord(email, purpose);
-  if (!record || record.used) {
-    return {
-      ok: false,
-      status: 400,
-      expired: true,
-      error: 'Nenhum código ativo encontrado. Peça um novo código.',
-    };
-  }
+  const parsedChallenge = verifyChallengeToken(params.challengeToken);
+  const challengeMatchesEmailAndPurpose = Boolean(
+    parsedChallenge &&
+      normalizeEmail(parsedChallenge.email) === email &&
+      parsedChallenge.purpose === purpose
+  );
 
-  if (now > record.expiresAt) {
-    record.used = true;
-    otpMemoryStore.set(record.key, record);
-    await persistOtpRecordToFirestore(record);
-    return {
-      ok: false,
-      status: 400,
-      expired: true,
-      error: 'Este código expirou (validade de 10 minutos). Peça um novo código.',
-    };
-  }
-
-  if (record.attempts >= CLIENTE_OTP_MAX_ATTEMPTS) {
-    record.used = true;
-    otpMemoryStore.set(record.key, record);
-    await persistOtpRecordToFirestore(record);
-    return {
-      ok: false,
-      status: 400,
-      locked: true,
-      remainingAttempts: 0,
-      error:
-        'Você atingiu o limite de 3 tentativas erradas. Peça um novo código.',
-    };
-  }
-
-  const valid = verifyOtpCode(cleanCode, record.codeHash);
-  if (!valid) {
-    record.attempts += 1;
-    const remaining = Math.max(0, CLIENTE_OTP_MAX_ATTEMPTS - record.attempts);
-    if (remaining === 0) {
-      record.used = true;
+  // 1) Se temos o registro em memória ou SQL para o último código (ou sem challengeToken):
+  if (
+    record &&
+    (!challengeMatchesEmailAndPurpose ||
+      !record.nonce ||
+      record.nonce === parsedChallenge?.nonce)
+  ) {
+    if (record.used) {
+      return {
+        ok: false,
+        status: 400,
+        expired: true,
+        error: 'Este código já foi utilizado. Peça um novo código.',
+      };
     }
-    otpMemoryStore.set(record.key, record);
-    await persistOtpRecordToFirestore(record);
 
-    if (remaining === 0) {
+    if (now > record.expiresAt) {
+      record.used = true;
+      otpMemoryStore.set(record.key, record);
+      await persistOtpRecordToSql(record);
+      return {
+        ok: false,
+        status: 400,
+        expired: true,
+        error: 'Este código expirou (validade de 10 minutos). Peça um novo código.',
+      };
+    }
+
+    if (record.attempts >= CLIENTE_OTP_MAX_ATTEMPTS) {
+      record.used = true;
+      otpMemoryStore.set(record.key, record);
+      await persistOtpRecordToSql(record);
       return {
         ok: false,
         status: 400,
         locked: true,
         remainingAttempts: 0,
         error:
-          'Código incorreto. Limite de 3 tentativas atingido — peça um novo código.',
+          'Você atingiu o limite de 3 tentativas erradas. Peça um novo código.',
       };
     }
 
+    const valid = verifyOtpCode(cleanCode, record.codeHash);
+    if (!valid) {
+      record.attempts += 1;
+      const remaining = Math.max(0, CLIENTE_OTP_MAX_ATTEMPTS - record.attempts);
+      if (remaining === 0) {
+        record.used = true;
+        if (record.nonce) {
+          await markNonceConsumed(record.nonce, record.expiresAt);
+        }
+      }
+      otpMemoryStore.set(record.key, record);
+      await persistOtpRecordToSql(record);
+
+      if (remaining === 0) {
+        return {
+          ok: false,
+          status: 400,
+          locked: true,
+          remainingAttempts: 0,
+          error:
+            'Código incorreto. Limite de 3 tentativas atingido — peça um novo código.',
+        };
+      }
+
+      return {
+        ok: false,
+        status: 400,
+        locked: false,
+        remainingAttempts: remaining,
+        error: `Código incorreto. Você ainda tem ${remaining} ${
+          remaining === 1 ? 'tentativa' : 'tentativas'
+        }.`,
+      };
+    }
+
+    // Código válido: invalida o OTP (uso único) e emite token assinado
+    record.used = true;
+    otpMemoryStore.set(record.key, record);
+    await persistOtpRecordToSql(record);
+    if (record.nonce) {
+      await markNonceConsumed(record.nonce, record.expiresAt);
+    }
+
+    const verificationToken = signVerifiedToken({
+      v: 2,
+      jti: crypto.randomBytes(16).toString('hex'),
+      email,
+      purpose,
+      exp: now + CLIENTE_VERIFIED_TOKEN_TTL_MS,
+    });
+
     return {
-      ok: false,
-      status: 400,
-      locked: false,
-      remainingAttempts: remaining,
-      error: `Código incorreto. Você ainda tem ${remaining} ${
-        remaining === 1 ? 'tentativa' : 'tentativas'
-      }.`,
+      ok: true,
+      status: 200,
+      verificationToken,
+      email,
+      purpose,
+      ...(purpose === 'CLIENTE_LOGIN' || purpose === 'SIGNUP'
+        ? { firebaseBridge: buildClienteOtpFirebaseBridge(email) }
+        : {}),
     };
   }
 
-  // Código válido: invalida o OTP (uso único) e emite token de verificação assinado
-  record.used = true;
-  otpMemoryStore.set(record.key, record);
-  await persistOtpRecordToFirestore(record);
+  // 2) Fallback multi-instância Cloud Run via challengeToken assinado com HMAC do servidor
+  if (challengeMatchesEmailAndPurpose && parsedChallenge) {
+    if (now > parsedChallenge.exp) {
+      return {
+        ok: false,
+        status: 400,
+        expired: true,
+        error: 'Este código expirou (validade de 10 minutos). Peça um novo código.',
+      };
+    }
 
-  const rawToken = crypto.randomBytes(32).toString('hex');
-  const tokenHash = hashTokenSha256(rawToken);
-  verifiedTokenStore.set(tokenHash, {
-    tokenHash,
-    email,
-    purpose,
-    expiresAt: now + CLIENTE_VERIFIED_TOKEN_TTL_MS,
-    used: false,
-  });
+    if (await isNonceConsumed(parsedChallenge.nonce)) {
+      return {
+        ok: false,
+        status: 400,
+        expired: true,
+        error: 'Este código já foi utilizado ou bloqueado. Peça um novo código.',
+      };
+    }
+
+    const prevAttempts = failedNonceAttemptsMemory.get(parsedChallenge.nonce) ?? 0;
+    if (prevAttempts >= CLIENTE_OTP_MAX_ATTEMPTS) {
+      await markNonceConsumed(parsedChallenge.nonce, parsedChallenge.exp);
+      return {
+        ok: false,
+        status: 400,
+        locked: true,
+        remainingAttempts: 0,
+        error:
+          'Você atingiu o limite de 3 tentativas erradas. Peça um novo código.',
+      };
+    }
+
+    const expectedMac = computeChallengeCodeMac(
+      parsedChallenge.nonce,
+      email,
+      purpose,
+      cleanCode
+    );
+    if (!timingSafeStringEqual(expectedMac, parsedChallenge.codeMac)) {
+      const nextAttempts = prevAttempts + 1;
+      failedNonceAttemptsMemory.set(parsedChallenge.nonce, nextAttempts);
+      const remaining = Math.max(0, CLIENTE_OTP_MAX_ATTEMPTS - nextAttempts);
+      if (remaining === 0) {
+        await markNonceConsumed(parsedChallenge.nonce, parsedChallenge.exp);
+        return {
+          ok: false,
+          status: 400,
+          locked: true,
+          remainingAttempts: 0,
+          error:
+            'Código incorreto. Limite de 3 tentativas atingido — peça um novo código.',
+        };
+      }
+      return {
+        ok: false,
+        status: 400,
+        locked: false,
+        remainingAttempts: remaining,
+        error: `Código incorreto. Você ainda tem ${remaining} ${
+          remaining === 1 ? 'tentativa' : 'tentativas'
+        }.`,
+      };
+    }
+
+    await markNonceConsumed(parsedChallenge.nonce, parsedChallenge.exp);
+
+    const verificationToken = signVerifiedToken({
+      v: 2,
+      jti: crypto.randomBytes(16).toString('hex'),
+      email,
+      purpose,
+      exp: now + CLIENTE_VERIFIED_TOKEN_TTL_MS,
+    });
+
+    return {
+      ok: true,
+      status: 200,
+      verificationToken,
+      email,
+      purpose,
+      ...(purpose === 'CLIENTE_LOGIN' || purpose === 'SIGNUP'
+        ? { firebaseBridge: buildClienteOtpFirebaseBridge(email) }
+        : {}),
+    };
+  }
 
   return {
-    ok: true,
-    status: 200,
-    verificationToken: rawToken,
-    email,
-    purpose,
+    ok: false,
+    status: 400,
+    expired: true,
+    error: 'Nenhum código ativo encontrado. Peça um novo código.',
   };
 }
 
@@ -469,36 +837,39 @@ export function consumeClienteVerifiedToken(params: {
   if (!email || !rawToken) {
     return {
       ok: false,
-      error: 'Confirme o código de 6 números enviado ao seu e-mail primeiro.',
+      error: `Confirme o código de ${CLIENTE_OTP_LENGTH} dígitos enviado ao seu e-mail primeiro.`,
     };
   }
 
   const now = Date.now();
   pruneExpiredStores(now);
 
-  const tokenHash = hashTokenSha256(rawToken);
-  const stored = verifiedTokenStore.get(tokenHash);
-  if (!stored || stored.used) {
+  const parsed = verifySignedVerifiedToken(rawToken);
+  if (!parsed) {
     return {
       ok: false,
-      error: 'Confirmação de e-mail inválida ou já utilizada. Peça um novo código.',
+      error: 'Confirmação de e-mail inválida ou expirada. Peça um novo código.',
     };
   }
-  if (now > stored.expiresAt) {
-    verifiedTokenStore.delete(tokenHash);
+  if (consumedVerifiedJtiMemory.has(parsed.jti)) {
+    return {
+      ok: false,
+      error: 'Confirmação de e-mail já utilizada. Peça um novo código.',
+    };
+  }
+  if (now > parsed.exp) {
     return {
       ok: false,
       error: 'A confirmação expirou. Peça um novo código por e-mail.',
     };
   }
-  if (stored.email !== email || stored.purpose !== params.purpose) {
+  if (normalizeEmail(parsed.email) !== email || parsed.purpose !== params.purpose) {
     return {
       ok: false,
       error: 'O e-mail informado não corresponde ao e-mail verificado.',
     };
   }
 
-  stored.used = true;
-  verifiedTokenStore.delete(tokenHash);
+  consumedVerifiedJtiMemory.set(parsed.jti, parsed.exp);
   return { ok: true };
 }

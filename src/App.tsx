@@ -498,7 +498,8 @@ const BtmfoodWorkspace: React.FC = () => {
     clearSessionKickedMessage,
     clearUnverifiedEmailBlock,
     portalLogin,
-    portalGoogleLogin,
+    requestClienteEmailOtpCode,
+    confirmClienteEmailOtpLogin,
     portalSignup,
     createFirstAdmAccount,
     applyCustomPortalSession,
@@ -949,11 +950,42 @@ const BtmfoodWorkspace: React.FC = () => {
   const [inAppResetDone, setInAppResetDone] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
 
-  // Reseta a confirmação "Não sou um robô" ao trocar de tela, portal ou modo
+  // Login do Cliente por código de 4 dígitos via e-mail (btmfoodcaparao@gmail.com)
+  const [clienteOtpStep, setClienteOtpStep] = useState<'email' | 'code'>('email');
+  const [clienteOtpDigits, setClienteOtpDigits] = useState<
+    [string, string, string, string]
+  >(['', '', '', '']);
+  const [clienteOtpChallengeToken, setClienteOtpChallengeToken] = useState('');
+  const [clienteOtpSending, setClienteOtpSending] = useState(false);
+  const [clienteOtpVerifying, setClienteOtpVerifying] = useState(false);
+  const [clienteOtpCooldown, setClienteOtpCooldown] = useState(0);
+  const [clienteOtpInfo, setClienteOtpInfo] = useState<string | null>(null);
+  const clienteOtpInputRefs = useRef<Array<HTMLInputElement | null>>([
+    null,
+    null,
+    null,
+    null,
+  ]);
+
+  useEffect(() => {
+    if (clienteOtpCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setClienteOtpCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [clienteOtpCooldown > 0]);
+
+  // Reseta a confirmação "Não sou um robô" e passo de código ao trocar de tela, portal ou modo
   useEffect(() => {
     setLoginNotRobot(false);
     setSignupNotRobot(false);
     setFirstAdmNotRobot(false);
+    if (portalAuthView !== 'login' || enteredPortal) {
+      setClienteOtpStep('email');
+      setClienteOtpDigits(['', '', '', '']);
+      setClienteOtpChallengeToken('');
+      setClienteOtpInfo(null);
+    }
   }, [portalAuthView, selectedPortal, enteredPortal]);
 
   // Atualiza contagem regressiva em tempo real quando a conta estiver bloqueada por 3 erros de senha (15 min no ADM, 5 min nos demais)
@@ -1207,7 +1239,6 @@ const BtmfoodWorkspace: React.FC = () => {
   const [signupLogoChecking, setSignupLogoChecking] = useState(false);
   const [signupLogoRejection, setSignupLogoRejection] = useState<string | null>(null);
   const [portalSubmitting, setPortalSubmitting] = useState(false);
-  const [googleLoginBusy, setGoogleLoginBusy] = useState(false);
 
   // Signature review status for LOJA & ENTREGADOR
   const [signatureReview, setSignatureReview] =
@@ -3596,56 +3627,185 @@ const BtmfoodWorkspace: React.FC = () => {
     setPortalSubmitting(false);
   };
 
-  const handlePortalGoogleLogin = async (portal: AppMode) => {
+  const resetClienteEmailOtpFlow = () => {
+    setClienteOtpStep('email');
+    setClienteOtpDigits(['', '', '', '']);
+    setClienteOtpChallengeToken('');
+    setClienteOtpInfo(null);
+    setPortalFormError(null);
+    clearAuthError();
+  };
+
+  const handleClienteSendEmailOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     clearAuthError();
     setPortalFormError(null);
     setLoginSuccessMsg(null);
-    if (!loginNotRobot) {
-      setPortalFormError('Marque a caixinha "Não sou um robô" para entrar.');
+    setClienteOtpInfo(null);
+
+    const cleanEmail = loginIdentifier.trim().toLowerCase();
+    if (!isValidEmail(cleanEmail)) {
+      setPortalFormError('Digite um e-mail válido para receber o código.');
       return;
     }
-    setGoogleLoginBusy(true);
-    pendingPortalRef.current = portal;
 
+    setClienteOtpSending(true);
     try {
-      const result = await portalGoogleLogin({
-        portal,
+      const result = await requestClienteEmailOtpCode(cleanEmail);
+      if (!result.ok) {
+        if (typeof result.retryAfterSeconds === 'number' && result.retryAfterSeconds > 0) {
+          setClienteOtpCooldown(result.retryAfterSeconds);
+        }
+        setPortalFormError(
+          result.error || 'Não foi possível enviar o código para o seu e-mail.'
+        );
+        return;
+      }
+
+      setLoginIdentifier(cleanEmail);
+      setClienteOtpChallengeToken(result.challengeToken || '');
+      setClienteOtpDigits(['', '', '', '']);
+      setClienteOtpCooldown(result.resendCooldownSeconds || 60);
+      setClienteOtpStep('code');
+      setClienteOtpInfo(
+        `Código de 4 dígitos enviado para ${cleanEmail}. Confira também o Spam.`
+      );
+      window.setTimeout(() => {
+        clienteOtpInputRefs.current[0]?.focus();
+      }, 60);
+    } finally {
+      setClienteOtpSending(false);
+    }
+  };
+
+  const handleClienteOtpDigitChange = (index: number, rawValue: string) => {
+    const onlyDigits = rawValue.replace(/\D/g, '');
+    if (portalFormError) setPortalFormError(null);
+    if (authError) clearAuthError();
+
+    if (!onlyDigits) {
+      setClienteOtpDigits((prev) => {
+        const next: [string, string, string, string] = [...prev];
+        next[index] = '';
+        return next;
+      });
+      return;
+    }
+
+    if (onlyDigits.length > 1) {
+      const chars = onlyDigits.slice(0, 4).split('');
+      setClienteOtpDigits((prev) => {
+        const next: [string, string, string, string] = [...prev];
+        for (let i = 0; i < chars.length && index + i < 4; i++) {
+          next[index + i] = chars[i];
+        }
+        return next;
+      });
+      const focusIdx = Math.min(3, index + chars.length);
+      clienteOtpInputRefs.current[focusIdx]?.focus();
+      return;
+    }
+
+    setClienteOtpDigits((prev) => {
+      const next: [string, string, string, string] = [...prev];
+      next[index] = onlyDigits[0];
+      return next;
+    });
+    if (index < 3) {
+      clienteOtpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleClienteOtpDigitKeyDown = (
+    index: number,
+    e: React.KeyboardEvent<HTMLInputElement>
+  ) => {
+    if (e.key === 'Backspace') {
+      if (clienteOtpDigits[index]) {
+        setClienteOtpDigits((prev) => {
+          const next: [string, string, string, string] = [...prev];
+          next[index] = '';
+          return next;
+        });
+      } else if (index > 0) {
+        setClienteOtpDigits((prev) => {
+          const next: [string, string, string, string] = [...prev];
+          next[index - 1] = '';
+          return next;
+        });
+        clienteOtpInputRefs.current[index - 1]?.focus();
+      }
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      clienteOtpInputRefs.current[index - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && index < 3) {
+      clienteOtpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleClienteOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 4);
+    if (!pasted) return;
+    e.preventDefault();
+    if (portalFormError) setPortalFormError(null);
+    if (authError) clearAuthError();
+    const next: [string, string, string, string] = [
+      pasted[0] || '',
+      pasted[1] || '',
+      pasted[2] || '',
+      pasted[3] || '',
+    ];
+    setClienteOtpDigits(next);
+    const focusIdx = Math.min(3, Math.max(0, pasted.length - 1));
+    clienteOtpInputRefs.current[focusIdx]?.focus();
+  };
+
+  const handleClienteVerifyEmailOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    clearAuthError();
+    setPortalFormError(null);
+
+    const cleanEmail = loginIdentifier.trim().toLowerCase();
+    const code = clienteOtpDigits.join('').replace(/\D/g, '');
+    if (!isValidEmail(cleanEmail)) {
+      setPortalFormError('Informe um e-mail válido.');
+      setClienteOtpStep('email');
+      return;
+    }
+    if (code.length !== 4) {
+      setPortalFormError('Digite os 4 dígitos do código enviado para o seu e-mail.');
+      return;
+    }
+
+    setClienteOtpVerifying(true);
+    pendingPortalRef.current = 'CLIENTE';
+    try {
+      const result = await confirmClienteEmailOtpLogin({
+        email: cleanEmail,
+        code,
+        challengeToken: clienteOtpChallengeToken || undefined,
       });
 
-      if (!result?.session) {
+      if (!result.ok || !result.session) {
         pendingPortalRef.current = null;
-        if (result?.requiresSignup && portal !== 'ADM') {
-          const msg =
-            result.message ||
-            'Você ainda não tem cadastro. Crie sua conta primeiro.';
-          lastCheckedSignupCpfRef.current = '';
-          setSignupCpfDuplicateError(null);
-          setSignupForm((f) => ({
-            ...f,
-            email: result.email || f.email,
-            confirmEmail: result.email || f.confirmEmail,
-            nome: f.nome || result.nome || '',
-          }));
-          setPortalFormError(msg);
-          setPortalAuthView('cadastro');
+        setPortalFormError(
+          result.error || 'Código inválido ou expirado. Tente novamente.'
+        );
+        if (result.expired || result.locked) {
+          setClienteOtpDigits(['', '', '', '']);
         }
         return;
       }
 
-      const session = result.session;
-      if (portal === 'ENTREGADOR') {
-        if (session.targetId) {
-          setVerifiedEntregadorId(session.targetId);
-        }
-        setEntregadorFaceSessionOk(false);
-      }
-
       pendingPortalRef.current = null;
+      setClienteOtpStep('email');
+      setClienteOtpDigits(['', '', '', '']);
+      setClienteOtpChallengeToken('');
+      setClienteOtpInfo(null);
       setBootstrapError(null);
       setUsingFallbackData(false);
-      enterPortalWithSplash(portal);
+      enterPortalWithSplash('CLIENTE');
     } finally {
-      setGoogleLoginBusy(false);
+      setClienteOtpVerifying(false);
     }
   };
 
@@ -4408,6 +4568,11 @@ const BtmfoodWorkspace: React.FC = () => {
     setGateInfo(null);
     setTermsAccepted(false);
     setLoginIdentifier('');
+    setClienteOtpStep('email');
+    setClienteOtpDigits(['', '', '', '']);
+    setClienteOtpChallengeToken('');
+    setClienteOtpCooldown(0);
+    setClienteOtpInfo(null);
     setLoginPassword('');
     setData(null);
     latestDataRef.current = null;
@@ -5503,14 +5668,16 @@ const BtmfoodWorkspace: React.FC = () => {
                         ? 'Cadastre sua loja, baixe e assine os termos para análise'
                         : activePortalMeta.id === 'ENTREGADOR'
                         ? 'Cadastre-se como entregador parceiro com reconhecimento facial'
-                        : 'Preencha seus dados e confirme seu WhatsApp para pedir no BTMFood'
+                        : 'Preencha seus dados para pedir no BTMFood'
                       : portalAuthView === 'esqueci'
                       ? 'Recupere o acesso com confirmação no seu e-mail'
                       : activePortalMeta.id === 'LOJA'
                       ? 'Acesse o painel da sua loja ou acompanhe a análise de assinatura'
                       : activePortalMeta.id === 'ENTREGADOR'
                       ? 'Entre com seu telefone ou e-mail e confirme seu rosto para iniciar entregas'
-                      : 'Entre para pedir açaí, lanches, pizzas e aproveitar promoções'}
+                      : clienteOtpStep === 'code'
+                      ? 'Digite o código de 4 dígitos enviado para o seu e-mail'
+                      : 'Digite seu e-mail para receber o código de 4 dígitos e entrar no cardápio'}
                   </p>
                 </div>
               </div>
@@ -5587,22 +5754,169 @@ const BtmfoodWorkspace: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-4">
-                {/* LOGIN FORM */}
-                {portalAuthView === 'login' && (
+                {/* LOGIN DO CLIENTE POR CÓDIGO DE 4 DÍGITOS NO E-MAIL */}
+                {portalAuthView === 'login' && activePortalMeta.id === 'CLIENTE' && (
+                  <div className="space-y-4">
+                    {clienteOtpStep === 'email' ? (
+                      <form onSubmit={handleClienteSendEmailOtp} className="space-y-4">
+                        <div>
+                          <label className="block text-xs font-bold text-neutral-700 mb-1.5">
+                            E-mail *
+                          </label>
+                          <input
+                            type="email"
+                            required
+                            autoComplete="email"
+                            placeholder="seu@email.com"
+                            value={loginIdentifier}
+                            onChange={(e) => {
+                              setLoginIdentifier(e.target.value);
+                              if (portalFormError) setPortalFormError(null);
+                              if (loginSuccessMsg) setLoginSuccessMsg(null);
+                              if (authError) clearAuthError();
+                            }}
+                            className="w-full h-12 px-4 rounded-xl border border-neutral-200 bg-white text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/20 transition-all"
+                          />
+                        </div>
+
+                        {loginSuccessMsg && (
+                          <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-800 font-extrabold text-center flex items-center justify-center gap-2">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span>{loginSuccessMsg}</span>
+                          </div>
+                        )}
+
+                        {(portalFormError || authError) && (
+                          <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold text-center">
+                            {portalFormError || authError}
+                          </div>
+                        )}
+
+                        <button
+                          type="submit"
+                          disabled={clienteOtpSending}
+                          className="w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-all flex items-center justify-center gap-2 shadow-lg shadow-[#FF6A00]/25 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Mail className="w-4 h-4" />
+                          {clienteOtpSending ? 'Enviando código...' : 'Enviar código'}
+                        </button>
+                      </form>
+                    ) : (
+                      <form onSubmit={handleClienteVerifyEmailOtp} className="space-y-4">
+                        <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] px-4 py-3 text-center space-y-1">
+                          <p className="text-xs font-bold text-neutral-600">
+                            Enviamos um código de 4 dígitos para
+                          </p>
+                          <p className="text-sm font-extrabold text-neutral-900 break-all">
+                            {loginIdentifier.trim().toLowerCase()}
+                          </p>
+                          <p className="text-[11px] text-neutral-500">
+                            {clienteOtpInfo || 'Verifique sua caixa de entrada ou Spam.'}
+                          </p>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-neutral-700 text-center mb-2.5">
+                            Digite os 4 dígitos do código
+                          </label>
+                          <div className="grid grid-cols-4 gap-3 max-w-[264px] mx-auto">
+                            {clienteOtpDigits.map((digit, idx) => (
+                              <input
+                                key={idx}
+                                ref={(el) => {
+                                  clienteOtpInputRefs.current[idx] = el;
+                                }}
+                                type="text"
+                                inputMode="numeric"
+                                pattern="[0-9]*"
+                                maxLength={1}
+                                autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                                aria-label={`Dígito ${idx + 1} do código`}
+                                value={digit}
+                                disabled={clienteOtpVerifying}
+                                onChange={(e) =>
+                                  handleClienteOtpDigitChange(idx, e.target.value)
+                                }
+                                onKeyDown={(e) => handleClienteOtpDigitKeyDown(idx, e)}
+                                onPaste={handleClienteOtpPaste}
+                                className="w-full h-14 rounded-2xl border-2 border-[#FFD6BA] bg-white text-center text-2xl font-black text-neutral-900 tabular-nums focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/20 transition-all disabled:opacity-50"
+                              />
+                            ))}
+                          </div>
+                        </div>
+
+                        {(portalFormError || authError) && (
+                          <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold text-center">
+                            {portalFormError || authError}
+                          </div>
+                        )}
+
+                        <button
+                          type="submit"
+                          disabled={
+                            clienteOtpVerifying ||
+                            clienteOtpDigits.join('').replace(/\D/g, '').length !== 4
+                          }
+                          className="w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-all flex items-center justify-center gap-2 shadow-lg shadow-[#FF6A00]/25 disabled:opacity-50 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          {clienteOtpVerifying ? 'Confirmando...' : 'Confirmar'}
+                        </button>
+
+                        <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+                          <button
+                            type="button"
+                            disabled={clienteOtpSending || clienteOtpCooldown > 0}
+                            onClick={() => void handleClienteSendEmailOtp()}
+                            className="font-extrabold text-[#FF6A00] hover:underline disabled:text-neutral-400 disabled:no-underline inline-flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            {clienteOtpSending
+                              ? 'Reenviando...'
+                              : clienteOtpCooldown > 0
+                              ? `Reenviar em ${clienteOtpCooldown}s`
+                              : 'Reenviar código'}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={clienteOtpVerifying}
+                            onClick={resetClienteEmailOtpFlow}
+                            className="font-bold text-neutral-600 hover:text-neutral-900 hover:underline cursor-pointer"
+                          >
+                            Trocar e-mail
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={clienteOtpSending || clienteOtpVerifying}
+                      onClick={() => {
+                        lastCheckedSignupCpfRef.current = '';
+                        setSignupCpfDuplicateError(null);
+                        setLoginSuccessMsg(null);
+                        resetClienteEmailOtpFlow();
+                        setPortalAuthView('cadastro');
+                      }}
+                      className="w-full h-12 rounded-full bg-[#FFF0E6] hover:bg-[#FFE3D1] border-2 border-[#FFD6BA] text-[#FF6A00] text-sm font-extrabold transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                    >
+                      Crie uma conta
+                    </button>
+                  </div>
+                )}
+
+                {/* LOGIN FORM (LOJA, ENTREGADOR, ADM) */}
+                {portalAuthView === 'login' && activePortalMeta.id !== 'CLIENTE' && (
                   <form
                     onSubmit={(e) =>
                       handlePortalLoginSubmit(e, activePortalMeta.id)
                     }
-                    className={isClientePortal ? 'space-y-4' : 'space-y-3.5'}
+                    className="space-y-3.5"
                   >
                     <div>
-                      <label
-                        className={
-                          isClientePortal
-                            ? 'block text-xs font-bold text-neutral-700 mb-1.5'
-                            : 'block text-xs font-bold text-neutral-700 mb-1'
-                        }
-                      >
+                      <label className="block text-xs font-bold text-neutral-700 mb-1">
                         {activePortalMeta.id === 'ENTREGADOR'
                           ? 'Telefone ou E-mail *'
                           : 'E-mail *'}
@@ -5658,27 +5972,6 @@ const BtmfoodWorkspace: React.FC = () => {
                             : 'w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]'
                         }
                       />
-                      {activePortalMeta.id === 'CLIENTE' && (
-                        <div className="mt-2 flex justify-end">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openClienteForgotPassword(
-                                loginIdentifier.includes('@')
-                                  ? ''
-                                  : loginIdentifier,
-                                loginIdentifier.includes('@')
-                                  ? loginIdentifier
-                                  : ''
-                              )
-                            }
-                            className="text-xs sm:text-sm font-extrabold text-[#FF6A00] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <KeyRound className="w-3.5 h-3.5" />
-                            Esqueci minha senha
-                          </button>
-                        </div>
-                      )}
                     </div>
 
                     {loginSuccessMsg && (
@@ -5745,18 +6038,11 @@ const BtmfoodWorkspace: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    if (activePortalMeta.id === 'CLIENTE') {
-                                      openClienteForgotPassword(
-                                        '',
-                                        normalizedEmailInput
-                                      );
-                                    } else {
-                                      setResetEmail(normalizedEmailInput);
-                                      setResetSentMsg(null);
-                                      setPortalFormError(null);
-                                      clearAuthError();
-                                      setPortalAuthView('esqueci');
-                                    }
+                                    setResetEmail(normalizedEmailInput);
+                                    setResetSentMsg(null);
+                                    setPortalFormError(null);
+                                    clearAuthError();
+                                    setPortalAuthView('esqueci');
                                   }}
                                   className="px-3 py-1.5 rounded-xl bg-white border border-red-300 text-red-700 text-xs font-extrabold hover:bg-red-100 transition-colors cursor-pointer"
                                 >
@@ -5795,68 +6081,21 @@ const BtmfoodWorkspace: React.FC = () => {
                     })()}
 
                     {isUnifiedLoginPortal && (
-                      <>
-                        <div className="relative flex items-center py-0.5">
-                          <div className="flex-grow border-t border-neutral-200" />
-                          <span className="mx-3 text-[11px] font-bold uppercase tracking-wider text-neutral-400">
-                            ou
-                          </span>
-                          <div className="flex-grow border-t border-neutral-200" />
-                        </div>
-
-                        <button
-                          type="button"
-                          disabled={portalSubmitting || googleLoginBusy}
-                          onClick={() =>
-                            void handlePortalGoogleLogin(activePortalMeta.id)
-                          }
-                          className="w-full h-12 rounded-full bg-white hover:bg-neutral-50 active:scale-[0.99] border border-neutral-300 text-neutral-800 text-sm font-extrabold transition-all flex items-center justify-center gap-2.5 shadow-xs disabled:opacity-50 cursor-pointer"
-                        >
-                          <svg
-                            className="w-5 h-5 shrink-0"
-                            viewBox="0 0 24 24"
-                            aria-hidden="true"
-                          >
-                            <path
-                              fill="#4285F4"
-                              d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64z"
-                            />
-                            <path
-                              fill="#34A853"
-                              d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.29v3.09A12 12 0 0 0 12 24z"
-                            />
-                            <path
-                              fill="#FBBC05"
-                              d="M5.29 14.29A7.2 7.2 0 0 1 4.91 12c0-.79.14-1.56.38-2.29V6.62H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l4-3.09z"
-                            />
-                            <path
-                              fill="#EA4335"
-                              d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l4 3.09c.94-2.84 3.59-4.95 6.71-4.95z"
-                            />
-                          </svg>
-                          <span>
-                            {googleLoginBusy
-                              ? 'Conectando com Google...'
-                              : 'Continuar com Google'}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={portalSubmitting || googleLoginBusy}
-                          onClick={() => {
-                            lastCheckedSignupCpfRef.current = '';
-                            setSignupCpfDuplicateError(null);
-                            setLoginSuccessMsg(null);
-                            setPortalAuthView('cadastro');
-                            setPortalFormError(null);
-                            clearAuthError();
-                          }}
-                          className="w-full h-12 rounded-full bg-[#FFF0E6] hover:bg-[#FFE3D1] border-2 border-[#FFD6BA] text-[#FF6A00] text-sm font-extrabold transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-                        >
-                          Crie uma conta
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        disabled={portalSubmitting}
+                        onClick={() => {
+                          lastCheckedSignupCpfRef.current = '';
+                          setSignupCpfDuplicateError(null);
+                          setLoginSuccessMsg(null);
+                          setPortalAuthView('cadastro');
+                          setPortalFormError(null);
+                          clearAuthError();
+                        }}
+                        className="w-full h-12 rounded-full bg-[#FFF0E6] hover:bg-[#FFE3D1] border-2 border-[#FFD6BA] text-[#FF6A00] text-sm font-extrabold transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                      >
+                        Crie uma conta
+                      </button>
                     )}
 
                     {activePortalMeta.id === 'ADM' &&
@@ -5885,33 +6124,31 @@ const BtmfoodWorkspace: React.FC = () => {
                         </button>
                       )}
 
-                    {activePortalMeta.id !== 'CLIENTE' && (
-                      <div className="flex items-center justify-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setResetEmail(
-                              loginIdentifier.includes('@')
-                                ? loginIdentifier.trim().toLowerCase()
-                                : ''
-                            );
-                            setResetCode('');
-                            setResetNewPassword('');
-                            setResetStep('request');
-                            setResetSentMsg(null);
-                            setPortalFormError(null);
-                            clearAuthError();
-                            setPortalAuthView('esqueci');
-                          }}
-                          className="text-xs sm:text-sm font-extrabold text-[#FF6A00] hover:underline inline-flex items-center gap-1"
-                        >
-                          <KeyRound className="w-3.5 h-3.5" />
-                          {isUnifiedLoginPortal
-                            ? 'Esqueceu a senha'
-                            : 'ESQUECI A SENHA'}
-                        </button>
-                      </div>
-                    )}
+                    <div className="flex items-center justify-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResetEmail(
+                            loginIdentifier.includes('@')
+                              ? loginIdentifier.trim().toLowerCase()
+                              : ''
+                          );
+                          setResetCode('');
+                          setResetNewPassword('');
+                          setResetStep('request');
+                          setResetSentMsg(null);
+                          setPortalFormError(null);
+                          clearAuthError();
+                          setPortalAuthView('esqueci');
+                        }}
+                        className="text-xs sm:text-sm font-extrabold text-[#FF6A00] hover:underline inline-flex items-center gap-1"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        {isUnifiedLoginPortal
+                          ? 'Esqueceu a senha'
+                          : 'ESQUECI A SENHA'}
+                      </button>
+                    </div>
                   </form>
                 )}
 
@@ -6511,7 +6748,7 @@ const BtmfoodWorkspace: React.FC = () => {
 
                           <div>
                             <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                              WhatsApp *
+                              Telefone / Celular *
                             </label>
                             <input
                               type="text"
@@ -6672,7 +6909,7 @@ const BtmfoodWorkspace: React.FC = () => {
 
                           <div>
                             <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                              WhatsApp da Loja *
+                              Telefone / Celular da Loja *
                             </label>
                             <input
                               type="text"

@@ -165,6 +165,25 @@ interface AuthContextValue {
     password: string;
     skipAutoResend?: boolean;
   }) => Promise<CustomPortalSessionInfo | null>;
+  requestClienteEmailOtpCode: (email: string) => Promise<{
+    ok: boolean;
+    challengeToken?: string;
+    resendCooldownSeconds?: number;
+    retryAfterSeconds?: number;
+    error?: string;
+  }>;
+  confirmClienteEmailOtpLogin: (payload: {
+    email: string;
+    code: string;
+    challengeToken?: string;
+  }) => Promise<{
+    ok: boolean;
+    session?: CustomPortalSessionInfo | null;
+    remainingAttempts?: number;
+    locked?: boolean;
+    expired?: boolean;
+    error?: string;
+  }>;
   portalGoogleLogin: (payload: {
     portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
   }) => Promise<{
@@ -1523,6 +1542,337 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     [persistSessionToken]
   );
 
+  const resolveEmailOtpApiUrls = useCallback((path: string): string[] => {
+    const urls: string[] = [];
+    const envOrigin = String(
+      (import.meta.env as Record<string, string | undefined>)
+        ?.VITE_BTM_BACKEND_ORIGIN ?? ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    const currentHost =
+      typeof window !== 'undefined'
+        ? (window.location.hostname || '').toLowerCase()
+        : '';
+    const isStaticHost =
+      currentHost === 'btmfood.com.br' ||
+      currentHost === 'www.btmfood.com.br' ||
+      currentHost.endsWith('.github.io') ||
+      (typeof window !== 'undefined' &&
+        window.location.protocol === 'capacitor:');
+
+    if (isStaticHost && envOrigin) {
+      urls.push(`${envOrigin}${path}`);
+      urls.push(path);
+    } else {
+      urls.push(path);
+      if (
+        envOrigin &&
+        typeof window !== 'undefined' &&
+        envOrigin.toLowerCase() !== window.location.origin.toLowerCase()
+      ) {
+        urls.push(`${envOrigin}${path}`);
+      }
+    }
+    return urls;
+  }, []);
+
+  const postEmailOtpApi = useCallback(
+    async <T,>(path: string, body: Record<string, unknown>): Promise<{ ok: boolean; status: number; data: T | null }> => {
+      const candidateUrls = resolveEmailOtpApiUrls(path);
+      let lastRes: { ok: boolean; status: number; data: T | null } = {
+        ok: false,
+        status: 0,
+        data: null,
+      };
+
+      for (const targetUrl of candidateUrls) {
+        try {
+          const resp = await fetch(targetUrl, {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'BTMFood-App',
+              'X-Btm-Portal': 'CLIENTE',
+            },
+            body: JSON.stringify(body),
+          });
+          const ct = (resp.headers.get('content-type') || '').toLowerCase();
+          if (!ct.includes('application/json')) {
+            lastRes = { ok: false, status: resp.status, data: null };
+            continue;
+          }
+          const parsed = (await resp.json().catch(() => null)) as T | null;
+          lastRes = { ok: resp.ok, status: resp.status, data: parsed };
+          if (resp.ok || resp.status === 400 || resp.status === 401 || resp.status === 429) {
+            return lastRes;
+          }
+        } catch {
+          // tenta próximo candidato
+        }
+      }
+
+      return lastRes;
+    },
+    [resolveEmailOtpApiUrls]
+  );
+
+  const requestClienteEmailOtpCode = useCallback(
+    async (
+      rawEmail: string
+    ): Promise<{
+      ok: boolean;
+      challengeToken?: string;
+      resendCooldownSeconds?: number;
+      retryAfterSeconds?: number;
+      error?: string;
+    }> => {
+      setAuthError(null);
+      const cleanEmail = String(rawEmail ?? '').trim().toLowerCase();
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+        const msg = 'Informe um endereço de e-mail válido.';
+        setAuthError(msg);
+        return { ok: false, error: msg };
+      }
+
+      const res = await postEmailOtpApi<{
+        ok?: boolean;
+        challengeToken?: string;
+        resendCooldownSeconds?: number;
+        retryAfterSeconds?: number;
+        error?: string;
+      }>('/api/auth/email-otp/send', {
+        email: cleanEmail,
+        purpose: 'CLIENTE_LOGIN',
+        portalLabel: 'App Cliente',
+      });
+
+      if (!res.data) {
+        const msg =
+          'Não foi possível conectar ao servidor de envio de código. Tente novamente em instantes.';
+        setAuthError(msg);
+        return { ok: false, error: msg };
+      }
+
+      if (!res.ok || !res.data.ok) {
+        const msg =
+          res.data.error ||
+          'Não foi possível enviar o código para o seu e-mail. Tente novamente.';
+        setAuthError(msg);
+        return {
+          ok: false,
+          retryAfterSeconds: res.data.retryAfterSeconds,
+          error: msg,
+        };
+      }
+
+      return {
+        ok: true,
+        challengeToken: res.data.challengeToken,
+        resendCooldownSeconds: res.data.resendCooldownSeconds ?? 60,
+      };
+    },
+    [postEmailOtpApi]
+  );
+
+  const confirmClienteEmailOtpLogin = useCallback(
+    async (payload: {
+      email: string;
+      code: string;
+      challengeToken?: string;
+    }): Promise<{
+      ok: boolean;
+      session?: CustomPortalSessionInfo | null;
+      remainingAttempts?: number;
+      locked?: boolean;
+      expired?: boolean;
+      error?: string;
+    }> => {
+      setAuthError(null);
+      const cleanEmail = String(payload.email ?? '').trim().toLowerCase();
+      const cleanCode = String(payload.code ?? '').replace(/\D/g, '').slice(0, 4);
+
+      if (!cleanEmail || !cleanEmail.includes('@')) {
+        const msg = 'Informe um endereço de e-mail válido.';
+        setAuthError(msg);
+        return { ok: false, error: msg };
+      }
+      if (cleanCode.length !== 4) {
+        const msg = 'Digite os 4 dígitos do código enviado para seu e-mail.';
+        setAuthError(msg);
+        return { ok: false, error: msg };
+      }
+
+      const verifyRes = await postEmailOtpApi<{
+        ok?: boolean;
+        email?: string;
+        verificationToken?: string;
+        token?: string;
+        firebaseBridge?: {
+          authEmail: string;
+          authCredential: string;
+        };
+        remainingAttempts?: number;
+        locked?: boolean;
+        expired?: boolean;
+        error?: string;
+      }>('/api/auth/email-otp/verify', {
+        email: cleanEmail,
+        purpose: 'CLIENTE_LOGIN',
+        code: cleanCode,
+        challengeToken: payload.challengeToken || undefined,
+      });
+
+      if (!verifyRes.data) {
+        const msg =
+          'Não foi possível validar o código no servidor. Tente novamente.';
+        setAuthError(msg);
+        return { ok: false, error: msg };
+      }
+
+      if (!verifyRes.ok || !verifyRes.data.ok || !verifyRes.data.firebaseBridge) {
+        const msg =
+          verifyRes.data.error || 'Código inválido ou expirado. Tente novamente.';
+        setAuthError(msg);
+        return {
+          ok: false,
+          remainingAttempts: verifyRes.data.remainingAttempts,
+          locked: verifyRes.data.locked,
+          expired: verifyRes.data.expired,
+          error: msg,
+        };
+      }
+
+      const bridge = verifyRes.data.firebaseBridge;
+      setSuppressAutoSessionRestore(true);
+      try {
+        let fbUser: User;
+        try {
+          const cred = await withAuthNetworkRetry(() =>
+            signInWithEmailAndPassword(
+              auth,
+              bridge.authEmail,
+              bridge.authCredential
+            )
+          );
+          fbUser = cred.user;
+        } catch (signInErr: unknown) {
+          const codeErr = getFirebaseErrorCode(signInErr);
+          if (
+            codeErr === 'auth/user-not-found' ||
+            codeErr === 'auth/invalid-credential'
+          ) {
+            try {
+              const createdCred = await withAuthNetworkRetry(() =>
+                createUserWithEmailAndPassword(
+                  auth,
+                  bridge.authEmail,
+                  bridge.authCredential
+                )
+              );
+              fbUser = createdCred.user;
+            } catch (createErr: unknown) {
+              const createCode = getFirebaseErrorCode(createErr);
+              if (createCode === 'auth/email-already-in-use') {
+                const retryCred = await withAuthNetworkRetry(() =>
+                  signInWithEmailAndPassword(
+                    auth,
+                    bridge.authEmail,
+                    bridge.authCredential
+                  )
+                );
+                fbUser = retryCred.user;
+              } else {
+                throw createErr;
+              }
+            }
+          } else {
+            throw signInErr;
+          }
+        }
+
+        const defaultName =
+          fbUser.displayName?.trim() ||
+          cleanEmail.split('@')[0] ||
+          'Cliente BTMFood';
+
+        let profile = await findPortalTargetByEmail('CLIENTE', cleanEmail).catch(
+          () => null
+        );
+        if (!profile) {
+          try {
+            const createdCli = await executeFirestoreApi<{
+              id?: number;
+              nome?: string;
+              email?: string;
+            }>('/api/clientes', {
+              method: 'POST',
+              body: JSON.stringify({
+                nome: defaultName,
+                email: cleanEmail,
+                authEmail: bridge.authEmail,
+                telefone: '',
+                cpf: '',
+                endereco: '',
+                cidade: '',
+                estado: '',
+              }),
+            });
+            if (createdCli?.id) {
+              profile = {
+                id: createdCli.id,
+                nome: createdCli.nome || defaultName,
+                email: createdCli.email || cleanEmail,
+                authEmail: bridge.authEmail,
+                emailVerificado: true,
+              };
+            }
+          } catch {
+            // Segue com a sessão autenticada para carregar o cardápio normalmente
+          }
+        } else if (profile.emailVerificado === false) {
+          void markPortalEmailVerifiedInFirestore('CLIENTE', profile.id);
+        }
+
+        clearForcedPasswordResetState(cleanEmail);
+        clearFailedAttemptsForEmail(cleanEmail);
+        void clearAccountLockout('CLIENTE', cleanEmail);
+        void recordRegisteredAccountEmail(cleanEmail, 'CLIENTE');
+        wrongPasswordCountRef.current = 0;
+
+        const fbSession = buildFirebasePortalSession(fbUser, 'CLIENTE', {
+          targetId: profile?.id ?? null,
+          email: profile?.email || cleanEmail,
+          nome: profile?.nome || defaultName,
+          emailVerificado: true,
+        });
+
+        const claimedToken = await claimSingleDeviceSession({
+          portal: 'CLIENTE',
+          uid: fbUser.uid,
+          targetId: fbSession.targetId,
+          isSocio: false,
+        });
+        setActiveSingleSessionToken(claimedToken);
+        applyFirebaseSession(
+          fbUser,
+          fbSession,
+          true,
+          verifyRes.data.token ?? null
+        );
+        return { ok: true, session: fbSession };
+      } catch (err: unknown) {
+        const msg = translateFirebaseError(err);
+        setAuthError(msg);
+        return { ok: false, error: msg };
+      } finally {
+        setSuppressAutoSessionRestore(false);
+      }
+    },
+    [applyFirebaseSession, postEmailOtpApi]
+  );
+
   const createFirstAdmAccount = useCallback(
     async (payload: {
       email: string;
@@ -2080,6 +2430,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         signInWithEmail,
         signUpWithEmail,
         portalLogin,
+        requestClienteEmailOtpCode,
+        confirmClienteEmailOtpLogin,
         portalGoogleLogin,
         portalSignup,
         createFirstAdmAccount,

@@ -21,11 +21,26 @@ export default defineConfig(({mode}) => {
     ''
   ).trim();
 
+  const rawAppUrl = (
+    env.VITE_BTM_BACKEND_ORIGIN ||
+    env.APP_URL ||
+    process.env.VITE_BTM_BACKEND_ORIGIN ||
+    process.env.APP_URL ||
+    ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  const publicBackendOrigin =
+    rawAppUrl.startsWith('https://') && !rawAppUrl.includes('localhost')
+      ? rawAppUrl
+      : '';
+
   return {
     base: '/',
     define: {
       'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify(firebaseApiKey),
       'import.meta.env.VITE_GOOGLE_MAPS_API_KEY': JSON.stringify(googleMapsApiKey),
+      'import.meta.env.VITE_BTM_BACKEND_ORIGIN': JSON.stringify(publicBackendOrigin),
     },
     plugins: [
       react(),
