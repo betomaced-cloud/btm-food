@@ -172,6 +172,48 @@ interface AuthContextValue {
     retryAfterSeconds?: number;
     error?: string;
   }>;
+  requestEmailOtpCode: (payload: {
+    email: string;
+    purpose: 'CLIENTE_LOGIN' | 'SIGNUP' | 'PASSWORD_RESET' | 'ENTREGADOR_LOGIN';
+    portalLabel?: string;
+  }) => Promise<{
+    ok: boolean;
+    challengeToken?: string;
+    resendCooldownSeconds?: number;
+    retryAfterSeconds?: number;
+    error?: string;
+  }>;
+  verifyEmailOtpCode: (payload: {
+    email: string;
+    purpose: 'CLIENTE_LOGIN' | 'SIGNUP' | 'PASSWORD_RESET' | 'ENTREGADOR_LOGIN';
+    code: string;
+    challengeToken?: string;
+  }) => Promise<{
+    ok: boolean;
+    verificationToken?: string;
+    remainingAttempts?: number;
+    locked?: boolean;
+    expired?: boolean;
+    error?: string;
+  }>;
+  consumeEmailOtpToken: (payload: {
+    email: string;
+    purpose: 'SIGNUP' | 'PASSWORD_RESET';
+    verificationToken: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  resetPasswordWithEmailOtp: (payload: {
+    email: string;
+    portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
+    resetToken: string;
+    newPassword: string;
+    confirmPassword: string;
+  }) => Promise<{
+    ok: boolean;
+    directUpdated?: boolean;
+    sentFirebaseLink?: boolean;
+    message?: string;
+    error?: string;
+  }>;
   confirmClienteEmailOtpLogin: (payload: {
     email: string;
     code: string;
@@ -1618,10 +1660,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     [resolveEmailOtpApiUrls]
   );
 
-  const requestClienteEmailOtpCode = useCallback(
-    async (
-      rawEmail: string
-    ): Promise<{
+  const requestEmailOtpCode = useCallback(
+    async (payload: {
+      email: string;
+      purpose: 'CLIENTE_LOGIN' | 'SIGNUP' | 'PASSWORD_RESET' | 'ENTREGADOR_LOGIN';
+      portalLabel?: string;
+    }): Promise<{
       ok: boolean;
       challengeToken?: string;
       resendCooldownSeconds?: number;
@@ -1629,7 +1673,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       error?: string;
     }> => {
       setAuthError(null);
-      const cleanEmail = String(rawEmail ?? '').trim().toLowerCase();
+      const cleanEmail = String(payload.email ?? '').trim().toLowerCase();
       if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
         const msg = 'Informe um endereço de e-mail válido.';
         setAuthError(msg);
@@ -1644,8 +1688,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         error?: string;
       }>('/api/auth/email-otp/send', {
         email: cleanEmail,
-        purpose: 'CLIENTE_LOGIN',
-        portalLabel: 'App Cliente',
+        purpose: payload.purpose,
+        portalLabel: payload.portalLabel || 'BTMFood',
       });
 
       if (!res.data) {
@@ -1674,6 +1718,203 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       };
     },
     [postEmailOtpApi]
+  );
+
+  const verifyEmailOtpCode = useCallback(
+    async (payload: {
+      email: string;
+      purpose: 'CLIENTE_LOGIN' | 'SIGNUP' | 'PASSWORD_RESET' | 'ENTREGADOR_LOGIN';
+      code: string;
+      challengeToken?: string;
+    }): Promise<{
+      ok: boolean;
+      verificationToken?: string;
+      remainingAttempts?: number;
+      locked?: boolean;
+      expired?: boolean;
+      error?: string;
+    }> => {
+      setAuthError(null);
+      const cleanEmail = String(payload.email ?? '').trim().toLowerCase();
+      const cleanCode = String(payload.code ?? '').replace(/\D/g, '').slice(0, 4);
+
+      if (!cleanEmail || !cleanEmail.includes('@')) {
+        const msg = 'Informe um endereço de e-mail válido.';
+        setAuthError(msg);
+        return { ok: false, error: msg };
+      }
+      if (cleanCode.length !== 4) {
+        const msg = 'Digite os 4 dígitos do código enviado para seu e-mail.';
+        setAuthError(msg);
+        return { ok: false, error: msg };
+      }
+
+      const res = await postEmailOtpApi<{
+        ok?: boolean;
+        verificationToken?: string;
+        remainingAttempts?: number;
+        locked?: boolean;
+        expired?: boolean;
+        error?: string;
+      }>('/api/auth/email-otp/verify', {
+        email: cleanEmail,
+        purpose: payload.purpose,
+        code: cleanCode,
+        challengeToken: payload.challengeToken || undefined,
+      });
+
+      if (!res.data) {
+        const msg =
+          'Não foi possível validar o código no servidor. Tente novamente.';
+        setAuthError(msg);
+        return { ok: false, error: msg };
+      }
+
+      if (!res.ok || !res.data.ok || !res.data.verificationToken) {
+        const msg =
+          res.data.error || 'Código inválido ou expirado. Tente novamente.';
+        setAuthError(msg);
+        return {
+          ok: false,
+          remainingAttempts: res.data.remainingAttempts,
+          locked: res.data.locked,
+          expired: res.data.expired,
+          error: msg,
+        };
+      }
+
+      return {
+        ok: true,
+        verificationToken: res.data.verificationToken,
+      };
+    },
+    [postEmailOtpApi]
+  );
+
+  const consumeEmailOtpToken = useCallback(
+    async (payload: {
+      email: string;
+      purpose: 'SIGNUP' | 'PASSWORD_RESET';
+      verificationToken: string;
+    }): Promise<{ ok: boolean; error?: string }> => {
+      const cleanEmail = String(payload.email ?? '').trim().toLowerCase();
+      const res = await postEmailOtpApi<{ ok?: boolean; error?: string }>(
+        '/api/auth/email-otp/consume',
+        {
+          email: cleanEmail,
+          purpose: payload.purpose,
+          verificationToken: payload.verificationToken,
+        }
+      );
+      if (!res.data || !res.ok || !res.data.ok) {
+        return {
+          ok: false,
+          error:
+            res.data?.error ||
+            'A confirmação de e-mail expirou. Peça um novo código de 4 dígitos.',
+        };
+      }
+      return { ok: true };
+    },
+    [postEmailOtpApi]
+  );
+
+  const resetPasswordWithEmailOtp = useCallback(
+    async (payload: {
+      email: string;
+      portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
+      resetToken: string;
+      newPassword: string;
+      confirmPassword: string;
+    }): Promise<{
+      ok: boolean;
+      directUpdated?: boolean;
+      sentFirebaseLink?: boolean;
+      message?: string;
+      error?: string;
+    }> => {
+      setAuthError(null);
+      const cleanEmail = String(payload.email ?? '').trim().toLowerCase();
+      const res = await postEmailOtpApi<{
+        ok?: boolean;
+        firebaseUpdated?: boolean;
+        pgUpdated?: boolean;
+        adminSdkUnavailable?: boolean;
+        message?: string;
+        error?: string;
+      }>('/api/auth/email-otp/reset-password', {
+        email: cleanEmail,
+        portal: payload.portal,
+        resetToken: payload.resetToken,
+        newPassword: payload.newPassword,
+        confirmPassword: payload.confirmPassword,
+      });
+
+      if (!res.data || !res.ok || !res.data.ok) {
+        const msg =
+          res.data?.error ||
+          'Não foi possível redefinir a senha. Peça um novo código.';
+        setAuthError(msg);
+        return { ok: false, error: msg };
+      }
+
+      if (res.data.firebaseUpdated) {
+        clearForcedPasswordResetState(cleanEmail);
+        return {
+          ok: true,
+          directUpdated: true,
+          sentFirebaseLink: false,
+          message: res.data.message || 'Senha alterada com sucesso!',
+        };
+      }
+
+      // Se o Firebase Auth exigir confirmação final pelo link oficial (projeto externo), dispara automaticamente após o código de 4 dígitos
+      try {
+        await withAuthNetworkRetry(() =>
+          sendPasswordResetEmail(auth, cleanEmail)
+        );
+        markForcedResetEmailSent(cleanEmail);
+        return {
+          ok: true,
+          directUpdated: false,
+          sentFirebaseLink: true,
+          message:
+            'Código de 4 dígitos confirmado! Enviamos o link final de confirmação para o seu e-mail concluir a nova senha.',
+        };
+      } catch (err: unknown) {
+        const fbCode = getFirebaseErrorCode(err);
+        if (fbCode === 'auth/user-not-found') {
+          const msg = 'Esse e-mail não tem conta cadastrada.';
+          setAuthError(msg);
+          return { ok: false, error: msg };
+        }
+        const msg = formatFirebaseAuthError(
+          err,
+          'concluir a redefinição de senha'
+        );
+        setAuthError(msg);
+        return { ok: false, error: msg };
+      }
+    },
+    [postEmailOtpApi]
+  );
+
+  const requestClienteEmailOtpCode = useCallback(
+    async (
+      rawEmail: string
+    ): Promise<{
+      ok: boolean;
+      challengeToken?: string;
+      resendCooldownSeconds?: number;
+      retryAfterSeconds?: number;
+      error?: string;
+    }> =>
+      requestEmailOtpCode({
+        email: rawEmail,
+        purpose: 'CLIENTE_LOGIN',
+        portalLabel: 'App Cliente',
+      }),
+    [requestEmailOtpCode]
   );
 
   const confirmClienteEmailOtpLogin = useCallback(
@@ -2431,6 +2672,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         signUpWithEmail,
         portalLogin,
         requestClienteEmailOtpCode,
+        requestEmailOtpCode,
+        verifyEmailOtpCode,
+        consumeEmailOtpToken,
+        resetPasswordWithEmailOtp,
         confirmClienteEmailOtpLogin,
         portalGoogleLogin,
         portalSignup,

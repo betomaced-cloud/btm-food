@@ -498,8 +498,10 @@ const BtmfoodWorkspace: React.FC = () => {
     clearSessionKickedMessage,
     clearUnverifiedEmailBlock,
     portalLogin,
-    requestClienteEmailOtpCode,
-    confirmClienteEmailOtpLogin,
+    requestEmailOtpCode,
+    verifyEmailOtpCode,
+    consumeEmailOtpToken,
+    resetPasswordWithEmailOtp,
     portalSignup,
     createFirstAdmAccount,
     applyCustomPortalSession,
@@ -950,17 +952,20 @@ const BtmfoodWorkspace: React.FC = () => {
   const [inAppResetDone, setInAppResetDone] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
 
-  // Login do Cliente por código de 4 dígitos via e-mail (btmfoodcaparao@gmail.com)
-  const [clienteOtpStep, setClienteOtpStep] = useState<'email' | 'code'>('email');
-  const [clienteOtpDigits, setClienteOtpDigits] = useState<
+  // Confirmação de e-mail por código de 4 dígitos no Cadastro
+  const [signupOtpDigits, setSignupOtpDigits] = useState<
     [string, string, string, string]
   >(['', '', '', '']);
-  const [clienteOtpChallengeToken, setClienteOtpChallengeToken] = useState('');
-  const [clienteOtpSending, setClienteOtpSending] = useState(false);
-  const [clienteOtpVerifying, setClienteOtpVerifying] = useState(false);
-  const [clienteOtpCooldown, setClienteOtpCooldown] = useState(0);
-  const [clienteOtpInfo, setClienteOtpInfo] = useState<string | null>(null);
-  const clienteOtpInputRefs = useRef<Array<HTMLInputElement | null>>([
+  const [signupOtpChallengeToken, setSignupOtpChallengeToken] = useState('');
+  const [signupOtpVerifiedToken, setSignupOtpVerifiedToken] = useState('');
+  const [signupOtpVerifiedEmail, setSignupOtpVerifiedEmail] = useState('');
+  const [signupOtpSentToEmail, setSignupOtpSentToEmail] = useState('');
+  const [signupOtpSending, setSignupOtpSending] = useState(false);
+  const [signupOtpVerifying, setSignupOtpVerifying] = useState(false);
+  const [signupOtpCooldown, setSignupOtpCooldown] = useState(0);
+  const [signupOtpError, setSignupOtpError] = useState<string | null>(null);
+  const [signupOtpInfo, setSignupOtpInfo] = useState<string | null>(null);
+  const signupOtpInputRefs = useRef<Array<HTMLInputElement | null>>([
     null,
     null,
     null,
@@ -968,23 +973,64 @@ const BtmfoodWorkspace: React.FC = () => {
   ]);
 
   useEffect(() => {
-    if (clienteOtpCooldown <= 0) return;
+    if (signupOtpCooldown <= 0) return;
     const timer = window.setInterval(() => {
-      setClienteOtpCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+      setSignupOtpCooldown((prev) => (prev > 1 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [clienteOtpCooldown > 0]);
+  }, [signupOtpCooldown > 0]);
 
-  // Reseta a confirmação "Não sou um robô" e passo de código ao trocar de tela, portal ou modo
+  // Confirmação de código de 4 dígitos em "Esqueci minha senha" (todos os portais)
+  const [resetOtpDigits, setResetOtpDigits] = useState<
+    [string, string, string, string]
+  >(['', '', '', '']);
+  const [resetOtpChallengeToken, setResetOtpChallengeToken] = useState('');
+  const [resetOtpVerifiedToken, setResetOtpVerifiedToken] = useState('');
+  const [resetOtpVerifiedEmail, setResetOtpVerifiedEmail] = useState('');
+  const [resetOtpSentToEmail, setResetOtpSentToEmail] = useState('');
+  const [resetOtpSending, setResetOtpSending] = useState(false);
+  const [resetOtpVerifying, setResetOtpVerifying] = useState(false);
+  const [resetOtpSaving, setResetOtpSaving] = useState(false);
+  const [resetOtpCooldown, setResetOtpCooldown] = useState(0);
+  const [resetOtpInfo, setResetOtpInfo] = useState<string | null>(null);
+  const resetOtpInputRefs = useRef<Array<HTMLInputElement | null>>([
+    null,
+    null,
+    null,
+    null,
+  ]);
+
+  useEffect(() => {
+    if (resetOtpCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResetOtpCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resetOtpCooldown > 0]);
+
+  // Reseta a confirmação "Não sou um robô" e passos de código ao trocar de tela, portal ou modo
   useEffect(() => {
     setLoginNotRobot(false);
     setSignupNotRobot(false);
     setFirstAdmNotRobot(false);
-    if (portalAuthView !== 'login' || enteredPortal) {
-      setClienteOtpStep('email');
-      setClienteOtpDigits(['', '', '', '']);
-      setClienteOtpChallengeToken('');
-      setClienteOtpInfo(null);
+    if (portalAuthView !== 'cadastro' || enteredPortal) {
+      setSignupOtpDigits(['', '', '', '']);
+      setSignupOtpChallengeToken('');
+      setSignupOtpVerifiedToken('');
+      setSignupOtpVerifiedEmail('');
+      setSignupOtpSentToEmail('');
+      setSignupOtpError(null);
+      setSignupOtpInfo(null);
+    }
+    if (portalAuthView !== 'esqueci' || enteredPortal) {
+      setResetOtpDigits(['', '', '', '']);
+      setResetOtpChallengeToken('');
+      setResetOtpVerifiedToken('');
+      setResetOtpVerifiedEmail('');
+      setResetOtpSentToEmail('');
+      setResetOtpInfo(null);
+      setResetNewPassword('');
+      setResetConfirmPassword('');
     }
   }, [portalAuthView, selectedPortal, enteredPortal]);
 
@@ -3627,188 +3673,6 @@ const BtmfoodWorkspace: React.FC = () => {
     setPortalSubmitting(false);
   };
 
-  const resetClienteEmailOtpFlow = () => {
-    setClienteOtpStep('email');
-    setClienteOtpDigits(['', '', '', '']);
-    setClienteOtpChallengeToken('');
-    setClienteOtpInfo(null);
-    setPortalFormError(null);
-    clearAuthError();
-  };
-
-  const handleClienteSendEmailOtp = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    clearAuthError();
-    setPortalFormError(null);
-    setLoginSuccessMsg(null);
-    setClienteOtpInfo(null);
-
-    const cleanEmail = loginIdentifier.trim().toLowerCase();
-    if (!isValidEmail(cleanEmail)) {
-      setPortalFormError('Digite um e-mail válido para receber o código.');
-      return;
-    }
-
-    setClienteOtpSending(true);
-    try {
-      const result = await requestClienteEmailOtpCode(cleanEmail);
-      if (!result.ok) {
-        if (typeof result.retryAfterSeconds === 'number' && result.retryAfterSeconds > 0) {
-          setClienteOtpCooldown(result.retryAfterSeconds);
-        }
-        setPortalFormError(
-          result.error || 'Não foi possível enviar o código para o seu e-mail.'
-        );
-        return;
-      }
-
-      setLoginIdentifier(cleanEmail);
-      setClienteOtpChallengeToken(result.challengeToken || '');
-      setClienteOtpDigits(['', '', '', '']);
-      setClienteOtpCooldown(result.resendCooldownSeconds || 60);
-      setClienteOtpStep('code');
-      setClienteOtpInfo(
-        `Código de 4 dígitos enviado para ${cleanEmail}. Confira também o Spam.`
-      );
-      window.setTimeout(() => {
-        clienteOtpInputRefs.current[0]?.focus();
-      }, 60);
-    } finally {
-      setClienteOtpSending(false);
-    }
-  };
-
-  const handleClienteOtpDigitChange = (index: number, rawValue: string) => {
-    const onlyDigits = rawValue.replace(/\D/g, '');
-    if (portalFormError) setPortalFormError(null);
-    if (authError) clearAuthError();
-
-    if (!onlyDigits) {
-      setClienteOtpDigits((prev) => {
-        const next: [string, string, string, string] = [...prev];
-        next[index] = '';
-        return next;
-      });
-      return;
-    }
-
-    if (onlyDigits.length > 1) {
-      const chars = onlyDigits.slice(0, 4).split('');
-      setClienteOtpDigits((prev) => {
-        const next: [string, string, string, string] = [...prev];
-        for (let i = 0; i < chars.length && index + i < 4; i++) {
-          next[index + i] = chars[i];
-        }
-        return next;
-      });
-      const focusIdx = Math.min(3, index + chars.length);
-      clienteOtpInputRefs.current[focusIdx]?.focus();
-      return;
-    }
-
-    setClienteOtpDigits((prev) => {
-      const next: [string, string, string, string] = [...prev];
-      next[index] = onlyDigits[0];
-      return next;
-    });
-    if (index < 3) {
-      clienteOtpInputRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleClienteOtpDigitKeyDown = (
-    index: number,
-    e: React.KeyboardEvent<HTMLInputElement>
-  ) => {
-    if (e.key === 'Backspace') {
-      if (clienteOtpDigits[index]) {
-        setClienteOtpDigits((prev) => {
-          const next: [string, string, string, string] = [...prev];
-          next[index] = '';
-          return next;
-        });
-      } else if (index > 0) {
-        setClienteOtpDigits((prev) => {
-          const next: [string, string, string, string] = [...prev];
-          next[index - 1] = '';
-          return next;
-        });
-        clienteOtpInputRefs.current[index - 1]?.focus();
-      }
-    } else if (e.key === 'ArrowLeft' && index > 0) {
-      clienteOtpInputRefs.current[index - 1]?.focus();
-    } else if (e.key === 'ArrowRight' && index < 3) {
-      clienteOtpInputRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleClienteOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 4);
-    if (!pasted) return;
-    e.preventDefault();
-    if (portalFormError) setPortalFormError(null);
-    if (authError) clearAuthError();
-    const next: [string, string, string, string] = [
-      pasted[0] || '',
-      pasted[1] || '',
-      pasted[2] || '',
-      pasted[3] || '',
-    ];
-    setClienteOtpDigits(next);
-    const focusIdx = Math.min(3, Math.max(0, pasted.length - 1));
-    clienteOtpInputRefs.current[focusIdx]?.focus();
-  };
-
-  const handleClienteVerifyEmailOtp = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    clearAuthError();
-    setPortalFormError(null);
-
-    const cleanEmail = loginIdentifier.trim().toLowerCase();
-    const code = clienteOtpDigits.join('').replace(/\D/g, '');
-    if (!isValidEmail(cleanEmail)) {
-      setPortalFormError('Informe um e-mail válido.');
-      setClienteOtpStep('email');
-      return;
-    }
-    if (code.length !== 4) {
-      setPortalFormError('Digite os 4 dígitos do código enviado para o seu e-mail.');
-      return;
-    }
-
-    setClienteOtpVerifying(true);
-    pendingPortalRef.current = 'CLIENTE';
-    try {
-      const result = await confirmClienteEmailOtpLogin({
-        email: cleanEmail,
-        code,
-        challengeToken: clienteOtpChallengeToken || undefined,
-      });
-
-      if (!result.ok || !result.session) {
-        pendingPortalRef.current = null;
-        setPortalFormError(
-          result.error || 'Código inválido ou expirado. Tente novamente.'
-        );
-        if (result.expired || result.locked) {
-          setClienteOtpDigits(['', '', '', '']);
-        }
-        return;
-      }
-
-      pendingPortalRef.current = null;
-      setClienteOtpStep('email');
-      setClienteOtpDigits(['', '', '', '']);
-      setClienteOtpChallengeToken('');
-      setClienteOtpInfo(null);
-      setBootstrapError(null);
-      setUsingFallbackData(false);
-      enterPortalWithSplash('CLIENTE');
-    } finally {
-      setClienteOtpVerifying(false);
-    }
-  };
-
   const handleCreateFirstAdmSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     clearAuthError();
@@ -3937,6 +3801,15 @@ const BtmfoodWorkspace: React.FC = () => {
       return;
     }
     const normalizedSignupEmail = signupForm.email.trim().toLowerCase();
+    if (
+      !isOwnerBypassEmail(normalizedSignupEmail) &&
+      (!signupOtpVerifiedToken || signupOtpVerifiedEmail !== normalizedSignupEmail)
+    ) {
+      setPortalFormError(
+        'Confirme seu e-mail digitando o código de 4 dígitos enviado antes de finalizar o cadastro.'
+      );
+      return;
+    }
     const signupBirthCheck = validateAdultBirthDate(signupForm.dataNascimento);
     if (!signupBirthCheck.ok) {
       setPortalFormError(signupBirthCheck.error);
@@ -4058,6 +3931,25 @@ const BtmfoodWorkspace: React.FC = () => {
       }
     }
 
+    if (!isOwnerBypassEmail(normalizedSignupEmail)) {
+      const consumed = await consumeEmailOtpToken({
+        email: normalizedSignupEmail,
+        purpose: 'SIGNUP',
+        verificationToken: signupOtpVerifiedToken,
+      });
+      if (!consumed.ok) {
+        pendingPortalRef.current = null;
+        setPortalSubmitting(false);
+        setSignupOtpVerifiedToken('');
+        setSignupOtpVerifiedEmail('');
+        setPortalFormError(
+          consumed.error ||
+            'A confirmação do e-mail expirou. Peça um novo código de 4 dígitos.'
+        );
+        return;
+      }
+    }
+
     const result = await portalSignup({
       portal,
       nome: signupForm.nome.trim(),
@@ -4169,18 +4061,229 @@ const BtmfoodWorkspace: React.FC = () => {
     setPortalSubmitting(false);
   };
 
+  const resetSignupEmailOtpState = () => {
+    setSignupOtpDigits(['', '', '', '']);
+    setSignupOtpChallengeToken('');
+    setSignupOtpVerifiedToken('');
+    setSignupOtpVerifiedEmail('');
+    setSignupOtpSentToEmail('');
+    setSignupOtpError(null);
+    setSignupOtpInfo(null);
+  };
+
+  const handleSignupSendEmailOtp = async (portal: AppMode) => {
+    setSignupOtpError(null);
+    setSignupOtpInfo(null);
+    setPortalFormError(null);
+    clearAuthError();
+
+    const cleanEmail = signupForm.email.trim().toLowerCase();
+    const confirmClean = signupForm.confirmEmail.trim().toLowerCase();
+    if (!isValidEmail(cleanEmail)) {
+      setSignupOtpError('Digite um e-mail válido acima para enviar o código.');
+      return;
+    }
+    if (confirmClean && confirmClean !== cleanEmail) {
+      setSignupOtpError('O campo "Confirmar e-mail" precisa ser igual ao e-mail.');
+      return;
+    }
+
+    setSignupOtpSending(true);
+    try {
+      const portalLabel =
+        portal === 'LOJA'
+          ? 'App Loja'
+          : portal === 'ENTREGADOR'
+          ? 'App Entregador'
+          : 'App Cliente';
+      const result = await requestEmailOtpCode({
+        email: cleanEmail,
+        purpose: 'SIGNUP',
+        portalLabel,
+      });
+      if (!result.ok) {
+        if (typeof result.retryAfterSeconds === 'number' && result.retryAfterSeconds > 0) {
+          setSignupOtpCooldown(result.retryAfterSeconds);
+        }
+        setSignupOtpError(
+          result.error || 'Não foi possível enviar o código para o seu e-mail.'
+        );
+        return;
+      }
+
+      setSignupForm((f) => ({
+        ...f,
+        email: cleanEmail,
+        confirmEmail: f.confirmEmail.trim() ? f.confirmEmail.trim().toLowerCase() : cleanEmail,
+      }));
+      setSignupOtpChallengeToken(result.challengeToken || '');
+      setSignupOtpSentToEmail(cleanEmail);
+      setSignupOtpVerifiedToken('');
+      setSignupOtpVerifiedEmail('');
+      setSignupOtpDigits(['', '', '', '']);
+      setSignupOtpCooldown(result.resendCooldownSeconds || 60);
+      setSignupOtpInfo(
+        `Código de 4 dígitos enviado para ${cleanEmail}. Confira também a pasta de Spam.`
+      );
+      window.setTimeout(() => {
+        signupOtpInputRefs.current[0]?.focus();
+      }, 60);
+    } finally {
+      setSignupOtpSending(false);
+    }
+  };
+
+  const handleSignupOtpDigitChange = (index: number, rawValue: string) => {
+    const onlyDigits = rawValue.replace(/\D/g, '');
+    if (signupOtpError) setSignupOtpError(null);
+    if (portalFormError) setPortalFormError(null);
+
+    if (!onlyDigits) {
+      setSignupOtpDigits((prev) => {
+        const next: [string, string, string, string] = [...prev];
+        next[index] = '';
+        return next;
+      });
+      return;
+    }
+
+    if (onlyDigits.length > 1) {
+      const chars = onlyDigits.slice(0, 4).split('');
+      setSignupOtpDigits((prev) => {
+        const next: [string, string, string, string] = [...prev];
+        for (let i = 0; i < chars.length && index + i < 4; i++) {
+          next[index + i] = chars[i];
+        }
+        return next;
+      });
+      const focusIdx = Math.min(3, index + chars.length);
+      signupOtpInputRefs.current[focusIdx]?.focus();
+      return;
+    }
+
+    setSignupOtpDigits((prev) => {
+      const next: [string, string, string, string] = [...prev];
+      next[index] = onlyDigits[0];
+      return next;
+    });
+    if (index < 3) {
+      signupOtpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleSignupOtpDigitKeyDown = (
+    index: number,
+    e: React.KeyboardEvent<HTMLInputElement>
+  ) => {
+    if (e.key === 'Backspace') {
+      if (signupOtpDigits[index]) {
+        setSignupOtpDigits((prev) => {
+          const next: [string, string, string, string] = [...prev];
+          next[index] = '';
+          return next;
+        });
+      } else if (index > 0) {
+        setSignupOtpDigits((prev) => {
+          const next: [string, string, string, string] = [...prev];
+          next[index - 1] = '';
+          return next;
+        });
+        signupOtpInputRefs.current[index - 1]?.focus();
+      }
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      signupOtpInputRefs.current[index - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && index < 3) {
+      signupOtpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleSignupOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 4);
+    if (!pasted) return;
+    e.preventDefault();
+    if (signupOtpError) setSignupOtpError(null);
+    const next: [string, string, string, string] = [
+      pasted[0] || '',
+      pasted[1] || '',
+      pasted[2] || '',
+      pasted[3] || '',
+    ];
+    setSignupOtpDigits(next);
+    const focusIdx = Math.min(3, Math.max(0, pasted.length - 1));
+    signupOtpInputRefs.current[focusIdx]?.focus();
+  };
+
+  const handleSignupVerifyEmailOtp = async () => {
+    setSignupOtpError(null);
+    setPortalFormError(null);
+    clearAuthError();
+
+    const cleanEmail = signupForm.email.trim().toLowerCase();
+    const code = signupOtpDigits.join('').replace(/\D/g, '');
+    if (!isValidEmail(cleanEmail)) {
+      setSignupOtpError('Digite um e-mail válido.');
+      return;
+    }
+    if (code.length !== 4) {
+      setSignupOtpError('Digite os 4 dígitos do código enviado para o seu e-mail.');
+      return;
+    }
+
+    setSignupOtpVerifying(true);
+    try {
+      const result = await verifyEmailOtpCode({
+        email: cleanEmail,
+        purpose: 'SIGNUP',
+        code,
+        challengeToken: signupOtpChallengeToken || undefined,
+      });
+      if (!result.ok || !result.verificationToken) {
+        setSignupOtpError(
+          result.error || 'Código inválido ou expirado. Tente novamente.'
+        );
+        if (result.expired || result.locked) {
+          setSignupOtpDigits(['', '', '', '']);
+        }
+        return;
+      }
+
+      setSignupOtpVerifiedToken(result.verificationToken);
+      setSignupOtpVerifiedEmail(cleanEmail);
+      setSignupOtpInfo(`E-mail ${cleanEmail} confirmado com sucesso!`);
+      setSignupOtpError(null);
+    } finally {
+      setSignupOtpVerifying(false);
+    }
+  };
+
+  const resetPasswordOtpFlow = () => {
+    setResetOtpDigits(['', '', '', '']);
+    setResetOtpChallengeToken('');
+    setResetOtpVerifiedToken('');
+    setResetOtpVerifiedEmail('');
+    setResetOtpSentToEmail('');
+    setResetOtpInfo(null);
+    setResetNewPassword('');
+    setResetConfirmPassword('');
+    setResetSentMsg(null);
+    setResetStep('request');
+    setResetCode('');
+    setPortalFormError(null);
+    clearAuthError();
+  };
+
   const openClienteForgotPassword = (
     _prefillCpf = '',
     prefillEmail = ''
   ) => {
-    setClienteResetEmail(
-      prefillEmail.includes('@') ? prefillEmail.trim().toLowerCase() : ''
-    );
+    const clean = prefillEmail.includes('@')
+      ? prefillEmail.trim().toLowerCase()
+      : '';
+    setClienteResetEmail(clean);
+    setResetEmail(clean);
     setClienteResetBusy(false);
     setLoginSuccessMsg(null);
-    setResetSentMsg(null);
-    setPortalFormError(null);
-    clearAuthError();
+    resetPasswordOtpFlow();
     setPortalAuthView('esqueci');
   };
 
@@ -4205,33 +4308,262 @@ const BtmfoodWorkspace: React.FC = () => {
     }
   };
 
-  const handleClienteEmailResetRequest = async (e?: React.FormEvent) => {
+  const handlePasswordResetSendCode = async (
+    portal: AppMode,
+    e?: React.FormEvent
+  ) => {
     if (e) e.preventDefault();
     clearAuthError();
     setPortalFormError(null);
     setResetSentMsg(null);
+    setResetOtpInfo(null);
 
-    const emailClean = clienteResetEmail.trim().toLowerCase();
-    if (!isValidEmail(emailClean)) {
-      setPortalFormError('Informe o e-mail cadastrado na sua conta.');
+    const rawEmail = portal === 'CLIENTE' ? clienteResetEmail || resetEmail : resetEmail;
+    const cleanEmail = rawEmail.trim().toLowerCase();
+    if (!isValidEmail(cleanEmail)) {
+      setPortalFormError(
+        portal === 'ADM'
+          ? 'Informe o e-mail do ADM cadastrado.'
+          : 'Informe o e-mail cadastrado na sua conta.'
+      );
       return;
     }
 
-    setClienteResetBusy(true);
+    setResetOtpSending(true);
     try {
-      const ok = await sendPasswordReset(emailClean, 'CLIENTE');
-      if (ok) {
-        setClienteResetEmail(emailClean);
-        setPortalFormError(null);
-        setForcedResetTick((t) => t + 1);
-        setResetSentMsg(PASSWORD_RESET_LINK_SENT_MSG);
+      const portalLabel =
+        portal === 'LOJA'
+          ? 'App Loja'
+          : portal === 'ENTREGADOR'
+          ? 'App Entregador'
+          : portal === 'ADM'
+          ? 'Painel ADM'
+          : 'App Cliente';
+      const result = await requestEmailOtpCode({
+        email: cleanEmail,
+        purpose: 'PASSWORD_RESET',
+        portalLabel,
+      });
+      if (!result.ok) {
+        if (typeof result.retryAfterSeconds === 'number' && result.retryAfterSeconds > 0) {
+          setResetOtpCooldown(result.retryAfterSeconds);
+        }
+        setPortalFormError(
+          result.error || 'Não foi possível enviar o código para o seu e-mail.'
+        );
+        return;
       }
+
+      setResetEmail(cleanEmail);
+      setClienteResetEmail(cleanEmail);
+      setResetOtpChallengeToken(result.challengeToken || '');
+      setResetOtpSentToEmail(cleanEmail);
+      setResetOtpVerifiedToken('');
+      setResetOtpVerifiedEmail('');
+      setResetOtpDigits(['', '', '', '']);
+      setResetOtpCooldown(result.resendCooldownSeconds || 60);
+      setResetStep('confirm');
+      setResetOtpInfo(
+        `Código de 4 dígitos enviado para ${cleanEmail}. Digite abaixo (confira também o Spam).`
+      );
+      window.setTimeout(() => {
+        resetOtpInputRefs.current[0]?.focus();
+      }, 60);
     } finally {
-      setClienteResetBusy(false);
+      setResetOtpSending(false);
     }
   };
 
+  const handleResetOtpDigitChange = (index: number, rawValue: string) => {
+    const onlyDigits = rawValue.replace(/\D/g, '');
+    if (portalFormError) setPortalFormError(null);
+    if (authError) clearAuthError();
 
+    if (!onlyDigits) {
+      setResetOtpDigits((prev) => {
+        const next: [string, string, string, string] = [...prev];
+        next[index] = '';
+        return next;
+      });
+      return;
+    }
+
+    if (onlyDigits.length > 1) {
+      const chars = onlyDigits.slice(0, 4).split('');
+      setResetOtpDigits((prev) => {
+        const next: [string, string, string, string] = [...prev];
+        for (let i = 0; i < chars.length && index + i < 4; i++) {
+          next[index + i] = chars[i];
+        }
+        return next;
+      });
+      const focusIdx = Math.min(3, index + chars.length);
+      resetOtpInputRefs.current[focusIdx]?.focus();
+      return;
+    }
+
+    setResetOtpDigits((prev) => {
+      const next: [string, string, string, string] = [...prev];
+      next[index] = onlyDigits[0];
+      return next;
+    });
+    if (index < 3) {
+      resetOtpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleResetOtpDigitKeyDown = (
+    index: number,
+    e: React.KeyboardEvent<HTMLInputElement>
+  ) => {
+    if (e.key === 'Backspace') {
+      if (resetOtpDigits[index]) {
+        setResetOtpDigits((prev) => {
+          const next: [string, string, string, string] = [...prev];
+          next[index] = '';
+          return next;
+        });
+      } else if (index > 0) {
+        setResetOtpDigits((prev) => {
+          const next: [string, string, string, string] = [...prev];
+          next[index - 1] = '';
+          return next;
+        });
+        resetOtpInputRefs.current[index - 1]?.focus();
+      }
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      resetOtpInputRefs.current[index - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && index < 3) {
+      resetOtpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleResetOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 4);
+    if (!pasted) return;
+    e.preventDefault();
+    if (portalFormError) setPortalFormError(null);
+    if (authError) clearAuthError();
+    const next: [string, string, string, string] = [
+      pasted[0] || '',
+      pasted[1] || '',
+      pasted[2] || '',
+      pasted[3] || '',
+    ];
+    setResetOtpDigits(next);
+    const focusIdx = Math.min(3, Math.max(0, pasted.length - 1));
+    resetOtpInputRefs.current[focusIdx]?.focus();
+  };
+
+  const handlePasswordResetVerifyCode = async (
+    portal: AppMode,
+    e?: React.FormEvent
+  ) => {
+    if (e) e.preventDefault();
+    clearAuthError();
+    setPortalFormError(null);
+
+    const rawEmail = portal === 'CLIENTE' ? clienteResetEmail || resetEmail : resetEmail;
+    const cleanEmail = rawEmail.trim().toLowerCase();
+    const code = resetOtpDigits.join('').replace(/\D/g, '');
+
+    if (!isValidEmail(cleanEmail)) {
+      setPortalFormError('Informe um e-mail válido.');
+      return;
+    }
+    if (code.length !== 4) {
+      setPortalFormError('Digite os 4 dígitos do código enviado para o seu e-mail.');
+      return;
+    }
+
+    setResetOtpVerifying(true);
+    try {
+      const result = await verifyEmailOtpCode({
+        email: cleanEmail,
+        purpose: 'PASSWORD_RESET',
+        code,
+        challengeToken: resetOtpChallengeToken || undefined,
+      });
+      if (!result.ok || !result.verificationToken) {
+        setPortalFormError(
+          result.error || 'Código inválido ou expirado. Tente novamente.'
+        );
+        if (result.expired || result.locked) {
+          setResetOtpDigits(['', '', '', '']);
+        }
+        return;
+      }
+
+      setResetOtpVerifiedToken(result.verificationToken);
+      setResetOtpVerifiedEmail(cleanEmail);
+      setResetCode(code);
+      setResetOtpInfo(`Código confirmado para ${cleanEmail}! Agora defina sua nova senha.`);
+    } finally {
+      setResetOtpVerifying(false);
+    }
+  };
+
+  const handlePasswordResetSaveNewPassword = async (
+    portal: AppMode,
+    e: React.FormEvent
+  ) => {
+    e.preventDefault();
+    clearAuthError();
+    setPortalFormError(null);
+
+    const cleanEmail = (
+      resetOtpVerifiedEmail ||
+      (portal === 'CLIENTE' ? clienteResetEmail || resetEmail : resetEmail)
+    )
+      .trim()
+      .toLowerCase();
+
+    if (!resetOtpVerifiedToken || !isValidEmail(cleanEmail)) {
+      setPortalFormError('Confirme o código de 4 dígitos primeiro.');
+      return;
+    }
+
+    if (!resetNewPassword || resetNewPassword !== resetConfirmPassword) {
+      setPortalFormError('A nova senha e a confirmação precisam ser iguais.');
+      return;
+    }
+
+    const strengthError = validateStrongPassword(resetNewPassword);
+    if (strengthError) {
+      setPortalFormError(strengthError);
+      return;
+    }
+
+    setResetOtpSaving(true);
+    try {
+      const result = await resetPasswordWithEmailOtp({
+        email: cleanEmail,
+        portal,
+        resetToken: resetOtpVerifiedToken,
+        newPassword: resetNewPassword,
+        confirmPassword: resetConfirmPassword,
+      });
+      if (!result.ok) {
+        setPortalFormError(
+          result.error || 'Não foi possível salvar a nova senha. Peça um novo código.'
+        );
+        return;
+      }
+
+      setForcedResetTick((t) => t + 1);
+      setResetSentMsg(
+        result.message ||
+          (result.directUpdated
+            ? 'Senha alterada com sucesso! Você já pode entrar com a nova senha.'
+            : PASSWORD_RESET_LINK_SENT_MSG)
+      );
+      setResetOtpVerifiedToken('');
+      setResetNewPassword('');
+      setResetConfirmPassword('');
+    } finally {
+      setResetOtpSaving(false);
+    }
+  };
 
   const handleConfirmDeleteClienteByCpf = async () => {
     if (!cpfConflictValue) return;
@@ -4259,48 +4591,6 @@ const BtmfoodWorkspace: React.FC = () => {
     } finally {
       setClienteDeletingCpf(false);
     }
-  };
-
-  const handleRequestPasswordRecovery = async (
-    e: React.FormEvent,
-    portal: AppMode
-  ) => {
-    e.preventDefault();
-    clearAuthError();
-    setPortalFormError(null);
-    setResetSentMsg(null);
-
-    const cleanResetEmail = resetEmail.trim().toLowerCase();
-    if (!isValidEmail(cleanResetEmail)) {
-      setPortalFormError(
-        portal === 'ADM'
-          ? 'Informe o e-mail do ADM cadastrado.'
-          : 'Informe o e-mail cadastrado.'
-      );
-      return;
-    }
-    setPortalSubmitting(true);
-    try {
-      const ok = await sendPasswordReset(cleanResetEmail, portal);
-      if (ok) {
-        setResetEmail(cleanResetEmail);
-        setPortalFormError(null);
-        setForcedResetTick((t) => t + 1);
-        setResetSentMsg(PASSWORD_RESET_LINK_SENT_MSG);
-      }
-    } finally {
-      setPortalSubmitting(false);
-    }
-  };
-
-  const handleConfirmPasswordRecovery = async (
-    e: React.FormEvent,
-    _portal: AppMode
-  ) => {
-    e.preventDefault();
-    setPortalFormError(
-      'Acesse o link oficial de redefinição enviado pelo Firebase para o seu e-mail.'
-    );
   };
 
   const handleResendGateCode = async () => {
@@ -4568,11 +4858,6 @@ const BtmfoodWorkspace: React.FC = () => {
     setGateInfo(null);
     setTermsAccepted(false);
     setLoginIdentifier('');
-    setClienteOtpStep('email');
-    setClienteOtpDigits(['', '', '', '']);
-    setClienteOtpChallengeToken('');
-    setClienteOtpCooldown(0);
-    setClienteOtpInfo(null);
     setLoginPassword('');
     setData(null);
     latestDataRef.current = null;
@@ -5670,14 +5955,12 @@ const BtmfoodWorkspace: React.FC = () => {
                         ? 'Cadastre-se como entregador parceiro com reconhecimento facial'
                         : 'Preencha seus dados para pedir no BTMFood'
                       : portalAuthView === 'esqueci'
-                      ? 'Recupere o acesso com confirmação no seu e-mail'
+                      ? 'Recupere o acesso digitando o código de 4 dígitos enviado para o seu e-mail'
                       : activePortalMeta.id === 'LOJA'
                       ? 'Acesse o painel da sua loja ou acompanhe a análise de assinatura'
                       : activePortalMeta.id === 'ENTREGADOR'
                       ? 'Entre com seu telefone ou e-mail e confirme seu rosto para iniciar entregas'
-                      : clienteOtpStep === 'code'
-                      ? 'Digite o código de 4 dígitos enviado para o seu e-mail'
-                      : 'Digite seu e-mail para receber o código de 4 dígitos e entrar no cardápio'}
+                      : 'Entre com seu e-mail e senha para pedir no BTMFood'}
                   </p>
                 </div>
               </div>
@@ -5697,7 +5980,7 @@ const BtmfoodWorkspace: React.FC = () => {
                   portalAuthView === 'first_adm') && (
                   <p className="text-xs sm:text-sm text-neutral-500 leading-relaxed">
                     {portalAuthView === 'esqueci'
-                      ? 'Informe seu e-mail cadastrado para receber o link de redefinição.'
+                      ? 'Informe seu e-mail cadastrado, digite o código de 4 dígitos e defina sua nova senha.'
                       : 'Configure a conta principal da Administração no Firebase.'}
                   </p>
                 )}
@@ -5754,11 +6037,13 @@ const BtmfoodWorkspace: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-4">
-                {/* LOGIN DO CLIENTE POR CÓDIGO DE 4 DÍGITOS NO E-MAIL */}
+                {/* LOGIN DO CLIENTE (E-MAIL E SENHA) */}
                 {portalAuthView === 'login' && activePortalMeta.id === 'CLIENTE' && (
                   <div className="space-y-4">
-                    {clienteOtpStep === 'email' ? (
-                      <form onSubmit={handleClienteSendEmailOtp} className="space-y-4">
+                    <form
+                      onSubmit={(e) => handlePortalLoginSubmit(e, 'CLIENTE')}
+                      className="space-y-4"
+                    >
                         <div>
                           <label className="block text-xs font-bold text-neutral-700 mb-1.5">
                             E-mail *
@@ -5779,6 +6064,41 @@ const BtmfoodWorkspace: React.FC = () => {
                           />
                         </div>
 
+                        <div>
+                          <label className="block text-xs font-bold text-neutral-700 mb-1.5">
+                            Senha *
+                          </label>
+                          <PasswordInput
+                            required
+                            placeholder="Sua senha"
+                            value={loginPassword}
+                            onChange={(e) => {
+                              setLoginPassword(e.target.value);
+                              if (portalFormError) setPortalFormError(null);
+                              if (loginSuccessMsg) setLoginSuccessMsg(null);
+                              if (authError) clearAuthError();
+                            }}
+                            className="w-full h-12 pl-4 rounded-xl border border-neutral-200 bg-white text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/20 transition-all"
+                          />
+                          <div className="mt-2 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openClienteForgotPassword(
+                                  '',
+                                  loginIdentifier.includes('@')
+                                    ? loginIdentifier
+                                    : ''
+                                )
+                              }
+                              className="text-xs sm:text-sm font-extrabold text-[#FF6A00] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                              Esqueci minha senha
+                            </button>
+                          </div>
+                        </div>
+
                         {loginSuccessMsg && (
                           <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-800 font-extrabold text-center flex items-center justify-center gap-2">
                             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -5786,118 +6106,105 @@ const BtmfoodWorkspace: React.FC = () => {
                           </div>
                         )}
 
-                        {(portalFormError || authError) && (
-                          <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold text-center">
-                            {portalFormError || authError}
-                          </div>
-                        )}
+                        {(() => {
+                          void forcedResetTick;
+                          const normalizedEmailInput = loginIdentifier
+                            .trim()
+                            .toLowerCase();
+                          const lockoutMinutes =
+                            getAccountLockoutMinutes('CLIENTE');
+                          const lockoutStatus = isValidEmail(
+                            normalizedEmailInput
+                          )
+                            ? getAccountLockoutStatus(
+                                'CLIENTE',
+                                normalizedEmailInput
+                              )
+                            : null;
+                          const isAccountLocked = Boolean(
+                            lockoutStatus?.locked &&
+                              lockoutStatus.remainingMs > 0
+                          );
+                          const countdownLabel = isAccountLocked
+                            ? formatLockoutCountdown(lockoutStatus!.remainingMs)
+                            : '';
 
-                        <button
-                          type="submit"
-                          disabled={clienteOtpSending}
-                          className="w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-all flex items-center justify-center gap-2 shadow-lg shadow-[#FF6A00]/25 disabled:opacity-50 cursor-pointer"
-                        >
-                          <Mail className="w-4 h-4" />
-                          {clienteOtpSending ? 'Enviando código...' : 'Enviar código'}
-                        </button>
-                      </form>
-                    ) : (
-                      <form onSubmit={handleClienteVerifyEmailOtp} className="space-y-4">
-                        <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] px-4 py-3 text-center space-y-1">
-                          <p className="text-xs font-bold text-neutral-600">
-                            Enviamos um código de 4 dígitos para
-                          </p>
-                          <p className="text-sm font-extrabold text-neutral-900 break-all">
-                            {loginIdentifier.trim().toLowerCase()}
-                          </p>
-                          <p className="text-[11px] text-neutral-500">
-                            {clienteOtpInfo || 'Verifique sua caixa de entrada ou Spam.'}
-                          </p>
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-bold text-neutral-700 text-center mb-2.5">
-                            Digite os 4 dígitos do código
-                          </label>
-                          <div className="grid grid-cols-4 gap-3 max-w-[264px] mx-auto">
-                            {clienteOtpDigits.map((digit, idx) => (
-                              <input
-                                key={idx}
-                                ref={(el) => {
-                                  clienteOtpInputRefs.current[idx] = el;
+                          return (
+                            <>
+                              <CheckboxCaptcha
+                                checked={loginNotRobot}
+                                onChange={(checked) => {
+                                  setLoginNotRobot(checked);
+                                  if (portalFormError) setPortalFormError(null);
                                 }}
-                                type="text"
-                                inputMode="numeric"
-                                pattern="[0-9]*"
-                                maxLength={1}
-                                autoComplete={idx === 0 ? 'one-time-code' : 'off'}
-                                aria-label={`Dígito ${idx + 1} do código`}
-                                value={digit}
-                                disabled={clienteOtpVerifying}
-                                onChange={(e) =>
-                                  handleClienteOtpDigitChange(idx, e.target.value)
-                                }
-                                onKeyDown={(e) => handleClienteOtpDigitKeyDown(idx, e)}
-                                onPaste={handleClienteOtpPaste}
-                                className="w-full h-14 rounded-2xl border-2 border-[#FFD6BA] bg-white text-center text-2xl font-black text-neutral-900 tabular-nums focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/20 transition-all disabled:opacity-50"
+                                disabled={portalSubmitting || isAccountLocked}
                               />
-                            ))}
-                          </div>
-                        </div>
 
-                        {(portalFormError || authError) && (
-                          <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold text-center">
-                            {portalFormError || authError}
-                          </div>
-                        )}
+                              {isAccountLocked && (
+                                <div className="p-3.5 rounded-2xl bg-red-50 border-2 border-red-300 text-xs text-red-800 space-y-2 text-center">
+                                  <div className="flex items-center justify-center gap-1.5 font-extrabold text-red-700">
+                                    <ShieldAlert className="w-4 h-4 shrink-0" />
+                                    <span>
+                                      Conta inativa por {lockoutMinutes} minutos
+                                    </span>
+                                  </div>
+                                  <p className="font-semibold leading-relaxed">
+                                    Você errou a senha 3 vezes seguidas. Aguarde o tempo acabar para tentar entrar novamente.
+                                  </p>
+                                  <div className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600 text-white font-black text-sm tabular-nums shadow-xs">
+                                    <Clock className="w-4 h-4" />
+                                    <span>Tempo restante: {countdownLabel}</span>
+                                  </div>
+                                  <div>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openClienteForgotPassword(
+                                          '',
+                                          normalizedEmailInput
+                                        )
+                                      }
+                                      className="px-3 py-1.5 rounded-xl bg-white border border-red-300 text-red-700 text-xs font-extrabold hover:bg-red-100 transition-colors cursor-pointer"
+                                    >
+                                      Esqueci minha senha
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
 
-                        <button
-                          type="submit"
-                          disabled={
-                            clienteOtpVerifying ||
-                            clienteOtpDigits.join('').replace(/\D/g, '').length !== 4
-                          }
-                          className="w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-all flex items-center justify-center gap-2 shadow-lg shadow-[#FF6A00]/25 disabled:opacity-50 cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-4 h-4" />
-                          {clienteOtpVerifying ? 'Confirmando...' : 'Confirmar'}
-                        </button>
+                              {!isAccountLocked &&
+                                (portalFormError || authError) && (
+                                  <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold text-center">
+                                    {portalFormError || authError}
+                                  </div>
+                                )}
 
-                        <div className="flex items-center justify-between gap-2 pt-1 text-xs">
-                          <button
-                            type="button"
-                            disabled={clienteOtpSending || clienteOtpCooldown > 0}
-                            onClick={() => void handleClienteSendEmailOtp()}
-                            className="font-extrabold text-[#FF6A00] hover:underline disabled:text-neutral-400 disabled:no-underline inline-flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed"
-                          >
-                            <RefreshCw className="w-3.5 h-3.5" />
-                            {clienteOtpSending
-                              ? 'Reenviando...'
-                              : clienteOtpCooldown > 0
-                              ? `Reenviar em ${clienteOtpCooldown}s`
-                              : 'Reenviar código'}
-                          </button>
+                              <button
+                                type="submit"
+                                disabled={portalSubmitting || isAccountLocked}
+                                className="w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-all flex items-center justify-center gap-2 shadow-lg shadow-[#FF6A00]/25 disabled:opacity-50 cursor-pointer"
+                              >
+                                {activePortalMeta.icon}
+                                {isAccountLocked
+                                  ? `Conta inativa (${countdownLabel})`
+                                  : portalSubmitting
+                                  ? 'Entrando...'
+                                  : 'Fazer login'}
+                              </button>
+                            </>
+                          );
+                        })()}
 
-                          <button
-                            type="button"
-                            disabled={clienteOtpVerifying}
-                            onClick={resetClienteEmailOtpFlow}
-                            className="font-bold text-neutral-600 hover:text-neutral-900 hover:underline cursor-pointer"
-                          >
-                            Trocar e-mail
-                          </button>
-                        </div>
-                      </form>
-                    )}
+                    </form>
 
                     <button
                       type="button"
-                      disabled={clienteOtpSending || clienteOtpVerifying}
+                      disabled={portalSubmitting}
                       onClick={() => {
                         lastCheckedSignupCpfRef.current = '';
                         setSignupCpfDuplicateError(null);
                         setLoginSuccessMsg(null);
-                        resetClienteEmailOtpFlow();
+                        resetSignupEmailOtpState();
                         setPortalAuthView('cadastro');
                       }}
                       className="w-full h-12 rounded-full bg-[#FFF0E6] hover:bg-[#FFE3D1] border-2 border-[#FFD6BA] text-[#FF6A00] text-sm font-extrabold transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
@@ -6128,17 +6435,12 @@ const BtmfoodWorkspace: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => {
-                          setResetEmail(
-                            loginIdentifier.includes('@')
-                              ? loginIdentifier.trim().toLowerCase()
-                              : ''
-                          );
-                          setResetCode('');
-                          setResetNewPassword('');
-                          setResetStep('request');
-                          setResetSentMsg(null);
-                          setPortalFormError(null);
-                          clearAuthError();
+                          const prefill = loginIdentifier.includes('@')
+                            ? loginIdentifier.trim().toLowerCase()
+                            : '';
+                          setResetEmail(prefill);
+                          setClienteResetEmail(prefill);
+                          resetPasswordOtpFlow();
                           setPortalAuthView('esqueci');
                         }}
                         className="text-xs sm:text-sm font-extrabold text-[#FF6A00] hover:underline inline-flex items-center gap-1"
@@ -6302,276 +6604,290 @@ const BtmfoodWorkspace: React.FC = () => {
                     </div>
                   )}
 
-                {/* ESQUECI MINHA SENHA — CLIENTE (FIREBASE sendPasswordResetEmail) */}
+                {/* ESQUECI MINHA SENHA (TODOS OS PORTAIS) — CÓDIGO DE 4 DÍGITOS POR E-MAIL */}
                 {portalAuthView === 'esqueci' &&
-                  activePortalMeta.id === 'CLIENTE' &&
-                  (resetSentMsg ? (
-                    <div className="space-y-4 text-center py-2">
-                      <div className="w-16 h-16 mx-auto rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
-                        <CheckCircle2 className="w-8 h-8" />
-                      </div>
-                      <div className="space-y-1.5">
-                        <h3 className="text-lg font-extrabold text-neutral-900">
-                          Link enviado para redefinir senha
-                        </h3>
-                        <p className="text-xs text-neutral-600 leading-relaxed">
-                          Enviamos o link oficial do Firebase para{' '}
-                          <strong className="text-neutral-900 break-all">
-                            {clienteResetEmail.trim().toLowerCase()}
-                          </strong>
-                          . Abra sua caixa de entrada (ou Spam) e clique no link para criar sua nova senha.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const prefill = clienteResetEmail.trim().toLowerCase();
-                          if (prefill) setLoginIdentifier(prefill);
-                          setPortalAuthView('login');
-                          setPortalFormError(null);
-                          setResetSentMsg(null);
-                          clearAuthError();
-                        }}
-                        className="w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors shadow-md shadow-[#FF6A00]/25 cursor-pointer"
-                      >
-                        Voltar para o Login
-                      </button>
-                      <button
-                        type="button"
-                        disabled={clienteResetBusy}
-                        onClick={() => void handleClienteEmailResetRequest()}
-                        className="w-full h-11 rounded-full bg-[#FFF0E6] hover:bg-[#FFE3D1] text-[#FF6A00] text-xs font-extrabold transition-colors disabled:opacity-50 cursor-pointer"
-                      >
-                        {clienteResetBusy ? 'Reenviando link...' : 'Reenviar link'}
-                      </button>
-                    </div>
-                  ) : (
-                    <form
-                      onSubmit={(e) => void handleClienteEmailResetRequest(e)}
-                      className="space-y-3.5"
-                    >
-                      <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-4 space-y-1">
-                        <p className="text-sm font-extrabold text-[#FF6A00] flex items-center gap-1.5">
-                          <Mail className="w-4 h-4" />
-                          Recuperar senha por e-mail
-                        </p>
-                        <p className="text-xs text-neutral-700 leading-relaxed">
-                          Informe o <strong>e-mail cadastrado</strong> na sua conta. Enviaremos o link oficial do Firebase para você criar uma nova senha.
-                        </p>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-neutral-700 mb-1">
-                          E-mail cadastrado *
-                        </label>
-                        <input
-                          type="email"
-                          required
-                          autoFocus
-                          placeholder="seu@email.com"
-                          value={clienteResetEmail}
-                          onChange={(e) => {
-                            setClienteResetEmail(e.target.value);
-                            if (portalFormError) setPortalFormError(null);
-                            if (authError) clearAuthError();
-                          }}
-                          className="w-full h-12 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
-                        />
-                      </div>
-
-                      {(portalFormError || authError) && (
-                        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold space-y-2">
-                          <p>{portalFormError || authError}</p>
-                          {(portalFormError || authError || '')
-                            .toLowerCase()
-                            .includes('não tem conta') && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSignupForm((f) => ({
-                                  ...f,
-                                  email: clienteResetEmail
-                                    .trim()
-                                    .toLowerCase(),
-                                  confirmEmail: clienteResetEmail
-                                    .trim()
-                                    .toLowerCase(),
-                                }));
-                                setPortalFormError(null);
-                                setResetSentMsg(null);
-                                clearAuthError();
-                                setPortalAuthView('cadastro');
-                              }}
-                              className="w-full h-9 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors cursor-pointer"
-                            >
-                              Fazer meu cadastro
-                            </button>
-                          )}
-                        </div>
-                      )}
-
-                      <button
-                        type="submit"
-                        disabled={clienteResetBusy}
-                        className="w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50 shadow-md shadow-[#FF6A00]/25"
-                      >
-                        {clienteResetBusy
-                          ? 'Enviando link...'
-                          : 'Enviar link para redefinir senha'}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPortalAuthView('login');
-                          setPortalFormError(null);
-                          setResetSentMsg(null);
-                          clearAuthError();
-                        }}
-                        className="w-full h-11 rounded-full bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold"
-                      >
-                        Voltar para o login
-                      </button>
-                    </form>
-                  ))}
-
-                {/* ESQUECI A SENHA (LOJA, ENTREGADOR, ADM) — FIREBASE sendPasswordResetEmail */}
-                {portalAuthView === 'esqueci' &&
-                  activePortalMeta.id !== 'CLIENTE' &&
-                  (resetSentMsg ? (
-                    <div className="space-y-4 text-center py-2">
-                      <div className="w-16 h-16 mx-auto rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
-                        <CheckCircle2 className="w-8 h-8" />
-                      </div>
-                      <div className="space-y-1.5">
-                        <h3 className="text-lg font-extrabold text-neutral-900">
-                          Link enviado para redefinir senha
-                        </h3>
-                        <p className="text-xs text-neutral-600 leading-relaxed">
-                          Enviamos o link oficial do Firebase para{' '}
-                          <strong className="text-neutral-900 break-all">
-                            {resetEmail.trim().toLowerCase()}
-                          </strong>
-                          . Abra sua caixa de entrada (ou Spam) e clique no link para criar sua nova senha.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const prefill = resetEmail.trim().toLowerCase();
-                          if (prefill) setLoginIdentifier(prefill);
-                          setPortalAuthView('login');
-                          setPortalFormError(null);
-                          setResetSentMsg(null);
-                          setResetStep('request');
-                          clearAuthError();
-                        }}
-                        className="w-full h-12 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors shadow-md shadow-[#FF6A00]/25 cursor-pointer"
-                      >
-                        Voltar para o Login
-                      </button>
-                      <button
-                        type="button"
-                        disabled={portalSubmitting}
-                        onClick={() => {
-                          setResetSentMsg(null);
-                          setPortalFormError(null);
-                          clearAuthError();
-                        }}
-                        className="w-full h-10 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] text-[#FF6A00] text-xs font-extrabold transition-colors disabled:opacity-50 cursor-pointer"
-                      >
-                        Enviar para outro e-mail / Reenviar link
-                      </button>
-                    </div>
-                  ) : (
-                    <form
-                      onSubmit={(e) =>
-                        handleRequestPasswordRecovery(e, activePortalMeta.id)
+                  (() => {
+                    const activeResetEmail =
+                      activePortalMeta.id === 'CLIENTE'
+                        ? clienteResetEmail
+                        : resetEmail;
+                    const setActiveResetEmail = (nextVal: string) => {
+                      setResetEmail(nextVal);
+                      setClienteResetEmail(nextVal);
+                      if (
+                        resetOtpVerifiedEmail &&
+                        nextVal.trim().toLowerCase() !== resetOtpVerifiedEmail
+                      ) {
+                        setResetOtpVerifiedToken('');
+                        setResetOtpVerifiedEmail('');
                       }
-                      className="space-y-3.5"
-                    >
-                      <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-3.5 space-y-1">
-                        <p className="text-xs font-extrabold text-[#FF6A00]">
-                          Recuperar senha por e-mail
-                        </p>
-                        <p className="text-xs text-neutral-700 leading-relaxed">
-                          {activePortalMeta.id === 'ADM'
-                            ? 'Informe o e-mail cadastrado para receber o link de redefinição de senha do Firebase no seu e-mail.'
-                            : 'Digite o e-mail cadastrado para receber o link oficial do Firebase para redefinir sua senha.'}
-                        </p>
-                      </div>
+                      if (portalFormError) setPortalFormError(null);
+                      if (authError) clearAuthError();
+                    };
+                    const isResetCodeVerified = Boolean(
+                      resetOtpVerifiedToken &&
+                        resetOtpVerifiedEmail &&
+                        resetOtpVerifiedEmail === activeResetEmail.trim().toLowerCase()
+                    );
+                    const resetCodeFilled =
+                      resetOtpDigits.join('').replace(/\D/g, '').length === 4;
 
-                      <div>
-                        <label className="block text-xs font-bold text-neutral-700 mb-1">
-                          E-mail cadastrado *
-                        </label>
-                        <input
-                          type="email"
-                          required
-                          autoFocus
-                          placeholder="seu@email.com"
-                          value={resetEmail}
-                          onChange={(e) => {
-                            setResetEmail(e.target.value);
-                            if (portalFormError) setPortalFormError(null);
-                            if (authError) clearAuthError();
-                          }}
-                          className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
-                        />
-                      </div>
+                    if (resetSentMsg) {
+                      return (
+                        <div className="space-y-4 text-center py-2">
+                          <div className="w-16 h-16 mx-auto rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
+                            <CheckCircle2 className="w-8 h-8" />
+                          </div>
+                          <div className="space-y-1.5">
+                            <h3 className="text-lg font-extrabold text-neutral-900">
+                              Recuperação confirmada
+                            </h3>
+                            <p className="text-xs text-neutral-600 leading-relaxed">
+                              {resetSentMsg}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const prefill = activeResetEmail.trim().toLowerCase();
+                              if (prefill) setLoginIdentifier(prefill);
+                              resetPasswordOtpFlow();
+                              setPortalAuthView('login');
+                            }}
+                            className="w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors shadow-md shadow-[#FF6A00]/25 cursor-pointer"
+                          >
+                            Voltar para o Login
+                          </button>
+                        </div>
+                      );
+                    }
 
-                      {(portalFormError || authError) && (
-                        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold space-y-2">
-                          <p>{portalFormError || authError}</p>
-                          {(portalFormError || authError || '')
-                            .toLowerCase()
-                            .includes('não tem conta') &&
-                            activePortalMeta.id !== 'ADM' && (
+                    return (
+                      <div className="space-y-4">
+                        <div className="bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-3.5 space-y-1">
+                          <p className="text-xs sm:text-sm font-extrabold text-[#FF6A00] flex items-center gap-1.5">
+                            <Mail className="w-4 h-4" />
+                            Recuperar senha com código por e-mail
+                          </p>
+                          <p className="text-xs text-neutral-700 leading-relaxed">
+                            Informe seu e-mail cadastrado, clique em <strong>Enviar código</strong> e digite os <strong>4 dígitos</strong> abaixo para liberar a nova senha.
+                          </p>
+                        </div>
+
+                        {/* Passo 1: E-mail + Enviar código */}
+                        <form
+                          onSubmit={(e) =>
+                            void handlePasswordResetSendCode(activePortalMeta.id, e)
+                          }
+                          className="space-y-2.5"
+                        >
+                          <div>
+                            <label className="block text-xs font-bold text-neutral-700 mb-1.5">
+                              E-mail cadastrado *
+                            </label>
+                            <input
+                              type="email"
+                              required
+                              autoFocus
+                              autoComplete="email"
+                              placeholder="seu@email.com"
+                              value={activeResetEmail}
+                              disabled={isResetCodeVerified}
+                              onChange={(e) => setActiveResetEmail(e.target.value)}
+                              className="w-full h-12 px-4 rounded-xl border border-neutral-200 bg-white text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/20 transition-all disabled:opacity-60"
+                            />
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={
+                              resetOtpSending ||
+                              resetOtpCooldown > 0 ||
+                              isResetCodeVerified
+                            }
+                            className="w-full h-11 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50 shadow-sm shadow-[#FF6A00]/20 cursor-pointer flex items-center justify-center gap-1.5"
+                          >
+                            <Mail className="w-4 h-4" />
+                            {resetOtpSending
+                              ? 'Enviando código...'
+                              : resetOtpCooldown > 0
+                              ? `Reenviar código (${resetOtpCooldown}s)`
+                              : resetOtpSentToEmail
+                              ? 'Reenviar código'
+                              : 'Enviar código'}
+                          </button>
+                        </form>
+
+                        {resetOtpInfo && (
+                          <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold text-center">
+                            {resetOtpInfo}
+                          </div>
+                        )}
+
+                        {/* Passo 2: Local para colocar o código de 4 dígitos */}
+                        {!isResetCodeVerified ? (
+                          <form
+                            onSubmit={(e) =>
+                              void handlePasswordResetVerifyCode(
+                                activePortalMeta.id,
+                                e
+                              )
+                            }
+                            className="space-y-3 rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] p-3.5"
+                          >
+                            <label className="block text-xs font-extrabold text-neutral-800 text-center">
+                              Código de 4 dígitos enviado no e-mail
+                            </label>
+                            <div className="flex items-center justify-center gap-1.5">
+                              {resetOtpDigits.map((digit, idx) => (
+                                <input
+                                  key={idx}
+                                  ref={(el) => {
+                                    resetOtpInputRefs.current[idx] = el;
+                                  }}
+                                  type="text"
+                                  inputMode="numeric"
+                                  pattern="[0-9]*"
+                                  maxLength={1}
+                                  autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                                  aria-label={`Dígito ${idx + 1} do código de recuperação`}
+                                  value={digit}
+                                  disabled={resetOtpVerifying}
+                                  onChange={(e) =>
+                                    handleResetOtpDigitChange(idx, e.target.value)
+                                  }
+                                  onKeyDown={(e) =>
+                                    handleResetOtpDigitKeyDown(idx, e)
+                                  }
+                                  onPaste={handleResetOtpPaste}
+                                  className="w-9 h-9 rounded-lg border border-[#FFD6BA] bg-white text-center text-sm font-extrabold text-neutral-900 tabular-nums focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/20 transition-all disabled:opacity-50"
+                                />
+                              ))}
+                            </div>
+
+                            <button
+                              type="submit"
+                              disabled={resetOtpVerifying || !resetCodeFilled}
+                              className="w-full h-10 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold transition-colors disabled:opacity-50 shadow-sm shadow-[#FF6A00]/20 cursor-pointer flex items-center justify-center gap-1.5"
+                            >
+                              <CheckCircle2 className="w-4 h-4" />
+                              {resetOtpVerifying
+                                ? 'Confirmando código...'
+                                : 'Confirmar código'}
+                            </button>
+                          </form>
+                        ) : (
+                          /* Passo 3: Nova senha após confirmar o código de 4 dígitos */
+                          <form
+                            onSubmit={(e) =>
+                              void handlePasswordResetSaveNewPassword(
+                                activePortalMeta.id,
+                                e
+                              )
+                            }
+                            className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-3.5"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-emerald-700">
+                              <span className="inline-flex items-center gap-1.5">
+                                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                Código confirmado!
+                              </span>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setSignupForm((f) => ({
-                                    ...f,
-                                    email: resetEmail.trim().toLowerCase(),
-                                  }));
-                                  setPortalFormError(null);
-                                  setResetSentMsg(null);
-                                  clearAuthError();
-                                  setPortalAuthView('cadastro');
-                                }}
-                                className="w-full h-9 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors cursor-pointer"
+                                onClick={resetPasswordOtpFlow}
+                                className="text-[11px] text-neutral-600 hover:underline cursor-pointer"
                               >
-                                Fazer meu cadastro
+                                Trocar e-mail
                               </button>
-                            )}
-                        </div>
-                      )}
+                            </div>
 
-                      <button
-                        type="submit"
-                        disabled={portalSubmitting}
-                        className="w-full h-12 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50"
-                      >
-                        {portalSubmitting
-                          ? 'Enviando link...'
-                          : 'Enviar link para redefinir senha'}
-                      </button>
+                            <div>
+                              <label className="block text-xs font-bold text-neutral-700 mb-1">
+                                Nova senha (mín. 8 caracteres, letras e números) *
+                              </label>
+                              <PasswordInput
+                                required
+                                minLength={8}
+                                placeholder="Digite sua nova senha"
+                                value={resetNewPassword}
+                                onChange={(e) => {
+                                  setResetNewPassword(e.target.value);
+                                  if (portalFormError) setPortalFormError(null);
+                                }}
+                                className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                              />
+                            </div>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPortalAuthView('login');
-                          setPortalFormError(null);
-                          setResetSentMsg(null);
-                          setResetStep('request');
-                          clearAuthError();
-                        }}
-                        className="w-full h-10 rounded-xl bg-[#FFF0E6] text-[#FF6A00] text-xs font-bold"
-                      >
-                        {isEditMode ? 'Voltar para Login' : 'Ir para o Login'}
-                      </button>
-                    </form>
-                  ))}
+                            <div>
+                              <label className="block text-xs font-bold text-neutral-700 mb-1">
+                                Confirmar nova senha *
+                              </label>
+                              <PasswordInput
+                                required
+                                minLength={8}
+                                placeholder="Repita sua nova senha"
+                                value={resetConfirmPassword}
+                                onChange={(e) => {
+                                  setResetConfirmPassword(e.target.value);
+                                  if (portalFormError) setPortalFormError(null);
+                                }}
+                                className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                              />
+                            </div>
+
+                            <button
+                              type="submit"
+                              disabled={resetOtpSaving}
+                              className="w-full h-12 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold transition-colors disabled:opacity-50 shadow-md shadow-[#FF6A00]/25 cursor-pointer"
+                            >
+                              {resetOtpSaving
+                                ? 'Salvando nova senha...'
+                                : 'Salvar nova senha'}
+                            </button>
+                          </form>
+                        )}
+
+                        {(portalFormError || authError) && (
+                          <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold space-y-2 text-center">
+                            <p>{portalFormError || authError}</p>
+                            {(portalFormError || authError || '')
+                              .toLowerCase()
+                              .includes('não tem conta') &&
+                              activePortalMeta.id !== 'ADM' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const pre = activeResetEmail.trim().toLowerCase();
+                                    setSignupForm((f) => ({
+                                      ...f,
+                                      email: pre,
+                                      confirmEmail: pre,
+                                    }));
+                                    resetPasswordOtpFlow();
+                                    resetSignupEmailOtpState();
+                                    setPortalAuthView('cadastro');
+                                  }}
+                                  className="w-full h-9 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors cursor-pointer"
+                                >
+                                  Fazer meu cadastro
+                                </button>
+                              )}
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            resetPasswordOtpFlow();
+                            setPortalAuthView('login');
+                          }}
+                          className="w-full h-11 rounded-full bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold cursor-pointer"
+                        >
+                          Voltar para o login
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                 {/* CADASTRO FORM */}
                 {portalAuthView === 'cadastro' && (
@@ -6627,12 +6943,21 @@ const BtmfoodWorkspace: React.FC = () => {
                           type="email"
                           required
                           value={signupForm.email}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const nextEmail = e.target.value;
                             setSignupForm((f) => ({
                               ...f,
-                              email: e.target.value,
-                            }))
-                          }
+                              email: nextEmail,
+                            }));
+                            if (
+                              (signupOtpVerifiedEmail &&
+                                nextEmail.trim().toLowerCase() !== signupOtpVerifiedEmail) ||
+                              (signupOtpSentToEmail &&
+                                nextEmail.trim().toLowerCase() !== signupOtpSentToEmail)
+                            ) {
+                              resetSignupEmailOtpState();
+                            }
+                          }}
                           placeholder="seu@email.com"
                           className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
                         />
@@ -6656,6 +6981,119 @@ const BtmfoodWorkspace: React.FC = () => {
                           className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF0E6]/35 text-sm focus:outline-none focus:border-[#FF6A00]"
                         />
                       </div>
+
+                      {/* Local de confirmação de e-mail para cadastro com código de 4 dígitos */}
+                      {!isOwnerEntregadorTyped && (
+                        <div className="sm:col-span-2 rounded-2xl border border-[#FFD6BA] bg-[#FFF8F3] p-3.5 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#FF6A00]">
+                              <Mail className="w-4 h-4 shrink-0" />
+                              <span>Confirmação de e-mail por código *</span>
+                            </div>
+
+                            {signupOtpVerifiedToken &&
+                            signupOtpVerifiedEmail ===
+                              signupForm.email.trim().toLowerCase() ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                E-mail confirmado
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={
+                                  signupOtpSending ||
+                                  signupOtpCooldown > 0 ||
+                                  !isValidEmail(signupForm.email.trim().toLowerCase())
+                                }
+                                onClick={() =>
+                                  void handleSignupSendEmailOtp(activePortalMeta.id)
+                                }
+                                className="h-9 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors disabled:opacity-50 cursor-pointer"
+                              >
+                                {signupOtpSending
+                                  ? 'Enviando...'
+                                  : signupOtpCooldown > 0
+                                  ? `Reenviar em ${signupOtpCooldown}s`
+                                  : signupOtpSentToEmail
+                                  ? 'Reenviar código'
+                                  : 'Enviar código'}
+                              </button>
+                            )}
+                          </div>
+
+                          {signupOtpVerifiedToken &&
+                          signupOtpVerifiedEmail ===
+                            signupForm.email.trim().toLowerCase() ? (
+                            <p className="text-xs font-semibold text-emerald-700">
+                              E-mail <strong>{signupOtpVerifiedEmail}</strong> confirmado com sucesso! Continue preenchendo os dados para finalizar seu cadastro.
+                            </p>
+                          ) : (
+                            <>
+                              <p className="text-[11px] text-neutral-600 leading-relaxed">
+                                {signupOtpInfo ||
+                                  'Clique em "Enviar código" para receber 4 dígitos no seu e-mail e digite o código abaixo para confirmar.'}
+                              </p>
+
+                              <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5">
+                                <div className="flex items-center justify-center gap-1.5">
+                                  {signupOtpDigits.map((digit, idx) => (
+                                    <input
+                                      key={idx}
+                                      ref={(el) => {
+                                        signupOtpInputRefs.current[idx] = el;
+                                      }}
+                                      type="text"
+                                      inputMode="numeric"
+                                      pattern="[0-9]*"
+                                      maxLength={1}
+                                      autoComplete={
+                                        idx === 0 ? 'one-time-code' : 'off'
+                                      }
+                                      aria-label={`Dígito ${idx + 1} da confirmação de e-mail`}
+                                      value={digit}
+                                      disabled={signupOtpVerifying}
+                                      onChange={(e) =>
+                                        handleSignupOtpDigitChange(
+                                          idx,
+                                          e.target.value
+                                        )
+                                      }
+                                      onKeyDown={(e) =>
+                                        handleSignupOtpDigitKeyDown(idx, e)
+                                      }
+                                      onPaste={handleSignupOtpPaste}
+                                      className="w-9 h-9 rounded-lg border border-[#FFD6BA] bg-white text-center text-sm font-extrabold text-neutral-900 tabular-nums focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/20 transition-all disabled:opacity-50"
+                                    />
+                                  ))}
+                                </div>
+
+                                <button
+                                  type="button"
+                                  disabled={
+                                    signupOtpVerifying ||
+                                    signupOtpDigits.join('').replace(/\D/g, '')
+                                      .length !== 4
+                                  }
+                                  onClick={() => void handleSignupVerifyEmailOtp()}
+                                  className="w-full sm:w-auto h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors disabled:opacity-45 cursor-pointer shrink-0 flex items-center justify-center gap-1.5"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  {signupOtpVerifying
+                                    ? 'Confirmando...'
+                                    : 'Confirmar código'}
+                                </button>
+                              </div>
+
+                              {signupOtpError && (
+                                <p className="text-xs font-bold text-red-600 text-center">
+                                  {signupOtpError}
+                                </p>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
 
                       {!isOwnerEntregadorTyped && (
                         <>

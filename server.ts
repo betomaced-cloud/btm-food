@@ -1513,7 +1513,10 @@ app.post('/api/auth/email-otp/send', handleSendEmailOtpRoute);
 app.post('/api/auth/email-otp/verify', handleVerifyEmailOtpRoute);
 app.post('/api/auth/email-otp/consume', handleConsumeEmailOtpRoute);
 
-app.post('/api/auth/cliente-email-otp/reset-password', async (req, res) => {
+const handleResetPasswordWithEmailOtpRoute = async (
+  req: express.Request,
+  res: express.Response
+) => {
   if (!isSameOriginRequest(req)) {
     res.status(403).json({ error: 'Origem não autorizada.' });
     return;
@@ -1521,6 +1524,7 @@ app.post('/api/auth/cliente-email-otp/reset-password', async (req, res) => {
   try {
     const email = String(req.body?.email ?? '').trim().toLowerCase();
     const authEmail = String(req.body?.authEmail ?? '').trim().toLowerCase();
+    const portalRaw = String(req.body?.portal ?? 'CLIENTE').trim().toUpperCase();
     const resetToken = String(req.body?.resetToken ?? '').trim();
     const newPassword = String(req.body?.newPassword ?? '');
     const confirmPassword = String(req.body?.confirmPassword ?? '');
@@ -1581,46 +1585,66 @@ app.post('/api/auth/cliente-email-otp/reset-password', async (req, res) => {
       }
     }
 
-    // Sincroniza também no PostgreSQL caso DATABASE_URL esteja ativo
+    // Sincroniza também no PostgreSQL caso Cloud SQL / DATABASE_URL esteja ativo (sem tocar na coluna telefone)
     let pgUpdated = false;
-    if (process.env.DATABASE_URL) {
+    if (process.env.DATABASE_URL || process.env.SQL_HOST) {
       try {
         const newHash = hashPasswordScrypt(newPassword);
-        const updatedRows = await db
-          .update(clientes)
-          .set({
-            senhaHash: newHash,
-            emailVerificado: true,
-          })
-          .where(eq(clientes.email, email))
-          .returning({ id: clientes.id });
-        pgUpdated = updatedRows.length > 0;
+        if (portalRaw === 'LOJA') {
+          const updatedRows = await db
+            .update(lojas)
+            .set({ senhaHash: newHash, emailVerificado: true })
+            .where(eq(lojas.email, email))
+            .returning({ id: lojas.id });
+          pgUpdated = updatedRows.length > 0;
+        } else if (portalRaw === 'ENTREGADOR') {
+          const updatedRows = await db
+            .update(entregadores)
+            .set({ senhaHash: newHash, emailVerificado: true })
+            .where(eq(entregadores.email, email))
+            .returning({ id: entregadores.id });
+          pgUpdated = updatedRows.length > 0;
+        } else if (portalRaw === 'CLIENTE') {
+          const updatedRows = await db
+            .update(clientes)
+            .set({ senhaHash: newHash, emailVerificado: true })
+            .where(eq(clientes.email, email))
+            .returning({ id: clientes.id });
+          pgUpdated = updatedRows.length > 0;
+        }
       } catch {
         // Ignora caso PostgreSQL não esteja ativo no ambiente
       }
     }
 
-    if (!firebaseUpdated && !pgUpdated) {
-      res.status(adminSdkUnavailable ? 503 : 404).json({
-        ok: false,
-        adminSdkUnavailable,
-        error: adminSdkUnavailable
-          ? 'Não foi possível atualizar a senha diretamente pelo servidor neste ambiente.'
-          : 'Nenhuma conta de cliente foi encontrada com este e-mail.',
+    if (!firebaseUpdated) {
+      res.status(200).json({
+        ok: true,
+        firebaseUpdated: false,
+        pgUpdated,
+        adminSdkUnavailable: true,
+        message:
+          'Código de 4 dígitos confirmado. Enviando confirmação final para atualizar a senha no Firebase.',
       });
       return;
     }
 
     res.json({
       ok: true,
-      message: 'Senha alterada com sucesso',
+      firebaseUpdated: true,
+      pgUpdated,
+      adminSdkUnavailable: false,
+      message: 'Senha alterada com sucesso!',
     });
   } catch (error: unknown) {
     const message =
       error instanceof Error ? error.message : 'Erro ao alterar a senha.';
     res.status(500).json({ ok: false, error: message });
   }
-});
+};
+
+app.post('/api/auth/cliente-email-otp/reset-password', handleResetPasswordWithEmailOtpRoute);
+app.post('/api/auth/email-otp/reset-password', handleResetPasswordWithEmailOtpRoute);
 
 app.post('/api/auth/cliente-delete-by-cpf', async (_req: AuthRequest, res) => {
   res.status(403).json({
