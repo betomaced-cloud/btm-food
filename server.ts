@@ -82,6 +82,7 @@ import {
   getPushPreference,
   notifyClientePedidoEvent,
   notifyClientesPromocao,
+  notifyEntregadoresNovoPedido,
   setPushPreference,
   upsertPushSubscription,
 } from './src/lib/push-notifications.ts';
@@ -1127,6 +1128,27 @@ app.post('/api/push/subscribe', async (req, res) => {
     const session = readPortalSessionFromRequest(req);
     const clienteId =
       session?.portal === 'CLIENTE' && session.targetId ? Number(session.targetId) : null;
+    const bodyPortalRaw =
+      typeof req.body?.portal === 'string'
+        ? req.body.portal.trim().toUpperCase()
+        : '';
+    const resolvedPortal: 'CLIENTE' | 'ENTREGADOR' | 'LOJA' | 'ADM' =
+      session?.portal === 'ENTREGADOR' || bodyPortalRaw === 'ENTREGADOR'
+        ? 'ENTREGADOR'
+        : session?.portal === 'LOJA'
+        ? 'LOJA'
+        : session?.portal === 'ADM'
+        ? 'ADM'
+        : 'CLIENTE';
+    const bodyEntregadorId = Number(req.body?.entregadorId);
+    const entregadorId =
+      session?.portal === 'ENTREGADOR' && session.targetId
+        ? Number(session.targetId)
+        : resolvedPortal === 'ENTREGADOR' &&
+          Number.isInteger(bodyEntregadorId) &&
+          bodyEntregadorId > 0
+        ? bodyEntregadorId
+        : null;
     const { deviceId, fcmToken, webPushSubscription, enabled } = req.body ?? {};
     const resolvedDeviceId =
       typeof deviceId === 'string' && deviceId.trim()
@@ -1135,6 +1157,8 @@ app.post('/api/push/subscribe', async (req, res) => {
         ? `ep:${webPushSubscription.endpoint.slice(-48)}`
         : typeof fcmToken === 'string' && fcmToken.trim()
         ? `fcm:${fcmToken.trim().slice(-48)}`
+        : entregadorId
+        ? `entregador:${entregadorId}`
         : clienteId
         ? `cliente:${clienteId}`
         : '';
@@ -1146,7 +1170,9 @@ app.post('/api/push/subscribe', async (req, res) => {
 
     const saved = await upsertPushSubscription({
       deviceId: resolvedDeviceId,
+      portal: resolvedPortal,
       clienteId,
+      entregadorId,
       enabled: typeof enabled === 'boolean' ? enabled : true,
       fcmToken: typeof fcmToken === 'string' ? fcmToken : undefined,
       webPushSubscription:
@@ -1158,6 +1184,7 @@ app.post('/api/push/subscribe', async (req, res) => {
 
     res.json({
       ok: true,
+      portal: saved.portal,
       enabled: saved.enabled,
       hasFcm: Boolean(saved.fcmToken),
       hasWebPush: Boolean(saved.webPushSubscription?.endpoint),
@@ -1166,6 +1193,46 @@ app.post('/api/push/subscribe', async (req, res) => {
     const message =
       error instanceof Error ? error.message : 'Erro ao registrar notificações push.';
     res.status(400).json({ error: message });
+  }
+});
+
+app.post('/api/push/notify-driver-order', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const portal = req.customSession?.portal;
+    if (portal !== 'LOJA' && portal !== 'ADM' && portal !== 'ENTREGADOR') {
+      res.status(403).json({ error: 'Sem permissão para disparar alerta de entrega.' });
+      return;
+    }
+    const pedidoId = Number(req.body?.pedidoId);
+    if (!Number.isInteger(pedidoId) || pedidoId <= 0) {
+      res.status(400).json({ error: 'ID de pedido inválido.' });
+      return;
+    }
+    const lojaId = Number(req.body?.lojaId) || null;
+    const lojaNome =
+      typeof req.body?.lojaNome === 'string' ? req.body.lojaNome.trim().slice(0, 120) : null;
+    const bairro =
+      typeof req.body?.bairro === 'string' ? req.body.bairro.trim().slice(0, 120) : null;
+    const rawEntregadorId = Number(req.body?.entregadorId);
+    const targetDriverId =
+      portal === 'ENTREGADOR' && req.customSession?.targetId
+        ? Number(req.customSession.targetId)
+        : Number.isInteger(rawEntregadorId) && rawEntregadorId > 0
+        ? rawEntregadorId
+        : null;
+
+    const result = await notifyEntregadoresNovoPedido({
+      id: pedidoId,
+      lojaId,
+      lojaNome,
+      bairro,
+      entregadorId: targetDriverId,
+    });
+    res.json({ ok: true, ...result });
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Erro ao enviar alerta ao entregador.';
+    res.status(500).json({ error: message });
   }
 });
 
@@ -6075,6 +6142,19 @@ app.patch('/api/pedidos/:id/status', requireAuth, requireVerifiedEmail, async (r
       }
     }
 
+    if (
+      beforePedido?.status !== updated.status &&
+      (updated.status === 'AGUARDANDO_ENTREGADOR' || updated.status === 'PRONTO') &&
+      updated.entregadorOrigem !== 'PROPRIO'
+    ) {
+      void notifyEntregadoresNovoPedido({
+        id: updated.id,
+        lojaId: updated.lojaId,
+        entregadorId: updated.entregadorId ?? null,
+        bairro: updated.enderecoEntrega ?? null,
+      }).catch(() => {});
+    }
+
     res.json(updated);
   } catch (error: unknown) {
     const message =
@@ -6125,6 +6205,12 @@ app.post('/api/pedidos/:id/chamar-entregador', requireAuth, requireVerifiedEmail
       res.status(404).json({ error: 'Pedido não encontrado.' });
       return;
     }
+    void notifyEntregadoresNovoPedido({
+      id: updated.id,
+      lojaId: updated.lojaId,
+      entregadorId: updated.entregadorId ?? null,
+      bairro: updated.enderecoEntrega ?? null,
+    }).catch(() => {});
     res.json(updated);
   } catch (error: unknown) {
     const statusCode = error instanceof ValidationError ? 400 : 500;

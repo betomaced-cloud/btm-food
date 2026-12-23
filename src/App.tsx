@@ -95,6 +95,9 @@ const EntregadorApp = lazy(() =>
 const EntregadorFaceGate = lazy(() =>
   import('./components/EntregadorFaceGate.tsx').then((m) => ({ default: m.EntregadorFaceGate }))
 );
+const EntregadorEmailGate = lazy(() =>
+  import('./components/EntregadorEmailGate.tsx').then((m) => ({ default: m.EntregadorEmailGate }))
+);
 const FaceCameraCapture = lazy(() =>
   import('./components/FaceCameraCapture.tsx').then((m) => ({ default: m.FaceCameraCapture }))
 );
@@ -1306,12 +1309,16 @@ const BtmfoodWorkspace: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [gateResendCooldown > 0]);
 
-  // Driver facial recognition gate — NUNCA persistida entre recarregamentos (verificação de e-mail já é bloqueada pelo Firebase Auth)
+  // Driver email OTP & facial recognition gates — NUNCA persistidos entre logins/recarregamentos
+  const [entregadorEmailSessionOk, setEntregadorEmailSessionOk] =
+    useState<boolean>(false);
   const [entregadorFaceSessionOk, setEntregadorFaceSessionOk] =
     useState<boolean>(false);
   const [verifiedEntregadorId, setVerifiedEntregadorId] = useState<number | null>(
     null
   );
+  const [driverSignOutBlockedModalOpen, setDriverSignOutBlockedModalOpen] =
+    useState<boolean>(false);
   const selfRegisteredEntregadorRef = useRef<number | null>(null);
 
   // Device security & offline sync
@@ -3664,7 +3671,8 @@ const BtmfoodWorkspace: React.FC = () => {
       if (matchedDriver?.telefone) {
         rememberDriverPhoneEmail(matchedDriver.telefone, matchedDriver.email || normalizedIdentifier);
       }
-      // Sempre exigir reconhecimento facial ("Confirme sua identidade") a cada login
+      // Sempre exigir verificação por e-mail E reconhecimento facial a cada login
+      setEntregadorEmailSessionOk(false);
       setEntregadorFaceSessionOk(false);
     }
     pendingPortalRef.current = null;
@@ -4803,10 +4811,80 @@ const BtmfoodWorkspace: React.FC = () => {
     }
   };
 
-  const handleSignOutAll = async () => {
+  const ENTREGADOR_SIGNOUT_BLOCKED_MSG =
+    'Você não pode sair com pedido em rota. Finalize a entrega primeiro.';
+
+  const activeEntregadorIdForSignOutCheck = useMemo(() => {
+    if (enteredPortal !== 'ENTREGADOR') return null;
+    if (verifiedEntregadorId) return verifiedEntregadorId;
+    if (customSession?.portal === 'ENTREGADOR' && customSession.targetId) {
+      return customSession.targetId;
+    }
+    const emailLower = activeUserEmail.trim().toLowerCase();
+    if (emailLower && data?.entregadores) {
+      const matched = data.entregadores.find(
+        (ent) => ent.email.trim().toLowerCase() === emailLower
+      );
+      if (matched) return matched.id;
+    }
+    return null;
+  }, [
+    enteredPortal,
+    verifiedEntregadorId,
+    customSession,
+    activeUserEmail,
+    data?.entregadores,
+  ]);
+
+  const entregadorHasActiveOrderInRoute = useMemo(() => {
+    if (
+      enteredPortal !== 'ENTREGADOR' ||
+      !activeEntregadorIdForSignOutCheck ||
+      !data?.pedidos
+    ) {
+      return false;
+    }
+    return (
+      getDriverActiveBatchOrders(
+        activeEntregadorIdForSignOutCheck,
+        data.pedidos
+      ).length > 0
+    );
+  }, [enteredPortal, activeEntregadorIdForSignOutCheck, data?.pedidos]);
+
+  const handleSignOutAll = async (
+    options?: { bypassActiveOrderCheck?: boolean } | unknown
+  ) => {
+    const bypassActiveOrderCheck = Boolean(
+      options &&
+        typeof options === 'object' &&
+        'bypassActiveOrderCheck' in options &&
+        (options as { bypassActiveOrderCheck?: boolean }).bypassActiveOrderCheck
+    );
     const activeDriverId =
       gpsWatchRef.current?.entregadorId ??
-      (enteredPortal === 'ENTREGADOR' ? verifiedEntregadorId : null);
+      (enteredPortal === 'ENTREGADOR'
+        ? activeEntregadorIdForSignOutCheck ?? verifiedEntregadorId
+        : null);
+
+    // Regra obrigatória do App Entregador: bloquear saída enquanto houver pedido em rota / em entrega
+    if (
+      enteredPortal === 'ENTREGADOR' &&
+      !bypassActiveOrderCheck &&
+      activeDriverId
+    ) {
+      const currentPedidos = latestDataRef.current?.pedidos ?? data?.pedidos ?? [];
+      const activeOrders = getDriverActiveBatchOrders(
+        activeDriverId,
+        currentPedidos
+      );
+      if (activeOrders.length > 0) {
+        notify('err', ENTREGADOR_SIGNOUT_BLOCKED_MSG);
+        setDriverSignOutBlockedModalOpen(true);
+        return;
+      }
+    }
+
     stopGpsWatch();
     if (activeDriverId) {
       const driverObj = latestDataRef.current?.entregadores.find(
@@ -4847,8 +4925,10 @@ const BtmfoodWorkspace: React.FC = () => {
       dedicatedApp && dedicatedApp !== 'CLIENTE' ? dedicatedApp : null;
     pendingPortalRef.current = null;
     selfRegisteredEntregadorRef.current = null;
+    setEntregadorEmailSessionOk(false);
     setEntregadorFaceSessionOk(false);
     setVerifiedEntregadorId(null);
+    setDriverSignOutBlockedModalOpen(false);
     writeCachedDriverSession(null, false);
     writeOfflineQueue([]);
     setPendingSyncCount(0);
@@ -8283,7 +8363,8 @@ const BtmfoodWorkspace: React.FC = () => {
   };
 
   const isEntregadorFaceGateActive =
-    enteredPortal === 'ENTREGADOR' && !entregadorFaceSessionOk;
+    enteredPortal === 'ENTREGADOR' &&
+    (!entregadorEmailSessionOk || !entregadorFaceSessionOk);
 
   return (
     <div
@@ -8534,6 +8615,10 @@ const BtmfoodWorkspace: React.FC = () => {
                 notificacoes={data?.notificacoes ?? []}
                 cupons={data?.cupons ?? []}
                 admSupportCount={0}
+                signOutBlocked={
+                  enteredPortal === 'ENTREGADOR' &&
+                  entregadorHasActiveOrderInRoute
+                }
                 onMarkNotificationsRead={async () => {
                   await apiFetch('/api/notificacoes/ler', {
                     method: 'POST',
@@ -8579,6 +8664,38 @@ const BtmfoodWorkspace: React.FC = () => {
           </div>
         )}
       </header>
+      )}
+
+      {driverSignOutBlockedModalOpen && (
+        <div className="fixed inset-0 z-[80] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white rounded-3xl border-2 border-red-200 shadow-2xl overflow-hidden">
+            <div className="bg-red-600 text-white px-5 py-4 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-5 h-5 text-white" />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold leading-tight">
+                  Saída bloqueada
+                </h3>
+                <p className="text-[11px] text-white/90">
+                  Entrega em andamento
+                </p>
+              </div>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-sm font-bold text-neutral-800 leading-relaxed">
+                {ENTREGADOR_SIGNOUT_BLOCKED_MSG}
+              </p>
+              <button
+                type="button"
+                onClick={() => setDriverSignOutBlockedModalOpen(false)}
+                className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold cursor-pointer transition-colors"
+              >
+                Entendi, voltar para entrega
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {showPushPrompt && enteredPortal === 'CLIENTE' && (
@@ -8939,6 +9056,30 @@ const BtmfoodWorkspace: React.FC = () => {
                           return nextData;
                         });
                       }
+                      if (
+                        (status === 'AGUARDANDO_ENTREGADOR' ||
+                          status === 'PRONTO') &&
+                        entregadorOrigem !== 'PROPRIO'
+                      ) {
+                        const lojaObj = latestDataRef.current?.lojas.find(
+                          (l) => l.id === (updated?.lojaId ?? currentOrder?.lojaId)
+                        );
+                        void fetch('/api/push/notify-driver-order', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          credentials: 'include',
+                          body: JSON.stringify({
+                            pedidoId: id,
+                            lojaId: updated?.lojaId ?? currentOrder?.lojaId ?? null,
+                            lojaNome: lojaObj?.nome ?? null,
+                            bairro:
+                              updated?.enderecoEntrega ??
+                              currentOrder?.enderecoEntrega ??
+                              null,
+                            entregadorId: updated?.entregadorId ?? null,
+                          }),
+                        }).catch(() => {});
+                      }
                       notify('ok', `Pedido #${id} atualizado!`);
                       void silentRefresh();
                     } catch (err: unknown) {
@@ -8959,6 +9100,27 @@ const BtmfoodWorkspace: React.FC = () => {
                           body: JSON.stringify({}),
                         }
                       );
+                      const currentOrder = latestDataRef.current?.pedidos.find(
+                        (p) => Number(p.id) === Number(id)
+                      );
+                      const lojaObj = latestDataRef.current?.lojas.find(
+                        (l) => l.id === (updated?.lojaId ?? currentOrder?.lojaId)
+                      );
+                      void fetch('/api/push/notify-driver-order', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'include',
+                        body: JSON.stringify({
+                          pedidoId: id,
+                          lojaId: updated?.lojaId ?? currentOrder?.lojaId ?? null,
+                          lojaNome: lojaObj?.nome ?? null,
+                          bairro:
+                            updated?.enderecoEntrega ??
+                            currentOrder?.enderecoEntrega ??
+                            null,
+                          entregadorId: updated?.entregadorId ?? null,
+                        }),
+                      }).catch(() => {});
                       setData((prev) => {
                         if (!prev) return prev;
                         const nextData: BootstrapData = {
@@ -9199,7 +9361,18 @@ const BtmfoodWorkspace: React.FC = () => {
 
             {enteredPortal === 'ENTREGADOR' &&
               customSession?.portal === 'ENTREGADOR' &&
-              (!entregadorFaceSessionOk ? (
+              (!entregadorEmailSessionOk ? (
+                <EntregadorEmailGate
+                  userEmail={activeUserEmail}
+                  userName={activeUserName}
+                  onVerified={() => {
+                    setEntregadorEmailSessionOk(true);
+                  }}
+                  onSignOut={() => {
+                    void handleSignOutAll({ bypassActiveOrderCheck: true });
+                  }}
+                />
+              ) : !entregadorFaceSessionOk ? (
                 <EntregadorFaceGate
                   userEmail={activeUserEmail}
                   entregadores={data.entregadores}
@@ -9221,11 +9394,13 @@ const BtmfoodWorkspace: React.FC = () => {
                   onBackHome={
                     isEditMode
                       ? () => {
-                          void handleSignOutAll();
+                          void handleSignOutAll({ bypassActiveOrderCheck: true });
                         }
                       : undefined
                   }
-                  onSignOut={handleSignOutAll}
+                  onSignOut={() => {
+                    void handleSignOutAll({ bypassActiveOrderCheck: true });
+                  }}
                 />
               ) : signatureReviewLoading && !signatureReview ? (
                 <div className="max-w-md mx-auto px-4 py-16 text-center space-y-3">

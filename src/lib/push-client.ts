@@ -158,11 +158,32 @@ export async function enableClientPushNotifications(options?: {
   }
 
   const deviceId = getOrCreatePushDeviceId();
-  const webPushPublicKey = '';
-  const fcmVapidKey = String(
+  let webPushPublicKey = '';
+  let fcmVapidKey = String(
     (import.meta as unknown as { env?: Record<string, string> }).env
       ?.VITE_FIREBASE_VAPID_KEY ?? ''
   ).trim();
+
+  try {
+    const cfgRes = await fetch('/api/push/config', {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (cfgRes.ok) {
+      const cfg = (await cfgRes.json()) as {
+        webPushPublicKey?: string;
+        fcmVapidKey?: string;
+      };
+      if (cfg?.webPushPublicKey) {
+        webPushPublicKey = String(cfg.webPushPublicKey).trim();
+      }
+      if (!fcmVapidKey && cfg?.fcmVapidKey) {
+        fcmVapidKey = String(cfg.fcmVapidKey).trim();
+      }
+    }
+  } catch {
+    // non-fatal if offline
+  }
 
   const registration = await getReadyServiceWorkerRegistration();
   let webPushSubscriptionJson: Record<string, unknown> | null = null;
@@ -209,10 +230,27 @@ export async function enableClientPushNotifications(options?: {
 
   const subscribeBody = JSON.stringify({
     deviceId,
+    portal: 'CLIENTE',
     enabled: true,
     fcmToken,
     webPushSubscription: webPushSubscriptionJson,
   });
+
+  try {
+    await fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options?.bearerToken
+          ? { Authorization: `Bearer ${options.bearerToken}` }
+          : {}),
+      },
+      credentials: 'include',
+      body: subscribeBody,
+    });
+  } catch {
+    // non-fatal; also mirror below
+  }
 
   try {
     const { executeFirestoreApi } = await import('./firestore-api.ts');
@@ -225,6 +263,182 @@ export async function enableClientPushNotifications(options?: {
   }
 
   return { ok: true, permission: 'granted' };
+}
+
+export async function enableDriverPushNotifications(options: {
+  entregadorId?: number | null;
+  bearerToken?: string | null;
+  requestPermission?: boolean;
+}): Promise<{
+  ok: boolean;
+  permission: NotificationPermission | 'unsupported';
+  hasWebPush?: boolean;
+  hasFcm?: boolean;
+  error?: string;
+}> {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return {
+      ok: false,
+      permission: 'unsupported',
+      error: 'Este navegador não suporta notificações em segundo plano.',
+    };
+  }
+
+  let permission: NotificationPermission = Notification.permission;
+  if (permission === 'default' && options.requestPermission !== false) {
+    try {
+      permission = await Notification.requestPermission();
+    } catch {
+      permission = Notification.permission;
+    }
+  }
+
+  if (permission !== 'granted') {
+    return {
+      ok: false,
+      permission,
+      error:
+        permission === 'denied'
+          ? 'Notificações bloqueadas no navegador. Libere nas configurações do aparelho para tocar com a tela apagada.'
+          : 'Permissão de notificações ainda não foi concedida.',
+    };
+  }
+
+  const deviceId = getOrCreatePushDeviceId();
+  let webPushPublicKey = '';
+  let fcmVapidKey = String(
+    (import.meta as unknown as { env?: Record<string, string> }).env
+      ?.VITE_FIREBASE_VAPID_KEY ?? ''
+  ).trim();
+
+  try {
+    const cfgRes = await fetch('/api/push/config', {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (cfgRes.ok) {
+      const cfg = (await cfgRes.json()) as {
+        webPushPublicKey?: string;
+        fcmVapidKey?: string;
+      };
+      if (cfg?.webPushPublicKey) {
+        webPushPublicKey = String(cfg.webPushPublicKey).trim();
+      }
+      if (!fcmVapidKey && cfg?.fcmVapidKey) {
+        fcmVapidKey = String(cfg.fcmVapidKey).trim();
+      }
+    }
+  } catch {
+    // ignore offline errors
+  }
+
+  const registration = await getReadyServiceWorkerRegistration();
+  let webPushSubscriptionJson: Record<string, unknown> | null = null;
+  let fcmToken: string | null = null;
+
+  // 1) Web Push VAPID (wakes Android PWA & mobile browsers even with screen off)
+  if (registration && 'pushManager' in registration && webPushPublicKey) {
+    try {
+      let existingSub = await registration.pushManager.getSubscription();
+      if (!existingSub) {
+        existingSub = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(
+            webPushPublicKey
+          ) as BufferSource,
+        });
+      }
+      if (existingSub) {
+        webPushSubscriptionJson = existingSub.toJSON() as Record<string, unknown>;
+      }
+    } catch {
+      // ignore and continue with FCM / SW showNotification
+    }
+  }
+
+  // 2) Firebase Cloud Messaging token when available
+  if (registration) {
+    try {
+      const messaging = await getFirebaseMessagingSafe();
+      if (messaging) {
+        const { getToken } = await import('firebase/messaging');
+        const token = await getToken(messaging, {
+          ...(fcmVapidKey ? { vapidKey: fcmVapidKey } : {}),
+          serviceWorkerRegistration: registration,
+        });
+        if (token && token.trim()) {
+          fcmToken = token.trim();
+        }
+      }
+    } catch {
+      // optional when Web Push is active
+    }
+  }
+
+  const subscribeBody = JSON.stringify({
+    deviceId: `driver:${options.entregadorId ?? 'anon'}:${deviceId}`,
+    portal: 'ENTREGADOR',
+    entregadorId: options.entregadorId ?? null,
+    enabled: true,
+    fcmToken,
+    webPushSubscription: webPushSubscriptionJson,
+  });
+
+  try {
+    await fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options.bearerToken
+          ? { Authorization: `Bearer ${options.bearerToken}` }
+          : {}),
+      },
+      credentials: 'include',
+      body: subscribeBody,
+    });
+  } catch {
+    // ignore network failure
+  }
+
+  try {
+    const { executeFirestoreApi } = await import('./firestore-api.ts');
+    await executeFirestoreApi('/api/push/subscribe', {
+      method: 'POST',
+      body: subscribeBody,
+    });
+  } catch {
+    // ignore
+  }
+
+  return {
+    ok: true,
+    permission: 'granted',
+    hasWebPush: Boolean(webPushSubscriptionJson),
+    hasFcm: Boolean(fcmToken),
+  };
+}
+
+export async function syncDriverPushSubscriptionIfAllowed(
+  entregadorId?: number | null
+): Promise<boolean> {
+  if (getPushPermissionState() !== 'granted') return false;
+  const res = await enableDriverPushNotifications({
+    entregadorId,
+    requestPermission: false,
+  });
+  return res.ok;
+}
+
+export function pingDriverServiceWorkerKeepAlive(): void {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  void navigator.serviceWorker.ready
+    .then((reg) => {
+      const worker = reg.active || navigator.serviceWorker.controller;
+      if (worker) {
+        worker.postMessage({ type: 'KEEP_ALIVE', ts: Date.now() });
+      }
+    })
+    .catch(() => {});
 }
 
 export async function disableClientPushNotifications(options?: {

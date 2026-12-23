@@ -22,7 +22,9 @@ export interface WebPushSubData {
 
 export interface StoredPushSubscription {
   deviceId: string;
+  portal?: 'CLIENTE' | 'ENTREGADOR' | 'LOJA' | 'ADM';
   clienteId: number | null;
+  entregadorId?: number | null;
   enabled: boolean;
   fcmToken?: string | null;
   webPushSubscription?: WebPushSubData | null;
@@ -89,23 +91,31 @@ async function ensureVapidKeys(): Promise<StoredVapidKeys> {
     'mailto:btmfoodcaparao@gmail.com';
 
   if (envPublic && envPrivate) {
-    const keys: StoredVapidKeys = {
-      publicKey: envPublic,
-      privateKey: envPrivate,
-      subject: envSubject,
-    };
-    webpush.setVapidDetails(keys.subject, keys.publicKey, keys.privateKey);
-    cachedVapid = keys;
-    return keys;
+    try {
+      webpush.setVapidDetails(envSubject, envPublic, envPrivate);
+      const keys: StoredVapidKeys = {
+        publicKey: envPublic,
+        privateKey: envPrivate,
+        subject: envSubject,
+      };
+      cachedVapid = keys;
+      return keys;
+    } catch {
+      // Invalid env VAPID key format — fall through to DB or freshly generated valid keys
+    }
   }
 
   if (cachedVapid) {
-    webpush.setVapidDetails(
-      cachedVapid.subject,
-      cachedVapid.publicKey,
-      cachedVapid.privateKey
-    );
-    return cachedVapid;
+    try {
+      webpush.setVapidDetails(
+        cachedVapid.subject,
+        cachedVapid.publicKey,
+        cachedVapid.privateKey
+      );
+      return cachedVapid;
+    } catch {
+      cachedVapid = null;
+    }
   }
 
   const stored = await readConfigJson<StoredVapidKeys | null>(
@@ -113,14 +123,19 @@ async function ensureVapidKeys(): Promise<StoredVapidKeys> {
     null
   );
   if (stored?.publicKey && stored?.privateKey) {
-    const keys: StoredVapidKeys = {
-      publicKey: stored.publicKey,
-      privateKey: stored.privateKey,
-      subject: stored.subject || envSubject,
-    };
-    webpush.setVapidDetails(keys.subject, keys.publicKey, keys.privateKey);
-    cachedVapid = keys;
-    return keys;
+    const subject = stored.subject || envSubject;
+    try {
+      webpush.setVapidDetails(subject, stored.publicKey, stored.privateKey);
+      const keys: StoredVapidKeys = {
+        publicKey: stored.publicKey,
+        privateKey: stored.privateKey,
+        subject,
+      };
+      cachedVapid = keys;
+      return keys;
+    } catch {
+      // Stored VAPID key invalid — regenerate cleanly below
+    }
   }
 
   const generated = webpush.generateVAPIDKeys();
@@ -133,18 +148,24 @@ async function ensureVapidKeys(): Promise<StoredVapidKeys> {
     VAPID_CONFIG_KEY,
     created,
     'Chaves VAPID para Web Push PWA do BTMFood'
-  );
+  ).catch(() => {});
   webpush.setVapidDetails(created.subject, created.publicKey, created.privateKey);
   cachedVapid = created;
   return created;
 }
+
+let memorySubscriptionsCache: StoredPushSubscription[] = [];
 
 async function loadSubscriptions(): Promise<StoredPushSubscription[]> {
   const list = await readConfigJson<StoredPushSubscription[]>(
     SUBSCRIPTIONS_CONFIG_KEY,
     []
   );
-  return Array.isArray(list) ? list : [];
+  if (Array.isArray(list) && list.length > 0) {
+    memorySubscriptionsCache = list;
+    return list;
+  }
+  return memorySubscriptionsCache;
 }
 
 async function saveSubscriptions(
@@ -154,11 +175,12 @@ async function saveSubscriptions(
   const trimmed = list
     .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
     .slice(0, 1500);
+  memorySubscriptionsCache = trimmed;
   await writeConfigJson(
     SUBSCRIPTIONS_CONFIG_KEY,
     trimmed,
-    'Assinaturas Push (FCM + Web Push PWA) dos clientes BTMFood'
-  );
+    'Assinaturas Push (FCM + Web Push PWA) dos usuários BTMFood'
+  ).catch(() => {});
 }
 
 export async function getPublicPushConfig(): Promise<{
@@ -177,7 +199,9 @@ export async function getPublicPushConfig(): Promise<{
 
 export async function upsertPushSubscription(input: {
   deviceId: string;
+  portal?: 'CLIENTE' | 'ENTREGADOR' | 'LOJA' | 'ADM';
   clienteId?: number | null;
+  entregadorId?: number | null;
   enabled?: boolean;
   fcmToken?: string | null;
   webPushSubscription?: WebPushSubData | null;
@@ -219,12 +243,22 @@ export async function upsertPushSubscription(input: {
   );
 
   const prev = idx >= 0 ? list[idx] : null;
+  const resolvedPortal =
+    input.portal ??
+    (input.entregadorId ? 'ENTREGADOR' : undefined) ??
+    prev?.portal ??
+    'CLIENTE';
   const nextRecord: StoredPushSubscription = {
     deviceId: cleanDeviceId,
+    portal: resolvedPortal,
     clienteId:
       input.clienteId !== undefined && input.clienteId !== null
         ? Number(input.clienteId)
         : prev?.clienteId ?? null,
+    entregadorId:
+      input.entregadorId !== undefined && input.entregadorId !== null
+        ? Number(input.entregadorId)
+        : prev?.entregadorId ?? null,
     enabled:
       typeof input.enabled === 'boolean'
         ? input.enabled
@@ -327,7 +361,11 @@ export async function getPushPreference(input: {
 
 export async function sendPushNotificationToSubscribers(params: {
   clienteIds?: number[] | null;
+  entregadorIds?: number[] | null;
   broadcastAllClientes?: boolean;
+  broadcastAllEntregadores?: boolean;
+  portal?: 'CLIENTE' | 'ENTREGADOR';
+  urgent?: boolean;
   title: string;
   body: string;
   url: string;
@@ -341,11 +379,26 @@ export async function sendPushNotificationToSubscribers(params: {
   const targetIds = Array.isArray(params.clienteIds)
     ? new Set(params.clienteIds.map((id) => Number(id)).filter((id) => id > 0))
     : null;
+  const targetDriverIds = Array.isArray(params.entregadorIds)
+    ? new Set(params.entregadorIds.map((id) => Number(id)).filter((id) => id > 0))
+    : null;
 
   const recipients = list.filter((sub) => {
     if (!sub.enabled) return false;
     if (!sub.fcmToken && !sub.webPushSubscription?.endpoint) return false;
-    if (params.broadcastAllClientes) return true;
+    if (params.broadcastAllEntregadores) {
+      return sub.portal === 'ENTREGADOR' || Boolean(sub.entregadorId);
+    }
+    if (targetDriverIds && targetDriverIds.size > 0) {
+      return (
+        sub.entregadorId !== undefined &&
+        sub.entregadorId !== null &&
+        targetDriverIds.has(Number(sub.entregadorId))
+      );
+    }
+    if (params.broadcastAllClientes) {
+      return !sub.portal || sub.portal === 'CLIENTE';
+    }
     if (targetIds && targetIds.size > 0) {
       return sub.clienteId !== null && targetIds.has(Number(sub.clienteId));
     }
@@ -356,6 +409,7 @@ export async function sendPushNotificationToSubscribers(params: {
 
   await ensureVapidKeys();
 
+  const isDriverPush = params.portal === 'ENTREGADOR' || Boolean(params.urgent);
   const payload = {
     title: params.title,
     body: params.body,
@@ -363,8 +417,11 @@ export async function sendPushNotificationToSubscribers(params: {
     pedidoId: params.pedidoId ? String(params.pedidoId) : '',
     tag: params.tag || `btm-${params.type.toLowerCase()}`,
     type: params.type,
-    icon: '/icon-192.png',
-    badge: '/icon-192.png',
+    portal: isDriverPush ? 'ENTREGADOR' : 'CLIENTE',
+    urgent: isDriverPush,
+    vibrate: isDriverPush ? [600, 200, 600, 200, 800, 200, 600] : [220, 100, 220],
+    icon: isDriverPush ? '/pwa-entregador-192x192.png' : '/icon-192.png',
+    badge: isDriverPush ? '/pwa-entregador-192x192.png' : '/icon-192.png',
   };
 
   let sent = 0;
@@ -391,11 +448,25 @@ export async function sendPushNotificationToSubscribers(params: {
               pedidoId: payload.pedidoId,
               tag: payload.tag,
               type: payload.type,
+              portal: payload.portal,
+              urgent: isDriverPush ? 'true' : 'false',
             },
+            android: isDriverPush
+              ? {
+                  priority: 'high',
+                  ttl: 120 * 1000,
+                  notification: {
+                    sound: 'default',
+                    priority: 'max',
+                    defaultVibrateTimings: false,
+                    vibrateTimingsMillis: [600, 200, 600, 200, 800],
+                  },
+                }
+              : undefined,
             webpush: {
               headers: {
                 Urgency: 'high',
-                TTL: '86400',
+                TTL: isDriverPush ? '120' : '86400',
               },
               notification: {
                 title: payload.title,
@@ -404,6 +475,8 @@ export async function sendPushNotificationToSubscribers(params: {
                 badge: payload.badge,
                 tag: payload.tag,
                 requireInteraction: true,
+                renotify: true,
+                silent: false,
               },
               fcmOptions: {
                 link: payload.url,
@@ -433,7 +506,7 @@ export async function sendPushNotificationToSubscribers(params: {
             sub.webPushSubscription,
             JSON.stringify(payload),
             {
-              TTL: 86400,
+              TTL: isDriverPush ? 120 : 86400,
               urgency: 'high',
             }
           );
@@ -583,3 +656,58 @@ export async function notifyClientesPromocao(input: {
     // non-fatal
   }
 }
+
+export async function notifyEntregadoresNovoPedido(pedido: {
+  id: number;
+  lojaId?: number | null;
+  lojaNome?: string | null;
+  entregadorId?: number | null;
+  bairro?: string | null;
+}): Promise<{ sent: number; failed: number }> {
+  if (!pedido?.id) return { sent: 0, failed: 0 };
+
+  cleanupEventDedupe();
+  const dedupeKey = `driver-order:${pedido.id}:${pedido.entregadorId ?? 'all'}`;
+  if (recentEventDedupe.has(dedupeKey)) return { sent: 0, failed: 0 };
+  recentEventDedupe.set(dedupeKey, Date.now());
+
+  let lojaNome = String(pedido.lojaNome ?? '').trim();
+  if (!lojaNome && pedido.lojaId) {
+    try {
+      const [loja] = await db
+        .select({ nome: lojas.nome })
+        .from(lojas)
+        .where(eq(lojas.id, pedido.lojaId))
+        .limit(1);
+      if (loja?.nome) lojaNome = loja.nome;
+    } catch {
+      // ignore lookup error
+    }
+  }
+
+  const storeLabel = lojaNome || 'Nova coleta disponível';
+  const bairroPart = pedido.bairro ? ` · ${String(pedido.bairro).trim()}` : '';
+  const title = `Novo pedido #${pedido.id} para entrega!`;
+  const body = `${storeLabel}${bairroPart} — Abra o app agora para aceitar.`;
+
+  try {
+    return await sendPushNotificationToSubscribers({
+      entregadorIds:
+        pedido.entregadorId && Number(pedido.entregadorId) > 0
+          ? [Number(pedido.entregadorId)]
+          : undefined,
+      broadcastAllEntregadores: !pedido.entregadorId,
+      portal: 'ENTREGADOR',
+      urgent: true,
+      title,
+      body,
+      url: `/entregador?pedido=${pedido.id}`,
+      pedidoId: pedido.id,
+      tag: `btm-entregador-pedido-${pedido.id}`,
+      type: 'ENTREGADOR_NOVO_PEDIDO',
+    });
+  } catch {
+    return { sent: 0, failed: 0 };
+  }
+}
+

@@ -1,153 +1,258 @@
-// Service Worker sem cache — BTMFood nunca armazena dados ou arquivos em Cache Storage.
-// Mantém apenas suporte a notificações push e limpa qualquer cache antigo automaticamente.
+// BTMFood Unified PWA Service Worker — Offline Shell + Web Push Notifications (Cliente & Entregador)
+const CACHE_NAME = 'btmfood-pwa-v4';
+const APP_SHELL_URLS = [
+  '/',
+  '/cliente',
+  '/entregador',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/pwa-entregador-192x192.png',
+  '/pwa-entregador-512x512.png',
+];
 
-async function clearAllCaches() {
-  try {
-    const keys = await caches.keys();
-    await Promise.all(keys.map((key) => caches.delete(key)));
-  } catch {
-    // ignore cache cleanup errors
-  }
-}
+const DRIVER_URGENT_VIBRATE = [600, 200, 600, 200, 800, 200, 600];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(clearAllCaches().then(() => self.skipWaiting()));
+  self.skipWaiting();
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(APP_SHELL_URLS).catch(() => {}))
+      .catch(() => {})
+  );
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(clearAllCaches().then(() => self.clients.claim()));
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME && key.startsWith('btmfood-pwa-'))
+            .map((key) => caches.delete(key))
+        )
+      )
+      .then(() => self.clients.claim())
+  );
 });
 
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
+
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req).catch(() => caches.match('/index.html').then((r) => r || caches.match('/')))
+    );
+    return;
+  }
+
+  // Network-first with cache fallback for static assets
+  if (
+    url.pathname.startsWith('/assets/') ||
+    url.pathname.endsWith('.png') ||
+    url.pathname.endsWith('.webp') ||
+    url.pathname.endsWith('.jpg') ||
+    url.pathname.endsWith('.svg') ||
+    url.pathname.endsWith('.mp3')
+  ) {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        const netFetch = fetch(req)
+          .then((res) => {
+            if (res && res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+            }
+            return res;
+          })
+          .catch(() => cached);
+        return cached || netFetch;
+      })
+    );
+  }
+});
+
+// Keepalive & explicit system notifications from App Entregador
 self.addEventListener('message', (event) => {
-  if (!event.data) return;
-  if (event.data.type === 'SKIP_WAITING') {
-    self.skipWaiting();
-  } else if (event.data.type === 'CLEAR_ALL_CACHES') {
-    event.waitUntil(clearAllCaches());
+  const msg = event.data;
+  if (!msg || typeof msg !== 'object') return;
+
+  if (msg.type === 'KEEP_ALIVE') {
+    if (event.ports && event.ports[0]) {
+      try {
+        event.ports[0].postMessage({ ok: true, ts: Date.now() });
+      } catch {
+        // ignore
+      }
+    }
+    return;
+  }
+
+  if (msg.type === 'SHOW_DRIVER_ORDER_NOTIFICATION') {
+    const title = msg.title || 'Novo pedido para entrega · BTMFood';
+    const body = msg.body || 'Abra o app agora para aceitar ou recusar o pedido.';
+    const pedidoId = msg.pedidoId ? String(msg.pedidoId) : '';
+    const url = msg.url || (pedidoId ? `/entregador?pedido=${pedidoId}` : '/entregador');
+    event.waitUntil(
+      self.registration.showNotification(title, {
+        body,
+        icon: '/pwa-entregador-192x192.png',
+        badge: '/pwa-entregador-192x192.png',
+        tag: msg.tag || (pedidoId ? `btm-entregador-pedido-${pedidoId}` : 'btm-driver-ride-alert'),
+        renotify: true,
+        requireInteraction: true,
+        silent: false,
+        vibrate: DRIVER_URGENT_VIBRATE,
+        actions: [{ action: 'open', title: 'Ver pedido' }],
+        data: {
+          url,
+          pedidoId,
+          portal: 'ENTREGADOR',
+          type: 'ENTREGADOR_NOVO_PEDIDO',
+        },
+      })
+    );
   }
 });
 
-// Background Push Notifications (sem armazenamento em cache)
+// Web Push Notifications (works with screen off / app closed on Android & PWA)
 self.addEventListener('push', (event) => {
-  let raw = {};
+  let data = {};
   try {
-    raw = event.data ? event.data.json() : {};
+    if (event.data) {
+      data = event.data.json();
+    }
   } catch {
-    const fallbackText = event.data ? event.data.text() : '';
-    raw = { title: 'BTMFood', body: fallbackText };
+    try {
+      data = { body: event.data ? event.data.text() : '' };
+    } catch {
+      data = {};
+    }
   }
 
-  const fcmNotif = raw && typeof raw.notification === 'object' ? raw.notification : null;
-  const dataObj = raw && typeof raw.data === 'object' ? raw.data : raw;
+  const isDriverPush =
+    data.portal === 'ENTREGADOR' ||
+    data.type === 'ENTREGADOR_NOVO_PEDIDO' ||
+    data.type === 'DRIVER_NEW_RIDE' ||
+    Boolean(data.urgent);
 
   const title =
-    (fcmNotif && fcmNotif.title) ||
-    dataObj.title ||
-    raw.title ||
-    'BTMFood - Bora tá na Mesa!';
+    data.title ||
+    (isDriverPush ? 'Novo pedido para entrega · BTMFood' : 'BTMFood - Atualização do pedido');
   const body =
-    (fcmNotif && fcmNotif.body) ||
-    dataObj.body ||
-    raw.body ||
-    'Você tem uma atualização do seu pedido no BTMFood.';
-  const pedidoId = dataObj.pedidoId || raw.pedidoId || '';
+    data.body ||
+    (isDriverPush
+      ? 'Toque aqui para abrir e aceitar o pedido.'
+      : 'Toque para acompanhar seu pedido em tempo real.');
   const targetUrl =
-    dataObj.url ||
-    (raw.fcmOptions && raw.fcmOptions.link) ||
-    (pedidoId ? `/cliente?pedido=${encodeURIComponent(String(pedidoId))}` : '/cliente');
+    data.url ||
+    (isDriverPush
+      ? data.pedidoId
+        ? `/entregador?pedido=${data.pedidoId}`
+        : '/entregador'
+      : '/cliente');
   const tag =
-    dataObj.tag ||
-    raw.tag ||
-    (pedidoId ? `btm-pedido-${pedidoId}` : `btm-push-${Date.now()}`);
-  const type = dataObj.type || raw.type || 'GENERAL';
+    data.tag ||
+    (isDriverPush
+      ? `btm-entregador-${data.pedidoId || Date.now()}`
+      : 'btmfood-notification');
+  const icon =
+    data.icon ||
+    (isDriverPush ? '/pwa-entregador-192x192.png' : '/icon-192.png');
+  const badge =
+    data.badge ||
+    (isDriverPush ? '/pwa-entregador-192x192.png' : '/icon-192.png');
+  const vibrate = Array.isArray(data.vibrate)
+    ? data.vibrate
+    : isDriverPush
+    ? DRIVER_URGENT_VIBRATE
+    : [220, 100, 220];
 
   event.waitUntil(
     Promise.all([
       self.registration.showNotification(title, {
         body,
-        icon: '/icon-192.png',
-        badge: '/icon-192.png',
-        vibrate: [400, 150, 400, 150, 500],
-        requireInteraction: true,
-        renotify: true,
-        silent: false,
+        icon,
+        badge,
         tag,
+        renotify: true,
+        requireInteraction: true,
+        silent: false,
+        vibrate,
+        actions: isDriverPush ? [{ action: 'open', title: 'Ver pedido' }] : undefined,
         data: {
           url: targetUrl,
-          pedidoId: pedidoId ? String(pedidoId) : '',
-          type,
+          pedidoId: data.pedidoId || '',
+          portal: isDriverPush ? 'ENTREGADOR' : data.portal || 'CLIENTE',
+          type: data.type || 'GENERAL',
         },
       }),
-      self.clients
-        .matchAll({ type: 'window', includeUncontrolled: true })
-        .then((clientList) => {
-          for (const client of clientList) {
-            try {
-              client.postMessage({
-                type: 'BTM_PUSH_RECEIVED',
-                title,
-                body,
-                pedidoId: pedidoId ? String(pedidoId) : '',
-                url: targetUrl,
-              });
-            } catch {
-              // ignore postMessage failure
-            }
-          }
-        }),
+      isDriverPush
+        ? self.clients
+            .matchAll({ type: 'window', includeUncontrolled: true })
+            .then((clientsList) => {
+              for (const client of clientsList) {
+                try {
+                  client.postMessage({
+                    type: 'BTM_DRIVER_NEW_ORDER',
+                    title,
+                    body,
+                    pedidoId: data.pedidoId || '',
+                    url: targetUrl,
+                  });
+                } catch {
+                  // ignore
+                }
+              }
+            })
+            .catch(() => {})
+        : Promise.resolve(),
     ])
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const payload = event.notification.data || {};
+  const isDriverNotif =
+    payload.portal === 'ENTREGADOR' ||
+    payload.type === 'ENTREGADOR_NOVO_PEDIDO' ||
+    payload.type === 'DRIVER_NEW_RIDE' ||
+    String(payload.url || '').includes('/entregador');
 
-  const data = (event.notification && event.notification.data) || {};
-  const pedidoId = data.pedidoId ? String(data.pedidoId) : '';
-  const rawUrl =
-    typeof data.url === 'string' && data.url.trim()
-      ? data.url.trim()
-      : pedidoId
-      ? `/cliente?pedido=${encodeURIComponent(pedidoId)}`
-      : '/cliente';
-
-  const resolvedUrl = new URL(rawUrl, self.location.origin).href;
+  const rawUrl = payload.url || (isDriverNotif ? '/entregador' : '/cliente');
+  const targetUrl = new URL(rawUrl, self.location.origin).href;
 
   event.waitUntil(
     self.clients
       .matchAll({ type: 'window', includeUncontrolled: true })
-      .then(async (clientList) => {
-        for (const client of clientList) {
-          if (client.url && client.url.startsWith(self.location.origin)) {
-            try {
-              if ('focus' in client) {
-                await client.focus();
-              }
-              client.postMessage({
-                type: 'BTM_OPEN_ORDER',
-                pedidoId,
-                url: resolvedUrl,
-              });
-              if ('navigate' in client) {
-                const current = new URL(client.url);
-                const target = new URL(resolvedUrl);
-                if (pedidoId && !current.pathname.startsWith('/cliente')) {
-                  await client.navigate(resolvedUrl);
-                } else if (!pedidoId && target.pathname !== current.pathname) {
-                  await client.navigate(resolvedUrl);
-                }
-              }
-              return;
-            } catch {
-              // fallback to openWindow below
-            }
+      .then((clientsList) => {
+        for (const client of clientsList) {
+          const matchesPortal = isDriverNotif
+            ? client.url.includes('/entregador')
+            : client.url.includes('/cliente') ||
+              client.url === `${self.location.origin}/`;
+
+          if (matchesPortal && 'focus' in client) {
+            client.postMessage({
+              type: isDriverNotif ? 'BTM_DRIVER_NEW_ORDER' : 'BTM_NOTIFICATION_CLICK',
+              url: targetUrl,
+              pedidoId: payload.pedidoId || '',
+              portal: isDriverNotif ? 'ENTREGADOR' : 'CLIENTE',
+            });
+            return client.focus();
           }
         }
         if (self.clients.openWindow) {
-          return self.clients.openWindow(resolvedUrl);
+          return self.clients.openWindow(targetUrl);
         }
+        return undefined;
       })
   );
 });
-
-// Sem interceptação de fetch para cache: todas as requisições vão direto para a rede.

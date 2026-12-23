@@ -79,9 +79,18 @@ import {
 import {
   playDriverNewRideAlert,
   preloadDriverAlertAudio,
+  showDriverBackgroundNotification,
+  startDriverBackgroundKeepAlive,
   stopDriverAlert,
+  stopDriverBackgroundKeepAlive,
   unlockDriverAudio,
 } from '../lib/driverAlertAudio.ts';
+import {
+  enableDriverPushNotifications,
+  getPushPermissionState,
+  pingDriverServiceWorkerKeepAlive,
+  syncDriverPushSubscriptionIfAllowed,
+} from '../lib/push-client.ts';
 import {
   type OfflineMapPackMeta,
   autoUpdateOutdatedMapPacksIfOnline,
@@ -666,10 +675,17 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     if (!activeEntregador || togglePendingTarget !== null) return;
     void preloadDriverAlertAudio();
     unlockDriverAudio();
+    startDriverBackgroundKeepAlive();
     setTogglePendingTarget('ONLINE');
     try {
       await onToggleGps(activeEntregador.id, true);
       setPresenceNowMs(Date.now());
+      void enableDriverPushNotifications({
+        entregadorId: activeEntregador.id,
+        requestPermission: true,
+      }).then((res) => {
+        setDriverNotifPermission(res.permission);
+      });
     } catch (err: unknown) {
       onNotify?.(
         'err',
@@ -1310,6 +1326,39 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     }
   }, [activeRun, nowMs, dispatchTimeouts.pickupMinutes, isOnline, onRefresh]);
 
+  const [driverNotifPermission, setDriverNotifPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() => getPushPermissionState());
+  const [driverNotifBusy, setDriverNotifBusy] = useState(false);
+  const autoNotifRequestedRef = useRef(false);
+
+  const handleEnableDriverBackgroundAlerts = async () => {
+    if (driverNotifBusy) return;
+    setDriverNotifBusy(true);
+    try {
+      unlockDriverAudio();
+      void preloadDriverAlertAudio();
+      const res = await enableDriverPushNotifications({
+        entregadorId: activeEntregador?.id ?? null,
+        requestPermission: true,
+      });
+      setDriverNotifPermission(res.permission);
+      if (res.ok) {
+        if (isDriverEffectivelyOnline) {
+          startDriverBackgroundKeepAlive();
+        }
+        onNotify?.(
+          'ok',
+          'Alertas com tela apagada ativados! Você receberá som, vibração e notificação a cada novo pedido.'
+        );
+      } else if (res.error) {
+        onNotify?.('err', res.error);
+      }
+    } finally {
+      setDriverNotifBusy(false);
+    }
+  };
+
   useEffect(() => {
     // Mantém o MP3 local já pré-carregado na memória do aparelho
     void preloadDriverAlertAudio();
@@ -1318,8 +1367,56 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     return () => {
       window.removeEventListener('pointerdown', onPointer);
       stopDriverAlert();
+      stopDriverBackgroundKeepAlive();
     };
   }, []);
+
+  // Ao abrir o App Entregador: pedir permissão de notificação imediatamente e registrar Push em segundo plano
+  useEffect(() => {
+    const perm = getPushPermissionState();
+    setDriverNotifPermission(perm);
+
+    if (perm === 'granted') {
+      void syncDriverPushSubscriptionIfAllowed(activeEntregador?.id ?? null);
+      return;
+    }
+
+    if (perm === 'default' && !autoNotifRequestedRef.current) {
+      autoNotifRequestedRef.current = true;
+      void enableDriverPushNotifications({
+        entregadorId: activeEntregador?.id ?? null,
+        requestPermission: true,
+      })
+        .then((res) => {
+          setDriverNotifPermission(res.permission);
+        })
+        .catch(() => {});
+    }
+  }, [activeEntregador?.id]);
+
+  // Escuta mensagens do Service Worker quando um pedido chega por Push com tela apagada / app minimizado
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+      return;
+    }
+    const handleSwMessage = (event: MessageEvent) => {
+      const msg = event.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'BTM_DRIVER_NEW_ORDER') {
+        void playDriverNewRideAlert(
+          typeof msg.body === 'string' && msg.body.trim()
+            ? msg.body
+            : 'Novo pedido disponível para entrega',
+          msg.pedidoId || undefined
+        );
+        void onRefresh();
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    };
+  }, [onRefresh]);
 
   // Fonte única de verdade de presença (idêntica ao Painel ADM e App da Loja)
   const effectiveDriverStatus = useMemo(() => {
@@ -1337,20 +1434,33 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   const isDriverEffectivelyOnline =
     effectiveDriverStatus === 'ONLINE' || effectiveDriverStatus === 'EM_ROTA';
 
-  // Pré-carrega o som na memória e solicita permissão de notificação assim que o entregador fica ONLINE
+  // Mantém serviço em segundo plano ativo (Wake Lock + áudio silencioso + SW heartbeat + sincronização de Push) enquanto ONLINE/EM ROTA
   useEffect(() => {
-    if (isDriverEffectivelyOnline) {
-      void preloadDriverAlertAudio();
+    if (!isDriverEffectivelyOnline) {
+      stopDriverBackgroundKeepAlive();
+      return;
     }
-    if (
-      isDriverEffectivelyOnline &&
-      typeof window !== 'undefined' &&
-      'Notification' in window &&
-      Notification.permission === 'default'
-    ) {
-      void Notification.requestPermission().catch(() => {});
+
+    void preloadDriverAlertAudio();
+    startDriverBackgroundKeepAlive();
+    pingDriverServiceWorkerKeepAlive();
+
+    if (getPushPermissionState() === 'granted') {
+      void syncDriverPushSubscriptionIfAllowed(activeEntregador?.id ?? null);
     }
-  }, [isDriverEffectivelyOnline]);
+
+    const keepAliveTimer = window.setInterval(() => {
+      pingDriverServiceWorkerKeepAlive();
+      // Garante busca de novos pedidos mesmo se a tela estiver apagada / app minimizado
+      if (typeof document !== 'undefined' && document.hidden) {
+        void onRefresh();
+      }
+    }, 10_000);
+
+    return () => {
+      window.clearInterval(keepAliveTimer);
+    };
+  }, [isDriverEffectivelyOnline, activeEntregador?.id, onRefresh]);
 
   const ringingKey = dispatchOverview.ringingForMe
     .map((r) => `${r.pedido.id}:${r.pedido.chamadaIniciadaEm ?? ''}`)
@@ -1371,10 +1481,22 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     }
 
     if (ringingKey !== prevRingingKeyRef.current) {
-      void playDriverNewRideAlert(firstRingingSubtitle);
+      void playDriverNewRideAlert(
+        firstRingingSubtitle,
+        firstRingingRide?.pedido.id
+      );
+      if (
+        typeof document !== 'undefined' &&
+        (document.hidden || document.visibilityState !== 'visible')
+      ) {
+        void showDriverBackgroundNotification(
+          firstRingingSubtitle,
+          firstRingingRide?.pedido.id
+        );
+      }
     }
     prevRingingKeyRef.current = ringingKey;
-  }, [ringingKey, firstRingingSubtitle]);
+  }, [ringingKey, firstRingingSubtitle, firstRingingRide?.pedido.id]);
 
   useEffect(() => {
     const onPkgUpdate = () => setOfflinePkgVersion((v) => v + 1);
@@ -1429,6 +1551,33 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           </div>
         </div>
       )}
+
+      {/* Aviso de permissão de notificação para chamar pedidos com a tela apagada */}
+      {driverNotifPermission !== 'granted' &&
+        driverNotifPermission !== 'unsupported' && (
+          <div className="w-full bg-amber-50 border-b border-amber-200 px-3.5 py-2.5">
+            <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <BellRing className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                <p className="text-xs font-bold text-amber-950 leading-snug">
+                  {driverNotifPermission === 'denied'
+                    ? 'Notificações bloqueadas. Libere nas configurações do navegador para tocar novos pedidos com a tela apagada.'
+                    : 'Ative as notificações para tocar e vibrar novos pedidos mesmo com a tela apagada.'}
+                </p>
+              </div>
+              {driverNotifPermission === 'default' && (
+                <button
+                  type="button"
+                  disabled={driverNotifBusy}
+                  onClick={() => void handleEnableDriverBackgroundAlerts()}
+                  className="shrink-0 h-8 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  {driverNotifBusy ? 'Ativando...' : 'Ativar alertas'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
       {/* Cabeçalho do Entregador — vibrante, compacto e profissional para celular */}
       <div className="bg-gradient-to-br from-[#FF7D1F] via-[#FF6A00] to-[#D94D00] text-white pt-3.5 pb-5 px-4 sm:px-6 rounded-b-[28px] shadow-lg shadow-[#FF6A00]/25 border-b border-[#FF9447]/35">

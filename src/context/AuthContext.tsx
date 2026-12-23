@@ -198,7 +198,7 @@ interface AuthContextValue {
   }>;
   consumeEmailOtpToken: (payload: {
     email: string;
-    purpose: 'SIGNUP' | 'PASSWORD_RESET';
+    purpose: 'SIGNUP' | 'PASSWORD_RESET' | 'ENTREGADOR_LOGIN';
     verificationToken: string;
   }) => Promise<{ ok: boolean; error?: string }>;
   resetPasswordWithEmailOtp: (payload: {
@@ -1816,7 +1816,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const consumeEmailOtpToken = useCallback(
     async (payload: {
       email: string;
-      purpose: 'SIGNUP' | 'PASSWORD_RESET';
+      purpose: 'SIGNUP' | 'PASSWORD_RESET' | 'ENTREGADOR_LOGIN';
       verificationToken: string;
     }): Promise<{ ok: boolean; error?: string }> => {
       const cleanEmail = String(payload.email ?? '').trim().toLowerCase();

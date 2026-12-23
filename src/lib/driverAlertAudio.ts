@@ -1,12 +1,12 @@
-// Alerta sonoro leve e sem falhas do entregador BTM Food:
+// Alerta sonoro leve e serviço de segundo plano do entregador BTM Food:
 // - Usa Web Audio API (AudioContext + AudioBuffer decodificado uma única vez em RAM)
-//   para tocar diretamente na thread de áudio do sistema — zero travamento, zero picote e zero conflito de gesto
-// - Arquivo MP3 leve (~87 KB mono normalizado) pré-carregado no cache local do PWA (sem inchar o bundle JS)
-// - Fallback automático para HTMLAudioElement + toque sintetizado leve caso o navegador bloqueie decodificação
-// - Toca exatamente a duração completa do arquivo de áudio, com vibração e suporte a tela bloqueada / app minimizado
+//   para tocar diretamente na thread de áudio do sistema — zero travamento e zero picote
+// - Serviço em segundo plano (Wake Lock + áudio silencioso de keepalive + MediaSession)
+//   para manter o canal de áudio e as chamadas ativos mesmo com a tela apagada / app minimizado
+// - Toca continuamente em loop com vibração forte + notificação do Service Worker até o entregador aceitar/recusar
 
 const DRIVER_ALERT_MP3_URL = '/assets/aistudio/Battletoads_aeeca68c.mp3';
-const DRIVER_VIBRATION_PATTERN = [350, 140, 350];
+const DRIVER_VIBRATION_PATTERN = [600, 200, 600, 200, 800, 200, 600];
 const DRIVER_NOTIF_TAG = 'btm-driver-ride-alert';
 
 let activeRunId = 0;
@@ -19,8 +19,26 @@ let activeBufferSource: AudioBufferSourceNode | null = null;
 let activeFallbackAudio: HTMLAudioElement | null = null;
 let isRingingActive = false;
 
+// Background keepalive state (tela apagada / app em segundo plano)
+let keepAliveEnabled = false;
+let keepAliveAudioEl: HTMLAudioElement | null = null;
+let keepAliveBlobUrl: string | null = null;
+let wakeLockSentinel: { release?: () => Promise<void>; released?: boolean } | null =
+  null;
+let wakeLockVisibilityAttached = false;
+
 type WebkitAudioWindow = Window & {
   webkitAudioContext?: typeof AudioContext;
+};
+
+type WakeLockNavigator = Navigator & {
+  wakeLock?: {
+    request: (type: 'screen') => Promise<{
+      release?: () => Promise<void>;
+      released?: boolean;
+      addEventListener?: (ev: string, cb: () => void) => void;
+    }>;
+  };
 };
 
 function getAudioContextConstructor(): typeof AudioContext | null {
@@ -40,6 +58,172 @@ function ensureAudioContext(): AudioContext | null {
     return audioCtx;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Gera um arquivo WAV PCM silencioso minúsculo (1 segundo, 8kHz, 8-bit) em Blob URL
+ * para manter a sessão de áudio ativa no Android/Chrome mesmo com a tela apagada.
+ */
+function getSilentKeepAliveWavUrl(): string | null {
+  if (keepAliveBlobUrl) return keepAliveBlobUrl;
+  if (typeof Blob === 'undefined' || typeof URL === 'undefined') return null;
+  try {
+    const sampleRate = 8000;
+    const numSamples = sampleRate; // 1 segundo
+    const buffer = new ArrayBuffer(44 + numSamples);
+    const view = new DataView(buffer);
+    const writeStr = (offset: number, s: string) => {
+      for (let i = 0; i < s.length; i += 1) {
+        view.setUint8(offset + i, s.charCodeAt(i));
+      }
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + numSamples, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true); // PCM
+    view.setUint16(20, 1, true); // linear PCM
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate, true);
+    view.setUint16(32, 1, true);
+    view.setUint16(34, 8, true); // 8-bit unsigned
+    writeStr(36, 'data');
+    view.setUint32(40, numSamples, true);
+    // 128 = silêncio absoluto em PCM 8-bit unsigned
+    const bytes = new Uint8Array(buffer, 44);
+    bytes.fill(128);
+    const blob = new Blob([buffer], { type: 'audio/wav' });
+    keepAliveBlobUrl = URL.createObjectURL(blob);
+    return keepAliveBlobUrl;
+  } catch {
+    return null;
+  }
+}
+
+async function acquireScreenWakeLock(): Promise<void> {
+  if (!keepAliveEnabled || typeof navigator === 'undefined') return;
+  const nav = navigator as WakeLockNavigator;
+  if (!nav.wakeLock || typeof nav.wakeLock.request !== 'function') return;
+  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+    return;
+  }
+  try {
+    if (wakeLockSentinel && !wakeLockSentinel.released) return;
+    const sentinel = await nav.wakeLock.request('screen');
+    wakeLockSentinel = sentinel;
+    sentinel.addEventListener?.('release', () => {
+      if (wakeLockSentinel === sentinel) {
+        wakeLockSentinel = null;
+      }
+    });
+  } catch {
+    // Dispositivo/navegador pode recusar wakeLock — keepalive de áudio continua ativo
+  }
+}
+
+function handleKeepAliveVisibilityChange(): void {
+  if (!keepAliveEnabled) return;
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    void acquireScreenWakeLock();
+  }
+  if (keepAliveAudioEl && keepAliveAudioEl.paused) {
+    void keepAliveAudioEl.play().catch(() => {});
+  }
+}
+
+function ensureSilentKeepAliveAudioPlaying(): void {
+  if (!keepAliveEnabled || typeof Audio === 'undefined') return;
+  const url = getSilentKeepAliveWavUrl();
+  if (!url) return;
+  try {
+    if (!keepAliveAudioEl) {
+      const audio = new Audio(url);
+      audio.loop = true;
+      audio.volume = 0.01;
+      audio.preload = 'auto';
+      keepAliveAudioEl = audio;
+    }
+    if (keepAliveAudioEl.paused) {
+      const p = keepAliveAudioEl.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          // Aguarda próximo gesto de toque para desbloquear
+        });
+      }
+    }
+    if (
+      !isRingingActive &&
+      typeof navigator !== 'undefined' &&
+      'mediaSession' in navigator
+    ) {
+      try {
+        if (typeof MediaMetadata !== 'undefined') {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: 'BTMFood Entregador · Online',
+            artist: 'Aguardando novos pedidos em segundo plano',
+            album: 'BTMFood',
+            artwork: [
+              {
+                src: '/pwa-entregador-192x192.png',
+                sizes: '192x192',
+                type: 'image/png',
+              },
+            ],
+          });
+        }
+        navigator.mediaSession.playbackState = 'playing';
+      } catch {
+        // ignore
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Mantém o serviço de alertas ativo em segundo plano (tela apagada / app minimizado)
+ * enquanto o entregador estiver ONLINE ou EM ROTA.
+ */
+export function startDriverBackgroundKeepAlive(): void {
+  keepAliveEnabled = true;
+  if (typeof document !== 'undefined' && !wakeLockVisibilityAttached) {
+    wakeLockVisibilityAttached = true;
+    document.addEventListener('visibilitychange', handleKeepAliveVisibilityChange);
+  }
+  void acquireScreenWakeLock();
+  ensureSilentKeepAliveAudioPlaying();
+}
+
+/**
+ * Encerra o serviço de segundo plano quando o entregador fica OFFLINE ou sai do app.
+ */
+export function stopDriverBackgroundKeepAlive(): void {
+  keepAliveEnabled = false;
+  if (typeof document !== 'undefined' && wakeLockVisibilityAttached) {
+    wakeLockVisibilityAttached = false;
+    document.removeEventListener('visibilitychange', handleKeepAliveVisibilityChange);
+  }
+  if (wakeLockSentinel) {
+    try {
+      void wakeLockSentinel.release?.();
+    } catch {
+      // ignore
+    }
+    wakeLockSentinel = null;
+  }
+  if (keepAliveAudioEl) {
+    try {
+      keepAliveAudioEl.pause();
+      keepAliveAudioEl.currentTime = 0;
+    } catch {
+      // ignore
+    }
+  }
+  if (!isRingingActive) {
+    setMediaSessionPlaying(false);
   }
 }
 
@@ -68,7 +252,6 @@ function fetchMp3BytesOnce(): Promise<ArrayBuffer | null> {
 
 /**
  * Decodifica o MP3 leve em um AudioBuffer em RAM uma única vez.
- * Depois de decodificado, cada toque inicia em < 2ms sem buffering e sem picotar.
  */
 async function ensureDecodedAudioBuffer(): Promise<AudioBuffer | null> {
   if (decodedBuffer) return decodedBuffer;
@@ -84,7 +267,6 @@ async function ensureDecodedAudioBuffer(): Promise<AudioBuffer | null> {
         decodePromise = null;
         return null;
       }
-      // Usa uma cópia do ArrayBuffer para evitar detach caso precise decodificar de novo
       const copy = bytes.slice(0);
       const buffer = await ctx.decodeAudioData(copy);
       decodedBuffer = buffer;
@@ -141,6 +323,8 @@ function setMediaSessionPlaying(active: boolean, subtitle?: string): void {
         });
       }
       navigator.mediaSession.playbackState = 'playing';
+    } else if (keepAliveEnabled) {
+      ensureSilentKeepAliveAudioPlaying();
     } else {
       navigator.mediaSession.playbackState = 'none';
     }
@@ -149,7 +333,10 @@ function setMediaSessionPlaying(active: boolean, subtitle?: string): void {
   }
 }
 
-async function showDriverBackgroundNotification(subtitle?: string): Promise<void> {
+export async function showDriverBackgroundNotification(
+  subtitle?: string,
+  pedidoId?: number | string | null
+): Promise<void> {
   if (
     typeof window === 'undefined' ||
     !('Notification' in window) ||
@@ -157,31 +344,51 @@ async function showDriverBackgroundNotification(subtitle?: string): Promise<void
   ) {
     return;
   }
+  const title = 'Novo pedido para coleta · BTMFood';
+  const body = subtitle || 'Toque aqui para aceitar ou recusar o pedido.';
+  const url = pedidoId ? `/entregador?pedido=${pedidoId}` : '/entregador';
+  const tag = pedidoId ? `btm-entregador-pedido-${pedidoId}` : DRIVER_NOTIF_TAG;
+
   try {
     if ('serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.ready;
       if (reg && typeof reg.showNotification === 'function') {
-        await reg.showNotification('Novo pedido para coleta · BTM Food', {
-          body: subtitle || 'Toque aqui para aceitar ou recusar o pedido.',
+        await reg.showNotification(title, {
+          body,
           icon: '/pwa-entregador-192x192.png',
           badge: '/pwa-entregador-192x192.png',
           vibrate: DRIVER_VIBRATION_PATTERN,
           requireInteraction: true,
           renotify: true,
           silent: false,
-          tag: DRIVER_NOTIF_TAG,
+          tag,
+          actions: [{ action: 'open', title: 'Ver pedido' }],
           data: {
-            url: '/entregador',
-            type: 'DRIVER_NEW_RIDE',
+            url,
+            pedidoId: pedidoId ? String(pedidoId) : '',
+            portal: 'ENTREGADOR',
+            type: 'ENTREGADOR_NOVO_PEDIDO',
           },
         } as NotificationOptions);
         return;
       }
+      const worker = reg?.active || navigator.serviceWorker.controller;
+      if (worker) {
+        worker.postMessage({
+          type: 'SHOW_DRIVER_ORDER_NOTIFICATION',
+          title,
+          body,
+          pedidoId: pedidoId ? String(pedidoId) : '',
+          url,
+          tag,
+        });
+        return;
+      }
     }
-    new Notification('Novo pedido para coleta · BTM Food', {
-      body: subtitle || 'Toque aqui para aceitar ou recusar o pedido.',
+    new Notification(title, {
+      body,
       icon: '/pwa-entregador-192x192.png',
-      tag: DRIVER_NOTIF_TAG,
+      tag,
     });
   } catch {
     // Ignora erro de notificação
@@ -193,8 +400,15 @@ function clearDriverBackgroundNotifications(): void {
   void navigator.serviceWorker.ready
     .then(async (reg) => {
       if (!reg || typeof reg.getNotifications !== 'function') return;
-      const list = await reg.getNotifications({ tag: DRIVER_NOTIF_TAG });
-      list.forEach((n) => n.close());
+      const list = await reg.getNotifications();
+      list.forEach((n) => {
+        if (
+          n.tag === DRIVER_NOTIF_TAG ||
+          (typeof n.tag === 'string' && n.tag.startsWith('btm-entregador-'))
+        ) {
+          n.close();
+        }
+      });
     })
     .catch(() => {});
 }
@@ -225,8 +439,8 @@ function stopActiveSoundNodes(): void {
 }
 
 /**
- * Desbloqueia o AudioContext no primeiro toque do entregador sem nunca conflitar,
- * mutar ou pausar o som caso o toque já tenha sido acionado.
+ * Desbloqueia o AudioContext e o keepalive silencioso no primeiro toque do entregador
+ * sem nunca conflitar, mutar ou pausar o toque ativo.
  */
 export function unlockDriverAudio(): void {
   const ctx = ensureAudioContext();
@@ -235,6 +449,10 @@ export function unlockDriverAudio(): void {
   }
   if (!decodedBuffer) {
     void ensureDecodedAudioBuffer();
+  }
+  if (keepAliveEnabled) {
+    ensureSilentKeepAliveAudioPlaying();
+    void acquireScreenWakeLock();
   }
 }
 
@@ -250,9 +468,6 @@ export function stopDriverAlert(): void {
   clearDriverBackgroundNotifications();
 }
 
-/**
- * Fallback ultraleve sintetizado via Web Audio caso o arquivo MP3 não possa ser carregado.
- */
 function playSynthChimeOnce(ctx: AudioContext, runId: number): Promise<boolean> {
   return new Promise((resolve) => {
     if (runId !== activeRunId) {
@@ -283,9 +498,6 @@ function playSynthChimeOnce(ctx: AudioContext, runId: number): Promise<boolean> 
   });
 }
 
-/**
- * Fallback com HTMLAudioElement limpo (sempre uma instância dedicada sem conflito de unlock).
- */
 function playFallbackHtmlAudioOnce(runId: number): Promise<boolean> {
   if (runId !== activeRunId || typeof Audio === 'undefined') {
     return Promise.resolve(false);
@@ -318,20 +530,16 @@ function playFallbackHtmlAudioOnce(runId: number): Promise<boolean> {
   });
 }
 
-/**
- * Toca o áudio 1 vez completa diretamente da RAM via Web Audio API (zero engasgo / zero falha).
- */
 async function playAlertSoundOnce(runId: number): Promise<boolean> {
   if (runId !== activeRunId) return false;
 
   const ctx = ensureAudioContext();
   if (ctx) {
-    // Retoma o AudioContext imediatamente (preservando gesto de clique no celular)
     if (ctx.state === 'suspended') {
       try {
         await ctx.resume();
       } catch {
-        // Continua para tentar fallback se necessário
+        // Continua para fallback se necessário
       }
     }
     if (runId !== activeRunId) return false;
@@ -377,12 +585,10 @@ async function playAlertSoundOnce(runId: number): Promise<boolean> {
     }
   }
 
-  // Fallback HTMLAudioElement caso Web Audio não esteja disponível
   triggerDriverVibration();
   const htmlPlayed = await playFallbackHtmlAudioOnce(runId);
   if (htmlPlayed || runId !== activeRunId) return htmlPlayed;
 
-  // Último fallback ultraleve: toque sintetizado para nunca falhar silenciosamente
   if (ctx && ctx.state === 'running') {
     return await playSynthChimeOnce(ctx, runId);
   }
@@ -390,11 +596,10 @@ async function playAlertSoundOnce(runId: number): Promise<boolean> {
 }
 
 /**
- * Toca o som de aviso 1 vez completa (botão TESTAR SOM) — rápido, leve e sem falhas.
+ * Toca o som de aviso 1 vez completa (botão TESTAR SOM).
  */
 export async function playDriverAlertTest(): Promise<void> {
   stopDriverAlert();
-  // Retoma o AudioContext SINCRONAMENTE dentro do evento de clique (exigência do Android/iOS)
   const ctx = ensureAudioContext();
   if (ctx && ctx.state === 'suspended') {
     void ctx.resume().catch(() => {});
@@ -408,11 +613,20 @@ export async function playDriverAlertTest(): Promise<void> {
   }
 }
 
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+}
+
 /**
- * Toca o toque de chamada de novo pedido exatamente pela duração completa do arquivo de áudio
- * (para imediatamente se o entregador aceitar antes do término).
+ * Toca o toque de chamada de novo pedido continuamente (com vibração e notificação
+ * mesmo com a tela apagada / app em segundo plano) até stopDriverAlert() ser chamado.
  */
-export async function playDriverNewRideAlert(subtitle?: string): Promise<void> {
+export async function playDriverNewRideAlert(
+  subtitle?: string,
+  pedidoId?: number | string | null
+): Promise<void> {
   stopDriverAlert();
   const ctx = ensureAudioContext();
   if (ctx && ctx.state === 'suspended') {
@@ -423,15 +637,38 @@ export async function playDriverNewRideAlert(subtitle?: string): Promise<void> {
   isRingingActive = true;
   setMediaSessionPlaying(true, subtitle);
 
-  if (typeof document !== 'undefined' && document.hidden) {
-    void showDriverBackgroundNotification(subtitle);
+  // Sempre dispara notificação do sistema via Service Worker quando a tela estiver apagada / app em segundo plano
+  if (
+    typeof document !== 'undefined' &&
+    (document.hidden || document.visibilityState !== 'visible')
+  ) {
+    void showDriverBackgroundNotification(subtitle, pedidoId);
   }
 
-  const played = await playAlertSoundOnce(runId);
-  if (runId === activeRunId) {
+  // Repete toque + vibração continuamente (até 12 ciclos ~60s) enquanto a chamada não for aceita/recusada
+  const maxCycles = 12;
+  for (let cycle = 0; cycle < maxCycles; cycle += 1) {
+    if (runId !== activeRunId) break;
+    const played = await playAlertSoundOnce(runId);
+    if (runId !== activeRunId) break;
     if (!played) {
       triggerDriverVibration();
+      await waitMs(1800);
+    } else {
+      await waitMs(900);
     }
+    if (
+      runId === activeRunId &&
+      cycle > 0 &&
+      cycle % 3 === 0 &&
+      typeof document !== 'undefined' &&
+      (document.hidden || document.visibilityState !== 'visible')
+    ) {
+      void showDriverBackgroundNotification(subtitle, pedidoId);
+    }
+  }
+
+  if (runId === activeRunId) {
     isRingingActive = false;
     setMediaSessionPlaying(false);
   }

@@ -13,6 +13,7 @@ import {
   EyeOff,
   Headphones,
   KeyRound,
+  Lock,
   LogOut,
   MapPin,
   MessageCircle,
@@ -249,6 +250,7 @@ interface GfoodBellAndMenuProps {
   notificacoes: Notificacao[];
   cupons?: Cupom[];
   admSupportCount?: number;
+  signOutBlocked?: boolean;
   onMarkNotificationsRead: () => Promise<void>;
   onDeleteNotification?: (id: number) => Promise<void>;
   onDeleteAllNotifications?: () => Promise<void>;
@@ -275,6 +277,7 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
   notificacoes,
   cupons = [],
   admSupportCount = 0,
+  signOutBlocked = false,
   onMarkNotificationsRead,
   onDeleteNotification,
   onDeleteAllNotifications,
@@ -798,14 +801,30 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
 
               <button
                 type="button"
+                aria-disabled={signOutBlocked}
                 onClick={() => {
                   setMenuOpen(false);
                   onSelectMenuAction('SAIR');
                 }}
-                className="w-full px-4 py-2.5 text-left text-xs font-extrabold text-red-600 hover:bg-red-50 flex items-center gap-2.5 transition-colors"
+                className={`w-full px-4 py-2.5 text-left text-xs font-extrabold flex items-center justify-between gap-2 transition-colors ${
+                  signOutBlocked
+                    ? 'text-neutral-400 bg-neutral-50 hover:bg-red-50/60 cursor-not-allowed'
+                    : 'text-red-600 hover:bg-red-50 cursor-pointer'
+                }`}
               >
-                <LogOut className="w-4 h-4 text-red-600" />
-                Sair
+                <span className="flex items-center gap-2.5">
+                  {signOutBlocked ? (
+                    <Lock className="w-4 h-4 text-red-400" />
+                  ) : (
+                    <LogOut className="w-4 h-4 text-red-600" />
+                  )}
+                  Sair
+                </span>
+                {signOutBlocked && (
+                  <span className="text-[10px] font-bold text-red-500">
+                    Em rota
+                  </span>
+                )}
               </button>
             </>
           )}
