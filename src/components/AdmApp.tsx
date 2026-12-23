@@ -5450,7 +5450,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                                 `/api/lojas/${activeGearLoja.id}/zerar-trava-entrega`,
                                 { method: 'POST' }
                               ),
-                            `Trava de 36h do modo de entrega da loja ${activeGearLoja.nome} zerada! A loja já pode trocar novamente.`
+                            `Troca de entrega liberada para a loja ${activeGearLoja.nome}! A loja já pode alterar o modo de entrega novamente.`
                           )
                         }
                         className={`w-full min-h-[42px] py-2 px-3.5 rounded-lg border text-left text-xs font-bold flex items-center justify-between gap-2 cursor-pointer ${
@@ -5462,7 +5462,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                         <span className="flex items-center gap-2 min-w-0">
                           <Unlock className="w-4 h-4 text-[#FF6A00] shrink-0" />
                           <span className="truncate">
-                            Zerar trava de troca de entrega (36h)
+                            Liberar troca de entrega
                           </span>
                         </span>
                         <span
@@ -5473,7 +5473,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                           }`}
                         >
                           {deliveryCooldown.locked
-                            ? `Faltam ${deliveryCooldown.remainingLabel}`
+                            ? deliveryCooldown.requiresAdmRelease
+                              ? 'Aguardando liberação'
+                              : `Faltam ${deliveryCooldown.remainingLabel}`
                             : 'Liberada'}
                         </span>
                       </button>

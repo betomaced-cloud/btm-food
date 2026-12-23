@@ -28,6 +28,7 @@ export interface MenuItem {
   imagemUrl?: string;
   modoMontagem?: 'MONTADO' | 'CLIENTE_MONTA';
   opcoesMontagem?: MenuCustomizationOption[];
+  pausado?: boolean;
 }
 
 export interface OrderItem {

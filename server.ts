@@ -3945,13 +3945,6 @@ app.patch('/api/lojas/:id', requireAuth, requireVerifiedEmail, async (req: AuthR
         return;
       }
       sanitizedImagemUrl = imagemUrl.trim();
-      if (!isAdm && sanitizedImagemUrl.startsWith('data:image/')) {
-        const moderation = await validateStoreLogoServer(sanitizedImagemUrl);
-        if (!moderation.approved) {
-          res.status(400).json({ error: moderation.motivo });
-          return;
-        }
-      }
     }
 
     let parsedLimite: number | null | undefined = undefined;

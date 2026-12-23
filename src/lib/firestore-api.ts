@@ -2146,11 +2146,37 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     const pin = String(body.pin ?? '').replace(/\D/g, '').trim();
-    const candidateHash = /^\d{4}$/.test(pin)
-      ? await hashPasswordForHistory(`loja-panel-pin:${pinDocId}`, pin)
-      : '';
+    const rawPairs = Array.isArray(body.digitPairs) ? body.digitPairs : null;
+    let verifiedMatch = false;
+    if (/^\d{4}$/.test(pin)) {
+      const candidateHash = await hashPasswordForHistory(`loja-panel-pin:${pinDocId}`, pin);
+      verifiedMatch = candidateHash === storedHash;
+    } else if (
+      rawPairs &&
+      rawPairs.length === 4 &&
+      rawPairs.every((p: unknown) => typeof p === 'string' && /^\d{2}$/.test(p))
+    ) {
+      const pairs = rawPairs as string[];
+      outerLoop: for (const d0 of pairs[0]) {
+        for (const d1 of pairs[1]) {
+          for (const d2 of pairs[2]) {
+            for (const d3 of pairs[3]) {
+              const candidate = `${d0}${d1}${d2}${d3}`;
+              const candidateHash = await hashPasswordForHistory(
+                `loja-panel-pin:${pinDocId}`,
+                candidate
+              );
+              if (candidateHash === storedHash) {
+                verifiedMatch = true;
+                break outerLoop;
+              }
+            }
+          }
+        }
+      }
+    }
 
-    if (candidateHash && candidateHash === storedHash) {
+    if (verifiedMatch) {
       await setDoc(
         pinRef,
         {
@@ -2249,10 +2275,43 @@ export async function executeFirestoreApi<T = unknown>(
     }
 
     if (storedHash) {
-      const currentHash = /^\d{4}$/.test(currentPin)
-        ? await hashPasswordForHistory(`loja-panel-pin:${pinDocId}`, currentPin)
-        : '';
-      if (!currentHash || currentHash !== storedHash) {
+      let currentValid = false;
+      const rawCurrentPairs = Array.isArray(body.currentPinPairs)
+        ? body.currentPinPairs
+        : null;
+      if (/^\d{4}$/.test(currentPin)) {
+        const currentHash = await hashPasswordForHistory(
+          `loja-panel-pin:${pinDocId}`,
+          currentPin
+        );
+        currentValid = currentHash === storedHash;
+      } else if (
+        rawCurrentPairs &&
+        rawCurrentPairs.length === 4 &&
+        rawCurrentPairs.every(
+          (p: unknown) => typeof p === 'string' && /^\d{2}$/.test(p)
+        )
+      ) {
+        const pairs = rawCurrentPairs as string[];
+        outerChangeLoop: for (const d0 of pairs[0]) {
+          for (const d1 of pairs[1]) {
+            for (const d2 of pairs[2]) {
+              for (const d3 of pairs[3]) {
+                const candidate = `${d0}${d1}${d2}${d3}`;
+                const candidateHash = await hashPasswordForHistory(
+                  `loja-panel-pin:${pinDocId}`,
+                  candidate
+                );
+                if (candidateHash === storedHash) {
+                  currentValid = true;
+                  break outerChangeLoop;
+                }
+              }
+            }
+          }
+        }
+      }
+      if (!currentValid) {
         const baseAttempts =
           prevLockedUntilIso && Number.isFinite(prevLockedUntilMs) && prevLockedUntilMs <= nowMs
             ? 0
@@ -5228,12 +5287,6 @@ export async function executeFirestoreApi<T = unknown>(
         if (nextLogo.length > 5_500_000) {
           throw new Error('A imagem da logomarca é muito grande. Use um arquivo menor.');
         }
-        if (!caller.isAdm && isSafeDataImg && nextLogo !== String(found.data.imagemUrl ?? '').trim()) {
-          const check = await validateStoreLogoImage(nextLogo);
-          if (!check.approved) {
-            throw new Error(check.motivo);
-          }
-        }
       }
       patch.imagemUrl = nextLogo;
     }
@@ -5261,7 +5314,9 @@ export async function executeFirestoreApi<T = unknown>(
           const cooldown = getLojaDeliverySwitchCooldown(found.data, Date.now());
           if (cooldown.locked) {
             throw new Error(
-              `Troca bloqueada! Você só poderá trocar o modo de entrega novamente daqui a ${cooldown.remainingLabel} (em ${cooldown.nextAllowedLabel}). Caso precise trocar antes, solicite ao Suporte.`
+              cooldown.requiresAdmRelease
+                ? 'Período de 36 horas encerrado. Para trocar o modo de entrega novamente, peça liberação ao ADM.'
+                : `Troca travada por 36 horas! Faltam ${cooldown.remainingLabel} (até ${cooldown.nextAllowedLabel}).`
             );
           }
           const switchedAtMs = Date.now();

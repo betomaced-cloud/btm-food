@@ -37,6 +37,13 @@ export interface LojaPinModalProps {
 
 type PinSlots = [string, string, string, string];
 const EMPTY_SLOTS: PinSlots = ['', '', '', ''];
+const DESKTOP_DIGIT_PAIRS: ReadonlyArray<{ label: string; pair: string }> = [
+  { label: '1  •  2', pair: '12' },
+  { label: '3  •  4', pair: '34' },
+  { label: '5  •  6', pair: '56' },
+  { label: '7  •  8', pair: '78' },
+  { label: '9  •  0', pair: '90' },
+];
 
 function formatCountdown(ms: number): string {
   const totalSec = Math.max(0, Math.ceil(ms / 1000));
@@ -65,7 +72,9 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
     mode === 'create' ? 'new' : mode === 'change' ? 'current' : 'verify'
   );
   const [pinSlots, setPinSlots] = useState<PinSlots>(EMPTY_SLOTS);
+  const [pinPairs, setPinPairs] = useState<string[]>([]);
   const [currentPinSaved, setCurrentPinSaved] = useState('');
+  const [currentPinPairsSaved, setCurrentPinPairsSaved] = useState<string[] | null>(null);
   const [firstNewPin, setFirstNewPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -75,13 +84,21 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
 
   const inputRefs = useRef<Array<HTMLInputElement | null>>([null, null, null, null]);
   const pinSlotsRef = useRef<PinSlots>(EMPTY_SLOTS);
+  const pinPairsRef = useRef<string[]>([]);
   const submittingRef = useRef(false);
 
   const digits = pinSlots.join('');
+  const isUsingPairs = pinPairs.length > 0;
+  const filledCount = isUsingPairs ? pinPairs.length : digits.length;
 
   const updateSlots = useCallback((next: PinSlots) => {
     pinSlotsRef.current = next;
     setPinSlots(next);
+  }, []);
+
+  const updatePairs = useCallback((next: string[]) => {
+    pinPairsRef.current = next;
+    setPinPairs(next);
   }, []);
 
   const focusSlot = useCallback((index: number) => {
@@ -105,7 +122,9 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
     setEffectiveMode(mode);
     setStep(mode === 'create' ? 'new' : mode === 'change' ? 'current' : 'verify');
     updateSlots([...EMPTY_SLOTS] as PinSlots);
+    updatePairs([]);
     setCurrentPinSaved('');
+    setCurrentPinPairsSaved(null);
     setFirstNewPin('');
     setBusy(false);
     setErrorMsg(null);
@@ -118,7 +137,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
       setLockedUntilMs(null);
     }
     setNowMs(Date.now());
-  }, [open, mode, lojaId, initialLockedUntil, updateSlots]);
+  }, [open, mode, lojaId, initialLockedUntil, updateSlots, updatePairs]);
 
   useEffect(() => {
     if (!open || !lockedUntilMs) return;
@@ -310,10 +329,17 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
             `/api/lojas/${lojaId}/pin/change`,
             {
               method: 'POST',
-              body: JSON.stringify({
-                currentPin: currentPinSaved,
-                newPin: pinValue,
-              }),
+              body: JSON.stringify(
+                currentPinPairsSaved && currentPinPairsSaved.length === 4
+                  ? {
+                      currentPinPairs: currentPinPairsSaved,
+                      newPin: pinValue,
+                    }
+                  : {
+                      currentPin: currentPinSaved,
+                      newPin: pinValue,
+                    }
+              ),
             }
           );
           if (res.ok) {
@@ -347,6 +373,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
     [
       apiFetch,
       busy,
+      currentPinPairsSaved,
       currentPinSaved,
       effectiveMode,
       firstNewPin,
@@ -357,6 +384,104 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
       step,
       updateSlots,
     ]
+  );
+
+  const submitFourPairs = useCallback(
+    async (pairs: string[]) => {
+      if (submittingRef.current || busy || isLocked || pairs.length !== 4) return;
+      submittingRef.current = true;
+      setErrorMsg(null);
+      setBusy(true);
+      try {
+        const res = await apiFetch<LojaPinVerifyResponse>(
+          `/api/lojas/${lojaId}/pin/verify`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ digitPairs: pairs }),
+          }
+        );
+        if (effectiveMode === 'verify') {
+          if (res.ok && res.verified) {
+            onSuccess({ mode: 'verify' });
+            return;
+          }
+          if (res.needsSetup) {
+            setEffectiveMode('create');
+            setStep('new');
+            updatePairs([]);
+            updateSlots([...EMPTY_SLOTS] as PinSlots);
+            focusSlot(0);
+            return;
+          }
+        } else if (effectiveMode === 'change' && step === 'current') {
+          if (res.ok && res.verified) {
+            setCurrentPinSaved('');
+            setCurrentPinPairsSaved(pairs);
+            updatePairs([]);
+            updateSlots([...EMPTY_SLOTS] as PinSlots);
+            setAttemptsLeft(null);
+            setErrorMsg(null);
+            setStep('new');
+            focusSlot(0);
+            return;
+          }
+        }
+        if (res.locked && res.lockedUntil) {
+          const parsed = Date.parse(res.lockedUntil);
+          if (Number.isFinite(parsed)) {
+            setLockedUntilMs(parsed);
+            setNowMs(Date.now());
+          }
+        }
+        setAttemptsLeft(
+          typeof res.attemptsLeft === 'number' ? res.attemptsLeft : null
+        );
+        setErrorMsg(res.error || 'PIN incorreto, tente novamente');
+        updatePairs([]);
+        updateSlots([...EMPTY_SLOTS] as PinSlots);
+      } catch (err: unknown) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'PIN incorreto, tente novamente'
+        );
+        updatePairs([]);
+        updateSlots([...EMPTY_SLOTS] as PinSlots);
+      } finally {
+        setBusy(false);
+        submittingRef.current = false;
+      }
+    },
+    [
+      apiFetch,
+      busy,
+      effectiveMode,
+      focusSlot,
+      isLocked,
+      lojaId,
+      onSuccess,
+      step,
+      updatePairs,
+      updateSlots,
+    ]
+  );
+
+  const handleDesktopPairPress = useCallback(
+    (pair: string) => {
+      if (busy || isLocked) return;
+      if (errorMsg && !isLocked) setErrorMsg(null);
+      if (pinPairsRef.current.length >= 4) return;
+      // If user had typed raw digits, clear them so pairs stay consistent
+      if (pinSlotsRef.current.some((s) => s.length > 0)) {
+        updateSlots([...EMPTY_SLOTS] as PinSlots);
+      }
+      const next = [...pinPairsRef.current, pair].slice(0, 4);
+      updatePairs(next);
+      if (next.length === 4) {
+        window.setTimeout(() => {
+          void submitFourPairs(next);
+        }, 80);
+      }
+    },
+    [busy, errorMsg, isLocked, submitFourPairs, updatePairs, updateSlots]
   );
 
   const scheduleSubmitIfComplete = useCallback(
@@ -374,6 +499,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
   const setDigitAt = useCallback(
     (index: number, digit: string, shouldFocusNext = true) => {
       if (busy || isLocked || !/^[0-9]$/.test(digit)) return;
+      if (pinPairsRef.current.length > 0) updatePairs([]);
       if (errorMsg && !isLocked) setErrorMsg(null);
       const next: PinSlots = [...pinSlotsRef.current] as PinSlots;
       next[index] = digit;
@@ -393,7 +519,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
         }
       }
     },
-    [busy, errorMsg, focusSlot, isLocked, scheduleSubmitIfComplete, updateSlots]
+    [busy, errorMsg, focusSlot, isLocked, scheduleSubmitIfComplete, updatePairs, updateSlots]
   );
 
   const applyPastedText = useCallback(
@@ -401,6 +527,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
       if (busy || isLocked) return;
       const cleaned = rawText.replace(/\D/g, '').slice(0, 4);
       if (!cleaned) return;
+      if (pinPairsRef.current.length > 0) updatePairs([]);
       if (errorMsg && !isLocked) setErrorMsg(null);
 
       const next: PinSlots = [...pinSlotsRef.current] as PinSlots;
@@ -419,21 +546,26 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
         focusSlot(nextFocusIdx);
       }
     },
-    [busy, errorMsg, focusSlot, isLocked, scheduleSubmitIfComplete, updateSlots]
+    [busy, errorMsg, focusSlot, isLocked, scheduleSubmitIfComplete, updatePairs, updateSlots]
   );
 
   const handleDigitPress = useCallback(
     (d: string) => {
       if (busy || isLocked) return;
+      if (pinPairsRef.current.length > 0) updatePairs([]);
       const firstEmpty = pinSlotsRef.current.findIndex((slot) => !slot);
       if (firstEmpty === -1) return;
       setDigitAt(firstEmpty, d, false);
     },
-    [busy, isLocked, setDigitAt]
+    [busy, isLocked, setDigitAt, updatePairs]
   );
 
   const handleBackspace = useCallback(() => {
     if (busy || isLocked) return;
+    if (pinPairsRef.current.length > 0) {
+      updatePairs(pinPairsRef.current.slice(0, -1));
+      return;
+    }
     const next: PinSlots = [...pinSlotsRef.current] as PinSlots;
     for (let i = 3; i >= 0; i--) {
       if (next[i]) {
@@ -442,13 +574,14 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
         return;
       }
     }
-  }, [busy, isLocked, updateSlots]);
+  }, [busy, isLocked, updatePairs, updateSlots]);
 
   const handleClear = useCallback(() => {
     if (busy || isLocked) return;
+    updatePairs([]);
     updateSlots([...EMPTY_SLOTS] as PinSlots);
     focusSlot(0);
-  }, [busy, focusSlot, isLocked, updateSlots]);
+  }, [busy, focusSlot, isLocked, updatePairs, updateSlots]);
 
   const handleSlotChange = useCallback(
     (index: number, rawValue: string) => {
@@ -663,7 +796,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white border-2 border-[#FF6A00] rounded-3xl w-full max-w-sm shadow-2xl overflow-hidden apk-modal-card"
+        className="bg-white border-2 border-[#FF6A00] rounded-3xl w-full max-w-sm md:max-w-md shadow-2xl overflow-hidden apk-modal-card"
       >
         <div className="bg-gradient-to-r from-[#FF6A00] to-[#E64D00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -700,7 +833,8 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
           {/* 4 quadradinhos interativos do PIN — digitação direta pelo teclado, auto-avanço, Backspace e Ctrl+V */}
           <div className="flex items-center justify-center gap-3 sm:gap-3.5 py-1.5">
             {[0, 1, 2, 3].map((idx) => {
-              const value = pinSlots[idx];
+              const pairValue = pinPairs[idx];
+              const value = pairValue ? '•' : pinSlots[idx];
               const filled = value.length > 0;
               return (
                 <input
@@ -765,8 +899,8 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
             </div>
           )}
 
-          {/* Teclado Numérico */}
-          <div className="grid grid-cols-3 gap-2.5 pt-1 select-none">
+          {/* Teclado Numérico CELULAR (inalterado) */}
+          <div className="grid md:hidden grid-cols-3 gap-2.5 pt-1 select-none">
             {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
               <button
                 key={num}
@@ -781,7 +915,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
 
             <button
               type="button"
-              disabled={busy || isLocked || digits.length === 0}
+              disabled={busy || isLocked || filledCount === 0}
               onClick={handleClear}
               className="h-13 rounded-2xl bg-neutral-100 hover:bg-neutral-200 active:scale-95 text-neutral-700 text-xs font-extrabold transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
             >
@@ -799,7 +933,7 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
 
             <button
               type="button"
-              disabled={busy || isLocked || digits.length === 0}
+              disabled={busy || isLocked || filledCount === 0}
               onClick={handleBackspace}
               aria-label="Apagar último dígito"
               className="h-13 rounded-2xl bg-neutral-100 hover:bg-neutral-200 active:scale-95 text-neutral-700 flex items-center justify-center transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
@@ -807,6 +941,85 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
               <Delete className="w-5 h-5" />
             </button>
           </div>
+
+          {/* Teclado Numérico PC / DESKTOP: 2 números por botão (privacidade anti-curioso) e botões maiores */}
+          {step === 'verify' || step === 'current' ? (
+            <div className="hidden md:block space-y-2.5 pt-1 select-none">
+              <p className="text-[11px] font-bold text-neutral-500 text-center">
+                Toque no quadrado que contém o número do seu PIN (2 números por tecla para privacidade).
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                {DESKTOP_DIGIT_PAIRS.map((item) => (
+                  <button
+                    key={item.pair}
+                    type="button"
+                    disabled={busy || isLocked}
+                    onClick={() => handleDesktopPairPress(item.pair)}
+                    className="h-16 rounded-2xl bg-[#FFF8F3] hover:bg-[#FFF0E6] hover:border-[#FF6A00] active:scale-[0.98] active:bg-[#FFD6BA] border-2 border-[#FFD6BA] text-neutral-900 font-mono-num text-2xl font-black tracking-wide transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer shadow-xs"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={busy || isLocked || filledCount === 0}
+                  onClick={handleBackspace}
+                  aria-label="Apagar último dígito"
+                  className="h-16 rounded-2xl bg-neutral-100 hover:bg-neutral-200 active:scale-[0.98] border border-neutral-200 text-neutral-800 text-sm font-extrabold flex items-center justify-center gap-2 transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  <Delete className="w-5 h-5" />
+                  Apagar
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={busy || isLocked || filledCount === 0}
+                onClick={handleClear}
+                className="w-full h-12 rounded-2xl bg-neutral-100 hover:bg-neutral-200 active:scale-[0.99] text-neutral-700 text-sm font-extrabold transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Limpar tudo
+              </button>
+            </div>
+          ) : (
+            <div className="hidden md:grid grid-cols-3 gap-3 pt-1 select-none">
+              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
+                <button
+                  key={num}
+                  type="button"
+                  disabled={busy || isLocked}
+                  onClick={() => handleDigitPress(num)}
+                  className="h-16 rounded-2xl bg-[#FFF8F3] hover:bg-[#FFF0E6] hover:border-[#FF6A00] active:scale-[0.98] active:bg-[#FFD6BA] border-2 border-[#FFD6BA] text-neutral-900 font-mono-num text-2xl font-black transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer shadow-xs"
+                >
+                  {num}
+                </button>
+              ))}
+              <button
+                type="button"
+                disabled={busy || isLocked || filledCount === 0}
+                onClick={handleClear}
+                className="h-16 rounded-2xl bg-neutral-100 hover:bg-neutral-200 active:scale-[0.98] text-neutral-700 text-sm font-extrabold transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Limpar
+              </button>
+              <button
+                type="button"
+                disabled={busy || isLocked}
+                onClick={() => handleDigitPress('0')}
+                className="h-16 rounded-2xl bg-[#FFF8F3] hover:bg-[#FFF0E6] hover:border-[#FF6A00] active:scale-[0.98] active:bg-[#FFD6BA] border-2 border-[#FFD6BA] text-neutral-900 font-mono-num text-2xl font-black transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer shadow-xs"
+              >
+                0
+              </button>
+              <button
+                type="button"
+                disabled={busy || isLocked || filledCount === 0}
+                onClick={handleBackspace}
+                aria-label="Apagar último dígito"
+                className="h-16 rounded-2xl bg-neutral-100 hover:bg-neutral-200 active:scale-[0.98] text-neutral-700 flex items-center justify-center transition-all disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <Delete className="w-6 h-6" />
+              </button>
+            </div>
+          )}
 
           <div className="flex items-center justify-between gap-2 pt-1">
             <button

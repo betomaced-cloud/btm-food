@@ -7677,17 +7677,6 @@ const BtmfoodWorkspace: React.FC = () => {
                                       maxImageDim: 720,
                                     }
                                   );
-                                  const check = await validateStoreLogoImage(uploaded.dataUrl);
-                                  if (!check.approved) {
-                                    setSignupForm((f) => ({
-                                      ...f,
-                                      logoDataUrl: '',
-                                      logoNome: '',
-                                    }));
-                                    setSignupLogoRejection(check.motivo);
-                                    setPortalFormError(check.motivo);
-                                    return;
-                                  }
                                   setSignupForm((f) => ({
                                     ...f,
                                     logoDataUrl: uploaded.dataUrl,
@@ -7697,7 +7686,7 @@ const BtmfoodWorkspace: React.FC = () => {
                                   const msg =
                                     err instanceof Error
                                       ? err.message
-                                      : 'Erro ao validar a logo da loja.';
+                                      : 'Erro ao carregar a logo da loja.';
                                   setSignupForm((f) => ({
                                     ...f,
                                     logoDataUrl: '',
@@ -7713,7 +7702,7 @@ const BtmfoodWorkspace: React.FC = () => {
                             />
                             {signupLogoChecking && (
                               <p className="text-[11px] font-bold text-[#FF6A00]">
-                                Analisando logomarca para verificar se há telefone ou preços...
+                                Carregando imagem...
                               </p>
                             )}
                             {signupLogoRejection && (

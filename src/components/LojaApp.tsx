@@ -70,7 +70,7 @@ import {
   fetchRealWeatherForLoja,
   readCachedRealWeather,
 } from '../lib/real-weather.ts';
-import { validateStoreLogoImage } from '../lib/logo-moderation.ts';
+import { StoreLogoCropModal } from './StoreLogoCropModal.tsx';
 import {
   ALEGRE_ES_CENTER,
   BTMFOOD_ICON_LOJA_URL,
@@ -519,6 +519,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [inactivityRemainingMs, setInactivityRemainingMs] = useState<number>(
     LOJA_INACTIVITY_TIMEOUT_MS
   );
+  const [inactivityTimerPaused, setInactivityTimerPaused] = useState(false);
+  const [logoCropModal, setLogoCropModal] = useState<{
+    src: string;
+    target: 'main' | 'branch';
+  } | null>(null);
   const [orderRingMinRemainingMs, setOrderRingMinRemainingMs] = useState<
     number | null
   >(null);
@@ -531,6 +536,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const inactivityDeadlineMsRef = useRef<number>(
     Date.now() + LOJA_INACTIVITY_TIMEOUT_MS
   );
+  const inactivityTimerPausedRef = useRef<boolean>(false);
+  const inactivityPausedRemainingRef = useRef<number>(LOJA_INACTIVITY_TIMEOUT_MS);
   const lastRemoteInactivitySyncRef = useRef<{
     syncedAtMs: number;
     deadlineMs: number;
@@ -615,16 +622,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const handleBranchLogoUpload = async (file: File | null | undefined) => {
     if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.type)) {
+      setBranchError('Escolha uma imagem no formato PNG, JPG ou WEBP.');
+      return;
+    }
     setBranchLogoBusy(true);
     setBranchError(null);
     try {
       const dataUrl = await compressImageFileToDataUrl(file);
-      const check = await validateStoreLogoImage(dataUrl);
-      if (!check.approved) {
-        setBranchError(check.motivo);
-        return;
-      }
-      setBranchForm((f) => ({ ...f, imagemUrl: dataUrl }));
+      setLogoCropModal({ src: dataUrl, target: 'branch' });
     } catch (err: unknown) {
       setBranchError(
         err instanceof Error
@@ -1153,33 +1159,23 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   };
 
   const validateAndStageStoreLogo = async (dataUrl: string) => {
-    setLogoValidating(true);
     setLogoFeedback(null);
-    try {
-      const check = await validateStoreLogoImage(dataUrl);
-      if (!check.approved) {
-        setLogoFeedback({
-          type: 'err',
-          text: check.motivo,
-        });
-        return;
-      }
-      setLogoDraft(dataUrl);
+    setLogoCropModal({ src: dataUrl, target: 'main' });
+  };
+
+  const handleConfirmLogoCrop = (croppedDataUrl: string) => {
+    if (!logoCropModal) return;
+    if (logoCropModal.target === 'branch') {
+      setBranchForm((f) => ({ ...f, imagemUrl: croppedDataUrl }));
+      setBranchError(null);
+    } else {
+      setLogoDraft(croppedDataUrl);
       setLogoFeedback({
         type: 'ok',
-        text: 'Logomarca verificada e aprovada! Clique em "Salvar Nova Logo" para confirmar.',
+        text: 'Corte confirmado! Clique em "Salvar Nova Logo" para atualizar a imagem da loja.',
       });
-    } catch (err: unknown) {
-      setLogoFeedback({
-        type: 'err',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Não foi possível verificar a logomarca agora. Tente novamente.',
-      });
-    } finally {
-      setLogoValidating(false);
     }
+    setLogoCropModal(null);
   };
 
   const handleSelectStoreLogoFile = async (
@@ -1198,7 +1194,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     setLogoFeedback(null);
     try {
       const dataUrl = await compressImageFileToDataUrl(file);
-      await validateAndStageStoreLogo(dataUrl);
+      setLogoCropModal({ src: dataUrl, target: 'main' });
     } catch (err: unknown) {
       setLogoFeedback({
         type: 'err',
@@ -1215,21 +1211,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     if (!logoDraft.trim()) {
       setLogoFeedback({
         type: 'err',
-        text: 'Selecione uma nova imagem para a logo antes de salvar.',
+        text: 'Selecione e corte uma nova imagem para a logo antes de salvar.',
       });
       return;
     }
     setLogoSaving(true);
     setLogoFeedback(null);
     try {
-      const check = await validateStoreLogoImage(logoDraft.trim());
-      if (!check.approved) {
-        setLogoFeedback({
-          type: 'err',
-          text: check.motivo,
-        });
-        return;
-      }
       await onUpdateLojaConfig(loja.id, { imagemUrl: logoDraft.trim() });
       setLogoFeedback({
         type: 'ok',
@@ -1493,7 +1481,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   }, [apiFetch]);
 
   const syncInactivityToFirestore = useCallback(
-    (lojaId: number, minutes: number, deadlineMs: number, force = false) => {
+    (lojaId: number, minutes: number, deadlineMs: number | null, force = false) => {
       const now = Date.now();
       const prev = lastRemoteInactivitySyncRef.current;
       const elapsedSinceSync = now - prev.syncedAtMs;
@@ -1506,14 +1494,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       if (!shouldSync) return;
       lastRemoteInactivitySyncRef.current = {
         syncedAtMs: now,
-        deadlineMs,
+        deadlineMs: deadlineMs ?? 0,
       };
       void apiFetchRef
         .current(`/api/lojas/${lojaId}`, {
           method: 'PATCH',
           body: JSON.stringify({
             inatividadeMinutos: clampLojaInactivityMinutes(minutes),
-            inatividadeAteMs: Math.round(deadlineMs),
+            inatividadeAteMs: deadlineMs === null ? null : Math.round(deadlineMs),
           }),
         })
         .catch(() => {
@@ -1558,10 +1546,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       const nextMin = clampLojaInactivityMinutes(currentMin + deltaMin);
       const nextDurationMs = nextMin * 60 * 1000;
       const now = Date.now();
-      const currentRemaining = Math.max(
-        0,
-        inactivityDeadlineMsRef.current - now
-      );
+      const currentRemaining = inactivityTimerPausedRef.current
+        ? Math.max(0, inactivityPausedRemainingRef.current)
+        : Math.max(0, inactivityDeadlineMsRef.current - now);
 
       let nextRemaining: number;
       if (deltaMin < 0) {
@@ -1584,10 +1571,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       const nextDeadline = now + nextRemaining;
       inactivityDurationMinRef.current = nextMin;
       inactivityDeadlineMsRef.current = nextDeadline;
+      if (inactivityTimerPausedRef.current) {
+        inactivityPausedRemainingRef.current = nextRemaining;
+      }
       setInactivityDurationMin(nextMin);
       setInactivityRemainingMs(nextRemaining);
       writeStoredInactivityMinutes(loja.id, nextMin);
-      if (loja.ativa) {
+      if (loja.ativa && !inactivityTimerPausedRef.current) {
         writeStoredInactivityDeadline(loja.id, nextDeadline);
       }
 
@@ -1595,7 +1585,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         window.clearTimeout(inactivityAdjustDebounceRef.current);
       }
       const targetLojaId = loja.id;
-      const isOpenNow = Boolean(loja.ativa);
+      const isOpenNow = Boolean(loja.ativa) && !inactivityTimerPausedRef.current;
       inactivityAdjustDebounceRef.current = window.setTimeout(() => {
         inactivityAdjustDebounceRef.current = null;
         if (isOpenNow) {
@@ -1653,6 +1643,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       deadlineMs: nextDeadline,
     };
     ringWatchStartByOrderRef.current.clear();
+    inactivityTimerPausedRef.current = false;
+    setInactivityTimerPaused(false);
     setInactivityRemainingMs(durationMs);
     setLocalPauseReason(null);
     await onToggleLoja(
@@ -1667,6 +1659,39 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     );
   }, [loja, onToggleLoja, writeStoredInactivityDeadline]);
 
+  const handleTogglePauseInactivityTimer = useCallback(() => {
+    if (!loja?.id || !loja.ativa) return;
+    const now = Date.now();
+    if (!inactivityTimerPausedRef.current) {
+      const remaining = Math.max(1000, inactivityDeadlineMsRef.current - now);
+      inactivityPausedRemainingRef.current = remaining;
+      inactivityTimerPausedRef.current = true;
+      setInactivityTimerPaused(true);
+      setInactivityRemainingMs(remaining);
+      clearStoredInactivityDeadline(loja.id);
+      syncInactivityToFirestore(loja.id, inactivityDurationMinRef.current, null, true);
+      onNotify?.('ok', 'Contador de inatividade pausado. Toque em Play para retomar.');
+    } else {
+      const remaining = Math.max(
+        1000,
+        inactivityPausedRemainingRef.current || inactivityDurationMinRef.current * 60 * 1000
+      );
+      const nextDeadline = now + remaining;
+      inactivityTimerPausedRef.current = false;
+      inactivityDeadlineMsRef.current = nextDeadline;
+      setInactivityTimerPaused(false);
+      setInactivityRemainingMs(remaining);
+      writeStoredInactivityDeadline(loja.id, nextDeadline);
+      syncInactivityToFirestore(
+        loja.id,
+        inactivityDurationMinRef.current,
+        nextDeadline,
+        true
+      );
+      onNotify?.('ok', 'Contador de inatividade retomado.');
+    }
+  }, [loja?.id, loja?.ativa, clearStoredInactivityDeadline, writeStoredInactivityDeadline, syncInactivityToFirestore, onNotify]);
+
   const handleConfirmOpenStoreWithWeather = async () => {
     if (!loja || !selectedStoreClima) return;
     const chosen = selectedStoreClima;
@@ -1679,6 +1704,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       const nextDeadline = now + durationMs;
       storeOpenedLocalMsRef.current = now;
       inactivityDeadlineMsRef.current = nextDeadline;
+      inactivityTimerPausedRef.current = false;
+      setInactivityTimerPaused(false);
       writeStoredInactivityDeadline(loja.id, nextDeadline);
       lastRemoteInactivitySyncRef.current = {
         syncedAtMs: now,
@@ -2021,6 +2048,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     setInactivityRemainingMs(Math.max(0, initialDeadline - nowInit));
 
     const triggerAutoCloseIfExpired = (): boolean => {
+      if (inactivityTimerPausedRef.current) {
+        setInactivityRemainingMs(Math.max(0, inactivityPausedRemainingRef.current));
+        return false;
+      }
       const remaining = Math.max(0, inactivityDeadlineMsRef.current - Date.now());
       setInactivityRemainingMs(remaining);
       if (remaining <= 0) {
@@ -2030,6 +2061,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           const reason = buildLojaInactivityPauseReason(
             inactivityDurationMinRef.current
           );
+          onNotify?.('err', reason);
           void handlePauseLojaRef.current(reason).finally(() => {
             window.setTimeout(() => {
               autoPauseInFlightRef.current = false;
@@ -2056,8 +2088,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
     let lastResetThrottleAt = 0;
     const resetActivityOnUserAction = (ev: Event) => {
-      // Nunca reseta o cronômetro quando o lojista clica nos botões - / + da própria barra
-      if (isInsideInactivityControl(ev)) return;
+      // Nunca reseta o cronômetro quando o lojista clica nos botões da própria barra ou está pausado
+      if (isInsideInactivityControl(ev) || inactivityTimerPausedRef.current) return;
       // Nunca revive uma loja cujo prazo já expirou
       if (triggerAutoCloseIfExpired()) return;
 
@@ -2199,6 +2231,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       setOrderRingMinRemainingMs(minRemaining);
       if (minRemaining <= 0 && !autoPauseInFlightRef.current) {
         autoPauseInFlightRef.current = true;
+        onNotify?.('err', LOJA_PAUSA_MOTIVO_NAO_ATENDEU);
         void handlePauseLoja(LOJA_PAUSA_MOTIVO_NAO_ATENDEU).finally(() => {
           window.setTimeout(() => {
             autoPauseInFlightRef.current = false;
@@ -2210,7 +2243,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     evaluateUnansweredOrders();
     const timer = window.setInterval(evaluateUnansweredOrders, 1000);
     return () => window.clearInterval(timer);
-  }, [loja?.id, loja?.ativa, loja?.abertaEm, pedidosNovos, handlePauseLoja]);
+  }, [loja?.id, loja?.ativa, loja?.abertaEm, pedidosNovos, handlePauseLoja, onNotify]);
 
   const runOrderAction = async (
     pedidoId: number,
@@ -2577,7 +2610,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     setDeliverySwitchNotice(null);
     const liveCooldown = getLojaDeliverySwitchCooldown(loja, Date.now());
     if (liveCooldown.locked) {
-      const msg = `Troca bloqueada! Você só poderá trocar o modo de entrega novamente em ${liveCooldown.nextAllowedLabel} (faltam ${liveCooldown.remainingLabel}). Caso precise trocar antes, solicite ao Suporte.`;
+      const msg = liveCooldown.requiresAdmRelease
+        ? 'Período de 36 horas encerrado. Para trocar o modo de entrega novamente, peça liberação ao ADM.'
+        : `Troca travada por 36 horas! Faltam ${liveCooldown.remainingLabel} (até ${liveCooldown.nextAllowedLabel}).`;
       setDeliverySwitchNotice(msg);
       onNotify?.('err', msg);
       return;
@@ -2588,14 +2623,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       });
       setConfigProprio(nextOwnDriver);
       const okMsg = nextOwnDriver
-        ? `Modo alterado para Entrega PRÓPRIA! Você só poderá trocar novamente daqui a ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas.`
-        : `Modo alterado para Entrega do APP! Você só poderá trocar novamente daqui a ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas.`;
+        ? `Modo alterado para Entrega PRÓPRIA! Trava de ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas ativada (depois só com liberação do ADM).`
+        : `Modo alterado para Entrega do APP! Trava de ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas ativada (depois só com liberação do ADM).`;
       setDeliverySwitchNotice(okMsg);
     } catch (err: unknown) {
       const errMsg =
         err instanceof Error
           ? err.message
-          : `Você só poderá trocar o modo de entrega novamente daqui a ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas.`;
+          : `Você só poderá trocar o modo de entrega após ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas e liberação do ADM.`;
       setDeliverySwitchNotice(errMsg);
     }
   };
@@ -2607,7 +2642,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     setDeliverySwitchNotice(null);
     const liveCooldown = getLojaDeliverySwitchCooldown(loja, Date.now());
     if (liveCooldown.locked) {
-      const msg = `Troca bloqueada! Você só poderá trocar o modo de entrega novamente em ${liveCooldown.nextAllowedLabel} (faltam ${liveCooldown.remainingLabel}). Caso precise trocar antes, solicite ao Suporte.`;
+      const msg = liveCooldown.requiresAdmRelease
+        ? 'Período de 36 horas encerrado. Para trocar o modo de entrega novamente, peça liberação ao ADM.'
+        : `Troca travada por 36 horas! Faltam ${liveCooldown.remainingLabel} (até ${liveCooldown.nextAllowedLabel}).`;
       setDeliverySwitchNotice(msg);
       onNotify?.('err', msg);
       return;
@@ -2995,6 +3032,19 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     setEditingItemId(null);
     setEditItemForm(null);
     await persistCardapioList(nextList, `"${nome}" atualizado no cardápio!`);
+  };
+
+  const handleTogglePauseCardapioItem = async (item: MenuItem) => {
+    const nextPaused = !item.pausado;
+    const nextList = cardapioDraft.map((it) =>
+      it.id === item.id ? { ...it, pausado: nextPaused ? true : false } : it
+    );
+    await persistCardapioList(
+      nextList,
+      nextPaused
+        ? `"${item.nome}" pausado e ocultado do cardápio dos clientes.`
+        : `"${item.nome}" despausado e já voltou ao cardápio dos clientes!`
+    );
   };
 
   const handleDeleteCardapioItem = async (itemId: string, itemNome: string) => {
@@ -3402,25 +3452,77 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           <p className="text-xs sm:text-sm font-extrabold flex items-center gap-1.5 text-neutral-900">
                             <Clock
                               className={`w-4 h-4 shrink-0 ${
-                                isAlertZone ? 'text-red-600' : 'text-[#FF6A00]'
+                                inactivityTimerPaused
+                                  ? 'text-amber-600'
+                                  : isAlertZone
+                                  ? 'text-red-600'
+                                  : 'text-[#FF6A00]'
                               }`}
                             />
                             <span className="truncate">
                               Fechamento por inatividade
+                              {inactivityTimerPaused ? ' (Pausado)' : ''}
                             </span>
                           </p>
                           <p className="text-[11px] text-neutral-600 mt-0.5 leading-snug">
-                            Limite atual: <strong className="font-mono-num text-neutral-900">{inactivityDurationMin} min</strong> · Fecha sozinha ao zerar
+                            {inactivityTimerPaused ? (
+                              <>
+                                Cronômetro <strong className="text-amber-800">pausado</strong> · Toque em Play para retomar a contagem
+                              </>
+                            ) : (
+                              <>
+                                Fecha automaticamente em{' '}
+                                <strong className="font-mono-num text-neutral-900">
+                                  {formatLojaCountdownMMSS(inactivityRemainingMs)}
+                                </strong>{' '}
+                                sem atividade (limite: {inactivityDurationMin} min)
+                              </>
+                            )}
                           </p>
                         </div>
-                        <div
-                          className={`px-3 py-1.5 rounded-xl font-mono-num tabular-nums text-lg sm:text-xl font-black shrink-0 ${
-                            isAlertZone
-                              ? 'bg-red-600 text-white shadow-xs'
-                              : 'bg-[#FF6A00] text-white shadow-xs shadow-[#FF6A00]/25'
-                          }`}
-                        >
-                          {formatLojaCountdownMMSS(inactivityRemainingMs)}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={handleTogglePauseInactivityTimer}
+                            aria-label={
+                              inactivityTimerPaused
+                                ? 'Retomar contagem de inatividade'
+                                : 'Pausar contagem de inatividade'
+                            }
+                            title={
+                              inactivityTimerPaused
+                                ? 'Play — Retomar contador'
+                                : 'Pause — Pausar contador'
+                            }
+                            className={`h-10 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 border-2 transition-all active:scale-95 cursor-pointer shadow-2xs ${
+                              inactivityTimerPaused
+                                ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white'
+                                : 'bg-white hover:bg-amber-50 border-amber-400 text-amber-800'
+                            }`}
+                          >
+                            {inactivityTimerPaused ? (
+                              <>
+                                <PlayCircle className="w-4 h-4 shrink-0" />
+                                <span>Play</span>
+                              </>
+                            ) : (
+                              <>
+                                <PauseCircle className="w-4 h-4 shrink-0" />
+                                <span>Pause</span>
+                              </>
+                            )}
+                          </button>
+                          <div
+                            className={`px-3 py-1.5 rounded-xl font-mono-num tabular-nums text-lg sm:text-xl font-black shrink-0 ${
+                              inactivityTimerPaused
+                                ? 'bg-amber-500 text-white shadow-xs'
+                                : isAlertZone
+                                ? 'bg-red-600 text-white shadow-xs'
+                                : 'bg-[#FF6A00] text-white shadow-xs shadow-[#FF6A00]/25'
+                            }`}
+                          >
+                            {formatLojaCountdownMMSS(inactivityRemainingMs)}
+                          </div>
                         </div>
                       </div>
 
@@ -3450,7 +3552,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           <div className="h-4 w-full rounded-full bg-[#FFE2CC] overflow-hidden relative border border-[#FF6A00]/20">
                             <div
                               className={`h-full w-full rounded-full origin-left transition-transform duration-200 ease-linear ${
-                                isAlertZone
+                                inactivityTimerPaused
+                                  ? 'bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400'
+                                  : isAlertZone
                                   ? 'bg-gradient-to-r from-red-600 via-red-500 to-orange-500'
                                   : 'bg-gradient-to-r from-[#FF4800] via-[#FF6A00] to-[#FF9238]'
                               }`}
@@ -3462,7 +3566,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           <div className="flex items-center justify-between text-[10px] font-semibold text-neutral-500 px-0.5">
                             <span>−1 min</span>
                             <span className="font-mono-num tabular-nums text-[#D94E00] font-bold">
-                              {Math.round(progressRatio * 100)}% restante
+                              {inactivityTimerPaused
+                                ? 'PAUSADO'
+                                : `${Math.round(progressRatio * 100)}% restante`}
                             </span>
                             <span>+1 min</span>
                           </div>
@@ -3482,13 +3588,22 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         </button>
                       </div>
 
-                      <p className="text-[11px] text-neutral-500 leading-snug">
-                        Qualquer toque fora desta barra reinicia para{' '}
-                        <strong className="font-mono-num text-neutral-700">
-                          {formatLojaCountdownMMSS(totalDurationMs)}
-                        </strong>
-                        . Se ficar inativo até zerar, a loja fecha automaticamente.
-                      </p>
+                      <div className="text-[11px] text-neutral-600 leading-snug space-y-1">
+                        <p>
+                          <strong>Dica:</strong> se ficar sem mexer na tela por{' '}
+                          <strong className="font-mono-num text-neutral-900">
+                            {inactivityDurationMin} min
+                          </strong>{' '}
+                          (restam{' '}
+                          <strong className="font-mono-num text-neutral-900">
+                            {formatLojaCountdownMMSS(inactivityRemainingMs)}
+                          </strong>
+                          ), a loja fecha sozinha por inatividade. Qualquer toque fora desta barra reinicia a contagem.
+                        </p>
+                        <p className="text-red-700 font-semibold">
+                          Atenção: se chegar um pedido novo e não for confirmado em até <strong>5 minutos</strong>, a loja fecha automaticamente e você será avisado.
+                        </p>
+                      </div>
                     </div>
                   );
                 })()
@@ -3832,13 +3947,40 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     return (
                       <div
                         data-inactivity-control="true"
-                        title={`Inatividade (${inactivityDurationMin} min) — use − ou + para ajustar`}
+                        title={
+                          inactivityTimerPaused
+                            ? `Contador pausado (${formatLojaCountdownMMSS(inactivityRemainingMs)})`
+                            : `Fecha por inatividade em ${formatLojaCountdownMMSS(inactivityRemainingMs)} (${inactivityDurationMin} min)`
+                        }
                         className={`h-10 px-1.5 rounded-xl border inline-flex items-center gap-1.5 ${
-                          compactAlert
+                          inactivityTimerPaused
+                            ? 'bg-amber-50 border-amber-400 text-amber-800'
+                            : compactAlert
                             ? 'bg-red-50 border-red-400 text-red-700'
                             : 'bg-[#FFF8F3] border-[#FFD6BA] text-[#FF6A00]'
                         }`}
                       >
+                        <button
+                          type="button"
+                          onClick={handleTogglePauseInactivityTimer}
+                          aria-label={
+                            inactivityTimerPaused
+                              ? 'Retomar contador de inatividade'
+                              : 'Pausar contador de inatividade'
+                          }
+                          title={inactivityTimerPaused ? 'Play' : 'Pause'}
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 cursor-pointer border ${
+                            inactivityTimerPaused
+                              ? 'bg-emerald-600 border-emerald-700 text-white'
+                              : 'bg-white border-amber-400 text-amber-700 hover:bg-amber-50'
+                          }`}
+                        >
+                          {inactivityTimerPaused ? (
+                            <PlayCircle className="w-3.5 h-3.5" />
+                          ) : (
+                            <PauseCircle className="w-3.5 h-3.5" />
+                          )}
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleAdjustInactivityMinutes(-1)}
@@ -3858,7 +4000,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           <div className="w-full h-1.5 mt-1 rounded-full bg-[#FFE2CC] overflow-hidden">
                             <div
                               className={`h-full w-full rounded-full origin-left transition-transform duration-200 ease-linear ${
-                                compactAlert ? 'bg-red-600' : 'bg-[#FF6A00]'
+                                inactivityTimerPaused
+                                  ? 'bg-amber-500'
+                                  : compactAlert
+                                  ? 'bg-red-600'
+                                  : 'bg-[#FF6A00]'
                               }`}
                               style={{ transform: `scaleX(${compactRatio})` }}
                             />
@@ -3945,84 +4091,86 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                   {!lojaIsAguaGas && onUpdateLojaConfig ? (
                     <div className="space-y-3">
-                      <div className="grid grid-cols-2 p-1.5 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] gap-1.5">
-                        <button
-                          type="button"
-                          disabled={
-                            busy ||
-                            (!podeTrocarEntregaAgora && Boolean(loja.usaEntregadorProprio))
-                          }
-                          onClick={() => handleQuickToggleDeliveryMode(false)}
-                          className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${
-                            !loja.usaEntregadorProprio
-                              ? 'bg-[#FF6A00] text-white shadow-sm cursor-default'
-                              : !podeTrocarEntregaAgora
-                              ? 'bg-neutral-100 text-neutral-400 cursor-not-allowed'
-                              : 'text-neutral-700 hover:bg-white/80 cursor-pointer'
-                          }`}
-                        >
-                          {!podeTrocarEntregaAgora && Boolean(loja.usaEntregadorProprio) && (
-                            <Lock className="w-3.5 h-3.5 shrink-0" />
-                          )}
-                          <span>Entrega do APP</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={
-                            busy ||
-                            (!podeTrocarEntregaAgora && !loja.usaEntregadorProprio)
-                          }
-                          onClick={() => handleQuickToggleDeliveryMode(true)}
-                          className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${
-                            loja.usaEntregadorProprio
-                              ? 'bg-[#FF6A00] text-white shadow-sm cursor-default'
-                              : !podeTrocarEntregaAgora
-                              ? 'bg-neutral-100 text-neutral-400 cursor-not-allowed'
-                              : 'text-neutral-700 hover:bg-white/80 cursor-pointer'
-                          }`}
-                        >
-                          {!podeTrocarEntregaAgora && !loja.usaEntregadorProprio && (
-                            <Lock className="w-3.5 h-3.5 shrink-0" />
-                          )}
-                          <span>Entrega PRÓPRIA</span>
-                        </button>
-                      </div>
-
                       {!podeTrocarEntregaAgora ? (
-                        <div className="rounded-2xl bg-white border-2 border-red-500 px-4 py-3 flex items-start gap-2.5 text-xs">
-                          <Lock className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                          <div className="space-y-0.5">
-                            <p className="font-extrabold text-red-700">
-                              Troca travada por {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas
-                            </p>
+                        <>
+                          <div className="rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] px-4 py-3 flex items-center justify-between gap-2 text-xs">
+                            <span className="font-bold text-neutral-700">Modo atual da loja:</span>
+                            <span className="px-3 py-1 rounded-lg bg-[#FF6A00] text-white font-extrabold">
+                              {loja.usaEntregadorProprio ? 'Entrega PRÓPRIA' : 'Entrega do APP'}
+                            </span>
+                          </div>
+                          <div className="rounded-2xl bg-white border-2 border-red-500 px-4 py-3 flex items-start gap-2.5 text-xs">
+                            <Lock className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                            <div className="space-y-0.5">
+                              {deliverySwitchCooldown.requiresAdmRelease ? (
+                                <>
+                                  <p className="font-extrabold text-red-700">
+                                    Aguardando liberação do ADM
+                                  </p>
+                                  <p className="text-neutral-700 font-semibold leading-snug">
+                                    O período de {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas já encerrou. Para trocar o modo de entrega novamente, peça liberação ao ADM.
+                                  </p>
+                                </>
+                              ) : (
+                                <>
+                                  <p className="font-extrabold text-red-700">
+                                    Troca travada por {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas
+                                  </p>
+                                  <p className="text-neutral-700 font-semibold leading-snug">
+                                    O botão de troca está oculto durante a trava. Faltam{' '}
+                                    <strong className="text-red-700 font-mono-num">
+                                      {deliverySwitchCooldown.remainingLabel}
+                                    </strong>{' '}
+                                    (até <strong className="text-neutral-900">{proximaTrocaEntregaTexto}</strong>). Após esse prazo, a troca só é liberada mediante pedido ao ADM.
+                                  </p>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="grid grid-cols-2 p-1.5 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] gap-1.5">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleQuickToggleDeliveryMode(false)}
+                              className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${
+                                !loja.usaEntregadorProprio
+                                  ? 'bg-[#FF6A00] text-white shadow-sm cursor-default'
+                                  : 'text-neutral-700 hover:bg-white/80 cursor-pointer'
+                              }`}
+                            >
+                              <span>Entrega do APP</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleQuickToggleDeliveryMode(true)}
+                              className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${
+                                loja.usaEntregadorProprio
+                                  ? 'bg-[#FF6A00] text-white shadow-sm cursor-default'
+                                  : 'text-neutral-700 hover:bg-white/80 cursor-pointer'
+                              }`}
+                            >
+                              <span>Entrega PRÓPRIA</span>
+                            </button>
+                          </div>
+                          <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFB885] px-4 py-3 flex items-start gap-2.5 text-xs">
+                            <AlertTriangle className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
                             <p className="text-neutral-700 font-semibold leading-snug">
-                              Você só poderá trocar o modo de entrega novamente em{' '}
-                              <strong className="text-neutral-900">
-                                {proximaTrocaEntregaTexto}
-                              </strong>{' '}
-                              (faltam{' '}
-                              <strong className="text-red-700 font-mono-num">
-                                {deliverySwitchCooldown.remainingLabel}
+                              <strong className="text-[#CC5200]">Aviso importante:</strong>{' '}
+                              se você trocar o modo de entrega, o botão de troca fica travado por{' '}
+                              <strong className="text-[#FF6A00]">
+                                {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas
                               </strong>
-                              ). Caso precise trocar antes, solicite ao Suporte.
+                              . Depois disso, só poderá trocar novamente com liberação do ADM.
+                              {!loja.usaEntregadorProprio && availableDrivers.length > 0
+                                ? ` (${availableDrivers.length} entregador(es) online no raio agora.)`
+                                : ''}
                             </p>
                           </div>
-                        </div>
-                      ) : (
-                        <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFB885] px-4 py-3 flex items-start gap-2.5 text-xs">
-                          <AlertTriangle className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
-                          <p className="text-neutral-700 font-semibold leading-snug">
-                            <strong className="text-[#CC5200]">Aviso importante:</strong>{' '}
-                            se você trocar o modo de entrega, você só poderá trocar novamente daqui a{' '}
-                            <strong className="text-[#FF6A00]">
-                              {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas
-                            </strong>
-                            .
-                            {!loja.usaEntregadorProprio && availableDrivers.length > 0
-                              ? ` (${availableDrivers.length} entregador(es) online no raio agora.)`
-                              : ''}
-                          </p>
-                        </div>
+                        </>
                       )}
                     </div>
                   ) : (
@@ -5498,7 +5646,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       Logo da Loja
                     </h3>
                     <p className="text-xs text-neutral-500">
-                      Envie ou atualize a imagem que aparece para os clientes. Não são permitidas imagens com telefone/WhatsApp ou preços.
+                      Envie ou atualize a imagem da sua loja. Você poderá cortar e ajustar antes de salvar.
                     </p>
                   </div>
                 </div>
@@ -5543,20 +5691,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         className="w-full h-10 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
                       >
                         <Camera className="w-4 h-4 shrink-0" />
-                        <span>
-                          {logoValidating
-                            ? 'Verificando logomarca...'
-                            : 'Tirar foto ou escolher logo'}
-                        </span>
+                        <span>Tirar foto ou escolher e cortar logo</span>
                       </button>
                     ) : (
                       <label className="w-full h-10 px-3.5 rounded-xl border-2 border-dashed border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors">
                         <ImageIcon className="w-4 h-4 shrink-0" />
-                        <span>
-                          {logoValidating
-                            ? 'Verificando logomarca...'
-                            : 'Escolher nova logo (PNG, JPG ou WEBP)'}
-                        </span>
+                        <span>Escolher e cortar nova logo (PNG, JPG ou WEBP)</span>
                         <input
                           type="file"
                           disabled={logoValidating || logoSaving}
@@ -5580,11 +5720,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
                     >
                       <Check className="w-4 h-4" />
-                      {logoValidating
-                        ? 'Verificando imagem...'
-                        : logoSaving
-                        ? 'Salvando logo...'
-                        : 'Salvar Nova Logo'}
+                      {logoSaving ? 'Salvando logo...' : 'Salvar Nova Logo'}
                     </button>
                   </div>
                 </div>
@@ -5818,78 +5954,57 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       Entrega Própria Obrigatória (Sem entregador do app)
                     </div>
                   ) : (
-                    <div className="space-y-1.5">
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          disabled={
-                            !podeTrocarEntregaAgora && Boolean(loja.usaEntregadorProprio)
-                          }
-                          onClick={() => {
-                            if (
-                              Boolean(loja.usaEntregadorProprio) &&
-                              !podeTrocarEntregaAgora
-                            ) {
-                              const msg = `Troca bloqueada! Você só poderá trocar novamente em ${proximaTrocaEntregaTexto} (faltam ${deliverySwitchCooldown.remainingLabel}).`;
-                              setConfigFeedback(msg);
-                              onNotify?.('err', msg);
-                              return;
-                            }
-                            setConfigProprio(false);
-                          }}
-                          className={`min-h-[44px] py-1.5 px-2.5 rounded-xl border text-xs font-extrabold leading-tight text-center transition-colors inline-flex items-center justify-center gap-1.5 ${
-                            !configProprio
-                              ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
-                              : !podeTrocarEntregaAgora
-                              ? 'bg-neutral-100 text-neutral-400 border-neutral-200 cursor-not-allowed'
-                              : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA] cursor-pointer'
-                          }`}
-                        >
-                          {!podeTrocarEntregaAgora && Boolean(loja.usaEntregadorProprio) && (
-                            <Lock className="w-3.5 h-3.5 shrink-0" />
-                          )}
-                          <span>Entrega do APP</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={
-                            !podeTrocarEntregaAgora && !Boolean(loja.usaEntregadorProprio)
-                          }
-                          onClick={() => {
-                            if (
-                              !Boolean(loja.usaEntregadorProprio) &&
-                              !podeTrocarEntregaAgora
-                            ) {
-                              const msg = `Troca bloqueada! Você só poderá trocar novamente em ${proximaTrocaEntregaTexto} (faltam ${deliverySwitchCooldown.remainingLabel}).`;
-                              setConfigFeedback(msg);
-                              onNotify?.('err', msg);
-                              return;
-                            }
-                            setConfigProprio(true);
-                          }}
-                          className={`min-h-[44px] py-1.5 px-2.5 rounded-xl border text-xs font-extrabold leading-tight text-center transition-colors inline-flex items-center justify-center gap-1.5 ${
-                            configProprio
-                              ? 'bg-emerald-600 text-white border-emerald-600'
-                              : !podeTrocarEntregaAgora
-                              ? 'bg-neutral-100 text-neutral-400 border-neutral-200 cursor-not-allowed'
-                              : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA] cursor-pointer'
-                          }`}
-                        >
-                          {!podeTrocarEntregaAgora && !Boolean(loja.usaEntregadorProprio) && (
-                            <Lock className="w-3.5 h-3.5 shrink-0" />
-                          )}
-                          <span>Entrega PRÓPRIA</span>
-                        </button>
-                      </div>
+                    <div className="space-y-2">
                       {!podeTrocarEntregaAgora ? (
-                        <p className="text-[11px] font-bold text-red-700">
-                          Troca travada por {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS}h · Próxima troca em{' '}
-                          {proximaTrocaEntregaTexto} (faltam {deliverySwitchCooldown.remainingLabel}). Caso precise antes, fale com o Suporte.
-                        </p>
+                        <div className="rounded-xl bg-red-50 border border-red-300 px-3 py-2.5 space-y-1 text-[11px]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-neutral-700">Modo ativo:</span>
+                            <span className="font-extrabold text-neutral-900">
+                              {loja.usaEntregadorProprio ? 'Entrega PRÓPRIA' : 'Entrega do APP'}
+                            </span>
+                          </div>
+                          {deliverySwitchCooldown.requiresAdmRelease ? (
+                            <p className="font-bold text-red-700">
+                              Período de {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS}h encerrado. Peça liberação ao ADM para trocar novamente.
+                            </p>
+                          ) : (
+                            <p className="font-bold text-red-700">
+                              Troca travada por {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS}h · Faltam{' '}
+                              <span className="font-mono-num">{deliverySwitchCooldown.remainingLabel}</span>{' '}
+                              (até {proximaTrocaEntregaTexto}). Após esse prazo, só com liberação do ADM.
+                            </p>
+                          )}
+                        </div>
                       ) : (
-                        <p className="text-[11px] font-semibold text-neutral-600">
-                          Atenção: ao trocar o modo de entrega, você só poderá trocar novamente daqui a {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas.
-                        </p>
+                        <>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setConfigProprio(false)}
+                              className={`min-h-[44px] py-1.5 px-2.5 rounded-xl border text-xs font-extrabold leading-tight text-center transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                                !configProprio
+                                  ? 'bg-[#FF6A00] text-white border-[#FF6A00]'
+                                  : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA]'
+                              }`}
+                            >
+                              <span>Entrega do APP</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfigProprio(true)}
+                              className={`min-h-[44px] py-1.5 px-2.5 rounded-xl border text-xs font-extrabold leading-tight text-center transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                                configProprio
+                                  ? 'bg-emerald-600 text-white border-emerald-600'
+                                  : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA]'
+                              }`}
+                            >
+                              <span>Entrega PRÓPRIA</span>
+                            </button>
+                          </div>
+                          <p className="text-[11px] font-semibold text-neutral-600">
+                            Atenção: ao trocar o modo de entrega, o botão fica travado por {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas e depois só libera com autorização do ADM.
+                          </p>
+                        </>
                       )}
                     </div>
                   )}
@@ -6847,13 +6962,24 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       );
                     }
 
+                    const isItemPaused = Boolean(item.pausado);
                     return (
                       <div
                         key={item.id}
-                        className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        className={`rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border transition-colors ${
+                          isItemPaused
+                            ? 'bg-neutral-100 border-neutral-300 opacity-75'
+                            : 'bg-[#FFF8F3] border-[#FFD6BA]'
+                        }`}
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <div className="w-14 h-14 rounded-xl bg-white border border-[#FFD6BA] overflow-hidden flex items-center justify-center shrink-0">
+                          <div
+                            className={`w-14 h-14 rounded-xl bg-white border overflow-hidden flex items-center justify-center shrink-0 ${
+                              isItemPaused
+                                ? 'border-neutral-300 grayscale'
+                                : 'border-[#FFD6BA]'
+                            }`}
+                          >
                             {isSafeImageSrc(item.imagemUrl) ? (
                               <img
                                 src={item.imagemUrl}
@@ -6866,14 +6992,29 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="text-sm font-extrabold text-neutral-900 truncate">
-                              {item.nome}
-                            </p>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p
+                                className={`text-sm font-extrabold truncate ${
+                                  isItemPaused ? 'text-neutral-600' : 'text-neutral-900'
+                                }`}
+                              >
+                                {item.nome}
+                              </p>
+                              {isItemPaused && (
+                                <span className="px-2 py-0.5 rounded-md bg-neutral-300 text-neutral-800 text-[10px] font-black uppercase tracking-wide shrink-0">
+                                  Pausado
+                                </span>
+                              )}
+                            </div>
                             <p className="text-xs text-neutral-500 truncate mt-0.5">
                               {item.descricao}
                             </p>
                             <div className="flex flex-wrap items-center gap-1.5 text-xs text-neutral-600 mt-1">
-                              <strong className="text-[#FF6A00] font-mono-num">
+                              <strong
+                                className={`font-mono-num ${
+                                  isItemPaused ? 'text-neutral-500' : 'text-[#FF6A00]'
+                                }`}
+                              >
                                 {formatBRL(item.preco)}
                               </strong>
                               {item.pesoKg ? (
@@ -6900,7 +7041,29 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-2 shrink-0 flex-wrap sm:flex-nowrap">
+                          <button
+                            type="button"
+                            disabled={busy || cardapioSaving}
+                            onClick={() => void handleTogglePauseCardapioItem(item)}
+                            className={`flex-1 sm:flex-initial min-h-[42px] px-3 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${
+                              isItemPaused
+                                ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white'
+                                : 'bg-white hover:bg-amber-50 border-amber-300 text-amber-800'
+                            }`}
+                          >
+                            {isItemPaused ? (
+                              <>
+                                <PlayCircle className="w-3.5 h-3.5" />
+                                Despausar
+                              </>
+                            ) : (
+                              <>
+                                <PauseCircle className="w-3.5 h-3.5" />
+                                Pausar
+                              </>
+                            )}
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleStartEditCardapioItem(item)}
@@ -8946,6 +9109,18 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             }}
           />
         )}
+
+        <StoreLogoCropModal
+          open={Boolean(logoCropModal)}
+          imageSrc={logoCropModal?.src ?? null}
+          title={
+            logoCropModal?.target === 'branch'
+              ? 'Ajustar e cortar logo da nova loja'
+              : 'Ajustar e cortar logo da loja'
+          }
+          onCancel={() => setLogoCropModal(null)}
+          onConfirm={handleConfirmLogoCrop}
+        />
 
         <EmailVerificationModal
           pending={pendingVerify}

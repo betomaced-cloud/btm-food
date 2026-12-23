@@ -2230,9 +2230,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           l.categoria.toLowerCase().includes(q) ||
           l.cardapio.some(
             (item) =>
-              item.nome.toLowerCase().includes(q) ||
-              item.descricao.toLowerCase().includes(q) ||
-              (item.categoriaCardapio || '').toLowerCase().includes(q)
+              !item.pausado &&
+              (item.nome.toLowerCase().includes(q) ||
+                item.descricao.toLowerCase().includes(q) ||
+                (item.categoriaCardapio || '').toLowerCase().includes(q))
           )
         );
       })
@@ -3010,6 +3011,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     for (const loja of sourceStores) {
       const menu = Array.isArray(loja.cardapio) ? loja.cardapio : [];
       for (const item of menu) {
+        if (item.pausado) continue;
         const precoNovo = Number(item.preco) || 0;
         if (precoNovo <= 0) continue;
         const text = `${loja.categoria || ''} ${loja.nome || ''} ${item.nome || ''} ${item.descricao || ''}`.toLowerCase();
@@ -6021,10 +6023,13 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
                 {(() => {
                   const isDeliveryStore = isDeliveryCategory(currentLoja.categoria);
+                  const activeMenuItems = currentLoja.cardapio.filter(
+                    (it) => !it.pausado
+                  );
                   const menuCategories = isDeliveryStore
                     ? Array.from(
                         new Set(
-                          currentLoja.cardapio
+                          activeMenuItems
                             .map((it) => (it.categoriaCardapio || '').trim())
                             .filter(Boolean)
                         )
@@ -6037,8 +6042,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       : 'Todos';
                   const displayedItems =
                     activeMenuCat === 'Todos'
-                      ? currentLoja.cardapio
-                      : currentLoja.cardapio.filter(
+                      ? activeMenuItems
+                      : activeMenuItems.filter(
                           (it) =>
                             (it.categoriaCardapio || '').trim() === activeMenuCat
                         );

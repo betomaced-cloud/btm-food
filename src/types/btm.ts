@@ -341,6 +341,7 @@ export interface MenuItem {
   imagemUrl?: string;
   modoMontagem?: 'MONTADO' | 'CLIENTE_MONTA';
   opcoesMontagem?: MenuCustomizationOption[];
+  pausado?: boolean;
 }
 
 export interface OrderItem {
@@ -520,9 +521,9 @@ export const LOJA_INACTIVITY_MIN_MINUTES = 1;
 export const LOJA_INACTIVITY_MAX_MINUTES = 120;
 export const LOJA_INACTIVITY_TIMEOUT_MS =
   LOJA_INACTIVITY_DEFAULT_MINUTES * 60 * 1000;
-export const LOJA_ORDER_RING_TIMEOUT_MS = 2 * 60 * 1000;
+export const LOJA_ORDER_RING_TIMEOUT_MS = 5 * 60 * 1000;
 export const LOJA_PAUSA_MOTIVO_NAO_ATENDEU =
-  'Loja pausada por não atender pedido';
+  'Loja fechada automaticamente após 5 minutos sem confirmar o pedido recebido';
 export const LOJA_PAUSA_MOTIVO_INATIVIDADE =
   'Loja pausada por inatividade (15 minutos sem atividade na tela)';
 export const LOJA_PAUSA_MOTIVO_FORA_HORARIO =
@@ -553,6 +554,7 @@ export const LOJA_DELIVERY_SWITCH_COOLDOWN_MS =
 
 export interface LojaDeliverySwitchCooldown {
   locked: boolean;
+  requiresAdmRelease: boolean;
   remainingMs: number;
   remainingLabel: string;
   nextAllowedIso: string | null;
@@ -596,6 +598,7 @@ export function getLojaDeliverySwitchCooldown(
   if (!loja) {
     return {
       locked: false,
+      requiresAdmRelease: false,
       remainingMs: 0,
       remainingLabel: '',
       nextAllowedIso: null,
@@ -616,9 +619,10 @@ export function getLojaDeliverySwitchCooldown(
     nextAllowedMs = proximaStoredMs;
   }
 
-  if (!Number.isFinite(nextAllowedMs) || nowMs >= nextAllowedMs) {
+  if (!Number.isFinite(nextAllowedMs)) {
     return {
       locked: false,
+      requiresAdmRelease: false,
       remainingMs: 0,
       remainingLabel: '',
       nextAllowedIso: null,
@@ -626,9 +630,21 @@ export function getLojaDeliverySwitchCooldown(
     };
   }
 
+  if (nowMs >= nextAllowedMs) {
+    return {
+      locked: true,
+      requiresAdmRelease: true,
+      remainingMs: 0,
+      remainingLabel: '',
+      nextAllowedIso: new Date(nextAllowedMs).toISOString(),
+      nextAllowedLabel: formatDeliverySwitchUnlockLabel(nextAllowedMs),
+    };
+  }
+
   const remainingMs = nextAllowedMs - nowMs;
   return {
     locked: true,
+    requiresAdmRelease: false,
     remainingMs,
     remainingLabel: formatDeliverySwitchRemainingLabel(remainingMs),
     nextAllowedIso: new Date(nextAllowedMs).toISOString(),

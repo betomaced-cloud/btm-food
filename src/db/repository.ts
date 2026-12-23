@@ -379,7 +379,7 @@ export function resolveDeliveryModeSwitchStatus(
     ultimaTrocaEntregaEm: rec.ultimaTrocaEm,
     proximaTrocaEntregaEm: null,
     proximaTrocaEntregaTexto: null,
-    podeTrocarEntregaHoje: true,
+    podeTrocarEntregaHoje: false,
   };
 }
 
@@ -2329,6 +2329,7 @@ function sanitizeCardapioItems(rawItems: unknown): MenuItem[] {
         : {}),
       modoMontagem,
       ...(opcoesMontagem.length > 0 ? { opcoesMontagem } : {}),
+      ...(raw.pausado === true ? { pausado: true } : {}),
     });
   }
   return sanitized;
@@ -2643,9 +2644,9 @@ export async function updateLojaConfig(
       );
       if (!switchStatusBefore.podeTrocarEntregaHoje) {
         throw new ValidationError(
-          `Você só pode trocar 1 vez por dia. Você poderá trocar novamente ${
-            switchStatusBefore.proximaTrocaEntregaTexto || 'amanhã a partir das 00:00'
-          }.`
+          switchStatusBefore.proximaTrocaEntregaTexto
+            ? `Troca bloqueada! Você só poderá solicitar nova troca após 36 horas (em ${switchStatusBefore.proximaTrocaEntregaTexto}). Caso precise trocar antes, peça liberação ao ADM.`
+            : 'Para trocar o modo de entrega novamente, solicite a liberação manual ao ADM no painel administrativo.'
         );
       }
     }
