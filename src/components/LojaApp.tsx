@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
   ArrowLeftRight,
   Banknote,
   BellRing,
@@ -3907,19 +3906,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         </div>
       ) : (
         <>
-          {/* Barra Superior de Página Interna com Setinha Laranja para Voltar */}
+          {/* Barra Superior de Página Interna */}
           <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#FFD6BA] shadow-2xs">
             <div className="max-w-5xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => navigateToSection('home')}
-                  aria-label="Voltar para o início da loja"
-                  className="h-11 px-3 sm:px-3.5 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-95 text-white font-extrabold text-xs inline-flex items-center justify-center gap-1.5 shadow-sm shadow-[#FF6A00]/25 transition-all shrink-0 cursor-pointer"
-                >
-                  <ArrowLeft className="w-5 h-5 shrink-0" />
-                  <span>Voltar</span>
-                </button>
                 <div className="min-w-0">
                   <h1 className="text-sm sm:text-base font-extrabold text-neutral-900 truncate leading-tight">
                     {currentPageMeta[activeSection].title}
