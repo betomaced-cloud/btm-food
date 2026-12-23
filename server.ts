@@ -1560,6 +1560,9 @@ const handleConsumeEmailOtpRoute = (
 
 app.use('/api/auth/cliente-email-otp', applyEmailOtpCors);
 app.use('/api/auth/email-otp', applyEmailOtpCors);
+app.use('/api/auth/cliente-reset-email', applyEmailOtpCors);
+app.use('/api/auth/portal-resend-otp', applyEmailOtpCors);
+app.use('/api/auth/verify-code', applyEmailOtpCors);
 
 app.post('/api/auth/cliente-email-otp/send', handleSendEmailOtpRoute);
 app.post('/api/auth/cliente-email-otp/verify', handleVerifyEmailOtpRoute);

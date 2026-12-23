@@ -550,6 +550,12 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
   const [storeCoveragePinInput, setStoreCoveragePinInput] = useState('');
   const [storeCoverageError, setStoreCoverageError] = useState<string | null>(null);
   const [savingStoreCoverage, setSavingStoreCoverage] = useState(false);
+  const rawGoogleMapsKey = (
+    import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? ''
+  ).trim();
+  const hasGoogleMapsKey = Boolean(
+    rawGoogleMapsKey && rawGoogleMapsKey !== 'MY_GOOGLE_MAPS_API_KEY'
+  );
   const [fitTick, setFitTick] = useState<number>(0);
   const [focusTarget, setFocusTarget] = useState<{
     lat: number;
@@ -1733,8 +1739,8 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-12">
         {/* Map Viewport */}
+        {hasGoogleMapsKey ? (
         <div className="lg:col-span-8 h-[380px] sm:h-[500px] lg:h-[600px] relative bg-[#FFF0E6]">
-          {Boolean((import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim()) ? (
             <GoogleMap
               defaultCenter={initialCenter}
               defaultZoom={initialZoom}
@@ -2042,19 +2048,6 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                 </InfoWindow>
               )}
             </GoogleMap>
-          ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#FFF8F3] gap-2">
-              <AlertCircle className="w-6 h-6 text-[#FF6A00]" />
-              <p className="text-xs font-extrabold text-neutral-900">
-                Google Maps indisponível neste ambiente.
-              </p>
-              <p className="text-[11px] text-neutral-600 max-w-xs">
-                Configure a variável{' '}
-                <span className="font-mono">VITE_GOOGLE_MAPS_API_KEY</span> para
-                visualizar o mapa operacional em tempo real.
-              </p>
-            </div>
-          )}
 
           {/* Legenda compacta no canto inferior esquerdo */}
           <div className="absolute left-3 bottom-3 pointer-events-none">
@@ -2074,9 +2067,28 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
             </div>
           </div>
         </div>
+        ) : (
+          <div className="lg:col-span-12 px-4 py-3 bg-[#FFF8F3] border-b border-[#FFD6BA] flex items-center gap-2.5 text-left">
+            <AlertCircle className="w-4 h-4 text-[#FF6A00] shrink-0" />
+            <div className="text-xs leading-snug">
+              <span className="font-bold text-neutral-900">
+                Mapa indisponível no momento.
+              </span>{' '}
+              <span className="text-neutral-600">
+                As listas de Lojas, Entregadores e Clientes abaixo continuam funcionando normalmente.
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Painel Lateral Sincronizado (Lojas + Entregadores + Clientes com localização) */}
-        <div className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-[#FFD6BA] flex flex-col max-h-[520px] lg:max-h-[600px] bg-white">
+        <div
+          className={`flex flex-col bg-white ${
+            hasGoogleMapsKey
+              ? 'lg:col-span-4 border-t lg:border-t-0 lg:border-l border-[#FFD6BA] max-h-[520px] lg:max-h-[600px]'
+              : 'lg:col-span-12 max-h-[520px]'
+          }`}
+        >
           <div className="grid grid-cols-3 border-b border-[#FFD6BA] bg-[#FFF0E6]/70">
             <button
               type="button"

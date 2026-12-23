@@ -10271,9 +10271,13 @@ function MainAppShell() {
     };
   }, []);
 
-  const googleMapsApiKey = (
+  const rawGoogleMapsApiKey = (
     import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? ''
   ).trim();
+  const googleMapsApiKey =
+    rawGoogleMapsApiKey && rawGoogleMapsApiKey !== 'MY_GOOGLE_MAPS_API_KEY'
+      ? rawGoogleMapsApiKey
+      : '';
 
   const appTree = (
     <>

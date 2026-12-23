@@ -1585,11 +1585,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const resolveEmailOtpApiUrls = useCallback((path: string): string[] => {
-    const urls: string[] = [];
-    const envOrigin = String(
-      (import.meta.env as Record<string, string | undefined>)
-        ?.VITE_BTM_BACKEND_ORIGIN ?? ''
-    )
+    const envOrigin = String(import.meta.env.VITE_BTM_BACKEND_ORIGIN ?? '')
       .trim()
       .replace(/\/+$/, '');
     const currentHost =
@@ -1603,20 +1599,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       (typeof window !== 'undefined' &&
         window.location.protocol === 'capacitor:');
 
-    if (isStaticHost && envOrigin) {
-      urls.push(`${envOrigin}${path}`);
-      urls.push(path);
-    } else {
-      urls.push(path);
-      if (
-        envOrigin &&
-        typeof window !== 'undefined' &&
-        envOrigin.toLowerCase() !== window.location.origin.toLowerCase()
-      ) {
-        urls.push(`${envOrigin}${path}`);
-      }
+    if (envOrigin) {
+      return [`${envOrigin}${path}`];
     }
-    return urls;
+
+    if (isStaticHost) {
+      console.error(
+        '[BTMFood Email OTP] VITE_BTM_BACKEND_ORIGIN não está configurada neste build de produção.'
+      );
+      return [];
+    }
+
+    return [path];
   }, []);
 
   const postEmailOtpApi = useCallback(
