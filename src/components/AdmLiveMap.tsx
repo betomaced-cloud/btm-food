@@ -11,7 +11,6 @@ import {
 import {
   AlertCircle,
   Bike,
-  Car,
   Crosshair,
   Home,
   KeyRound,
@@ -29,7 +28,6 @@ import {
   Store,
   Users,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   Cliente,
@@ -77,9 +75,7 @@ interface AdmLiveMapProps {
     raioEntregadorKm: number;
     coberturaEntregaKm: number;
     veiculoKmBicicleta: number;
-    veiculoKmBikeEletrica: number;
     veiculoKmMoto: number;
-    veiculoKmCarro: number;
     pin: string;
   }) => Promise<void>;
   onSaveStoreCoverageKm?: (next: {
@@ -496,9 +492,7 @@ const MapCameraController: React.FC<MapCameraControllerProps> = ({
 
 const DEFAULT_VEHICLE_COVERAGE_KM: VehicleCoverageLimits = {
   veiculoKmBicicleta: 2,
-  veiculoKmBikeEletrica: 4,
   veiculoKmMoto: 7,
-  veiculoKmCarro: 9,
 };
 
 export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
@@ -531,14 +525,8 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
   const [bikeKmDraft, setBikeKmDraft] = useState<string>(() =>
     String(vehicleCoverageKm.veiculoKmBicicleta)
   );
-  const [ebikeKmDraft, setEbikeKmDraft] = useState<string>(() =>
-    String(vehicleCoverageKm.veiculoKmBikeEletrica)
-  );
   const [motoKmDraft, setMotoKmDraft] = useState<string>(() =>
     String(vehicleCoverageKm.veiculoKmMoto)
-  );
-  const [carroKmDraft, setCarroKmDraft] = useState<string>(() =>
-    String(vehicleCoverageKm.veiculoKmCarro)
   );
   const [savingCoverage, setSavingCoverage] = useState(false);
   const [coverageError, setCoverageError] = useState<string | null>(null);
@@ -550,9 +538,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     raioEntregadorKm: number;
     coberturaEntregaKm: number;
     veiculoKmBicicleta: number;
-    veiculoKmBikeEletrica: number;
     veiculoKmMoto: number;
-    veiculoKmCarro: number;
   } | null>(null);
 
   // Modal de edição de cobertura específica da loja (entregador + radar/entrega) com PIN ADM (4 dígitos)
@@ -600,14 +586,10 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
 
   useEffect(() => {
     setBikeKmDraft(String(vehicleCoverageKm.veiculoKmBicicleta));
-    setEbikeKmDraft(String(vehicleCoverageKm.veiculoKmBikeEletrica));
     setMotoKmDraft(String(vehicleCoverageKm.veiculoKmMoto));
-    setCarroKmDraft(String(vehicleCoverageKm.veiculoKmCarro));
   }, [
     vehicleCoverageKm.veiculoKmBicicleta,
-    vehicleCoverageKm.veiculoKmBikeEletrica,
     vehicleCoverageKm.veiculoKmMoto,
-    vehicleCoverageKm.veiculoKmCarro,
   ]);
 
   const effectiveDispatchKm = useMemo(() => {
@@ -631,33 +613,21 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
       veiculoKmBicicleta:
         normalizeVehicleCoverageKm(bikeKmDraft) ??
         vehicleCoverageKm.veiculoKmBicicleta,
-      veiculoKmBikeEletrica:
-        normalizeVehicleCoverageKm(ebikeKmDraft) ??
-        vehicleCoverageKm.veiculoKmBikeEletrica,
       veiculoKmMoto:
         normalizeVehicleCoverageKm(motoKmDraft) ??
         vehicleCoverageKm.veiculoKmMoto,
-      veiculoKmCarro:
-        normalizeVehicleCoverageKm(carroKmDraft) ??
-        vehicleCoverageKm.veiculoKmCarro,
     }),
     [
       bikeKmDraft,
-      ebikeKmDraft,
       motoKmDraft,
-      carroKmDraft,
       vehicleCoverageKm.veiculoKmBicicleta,
-      vehicleCoverageKm.veiculoKmBikeEletrica,
       vehicleCoverageKm.veiculoKmMoto,
-      vehicleCoverageKm.veiculoKmCarro,
     ]
   );
 
   const highestVehicleKm = Math.max(
     effectiveVehicleLimits.veiculoKmBicicleta,
-    effectiveVehicleLimits.veiculoKmBikeEletrica,
-    effectiveVehicleLimits.veiculoKmMoto,
-    effectiveVehicleLimits.veiculoKmCarro
+    effectiveVehicleLimits.veiculoKmMoto
   );
 
   const coverageDirty =
@@ -668,14 +638,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
         vehicleCoverageKm.veiculoKmBicicleta
     ) > 0.01 ||
     Math.abs(
-      effectiveVehicleLimits.veiculoKmBikeEletrica -
-        vehicleCoverageKm.veiculoKmBikeEletrica
-    ) > 0.01 ||
-    Math.abs(
       effectiveVehicleLimits.veiculoKmMoto - vehicleCoverageKm.veiculoKmMoto
-    ) > 0.01 ||
-    Math.abs(
-      effectiveVehicleLimits.veiculoKmCarro - vehicleCoverageKm.veiculoKmCarro
     ) > 0.01;
 
   const handleSaveCoverageForm = (e: React.FormEvent) => {
@@ -684,9 +647,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
     const entKm = Number(driverKmDraft.replace(',', '.').trim());
     const cobKm = Number(storeRadarKmDraft.replace(',', '.').trim());
     const bikeKm = normalizeVehicleCoverageKm(bikeKmDraft);
-    const ebikeKm = normalizeVehicleCoverageKm(ebikeKmDraft);
     const motoKm = normalizeVehicleCoverageKm(motoKmDraft);
-    const carroKm = normalizeVehicleCoverageKm(carroKmDraft);
     if (!Number.isFinite(entKm) || entKm < 1 || entKm > 100) {
       setCoverageError('Informe um teto geral do entregador válido entre 1 e 100 km.');
       return;
@@ -695,14 +656,9 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
       setCoverageError('Informe uma distância de radar válida entre 1 e 100 km.');
       return;
     }
-    if (
-      bikeKm === null ||
-      ebikeKm === null ||
-      motoKm === null ||
-      carroKm === null
-    ) {
+    if (bikeKm === null || motoKm === null) {
       setCoverageError(
-        'Informe um alcance válido entre 0,5 e 100 km para cada veículo (Bicicleta, Bike elétrica, Moto e Carro).'
+        'Informe um alcance válido entre 0,5 e 100 km para cada veículo (Bicicleta e Moto).'
       );
       return;
     }
@@ -711,9 +667,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
       raioEntregadorKm: Math.round(entKm * 10) / 10,
       coberturaEntregaKm: Math.round(cobKm * 10) / 10,
       veiculoKmBicicleta: bikeKm,
-      veiculoKmBikeEletrica: ebikeKm,
       veiculoKmMoto: motoKm,
-      veiculoKmCarro: carroKm,
     });
     setGlobalPinInput('');
     setGlobalPinError(null);
@@ -1650,7 +1604,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
               </div>
             </div>
 
-            {/* Alcance separado por tipo de veículo (Bicicleta, Bike elétrica, Moto, Carro) */}
+            {/* Alcance separado por tipo de veículo (Bicicleta e Moto) */}
             <div className="rounded-xl bg-white/90 border border-[#FFD6BA] p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -1675,7 +1629,7 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {[
                   {
                     id: 'BICICLETA' as const,
@@ -1688,16 +1642,6 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                     Icon: Bike,
                   },
                   {
-                    id: 'BIKE_ELETRICA' as const,
-                    label: 'Bike elétrica',
-                    value: ebikeKmDraft,
-                    setValue: setEbikeKmDraft,
-                    effective: effectiveVehicleLimits.veiculoKmBikeEletrica,
-                    presets: [2, 4, 5, 6],
-                    accent: 'text-sky-700 bg-sky-50 border-sky-200',
-                    Icon: Zap,
-                  },
-                  {
                     id: 'MOTO' as const,
                     label: 'Moto',
                     value: motoKmDraft,
@@ -1706,16 +1650,6 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                     presets: [5, 7, 10, 12],
                     accent: 'text-[#FF6A00] bg-orange-50 border-orange-200',
                     Icon: Motorbike,
-                  },
-                  {
-                    id: 'CARRO' as const,
-                    label: 'Carro',
-                    value: carroKmDraft,
-                    setValue: setCarroKmDraft,
-                    effective: effectiveVehicleLimits.veiculoKmCarro,
-                    presets: [7, 9, 12, 15],
-                    accent: 'text-indigo-700 bg-indigo-50 border-indigo-200',
-                    Icon: Car,
                   },
                 ].map(({ id, label, value, setValue, effective, presets, accent, Icon }) => {
                   const isCappedByGlobal = effective > effectiveDispatchKm;
@@ -2548,21 +2482,9 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                     </strong>
                   </p>
                   <p className="text-slate-700">
-                    Bike elétrica:{' '}
-                    <strong className="text-sky-700">
-                      {pendingGlobalCoverage.veiculoKmBikeEletrica} km
-                    </strong>
-                  </p>
-                  <p className="text-slate-700">
                     Moto:{' '}
                     <strong className="text-[#FF6A00]">
                       {pendingGlobalCoverage.veiculoKmMoto} km
-                    </strong>
-                  </p>
-                  <p className="text-slate-700">
-                    Carro:{' '}
-                    <strong className="text-indigo-700">
-                      {pendingGlobalCoverage.veiculoKmCarro} km
                     </strong>
                   </p>
                 </div>
@@ -2742,10 +2664,8 @@ export const AdmLiveMap: React.FC<AdmLiveMapProps> = ({
                       <span className="font-sans font-bold text-slate-700">
                         Alcance efetivo por veículo nesta loja:{' '}
                       </span>
-                      Bike {Math.min(storeCapPreview, effectiveVehicleLimits.veiculoKmBicicleta)} km ·
-                      Bike elét. {Math.min(storeCapPreview, effectiveVehicleLimits.veiculoKmBikeEletrica)} km ·
-                      Moto {Math.min(storeCapPreview, effectiveVehicleLimits.veiculoKmMoto)} km ·
-                      Carro {Math.min(storeCapPreview, effectiveVehicleLimits.veiculoKmCarro)} km
+                      Bicicleta {Math.min(storeCapPreview, effectiveVehicleLimits.veiculoKmBicicleta)} km ·
+                      Moto {Math.min(storeCapPreview, effectiveVehicleLimits.veiculoKmMoto)} km
                     </div>
                   );
                 })()}

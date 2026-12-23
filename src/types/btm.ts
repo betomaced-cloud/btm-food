@@ -143,11 +143,7 @@ export function getNextBrazilDayInfo(fromDayKey: string): {
   };
 }
 
-export type DriverVehicleType =
-  | 'BICICLETA'
-  | 'BIKE_ELETRICA'
-  | 'MOTO'
-  | 'CARRO';
+export type DriverVehicleType = 'BICICLETA' | 'MOTO';
 
 export const DRIVER_VEHICLE_OPTIONS: Array<{
   id: DriverVehicleType;
@@ -155,9 +151,7 @@ export const DRIVER_VEHICLE_OPTIONS: Array<{
   defaultMaxKm: number;
 }> = [
   { id: 'BICICLETA', label: 'Bicicleta', defaultMaxKm: 2 },
-  { id: 'BIKE_ELETRICA', label: 'Bike elétrica', defaultMaxKm: 4 },
   { id: 'MOTO', label: 'Moto', defaultMaxKm: 7 },
-  { id: 'CARRO', label: 'Carro', defaultMaxKm: 9 },
 ];
 
 export const DRIVER_VEHICLE_REQUESTS_CONFIG_KEY =
@@ -182,9 +176,7 @@ export interface DriverVehicleChangeRequest {
 
 export interface VehicleCoverageLimits {
   veiculoKmBicicleta: number;
-  veiculoKmBikeEletrica: number;
   veiculoKmMoto: number;
-  veiculoKmCarro: number;
 }
 
 export function normalizeVehicleCoverageKm(raw: unknown): number | null {
@@ -199,20 +191,12 @@ export function normalizeDriverVehicleType(
 ): DriverVehicleType {
   const norm = String(raw ?? 'MOTO').trim().toUpperCase();
   if (
-    norm === 'BIKE_ELETRICA' ||
-    norm.includes('ELETRICA') ||
-    norm.includes('ELÉTRICA')
-  ) {
-    return 'BIKE_ELETRICA';
-  }
-  if (
     norm === 'BICICLETA' ||
     norm.includes('BICICLETA') ||
     norm.includes('BIKE')
   ) {
     return 'BICICLETA';
   }
-  if (norm === 'CARRO' || norm.includes('CARRO')) return 'CARRO';
   return 'MOTO';
 }
 
@@ -823,9 +807,7 @@ export function getEffectiveDriverMaxKm(
       GfoodPlatformRules,
       | 'raioEntregadorKm'
       | 'veiculoKmBicicleta'
-      | 'veiculoKmBikeEletrica'
       | 'veiculoKmMoto'
-      | 'veiculoKmCarro'
     >
   > | null,
   fallbackGlobalDispatchKm?: number
@@ -1592,9 +1574,7 @@ export interface GfoodPlatformRules {
   fatorAte2kmPct: number;
   aplicarFatorAte2km: boolean;
   veiculoKmBicicleta: number;
-  veiculoKmBikeEletrica: number;
   veiculoKmMoto: number;
-  veiculoKmCarro: number;
   valorMinParcelamentoCartao: number;
   linkCobrancaMercadoPago: string;
   chovendoAgora: boolean;
@@ -1713,17 +1693,9 @@ export function parseGfoodPlatformRules(
       100,
       Math.max(0.5, Math.round((numMap.veiculo_km_bicicleta ?? 2) * 10) / 10)
     ),
-    veiculoKmBikeEletrica: Math.min(
-      100,
-      Math.max(0.5, Math.round((numMap.veiculo_km_bike_eletrica ?? 4) * 10) / 10)
-    ),
     veiculoKmMoto: Math.min(
       100,
       Math.max(0.5, Math.round((numMap.veiculo_km_moto ?? 7) * 10) / 10)
-    ),
-    veiculoKmCarro: Math.min(
-      100,
-      Math.max(0.5, Math.round((numMap.veiculo_km_carro ?? 9) * 10) / 10)
     ),
     valorMinParcelamentoCartao: Math.max(
       1,
@@ -1756,10 +1728,6 @@ export function getVehicleMaxKm(
 ): number {
   const norm = normalizeDriverVehicleType(tipoVeiculo);
   if (norm === 'BICICLETA') return rules?.veiculoKmBicicleta ?? 2;
-  if (norm === 'BIKE_ELETRICA') {
-    return rules?.veiculoKmBikeEletrica ?? 4;
-  }
-  if (norm === 'CARRO') return rules?.veiculoKmCarro ?? 9;
   return rules?.veiculoKmMoto ?? 7;
 }
 
@@ -2001,22 +1969,10 @@ export const PLATFORM_CONFIG_KEYS: Array<{
     hint: 'Padrão: 2 km via GPS.',
   },
   {
-    chave: 'veiculo_km_bike_eletrica',
-    defaultValor: '4',
-    label: 'Distância máxima da loja — Bike elétrica (km)',
-    hint: 'Padrão: 4 km via GPS.',
-  },
-  {
     chave: 'veiculo_km_moto',
     defaultValor: '7',
     label: 'Distância máxima da loja — Moto (km)',
     hint: 'Padrão: 7 km via GPS.',
-  },
-  {
-    chave: 'veiculo_km_carro',
-    defaultValor: '9',
-    label: 'Distância máxima da loja — Carro (km)',
-    hint: 'Padrão: 9 km via GPS.',
   },
   {
     chave: 'valor_min_parcelamento_cartao',
@@ -4055,9 +4011,7 @@ export const DRIVER_SIGNUP_VEHICLE_OPTIONS: Array<{
   defaultMaxKm: number;
 }> = [
   { id: 'BICICLETA', label: 'Bicicleta', defaultMaxKm: 2 },
-  { id: 'BIKE_ELETRICA', label: 'Bike elétrica', defaultMaxKm: 4 },
   { id: 'MOTO', label: 'Moto', defaultMaxKm: 7 },
-  { id: 'CARRO', label: 'Carro', defaultMaxKm: 9 },
 ];
 
 export const DELIVERY_AUTO_CONFIRM_MS = 3 * 60 * 60 * 1000; // 3 horas

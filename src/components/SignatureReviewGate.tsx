@@ -60,8 +60,7 @@ export const SignatureReviewGate: React.FC<SignatureReviewGateProps> = ({
   const isLoja = review.portal === 'LOJA';
   const vehicleUpper = String(review.tipoVeiculo ?? '').toUpperCase();
   const requiresVehicleDocs =
-    review.portal === 'ENTREGADOR' &&
-    (vehicleUpper === 'MOTO' || vehicleUpper === 'CARRO');
+    review.portal === 'ENTREGADOR' && vehicleUpper === 'MOTO';
   const isPendencia = review.status === 'PENDENCIA_ASSINATURA';
 
   const [termoDataUrl, setTermoDataUrl] = useState('');

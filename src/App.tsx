@@ -3890,23 +3890,18 @@ const BtmfoodWorkspace: React.FC = () => {
       }
       if (
         signupForm.tipoVeiculo !== 'BICICLETA' &&
-        signupForm.tipoVeiculo !== 'BIKE_ELETRICA' &&
-        signupForm.tipoVeiculo !== 'MOTO' &&
-        signupForm.tipoVeiculo !== 'CARRO'
+        signupForm.tipoVeiculo !== 'MOTO'
       ) {
-        setPortalFormError(
-          'Selecione o meio de entrega: Bicicleta, Bike elétrica, Moto ou Carro.'
-        );
+        setPortalFormError('Selecione o meio de entrega: Bicicleta ou Moto.');
         return;
       }
-      if (signupForm.tipoVeiculo === 'MOTO' || signupForm.tipoVeiculo === 'CARRO') {
-        const vehicleDocLabel = signupForm.tipoVeiculo === 'CARRO' ? 'Carro' : 'Moto';
+      if (signupForm.tipoVeiculo === 'MOTO') {
         if (!signupForm.cnhArquivoDataUrl) {
-          setPortalFormError(`Para entrega de ${vehicleDocLabel}, envie a CNH.`);
+          setPortalFormError('Para entrega de Moto, envie a CNH.');
           return;
         }
         if (!signupForm.crlvArquivoDataUrl) {
-          setPortalFormError(`Para entrega de ${vehicleDocLabel}, envie o CRLV do veículo.`);
+          setPortalFormError('Para entrega de Moto, envie o CRLV do veículo.');
           return;
         }
       }
@@ -4001,23 +3996,19 @@ const BtmfoodWorkspace: React.FC = () => {
       rgIdentidadeNome:
         portal === 'LOJA' ? signupForm.rgIdentidadeNome : undefined,
       cnhArquivoDataUrl:
-        portal === 'ENTREGADOR' &&
-        (signupForm.tipoVeiculo === 'MOTO' || signupForm.tipoVeiculo === 'CARRO')
+        portal === 'ENTREGADOR' && signupForm.tipoVeiculo === 'MOTO'
           ? signupForm.cnhArquivoDataUrl
           : undefined,
       cnhArquivoNome:
-        portal === 'ENTREGADOR' &&
-        (signupForm.tipoVeiculo === 'MOTO' || signupForm.tipoVeiculo === 'CARRO')
+        portal === 'ENTREGADOR' && signupForm.tipoVeiculo === 'MOTO'
           ? signupForm.cnhArquivoNome
           : undefined,
       crlvArquivoDataUrl:
-        portal === 'ENTREGADOR' &&
-        (signupForm.tipoVeiculo === 'MOTO' || signupForm.tipoVeiculo === 'CARRO')
+        portal === 'ENTREGADOR' && signupForm.tipoVeiculo === 'MOTO'
           ? signupForm.crlvArquivoDataUrl
           : undefined,
       crlvArquivoNome:
-        portal === 'ENTREGADOR' &&
-        (signupForm.tipoVeiculo === 'MOTO' || signupForm.tipoVeiculo === 'CARRO')
+        portal === 'ENTREGADOR' && signupForm.tipoVeiculo === 'MOTO'
           ? signupForm.crlvArquivoNome
           : undefined,
       deviceId: portal === 'ENTREGADOR' ? getDeviceId() : undefined,
@@ -7876,7 +7867,7 @@ const BtmfoodWorkspace: React.FC = () => {
                               <label className="block text-xs font-bold text-[#FF6A00]">
                                 Selecione o meio de entrega *
                               </label>
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              <div className="grid grid-cols-2 gap-2">
                                 {DRIVER_SIGNUP_VEHICLE_OPTIONS.map((opt) => {
                                   const selected =
                                     signupForm.tipoVeiculo === opt.id;
@@ -7903,15 +7894,10 @@ const BtmfoodWorkspace: React.FC = () => {
                               </div>
                             </div>
 
-                            {(signupForm.tipoVeiculo === 'MOTO' ||
-                              signupForm.tipoVeiculo === 'CARRO') && (
+                            {signupForm.tipoVeiculo === 'MOTO' && (
                               <div className="sm:col-span-2 rounded-2xl border-2 border-[#FFD6BA] bg-[#FFF8F3] p-3.5 space-y-2.5">
                                 <p className="text-xs font-extrabold text-[#FF6A00]">
-                                  Documentos obrigatórios para{' '}
-                                  {signupForm.tipoVeiculo === 'CARRO'
-                                    ? 'Carro'
-                                    : 'Moto'}{' '}
-                                  (CNH e CRLV) *
+                                  Documentos obrigatórios para Moto (CNH e CRLV) *
                                 </p>
                                 <label className="block space-y-1">
                                   <span className="text-[11px] font-bold text-neutral-700">
@@ -7953,11 +7939,7 @@ const BtmfoodWorkspace: React.FC = () => {
 
                                 <label className="block space-y-1">
                                   <span className="text-[11px] font-bold text-neutral-700">
-                                    Subir CRLV do{' '}
-                                    {signupForm.tipoVeiculo === 'CARRO'
-                                      ? 'Carro'
-                                      : 'Veículo'}{' '}
-                                    (foto ou PDF) *
+                                    Subir CRLV da Moto (foto ou PDF) *
                                   </span>
                                   <input
                                     type="file"

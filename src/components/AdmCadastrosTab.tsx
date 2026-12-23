@@ -598,7 +598,7 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
       const veh = String(
         selectedProfile.entregador?.tipoVeiculo || rev?.tipoVeiculo || ''
       ).toUpperCase();
-      const needsVehDocs = veh === 'MOTO' || veh === 'CARRO';
+      const needsVehDocs = veh === 'MOTO';
       docs.push(
         {
           id: 'termo',

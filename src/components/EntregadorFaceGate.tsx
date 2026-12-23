@@ -26,8 +26,6 @@ import entregadorMotoboyBg from '../assets/images/entregador_motoboy_btm_1797771
 
 const VEHICLE_OPTIONS: Array<{ id: DriverVehicleType; label: string }> = [
   { id: 'MOTO', label: 'Moto' },
-  { id: 'CARRO', label: 'Carro' },
-  { id: 'BIKE_ELETRICA', label: 'Bike elétrica' },
   { id: 'BICICLETA', label: 'Bicicleta' },
 ];
 

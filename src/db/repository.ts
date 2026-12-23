@@ -86,12 +86,14 @@ import {
   fromCents,
   generateRandomBtmPixKey,
   getBrazilDateKey,
+  getDriverVehicleDisplayLabel,
   getEffectiveDriverMaxKm,
   getLojaFreteProprio,
   getNextBrazilDayInfo,
   type GfoodPlatformRules,
   getPlatformPixConfig,
   getVehicleMaxKm,
+  normalizeDriverVehicleType,
   isAguaEGasCategory,
   isDeliveryCategory,
   isEmailLikePixKey,
@@ -2150,9 +2152,7 @@ const PUBLIC_CATALOG_ALLOWED_CONFIG_KEYS = new Set([
   'cobertura_entrega_km',
   'raio_entregador_km',
   'veiculo_km_bicicleta',
-  'veiculo_km_bike_eletrica',
   'veiculo_km_moto',
-  'veiculo_km_carro',
   'raio_cliente_padrao_km',
   'raio_cliente_capital_km',
   'limite_peso_supermercado_kg',
@@ -3014,7 +3014,7 @@ export async function createEntregador(input: {
     const trustedDevices =
       input.deviceId && input.deviceId.trim() ? [input.deviceId.trim()] : [];
     const now = new Date();
-    const resolvedVehicleType = String(input.tipoVeiculo || 'MOTO').trim().toUpperCase();
+    const resolvedVehicleType = normalizeDriverVehicleType(input.tipoVeiculo || input.veiculo);
     const fallbackLabel = isAdmCreated ? 'Não informado' : 'A informar';
 
     const [created] = await db
@@ -3039,7 +3039,7 @@ export async function createEntregador(input: {
         estado:
           String(input.estado ?? '').trim().toUpperCase() ||
           (isAdmCreated ? 'Não informado' : ''),
-        veiculo: String(input.veiculo ?? '').trim() || 'Moto',
+        veiculo: getDriverVehicleDisplayLabel(resolvedVehicleType, input.veiculo),
         tipoVeiculo: resolvedVehicleType,
         fotoRosto: normalizedFotoRosto,
         dispositivosConfiaveis: trustedDevices,

@@ -137,7 +137,7 @@ export const entregadores = pgTable('entregadores', {
   cidade: text('cidade').notNull().default(''),
   estado: text('estado').notNull().default(''),
   veiculo: text('veiculo').notNull().default('Moto'),
-  tipoVeiculo: text('tipo_veiculo').notNull().default('MOTO'), // BICICLETA | BIKE_ELETRICA | MOTO | CARRO
+  tipoVeiculo: text('tipo_veiculo').notNull().default('MOTO'), // BICICLETA | MOTO
   distanciaMaxKm: doublePrecision('distancia_max_km').notNull().default(7),
   fotoRosto: text('foto_rosto').notNull().default(''),
   dispositivosConfiaveis: jsonb('dispositivos_confiaveis')

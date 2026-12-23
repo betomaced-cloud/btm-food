@@ -98,7 +98,9 @@ import {
   WALLET_TOPUPS_CONFIG_KEY,
   type WalletTopUpPayment,
   fromCents,
+  getDriverVehicleDisplayLabel,
   getVehicleMaxKm,
+  normalizeDriverVehicleType,
   isAguaEGasCategory,
   isMercadoPagoProdToken,
   isMercadoPagoTestToken,
@@ -684,7 +686,7 @@ export async function portalSignup(input: {
     );
     if (!vehicleMeta) {
       throw new ValidationError(
-        'Selecione um meio de entrega válido: Bicicleta, Bike elétrica ou Moto.'
+        'Selecione um meio de entrega válido: Bicicleta ou Moto.'
       );
     }
 
@@ -3317,10 +3319,11 @@ export async function updateEntregadorVehicle(input: {
 
   const allConfigs = await db.select().from(configuracoes);
   const rules = parseGfoodPlatformRules(allConfigs);
-  const normType = String(input.tipoVeiculo || 'MOTO').trim().toUpperCase();
+  const normType = normalizeDriverVehicleType(input.tipoVeiculo);
   const vehicleMeta =
     DRIVER_VEHICLE_OPTIONS.find((v) => v.id === normType) ??
-    DRIVER_VEHICLE_OPTIONS[2];
+    DRIVER_VEHICLE_OPTIONS.find((v) => v.id === 'MOTO') ??
+    DRIVER_VEHICLE_OPTIONS[0];
   const maxKm = getVehicleMaxKm(vehicleMeta.id, rules);
 
   const [updated] = await db
@@ -6059,9 +6062,9 @@ export async function updateEntregadorAdmin(
 
   const allConfigs = await db.select().from(configuracoes);
   const rules = parseGfoodPlatformRules(allConfigs);
-  const nextTipo = input.tipoVeiculo
-    ? String(input.tipoVeiculo).trim().toUpperCase()
-    : existing.tipoVeiculo;
+  const nextTipo = normalizeDriverVehicleType(
+    input.tipoVeiculo || existing.tipoVeiculo
+  );
   const maxKm = getVehicleMaxKm(nextTipo, rules);
 
   if (typeof input.cidade === 'string' && !input.cidade.trim()) {
@@ -6082,9 +6085,7 @@ export async function updateEntregadorAdmin(
       ...(typeof input.estado === 'string'
         ? { estado: input.estado.trim().toUpperCase() }
         : {}),
-      ...(typeof input.veiculo === 'string' && input.veiculo.trim()
-        ? { veiculo: input.veiculo.trim() }
-        : {}),
+      veiculo: getDriverVehicleDisplayLabel(nextTipo, input.veiculo),
       tipoVeiculo: nextTipo,
       distanciaMaxKm: maxKm,
       ...(typeof input.cnh === 'string' ? { cnh: input.cnh.trim() } : {}),

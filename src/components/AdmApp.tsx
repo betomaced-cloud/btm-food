@@ -4878,18 +4878,14 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               dispatchRadiusKm={admPlatformRules.raioEntregadorKm}
               vehicleCoverageKm={{
                 veiculoKmBicicleta: admPlatformRules.veiculoKmBicicleta,
-                veiculoKmBikeEletrica: admPlatformRules.veiculoKmBikeEletrica,
                 veiculoKmMoto: admPlatformRules.veiculoKmMoto,
-                veiculoKmCarro: admPlatformRules.veiculoKmCarro,
               }}
               canEditCoverage={isMainAdmin}
               onSaveCoverageKm={async ({
                 raioEntregadorKm,
                 coberturaEntregaKm,
                 veiculoKmBicicleta,
-                veiculoKmBikeEletrica,
                 veiculoKmMoto,
-                veiculoKmCarro,
                 pin,
               }) => {
                 await apiFetch('/api/configuracoes', {
@@ -4910,16 +4906,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                         valor: String(veiculoKmBicicleta),
                       },
                       {
-                        chave: 'veiculo_km_bike_eletrica',
-                        valor: String(veiculoKmBikeEletrica),
-                      },
-                      {
                         chave: 'veiculo_km_moto',
                         valor: String(veiculoKmMoto),
-                      },
-                      {
-                        chave: 'veiculo_km_carro',
-                        valor: String(veiculoKmCarro),
                       },
                     ],
                   }),
@@ -4927,7 +4915,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                 await onRefresh();
                 onNotify(
                   'ok',
-                  `Cobertura salva: teto ${raioEntregadorKm} km · radar ${coberturaEntregaKm} km · Bike ${veiculoKmBicicleta} km · Bike elét. ${veiculoKmBikeEletrica} km · Moto ${veiculoKmMoto} km · Carro ${veiculoKmCarro} km.`
+                  `Cobertura salva: teto ${raioEntregadorKm} km · radar ${coberturaEntregaKm} km · Bicicleta ${veiculoKmBicicleta} km · Moto ${veiculoKmMoto} km.`
                 );
               }}
               onSaveStoreCoverageKm={async ({

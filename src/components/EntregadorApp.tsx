@@ -769,7 +769,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     if (!activeEntregador) return;
     const firstDifferent =
       DRIVER_VEHICLE_OPTIONS.find((opt) => opt.id !== activeVehicleType)?.id ??
-      'CARRO';
+      (activeVehicleType === 'MOTO' ? 'BICICLETA' : 'MOTO');
     setVehicleReqTarget(firstDifferent);
     setVehicleReqMotivo('');
     setVehicleReqError(null);

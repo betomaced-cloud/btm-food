@@ -2388,9 +2388,7 @@ export async function executeFirestoreApi<T = unknown>(
     const safeItems = rawItems.filter((it) => it.chave !== CAIXA_PIN_CONFIG_KEY);
     const vehicleCoverageKeys = new Set([
       'veiculo_km_bicicleta',
-      'veiculo_km_bike_eletrica',
       'veiculo_km_moto',
-      'veiculo_km_carro',
     ]);
     const coverageKeys = new Set([
       'raio_entregador_km',
@@ -2431,9 +2429,7 @@ export async function executeFirestoreApi<T = unknown>(
         raio_entregador_km: 'Teto entregador',
         cobertura_entrega_km: 'Radar lojas',
         veiculo_km_bicicleta: 'Bicicleta',
-        veiculo_km_bike_eletrica: 'Bike elétrica',
         veiculo_km_moto: 'Moto',
-        veiculo_km_carro: 'Carro',
       };
       const summary = coverageItems
         .map((it) => `${keyLabels[it.chave] ?? it.chave}: ${it.valor} km`)

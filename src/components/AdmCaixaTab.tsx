@@ -409,14 +409,8 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const [veiculoKmBicicletaInput, setVeiculoKmBicicletaInput] = useState(
     String(admPlatformRules.veiculoKmBicicleta)
   );
-  const [veiculoKmBikeEletricaInput, setVeiculoKmBikeEletricaInput] = useState(
-    String(admPlatformRules.veiculoKmBikeEletrica)
-  );
   const [veiculoKmMotoInput, setVeiculoKmMotoInput] = useState(
     String(admPlatformRules.veiculoKmMoto)
-  );
-  const [veiculoKmCarroInput, setVeiculoKmCarroInput] = useState(
-    String(admPlatformRules.veiculoKmCarro)
   );
   const [coveragePinInput, setCoveragePinInput] = useState('');
 
@@ -424,16 +418,12 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     setRaioEntregadorKmInput(String(admPlatformRules.raioEntregadorKm));
     setCoberturaEntregaKmInput(String(admPlatformRules.coberturaEntregaKm));
     setVeiculoKmBicicletaInput(String(admPlatformRules.veiculoKmBicicleta));
-    setVeiculoKmBikeEletricaInput(String(admPlatformRules.veiculoKmBikeEletrica));
     setVeiculoKmMotoInput(String(admPlatformRules.veiculoKmMoto));
-    setVeiculoKmCarroInput(String(admPlatformRules.veiculoKmCarro));
   }, [
     admPlatformRules.raioEntregadorKm,
     admPlatformRules.coberturaEntregaKm,
     admPlatformRules.veiculoKmBicicleta,
-    admPlatformRules.veiculoKmBikeEletrica,
     admPlatformRules.veiculoKmMoto,
-    admPlatformRules.veiculoKmCarro,
   ]);
 
   // Taxa do Entregador do App (Taxa inicial + Valor por Km, igual ao app da loja)
@@ -1404,9 +1394,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
     const entKm = Number(raioEntregadorKmInput.replace(',', '.').trim());
     const cobKm = Number(coberturaEntregaKmInput.replace(',', '.').trim());
     const bikeKm = normalizeVehicleCoverageKm(veiculoKmBicicletaInput);
-    const ebikeKm = normalizeVehicleCoverageKm(veiculoKmBikeEletricaInput);
     const motoKm = normalizeVehicleCoverageKm(veiculoKmMotoInput);
-    const carroKm = normalizeVehicleCoverageKm(veiculoKmCarroInput);
     if (!Number.isFinite(entKm) || entKm < 1 || entKm > 100) {
       onNotify('err', 'Informe uma distância válida para o entregador entre 1 e 100 km.');
       return;
@@ -1415,15 +1403,10 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
       onNotify('err', 'Informe uma distância de cobertura válida entre 1 e 100 km.');
       return;
     }
-    if (
-      bikeKm === null ||
-      ebikeKm === null ||
-      motoKm === null ||
-      carroKm === null
-    ) {
+    if (bikeKm === null || motoKm === null) {
       onNotify(
         'err',
-        'Informe um alcance válido entre 0,5 e 100 km para Bicicleta, Bike elétrica, Moto e Carro.'
+        'Informe um alcance válido entre 0,5 e 100 km para Bicicleta e Moto.'
       );
       return;
     }
@@ -1454,21 +1437,13 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 valor: String(bikeKm),
               },
               {
-                chave: 'veiculo_km_bike_eletrica',
-                valor: String(ebikeKm),
-              },
-              {
                 chave: 'veiculo_km_moto',
                 valor: String(motoKm),
-              },
-              {
-                chave: 'veiculo_km_carro',
-                valor: String(carroKm),
               },
             ],
           }),
         }),
-      `Cobertura atualizada: teto ${roundedEnt} km · radar ${roundedCob} km · Bike ${bikeKm} km · Bike elét. ${ebikeKm} km · Moto ${motoKm} km · Carro ${carroKm} km.`
+      `Cobertura atualizada: teto ${roundedEnt} km · radar ${roundedCob} km · Bicicleta ${bikeKm} km · Moto ${motoKm} km.`
     );
     if (saved) {
       setCoveragePinInput('');
@@ -2430,10 +2405,10 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   Alcance separado por Veículo (km)
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Separa a distância máxima de entrega para Bicicleta, Bike elétrica, Moto e Carro (sincronizado com a aba Map).
+                  Separa a distância máxima de entrega para Bicicleta e Moto (sincronizado com a aba Map).
                 </p>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[11px] font-bold text-emerald-800 mb-1">
                     Bicicleta (km) *
@@ -2450,21 +2425,6 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-sky-800 mb-1">
-                    Bike elétrica (km) *
-                  </label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0.5"
-                    max="100"
-                    required
-                    value={veiculoKmBikeEletricaInput}
-                    onChange={(e) => setVeiculoKmBikeEletricaInput(e.target.value)}
-                    className="w-full h-9 px-2.5 rounded-lg border border-sky-200 bg-white text-sm font-mono-num font-extrabold focus:outline-none focus:border-sky-600"
-                  />
-                </div>
-                <div>
                   <label className="block text-[11px] font-bold text-[#C84A00] mb-1">
                     Moto (km) *
                   </label>
@@ -2477,21 +2437,6 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                     value={veiculoKmMotoInput}
                     onChange={(e) => setVeiculoKmMotoInput(e.target.value)}
                     className="w-full h-9 px-2.5 rounded-lg border border-orange-200 bg-white text-sm font-mono-num font-extrabold focus:outline-none focus:border-[#FF6A00]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-indigo-800 mb-1">
-                    Carro (km) *
-                  </label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0.5"
-                    max="100"
-                    required
-                    value={veiculoKmCarroInput}
-                    onChange={(e) => setVeiculoKmCarroInput(e.target.value)}
-                    className="w-full h-9 px-2.5 rounded-lg border border-indigo-200 bg-white text-sm font-mono-num font-extrabold focus:outline-none focus:border-indigo-600"
                   />
                 </div>
               </div>
