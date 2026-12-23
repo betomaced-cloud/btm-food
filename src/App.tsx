@@ -10044,6 +10044,7 @@ const BtmfoodWorkspace: React.FC = () => {
         })()}
         myTickets={(data?.chamadosSuporte ?? []).filter((t) => {
           if (t.origem !== supportModal.origem) return false;
+          if (t.uid && firebaseUid) return t.uid === firebaseUid;
           const targetName = supportModal.nome.trim().toLowerCase();
           if (!targetName) return false;
           return t.remetenteNome.trim().toLowerCase() === targetName;

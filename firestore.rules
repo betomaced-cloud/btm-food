@@ -639,6 +639,10 @@ service cloud.firestore {
           'remetenteNome',
           'remetente',
           'nome',
+          'remetenteUid',
+          'clienteUid',
+          'lojaUid',
+          'entregadorUid',
           'mensagem',
           'createdAt'
         ]) &&
@@ -648,9 +652,30 @@ service cloud.firestore {
         isOptStrLen(data, 'remetenteNome', 140) &&
         isOptStrLen(data, 'remetente', 40) &&
         isOptStrLen(data, 'nome', 140) &&
+        isOptStrLen(data, 'remetenteUid', 128) &&
+        isOptStrLen(data, 'clienteUid', 128) &&
+        isOptStrLen(data, 'lojaUid', 128) &&
+        isOptStrLen(data, 'entregadorUid', 128) &&
         isStrLen(data.mensagem, 1, 1000) &&
         isStrLen(data.createdAt, 1, 64)
       );
+    }
+
+    function matchesPedidoChatParticipants(data) {
+      return data.pedidoId is int &&
+        exists(/databases/$(database)/documents/pedidos/$(string(data.pedidoId))) &&
+        (!('clienteUid' in data) || data.clienteUid == null || (
+          'clienteUid' in get(/databases/$(database)/documents/pedidos/$(string(data.pedidoId))).data &&
+          data.clienteUid == get(/databases/$(database)/documents/pedidos/$(string(data.pedidoId))).data.clienteUid
+        )) &&
+        (!('lojaUid' in data) || data.lojaUid == null || (
+          'lojaUid' in get(/databases/$(database)/documents/pedidos/$(string(data.pedidoId))).data &&
+          data.lojaUid == get(/databases/$(database)/documents/pedidos/$(string(data.pedidoId))).data.lojaUid
+        )) &&
+        (!('entregadorUid' in data) || data.entregadorUid == null || (
+          'entregadorUid' in get(/databases/$(database)/documents/pedidos/$(string(data.pedidoId))).data &&
+          data.entregadorUid == get(/databases/$(database)/documents/pedidos/$(string(data.pedidoId))).data.entregadorUid
+        ));
     }
 
     function isPedidoChatParticipant(pedidoIdInt) {
@@ -748,6 +773,7 @@ service cloud.firestore {
         data.id is int &&
         isStrLen(data.origem, 1, 32) &&
         isStrLen(data.status, 1, 32) &&
+        isOptStrLen(data, 'uid', 128) &&
         isOptStrLen(data, 'mensagem', 2000)
       );
     }
@@ -1371,10 +1397,20 @@ service cloud.firestore {
         isAdmin() ||
         ('pedidoId' in existing() && isPedidoChatParticipant(existing().pedidoId))
       );
-      allow list: if isSignedIn();
+      allow list: if isAdmin() || (
+        isSignedIn() && (
+          ('clienteUid' in existing() && existing().clienteUid == request.auth.uid) ||
+          ('lojaUid' in existing() && existing().lojaUid == request.auth.uid) ||
+          ('entregadorUid' in existing() && existing().entregadorUid == request.auth.uid) ||
+          ('remetenteUid' in existing() && existing().remetenteUid == request.auth.uid)
+        )
+      );
       allow create: if isValidId(mensagemId) && isSignedIn() && isValidPedidoMensagem(incoming()) && (
-        isAdmin() ||
-        isPedidoChatParticipant(incoming().pedidoId)
+        isAdmin() || (
+          isPedidoChatParticipant(incoming().pedidoId) &&
+          matchesPedidoChatParticipants(incoming()) &&
+          ('remetenteUid' in incoming() && incoming().remetenteUid == request.auth.uid)
+        )
       );
       allow update, delete: if isValidId(mensagemId) && isAdmin();
     }
@@ -1414,12 +1450,34 @@ service cloud.firestore {
     }
 
     match /notificacoes/{notificacaoId} {
-      allow get: if isValidId(notificacaoId) && isSignedIn();
-      allow list: if isSignedIn();
-      allow create: if isValidId(notificacaoId) && isSignedIn() && isValidNotificacao(incoming());
-      allow update: if isValidId(notificacaoId) && isSignedIn() && isValidNotificacao(incoming()) && (
+      allow get: if isValidId(notificacaoId) && (
         isAdmin() ||
-        incoming().diff(existing()).affectedKeys().hasOnly(['lida', 'updatedAt'])
+        (isSignedIn() && (existing().portal == 'ALL' || isNotificacaoOwner(existing())))
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && (
+          existing().portal == 'ALL' ||
+          (
+            'targetId' in existing() &&
+            existing().targetId is int &&
+            existing().targetId > 0 && (
+              existing().targetId == getCallerPortalId('CLIENTE') ||
+              existing().targetId == getCallerPortalId('LOJA') ||
+              existing().targetId == getCallerPortalId('ENTREGADOR')
+            )
+          )
+        )
+      );
+      allow create: if isValidId(notificacaoId) && isSignedIn() && isValidNotificacao(incoming()) && (
+        isAdmin() ||
+        isNotificacaoOwner(incoming()) ||
+        incoming().portal == 'ADM'
+      );
+      allow update: if isValidId(notificacaoId) && isSignedIn() && isValidNotificacao(incoming()) && (
+        isAdmin() || (
+          incoming().diff(existing()).affectedKeys().hasOnly(['lida', 'updatedAt']) &&
+          (existing().portal == 'ALL' || isNotificacaoOwner(existing()))
+        )
       );
       allow delete: if isValidId(notificacaoId) && (isAdmin() || isNotificacaoOwner(existing()));
     }
@@ -1451,9 +1509,20 @@ service cloud.firestore {
     }
 
     match /chamadosSuporte/{chamadoId} {
-      allow get: if isValidId(chamadoId) && isSignedIn();
-      allow list: if isSignedIn();
-      allow create: if isValidId(chamadoId) && isSignedIn() && isValidChamadoSuporte(incoming());
+      allow get: if isValidId(chamadoId) && (
+        isAdmin() ||
+        (isSignedIn() && 'uid' in existing() && existing().uid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && 'uid' in existing() && existing().uid == request.auth.uid
+      );
+      allow create: if isValidId(chamadoId) && isSignedIn() && isValidChamadoSuporte(incoming()) && (
+        isAdmin() || (
+          'uid' in incoming() &&
+          incoming().uid == request.auth.uid &&
+          incoming().status in ['ABERTO', 'RESOLVIDO']
+        )
+      );
       allow update: if isValidId(chamadoId) && isAdmin() && isValidChamadoSuporte(incoming());
       allow delete: if isValidId(chamadoId) && isAdmin();
     }

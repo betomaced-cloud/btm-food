@@ -330,6 +330,14 @@ export async function loadBootstrapFromFirestore(
 
   const reads = await Promise.allSettled(
     collectionsToRead.map(async (colName) => {
+      if (
+        !canTryAdm &&
+        (colName === 'pedidoMensagens' ||
+          colName === 'notificacoes' ||
+          colName === 'chamadosSuporte')
+      ) {
+        return { colName, snap: null };
+      }
       if (colName === 'clientes' && !canTryAdm) {
         if (portalHint === 'LOJA' || portalHint === 'ENTREGADOR') {
           return { colName, snap: null };
@@ -534,6 +542,88 @@ export async function loadBootstrapFromFirestore(
       bootstrap.pedidos = mapCollectionDocs(
         mergeDedupDocs(docArrays)
       ) as unknown as BootstrapData['pedidos'];
+
+      // Carrega mensagens, notificações e chamados SOMENTE do próprio usuário (consultas isoladas por UID/targetId)
+      const scopedAuxResults = await Promise.allSettled([
+        curUid
+          ? getDocs(
+              query(
+                collection(db, 'chamadosSuporte'),
+                where('uid', '==', curUid),
+                limit(100)
+              )
+            )
+          : Promise.resolve(null),
+        getDocs(
+          query(
+            collection(db, 'notificacoes'),
+            where('portal', '==', 'ALL'),
+            limit(100)
+          )
+        ),
+        resolvedTargetId
+          ? getDocs(
+              query(
+                collection(db, 'notificacoes'),
+                where('targetId', '==', resolvedTargetId),
+                limit(100)
+              )
+            )
+          : Promise.resolve(null),
+        ...(curUid
+          ? [
+              getDocs(
+                query(
+                  collection(db, 'pedidoMensagens'),
+                  where(
+                    effectivePortal === 'LOJA'
+                      ? 'lojaUid'
+                      : effectivePortal === 'ENTREGADOR'
+                      ? 'entregadorUid'
+                      : 'clienteUid',
+                    '==',
+                    curUid
+                  ),
+                  limit(200)
+                )
+              ),
+              getDocs(
+                query(
+                  collection(db, 'pedidoMensagens'),
+                  where('remetenteUid', '==', curUid),
+                  limit(200)
+                )
+              ),
+            ]
+          : []),
+      ]);
+
+      const supRes = scopedAuxResults[0];
+      if (supRes?.status === 'fulfilled' && supRes.value) {
+        bootstrap.chamadosSuporte = mapCollectionDocs(
+          supRes.value.docs
+        ) as unknown as BootstrapData['chamadosSuporte'];
+      }
+      const notifArrays: QueryDocumentSnapshot<DocumentData>[][] = [];
+      if (scopedAuxResults[1]?.status === 'fulfilled' && scopedAuxResults[1].value) {
+        notifArrays.push(scopedAuxResults[1].value.docs);
+      }
+      if (scopedAuxResults[2]?.status === 'fulfilled' && scopedAuxResults[2].value) {
+        notifArrays.push(scopedAuxResults[2].value.docs);
+      }
+      bootstrap.notificacoes = mapCollectionDocs(
+        mergeDedupDocs(notifArrays)
+      ) as unknown as BootstrapData['notificacoes'];
+
+      const msgArrays: QueryDocumentSnapshot<DocumentData>[][] = [];
+      for (const extra of scopedAuxResults.slice(3)) {
+        if (extra.status === 'fulfilled' && extra.value) {
+          msgArrays.push(extra.value.docs);
+        }
+      }
+      bootstrap.pedidoMensagens = mapCollectionDocs(
+        mergeDedupDocs(msgArrays)
+      ) as unknown as BootstrapData['pedidoMensagens'];
     }
   } catch (err) {
     console.warn(
@@ -1342,54 +1432,138 @@ export function subscribeRealtimeOrderSync(
 
   if (handlers.onPedidoMensagens) {
     const onPedidoMensagens = handlers.onPedidoMensagens;
-    const q = query(collection(db, 'pedidoMensagens'), limit(300));
-    unsubs.push(
-      onSnapshot(
-        q,
-        (snap) => {
-          if (disposed) return;
-          onPedidoMensagens(
-            mapCollectionDocs(snap.docs) as unknown as BootstrapData['pedidoMensagens']
-          );
-        },
-        (err) => {
-          console.warn(
-            'Firestore realtime pedidoMensagens listener warning:',
-            JSON.stringify(
-              buildFirestoreErrorInfo(
-                err,
-                OperationType.LIST,
-                'pedidoMensagens'
+    const isAdmRealtime = handlers.isAdm === true || handlers.portalHint === 'ADM';
+    const uid = auth.currentUser?.uid?.trim() || '';
+
+    if (isAdmRealtime) {
+      const q = query(collection(db, 'pedidoMensagens'), limit(300));
+      unsubs.push(
+        onSnapshot(
+          q,
+          (snap) => {
+            if (disposed) return;
+            onPedidoMensagens(
+              mapCollectionDocs(snap.docs) as unknown as BootstrapData['pedidoMensagens']
+            );
+          },
+          (err) => {
+            console.warn(
+              'Firestore realtime pedidoMensagens listener warning:',
+              JSON.stringify(
+                buildFirestoreErrorInfo(
+                  err,
+                  OperationType.LIST,
+                  'pedidoMensagens'
+                )
               )
-            )
-          );
-        }
-      )
-    );
+            );
+          }
+        )
+      );
+    } else if (uid) {
+      const roleUidField =
+        handlers.portalHint === 'LOJA'
+          ? 'lojaUid'
+          : handlers.portalHint === 'ENTREGADOR'
+          ? 'entregadorUid'
+          : 'clienteUid';
+      const buckets = new Map<string, QueryDocumentSnapshot<DocumentData>[]>();
+      const emitMergedMsgs = () => {
+        if (disposed) return;
+        const merged = mergeDedupDocs(Array.from(buckets.values()));
+        const list = mapCollectionDocs(merged) as unknown as BootstrapData['pedidoMensagens'];
+        list.sort((a, b) => (Date.parse(a.createdAt || '') || 0) - (Date.parse(b.createdAt || '') || 0));
+        onPedidoMensagens(list);
+      };
+      const queries: Array<[string, Query<DocumentData>]> = [
+        [roleUidField, query(collection(db, 'pedidoMensagens'), where(roleUidField, '==', uid), limit(200))],
+        ['remetenteUid', query(collection(db, 'pedidoMensagens'), where('remetenteUid', '==', uid), limit(200))],
+      ];
+      for (const [key, q] of queries) {
+        unsubs.push(
+          onSnapshot(
+            q,
+            (snap) => {
+              buckets.set(key, snap.docs);
+              emitMergedMsgs();
+            },
+            (err) => {
+              console.warn(
+                'Firestore realtime pedidoMensagens scoped listener warning:',
+                JSON.stringify(
+                  buildFirestoreErrorInfo(err, OperationType.LIST, 'pedidoMensagens')
+                )
+              );
+            }
+          )
+        );
+      }
+    }
   }
 
   if (handlers.onNotificacoes) {
     const onNotificacoes = handlers.onNotificacoes;
-    const q = query(collection(db, 'notificacoes'), limit(150));
-    unsubs.push(
-      onSnapshot(
-        q,
-        (snap) => {
-          if (disposed) return;
-          onNotificacoes(
-            mapCollectionDocs(snap.docs) as unknown as BootstrapData['notificacoes']
-          );
-        },
-        (err) => {
-          console.warn(
-            'Firestore realtime notificacoes listener warning:',
-            JSON.stringify(
-              buildFirestoreErrorInfo(err, OperationType.LIST, 'notificacoes')
-            )
-          );
-        }
-      )
-    );
+    const isAdmRealtime = handlers.isAdm === true || handlers.portalHint === 'ADM';
+    if (isAdmRealtime) {
+      const q = query(collection(db, 'notificacoes'), limit(150));
+      unsubs.push(
+        onSnapshot(
+          q,
+          (snap) => {
+            if (disposed) return;
+            onNotificacoes(
+              mapCollectionDocs(snap.docs) as unknown as BootstrapData['notificacoes']
+            );
+          },
+          (err) => {
+            console.warn(
+              'Firestore realtime notificacoes listener warning:',
+              JSON.stringify(
+                buildFirestoreErrorInfo(err, OperationType.LIST, 'notificacoes')
+              )
+            );
+          }
+        )
+      );
+    } else {
+      const buckets = new Map<string, QueryDocumentSnapshot<DocumentData>[]>();
+      const emitMergedNotifs = () => {
+        if (disposed) return;
+        const merged = mergeDedupDocs(Array.from(buckets.values()));
+        onNotificacoes(
+          mapCollectionDocs(merged) as unknown as BootstrapData['notificacoes']
+        );
+      };
+      const queries: Array<[string, Query<DocumentData>]> = [
+        ['all', query(collection(db, 'notificacoes'), where('portal', '==', 'ALL'), limit(100))],
+      ];
+      const cleanTargetId = Number(handlers.targetId);
+      if (Number.isInteger(cleanTargetId) && cleanTargetId > 0) {
+        queries.push([
+          `target_${cleanTargetId}`,
+          query(collection(db, 'notificacoes'), where('targetId', '==', cleanTargetId), limit(100)),
+        ]);
+      }
+      for (const [key, q] of queries) {
+        unsubs.push(
+          onSnapshot(
+            q,
+            (snap) => {
+              buckets.set(key, snap.docs);
+              emitMergedNotifs();
+            },
+            (err) => {
+              console.warn(
+                'Firestore realtime notificacoes scoped listener warning:',
+                JSON.stringify(
+                  buildFirestoreErrorInfo(err, OperationType.LIST, 'notificacoes')
+                )
+              );
+            }
+          )
+        );
+      }
+    }
   }
 
   return () => {

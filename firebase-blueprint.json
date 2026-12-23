@@ -255,6 +255,10 @@
         "pedidoId": { "type": "integer" },
         "remetenteTipo": { "type": "string", "maxLength": 40 },
         "remetenteNome": { "type": "string", "maxLength": 140 },
+        "remetenteUid": { "type": "string", "maxLength": 128 },
+        "clienteUid": { "type": "string", "maxLength": 128 },
+        "lojaUid": { "type": "string", "maxLength": 128 },
+        "entregadorUid": { "type": "string", "maxLength": 128 },
         "mensagem": { "type": "string", "maxLength": 1000 },
         "createdAt": { "type": "string", "maxLength": 64 }
       },
@@ -332,6 +336,7 @@
       "properties": {
         "id": { "type": "integer" },
         "origem": { "type": "string", "maxLength": 32 },
+        "uid": { "type": "string", "maxLength": 128 },
         "status": { "type": "string", "maxLength": 32 },
         "mensagem": { "type": "string", "maxLength": 2000 },
         "createdAt": { "type": "string", "maxLength": 64 }

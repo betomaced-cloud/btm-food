@@ -964,6 +964,10 @@ export interface PedidoMensagem {
   pedidoId: number;
   remetenteTipo: 'CLIENTE' | 'ENTREGADOR' | 'LOJA' | 'ADM';
   remetenteNome: string;
+  remetenteUid?: string;
+  clienteUid?: string | null;
+  lojaUid?: string | null;
+  entregadorUid?: string | null;
   mensagem: string;
   createdAt: string;
 }
@@ -2897,6 +2901,7 @@ export interface Configuracao {
 export interface ChamadoSuporte {
   id: number;
   origem: 'ENTREGADOR' | 'LOJA' | 'CLIENTE';
+  uid?: string;
   remetenteNome: string;
   assunto: string;
   mensagem: string;

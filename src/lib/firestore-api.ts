@@ -838,6 +838,14 @@ export async function getConfiguracoesFirestore(): Promise<Configuracao[]> {
   return listCollection<Configuracao>('configuracoes', 200);
 }
 
+const SECRET_CONFIG_KEYS = new Set<string>([
+  'btm_caixa_pin_hash_v1',
+  'adm_master_senha_hash',
+  'btm_caixa_pin_v1',
+  'caixa_pin_seguranca',
+  'pix_privacy_random_key_v1',
+]);
+
 export async function upsertConfiguracoesFirestore(
   items: Array<{ chave: string; valor: string }>
 ): Promise<Configuracao[]> {
@@ -846,7 +854,7 @@ export async function upsertConfiguracoesFirestore(
       chave: String(it.chave ?? '').trim(),
       valor: String(it.valor ?? ''),
     }))
-    .filter((it) => it.chave.length > 0);
+    .filter((it) => it.chave.length > 0 && !SECRET_CONFIG_KEYS.has(it.chave));
 
   if (valid.length === 0) return [];
 
@@ -7197,10 +7205,37 @@ export async function executeFirestoreApi<T = unknown>(
     }
     const portalFilter = String(body.portal ?? '').toUpperCase();
     const targetFilter = body.targetId ? Number(body.targetId) : null;
-    const all = await listCollection<Notificacao>('notificacoes', 200);
+    const targetDocs: Notificacao[] = [];
+    if (callerRead.isAdm) {
+      targetDocs.push(...(await listCollection<Notificacao>('notificacoes', 200)));
+    } else {
+      const ownedIds = new Set<number>([
+        ...Array.from(callerRead.ownedClienteIds),
+        ...Array.from(callerRead.ownedLojaIds),
+        ...Array.from(callerRead.ownedEntregadorIds),
+      ]);
+      const snaps = await Promise.allSettled([
+        getDocs(query(collection(db, 'notificacoes'), where('portal', '==', 'ALL'), limit(100))),
+        ...Array.from(ownedIds).map((oid) =>
+          getDocs(query(collection(db, 'notificacoes'), where('targetId', '==', oid), limit(100)))
+        ),
+      ]);
+      const seenIds = new Set<number>();
+      for (const s of snaps) {
+        if (s.status !== 'fulfilled') continue;
+        for (const d of s.value.docs) {
+          if (d.id === '_init') continue;
+          const n = { ...(d.data() as Notificacao), id: Number((d.data() as Notificacao).id ?? d.id) };
+          if (!seenIds.has(n.id)) {
+            seenIds.add(n.id);
+            targetDocs.push(n);
+          }
+        }
+      }
+    }
     const batch = writeBatch(db);
     let count = 0;
-    for (const n of all) {
+    for (const n of targetDocs) {
       if (n.lida) continue;
       if (portalFilter && n.portal !== 'ALL' && n.portal !== portalFilter) continue;
       if (targetFilter && n.targetId && n.targetId !== targetFilter) continue;
@@ -7229,7 +7264,7 @@ export async function executeFirestoreApi<T = unknown>(
           (n.portal === 'ENTREGADOR' && callerDelNotif.ownedEntregadorIds.has(Number(n.targetId))));
       if (callerDelNotif.isAdm || ownsTarget) {
         await removeDoc('notificacoes', found.docId);
-      } else {
+      } else if (n.portal === 'ALL') {
         await putDoc('notificacoes', found.docId, { lida: true });
       }
     }
@@ -7242,10 +7277,36 @@ export async function executeFirestoreApi<T = unknown>(
       throw new Error('Sessão expirada. Faça login novamente.');
     }
     const portalFilter = (parsedUrl.searchParams.get('portal') || '').toUpperCase();
-    const all = await listCollection<Notificacao>('notificacoes', 200);
+    const targetDocs: Notificacao[] = [];
+    if (callerDelAll.isAdm) {
+      targetDocs.push(...(await listCollection<Notificacao>('notificacoes', 200)));
+    } else {
+      const ownedIds = new Set<number>([
+        ...Array.from(callerDelAll.ownedClienteIds),
+        ...Array.from(callerDelAll.ownedLojaIds),
+        ...Array.from(callerDelAll.ownedEntregadorIds),
+      ]);
+      const snaps = await Promise.allSettled(
+        Array.from(ownedIds).map((oid) =>
+          getDocs(query(collection(db, 'notificacoes'), where('targetId', '==', oid), limit(100)))
+        )
+      );
+      const seenIds = new Set<number>();
+      for (const s of snaps) {
+        if (s.status !== 'fulfilled') continue;
+        for (const d of s.value.docs) {
+          if (d.id === '_init') continue;
+          const n = { ...(d.data() as Notificacao), id: Number((d.data() as Notificacao).id ?? d.id) };
+          if (!seenIds.has(n.id)) {
+            seenIds.add(n.id);
+            targetDocs.push(n);
+          }
+        }
+      }
+    }
     const batch = writeBatch(db);
     let count = 0;
-    for (const n of all) {
+    for (const n of targetDocs) {
       if (portalFilter && n.portal !== 'ALL' && n.portal !== portalFilter) continue;
       if (callerDelAll.isAdm) {
         batch.delete(doc(db, 'notificacoes', String(n.id)));
@@ -7268,6 +7329,10 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/suporte' && method === 'POST') {
+    const callerSupUid = auth.currentUser?.uid?.trim() || '';
+    if (!callerSupUid) {
+      throw new Error('Sessão expirada. Faça login novamente.');
+    }
     const id = generateNumericId();
     const assuntoClean = String(body.assunto ?? 'Suporte BTMFood').trim().slice(0, 160);
     const isRobotResolved =
@@ -7275,6 +7340,7 @@ export async function executeFirestoreApi<T = unknown>(
     const chamado: ChamadoSuporte = {
       id,
       origem: (body.origem as ChamadoSuporte['origem']) || 'CLIENTE',
+      uid: callerSupUid,
       remetenteNome: String(
         body.remetenteNome || auth.currentUser?.displayName || 'Usuário'
       ).trim(),
@@ -10361,6 +10427,10 @@ export async function executeFirestoreApi<T = unknown>(
         )
           .trim()
           .slice(0, 80),
+        remetenteUid: auth.currentUser?.uid?.trim() || '',
+        clienteUid: pedido.clienteUid ? String(pedido.clienteUid).trim() : null,
+        lojaUid: pedido.lojaUid ? String(pedido.lojaUid).trim() : null,
+        entregadorUid: pedido.entregadorUid ? String(pedido.entregadorUid).trim() : null,
         mensagem: cleanMsg.slice(0, 1000),
         createdAt: nowIso(),
       };
