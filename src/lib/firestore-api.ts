@@ -39,7 +39,10 @@ import {
   setUserPasswordResetRequiredFirestore,
 } from './firestore-password-history.ts';
 import { syncDriverGpsToFirestore } from './firestore-gps.ts';
-import { isLojaOnlineAndOpen } from './loja-presence.ts';
+import {
+  isLojaOnlineAndOpen,
+  persistExpiredLojasToFirestore,
+} from './loja-presence.ts';
 import { isRegisteredAdmInFirestore } from './firestore-adm.ts';
 import { isSensitiveConfigKeyForNonAdm } from './firestore-bootstrap.ts';
 import {
@@ -7590,6 +7593,9 @@ export async function executeFirestoreApi<T = unknown>(
         : null;
     const loja = lojaFound?.data;
     if (!loja || !isLojaOnlineAndOpen(loja)) {
+      if (loja) {
+        persistExpiredLojasToFirestore([loja]);
+      }
       throw new Error(
         'Esta loja está fechada no momento (offline) e não pode receber pedidos.'
       );

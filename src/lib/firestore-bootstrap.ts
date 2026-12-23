@@ -26,7 +26,10 @@ import {
   canDriverSeeCustomerName,
   sanitizePedidoForDriver,
 } from './delivery-pin.ts';
-import { normalizeLojaOnlineStatus } from './loja-presence.ts';
+import {
+  normalizeLojaOnlineStatus,
+  persistExpiredLojasToFirestore,
+} from './loja-presence.ts';
 import { isRegisteredAdmInFirestore } from './firestore-adm.ts';
 
 type BootstrapCollectionKey =
@@ -372,12 +375,14 @@ export async function loadBootstrapFromFirestore(
         emptyCollections.push(colName);
       }
       const mappedDocs = mapCollectionDocs(snap.docs);
-      (bootstrap as unknown as Record<string, unknown>)[colName] =
-        colName === 'lojas'
-          ? (mappedDocs as unknown as BootstrapData['lojas']).map((l) =>
-              normalizeLojaOnlineStatus(l)
-            )
-          : mappedDocs;
+      if (colName === 'lojas') {
+        const rawLojasList = mappedDocs as unknown as BootstrapData['lojas'];
+        persistExpiredLojasToFirestore(rawLojasList);
+        (bootstrap as unknown as Record<string, unknown>)[colName] =
+          rawLojasList.map((l) => normalizeLojaOnlineStatus(l));
+      } else {
+        (bootstrap as unknown as Record<string, unknown>)[colName] = mappedDocs;
+      }
     } else {
       if (!ADM_ONLY_BOOTSTRAP_COLLECTIONS.has(colName)) {
         console.warn(
@@ -578,6 +583,7 @@ export async function loadPublicCatalogFromFirestore(): Promise<BootstrapData> {
             cfgsRes.value.docs
           ) as unknown as BootstrapData['configuracoes'])
         : [];
+    persistExpiredLojasToFirestore(rawLojas);
     return {
       ...empty,
       lojas: rawLojas.map((l) =>
@@ -1238,6 +1244,7 @@ export function subscribeRealtimeOrderSync(
           const rawLojas = mapCollectionDocs(
             snap.docs
           ) as unknown as BootstrapData['lojas'];
+          persistExpiredLojasToFirestore(rawLojas);
           onLojas(rawLojas.map((l) => normalizeLojaOnlineStatus(l)));
         },
         (err) => {

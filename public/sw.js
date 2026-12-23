@@ -1,5 +1,5 @@
-// BTMFood Unified PWA Service Worker — Offline Shell + Web Push Notifications (Cliente & Entregador)
-const CACHE_NAME = 'btmfood-pwa-v4';
+// BTMFood Unified PWA Service Worker — Offline Shell + Web Push Notifications (Cliente, Loja & Entregador)
+const CACHE_NAME = 'btmfood-pwa-v5';
 const APP_SHELL_URLS = [
   '/',
   '/cliente',
@@ -78,7 +78,9 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
-// Keepalive & explicit system notifications from App Entregador
+const lojaInactivityTimers = new Map();
+
+// Keepalive & explicit system notifications from App Entregador and App Loja
 self.addEventListener('message', (event) => {
   const msg = event.data;
   if (!msg || typeof msg !== 'object') return;
@@ -91,6 +93,55 @@ self.addEventListener('message', (event) => {
         // ignore
       }
     }
+    return;
+  }
+
+  if (msg.type === 'LOJA_INACTIVITY_CLEAR') {
+    const key = String(msg.lojaId || '');
+    const existingTimer = lojaInactivityTimers.get(key);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      lojaInactivityTimers.delete(key);
+    }
+    return;
+  }
+
+  if (msg.type === 'LOJA_INACTIVITY_SCHEDULE') {
+    const key = String(msg.lojaId || '');
+    const deadlineMs = Number(msg.deadlineMs || 0);
+    const minutes = Math.max(1, Math.round(Number(msg.minutes || 15)));
+    const lojaNome = String(msg.lojaNome || 'Sua loja');
+    const existingTimer = lojaInactivityTimers.get(key);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      lojaInactivityTimers.delete(key);
+    }
+    if (!key || !Number.isFinite(deadlineMs) || deadlineMs <= Date.now()) {
+      return;
+    }
+    const delayMs = Math.max(500, Math.min(deadlineMs - Date.now(), 6 * 60 * 60 * 1000));
+    const timerId = setTimeout(() => {
+      lojaInactivityTimers.delete(key);
+      if (Date.now() + 1000 < deadlineMs) return;
+      self.registration
+        .showNotification('Loja fechada por inatividade · BTMFood', {
+          body: `${lojaNome} foi fechada automaticamente após ${minutes} min sem atividade.`,
+          icon: '/pwa-negocios-192x192.png',
+          badge: '/pwa-negocios-192x192.png',
+          tag: `btm-loja-inatividade-${key}`,
+          renotify: true,
+          requireInteraction: true,
+          silent: false,
+          vibrate: [400, 150, 400],
+          data: {
+            url: '/negocios',
+            portal: 'LOJA',
+            type: 'LOJA_INATIVIDADE_FECHADA',
+          },
+        })
+        .catch(() => {});
+    }, delayMs);
+    lojaInactivityTimers.set(key, timerId);
     return;
   }
 
@@ -226,7 +277,14 @@ self.addEventListener('notificationclick', (event) => {
     payload.type === 'DRIVER_NEW_RIDE' ||
     String(payload.url || '').includes('/entregador');
 
-  const rawUrl = payload.url || (isDriverNotif ? '/entregador' : '/cliente');
+  const isLojaNotif =
+    payload.portal === 'LOJA' ||
+    payload.type === 'LOJA_INATIVIDADE_FECHADA' ||
+    String(payload.url || '').includes('/negocios');
+
+  const rawUrl =
+    payload.url ||
+    (isDriverNotif ? '/entregador' : isLojaNotif ? '/negocios' : '/cliente');
   const targetUrl = new URL(rawUrl, self.location.origin).href;
 
   event.waitUntil(
@@ -236,6 +294,8 @@ self.addEventListener('notificationclick', (event) => {
         for (const client of clientsList) {
           const matchesPortal = isDriverNotif
             ? client.url.includes('/entregador')
+            : isLojaNotif
+            ? client.url.includes('/negocios')
             : client.url.includes('/cliente') ||
               client.url === `${self.location.origin}/`;
 
@@ -244,7 +304,7 @@ self.addEventListener('notificationclick', (event) => {
               type: isDriverNotif ? 'BTM_DRIVER_NEW_ORDER' : 'BTM_NOTIFICATION_CLICK',
               url: targetUrl,
               pedidoId: payload.pedidoId || '',
-              portal: isDriverNotif ? 'ENTREGADOR' : 'CLIENTE',
+              portal: isDriverNotif ? 'ENTREGADOR' : isLojaNotif ? 'LOJA' : 'CLIENTE',
             });
             return client.focus();
           }

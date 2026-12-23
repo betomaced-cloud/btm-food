@@ -346,6 +346,12 @@ service cloud.firestore {
         isOptStrLen(data, 'estado', 16) &&
         isOptBool(data, 'online') &&
         isOptBool(data, 'ativa') &&
+        isOptBool(data, 'abertaForaDoHorario') &&
+        isOptNumber(data, 'onlineHeartbeatMs') &&
+        isOptNumber(data, 'inatividadeMinutos') &&
+        isOptNumber(data, 'inatividadeAteMs') &&
+        isOptTsOrStr(data, 'pausadaEm', 64) &&
+        isOptStrLen(data, 'pausaMotivo', 220) &&
         isOptBool(data, 'aprovado') &&
         isOptBool(data, 'aprovadoAdm') &&
         isOptBool(data, 'bloqueado') &&
@@ -965,7 +971,29 @@ service cloud.firestore {
           isAtomicLojaOrderSettlement()
         ) ||
         (
-          incoming().diff(existing()).affectedKeys().hasOnly(['online', 'ultimoHeartbeatEm', 'ultimaAtividadeLojaEm', 'updatedAt'])
+          existing().ativa == true &&
+          'inatividadeAteMs' in existing() &&
+          (existing().inatividadeAteMs is int || existing().inatividadeAteMs is float) &&
+          existing().inatividadeAteMs > 0 &&
+          request.time.toMillis() >= existing().inatividadeAteMs &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'ativa',
+            'abertaForaDoHorario',
+            'onlineHeartbeatMs',
+            'inatividadeAteMs',
+            'pausadaEm',
+            'pausaMotivo',
+            'updatedAt'
+          ]) &&
+          incoming().ativa == false &&
+          incoming().abertaForaDoHorario == false &&
+          incoming().onlineHeartbeatMs == null &&
+          incoming().inatividadeAteMs == null &&
+          (
+            !('pausaMotivo' in incoming()) ||
+            incoming().pausaMotivo == null ||
+            (incoming().pausaMotivo is string && incoming().pausaMotivo.matches('^Loja pausada automaticamente .*'))
+          )
         )
       );
       allow delete: if isValidId(lojaId) && isAdmin();
@@ -1373,6 +1401,18 @@ service cloud.firestore {
       allow delete: if isValidId(cupomId) && isAdmin();
     }
 
+    function isNotificacaoOwner(data) {
+      return isSignedIn() &&
+        'portal' in data &&
+        'targetId' in data &&
+        data.targetId is int &&
+        data.targetId > 0 && (
+          (data.portal == 'CLIENTE' && isClienteOwnedByCallerId(data.targetId)) ||
+          (data.portal == 'LOJA' && isLojaOwnedByCallerId(data.targetId)) ||
+          (data.portal == 'ENTREGADOR' && isEntregadorOwnedByCallerId(data.targetId))
+        );
+    }
+
     match /notificacoes/{notificacaoId} {
       allow get: if isValidId(notificacaoId) && isSignedIn();
       allow list: if isSignedIn();
@@ -1381,7 +1421,7 @@ service cloud.firestore {
         isAdmin() ||
         incoming().diff(existing()).affectedKeys().hasOnly(['lida', 'updatedAt'])
       );
-      allow delete: if isValidId(notificacaoId) && (isAdmin() || isSignedIn());
+      allow delete: if isValidId(notificacaoId) && (isAdmin() || isNotificacaoOwner(existing()));
     }
 
     match /feedbacks/{feedbackId} {
@@ -1407,17 +1447,14 @@ service cloud.firestore {
         isAdmin() ||
         (isSignedIn() && isAllowedNonAdmConfigId(configId))
       );
-      allow delete: if isValidId(configId) && (isAdmin() || (isSignedIn() && isAllowedNonAdmConfigId(configId)));
+      allow delete: if isValidId(configId) && isAdmin();
     }
 
     match /chamadosSuporte/{chamadoId} {
       allow get: if isValidId(chamadoId) && isSignedIn();
       allow list: if isSignedIn();
       allow create: if isValidId(chamadoId) && isSignedIn() && isValidChamadoSuporte(incoming());
-      allow update: if isValidId(chamadoId) && isSignedIn() && isValidChamadoSuporte(incoming()) && (
-        isAdmin() ||
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'mensagens', 'updatedAt'])
-      );
+      allow update: if isValidId(chamadoId) && isAdmin() && isValidChamadoSuporte(incoming());
       allow delete: if isValidId(chamadoId) && isAdmin();
     }
 
@@ -1507,7 +1544,14 @@ service cloud.firestore {
     match /accountEmails/{emailHash} {
       allow get: if isValidId(emailHash);
       allow list: if false;
-      allow create, update: if isValidId(emailHash) && isSignedIn() && isValidAccountEmail(incoming());
+      allow create: if isValidId(emailHash) && isSignedIn() && isValidAccountEmail(incoming()) && (
+        isAdmin() ||
+        incoming().exists == true
+      );
+      allow update: if isValidId(emailHash) && isSignedIn() && isValidAccountEmail(incoming()) && (
+        isAdmin() ||
+        incoming().exists == true
+      );
       allow delete: if isValidId(emailHash) && isAdmin();
     }
   }

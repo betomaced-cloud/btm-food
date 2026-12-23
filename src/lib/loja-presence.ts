@@ -30,7 +30,26 @@ import {
 const SENTINEL_DOC_ID = '_init';
 const lojaDocIdCache = new Map<number, string>();
 
-const LOJA_INACTIVITY_REMOTE_GRACE_MS = 10_000;
+const LOJA_INACTIVITY_REMOTE_GRACE_MS = 3_000;
+const EXPIRED_LOJA_PERSIST_COOLDOWN_MS = 45_000;
+const expiredLojaPersistAttemptById = new Map<number, number>();
+
+export function isLojaExpiredByInactivity(
+  loja:
+    | Pick<Loja, 'ativa' | 'inatividadeAteMs'>
+    | null
+    | undefined,
+  nowMs: number = Date.now(),
+  graceMs: number = LOJA_INACTIVITY_REMOTE_GRACE_MS
+): boolean {
+  if (!loja?.ativa) return false;
+  return (
+    typeof loja.inatividadeAteMs === 'number' &&
+    Number.isFinite(loja.inatividadeAteMs) &&
+    loja.inatividadeAteMs > 0 &&
+    nowMs >= loja.inatividadeAteMs + graceMs
+  );
+}
 
 /**
  * Verifica se a loja está aberta e apta a receber pedidos.
@@ -52,12 +71,7 @@ export function isLojaOnlineAndOpen(
   nowDate: Date = new Date()
 ): boolean {
   if (!loja?.ativa) return false;
-  if (
-    typeof loja.inatividadeAteMs === 'number' &&
-    Number.isFinite(loja.inatividadeAteMs) &&
-    loja.inatividadeAteMs > 0 &&
-    nowDate.getTime() >= loja.inatividadeAteMs + LOJA_INACTIVITY_REMOTE_GRACE_MS
-  ) {
+  if (isLojaExpiredByInactivity(loja, nowDate.getTime())) {
     return false;
   }
   if (
@@ -81,12 +95,7 @@ export function normalizeLojaOnlineStatus<T extends Loja>(
   if (loja.ativa === effectiveOpen) {
     return loja;
   }
-  const expiredByInactivity =
-    Boolean(loja.ativa) &&
-    typeof loja.inatividadeAteMs === 'number' &&
-    Number.isFinite(loja.inatividadeAteMs) &&
-    loja.inatividadeAteMs > 0 &&
-    nowDate.getTime() >= loja.inatividadeAteMs + LOJA_INACTIVITY_REMOTE_GRACE_MS;
+  const expiredByInactivity = isLojaExpiredByInactivity(loja, nowDate.getTime());
   return {
     ...loja,
     ativa: effectiveOpen,
@@ -98,6 +107,28 @@ export function normalizeLojaOnlineStatus<T extends Loja>(
         }
       : {}),
   };
+}
+
+/**
+ * Persiste no Firestore o fechamento de qualquer loja cujo cronômetro de inatividade já venceu
+ * (mesmo que o app da loja esteja completamente fechado). A regra do Firestore valida com
+ * `request.time.toMillis() >= existing().inatividadeAteMs` usando o relógio do servidor.
+ */
+export function persistExpiredLojasToFirestore(
+  lojas: ReadonlyArray<Loja>,
+  nowMs: number = Date.now()
+): void {
+  if (!auth.currentUser || !Array.isArray(lojas) || lojas.length === 0) return;
+  for (const loja of lojas) {
+    const lojaId = Number(loja?.id);
+    if (!Number.isInteger(lojaId) || lojaId <= 0) continue;
+    if (!isLojaExpiredByInactivity(loja, nowMs)) continue;
+    const lastAttempt = expiredLojaPersistAttemptById.get(lojaId) ?? 0;
+    if (nowMs - lastAttempt < EXPIRED_LOJA_PERSIST_COOLDOWN_MS) continue;
+    expiredLojaPersistAttemptById.set(lojaId, nowMs);
+    const reason = buildLojaInactivityPauseReason(loja.inatividadeMinutos ?? 15);
+    void closeLojaNowFirestore(lojaId, reason);
+  }
 }
 
 /**
@@ -236,6 +267,81 @@ export function closeLojaImmediatelyKeepalive(params: {
         ativa: false,
         abertaForaDoHorario: false,
         onlineHeartbeatMs: null,
+        inatividadeAteMs: null,
+      },
+      { merge: true }
+    ).catch(() => {});
+  }
+}
+
+/**
+ * Grava o prazo exato do cronômetro de inatividade com `keepalive: true` quando o lojista
+ * fecha/minimiza o app ou bloqueia a tela, garantindo que o prazo continue contando no servidor.
+ */
+export function syncLojaInactivityDeadlineKeepalive(params: {
+  lojaId: number;
+  docId?: string | null;
+  idToken?: string | null;
+  inatividadeMinutos: number;
+  inatividadeAteMs: number;
+}): void {
+  const { lojaId, docId, idToken, inatividadeMinutos, inatividadeAteMs } = params;
+  if (!Number.isInteger(lojaId) || lojaId <= 0) return;
+  if (!Number.isFinite(inatividadeAteMs) || inatividadeAteMs <= 0) return;
+
+  const resolvedDocId = (docId || getCachedLojaDocId(lojaId)).trim();
+  if (!resolvedDocId) return;
+
+  const roundedMin = Math.max(1, Math.round(inatividadeMinutos));
+  const roundedDeadline = Math.round(inatividadeAteMs);
+
+  if (
+    typeof fetch === 'function' &&
+    FIREBASE_PROJECT_ID &&
+    FIREBASE_DATABASE_ID
+  ) {
+    const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      FIREBASE_PROJECT_ID
+    )}/databases/${encodeURIComponent(
+      FIREBASE_DATABASE_ID
+    )}/documents/lojas/${encodeURIComponent(resolvedDocId)}`;
+    const paramsQs = new URLSearchParams();
+    paramsQs.append('updateMask.fieldPaths', 'inatividadeMinutos');
+    paramsQs.append('updateMask.fieldPaths', 'inatividadeAteMs');
+    if (FIREBASE_API_KEY) {
+      paramsQs.append('key', FIREBASE_API_KEY);
+    }
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (idToken) {
+      headers.Authorization = `Bearer ${idToken}`;
+    }
+
+    try {
+      void fetch(`${baseUrl}?${paramsQs.toString()}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          fields: {
+            inatividadeMinutos: { integerValue: String(roundedMin) },
+            inatividadeAteMs: { integerValue: String(roundedDeadline) },
+          },
+        }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {
+      // ignora erro síncrono
+    }
+  }
+
+  if (auth.currentUser) {
+    void setDoc(
+      doc(db, 'lojas', resolvedDocId),
+      {
+        inatividadeMinutos: roundedMin,
+        inatividadeAteMs: roundedDeadline,
       },
       { merge: true }
     ).catch(() => {});
@@ -253,6 +359,7 @@ export function subscribeLojasRealtime(
   return onSnapshot(
     q,
     (snap) => {
+      const rawLojas: Loja[] = [];
       const nextLojas: Loja[] = [];
       for (const d of snap.docs) {
         if (d.id === SENTINEL_DOC_ID) continue;
@@ -266,8 +373,10 @@ export function subscribeLojasRealtime(
         if (typeof lojaObj.id === 'number' && Number.isFinite(lojaObj.id)) {
           lojaDocIdCache.set(lojaObj.id, d.id);
         }
+        rawLojas.push(lojaObj);
         nextLojas.push(normalizeLojaOnlineStatus(lojaObj));
       }
+      persistExpiredLojasToFirestore(rawLojas);
       onLojasUpdate(nextLojas);
     },
     (err) => {

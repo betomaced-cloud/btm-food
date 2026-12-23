@@ -133,7 +133,12 @@ import {
   sanitizePublicPixKey,
   toCents,
 } from '../types/btm.ts';
-import { closeLojaNowFirestore } from '../lib/loja-presence.ts';
+import { auth } from '../lib/firebase.ts';
+import {
+  closeLojaNowFirestore,
+  resolveLojaDocId,
+  syncLojaInactivityDeadlineKeepalive,
+} from '../lib/loja-presence.ts';
 import { summarizeRegionalWeather } from '../lib/weather.ts';
 import { isValidNonZeroCoords } from '../lib/geo-validation.ts';
 import {
@@ -1479,6 +1484,76 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     apiFetchRef.current = apiFetch;
   }, [apiFetch]);
 
+  const lojaDocIdRef = useRef<string | null>(null);
+  const lojaIdTokenRef = useRef<string | null>(null);
+  const lojaNomeRef = useRef<string>('');
+  useEffect(() => {
+    lojaNomeRef.current = loja?.nome || 'Sua loja';
+  }, [loja?.nome]);
+
+  // Mantém docId e token Firebase sempre prontos para gravação keepalive ao fechar/minimizar o app
+  useEffect(() => {
+    const lojaId = loja?.id;
+    if (!lojaId) {
+      lojaDocIdRef.current = null;
+      return;
+    }
+    let cancelled = false;
+    void resolveLojaDocId(lojaId).then((docId) => {
+      if (!cancelled) lojaDocIdRef.current = docId;
+    });
+    const refreshTok = () => {
+      if (!auth.currentUser) return;
+      void auth.currentUser
+        .getIdToken()
+        .then((tok) => {
+          if (!cancelled) lojaIdTokenRef.current = tok;
+        })
+        .catch(() => {});
+    };
+    refreshTok();
+    const interval = window.setInterval(refreshTok, 35 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [loja?.id]);
+
+  const postLojaInactivityToSw = useCallback(
+    (lojaId: number, deadlineMs: number | null, minutes: number) => {
+      if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+      const sendMsg = (ctrl: ServiceWorker | null | undefined) => {
+        if (!ctrl) return;
+        try {
+          if (deadlineMs && Number.isFinite(deadlineMs) && deadlineMs > Date.now()) {
+            ctrl.postMessage({
+              type: 'LOJA_INACTIVITY_SCHEDULE',
+              lojaId,
+              lojaNome: lojaNomeRef.current || 'Sua loja',
+              deadlineMs: Math.round(deadlineMs),
+              minutes: clampLojaInactivityMinutes(minutes),
+            });
+          } else {
+            ctrl.postMessage({
+              type: 'LOJA_INACTIVITY_CLEAR',
+              lojaId,
+            });
+          }
+        } catch {
+          // ignora erro de postMessage do SW
+        }
+      };
+      if (navigator.serviceWorker.controller) {
+        sendMsg(navigator.serviceWorker.controller);
+      } else {
+        void navigator.serviceWorker.ready
+          .then((reg) => sendMsg(reg.active))
+          .catch(() => {});
+      }
+    },
+    []
+  );
+
   const syncInactivityToFirestore = useCallback(
     (lojaId: number, minutes: number, deadlineMs: number | null, force = false) => {
       const now = Date.now();
@@ -1486,7 +1561,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       const elapsedSinceSync = now - prev.syncedAtMs;
       const shouldSync =
         force ||
-        elapsedSinceSync >= 90_000 ||
+        elapsedSinceSync >= 45_000 ||
         (elapsedSinceSync >= 15_000 &&
           prev.deadlineMs > 0 &&
           prev.deadlineMs - now <= 150_000);
@@ -1495,6 +1570,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         syncedAtMs: now,
         deadlineMs: deadlineMs ?? 0,
       };
+      postLojaInactivityToSw(lojaId, deadlineMs, minutes);
       void apiFetchRef
         .current(`/api/lojas/${lojaId}`, {
           method: 'PATCH',
@@ -1507,7 +1583,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           // Mantém o cronômetro local funcionando mesmo em oscilação de rede
         });
     },
-    []
+    [postLojaInactivityToSw]
   );
 
   const handlePauseLoja = useCallback(
@@ -1518,6 +1594,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       setLocalPauseReason(motivoFinal);
       localOverrideOpenUntilRef.current = 0;
       clearStoredInactivityDeadline(loja.id);
+      postLojaInactivityToSw(loja.id, null, inactivityDurationMinRef.current);
       ringWatchStartByOrderRef.current.clear();
       setOrderRingMinRemainingMs(null);
       try {
@@ -1530,7 +1607,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         await closeLojaNowFirestore(loja.id, motivoFinal);
       }
     },
-    [loja, onToggleLoja, clearStoredInactivityDeadline]
+    [loja, onToggleLoja, clearStoredInactivityDeadline, postLojaInactivityToSw]
   );
 
   const handlePauseLojaRef = useRef(handlePauseLoja);
@@ -1584,7 +1661,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         window.clearTimeout(inactivityAdjustDebounceRef.current);
       }
       const targetLojaId = loja.id;
-      const isOpenNow = Boolean(loja.ativa) && !inactivityTimerPausedRef.current;
+      const isOpenNow = Boolean(loja.ativa);
       inactivityAdjustDebounceRef.current = window.setTimeout(() => {
         inactivityAdjustDebounceRef.current = null;
         if (isOpenNow) {
@@ -1597,7 +1674,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             })
             .catch(() => {});
         }
-      }, 1000);
+      }, 600);
     },
     [
       loja?.id,
@@ -1663,13 +1740,24 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     const now = Date.now();
     if (!inactivityTimerPausedRef.current) {
       const remaining = Math.max(1000, inactivityDeadlineMsRef.current - now);
+      const safetyDeadline = now + remaining;
       inactivityPausedRemainingRef.current = remaining;
+      inactivityDeadlineMsRef.current = safetyDeadline;
       inactivityTimerPausedRef.current = true;
       setInactivityTimerPaused(true);
       setInactivityRemainingMs(remaining);
-      clearStoredInactivityDeadline(loja.id);
-      syncInactivityToFirestore(loja.id, inactivityDurationMinRef.current, null, true);
-      onNotify?.('ok', 'Contador de inatividade pausado. Toque em Play para retomar.');
+      // Mantém um prazo finito salvo (nunca null) para garantir fechamento automático se o app for fechado/morto
+      writeStoredInactivityDeadline(loja.id, safetyDeadline);
+      syncInactivityToFirestore(
+        loja.id,
+        inactivityDurationMinRef.current,
+        safetyDeadline,
+        true
+      );
+      onNotify?.(
+        'ok',
+        'Contador pausado enquanto o app estiver aberto. Se fechar o app, a contagem continua sozinha.'
+      );
     } else {
       const remaining = Math.max(
         1000,
@@ -1689,7 +1777,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       );
       onNotify?.('ok', 'Contador de inatividade retomado.');
     }
-  }, [loja?.id, loja?.ativa, clearStoredInactivityDeadline, writeStoredInactivityDeadline, syncInactivityToFirestore, onNotify]);
+  }, [loja?.id, loja?.ativa, writeStoredInactivityDeadline, syncInactivityToFirestore, onNotify]);
 
   const handleConfirmOpenStoreWithWeather = async () => {
     if (!loja || !selectedStoreClima) return;
@@ -2005,13 +2093,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   ]);
 
   // Cronômetro regressivo de inatividade (padrão 15 min, ajustável com - e +)
-  // Depende APENAS de loja?.id e loja?.ativa para NUNCA resetar em re-renders/snapshots em tempo real!
+  // Continua contando por relógio real (`inatividadeAteMs` no Firestore + localStorage) mesmo com o app fechado.
   useEffect(() => {
     const lojaId = loja?.id;
     const isOpen = Boolean(loja?.ativa);
     if (!lojaId || !isOpen) {
       setInactivityRemainingMs(inactivityDurationMinRef.current * 60 * 1000);
-      // Se o prazo expirou enquanto o celular/aba estava em segundo plano, persiste o fechamento no Firestore
+      if (lojaId) {
+        clearStoredInactivityDeadline(lojaId);
+        postLojaInactivityToSw(lojaId, null, inactivityDurationMinRef.current);
+      }
+      // Se o prazo expirou enquanto o celular/app estava fechado ou em segundo plano, persiste o fechamento no Firestore
       if (
         lojaId &&
         !isOpen &&
@@ -2020,7 +2112,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         loja.inatividadeAteMs > 0 &&
         Date.now() >= loja.inatividadeAteMs
       ) {
-        clearStoredInactivityDeadline(lojaId);
         const bgReason = buildLojaInactivityPauseReason(
           loja.inatividadeMinutos ?? inactivityDurationMinRef.current
         );
@@ -2032,31 +2123,135 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
     const nowInit = Date.now();
     const durationMsInit = inactivityDurationMinRef.current * 60 * 1000;
-    const storedDeadline = readStoredInactivityDeadline(lojaId);
+    const openedFromDbMs = Date.parse(loja?.abertaEm || '') || 0;
+    const rawStoredDeadline = readStoredInactivityDeadline(lojaId);
+    const validStoredDeadline =
+      rawStoredDeadline && (!openedFromDbMs || rawStoredDeadline > openedFromDbMs)
+        ? rawStoredDeadline
+        : null;
     const dbDeadline =
       typeof loja?.inatividadeAteMs === 'number' &&
       Number.isFinite(loja.inatividadeAteMs) &&
       loja.inatividadeAteMs > 0
         ? loja.inatividadeAteMs
         : null;
-    const initialDeadline =
-      storedDeadline ?? dbDeadline ?? nowInit + durationMsInit;
+
+    let initialDeadline: number;
+    if (
+      storeOpenedLocalMsRef.current > 0 &&
+      nowInit - storeOpenedLocalMsRef.current < 15_000 &&
+      inactivityDeadlineMsRef.current > nowInit
+    ) {
+      initialDeadline = inactivityDeadlineMsRef.current;
+    } else if (dbDeadline) {
+      if (dbDeadline <= nowInit) {
+        initialDeadline = dbDeadline;
+      } else if (validStoredDeadline && validStoredDeadline <= nowInit) {
+        initialDeadline = validStoredDeadline;
+      } else if (validStoredDeadline) {
+        initialDeadline = Math.min(validStoredDeadline, dbDeadline);
+      } else {
+        initialDeadline = dbDeadline;
+      }
+    } else {
+      initialDeadline = validStoredDeadline ?? nowInit + durationMsInit;
+    }
 
     inactivityDeadlineMsRef.current = initialDeadline;
     writeStoredInactivityDeadline(lojaId, initialDeadline);
     setInactivityRemainingMs(Math.max(0, initialDeadline - nowInit));
 
-    const triggerAutoCloseIfExpired = (): boolean => {
+    // Se a loja estava aberta sem `inatividadeAteMs` gravado no Firestore, grava agora imediatamente
+    if (!dbDeadline && initialDeadline > nowInit) {
+      syncInactivityToFirestore(
+        lojaId,
+        inactivityDurationMinRef.current,
+        initialDeadline,
+        true
+      );
+    } else if (initialDeadline > nowInit) {
+      postLojaInactivityToSw(
+        lojaId,
+        initialDeadline,
+        inactivityDurationMinRef.current
+      );
+    }
+
+    const flushDeadlineBeforeBackgroundOrClose = () => {
+      const now = Date.now();
+      const durationMin = inactivityDurationMinRef.current;
+      let deadlineToPersist = inactivityDeadlineMsRef.current;
+
+      // Se o lojista pausou na tela e depois fechou/minimizou o app, retoma a contagem automaticamente
+      // para que a loja NUNCA fique aberta se ele esquecer.
       if (inactivityTimerPausedRef.current) {
-        setInactivityRemainingMs(Math.max(0, inactivityPausedRemainingRef.current));
+        const remaining = Math.max(
+          1000,
+          inactivityPausedRemainingRef.current || durationMin * 60 * 1000
+        );
+        deadlineToPersist = now + remaining;
+        inactivityTimerPausedRef.current = false;
+        inactivityDeadlineMsRef.current = deadlineToPersist;
+        setInactivityTimerPaused(false);
+        setInactivityRemainingMs(remaining);
+      }
+
+      if (!Number.isFinite(deadlineToPersist) || deadlineToPersist <= 0) {
+        deadlineToPersist = now + durationMin * 60 * 1000;
+        inactivityDeadlineMsRef.current = deadlineToPersist;
+      }
+
+      writeStoredInactivityDeadline(lojaId, deadlineToPersist);
+      postLojaInactivityToSw(lojaId, deadlineToPersist, durationMin);
+
+      if (deadlineToPersist > now) {
+        lastRemoteInactivitySyncRef.current = {
+          syncedAtMs: now,
+          deadlineMs: deadlineToPersist,
+        };
+        syncLojaInactivityDeadlineKeepalive({
+          lojaId,
+          docId: lojaDocIdRef.current,
+          idToken: lojaIdTokenRef.current,
+          inatividadeMinutos: durationMin,
+          inatividadeAteMs: deadlineToPersist,
+        });
+      }
+    };
+
+    let lastPausedKeepaliveAt = 0;
+    const triggerAutoCloseIfExpired = (): boolean => {
+      const now = Date.now();
+      if (inactivityTimerPausedRef.current) {
+        const pausedRemaining = Math.max(1000, inactivityPausedRemainingRef.current);
+        setInactivityRemainingMs(pausedRemaining);
+        // Enquanto o app estiver ABERTO e visível em modo pausado, renova silenciosamente
+        // o prazo de segurança no Firestore (~1 min). Se o app fechar/morrer sem aviso,
+        // a loja fecha sozinha quando esse prazo vencer.
+        if (
+          document.visibilityState === 'visible' &&
+          now - lastPausedKeepaliveAt >= 55_000
+        ) {
+          lastPausedKeepaliveAt = now;
+          const safetyDeadline = now + pausedRemaining;
+          inactivityDeadlineMsRef.current = safetyDeadline;
+          writeStoredInactivityDeadline(lojaId, safetyDeadline);
+          syncInactivityToFirestore(
+            lojaId,
+            inactivityDurationMinRef.current,
+            safetyDeadline,
+            true
+          );
+        }
         return false;
       }
-      const remaining = Math.max(0, inactivityDeadlineMsRef.current - Date.now());
+      const remaining = Math.max(0, inactivityDeadlineMsRef.current - now);
       setInactivityRemainingMs(remaining);
       if (remaining <= 0) {
         if (!autoPauseInFlightRef.current) {
           autoPauseInFlightRef.current = true;
           clearStoredInactivityDeadline(lojaId);
+          postLojaInactivityToSw(lojaId, null, inactivityDurationMinRef.current);
           const reason = buildLojaInactivityPauseReason(
             inactivityDurationMinRef.current
           );
@@ -2104,10 +2299,20 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       syncInactivityToFirestore(lojaId, durationMin, nextDeadline, false);
     };
 
-    const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === 'visible') {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushDeadlineBeforeBackgroundOrClose();
+      } else if (document.visibilityState === 'visible') {
         triggerAutoCloseIfExpired();
       }
+    };
+
+    const handleWindowFocus = () => {
+      triggerAutoCloseIfExpired();
+    };
+
+    const handlePageHideOrUnload = () => {
+      flushDeadlineBeforeBackgroundOrClose();
     };
 
     const activityEvents: Array<keyof WindowEventMap> = [
@@ -2120,8 +2325,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     activityEvents.forEach((ev) =>
       window.addEventListener(ev, resetActivityOnUserAction, { passive: true })
     );
-    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
-    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleWindowFocus);
+    window.addEventListener('pagehide', handlePageHideOrUnload);
+    window.addEventListener('beforeunload', handlePageHideOrUnload);
 
     const timer = window.setInterval(() => {
       triggerAutoCloseIfExpired();
@@ -2132,8 +2339,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       activityEvents.forEach((ev) =>
         window.removeEventListener(ev, resetActivityOnUserAction)
       );
-      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleWindowFocus);
+      window.removeEventListener('pagehide', handlePageHideOrUnload);
+      window.removeEventListener('beforeunload', handlePageHideOrUnload);
     };
   }, [
     loja?.id,
@@ -2142,6 +2351,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     writeStoredInactivityDeadline,
     clearStoredInactivityDeadline,
     syncInactivityToFirestore,
+    postLojaInactivityToSw,
   ]);
 
   // Controle automático de horário cadastrado: fecha sozinha fora do horário (exceto quando confirmada fora do horário)
@@ -3597,7 +3807,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           <strong className="font-mono-num text-neutral-900">
                             {formatLojaCountdownMMSS(inactivityRemainingMs)}
                           </strong>
-                          ), a loja fecha sozinha por inatividade. Qualquer toque fora desta barra reinicia a contagem.
+                          ), a loja fecha sozinha por inatividade. <strong>Mesmo com o app fechado ou minimizado</strong>, o cronômetro continua rodando para a loja não ficar aberta por esquecimento.
                         </p>
                         <p className="text-red-700 font-semibold">
                           Atenção: se chegar um pedido novo e não for confirmado em até <strong>5 minutos</strong>, a loja fecha automaticamente e você será avisado.

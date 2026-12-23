@@ -189,6 +189,8 @@ import {
 import {
   closeLojaImmediatelyKeepalive,
   closeLojaNowFirestore,
+  normalizeLojaOnlineStatus,
+  persistExpiredLojasToFirestore,
   resolveLojaDocId,
 } from './lib/loja-presence.ts';
 import {
@@ -3328,6 +3330,65 @@ const BtmfoodWorkspace: React.FC = () => {
     };
   }, [isAuthenticated, isEmailConfirmed, enteredPortal, firebaseUid, customSession?.targetId, silentRefresh, scopeForActivePortal]);
 
+  // Avaliador de relógio local (sem leituras extras no Firestore): garante que,
+  // assim que o cronômetro de inatividade (inatividadeAteMs) ou expediente de qualquer loja vencer
+  // com o app da loja fechado, TODOS os apps (Cliente, ADM, Entregador e vitrine pública)
+  // atualizem a loja para FECHADA na hora e persistam o fechamento no Firestore.
+  useEffect(() => {
+    const evaluateExpiredStoresNow = () => {
+      const nowDate = new Date();
+      const nowMs = nowDate.getTime();
+      const currentLojas = latestDataRef.current?.lojas ?? [];
+      if (currentLojas.length > 0) {
+        persistExpiredLojasToFirestore(currentLojas, nowMs);
+        let changed = false;
+        const normalizedLojas = currentLojas.map((l) => {
+          const next = normalizeLojaOnlineStatus(l, nowDate);
+          if (next !== l) changed = true;
+          return next;
+        });
+        if (changed) {
+          setData((prev) => {
+            if (!prev) return prev;
+            const nextData: BootstrapData = {
+              ...prev,
+              lojas: normalizedLojas,
+            };
+            latestDataRef.current = nextData;
+            writePersistentBootstrapCache(nextData);
+            return nextData;
+          });
+        }
+      }
+
+      setPublicCatalogData((prev) => {
+        if (!prev || prev.lojas.length === 0) return prev;
+        let changed = false;
+        const nextLojas = prev.lojas.map((l) => {
+          const next = normalizeLojaOnlineStatus(l, nowDate);
+          if (next !== l) changed = true;
+          return next;
+        });
+        return changed ? { ...prev, lojas: nextLojas } : prev;
+      });
+    };
+
+    evaluateExpiredStoresNow();
+    const timer = window.setInterval(evaluateExpiredStoresNow, 5_000);
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        evaluateExpiredStoresNow();
+      }
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', evaluateExpiredStoresNow);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('focus', evaluateExpiredStoresNow);
+    };
+  }, []);
+
   const [selectedLojaId, setSelectedLojaId] = useState<number | null>(() => {
     if (typeof window === 'undefined') return null;
     try {
@@ -3437,7 +3498,7 @@ const BtmfoodWorkspace: React.FC = () => {
     activeLojaOpenRef.current = Boolean(activeLojaForPresence?.ativa);
   }, [activeLojaForPresence?.id, activeLojaForPresence?.ativa]);
 
-  // Pré-carrega docId e token do Firebase para fechamento imediato quando sair / perder login
+  // Pré-carrega docId e renova token do Firebase periodicamente para keepalive ao fechar/sair
   useEffect(() => {
     const lojaId = activeLojaForPresence?.id ?? null;
     if (!lojaId || enteredPortal !== 'LOJA') {
@@ -3448,16 +3509,20 @@ const BtmfoodWorkspace: React.FC = () => {
     void resolveLojaDocId(lojaId).then((docId) => {
       if (!cancelled) activeLojaDocIdRef.current = docId;
     });
-    if (auth.currentUser) {
+    const refreshIdToken = () => {
+      if (!auth.currentUser) return;
       void auth.currentUser
         .getIdToken()
         .then((tok) => {
           if (!cancelled) activeLojaIdTokenRef.current = tok;
         })
         .catch(() => {});
-    }
+    };
+    refreshIdToken();
+    const tokenInterval = window.setInterval(refreshIdToken, 35 * 60 * 1000);
     return () => {
       cancelled = true;
+      window.clearInterval(tokenInterval);
     };
   }, [activeLojaForPresence?.id, enteredPortal]);
 
