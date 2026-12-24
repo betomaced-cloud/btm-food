@@ -662,7 +662,16 @@ export async function sendClienteEmailOtpCode(params: {
   const footerHtml = isPasswordReset
     ? `<p style="color:#333333;font-size:13px;line-height:1.5;margin:14px 0 0;text-align:center;">
         Vale por 10 minutos. Não compartilhe com ninguém.
-      </p>`
+      </p>
+      <div style="margin-top:24px;padding-top:16px;border-top:1px solid #ECECEC;text-align:center;">
+        <p style="margin:0 0 4px;font-size:12px;font-weight:700;color:#333333;">BTMFood</p>
+        <p style="margin:0 0 8px;font-size:12px;line-height:1.4;">
+          <a href="https://btmfood.com.br" style="color:#6B7280;text-decoration:none;">www.btmfood.com.br</a>
+        </p>
+        <p style="margin:0;font-size:11px;line-height:1.4;color:#9CA3AF;">
+          Você recebeu este e-mail porque solicitou a recuperação de senha da sua conta.
+        </p>
+      </div>`
     : `<p style="color:#333333;font-size:13px;line-height:1.5;margin:14px 0 0;">
         Seu código do BTMFood é: <strong>${safeCode}</strong>. Vale por 10 minutos. Não compartilhe com ninguém.
       </p>
