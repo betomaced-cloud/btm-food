@@ -268,6 +268,52 @@ function writeLastKnownRegionCity(city: string): void {
   }
 }
 
+type PromoSubCategory = 'COMBOS' | 'LANCHES' | 'PIZZAS' | 'MARMITAS' | 'DOCES';
+
+function resolvePromoSubCategory(item: MenuItem): PromoSubCategory | null {
+  const cat = normalizeCityText(item.categoriaCardapio || '');
+  const itemName = normalizeCityText(item.nome || '');
+
+  // Açaí nunca deve aparecer em nenhum dos dois banners promocionais
+  if (/\bacai\b|acaiteria/.test(itemName)) {
+    return null;
+  }
+  if (!cat) {
+    return null;
+  }
+  if (
+    /\bacai\b|acaiteria/.test(cat) &&
+    !/doce|sobremesa|bolo|confeitaria|doceria|torta|pudim|brownie|churros/.test(cat)
+  ) {
+    return null;
+  }
+
+  if (/\bcombo(s)?\b/.test(cat)) {
+    return 'COMBOS';
+  }
+  if (
+    /\blanche(s)?\b|lanchonete|hamburgu|burgu|sanduich|hot\s*dog|cachorro\s*quente/.test(
+      cat
+    )
+  ) {
+    return /\bcombo(s)?\b/.test(itemName) ? 'COMBOS' : 'LANCHES';
+  }
+  if (/\bpizza(s)?\b|pizzaria/.test(cat)) {
+    return 'PIZZAS';
+  }
+  if (/\bmarmit|quentinha/.test(cat)) {
+    return 'MARMITAS';
+  }
+  if (
+    /\bdoce(s)?\b|sobremesa|confeitaria|doceria|\bbolo(s)?\b|\btorta(s)?\b|brigadeir|brownie|churros|sorvet/.test(
+      cat
+    )
+  ) {
+    return 'DOCES';
+  }
+  return null;
+}
+
 const REGIONAL_CITY_COORDS: Record<string, { label: string; lat: number; lng: number }> = {
   alegre: { label: 'Alegre', lat: -20.7636, lng: -41.5331 },
   ibitirama: { label: 'Ibitirama', lat: -20.5419, lng: -41.6672 },
@@ -871,6 +917,13 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const [promoPageCategory, setPromoPageCategory] = useState<
     null | 'COMBOS_LANCHES' | 'PIZZAS_MARMITAS_DOCES' | 'TODAS'
   >(null);
+  const [promoSubFilter, setPromoSubFilter] = useState<'TODOS' | PromoSubCategory>(
+    'TODOS'
+  );
+
+  useEffect(() => {
+    setPromoSubFilter('TODOS');
+  }, [promoPageCategory]);
   const [selectedProductModal, setSelectedProductModal] = useState<{
     loja: Loja;
     item: MenuItem;
@@ -3038,7 +3091,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       item: MenuItem;
       precoAntigo: number;
       precoNovo: number;
-      bucket: 'COMBOS_LANCHES' | 'PIZZAS_MARMITAS_DOCES';
+      subCategory: PromoSubCategory | null;
+      bucket: 'COMBOS_LANCHES' | 'PIZZAS_MARMITAS_DOCES' | null;
     }> = [];
 
     for (const loja of sourceStores) {
@@ -3047,15 +3101,17 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         if (item.pausado) continue;
         const precoNovo = Number(item.preco) || 0;
         if (precoNovo <= 0) continue;
-        const text = `${loja.categoria || ''} ${loja.nome || ''} ${item.nome || ''} ${item.descricao || ''}`.toLowerCase();
-        const isPizzaMarmitaDoce =
-          /pizza|marmita|prato|almoço|almoco|jantar|doce|bolo|açaí|acai|sorvete|sobremesa|pudim|torta|brownie|churros|mercado|supermercado|bebida/.test(
-            text
-          );
-        const bucket: 'COMBOS_LANCHES' | 'PIZZAS_MARMITAS_DOCES' =
-          isPizzaMarmitaDoce ? 'PIZZAS_MARMITAS_DOCES' : 'COMBOS_LANCHES';
+        const subCategory = resolvePromoSubCategory(item);
+        const bucket: 'COMBOS_LANCHES' | 'PIZZAS_MARMITAS_DOCES' | null =
+          subCategory === 'COMBOS' || subCategory === 'LANCHES'
+            ? 'COMBOS_LANCHES'
+            : subCategory === 'PIZZAS' ||
+              subCategory === 'MARMITAS' ||
+              subCategory === 'DOCES'
+            ? 'PIZZAS_MARMITAS_DOCES'
+            : null;
         const precoAntigo = Math.round(precoNovo * 1.18 * 100) / 100;
-        list.push({ loja, item, precoAntigo, precoNovo, bucket });
+        list.push({ loja, item, precoAntigo, precoNovo, subCategory, bucket });
       }
     }
     return list;
@@ -3063,12 +3119,17 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const visiblePromoItems = useMemo(() => {
     if (!promoPageCategory) return [];
-    if (promoPageCategory === 'TODAS') return promoCatalogItems;
-    const filtered = promoCatalogItems.filter(
-      (entry) => entry.bucket === promoPageCategory
-    );
-    return filtered.length > 0 ? filtered : promoCatalogItems;
-  }, [promoPageCategory, promoCatalogItems]);
+    if (promoPageCategory === 'TODAS') {
+      return promoCatalogItems.filter((entry) => entry.bucket !== null);
+    }
+    return promoCatalogItems.filter((entry) => {
+      if (entry.bucket !== promoPageCategory) return false;
+      if (promoSubFilter !== 'TODOS' && entry.subCategory !== promoSubFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [promoPageCategory, promoSubFilter, promoCatalogItems]);
 
   const featuredProducts = useMemo(
     () => promoCatalogItems.slice(0, 8),
@@ -9995,10 +10056,45 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               </button>
             </div>
 
-            <div className="p-4 sm:p-5 space-y-3 overflow-y-auto max-h-[78vh]">
+            {(promoPageCategory === 'COMBOS_LANCHES' ||
+              promoPageCategory === 'PIZZAS_MARMITAS_DOCES') && (
+              <div className="bg-[#FFF8F3] border-b border-[#FFD6BA] px-4 sm:px-5 py-2.5 flex items-center gap-2 overflow-x-auto shrink-0">
+                {(promoPageCategory === 'COMBOS_LANCHES'
+                  ? ([
+                      { id: 'TODOS', label: 'Todos' },
+                      { id: 'COMBOS', label: 'Combos' },
+                      { id: 'LANCHES', label: 'Lanches' },
+                    ] as const)
+                  : ([
+                      { id: 'TODOS', label: 'Todos' },
+                      { id: 'PIZZAS', label: 'Pizzas' },
+                      { id: 'MARMITAS', label: 'Marmitas' },
+                      { id: 'DOCES', label: 'Doces' },
+                    ] as const)
+                ).map((tab) => {
+                  const active = promoSubFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setPromoSubFilter(tab.id)}
+                      className={`h-9 px-3.5 rounded-xl text-xs font-extrabold whitespace-nowrap transition-all cursor-pointer shrink-0 border ${
+                        active
+                          ? 'bg-[#FF6A00] border-[#FF6A00] text-white shadow-xs'
+                          : 'bg-white border-[#FFD6BA] text-[#CC5200] hover:bg-[#FFF0E6]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="p-4 sm:p-5 space-y-3 overflow-y-auto max-h-[74vh]">
               {visiblePromoItems.length === 0 ? (
-                <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-6 text-center text-xs text-neutral-600">
-                  Nenhuma oferta disponível no momento nas lojas próximas.
+                <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-6 text-center text-xs font-semibold text-neutral-600">
+                  Nenhuma promoção nesta categoria agora.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
