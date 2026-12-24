@@ -37,7 +37,11 @@ import {
   requireVerifiedEmail,
   setPortalSessionCookie,
 } from './src/middleware/auth.ts';
-import { adminAuth } from './src/lib/firebase-admin.ts';
+import {
+  adminAuth,
+  adminProjectId,
+  isAdminAuthCredentialConfigured,
+} from './src/lib/firebase-admin.ts';
 import { AMBIENTE } from './src/lib/ambiente.ts';
 import {
   hashPasswordScrypt,
@@ -1633,9 +1637,11 @@ const handleResetPasswordWithEmailOtpRoute = async (
       return;
     }
 
-    // Atualiza a senha no Firebase Authentication (se Admin SDK estiver disponível no servidor)
+    // Atualiza a senha no Firebase Authentication via Admin SDK
     let firebaseUpdated = false;
     let adminSdkUnavailable = false;
+    let lastAuthErrorCode = '';
+    const credentialConfigured = isAdminAuthCredentialConfigured();
     const candidates = Array.from(
       new Set([authEmail, email].filter((v) => v && v.includes('@')))
     );
@@ -1659,9 +1665,17 @@ const handleResetPasswordWithEmailOtpRoute = async (
           errCode === 'auth/user-not-found' ||
           errMsg.includes('no user record')
         ) {
+          lastAuthErrorCode = 'auth/user-not-found';
           continue;
         }
+        lastAuthErrorCode = errCode || 'admin-sdk-error';
         adminSdkUnavailable = true;
+        console.error('[Email OTP Reset Password] Erro Firebase Admin:', {
+          portal: portalRaw,
+          projectId: adminProjectId,
+          credentialConfigured,
+          errorCode: lastAuthErrorCode,
+        });
       }
     }
 
@@ -1698,13 +1712,41 @@ const handleResetPasswordWithEmailOtpRoute = async (
     }
 
     if (!firebaseUpdated) {
-      res.status(200).json({
-        ok: true,
+      if (!adminSdkUnavailable && lastAuthErrorCode === 'auth/user-not-found') {
+        console.error('[Email OTP Reset Password] Usuário não encontrado no Firebase Auth:', {
+          portal: portalRaw,
+          projectId: adminProjectId,
+          credentialConfigured,
+          errorCode: 'auth/user-not-found',
+        });
+        res.status(404).json({
+          ok: false,
+          firebaseUpdated: false,
+          pgUpdated,
+          adminSdkUnavailable: false,
+          errorCode: 'auth/user-not-found',
+          error: 'Não encontramos uma conta cadastrada com esse e-mail.',
+        });
+        return;
+      }
+
+      if (!lastAuthErrorCode) {
+        console.error('[Email OTP Reset Password] Falha sem código específico:', {
+          portal: portalRaw,
+          projectId: adminProjectId,
+          credentialConfigured,
+          errorCode: 'admin-sdk-unavailable',
+        });
+      }
+
+      res.status(503).json({
+        ok: false,
         firebaseUpdated: false,
         pgUpdated,
         adminSdkUnavailable: true,
-        message:
-          'Código de 4 dígitos confirmado. Enviando confirmação final para atualizar a senha no Firebase.',
+        errorCode: lastAuthErrorCode || 'admin-sdk-unavailable',
+        error:
+          'Código confirmado, mas não foi possível atualizar a senha automaticamente no servidor agora. Tente novamente mais tarde ou use o envio manual de link de redefinição.',
       });
       return;
     }
