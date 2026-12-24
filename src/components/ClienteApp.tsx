@@ -243,6 +243,31 @@ function normalizeCityText(raw: string): string {
     .trim();
 }
 
+const LAST_KNOWN_REGION_STORAGE_KEY = 'btm_last_known_region_city_v1';
+
+function readLastKnownRegionCity(): string | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = window.localStorage.getItem(LAST_KNOWN_REGION_STORAGE_KEY);
+    const cleaned = String(raw || '').trim();
+    return cleaned.length >= 2 ? cleaned : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastKnownRegionCity(city: string): void {
+  try {
+    if (typeof window === 'undefined') return;
+    const cleaned = city.trim();
+    if (cleaned.length >= 2) {
+      window.localStorage.setItem(LAST_KNOWN_REGION_STORAGE_KEY, cleaned);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const REGIONAL_CITY_COORDS: Record<string, { label: string; lat: number; lng: number }> = {
   alegre: { label: 'Alegre', lat: -20.7636, lng: -41.5331 },
   ibitirama: { label: 'Ibitirama', lat: -20.5419, lng: -41.6672 },
@@ -739,11 +764,39 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   >('requesting');
   const [selectedCityFilter, setSelectedCityFilter] = useState<string>('');
   const [gpsDetectedCity, setGpsDetectedCity] = useState<string | null>(null);
-  const [gpsCurrentLocationLabel, setGpsCurrentLocationLabel] = useState<string | null>(null);
+  const [lastKnownRegionCity, setLastKnownRegionCity] = useState<string | null>(() =>
+    readLastKnownRegionCity()
+  );
+  const [outsideAddressConfirmModal, setOutsideAddressConfirmModal] = useState<{
+    currentCity: string;
+    deliveryCity: string;
+    orderStatus: 'AGUARDANDO_CONFIRMACAO' | 'NOVO';
+  } | null>(null);
   const selectedCityFilterRef = useRef<string>('');
+  const manualRegionSelectedRef = useRef<boolean>(false);
+  const gpsDetectedCityRef = useRef<string | null>(null);
+  const visibleLojasRef = useRef<Loja[]>(visibleLojas);
+  const customEnderecoRef = useRef<string>(customEndereco);
   useEffect(() => {
     selectedCityFilterRef.current = selectedCityFilter;
   }, [selectedCityFilter]);
+  useEffect(() => {
+    gpsDetectedCityRef.current = gpsDetectedCity;
+  }, [gpsDetectedCity]);
+  useEffect(() => {
+    visibleLojasRef.current = visibleLojas;
+  }, [visibleLojas]);
+  useEffect(() => {
+    customEnderecoRef.current = customEndereco;
+  }, [customEndereco]);
+
+  const applyDetectedGpsCity = useCallback((city: string | null) => {
+    const cleaned = String(city || '').trim();
+    if (!cleaned) return;
+    setGpsDetectedCity(cleaned);
+    setLastKnownRegionCity(cleaned);
+    writeLastKnownRegionCity(cleaned);
+  }, []);
 
   const [destinoCoords, setDestinoCoords] = useState<{
     lat: number;
@@ -1085,6 +1138,16 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       if (bestLabel && bestDist <= 30) {
         return bestLabel;
       }
+      const nearestStore = [...visibleLojasRef.current]
+        .filter((l) => isValidNonZeroCoords(l.lat, l.lng) && Boolean(l.cidade?.trim()))
+        .map((l) => ({
+          city: l.cidade!.trim(),
+          d: haversineKm(coords.lat, coords.lng, l.lat, l.lng),
+        }))
+        .sort((a, b) => a.d - b.d)[0];
+      if (nearestStore && nearestStore.d <= 25) {
+        return nearestStore.city;
+      }
       return null;
     },
     []
@@ -1105,14 +1168,17 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           };
           setClientGpsCoords(coords);
           if (
+            !manualRegionSelectedRef.current &&
             !selectedCityFilterRef.current &&
-            (applyToDestination || addressModeRef.current === 'GPS' || !customEndereco)
+            (applyToDestination ||
+              addressModeRef.current === 'GPS' ||
+              !customEnderecoRef.current)
           ) {
             setDestinoCoords(coords);
           }
           setGpsStatus('granted');
           void detectCityFromCoords(coords).then((city) => {
-            if (city) setGpsDetectedCity(city);
+            if (city) applyDetectedGpsCity(city);
           });
         },
         () => {
@@ -1121,7 +1187,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
       );
     },
-    [customEndereco, detectCityFromCoords]
+    [detectCityFromCoords, applyDetectedGpsCity]
   );
 
   // Atualiza GPS automaticamente ao abrir o app; só move destinoCoords se nenhuma cidade manual foi fixada
@@ -1130,6 +1196,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     if (!navigator.geolocation || typeof navigator.geolocation.watchPosition !== 'function') {
       return;
     }
+    let watchCityRequested = false;
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
         const coords = {
@@ -1137,10 +1204,20 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           lng: pos.coords.longitude,
         };
         setClientGpsCoords(coords);
-        if (!selectedCityFilterRef.current && addressModeRef.current === 'GPS') {
+        if (
+          !manualRegionSelectedRef.current &&
+          !selectedCityFilterRef.current &&
+          addressModeRef.current === 'GPS'
+        ) {
           setDestinoCoords(coords);
         }
         setGpsStatus('granted');
+        if (!gpsDetectedCityRef.current && !watchCityRequested) {
+          watchCityRequested = true;
+          void detectCityFromCoords(coords).then((city) => {
+            if (city) applyDetectedGpsCity(city);
+          });
+        }
       },
       () => {
         // mantém última localização válida sem interromper o uso
@@ -1150,7 +1227,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     return () => {
       navigator.geolocation.clearWatch(watchId);
     };
-  }, [requestClientGps]);
+  }, [requestClientGps, detectCityFromCoords, applyDetectedGpsCity]);
 
   useEffect(() => {
     if (myCliente) {
@@ -1703,7 +1780,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               const street = [a.road, a.house_number].filter(Boolean).join(', ');
               const bairro = a.suburb || a.neighbourhood || '';
               const cidade = a.city || a.town || a.village || a.municipality || '';
-              if (cidade) setGpsDetectedCity(cidade);
+              if (cidade) applyDetectedGpsCity(cidade);
               const parts = [street, bairro, cidade].filter(Boolean);
               if (parts.length > 0) {
                 resolvedLabel = parts.join(' - ');
@@ -1770,104 +1847,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     apiFetch,
     onRefresh,
     onNotify,
+    applyDetectedGpsCity,
   ]);
-
-  const handleCheckCurrentLocationOnly = useCallback(() => {
-    if (!navigator.geolocation) {
-      onNotify?.('err', 'GPS não disponível neste dispositivo.');
-      return;
-    }
-    setGpsLocatingNow(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const coords = {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-        };
-        setClientGpsCoords(coords);
-        setGpsStatus('granted');
-
-        let detectedCity: string | null = null;
-        let locationLabel = '';
-        try {
-          const controller = new AbortController();
-          const timer = window.setTimeout(() => controller.abort(), 2500);
-          const resp = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(
-              String(coords.lat)
-            )}&lon=${encodeURIComponent(String(coords.lng))}&zoom=16&addressdetails=1`,
-            { signal: controller.signal }
-          );
-          window.clearTimeout(timer);
-          if (resp.ok) {
-            const json = (await resp.json()) as {
-              address?: {
-                road?: string;
-                house_number?: string;
-                suburb?: string;
-                neighbourhood?: string;
-                city?: string;
-                town?: string;
-                village?: string;
-                municipality?: string;
-                state?: string;
-              };
-            };
-            const a = json?.address;
-            if (a) {
-              const street = [a.road, a.house_number].filter(Boolean).join(', ');
-              const bairro = a.suburb || a.neighbourhood || '';
-              const cidade = a.city || a.town || a.village || a.municipality || '';
-              if (cidade) detectedCity = cidade;
-              const parts = [street, bairro, cidade].filter(Boolean);
-              if (parts.length > 0) {
-                locationLabel = parts.join(' - ');
-              }
-            }
-          }
-        } catch {
-          // fallback para cidade mais próxima se Nominatim não responder
-        }
-
-        if (!detectedCity) {
-          const fallbackCity = await detectCityFromCoords(coords);
-          if (fallbackCity) detectedCity = fallbackCity;
-        }
-        if (!detectedCity) {
-          const nearest = [...visibleLojas]
-            .map((l) => ({
-              l,
-              d: haversineKm(coords.lat, coords.lng, l.lat, l.lng),
-            }))
-            .sort((a, b) => a.d - b.d)[0];
-          if (nearest && nearest.d <= 25 && nearest.l.cidade) {
-            detectedCity = nearest.l.cidade;
-          }
-        }
-
-        if (detectedCity) {
-          setGpsDetectedCity(detectedCity);
-        }
-
-        const finalLabel =
-          locationLabel ||
-          detectedCity ||
-          gpsDetectedCity ||
-          'Localização atual detectada';
-        setGpsCurrentLocationLabel(finalLabel);
-        setGpsLocatingNow(false);
-        onNotify?.('ok', `Você está em: ${finalLabel}`);
-      },
-      () => {
-        setGpsLocatingNow(false);
-        onNotify?.(
-          'err',
-          'Não foi possível obter sua localização GPS. Verifique a permissão do aparelho.'
-        );
-      },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 10000 }
-    );
-  }, [detectCityFromCoords, visibleLojas, gpsDetectedCity, onNotify]);
 
   const handleSaveQuickAddress = useCallback(async () => {
     const cleaned = quickAddrText.trim();
@@ -2044,15 +2025,36 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     for (const loja of visibleLojas) addCity(loja.cidade);
     for (const entry of Object.values(REGIONAL_CITY_COORDS)) addCity(entry.label);
     addCity(gpsDetectedCity);
+    addCity(lastKnownRegionCity);
     addCity(myCliente?.cidade);
     return Array.from(cityMap.values()).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  }, [visibleLojas, gpsDetectedCity, myCliente?.cidade]);
+  }, [visibleLojas, gpsDetectedCity, lastKnownRegionCity, myCliente?.cidade]);
+
+  const effectiveAutoRegionCity = useMemo(() => {
+    if (gpsDetectedCity?.trim()) return gpsDetectedCity.trim();
+    if (lastKnownRegionCity?.trim()) return lastKnownRegionCity.trim();
+    const fromAddr = extractCityFromAddressText(
+      customEndereco || activeCliente?.enderecoPadrao || '',
+      visibleLojas
+    );
+    if (fromAddr) return fromAddr;
+    if (myCliente?.cidade?.trim()) return myCliente.cidade.trim();
+    return null;
+  }, [
+    gpsDetectedCity,
+    lastKnownRegionCity,
+    customEndereco,
+    activeCliente?.enderecoPadrao,
+    visibleLojas,
+    myCliente?.cidade,
+  ]);
 
   const handleSelectCityFilter = useCallback(
     (cityLabel: string) => {
       const trimmed = cityLabel.trim();
       setSelectedCityFilter(trimmed);
       if (!trimmed) {
+        manualRegionSelectedRef.current = false;
         if (activeSavedAddress && isValidNonZeroCoords(activeSavedAddress.lat, activeSavedAddress.lng)) {
           setDestinoCoords({ lat: activeSavedAddress.lat, lng: activeSavedAddress.lng });
         } else if (activeCliente && isValidNonZeroCoords(activeCliente.lat, activeCliente.lng)) {
@@ -2061,11 +2063,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           setDestinoCoords(clientGpsCoords);
         }
         if (gpsStatus !== 'granted') {
-          handleCheckCurrentLocationOnly();
+          requestClientGps(false);
         }
         setQuoteCheckTick((t) => t + 1);
         return;
       }
+      manualRegionSelectedRef.current = true;
+      setLastKnownRegionCity(trimmed);
+      writeLastKnownRegionCity(trimmed);
       const resolved = resolveCoordsForAddressText(
         trimmed,
         visibleLojas,
@@ -2082,7 +2087,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       activeCliente,
       gpsStatus,
       clientGpsCoords,
-      handleCheckCurrentLocationOnly,
+      requestClientGps,
       visibleLojas,
       destinoCoords,
     ]
@@ -2092,18 +2097,20 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     if (selectedCityFilter.trim()) {
       return normalizeCityText(selectedCityFilter);
     }
-    if (addressMode === 'GPS' && gpsDetectedCity) {
+    if (gpsDetectedCity?.trim()) {
       return normalizeCityText(gpsDetectedCity);
+    }
+    if (lastKnownRegionCity?.trim()) {
+      return normalizeCityText(lastKnownRegionCity);
     }
     const cityHint = extractCityFromAddressText(customEndereco, visibleLojas);
     if (cityHint) return normalizeCityText(cityHint);
-    if (gpsDetectedCity) return normalizeCityText(gpsDetectedCity);
     if (myCliente?.cidade?.trim()) return normalizeCityText(myCliente.cidade);
     return '';
   }, [
     selectedCityFilter,
-    addressMode,
     gpsDetectedCity,
+    lastKnownRegionCity,
     customEndereco,
     visibleLojas,
     myCliente?.cidade,
@@ -2111,16 +2118,16 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const activeRegionDisplayLabel = useMemo(() => {
     if (selectedCityFilter.trim()) return selectedCityFilter.trim();
-    if (addressMode === 'GPS' && gpsDetectedCity) return `${gpsDetectedCity} (GPS)`;
+    if (gpsDetectedCity?.trim()) return gpsDetectedCity.trim();
+    if (lastKnownRegionCity?.trim()) return lastKnownRegionCity.trim();
     const fromAddr = extractCityFromAddressText(customEndereco, visibleLojas);
     if (fromAddr) return fromAddr;
-    if (gpsDetectedCity) return `${gpsDetectedCity} (GPS)`;
     if (myCliente?.cidade?.trim()) return myCliente.cidade.trim();
     return customEndereco || 'sua região atual';
   }, [
     selectedCityFilter,
-    addressMode,
     gpsDetectedCity,
+    lastKnownRegionCity,
     customEndereco,
     visibleLojas,
     myCliente?.cidade,
@@ -2272,6 +2279,18 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     storeRoutesLoading,
   ]);
 
+  const deliveryAddressCityNorm = useMemo(() => {
+    const cityHint = extractCityFromAddressText(
+      customEndereco || activeCliente?.enderecoPadrao || '',
+      visibleLojas
+    );
+    if (cityHint) return normalizeCityText(cityHint);
+    if (activeCliente?.cidade?.trim()) {
+      return normalizeCityText(activeCliente.cidade);
+    }
+    return '';
+  }, [customEndereco, activeCliente?.enderecoPadrao, activeCliente?.cidade, visibleLojas]);
+
   const matchesUserRegion = useCallback(
     (item: { loja: Loja; distKm: number | null; routeLoading: boolean }) => {
       const storeCityRaw = (item.loja.cidade || '').trim();
@@ -2283,6 +2302,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       if (activeAddressCityNorm && storeCityRaw) {
         if (!areSameCity(storeCityRaw, activeAddressCityNorm)) {
           return false;
+        }
+        // Se a região automática (GPS/última conhecida) for diferente do endereço salvo,
+        // mantém as lojas da região atual visíveis sem depender da distância do outro endereço.
+        if (
+          deliveryAddressCityNorm &&
+          !areSameCity(deliveryAddressCityNorm, activeAddressCityNorm)
+        ) {
+          return true;
         }
       }
       // Enquanto a rota real ainda está calculando, mantém a loja visível exibindo "Calculando frete..."
@@ -2296,7 +2323,13 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       );
       return item.distKm <= storeMaxKm;
     },
-    [selectedCityFilter, activeAddressCityNorm, clientMaxRadiusKm, platformRules]
+    [
+      selectedCityFilter,
+      activeAddressCityNorm,
+      deliveryAddressCityNorm,
+      clientMaxRadiusKm,
+      platformRules,
+    ]
   );
 
   const lojasBaseDentroRaio = useMemo(
@@ -4041,13 +4074,91 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       return;
     }
 
-    await submitOrder(
+    const pendingOrderStatus: 'AGUARDANDO_CONFIRMACAO' | 'NOVO' =
       usarCreditos && valorRestantePagar <= 0
         ? 'NOVO'
         : formaPagamento === 'DINHEIRO'
         ? 'NOVO'
-        : 'AGUARDANDO_CONFIRMACAO'
-    );
+        : 'AGUARDANDO_CONFIRMACAO';
+
+    if (tipoEntrega === 'ENTREGA') {
+      let currentLocationCity: string | null =
+        gpsStatus === 'granted' && gpsDetectedCity?.trim()
+          ? gpsDetectedCity.trim()
+          : null;
+
+      if (
+        !currentLocationCity &&
+        gpsStatus === 'granted' &&
+        isValidNonZeroCoords(clientGpsCoords.lat, clientGpsCoords.lng)
+      ) {
+        currentLocationCity = await detectCityFromCoords(clientGpsCoords);
+        if (currentLocationCity) applyDetectedGpsCity(currentLocationCity);
+      } else if (
+        !currentLocationCity &&
+        gpsStatus === 'requesting' &&
+        typeof navigator !== 'undefined' &&
+        navigator.geolocation
+      ) {
+        const quickCoords = await new Promise<{ lat: number; lng: number } | null>(
+          (resolve) => {
+            navigator.geolocation.getCurrentPosition(
+              (pos) =>
+                resolve({
+                  lat: pos.coords.latitude,
+                  lng: pos.coords.longitude,
+                }),
+              () => resolve(null),
+              { enableHighAccuracy: false, timeout: 2500, maximumAge: 60000 }
+            );
+          }
+        );
+        if (quickCoords) {
+          setClientGpsCoords(quickCoords);
+          setGpsStatus('granted');
+          currentLocationCity = await detectCityFromCoords(quickCoords);
+          if (currentLocationCity) applyDetectedGpsCity(currentLocationCity);
+        }
+      }
+
+      if (currentLocationCity) {
+        let deliveryCity: string | null = null;
+        if (addressMode === 'GPS') {
+          deliveryCity =
+            currentLocationCity ||
+            extractCityFromAddressText(endereco, visibleLojas) ||
+            null;
+        } else {
+          deliveryCity = extractCityFromAddressText(endereco, visibleLojas) || null;
+          if (!deliveryCity) {
+            const addrCoords =
+              activeSavedAddress &&
+              isValidNonZeroCoords(activeSavedAddress.lat, activeSavedAddress.lng)
+                ? { lat: activeSavedAddress.lat, lng: activeSavedAddress.lng }
+                : isValidNonZeroCoords(destinoCoords.lat, destinoCoords.lng)
+                ? { lat: destinoCoords.lat, lng: destinoCoords.lng }
+                : null;
+            if (addrCoords) {
+              deliveryCity = await detectCityFromCoords(addrCoords);
+            }
+          }
+          if (!deliveryCity && activeCliente.cidade?.trim()) {
+            deliveryCity = activeCliente.cidade.trim();
+          }
+        }
+
+        if (deliveryCity && !areSameCity(currentLocationCity, deliveryCity)) {
+          setOutsideAddressConfirmModal({
+            currentCity: currentLocationCity,
+            deliveryCity,
+            orderStatus: pendingOrderStatus,
+          });
+          return;
+        }
+      }
+    }
+
+    await submitOrder(pendingOrderStatus);
   };
 
   const handleSaveWeatherFlags = async (next: {
@@ -4635,8 +4746,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           </div>
         </div>
 
-        {/* Seletor de endereço + Seletor de Cidade / Geolocalização */}
-        <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
+        {/* Seletor de endereço + Etiqueta compacta da Região */}
+        <div className="space-y-2">
           <button
             type="button"
             onClick={() =>
@@ -4661,65 +4772,36 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           </button>
 
           {!isGuestMode && (
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1 sm:w-56">
-                  <select
-                    aria-label="Selecionar cidade"
-                    value={selectedCityFilter}
-                    onChange={(e) => handleSelectCityFilter(e.target.value)}
-                    className="w-full min-h-[44px] pl-3.5 pr-9 rounded-2xl bg-white hover:bg-[#FFF8F3] border border-[#FFD6BA] focus:border-[#FF6A00] focus:outline-none text-xs sm:text-sm font-bold text-neutral-800 appearance-none cursor-pointer transition-colors"
-                  >
-                    <option value="">
-                      {gpsDetectedCity
-                        ? `Minha região · ${gpsDetectedCity}`
-                        : 'Minha localização (GPS)'}
-                    </option>
-                    {availableCities.map((city) => (
-                      <option key={city} value={city}>
-                        {city}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="pointer-events-none w-4 h-4 text-[#FF6A00] absolute right-3 top-1/2 -translate-y-1/2" />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleCheckCurrentLocationOnly}
-                  disabled={gpsLocatingNow}
-                  title="Ver onde estou agora (sem alterar o endereço em uso)"
-                  aria-label="Ver onde estou agora (sem alterar o endereço em uso)"
-                  className="min-h-[44px] px-3.5 rounded-2xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors disabled:opacity-50"
+            <div className="flex items-center justify-start">
+              <div className="relative inline-flex items-center max-w-full h-8 pl-3 pr-2.5 rounded-full bg-white hover:bg-[#FFF8F3] border border-[#FFD6BA] hover:border-[#FF6A00] text-xs font-bold text-neutral-800 transition-colors">
+                <span className="inline-flex items-center gap-1.5 min-w-0 pointer-events-none select-none">
+                  <span className="truncate">
+                    {selectedCityFilter.trim()
+                      ? `Minha região · ${selectedCityFilter.trim()}`
+                      : effectiveAutoRegionCity
+                      ? `Minha região · ${effectiveAutoRegionCity}`
+                      : 'Minha região'}
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
+                </span>
+                <select
+                  aria-label="Selecionar cidade"
+                  value={selectedCityFilter}
+                  onChange={(e) => handleSelectCityFilter(e.target.value)}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                 >
-                  <LocateFixed className={`w-4 h-4 shrink-0 ${gpsLocatingNow ? 'animate-spin' : ''}`} />
-                  <span className="hidden md:inline whitespace-nowrap">
-                    {gpsLocatingNow ? 'Localizando...' : 'Onde estou'}
-                  </span>
-                </button>
+                  <option value="">
+                    {effectiveAutoRegionCity
+                      ? `Minha região · ${effectiveAutoRegionCity}`
+                      : 'Minha região'}
+                  </option>
+                  {availableCities.map((city) => (
+                    <option key={city} value={city}>
+                      {city}
+                    </option>
+                  ))}
+                </select>
               </div>
-
-              {gpsCurrentLocationLabel && (
-                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#FFF8F3] border border-[#FFD6BA] text-xs text-neutral-700">
-                  <span className="flex items-center gap-1.5 min-w-0">
-                    <LocateFixed className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
-                    <span className="truncate">
-                      <span className="font-extrabold text-[#FF6A00]">Você está em:</span>{' '}
-                      <span className="font-semibold text-neutral-800">
-                        {gpsCurrentLocationLabel}
-                      </span>
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setGpsCurrentLocationLabel(null)}
-                    aria-label="Fechar localização atual"
-                    className="p-0.5 rounded-lg text-neutral-400 hover:text-neutral-700 shrink-0 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -10391,6 +10473,67 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               onSubmitTicket={handleSubmitClientSupportTicket}
               onClose={() => setSupportChatOpen(false)}
             />
+          </div>
+        </div>
+      )}
+
+      {outsideAddressConfirmModal && (
+        <div
+          className="fixed inset-0 z-[95] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setOutsideAddressConfirmModal(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="outside-address-modal-title"
+            className="bg-white w-full max-w-sm rounded-3xl border-2 border-[#FFD6BA] shadow-2xl p-6 text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto w-14 h-14 rounded-full bg-[#FFF0E6] border border-[#FFD6BA] flex items-center justify-center">
+              <MapPin className="w-7 h-7 text-[#FF6A00]" />
+            </div>
+
+            <div className="space-y-1.5">
+              <h3
+                id="outside-address-modal-title"
+                className="text-base sm:text-lg font-extrabold text-neutral-900 leading-snug"
+              >
+                Você está fora do endereço de entrega
+              </h3>
+              <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed">
+                Sua localização atual é{' '}
+                <strong className="text-neutral-900">
+                  {outsideAddressConfirmModal.currentCity}
+                </strong>
+                , mas o pedido será entregue em{' '}
+                <strong className="text-neutral-900">
+                  {outsideAddressConfirmModal.deliveryCity}
+                </strong>
+                . Deseja continuar mesmo assim?
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setOutsideAddressConfirmModal(null)}
+                className="h-11 px-3 rounded-2xl bg-white hover:bg-[#FFF8F3] border border-[#FFD6BA] text-neutral-800 text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
+              >
+                Não
+              </button>
+              <button
+                type="button"
+                disabled={submittingOrder}
+                onClick={() => {
+                  const nextStatus = outsideAddressConfirmModal.orderStatus;
+                  setOutsideAddressConfirmModal(null);
+                  void submitOrder(nextStatus);
+                }}
+                className="h-11 px-3 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold shadow-md shadow-[#FF6A00]/25 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer"
+              >
+                Sim, continuar
+              </button>
+            </div>
           </div>
         </div>
       )}
