@@ -1884,33 +1884,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         };
       }
 
-      // Se o Firebase Auth exigir confirmação final pelo link oficial (projeto externo), dispara automaticamente após o código de 4 dígitos
-      try {
-        await withAuthNetworkRetry(() =>
-          sendPasswordResetEmail(auth, cleanEmail)
-        );
-        markForcedResetEmailSent(cleanEmail);
-        return {
-          ok: true,
-          directUpdated: false,
-          sentFirebaseLink: true,
-          message:
-            'Código de 4 dígitos confirmado! Enviamos o link final de confirmação para o seu e-mail concluir a nova senha.',
-        };
-      } catch (err: unknown) {
-        const fbCode = getFirebaseErrorCode(err);
-        if (fbCode === 'auth/user-not-found') {
-          const msg = 'Esse e-mail não tem conta cadastrada.';
-          setAuthError(msg);
-          return { ok: false, error: msg };
-        }
-        const msg = formatFirebaseAuthError(
-          err,
-          'concluir a redefinição de senha'
-        );
-        setAuthError(msg);
-        return { ok: false, error: msg };
-      }
+      const msg =
+        'Código confirmado, mas não foi possível atualizar a senha automaticamente no servidor agora. Tente novamente mais tarde ou use o envio manual de link de redefinição.';
+      setAuthError(msg);
+      return {
+        ok: false,
+        directUpdated: false,
+        sentFirebaseLink: false,
+        error: msg,
+      };
     },
     [postEmailOtpApi]
   );
