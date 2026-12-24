@@ -847,11 +847,11 @@ export async function verifyClienteEmailOtp(params: {
   };
 }
 
-export function consumeClienteVerifiedToken(params: {
+export function verifyClienteVerifiedToken(params: {
   email: string;
   purpose: ClienteOtpPurpose;
   token: string;
-}): { ok: boolean; error?: string } {
+}): { ok: boolean; error?: string; jti?: string; exp?: number } {
   const email = normalizeEmail(params.email);
   const rawToken = String(params.token ?? '').trim();
   if (!email || !rawToken) {
@@ -890,6 +890,19 @@ export function consumeClienteVerifiedToken(params: {
     };
   }
 
-  consumedVerifiedJtiMemory.set(parsed.jti, parsed.exp);
+  return { ok: true, jti: parsed.jti, exp: parsed.exp };
+}
+
+export function consumeClienteVerifiedToken(params: {
+  email: string;
+  purpose: ClienteOtpPurpose;
+  token: string;
+}): { ok: boolean; error?: string } {
+  const check = verifyClienteVerifiedToken(params);
+  if (!check.ok || !check.jti || typeof check.exp !== 'number') {
+    return { ok: false, error: check.error };
+  }
+
+  consumedVerifiedJtiMemory.set(check.jti, check.exp);
   return { ok: true };
 }

@@ -40,6 +40,7 @@ import {
 import {
   adminAuth,
   adminProjectId,
+  firebasePublicApiKey,
   isAdminAuthCredentialConfigured,
 } from './src/lib/firebase-admin.ts';
 import { AMBIENTE } from './src/lib/ambiente.ts';
@@ -53,6 +54,7 @@ import {
   normalizeOtpPurpose,
   requestClienteEmailOtp,
   verifyClienteEmailOtp,
+  verifyClienteVerifiedToken,
 } from './src/lib/cliente-email-otp.ts';
 import {
   checkHeavyRainOpenMeteo,
@@ -1627,13 +1629,13 @@ const handleResetPasswordWithEmailOtpRoute = async (
       return;
     }
 
-    const consumed = consumeClienteVerifiedToken({
+    const verified = verifyClienteVerifiedToken({
       email,
       purpose: 'PASSWORD_RESET',
       token: resetToken,
     });
-    if (!consumed.ok) {
-      res.status(400).json({ ok: false, error: consumed.error });
+    if (!verified.ok) {
+      res.status(400).json({ ok: false, error: verified.error });
       return;
     }
 
@@ -1645,10 +1647,84 @@ const handleResetPasswordWithEmailOtpRoute = async (
     const candidates = Array.from(
       new Set([authEmail, email].filter((v) => v && v.includes('@')))
     );
+    const webApiKey = getRuntimeFirebaseApiKey() || firebasePublicApiKey;
 
     for (const candidate of candidates) {
       try {
         const fbUser = await adminAuth.getUserByEmail(candidate);
+
+        // Impede definir uma nova senha igual à atual usando Identity Toolkit REST API (signInWithPassword)
+        if (webApiKey) {
+          const checkEmail = String(fbUser.email || candidate).trim().toLowerCase();
+          try {
+            const signInResp = await fetch(
+              `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(webApiKey)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  email: checkEmail,
+                  password: newPassword,
+                  returnSecureToken: false,
+                }),
+                signal: AbortSignal.timeout(6000),
+              }
+            );
+            if (signInResp.ok) {
+              res.status(400).json({
+                ok: false,
+                errorCode: 'same-password',
+                error: 'A nova senha não pode ser igual à senha atual.',
+              });
+              return;
+            }
+            const errBody = (await signInResp.json().catch(() => null)) as {
+              error?: { message?: string };
+            } | null;
+            const idToolkitCode = String(errBody?.error?.message ?? '')
+              .trim()
+              .split(':')[0];
+            const isInvalidCred =
+              idToolkitCode === 'INVALID_LOGIN_CREDENTIALS' ||
+              idToolkitCode === 'INVALID_PASSWORD' ||
+              idToolkitCode === 'WRONG_PASSWORD' ||
+              idToolkitCode === 'EMAIL_NOT_FOUND' ||
+              idToolkitCode === 'INVALID_EMAIL';
+            if (!isInvalidCred) {
+              console.warn(
+                '[Email OTP Reset Password] Verificação de senha atual retornou erro inesperado; prosseguindo:',
+                {
+                  portal: portalRaw,
+                  status: signInResp.status,
+                  errorCode: idToolkitCode || 'unknown',
+                }
+              );
+            }
+          } catch (netErr: unknown) {
+            console.warn(
+              '[Email OTP Reset Password] Falha de rede ao verificar senha atual; prosseguindo:',
+              {
+                portal: portalRaw,
+                errorName: netErr instanceof Error ? netErr.name : 'NETWORK_ERROR',
+              }
+            );
+          }
+        } else {
+          console.warn(
+            '[Email OTP Reset Password] apiKey pública do Firebase ausente; pulando verificação de senha atual.'
+          );
+        }
+
+        const consumed = consumeClienteVerifiedToken({
+          email,
+          purpose: 'PASSWORD_RESET',
+          token: resetToken,
+        });
+        if (!consumed.ok) {
+          res.status(400).json({ ok: false, error: consumed.error });
+          return;
+        }
+
         await adminAuth.updateUser(fbUser.uid, {
           password: newPassword,
           emailVerified: true,

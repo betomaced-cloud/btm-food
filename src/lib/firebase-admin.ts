@@ -13,7 +13,9 @@ const firebaseConfig = JSON.parse(
     new URL('../../firebase-applet-config.json', import.meta.url),
     'utf8'
   )
-) as { projectId: string };
+) as { projectId: string; apiKey?: string };
+
+export const firebasePublicApiKey = String(firebaseConfig.apiKey ?? '').trim();
 
 const envServiceAccountJson = String(
   process.env.FIREBASE_SERVICE_ACCOUNT_JSON ?? ''
