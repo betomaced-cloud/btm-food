@@ -626,52 +626,59 @@ export async function sendClienteEmailOtpCode(params: {
   const safeCode = escapeHtml(cleanCode);
   const cleanPortalLabel = String(params.portalLabel ?? '').trim();
   const portalSuffix = cleanPortalLabel ? ` (${cleanPortalLabel})` : '';
-  const subject =
-    params.purpose === 'PASSWORD_RESET'
-      ? `Seu código de recuperação BTMFood é ${cleanCode}`
-      : params.purpose === 'ENTREGADOR_LOGIN'
-      ? `Seu código de acesso BTM Food Entregador é ${cleanCode}`
-      : params.purpose === 'CLIENTE_LOGIN'
-      ? `Seu código de acesso BTMFood é ${cleanCode}`
-      : `Seu código BTMFood é ${cleanCode}`;
-  const text =
-    params.purpose === 'PASSWORD_RESET'
-      ? `Seu código de 4 dígitos para recuperar sua senha no BTMFood${portalSuffix} é: ${cleanCode}. Este código expira em 10 minutos. Não compartilhe com ninguém.`
-      : params.purpose === 'ENTREGADOR_LOGIN'
-      ? `Seu código de verificação para entrar no App Entregador BTMFood é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`
-      : params.purpose === 'CLIENTE_LOGIN'
-      ? `Seu código de 4 dígitos para entrar no BTMFood é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`
-      : `Seu código do BTMFood${portalSuffix} é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`;
-  const subtitle =
-    params.purpose === 'PASSWORD_RESET'
-      ? `Use o código de ${digitCount} dígitos abaixo para recuperar a senha da sua conta no BTMFood:`
-      : params.purpose === 'ENTREGADOR_LOGIN'
-      ? `Use o código de ${digitCount} dígitos abaixo para confirmar seu login no App Entregador BTMFood:`
-      : params.purpose === 'CLIENTE_LOGIN'
-      ? `Digite o código de ${digitCount} dígitos abaixo nas caixinhas do aplicativo BTMFood para entrar no cardápio:`
-      : `Use o código de ${digitCount} dígitos abaixo para confirmar seu e-mail e finalizar seu cadastro no BTMFood${portalSuffix}:`;
+  const isPasswordReset = params.purpose === 'PASSWORD_RESET';
+  const subject = isPasswordReset
+    ? 'Recuperação de senha BTMFood'
+    : params.purpose === 'ENTREGADOR_LOGIN'
+    ? `Seu código de acesso BTM Food Entregador é ${cleanCode}`
+    : params.purpose === 'CLIENTE_LOGIN'
+    ? `Seu código de acesso BTMFood é ${cleanCode}`
+    : `Seu código BTMFood é ${cleanCode}`;
+  const text = isPasswordReset
+    ? `Use o código de 4 dígitos abaixo para recuperar a senha da sua conta no BTMFood:\n\n${cleanCode}\n\nVale por 10 minutos. Não compartilhe com ninguém.`
+    : params.purpose === 'ENTREGADOR_LOGIN'
+    ? `Seu código de verificação para entrar no App Entregador BTMFood é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`
+    : params.purpose === 'CLIENTE_LOGIN'
+    ? `Seu código de 4 dígitos para entrar no BTMFood é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`
+    : `Seu código do BTMFood${portalSuffix} é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`;
+  const subtitle = isPasswordReset
+    ? 'Use o código de 4 dígitos abaixo para recuperar a senha da sua conta no BTMFood:'
+    : params.purpose === 'ENTREGADOR_LOGIN'
+    ? `Use o código de ${digitCount} dígitos abaixo para confirmar seu login no App Entregador BTMFood:`
+    : params.purpose === 'CLIENTE_LOGIN'
+    ? `Digite o código de ${digitCount} dígitos abaixo nas caixinhas do aplicativo BTMFood para entrar no cardápio:`
+    : `Use o código de ${digitCount} dígitos abaixo para confirmar seu e-mail e finalizar seu cadastro no BTMFood${portalSuffix}:`;
 
-  const logoHtml =
-    params.purpose === 'PASSWORD_RESET'
-      ? `<div style="text-align:center;margin:0 0 18px;">
-        <img src="https://btmfood.com.br/logo-email.png" alt="BTMFood" width="180" style="width:180px;max-width:100%;height:auto;border-radius:16px;display:inline-block;border:0;" />
+  const logoHtml = isPasswordReset
+    ? `<div style="text-align:center;margin:0 0 18px;">
+        <img src="https://btmfood.com.br/logo-email.png" alt="BTMFood" width="140" style="width:140px;max-width:100%;height:auto;border-radius:16px;display:inline-block;border:0;" />
       </div>`
-      : '';
+    : '';
+
+  const headingHtml = isPasswordReset
+    ? 'Recuperação de senha'
+    : `Seu código BTMFood é ${safeCode}`;
+
+  const footerHtml = isPasswordReset
+    ? `<p style="color:#333333;font-size:13px;line-height:1.5;margin:14px 0 0;text-align:center;">
+        Vale por 10 minutos. Não compartilhe com ninguém.
+      </p>`
+    : `<p style="color:#333333;font-size:13px;line-height:1.5;margin:14px 0 0;">
+        Seu código do BTMFood é: <strong>${safeCode}</strong>. Vale por 10 minutos. Não compartilhe com ninguém.
+      </p>
+      <p style="color:#6B7280;font-size:11px;margin-top:16px;">Enviado por BTMFood (btmfood.com.br). Se você não solicitou este código, ignore este e-mail.</p>`;
 
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #FFD6BA;border-radius:16px;background:#FFFFFF;">
       ${logoHtml}
-      <h2 style="color:#FF6A00;margin:0 0 10px;">Seu código BTMFood é ${safeCode}</h2>
+      <h2 style="color:#FF6A00;margin:0 0 10px;">${headingHtml}</h2>
       <p style="color:#333333;font-size:14px;line-height:1.5;margin:0 0 16px;">${escapeHtml(
         subtitle
       )}</p>
       <div style="background:#FFF0E6;border:2px solid #FF6A00;border-radius:14px;padding:18px;text-align:center;margin:16px 0;">
         <span style="font-size:36px;font-weight:800;letter-spacing:10px;color:#FF6A00;font-family:monospace;">${safeCode}</span>
       </div>
-      <p style="color:#333333;font-size:13px;line-height:1.5;margin:14px 0 0;">
-        Seu código do BTMFood é: <strong>${safeCode}</strong>. Vale por 10 minutos. Não compartilhe com ninguém.
-      </p>
-      <p style="color:#6B7280;font-size:11px;margin-top:16px;">Enviado por BTMFood (btmfood.com.br). Se você não solicitou este código, ignore este e-mail.</p>
+      ${footerHtml}
     </div>
   `;
 
