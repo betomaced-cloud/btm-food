@@ -286,6 +286,8 @@ export type PortalMenuSignalType =
   | 'PEDIDOS'
   | 'ENDERECO'
   | 'MEU_VEICULO'
+  | 'GPS_3D'
+  | 'BAIXAR_MAPAS'
   | 'CARTOES'
   | 'SACOLA'
   | 'CHAT';
@@ -5014,6 +5016,8 @@ const BtmfoodWorkspace: React.FC = () => {
       | 'PEDIDOS'
       | 'ENDERECO'
       | 'MEU_VEICULO'
+      | 'GPS_3D'
+      | 'BAIXAR_MAPAS'
       | 'CARTOES'
       | 'TROCAR_SENHA'
       | 'CHAT'
@@ -9492,7 +9496,9 @@ const BtmfoodWorkspace: React.FC = () => {
                   (menuSignal.type === 'PERFIL' ||
                     menuSignal.type === 'PEDIDOS' ||
                     menuSignal.type === 'ENDERECO' ||
-                    menuSignal.type === 'MEU_VEICULO')
+                    menuSignal.type === 'MEU_VEICULO' ||
+                    menuSignal.type === 'GPS_3D' ||
+                    menuSignal.type === 'BAIXAR_MAPAS')
                     ? { type: menuSignal.type, tick: menuSignal.tick }
                     : null
                 }

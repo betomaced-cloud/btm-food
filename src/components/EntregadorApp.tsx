@@ -300,7 +300,13 @@ interface EntregadorAppProps {
   gpsWarningMessage?: string | null;
   apiFetch: <T>(url: string, options?: RequestInit) => Promise<T>;
   menuSignal?: {
-    type: 'PERFIL' | 'PEDIDOS' | 'ENDERECO' | 'MEU_VEICULO';
+    type:
+      | 'PERFIL'
+      | 'PEDIDOS'
+      | 'ENDERECO'
+      | 'MEU_VEICULO'
+      | 'GPS_3D'
+      | 'BAIXAR_MAPAS';
     tick: number;
   } | null;
   onNotify?: (type: 'ok' | 'err', text: string) => void;
@@ -597,6 +603,8 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   }, [activeRun?.id]);
 
   const isShowingDeliveryScreen = Boolean(activeRun) && !runMinimizedToHome;
+  const isShowingDeliveryScreenRef = useRef<boolean>(false);
+  isShowingDeliveryScreenRef.current = isShowingDeliveryScreen;
 
   const lastProcessedMenuTickRef = useRef<number | null>(null);
 
@@ -623,6 +631,19 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
         setRunMinimizedToHome(true);
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (menuSignal.type === 'GPS_3D') {
+      setProfileModalOpen(false);
+      setSecurityPanelOpen(false);
+      setOfflineMapsModalOpen(false);
+      if (isShowingDeliveryScreenRef.current) {
+        setRunMapFullscreen(true);
+      } else {
+        setStandaloneMapOpen(true);
+      }
+    } else if (menuSignal.type === 'BAIXAR_MAPAS') {
+      setProfileModalOpen(false);
+      setSecurityPanelOpen(false);
+      setOfflineMapsModalOpen(true);
     }
   }, [menuSignal?.type, menuSignal?.tick]);
 
@@ -1682,34 +1703,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                 ? 'ONLINE'
                                 : 'OFFLINE'}
                             </span>
-                          </button>
-
-                          {!isShowingDeliveryScreen && (
-                            <button
-                              type="button"
-                              onClick={() => setStandaloneMapOpen(true)}
-                              className="inline-flex items-center gap-1 rounded-full bg-white/20 hover:bg-white/30 text-white border border-white/35 px-2.5 h-7 text-[10px] font-extrabold transition-all active:scale-95 cursor-pointer shrink-0"
-                            >
-                              <Navigation className="w-3 h-3 shrink-0" />
-                              GPS 3D
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() => setOfflineMapsModalOpen(true)}
-                            className={`inline-flex items-center gap-1 rounded-full px-2.5 h-7 text-[10px] font-extrabold transition-all active:scale-95 cursor-pointer shrink-0 border ${
-                              outdatedMapPacks.length > 0
-                                ? 'bg-amber-300 text-amber-950 border-amber-100 animate-pulse'
-                                : 'bg-white/20 hover:bg-white/30 text-white border-white/35'
-                            }`}
-                          >
-                            <Download className="w-3 h-3 shrink-0" />
-                            {outdatedMapPacks.length > 0
-                              ? 'Atualizar mapa'
-                              : downloadedMapPacks.length > 0
-                              ? `Mapas (${downloadedMapPacks.length})`
-                              : 'Baixar mapas'}
                           </button>
                         </div>
                       </div>

@@ -8,11 +8,10 @@ import {
   HardDrive,
   Loader2,
   MapPin,
+  Play,
   RefreshCw,
   Search,
   Trash2,
-  Volume2,
-  VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -38,11 +37,8 @@ import {
   installOfflineFemaleVoicePack,
   preloadFemaleGpsVoices,
   readGpsVoiceConfig,
-  saveGpsVoiceConfig,
   setDriverGpsVoicePersona,
   speakDriverVoiceSample,
-  speakFemaleVoiceSample,
-  stopGpsVoiceSpeech,
 } from '../lib/gps-voice-navigation.ts';
 
 interface OfflineRegionMapModalProps {
@@ -113,6 +109,24 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
     setVoiceConfig(readGpsVoiceConfig());
     setVoiceSampleError(null);
   }, [open]);
+
+  const selectedVoiceValue: GpsFemaleVoiceStyle | 'ze_comeia' =
+    voiceConfig.driverPersona === 'ze_comeia'
+      ? 'ze_comeia'
+      : voiceConfig.style;
+
+  const handleSelectDriverVoice = (value: string) => {
+    setVoiceSampleError(null);
+    if (value === 'ze_comeia') {
+      const next = setDriverGpsVoicePersona('ze_comeia');
+      setVoiceConfig(next);
+      return;
+    }
+    const styleKey: GpsFemaleVoiceStyle =
+      value === 'sofia' || value === 'ana' ? value : 'clara';
+    const next = installOfflineFemaleVoicePack(styleKey);
+    setVoiceConfig(next);
+  };
 
   const handleTestDriverVoice = async (
     persona?: 'padrao' | 'ze_comeia',
@@ -369,83 +383,45 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
           </button>
         </div>
 
-        {/* Voz do GPS do Entregador: Padrão / Zé Comeia */}
+        {/* Voz do GPS do Entregador */}
         <div className="bg-white border-b border-[#FFD6BA] px-4 sm:px-5 py-3 shrink-0">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-xs font-black text-neutral-900 flex items-center gap-1.5">
-                {voiceConfig.enabled ? (
-                  <Volume2 className="w-4 h-4 text-[#FF6A00] shrink-0" />
-                ) : (
-                  <VolumeX className="w-4 h-4 text-neutral-400 shrink-0" />
-                )}
-                Voz do GPS: Padrão / Zé Comeia
-              </p>
-              <p className="text-[11px] font-medium text-neutral-600 mt-0.5">
-                {voiceConfig.enabled
-                  ? voiceConfig.driverPersona === 'ze_comeia'
-                    ? 'Zé Comeia · Voz humana caipira do interior na rota'
-                    : `${GPS_FEMALE_VOICE_PROFILES[voiceConfig.style].name} · Ativa sem internet`
-                  : 'Voz silenciada — toque em Ativar para ouvir direções'}
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                disabled={voiceSampleBusy}
-                onClick={() => void handleTestDriverVoice()}
-                className="h-9 px-3 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] text-[#D94D00] text-[11px] font-black cursor-pointer disabled:opacity-60"
-              >
-                {voiceSampleBusy ? 'Carregando...' : 'Testar voz'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = saveGpsVoiceConfig({ enabled: !voiceConfig.enabled });
-                  setVoiceConfig(next);
-                  if (!next.enabled) stopGpsVoiceSpeech();
-                }}
-                className={`h-9 px-3 rounded-xl text-[11px] font-black cursor-pointer ${
-                  voiceConfig.enabled
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-neutral-200 text-neutral-700'
-                }`}
-              >
-                {voiceConfig.enabled ? 'Ativa' : 'Ativar'}
-              </button>
-            </div>
-          </div>
+          <label
+            htmlFor="offline-modal-gps-voice"
+            className="block text-[11px] font-black text-[#CC5200] uppercase tracking-wide mb-1.5"
+          >
+            Voz do GPS
+          </label>
+          <div className="flex items-center gap-2">
+            <select
+              id="offline-modal-gps-voice"
+              value={selectedVoiceValue}
+              onChange={(e) => handleSelectDriverVoice(e.target.value)}
+              aria-label="Voz do GPS"
+              className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs sm:text-sm font-bold text-neutral-800 focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/20 cursor-pointer"
+            >
+              {(Object.keys(GPS_FEMALE_VOICE_PROFILES) as GpsFemaleVoiceStyle[]).map(
+                (styleKey) => (
+                  <option key={styleKey} value={styleKey}>
+                    {GPS_FEMALE_VOICE_PROFILES[styleKey].name}
+                  </option>
+                )
+              )}
+              <option value="ze_comeia">Zé Comeia</option>
+            </select>
 
-          <div className="grid grid-cols-2 gap-1.5 mt-2">
             <button
               type="button"
-              onClick={() => {
-                const next = setDriverGpsVoicePersona('padrao');
-                setVoiceConfig(next);
-                void handleTestDriverVoice('padrao', next.style);
-              }}
-              className={`h-9 rounded-xl text-xs font-black border transition-all cursor-pointer ${
-                voiceConfig.driverPersona !== 'ze_comeia'
-                  ? 'bg-[#FF6A00] border-[#FF6A00] text-white'
-                  : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800 hover:bg-[#FFEDE0]'
-              }`}
+              disabled={voiceSampleBusy}
+              onClick={() => void handleTestDriverVoice()}
+              aria-label="Testar voz selecionada"
+              title="Testar voz selecionada"
+              className="w-10 h-10 rounded-xl bg-[#FFF0E6] hover:bg-[#FFE3D1] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0 transition-colors active:scale-95 cursor-pointer disabled:opacity-60"
             >
-              Padrão
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const next = setDriverGpsVoicePersona('ze_comeia');
-                setVoiceConfig(next);
-                void handleTestDriverVoice('ze_comeia', next.style);
-              }}
-              className={`h-9 rounded-xl text-xs font-black border transition-all cursor-pointer ${
-                voiceConfig.driverPersona === 'ze_comeia'
-                  ? 'bg-[#FF6A00] border-[#FF6A00] text-white'
-                  : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800 hover:bg-[#FFEDE0]'
-              }`}
-            >
-              Zé Comeia
+              {voiceSampleBusy ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Play className="w-4 h-4 fill-current" />
+              )}
             </button>
           </div>
 
@@ -453,40 +429,6 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
             <p className="text-[11px] font-bold text-red-600 mt-1.5">
               {voiceSampleError}
             </p>
-          )}
-
-          {voiceConfig.driverPersona !== 'ze_comeia' && (
-            <div className="grid grid-cols-3 gap-1.5 mt-2">
-              {(Object.keys(GPS_FEMALE_VOICE_PROFILES) as GpsFemaleVoiceStyle[]).map(
-                (styleKey) => {
-                  const selected = voiceConfig.style === styleKey;
-                  const shortLabel =
-                    styleKey === 'clara'
-                      ? 'Clara'
-                      : styleKey === 'sofia'
-                      ? 'Sofia'
-                      : 'Ana';
-                  return (
-                    <button
-                      key={styleKey}
-                      type="button"
-                      onClick={() => {
-                        const next = installOfflineFemaleVoicePack(styleKey);
-                        setVoiceConfig(next);
-                        speakFemaleVoiceSample(styleKey);
-                      }}
-                      className={`h-8 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
-                        selected
-                          ? 'bg-[#FF6A00]/15 border-[#FF6A00] text-[#D94D00]'
-                          : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800 hover:bg-[#FFEDE0]'
-                      }`}
-                    >
-                      {shortLabel}
-                    </button>
-                  );
-                }
-              )}
-            </div>
           )}
         </div>
 

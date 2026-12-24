@@ -7,19 +7,23 @@ import {
   Check,
   CheckCheck,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
   CreditCard,
+  Download,
   Eye,
   EyeOff,
   Headphones,
   KeyRound,
   Lock,
   LogOut,
+  Map as MapIcon,
   MapPin,
   MessageCircle,
   MessageSquare,
   MessageSquareHeart,
   MoreVertical,
+  Navigation,
   Send,
   ShieldCheck,
   Star,
@@ -261,6 +265,8 @@ interface GfoodBellAndMenuProps {
       | 'PEDIDOS'
       | 'ENDERECO'
       | 'MEU_VEICULO'
+      | 'GPS_3D'
+      | 'BAIXAR_MAPAS'
       | 'CARTOES'
       | 'TROCAR_SENHA'
       | 'CHAT'
@@ -286,6 +292,7 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
 }) => {
   const [bellOpen, setBellOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [mapSubmenuOpen, setMapSubmenuOpen] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [dismissedIds, setDismissedIds] = useState<number[]>(() =>
     readDismissedNotificationIds(portal, targetId)
@@ -369,6 +376,7 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
       ) {
         setBellOpen(false);
         setMenuOpen(false);
+        setMapSubmenuOpen(false);
         setConfirmDeleteId(null);
         setConfirmDeleteAll(false);
       }
@@ -377,6 +385,7 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
       if (ev.key === 'Escape') {
         setBellOpen(false);
         setMenuOpen(false);
+        setMapSubmenuOpen(false);
         setConfirmDeleteId(null);
         setConfirmDeleteAll(false);
       }
@@ -384,6 +393,7 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
     const handlePopState = () => {
       setBellOpen(false);
       setMenuOpen(false);
+      setMapSubmenuOpen(false);
     };
 
     document.addEventListener('mousedown', handleOutside);
@@ -407,6 +417,7 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
         title="Notificações"
         onClick={() => {
           setMenuOpen(false);
+          setMapSubmenuOpen(false);
           setNowMs(Date.now());
           setConfirmDeleteId(null);
           setConfirmDeleteAll(false);
@@ -429,6 +440,7 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
         title="Menu"
         onClick={() => {
           setBellOpen(false);
+          setMapSubmenuOpen(false);
           setMenuOpen((prev) => !prev);
         }}
         className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors shrink-0"
@@ -729,6 +741,55 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
                   <Bike className="w-4 h-4 text-[#FF6A00]" />
                   Meu veículo
                 </button>
+              )}
+
+              {portal === 'ENTREGADOR' && (
+                <div>
+                  <button
+                    type="button"
+                    aria-expanded={mapSubmenuOpen}
+                    onClick={() => setMapSubmenuOpen((prev) => !prev)}
+                    className="w-full px-4 py-2.5 text-left text-xs font-bold text-neutral-800 hover:bg-[#FFF0E6] hover:text-[#FF6A00] flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <MapIcon className="w-4 h-4 text-[#FF6A00]" />
+                      Mapa
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-neutral-400 transition-transform ${
+                        mapSubmenuOpen ? 'rotate-180 text-[#FF6A00]' : ''
+                      }`}
+                    />
+                  </button>
+                  {mapSubmenuOpen && (
+                    <div className="bg-[#FFF8F3] border-y border-[#FFE5D4] py-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMapSubmenuOpen(false);
+                          setMenuOpen(false);
+                          onSelectMenuAction('GPS_3D');
+                        }}
+                        className="w-full pl-10 pr-4 py-2 text-left text-xs font-bold text-neutral-800 hover:bg-[#FFF0E6] hover:text-[#FF6A00] flex items-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <Navigation className="w-3.5 h-3.5 text-[#FF6A00]" />
+                        GPS 3D
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMapSubmenuOpen(false);
+                          setMenuOpen(false);
+                          onSelectMenuAction('BAIXAR_MAPAS');
+                        }}
+                        className="w-full pl-10 pr-4 py-2 text-left text-xs font-bold text-neutral-800 hover:bg-[#FFF0E6] hover:text-[#FF6A00] flex items-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[#FF6A00]" />
+                        Baixar mapas
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
 
               {portal === 'CLIENTE' && (
