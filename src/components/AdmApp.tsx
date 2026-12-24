@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import admMobileBg from '../assets/images/adm_mobile_bg_1798078834800.jpg';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -1724,8 +1725,20 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     <div className="min-h-[calc(100dvh-3rem)] bg-[#FFF8F3] text-slate-800 flex flex-col lg:flex-row items-stretch overflow-x-clip">
       {/* Mobile-Only Clean Tabs Hub (< lg): só as abas; ao clicar abre a tela inteira */}
       {!mobileTabOpen && (
-        <div className="lg:hidden flex-1 w-full p-3.5 sm:p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2 px-0.5">
+        <div className="lg:hidden relative flex-1 w-full p-3.5 sm:p-5 overflow-hidden">
+          <img
+            src={admMobileBg}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-b from-[#FFF8F3]/72 via-[#FFF8F3]/40 to-[#FFF3E8]/68 pointer-events-none"
+          />
+          <div className="relative z-10 space-y-4">
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-white/75 backdrop-blur-md border border-white/70 shadow-sm">
             <div className="min-w-0">
               <p className="text-[11px] font-bold uppercase tracking-wider text-[#FF6A00] truncate">
                 {isSocio
@@ -1755,7 +1768,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
           </div>
 
           {isSocio && lockedCity && (
-            <div className="bg-[#FFF4EC] border border-[#FF6A00]/40 rounded-xl px-3.5 py-2.5 flex items-center gap-2 text-xs text-slate-900 shadow-xs">
+            <div className="bg-[#FFF4EC]/92 backdrop-blur-md border border-[#FF6A00]/40 rounded-xl px-3.5 py-2.5 flex items-center gap-2 text-xs text-slate-900 shadow-sm">
               <Lock className="w-4 h-4 text-[#FF6A00] shrink-0" />
               <span>
                 <strong>Cidade travada: {lockedCity.toUpperCase()}</strong>
@@ -1782,10 +1795,10 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     setMobileTabOpen(true);
                     window.scrollTo({ top: 0 });
                   }}
-                  className={`relative min-h-[96px] p-4 rounded-2xl border text-left flex flex-col justify-between gap-2.5 shadow-xs active:scale-[0.98] transition-all cursor-pointer ${
+                  className={`relative min-h-[96px] p-4 rounded-2xl border text-left flex flex-col justify-between gap-2.5 shadow-sm active:scale-[0.98] transition-all cursor-pointer ${
                     isAtendimentos
                       ? 'bg-[#FF6A00] border-[#E55F00] text-white'
-                      : 'bg-white border-[#FFD6BA] hover:border-[#FF6A00] text-slate-900'
+                      : 'bg-white/88 backdrop-blur-md border-white/80 hover:border-[#FF6A00] text-slate-900'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -1811,6 +1824,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               );
             })}
           </nav>
+          </div>
         </div>
       )}
 
