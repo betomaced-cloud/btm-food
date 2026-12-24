@@ -651,8 +651,16 @@ export async function sendClienteEmailOtpCode(params: {
       ? `Digite o código de ${digitCount} dígitos abaixo nas caixinhas do aplicativo BTMFood para entrar no cardápio:`
       : `Use o código de ${digitCount} dígitos abaixo para confirmar seu e-mail e finalizar seu cadastro no BTMFood${portalSuffix}:`;
 
+  const logoHtml =
+    params.purpose === 'PASSWORD_RESET'
+      ? `<div style="text-align:center;margin:0 0 18px;">
+        <img src="https://btmfood.com.br/logo-email.png" alt="BTMFood" width="180" style="width:180px;max-width:100%;height:auto;border-radius:16px;display:inline-block;border:0;" />
+      </div>`
+      : '';
+
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #FFD6BA;border-radius:16px;background:#FFFFFF;">
+      ${logoHtml}
       <h2 style="color:#FF6A00;margin:0 0 10px;">Seu código BTMFood é ${safeCode}</h2>
       <p style="color:#333333;font-size:14px;line-height:1.5;margin:0 0 16px;">${escapeHtml(
         subtitle
