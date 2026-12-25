@@ -114,7 +114,10 @@ import {
   stripDocumentDigits,
   toCents,
 } from '../types/btm.ts';
-import { fetchFreshClienteSaldoFromFirestore } from '../lib/firestore-api.ts';
+import {
+  fetchFreshClienteSaldoFromFirestore,
+  isPortalScopedAuthEmail,
+} from '../lib/firestore-api.ts';
 import { auth } from '../lib/firebase.ts';
 import {
   ADMIN_EMAIL_LOCKED_MSG,
@@ -873,9 +876,18 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     }
     const emailNorm = userEmail.trim().toLowerCase();
     if (emailNorm) {
+      const byEmail = data.clientes.find(
+        (c) => (c.email || '').trim().toLowerCase() === emailNorm
+      );
+      if (byEmail) return byEmail;
+    }
+    const authUid = auth.currentUser?.uid?.trim() || '';
+    if (authUid) {
       return (
         data.clientes.find(
-          (c) => (c.email || '').trim().toLowerCase() === emailNorm
+          (c) =>
+            String((c as { uid?: string }).uid || '').trim() === authUid ||
+            String((c as { authUid?: string }).authUid || '').trim() === authUid
         ) ?? null
       );
     }
@@ -1463,12 +1475,22 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     setProfileSuccessMsg(null);
     setProfilePhotoError(null);
     setProfilePhotoMenuOpen(false);
+    const rawAuthEmail = auth.currentUser?.email?.trim().toLowerCase() || '';
+    const realLoginEmail =
+      rawAuthEmail && !isPortalScopedAuthEmail(rawAuthEmail) ? rawAuthEmail : '';
+    const syncedUserEmail = userEmail.trim().toLowerCase();
+    const preferredEmail =
+      realLoginEmail ||
+      (syncedUserEmail && !isPortalScopedAuthEmail(syncedUserEmail)
+        ? syncedUserEmail
+        : '');
+
     if (myCliente) {
       setProfileForm({
         nome: myCliente.nome,
         telefone: myCliente.telefone,
         cpf: myCliente.cpf ? maskCpf(myCliente.cpf) : '',
-        email: myCliente.email || userEmail || '',
+        email: preferredEmail || myCliente.email || userEmail || '',
         enderecoPadrao: myCliente.enderecoPadrao,
         estradaDeChao: Boolean(myCliente.estradaDeChao),
       });
@@ -1484,7 +1506,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         nome: userName || '',
         telefone: '',
         cpf: '',
-        email: userEmail || '',
+        email: preferredEmail || userEmail || '',
         enderecoPadrao: customEndereco || '',
         estradaDeChao: estradaDeChaoDraft,
       });

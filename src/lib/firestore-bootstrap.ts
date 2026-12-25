@@ -9,6 +9,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
   type Query,
@@ -129,6 +130,204 @@ export async function ensureUserPortalLink(
     );
     return false;
   }
+}
+
+const syncedAuthEmailCache = new Map<string, number>();
+const SYNC_AUTH_EMAIL_TTL_MS = 60_000;
+
+function isScopedPortalAlias(email: string): boolean {
+  return email.toLowerCase().endsWith('@portal.btmfood.app');
+}
+
+function normalizeEmailValue(val: unknown): string {
+  return typeof val === 'string' ? val.trim().toLowerCase() : '';
+}
+
+function docBelongsToUid(data: Record<string, unknown>, uid: string): boolean {
+  const docUid = typeof data.uid === 'string' ? data.uid.trim() : '';
+  const docAuthUid = typeof data.authUid === 'string' ? data.authUid.trim() : '';
+  return Boolean(uid && (docUid === uid || docAuthUid === uid));
+}
+
+/**
+ * Sincronização automática do sistema: quando o usuário loga no Firebase Auth com um
+ * e-mail real (não-alias), compara com os documentos do mesmo UID nas coleções
+ * users, admins, clientes, lojas e entregadores e atualiza SOMENTE os campos de e-mail
+ * (nunca senha, cargo, CPF, telefone, nome, saldo ou bloqueio).
+ */
+export async function syncAuthEmailToUserDocuments(
+  fbUser: { uid: string; email?: string | null; emailVerified?: boolean } | null | undefined,
+  hints?: { portal?: string | null; targetId?: number | null }
+): Promise<{ updated: boolean; collectionsUpdated: string[] }> {
+  const uid = String(fbUser?.uid ?? '').trim();
+  const authEmail = normalizeEmailValue(fbUser?.email);
+  if (!uid || !authEmail || !authEmail.includes('@') || isScopedPortalAlias(authEmail)) {
+    return { updated: false, collectionsUpdated: [] };
+  }
+
+  const cacheKey = `${uid}:${authEmail}`;
+  const lastSyncMs = syncedAuthEmailCache.get(cacheKey) ?? 0;
+  if (Date.now() - lastSyncMs < SYNC_AUTH_EMAIL_TTL_MS) {
+    return { updated: false, collectionsUpdated: [] };
+  }
+
+  const collectionsUpdated: string[] = [];
+  let hadWriteFailure = false;
+  let userPortalsHint: Record<string, unknown> = {};
+
+  // 1. users/{uid}
+  try {
+    const userRef = doc(db, 'users', uid);
+    const userSnap = await getDoc(userRef);
+    if (userSnap.exists()) {
+      const data = userSnap.data() as Record<string, unknown>;
+      if (data.portals && typeof data.portals === 'object') {
+        userPortalsHint = data.portals as Record<string, unknown>;
+      }
+      const curEmail = normalizeEmailValue(data.email);
+      const curAuthEmail = normalizeEmailValue(data.authEmail);
+      const needsEmail = curEmail !== authEmail;
+      const needsAuthEmail = Boolean(curAuthEmail) && curAuthEmail !== authEmail;
+      if (needsEmail || needsAuthEmail) {
+        const patch: Record<string, unknown> = {
+          email: authEmail,
+          updatedAt: serverTimestamp(),
+        };
+        if (needsAuthEmail || curAuthEmail === '') {
+          patch.authEmail = authEmail;
+        }
+        await updateDoc(userRef, patch);
+        collectionsUpdated.push('users');
+      }
+    }
+  } catch {
+    hadWriteFailure = true;
+  }
+
+  // 2. admins/{uid}
+  try {
+    const adminRef = doc(db, 'admins', uid);
+    const adminSnap = await getDoc(adminRef);
+    if (adminSnap.exists()) {
+      const data = adminSnap.data() as Record<string, unknown>;
+      if (data._initialized !== true) {
+        const curEmail = normalizeEmailValue(data.email);
+        if (curEmail !== authEmail) {
+          await updateDoc(adminRef, {
+            email: authEmail,
+            updatedAt: serverTimestamp(),
+          });
+          collectionsUpdated.push('admins');
+        }
+      }
+    }
+  } catch {
+    // Usuário comum pode não ter permissão de escrita em admins/{uid}
+  }
+
+  // 3. clientes, lojas e entregadores do mesmo UID (uid ou authUid)
+  const syncOwnedCollection = async (
+    colName: 'clientes' | 'lojas' | 'entregadores',
+    includeAuthEmail: boolean
+  ) => {
+    const seen = new Map<string, Record<string, unknown>>();
+    const candidateDocIds = new Set<string>();
+
+    const portalHintId =
+      colName === 'clientes'
+        ? userPortalsHint.CLIENTE ?? (hints?.portal === 'CLIENTE' ? hints?.targetId : null)
+        : colName === 'lojas'
+        ? userPortalsHint.LOJA ?? (hints?.portal === 'LOJA' ? hints?.targetId : null)
+        : userPortalsHint.ENTREGADOR ??
+          (hints?.portal === 'ENTREGADOR' ? hints?.targetId : null);
+
+    if (portalHintId !== null && portalHintId !== undefined) {
+      const n = Number(portalHintId);
+      if (Number.isInteger(n) && n > 0) candidateDocIds.add(String(n));
+    }
+
+    for (const field of ['uid', 'authUid'] as const) {
+      try {
+        const qSnap = await getDocs(
+          query(collection(db, colName), where(field, '==', uid), limit(10))
+        );
+        for (const d of qSnap.docs) {
+          if (d.id === SENTINEL_DOC_ID) continue;
+          const raw = d.data() as Record<string, unknown>;
+          if (raw._initialized === true) continue;
+          if (docBelongsToUid(raw, uid)) {
+            seen.set(d.id, raw);
+          }
+        }
+      } catch {
+        // Ignora erro de consulta individual
+      }
+    }
+
+    for (const docId of candidateDocIds) {
+      if (seen.has(docId)) continue;
+      try {
+        const snap = await getDoc(doc(db, colName, docId));
+        if (!snap.exists()) continue;
+        const raw = snap.data() as Record<string, unknown>;
+        if (raw._initialized === true) continue;
+        if (docBelongsToUid(raw, uid)) {
+          seen.set(snap.id, raw);
+        }
+      } catch {
+        // Ignora caso não tenha permissão ou doc não exista
+      }
+    }
+
+    for (const [docId, data] of seen.entries()) {
+      const curEmail = normalizeEmailValue(data.email);
+      const curAuthEmail = normalizeEmailValue(data.authEmail);
+      const needsEmail = curEmail !== authEmail;
+      const needsAuthEmail =
+        includeAuthEmail && Boolean(curAuthEmail) && curAuthEmail !== authEmail;
+      const needsVerifyFlag =
+        includeAuthEmail &&
+        fbUser?.emailVerified === true &&
+        data.emailVerificado === false;
+
+      if (!needsEmail && !needsAuthEmail && !needsVerifyFlag) continue;
+
+      const patch: Record<string, unknown> = {
+        email: authEmail,
+        updatedAt: serverTimestamp(),
+      };
+      if (includeAuthEmail && (needsAuthEmail || curAuthEmail !== authEmail)) {
+        patch.authEmail = authEmail;
+      }
+      if (needsVerifyFlag) {
+        patch.emailVerificado = true;
+      }
+
+      try {
+        await updateDoc(doc(db, colName, docId), patch);
+        if (!collectionsUpdated.includes(colName)) {
+          collectionsUpdated.push(colName);
+        }
+      } catch {
+        hadWriteFailure = true;
+      }
+    }
+  };
+
+  await Promise.all([
+    syncOwnedCollection('clientes', true),
+    syncOwnedCollection('lojas', false),
+    syncOwnedCollection('entregadores', false),
+  ]);
+
+  if (!hadWriteFailure) {
+    syncedAuthEmailCache.set(cacheKey, Date.now());
+  }
+
+  return {
+    updated: collectionsUpdated.length > 0,
+    collectionsUpdated,
+  };
 }
 
 function mergeDedupDocs(

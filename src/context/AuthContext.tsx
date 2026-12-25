@@ -34,7 +34,10 @@ import {
   isRegisteredAdmInFirestore,
   registerAdmInFirestore,
 } from '../lib/firestore-adm.ts';
-import { ensureUserPortalLink } from '../lib/firestore-bootstrap.ts';
+import {
+  ensureUserPortalLink,
+  syncAuthEmailToUserDocuments,
+} from '../lib/firestore-bootstrap.ts';
 import {
   checkAccountLockoutWithRemote,
   clearAccountLockout,
@@ -767,6 +770,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       ) {
         void ensureUserPortalLink(session.portal, session.targetId);
       }
+      void syncAuthEmailToUserDocuments(fbUser, {
+        portal: session.portal,
+        targetId: session.targetId,
+      });
       if (session.portal === 'LOJA') {
         setActiveSingleSessionToken(null);
       }
@@ -975,8 +982,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               );
             }
 
+            const realAuthEmail = !isPortalScopedAuthEmail(emailNorm)
+              ? emailNorm
+              : '';
             const displayEmail =
-              resolved?.email || persistedSnapshot?.email || emailNorm;
+              realAuthEmail || resolved?.email || persistedSnapshot?.email || emailNorm;
             const fbSession = buildFirebasePortalSession(freshUser, targetPortal, {
               targetId: resolved?.id ?? persistedSnapshot?.targetId ?? null,
               email: displayEmail,
