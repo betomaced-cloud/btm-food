@@ -51,7 +51,11 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() && (
         isBootstrapOwnerMaster() ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          'role' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'ADM'
+        ) ||
         (
           exists(/databases/$(database)/documents/settings/config) &&
           'firstAdmUid' in get(/databases/$(database)/documents/settings/config).data &&
@@ -1578,8 +1582,13 @@ service cloud.firestore {
     }
 
     match /feedbacks/{feedbackId} {
-      allow get: if isValidId(feedbackId) && isSignedIn();
-      allow list: if isSignedIn();
+      allow get: if isValidId(feedbackId) && (
+        isAdmin() ||
+        (isSignedIn() && 'uid' in existing() && existing().uid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && 'uid' in existing() && existing().uid == request.auth.uid
+      );
       allow create: if isValidId(feedbackId) && isSignedIn() && isValidFeedback(incoming());
       allow update, delete: if isValidId(feedbackId) && isAdmin();
     }
@@ -1595,7 +1604,11 @@ service cloud.firestore {
         isAdmin() ||
         (isSignedIn() && !isSecretConfigId(configId))
       );
-      allow list: if isSignedIn();
+      allow list: if isAdmin() || (
+        isSignedIn() &&
+        'chave' in existing() &&
+        !isSecretConfigId(existing().chave)
+      );
       allow create, update: if isValidId(configId) && isValidConfiguracao(incoming()) && (
         isAdmin() ||
         (isSignedIn() && isAllowedNonAdmConfigId(configId))

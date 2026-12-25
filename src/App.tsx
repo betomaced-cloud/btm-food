@@ -1520,7 +1520,13 @@ const BtmfoodWorkspace: React.FC = () => {
     };
   }, []);
 
-  const isAdmSessionAuthorized = customSession?.portal === 'ADM';
+  const isAdmSessionAuthorized = Boolean(
+    customSession?.portal === 'ADM' &&
+      (customSession.isAdmin === true ||
+        (customSession.isSocio === true && Boolean(customSession.cidadeTravada)) ||
+        (Array.isArray(customSession.permissoes) &&
+          customSession.permissoes.length > 0))
+  );
   const isCurrentPortalAuthorized = Boolean(
     isAuthenticated &&
       isEmailConfirmed &&

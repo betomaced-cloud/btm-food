@@ -4,7 +4,7 @@ import type { DecodedIdToken } from 'firebase-admin/auth';
 import { eq } from 'drizzle-orm';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { db } from '../db/index.ts';
-import { configuracoes } from '../db/schema.ts';
+import { colaboradores, configuracoes, socios } from '../db/schema.ts';
 import { getOrCreateUser } from '../db/users.ts';
 
 export const CLIENTE_ACTIVE_SESSION_KEY_PREFIX = 'cliente_active_session_v1_';
@@ -675,30 +675,102 @@ export const requireAuth = async (
       const emailNorm = String(decoded.email ?? '').trim().toLowerCase();
       if (emailNorm) {
         const portal = requestedPortal ?? 'CLIENTE';
-        const isOwnerAdm =
-          portal === 'ADM' && emailNorm === 'beto.maced@gmail.com';
+        const isEmailVerified = decoded.email_verified === true;
+        let isAdminClaim = false;
+        let isSocioClaim = false;
+        let canManageMaintenance = false;
+        let resolvedTargetId: number | null = null;
+        let resolvedCidadeTravada: string | undefined;
+        let resolvedPermissoes: string[] | undefined;
+
+        if (portal === 'ADM') {
+          if (!isEmailVerified) {
+            res.status(403).json({
+              error: 'Acesso negado. Esta conta não é administradora.',
+              code: 'ADMIN_ACCESS_DENIED',
+            });
+            return;
+          }
+          const [admEmailCfg] = await db
+            .select({ valor: configuracoes.valor })
+            .from(configuracoes)
+            .where(eq(configuracoes.chave, 'adm_master_email'))
+            .limit(1);
+          const masterEmail = String(admEmailCfg?.valor || 'beto.maced@gmail.com')
+            .trim()
+            .toLowerCase();
+
+          if (emailNorm === masterEmail || emailNorm === 'beto.maced@gmail.com') {
+            isAdminClaim = true;
+            canManageMaintenance = true;
+          } else {
+            const allColabs = await db.select().from(colaboradores);
+            const matchedColab = allColabs.find(
+              (c) => (c.email || '').trim().toLowerCase() === emailNorm && c.ativo
+            );
+            if (matchedColab) {
+              resolvedTargetId = matchedColab.id;
+              isAdminClaim = Boolean(matchedColab.isAdmin);
+              canManageMaintenance = Boolean(matchedColab.ativo);
+              resolvedPermissoes = Array.isArray(matchedColab.permissoes)
+                ? matchedColab.permissoes
+                : [];
+            } else {
+              const allSocios = await db.select().from(socios);
+              const matchedSocio = allSocios.find(
+                (s) => (s.email || '').trim().toLowerCase() === emailNorm && s.ativo
+              );
+              const lockedCity = String(
+                matchedSocio?.cidadeTravada ||
+                  matchedSocio?.cidadesRegras?.[0]?.cidade ||
+                  ''
+              ).trim();
+              if (
+                matchedSocio &&
+                lockedCity &&
+                Array.isArray(matchedSocio.permissoes) &&
+                matchedSocio.permissoes.length > 0
+              ) {
+                resolvedTargetId = matchedSocio.id;
+                isSocioClaim = true;
+                resolvedCidadeTravada = lockedCity;
+                resolvedPermissoes = matchedSocio.permissoes;
+              } else {
+                res.status(403).json({
+                  error: 'Acesso negado. Esta conta não é administradora.',
+                  code: 'ADMIN_ACCESS_DENIED',
+                });
+                return;
+              }
+            }
+          }
+        }
+
         const fbCustomSession: CustomPortalSession = {
           portal,
-          targetId: null,
+          targetId: resolvedTargetId,
           email: emailNorm,
           nome: String(decoded.name || emailNorm.split('@')[0] || 'Usuário BTMFood'),
-          isAdmin: isOwnerAdm,
-          canManageMaintenance: isOwnerAdm,
-          emailVerificado: true,
+          isAdmin: isAdminClaim,
+          isSocio: isSocioClaim,
+          canManageMaintenance,
+          cidadeTravada: resolvedCidadeTravada,
+          permissoes: resolvedPermissoes,
+          emailVerificado: isEmailVerified || isAdminClaim,
           exp: decoded.exp || Math.floor(Date.now() / 1000) + 3600,
         };
         const dbUser = await getOrCreateUser(
           decoded.uid,
           emailNorm,
           fbCustomSession.nome,
-          true
+          fbCustomSession.emailVerificado
         );
         req.customSession = fbCustomSession;
         req.dbUser = {
           ...dbUser,
           portal,
-          emailVerificado: true,
-          role: isOwnerAdm ? 'admin' : 'user',
+          emailVerificado: fbCustomSession.emailVerificado,
+          role: isAdminClaim ? 'admin' : 'user',
         };
         req.user = decoded;
         next();

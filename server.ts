@@ -14,6 +14,7 @@ import {
   entregadores,
   lojas,
   pedidos,
+  socios,
 } from './src/db/schema.ts';
 import {
   DRIVER_VEHICLE_OPTIONS,
@@ -902,13 +903,19 @@ function getAdmActorName(req: AuthRequest): string {
 }
 
 function isAdmPortalSession(req: AuthRequest): boolean {
-  return req.customSession?.portal === 'ADM';
+  const s = req.customSession;
+  if (!s || s.portal !== 'ADM') return false;
+  return Boolean(
+    s.isAdmin === true ||
+      (s.isSocio === true && Boolean(s.cidadeTravada)) ||
+      (Array.isArray(s.permissoes) && s.permissoes.length > 0)
+  );
 }
 
 function assertAdmPortalSession(req: AuthRequest, res: express.Response): boolean {
   if (!isAdmPortalSession(req)) {
     res.status(403).json({
-      error: 'Acesso negado. Faça login com E-mail e Senha cadastrados no Painel ADM.',
+      error: 'Acesso negado. Esta conta não é administradora.',
     });
     return false;
   }
@@ -933,7 +940,7 @@ function assertMainAdmOnly(req: AuthRequest, res: express.Response): boolean {
   }
   if (!isMainAdmSession(req)) {
     res.status(403).json({
-      error: 'Acesso negado. Acesso restrito ao Administrador principal.',
+      error: 'Acesso negado. Esta conta não é administradora.',
     });
     return false;
   }
@@ -2527,6 +2534,95 @@ async function updateFirebaseAuthEmailForChange(params: {
   };
 }
 
+const ADMIN_EMAIL_LOCKED_MSG =
+  'Conta administrativa: e-mail não pode ser alterado por aqui.';
+
+async function isAdminOrStaffAccountForEmailChange(
+  uid: string | null,
+  emails: string[]
+): Promise<boolean> {
+  const cleanEmails = Array.from(
+    new Set(
+      emails
+        .map((e) => String(e || '').trim().toLowerCase())
+        .filter(Boolean)
+    )
+  );
+  if (cleanEmails.includes(OWNER_BYPASS_EMAIL.toLowerCase())) {
+    return true;
+  }
+
+  if (process.env.DATABASE_URL || process.env.SQL_HOST) {
+    try {
+      const [admEmailCfg] = await db
+        .select({ valor: configuracoes.valor })
+        .from(configuracoes)
+        .where(eq(configuracoes.chave, 'adm_master_email'))
+        .limit(1);
+      const masterEmail = String(admEmailCfg?.valor || '').trim().toLowerCase();
+      if (masterEmail && cleanEmails.includes(masterEmail)) {
+        return true;
+      }
+
+      const [colabRows, socioRows] = await Promise.all([
+        db.select({ email: colaboradores.email }).from(colaboradores),
+        db.select({ email: socios.email }).from(socios),
+      ]);
+      for (const row of colabRows) {
+        const em = String(row.email || '').trim().toLowerCase();
+        if (em && cleanEmails.includes(em)) return true;
+      }
+      for (const row of socioRows) {
+        const em = String(row.email || '').trim().toLowerCase();
+        if (em && cleanEmails.includes(em)) return true;
+      }
+    } catch {
+      // ignora se Postgres não estiver disponível
+    }
+  }
+
+  try {
+    const { getApps } = await import('firebase-admin/app');
+    const { getFirestore } = await import('firebase-admin/firestore');
+    const app = getApps()[0];
+    if (app) {
+      const fsDb = getFirestore(app);
+      if (uid) {
+        const admSnap = await fsDb.collection('admins').doc(uid).get();
+        if (
+          admSnap.exists &&
+          String(admSnap.data()?.role || '').trim().toUpperCase() === 'ADM'
+        ) {
+          return true;
+        }
+      }
+      const cfgSnap = await fsDb.collection('settings').doc('config').get();
+      if (cfgSnap.exists) {
+        const cfg = cfgSnap.data() || {};
+        if (uid && String(cfg.firstAdmUid || '') === uid) return true;
+        const cfgEmail = String(cfg.adminEmail || '').trim().toLowerCase();
+        if (cfgEmail && cleanEmails.includes(cfgEmail)) return true;
+      }
+      for (const colName of ['colaboradores', 'socios'] as const) {
+        for (const em of cleanEmails) {
+          const snap = await fsDb
+            .collection(colName)
+            .where('email', '==', em)
+            .limit(1)
+            .get();
+          if (snap.docs.some((d) => d.id !== '_init' && d.data()?._initialized !== true)) {
+            return true;
+          }
+        }
+      }
+    }
+  } catch {
+    // Firestore Admin indisponível neste ambiente — segue com as checagens acima
+  }
+
+  return false;
+}
+
 app.post('/api/auth/cliente-email-change/request', async (req, res) => {
   if (!isSameOriginRequest(req)) {
     res.status(403).json({ ok: false, error: 'Origem não autorizada.' });
@@ -2536,6 +2632,19 @@ app.post('/api/auth/cliente-email-change/request', async (req, res) => {
     const caller = await resolveEmailChangeCaller(req);
     if (!caller.ok) {
       res.status(caller.status).json({ ok: false, error: caller.error });
+      return;
+    }
+
+    if (
+      await isAdminOrStaffAccountForEmailChange(caller.uid, [
+        caller.displayEmail,
+        caller.authEmail,
+      ])
+    ) {
+      res.status(403).json({
+        ok: false,
+        error: ADMIN_EMAIL_LOCKED_MSG,
+      });
       return;
     }
 
@@ -2657,6 +2766,19 @@ app.post('/api/auth/cliente-email-change/confirm', async (req, res) => {
     const caller = await resolveEmailChangeCaller(req);
     if (!caller.ok) {
       res.status(caller.status).json({ ok: false, error: caller.error });
+      return;
+    }
+
+    if (
+      await isAdminOrStaffAccountForEmailChange(caller.uid, [
+        caller.displayEmail,
+        caller.authEmail,
+      ])
+    ) {
+      res.status(403).json({
+        ok: false,
+        error: ADMIN_EMAIL_LOCKED_MSG,
+      });
       return;
     }
 
@@ -3251,13 +3373,14 @@ app.post('/api/auth/firebase-session', async (req, res) => {
     const session = await resolvePortalSessionByFirebaseEmail({
       email,
       portal,
+      emailVerified: decoded.email_verified === true,
       displayName: typeof decoded.name === 'string' ? decoded.name : null,
     });
     if (!session) {
       res.status(403).json({
         error:
           portal === 'ADM'
-            ? 'Este e-mail não tem permissão administrativa no BTMFood.'
+            ? 'Acesso negado. Esta conta não é administradora.'
             : 'Sua conta não está liberada para acessar este portal.',
       });
       return;

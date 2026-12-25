@@ -29,6 +29,8 @@ import {
 } from '../lib/firebase-auth-errors.ts';
 import { authenticateGoogleViaCustomTab } from '../lib/native-google-custom-tab.ts';
 import {
+  ADMIN_EMAIL_LOCKED_MSG,
+  isProtectedAdminEmailAccount,
   isRegisteredAdmInFirestore,
   registerAdmInFirestore,
 } from '../lib/firestore-adm.ts';
@@ -1028,7 +1030,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const isPortalAllowedForAutoRestore =
         lastPortal === 'ADM' ||
         lastPortal === null ||
-        emailNorm === 'beto.maced@gmail.com';
+        (fbUser.emailVerified === true && emailNorm === 'beto.maced@gmail.com');
       if (!isPortalAllowedForAutoRestore || !emailNorm) {
         setCustomSession(null);
         setVerificationStatus(null);
@@ -1312,23 +1314,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
         let shouldRegisterMasterAdm = false;
         if (payload.portal === 'ADM') {
+          if (isPortalScopedAuthEmail(cleanEmail)) {
+            await firebaseSignOut(auth).catch(() => {});
+            writeLocalSingleSessionToken('ADM', null);
+            activePortalRef.current = null;
+            setUser(null);
+            setCustomSession(null);
+            setVerificationStatus(null);
+            setAuthError('Acesso negado. Esta conta não é administradora.');
+            return null;
+          }
           const isAdm = await isRegisteredAdmInFirestore(
             fbUser.uid,
             cleanEmail
           );
           if (isAdm) {
-            shouldRegisterMasterAdm = true;
+            shouldRegisterMasterAdm =
+              fbUser.emailVerified === true &&
+              cleanEmail === 'beto.maced@gmail.com';
           } else {
             const staff = await findAdmStaffByEmail(cleanEmail);
             if (!staff) {
               await firebaseSignOut(auth).catch(() => {});
+              writeLocalSingleSessionToken('ADM', null);
               activePortalRef.current = null;
               setUser(null);
               setCustomSession(null);
               setVerificationStatus(null);
-              setAuthError(
-                'Este e-mail não possui acesso autorizado na Administração (Administrador, Colaborador ou Sócio ativo).'
-              );
+              setAuthError('Acesso negado. Esta conta não é administradora.');
               return null;
             }
             sessionOverrides = {
@@ -1512,6 +1525,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             emailVerificado: true,
           };
         } else if (payload.portal === 'ADM') {
+          if (isPortalScopedAuthEmail(googleEmail)) {
+            if (isNewAuthUser) {
+              await fbUser.delete().catch(() => {});
+            }
+            await firebaseSignOut(auth).catch(() => {});
+            writeLocalSingleSessionToken('ADM', null);
+            activePortalRef.current = null;
+            setUser(null);
+            setCustomSession(null);
+            setVerificationStatus(null);
+            const msg = 'Acesso negado. Esta conta não é administradora.';
+            setAuthError(msg);
+            return { session: null, message: msg };
+          }
           const isAdm = await isRegisteredAdmInFirestore(
             fbUser.uid,
             googleEmail
@@ -1527,12 +1554,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                 await fbUser.delete().catch(() => {});
               }
               await firebaseSignOut(auth).catch(() => {});
+              writeLocalSingleSessionToken('ADM', null);
               activePortalRef.current = null;
               setUser(null);
               setCustomSession(null);
               setVerificationStatus(null);
-              const msg =
-                'Esta conta Google não possui acesso autorizado na Administração (Administrador, Colaborador ou Sócio ativo).';
+              const msg = 'Acesso negado. Esta conta não é administradora.';
               setAuthError(msg);
               return { session: null, message: msg };
             }
@@ -1718,6 +1745,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         .trim()
         .toLowerCase();
 
+      if (
+        (await isProtectedAdminEmailAccount(
+          auth.currentUser?.uid || '',
+          cleanCurrent || currentAuthEmail
+        )) ||
+        (currentAuthEmail &&
+          currentAuthEmail !== cleanCurrent &&
+          (await isProtectedAdminEmailAccount(
+            auth.currentUser?.uid || '',
+            currentAuthEmail
+          )))
+      ) {
+        return {
+          ok: false,
+          error: ADMIN_EMAIL_LOCKED_MSG,
+        };
+      }
+
       let extraHeaders: Record<string, string> | undefined;
       if (auth.currentUser) {
         try {
@@ -1801,6 +1846,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const currentAuthEmail = String(auth.currentUser?.email ?? '')
         .trim()
         .toLowerCase();
+
+      if (
+        (await isProtectedAdminEmailAccount(
+          auth.currentUser?.uid || '',
+          cleanCurrent || currentAuthEmail
+        )) ||
+        (currentAuthEmail &&
+          currentAuthEmail !== cleanCurrent &&
+          (await isProtectedAdminEmailAccount(
+            auth.currentUser?.uid || '',
+            currentAuthEmail
+          )))
+      ) {
+        return {
+          ok: false,
+          error: ADMIN_EMAIL_LOCKED_MSG,
+        };
+      }
 
       let extraHeaders: Record<string, string> | undefined;
       if (auth.currentUser) {

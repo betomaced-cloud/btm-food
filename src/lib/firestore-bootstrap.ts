@@ -71,7 +71,19 @@ const ADM_ONLY_BOOTSTRAP_COLLECTIONS = new Set<BootstrapCollectionKey>([
   'colaboradores',
   'socios',
   'registros',
+  'feedbacks',
 ]);
+
+const SECRET_CONFIG_KEYS: string[] = [
+  'btm_caixa_pin_hash_v1',
+  'adm_master_senha_hash',
+  'adm_master_email',
+  'btm_caixa_pin_v1',
+  'caixa_pin_seguranca',
+  'pix_privacy_random_key_v1',
+  'mp_access_token_test_enc',
+  'mp_access_token_prod_enc',
+];
 
 const SENTINEL_DOC_ID = '_init';
 const COLLECTION_READ_LIMIT = 500;
@@ -364,7 +376,14 @@ export async function loadBootstrapFromFirestore(
         }
         return { colName, snap: null };
       }
-      const q = query(collection(db, colName), limit(COLLECTION_READ_LIMIT));
+      const q =
+        colName === 'configuracoes' && !canTryAdm
+          ? query(
+              collection(db, colName),
+              where('chave', 'not-in', SECRET_CONFIG_KEYS),
+              limit(COLLECTION_READ_LIMIT)
+            )
+          : query(collection(db, colName), limit(COLLECTION_READ_LIMIT));
       const snap = await getDocs(q);
       return { colName, snap };
     })
@@ -659,7 +678,13 @@ export async function loadPublicCatalogFromFirestore(): Promise<BootstrapData> {
   try {
     const [lojasRes, cfgsRes] = await Promise.allSettled([
       getDocs(query(collection(db, 'lojas'), limit(200))),
-      getDocs(query(collection(db, 'configuracoes'), limit(200))),
+      getDocs(
+        query(
+          collection(db, 'configuracoes'),
+          where('chave', 'not-in', SECRET_CONFIG_KEYS),
+          limit(200)
+        )
+      ),
     ]);
     const rawLojas =
       lojasRes.status === 'fulfilled'
@@ -1408,7 +1433,14 @@ export function subscribeRealtimeOrderSync(
 
   if (handlers.onConfiguracoes) {
     const onConfiguracoes = handlers.onConfiguracoes;
-    const q = query(collection(db, 'configuracoes'), limit(200));
+    const isAdmCfg = handlers.isAdm === true || handlers.portalHint === 'ADM';
+    const q = isAdmCfg
+      ? query(collection(db, 'configuracoes'), limit(200))
+      : query(
+          collection(db, 'configuracoes'),
+          where('chave', 'not-in', SECRET_CONFIG_KEYS),
+          limit(200)
+        );
     unsubs.push(
       onSnapshot(
         q,

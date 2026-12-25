@@ -1160,10 +1160,7 @@ export async function portalLogin(input: {
     const socioSession = await tryAuthenticateSocio(identifier);
     if (socioSession) return socioSession;
 
-    throw new ValidationError(
-      'E-mail não encontrado, crie uma conta',
-      'EMAIL_NOT_FOUND'
-    );
+    throw new ValidationError('Acesso negado. Esta conta não é administradora.');
   }
 
   throw new ValidationError('Portal inválido.');
@@ -1358,6 +1355,7 @@ export async function resolveAuthoritativePortalSessionFromDb(session: {
 export async function resolvePortalSessionByFirebaseEmail(input: {
   email: string;
   portal: AppMode;
+  emailVerified?: boolean;
   displayName?: string | null;
 }): Promise<PortalAuthSessionPayload | null> {
   const emailNorm = String(input.email ?? '').trim().toLowerCase();
@@ -1377,7 +1375,10 @@ export async function resolvePortalSessionByFirebaseEmail(input: {
       .trim()
       .toLowerCase();
 
-    if (emailNorm === masterEmail || emailNorm === OWNER_BYPASS_EMAIL) {
+    if (
+      input.emailVerified === true &&
+      (emailNorm === masterEmail || emailNorm === OWNER_BYPASS_EMAIL)
+    ) {
       const allColabs = await db.select().from(colaboradores);
       const ownerColab = allColabs.find(
         (c) => (c.email || '').trim().toLowerCase() === emailNorm
@@ -1393,6 +1394,10 @@ export async function resolvePortalSessionByFirebaseEmail(input: {
         permissoes: [...ADM_SIDEBAR_TABS],
         emailVerificado: true,
       };
+    }
+
+    if (input.emailVerified !== true) {
+      return null;
     }
 
     const allColabs = await db.select().from(colaboradores);

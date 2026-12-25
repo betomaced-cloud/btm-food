@@ -115,6 +115,12 @@ import {
   toCents,
 } from '../types/btm.ts';
 import { fetchFreshClienteSaldoFromFirestore } from '../lib/firestore-api.ts';
+import { auth } from '../lib/firebase.ts';
+import {
+  ADMIN_EMAIL_LOCKED_MSG,
+  isProtectedAdminEmailAccount,
+  isProtectedAdminEmailSync,
+} from '../lib/firestore-adm.ts';
 import { tokenizeCardWithMercadoPago } from '../lib/mercadopago-client.ts';
 import type { PortalMenuSignal } from '../App.tsx';
 import { ClienteTrackingMap } from './ClienteTrackingMap.tsx';
@@ -1010,6 +1016,47 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const [emailChangeBusy, setEmailChangeBusy] = useState(false);
   const [emailChangeError, setEmailChangeError] = useState<string | null>(null);
   const emailChangeCodeInputRef = useRef<HTMLInputElement | null>(null);
+  const [isProtectedAdminEmailAsync, setIsProtectedAdminEmailAsync] = useState(false);
+
+  const isProtectedAdminEmail = useMemo(() => {
+    const candidateEmail = (myCliente?.email || userEmail || auth.currentUser?.email || '')
+      .trim()
+      .toLowerCase();
+    return (
+      isProtectedAdminEmailAsync ||
+      isProtectedAdminEmailSync(candidateEmail, null, {
+        colaboradores: data.colaboradores,
+        socios: data.socios,
+      })
+    );
+  }, [
+    isProtectedAdminEmailAsync,
+    myCliente?.email,
+    userEmail,
+    data.colaboradores,
+    data.socios,
+  ]);
+
+  useEffect(() => {
+    let active = true;
+    const candidateEmail = (myCliente?.email || userEmail || auth.currentUser?.email || '')
+      .trim()
+      .toLowerCase();
+    if (!candidateEmail && !auth.currentUser) {
+      setIsProtectedAdminEmailAsync(false);
+      return () => {
+        active = false;
+      };
+    }
+    void isProtectedAdminEmailAccount(auth.currentUser?.uid || '', candidateEmail).then(
+      (protectedFlag) => {
+        if (active) setIsProtectedAdminEmailAsync(protectedFlag);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [myCliente?.email, userEmail]);
 
   useEffect(() => {
     if (!emailChangeModalOpen || emailChangeStep !== 'code') return;
@@ -3822,6 +3869,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   };
 
   const openEmailChangeModal = () => {
+    if (isProtectedAdminEmail) {
+      setProfileError(ADMIN_EMAIL_LOCKED_MSG);
+      return;
+    }
     setEmailChangeStep('credentials');
     setEmailChangeNewEmail('');
     setEmailChangePassword('');
@@ -3834,6 +3885,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const handleRequestEmailChangeCode = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (isProtectedAdminEmail) {
+      setEmailChangeError(ADMIN_EMAIL_LOCKED_MSG);
+      return;
+    }
     setEmailChangeError(null);
     const currentEmailClean = (myCliente?.email || userEmail || profileForm.email)
       .trim()
@@ -3884,6 +3939,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const handleConfirmEmailChangeCode = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isProtectedAdminEmail) {
+      setEmailChangeError(ADMIN_EMAIL_LOCKED_MSG);
+      return;
+    }
     setEmailChangeError(null);
     const cleanCode = emailChangeCode.replace(/\D/g, '').slice(0, 4);
     if (cleanCode.length !== 4) {
@@ -9122,22 +9181,32 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   )}
                 </label>
                 {myCliente ? (
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="email"
-                      readOnly
-                      tabIndex={-1}
-                      aria-readonly="true"
-                      value={profileForm.email}
-                      className="min-w-0 flex-1 h-10 px-3 rounded-xl border border-neutral-200 bg-neutral-100 text-neutral-600 text-sm cursor-not-allowed select-none focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={openEmailChangeModal}
-                      className="h-10 px-3 rounded-xl border border-[#FF6A00] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                    >
-                      Alterar e-mail
-                    </button>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="email"
+                        readOnly
+                        tabIndex={-1}
+                        aria-readonly="true"
+                        value={profileForm.email}
+                        className="min-w-0 flex-1 h-10 px-3 rounded-xl border border-neutral-200 bg-neutral-100 text-neutral-600 text-sm cursor-not-allowed select-none focus:outline-none"
+                      />
+                      {!isProtectedAdminEmail && (
+                        <button
+                          type="button"
+                          onClick={openEmailChangeModal}
+                          className="h-10 px-3 rounded-xl border border-[#FF6A00] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                        >
+                          Alterar e-mail
+                        </button>
+                      )}
+                    </div>
+                    {isProtectedAdminEmail && (
+                      <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
+                        <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        {ADMIN_EMAIL_LOCKED_MSG}
+                      </p>
+                    )}
                   </div>
                 ) : (
                   <input

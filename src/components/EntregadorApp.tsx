@@ -91,6 +91,12 @@ import {
   pingDriverServiceWorkerKeepAlive,
   syncDriverPushSubscriptionIfAllowed,
 } from '../lib/push-client.ts';
+import { auth } from '../lib/firebase.ts';
+import {
+  ADMIN_EMAIL_LOCKED_MSG,
+  isProtectedAdminEmailAccount,
+  isProtectedAdminEmailSync,
+} from '../lib/firestore-adm.ts';
 import {
   EMPTY_MAINTENANCE_CONFIG,
   type MaintenanceConfig,
@@ -510,6 +516,55 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
       null,
     [data.entregadores, lockedDriverId]
   );
+
+  const [isProtectedAdminEmailAsync, setIsProtectedAdminEmailAsync] = useState(false);
+
+  const isProtectedAdminEmail = useMemo(() => {
+    const candidateEmail = (
+      activeEntregador?.email ||
+      auth.currentUser?.email ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+    return (
+      isProtectedAdminEmailAsync ||
+      isProtectedAdminEmailSync(candidateEmail, null, {
+        colaboradores: data.colaboradores,
+        socios: data.socios,
+      })
+    );
+  }, [
+    isProtectedAdminEmailAsync,
+    activeEntregador?.email,
+    data.colaboradores,
+    data.socios,
+  ]);
+
+  useEffect(() => {
+    let active = true;
+    const candidateEmail = (
+      activeEntregador?.email ||
+      auth.currentUser?.email ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+    if (!candidateEmail && !auth.currentUser) {
+      setIsProtectedAdminEmailAsync(false);
+      return () => {
+        active = false;
+      };
+    }
+    void isProtectedAdminEmailAccount(auth.currentUser?.uid || '', candidateEmail).then(
+      (protectedFlag) => {
+        if (active) setIsProtectedAdminEmailAsync(protectedFlag);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [activeEntregador?.email]);
 
   const activeVehicleType = useMemo<DriverVehicleType>(
     () =>
@@ -3828,11 +3883,19 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                       {activeEntregador.telefone || 'Não informado'}
                     </strong>
                   </div>
-                  <div className="flex items-center justify-between gap-2 py-1 border-b border-[#FFE5D4]">
-                    <span className="text-neutral-500 font-semibold">E-mail</span>
-                    <strong className="text-neutral-900 text-right truncate">
-                      {activeEntregador.email || 'Não informado'}
-                    </strong>
+                  <div className="py-1 border-b border-[#FFE5D4] space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-neutral-500 font-semibold">E-mail</span>
+                      <strong className="text-neutral-900 text-right truncate">
+                        {activeEntregador.email || 'Não informado'}
+                      </strong>
+                    </div>
+                    {isProtectedAdminEmail && (
+                      <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 flex items-center gap-1">
+                        <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        {ADMIN_EMAIL_LOCKED_MSG}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center justify-between gap-2 py-1 border-b border-[#FFE5D4]">
                     <span className="text-neutral-500 font-semibold">CPF</span>

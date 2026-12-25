@@ -77,6 +77,11 @@ import {
   resolveMaintenanceForLocation,
 } from '../lib/maintenance-regions.ts';
 import {
+  ADMIN_EMAIL_LOCKED_MSG,
+  isProtectedAdminEmailAccount,
+  isProtectedAdminEmailSync,
+} from '../lib/firestore-adm.ts';
+import {
   ALEGRE_ES_CENTER,
   BTMFOOD_ICON_LOJA_URL,
   BootstrapData,
@@ -371,6 +376,48 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     if (ownerLojas && ownerLojas.length > 0) return ownerLojas;
     return loja ? [loja] : [];
   }, [ownerLojas, loja]);
+
+  const [isProtectedAdminEmailAsync, setIsProtectedAdminEmailAsync] = useState(false);
+
+  const isProtectedAdminEmail = useMemo(() => {
+    const candidateEmail = (loja?.email || userEmail || auth.currentUser?.email || '')
+      .trim()
+      .toLowerCase();
+    return (
+      isProtectedAdminEmailAsync ||
+      isProtectedAdminEmailSync(candidateEmail, null, {
+        colaboradores: data.colaboradores,
+        socios: data.socios,
+      })
+    );
+  }, [
+    isProtectedAdminEmailAsync,
+    loja?.email,
+    userEmail,
+    data.colaboradores,
+    data.socios,
+  ]);
+
+  useEffect(() => {
+    let active = true;
+    const candidateEmail = (loja?.email || userEmail || auth.currentUser?.email || '')
+      .trim()
+      .toLowerCase();
+    if (!candidateEmail && !auth.currentUser) {
+      setIsProtectedAdminEmailAsync(false);
+      return () => {
+        active = false;
+      };
+    }
+    void isProtectedAdminEmailAccount(auth.currentUser?.uid || '', candidateEmail).then(
+      (protectedFlag) => {
+        if (active) setIsProtectedAdminEmailAsync(protectedFlag);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [loja?.email, userEmail]);
 
   type LojaSectionKey =
     | 'home'
@@ -5763,11 +5810,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     {loja.documento || 'Não informado'}
                   </strong>
                 </div>
-                <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3">
+                <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3 space-y-1">
                   <span className="text-neutral-500 block">E-mail</span>
-                  <strong className="text-neutral-900 break-all">
+                  <strong className="text-neutral-900 break-all block">
                     {loja.email || 'Não informado'}
                   </strong>
+                  {isProtectedAdminEmail && (
+                    <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 flex items-center gap-1 mt-1">
+                      <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      {ADMIN_EMAIL_LOCKED_MSG}
+                    </p>
+                  )}
                 </div>
                 <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-3">
                   <span className="text-neutral-500 block">Chave PIX</span>
