@@ -499,21 +499,22 @@ export async function sendVerificationCodeEmail(params: {
 }
 
 export const DEFAULT_RESEND_FROM = 'BTMFood <nao-responder@btmfood.com.br>';
-const RESEND_FALLBACK_FROM = 'BTMFood <onboarding@resend.dev>';
 const RESEND_USER_ERROR_MSG = 'Não foi possível enviar agora, tente novamente';
 
 function getResendConfig() {
   const apiKey = cleanEnvValue(process.env.RESEND_API_KEY);
   const explicitFrom = cleanEnvValue(process.env.RESEND_FROM);
-  const from = explicitFrom
-    ? explicitFrom.includes('<')
-      ? explicitFrom
-      : `BTMFood <${explicitFrom}>`
-    : DEFAULT_RESEND_FROM;
+  const isLegacySandbox = /onboarding@resend\.dev/i.test(explicitFrom);
+  const from =
+    explicitFrom && !isLegacySandbox
+      ? explicitFrom.includes('<')
+        ? explicitFrom
+        : `BTMFood <${explicitFrom}>`
+      : DEFAULT_RESEND_FROM;
   return {
     apiKey,
     from,
-    hasExplicitFrom: Boolean(explicitFrom),
+    hasExplicitFrom: Boolean(explicitFrom && !isLegacySandbox),
     configured: Boolean(apiKey),
   };
 }
@@ -539,14 +540,13 @@ export async function verifyResendEmailConfig(): Promise<{
 }> {
   const cfg = getResendConfig();
   const smtpReady = isSmtpConfigured();
-  const smtpCfg = getSmtpConfig();
   const base = {
-    provider: (smtpReady ? 'smtp' : 'resend') as 'resend' | 'smtp',
+    provider: (cfg.configured ? 'resend' : 'smtp') as 'resend' | 'smtp',
     resendConfigured: cfg.configured,
-    smtpConfigured: smtpReady || cfg.configured,
+    smtpConfigured: cfg.configured || smtpReady,
     smtpDirectConfigured: smtpReady,
-    from: smtpReady ? smtpCfg.from : cfg.from,
-    defaultFrom: smtpReady ? smtpCfg.from : DEFAULT_RESEND_FROM,
+    from: cfg.from,
+    defaultFrom: DEFAULT_RESEND_FROM,
     hasExplicitFrom: cfg.hasExplicitFrom,
     keyPrefix: cfg.apiKey ? `${cfg.apiKey.slice(0, 3)}***` : undefined,
   };
@@ -813,77 +813,45 @@ export async function sendClienteEmailOtpCode(params: {
     </div>
   `;
 
-  // Prioriza o remetente SMTP autenticado (btmfoodcaparao@gmail.com), que entrega para qualquer destinatário
-  // e evita bloqueio do remetente sandbox onboarding@resend.dev do Resend.
-  let smtpErrorCode: string | undefined;
-  if (smtpReady) {
-    const smtpRes = await sendViaSmtp({
+  // Envio oficial pelo domínio verificado btmfood.com.br no Resend: BTMFood <nao-responder@btmfood.com.br>
+  let resendErrorCode: string | undefined;
+  if (cfg.configured) {
+    const attempt = await postResendEmail({
+      apiKey: cfg.apiKey,
+      from: cfg.from,
       to: params.to,
+      replyTo: DEFAULT_SENDER_EMAIL,
       subject,
       text,
       html,
-      purpose: params.purpose,
     });
-    if (smtpRes.sent) {
+
+    if (attempt.ok) {
+      console.info(
+        `[Resend OTP Sent] id=${attempt.id || 'ok'} from=${cfg.from} to=${params.to} purpose=${params.purpose}`
+      );
       return {
         sent: true,
-        provider: 'smtp',
-        resendConfigured: cfg.configured,
-        smtpConfigured: true,
-        resendId: smtpRes.messageId,
+        provider: 'resend',
+        resendConfigured: true,
+        smtpConfigured: smtpReady,
+        resendId: attempt.id,
       };
     }
-    smtpErrorCode = smtpRes.errorCode || 'SMTP_SEND_FAILED';
-  }
 
-  if (!cfg.configured) {
-    return {
-      sent: false,
-      provider: 'smtp',
-      resendConfigured: false,
-      smtpConfigured: smtpReady,
-      errorCode: smtpErrorCode || 'MAIL_SEND_FAILED',
-      errorMessage: RESEND_USER_ERROR_MSG,
-    };
-  }
-
-  const isOnboardingSender = /onboarding@resend\.dev/i.test(cfg.from);
-  // Se RESEND_FROM aponta para sandbox (onboarding@resend.dev), tenta primeiro o domínio oficial antes do sandbox
-  const primaryResendFrom = isOnboardingSender ? DEFAULT_RESEND_FROM : cfg.from;
-
-  let attempt = await postResendEmail({
-    apiKey: cfg.apiKey,
-    from: primaryResendFrom,
-    to: params.to,
-    replyTo: DEFAULT_SENDER_EMAIL,
-    subject,
-    text,
-    html,
-  });
-
-  if (!attempt.ok) {
+    resendErrorCode = attempt.errorName || `RESEND_${attempt.status || 'ERROR'}`;
     console.error(
-      `[Resend OTP Error] purpose=${params.purpose} from=${primaryResendFrom} status=${attempt.status} name=${attempt.errorName || 'UNKNOWN'} to=${params.to} detail=${attempt.errorMessage || 'Erro desconhecido'}`
+      `[Resend OTP Error] purpose=${params.purpose} from=${cfg.from} status=${attempt.status} name=${attempt.errorName || 'UNKNOWN'} to=${params.to} detail=${attempt.errorMessage || 'Erro desconhecido'}`
     );
-    return {
-      sent: false,
-      provider: smtpReady ? 'smtp' : 'resend',
-      resendConfigured: true,
-      smtpConfigured: smtpReady,
-      errorCode: smtpErrorCode || attempt.errorName || `RESEND_${attempt.status || 'ERROR'}`,
-      errorMessage: RESEND_USER_ERROR_MSG,
-    };
   }
 
-  console.info(
-    `[Resend OTP Sent] id=${attempt.id || 'ok'} from=${primaryResendFrom} to=${params.to} purpose=${params.purpose}`
-  );
   return {
-    sent: true,
+    sent: false,
     provider: 'resend',
-    resendConfigured: true,
+    resendConfigured: cfg.configured,
     smtpConfigured: smtpReady,
-    resendId: attempt.id,
+    errorCode: resendErrorCode || 'RESEND_NOT_CONFIGURED',
+    errorMessage: RESEND_USER_ERROR_MSG,
   };
 }
 
@@ -931,29 +899,9 @@ export async function sendEmailChangedNoticeEmail(params: {
     </div>
   `;
 
-  if (isSmtpConfigured()) {
-    const smtpRes = await sendViaSmtp({
-      to: params.to,
-      subject,
-      text,
-      html,
-      purpose: 'EMAIL_CHANGE_NOTICE',
-    });
-    if (smtpRes.sent) {
-      return { sent: true };
-    }
-  }
-
-  if (!cfg.configured) {
-    return { sent: false, errorMessage: 'MAIL_NOT_CONFIGURED' };
-  }
-
-  const isOnboardingSender = /onboarding@resend\.dev/i.test(cfg.from);
-  const primaryResendFrom = isOnboardingSender ? DEFAULT_RESEND_FROM : cfg.from;
-
   const attempt = await postResendEmail({
     apiKey: cfg.apiKey,
-    from: primaryResendFrom,
+    from: cfg.from,
     to: params.to,
     replyTo: DEFAULT_SENDER_EMAIL,
     subject,
@@ -963,7 +911,7 @@ export async function sendEmailChangedNoticeEmail(params: {
 
   if (!attempt.ok) {
     console.warn(
-      `[Resend Email Change Notice] Falha ao avisar e-mail anterior: status=${attempt.status} from=${primaryResendFrom} detail=${attempt.errorMessage || 'unknown'}`
+      `[Resend Email Change Notice] Falha ao avisar e-mail anterior: status=${attempt.status} from=${cfg.from} detail=${attempt.errorMessage || 'unknown'}`
     );
     return { sent: false, errorMessage: attempt.errorMessage };
   }

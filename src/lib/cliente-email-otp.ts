@@ -450,7 +450,7 @@ export async function requestClienteEmailOtp(params: {
   const purpose: ClienteOtpPurpose = normalizeOtpPurpose(params.purpose);
   const smtpReady = isSmtpConfigured();
   const resendReady = isResendConfigured();
-  const activeProvider: 'smtp' | 'resend' = smtpReady ? 'smtp' : 'resend';
+  const activeProvider: 'smtp' | 'resend' = resendReady ? 'resend' : 'smtp';
 
   if (!isValidClienteOtpEmail(email)) {
     return {
