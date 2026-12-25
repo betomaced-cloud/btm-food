@@ -19,6 +19,9 @@
       "type": "object",
       "properties": {
         "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string", "maxLength": 500 },
+        "maintenanceStates": { "type": "object" },
+        "maintenanceCities": { "type": "object" },
         "collectionsInitialized": { "type": "boolean" },
         "admExists": { "type": "boolean" },
         "adminEmail": { "type": "string", "maxLength": 160 },

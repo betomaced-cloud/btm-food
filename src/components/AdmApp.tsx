@@ -135,6 +135,11 @@ import { AdmEditableTermsSection } from './AdmEditableTermsSection.tsx';
 import { AdmLiveMap } from './AdmLiveMap.tsx';
 import { AdmCaixaTab } from './AdmCaixaTab.tsx';
 import { AdmAtendimentosTab } from './AdmAtendimentosTab.tsx';
+import { AdmAjustesTab } from './AdmAjustesTab.tsx';
+import {
+  EMPTY_MAINTENANCE_CONFIG,
+  type MaintenanceConfig,
+} from '../lib/maintenance-regions.ts';
 import { writePersistentBootstrapCache } from '../lib/offline-sync.ts';
 
 export interface AdmAppProps {
@@ -149,6 +154,8 @@ export interface AdmAppProps {
   } | null;
   autoMoveOnline?: boolean;
   onToggleAutoMove?: () => void;
+  maintenanceConfig?: MaintenanceConfig;
+  onMaintenanceConfigChange?: (next: MaintenanceConfig) => void;
   onRefresh: () => Promise<void>;
   onNotify: (type: 'ok' | 'err', text: string) => void;
 }
@@ -166,6 +173,7 @@ const TAB_ICON_MAP: Record<AdmSidebarTab, React.ReactNode> = {
   Colaboradores: <UserCheck className="w-4 h-4 shrink-0" />,
   Registros: <FileText className="w-4 h-4 shrink-0" />,
   Map: <MapIcon className="w-4 h-4 shrink-0" />,
+  Ajustes: <Settings className="w-4 h-4 shrink-0" />,
 };
 
 function normText(v: string | null | undefined): string {
@@ -255,6 +263,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   menuSignal,
   autoMoveOnline = false,
   onToggleAutoMove = () => {},
+  maintenanceConfig = EMPTY_MAINTENANCE_CONFIG,
+  onMaintenanceConfigChange = () => {},
   onRefresh,
   onNotify,
 }) => {
@@ -283,7 +293,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       return filtered.length > 0 ? filtered : ['Meu Painel'];
     }
     const filtered = ADM_SIDEBAR_TABS.filter(
-      (tab) => tab !== 'Caixa' && perms.has(tab)
+      (tab) => tab !== 'Caixa' && tab !== 'Ajustes' && perms.has(tab)
     );
     return filtered.length > 0 ? filtered : ['Meu Painel'];
   }, [customSession, isMainAdmin, isSocio]);
@@ -291,6 +301,12 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   const [activeTab, setActiveTab] = useState<AdmSidebarTab>(
     () => allowedTabs[0] ?? 'Meu Painel'
   );
+  const [ajustesUnlocked, setAjustesUnlocked] = useState(false);
+  const [ajustesPwdModalOpen, setAjustesPwdModalOpen] = useState(false);
+  const [ajustesPendingMobileOpen, setAjustesPendingMobileOpen] = useState(false);
+  const [ajustesPwdInput, setAjustesPwdInput] = useState('');
+  const [ajustesPwdError, setAjustesPwdError] = useState<string | null>(null);
+  const [ajustesPwdBusy, setAjustesPwdBusy] = useState(false);
   const [atendimentosResetTick, setAtendimentosResetTick] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(
     () => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : false)
@@ -298,6 +314,61 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   const [mobileTabOpen, setMobileTabOpen] = useState(false);
   const sidebarRef = useRef<HTMLElement | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
+
+  const handleSelectAdmTab = useCallback(
+    (tab: AdmSidebarTab, fromMobile: boolean) => {
+      if (tab === 'Ajustes' && !ajustesUnlocked) {
+        setAjustesPendingMobileOpen(fromMobile);
+        setAjustesPwdInput('');
+        setAjustesPwdError(null);
+        setAjustesPwdModalOpen(true);
+        setSidebarOpen(false);
+        return;
+      }
+      if (tab === 'Atendimentos') {
+        setAtendimentosResetTick((t) => t + 1);
+      }
+      setActiveTab(tab);
+      if (fromMobile) {
+        setMobileTabOpen(true);
+        window.scrollTo({ top: 0 });
+      } else {
+        setSidebarOpen(false);
+      }
+    },
+    [ajustesUnlocked]
+  );
+
+  const handleUnlockAjustesSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAjustesPwdError(null);
+    if (!ajustesPwdInput.trim()) {
+      setAjustesPwdError('Digite a senha do administrador.');
+      return;
+    }
+    setAjustesPwdBusy(true);
+    try {
+      await apiFetch('/api/adm/verify-login-password', {
+        method: 'POST',
+        body: JSON.stringify({ password: ajustesPwdInput }),
+      });
+      setAjustesUnlocked(true);
+      setAjustesPwdModalOpen(false);
+      setAjustesPwdInput('');
+      setAjustesPwdError(null);
+      setActiveTab('Ajustes');
+      if (ajustesPendingMobileOpen) {
+        setMobileTabOpen(true);
+        window.scrollTo({ top: 0 });
+      }
+    } catch (err: unknown) {
+      setAjustesPwdError(
+        err instanceof Error ? err.message : 'Senha do administrador incorreta.'
+      );
+    } finally {
+      setAjustesPwdBusy(false);
+    }
+  };
 
   // Fecha o Menu ADM automaticamente ao clicar/tocar fora dele ou pressionar Esc
   useEffect(() => {
@@ -1787,14 +1858,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                 <button
                   key={`mob-tab-${tab}`}
                   type="button"
-                  onClick={() => {
-                    if (isAtendimentos) {
-                      setAtendimentosResetTick((t) => t + 1);
-                    }
-                    setActiveTab(tab);
-                    setMobileTabOpen(true);
-                    window.scrollTo({ top: 0 });
-                  }}
+                  onClick={() => handleSelectAdmTab(tab, true)}
                   className={`relative min-h-[96px] p-4 rounded-2xl border text-left flex flex-col justify-between gap-2.5 shadow-sm active:scale-[0.98] transition-all cursor-pointer ${
                     isAtendimentos
                       ? 'bg-[#FF6A00] border-[#E55F00] text-white'
@@ -1873,13 +1937,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   <button
                     key={tab}
                     type="button"
-                    onClick={() => {
-                      if (isAtendimentos) {
-                        setAtendimentosResetTick((t) => t + 1);
-                      }
-                      setActiveTab(tab);
-                      setSidebarOpen(false);
-                    }}
+                    onClick={() => handleSelectAdmTab(tab, false)}
                     className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-extrabold text-left transition-colors whitespace-nowrap cursor-pointer ${
                       isActive
                         ? isAtendimentos
@@ -4091,7 +4149,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   O que ele pode acessar no ADM *
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
-                  {ADM_SIDEBAR_TABS.filter((tab) => tab !== 'Caixa').map((tab) => (
+                  {ADM_SIDEBAR_TABS.filter((tab) => tab !== 'Caixa' && tab !== 'Ajustes').map((tab) => (
                     <label
                       key={tab}
                       className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold cursor-pointer"
@@ -4971,6 +5029,16 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               }
             />
           </div>
+        )}
+
+        {/* ======================= TAB 12: AJUSTES ======================= */}
+        {activeTab === 'Ajustes' && isMainAdmin && ajustesUnlocked && (
+          <AdmAjustesTab
+            lojas={data.lojas}
+            maintenanceConfig={maintenanceConfig}
+            onMaintenanceConfigChange={onMaintenanceConfigChange}
+            onNotify={onNotify}
+          />
         )}
       </section>
 
@@ -6657,7 +6725,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             </div>
             <div className="p-5 space-y-3">
               <div className="grid grid-cols-2 gap-2">
-                {ADM_SIDEBAR_TABS.filter((tab) => tab !== 'Caixa').map((tab) => (
+                {ADM_SIDEBAR_TABS.filter((tab) => tab !== 'Caixa' && tab !== 'Ajustes').map((tab) => (
                   <label
                     key={tab}
                     className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-bold cursor-pointer"
@@ -7320,6 +7388,88 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   {deleteEntityBusy ? 'Excluindo...' : 'Confirmar Exclusão'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Senha do Administrador para abrir a aba Ajustes */}
+      {ajustesPwdModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-end sm:items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full shadow-2xl border border-[#FFD6BA] overflow-hidden apk-modal-card">
+            <div className="px-4 sm:px-5 py-3.5 bg-[#FF6A00] text-white flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Lock className="w-4 h-4 shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="text-sm font-extrabold">Acessar Ajustes</h3>
+                  <p className="text-[11px] text-white/90 truncate">
+                    Confirme a senha de login do administrador
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={ajustesPwdBusy}
+                onClick={() => {
+                  setAjustesPwdModalOpen(false);
+                  setAjustesPwdInput('');
+                  setAjustesPwdError(null);
+                }}
+                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40"
+                aria-label="Fechar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleUnlockAjustesSubmit}
+              className="p-4 sm:p-5 space-y-4 apk-modal-scroll"
+            >
+              <div>
+                <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+                  Senha do administrador *
+                </label>
+                <PasswordInput
+                  required
+                  autoFocus
+                  placeholder="Digite sua senha de login do ADM"
+                  value={ajustesPwdInput}
+                  onChange={(e) => {
+                    setAjustesPwdInput(e.target.value);
+                    if (ajustesPwdError) setAjustesPwdError(null);
+                  }}
+                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#FF6A00]"
+                />
+              </div>
+
+              {ajustesPwdError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                  {ajustesPwdError}
+                </div>
+              )}
+
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={ajustesPwdBusy}
+                  onClick={() => {
+                    setAjustesPwdModalOpen(false);
+                    setAjustesPwdInput('');
+                    setAjustesPwdError(null);
+                  }}
+                  className="flex-1 h-11 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={ajustesPwdBusy || !ajustesPwdInput.trim()}
+                  className="flex-1 h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold transition-colors disabled:opacity-40 cursor-pointer"
+                >
+                  {ajustesPwdBusy ? 'Verificando...' : 'Entrar'}
                 </button>
               </div>
             </form>

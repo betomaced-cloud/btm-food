@@ -64,6 +64,8 @@ import {
   fetchSingleRouteDistanceKm,
   isValidRouteCoord,
 } from './route-distance.ts';
+import { getMaintenanceConfigFirestore } from './firestore-maintenance.ts';
+import { resolveMaintenanceForLocation } from './maintenance-regions.ts';
 import {
   ALEGRE_ES_CENTER,
   ATENDIMENTO_SALDO_MOVS_CONFIG_KEY,
@@ -2474,6 +2476,32 @@ export async function executeFirestoreApi<T = unknown>(
     const ok = await verifyAdmMasterPassword(String(body.password ?? ''));
     if (!ok) {
       throw new Error('Senha ADM incorreta.');
+    }
+    return { ok: true } as T;
+  }
+
+  if (pathname === '/api/adm/verify-login-password' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem acessar Ajustes.');
+    const password = String(body.password ?? '');
+    if (!password) {
+      throw new Error('Informe a senha do administrador.');
+    }
+    const fbUser = auth.currentUser;
+    const hasPasswordProvider = Boolean(
+      fbUser?.providerData?.some((p) => p.providerId === 'password')
+    );
+    if (fbUser && fbUser.email && hasPasswordProvider) {
+      try {
+        const cred = EmailAuthProvider.credential(fbUser.email, password);
+        await reauthenticateWithCredential(fbUser, cred);
+        return { ok: true } as T;
+      } catch {
+        throw new Error('Senha do administrador incorreta.');
+      }
+    }
+    const ok = await verifyAdmMasterPassword(password);
+    if (!ok) {
+      throw new Error('Senha do administrador incorreta.');
     }
     return { ok: true } as T;
   }
@@ -7773,6 +7801,25 @@ export async function executeFirestoreApi<T = unknown>(
         `Esta loja atende apenas a cidade de ${storeCity}. Pedidos de ${customerCity} não podem ser enviados para outra cidade.`
       );
     }
+
+    // Trava obrigatória de manutenção (cidade, estado ou geral) para impedir novos pedidos
+    const maintenanceCfg = await getMaintenanceConfigFirestore();
+    const customerMaint = resolveMaintenanceForLocation(maintenanceCfg, {
+      city: customerCity || storeCity,
+      state: String(clienteRec?.data.estado || loja.estado || ''),
+      addressText: String(body.enderecoEntrega ?? ''),
+    });
+    if (customerMaint.inMaintenance) {
+      throw new Error(customerMaint.message);
+    }
+    const storeMaint = resolveMaintenanceForLocation(maintenanceCfg, {
+      city: loja.cidade,
+      state: loja.estado,
+      addressText: loja.endereco,
+    });
+    if (storeMaint.inMaintenance) {
+      throw new Error(storeMaint.message);
+    }
     const pixCfg = getPlatformPixConfig(cfgs);
     const rules = parseDeliveryPricingRules(cfgs);
     const platformRules = parseGfoodPlatformRules(cfgs);
@@ -8538,6 +8585,21 @@ export async function executeFirestoreApi<T = unknown>(
           }
           if (nextStatus === 'ENTREGUE' && !isAssignedDriver) {
             throw new Error('Apenas o entregador designado pode finalizar esta entrega.');
+          }
+          // Entregadores da cidade em manutenção não recebem/aceitam novas entregas (entregas já atribuídas continuam)
+          if (isAcceptingOwnDriver && !pedido.entregadorId) {
+            const [maintenanceCfg, pedidoLojaDoc] = await Promise.all([
+              getMaintenanceConfigFirestore(),
+              findDocById<Loja>('lojas', Number(pedido.lojaId)),
+            ]);
+            const deliveryMaint = resolveMaintenanceForLocation(maintenanceCfg, {
+              city: pedidoLojaDoc?.data.cidade,
+              state: pedidoLojaDoc?.data.estado,
+              addressText: pedido.enderecoEntrega || pedidoLojaDoc?.data.endereco,
+            });
+            if (deliveryMaint.inMaintenance) {
+              throw new Error(deliveryMaint.message);
+            }
           }
         } else if (isOwningClient) {
           if (nextStatus !== 'CANCELADO') {

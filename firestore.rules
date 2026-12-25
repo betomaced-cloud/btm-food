@@ -242,6 +242,9 @@ service cloud.firestore {
     function isValidConfigSetting(data) {
       return data.keys().hasOnly([
         'maintenanceMode',
+        'maintenanceMessage',
+        'maintenanceStates',
+        'maintenanceCities',
         'collectionsInitialized',
         'admExists',
         'adminEmail',
@@ -249,6 +252,9 @@ service cloud.firestore {
         'updatedAt'
       ]) &&
       isOptBool(data, 'maintenanceMode') &&
+      isOptStrLen(data, 'maintenanceMessage', 500) &&
+      (!('maintenanceStates' in data) || data.maintenanceStates == null || (data.maintenanceStates is map && data.maintenanceStates.size() <= 40)) &&
+      (!('maintenanceCities' in data) || data.maintenanceCities == null || (data.maintenanceCities is map && data.maintenanceCities.size() <= 500)) &&
       isOptBool(data, 'collectionsInitialized') &&
       isOptBool(data, 'admExists') &&
       isOptStrLen(data, 'adminEmail', 160) &&

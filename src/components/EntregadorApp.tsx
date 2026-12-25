@@ -92,6 +92,11 @@ import {
   syncDriverPushSubscriptionIfAllowed,
 } from '../lib/push-client.ts';
 import {
+  EMPTY_MAINTENANCE_CONFIG,
+  type MaintenanceConfig,
+  resolveMaintenanceForLocation,
+} from '../lib/maintenance-regions.ts';
+import {
   type OfflineMapPackMeta,
   autoUpdateOutdatedMapPacksIfOnline,
   buildAvailableOfflineCities,
@@ -295,6 +300,7 @@ interface EntregadorAppProps {
   busy: boolean;
   isOnline?: boolean;
   pendingSyncCount?: number;
+  maintenanceConfig?: MaintenanceConfig;
   verifiedEntregadorId?: number | null;
   simulatingGpsForId: number | null;
   gpsWarningMessage?: string | null;
@@ -385,6 +391,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   busy,
   isOnline = true,
   pendingSyncCount = 0,
+  maintenanceConfig = EMPTY_MAINTENANCE_CONFIG,
   verifiedEntregadorId,
   simulatingGpsForId,
   gpsWarningMessage = null,
@@ -1062,7 +1069,15 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
       retryAtMs: number | null;
     }> = [];
 
-    if (!activeEntregador) {
+    const driverMaintCheck = activeEntregador
+      ? resolveMaintenanceForLocation(maintenanceConfig, {
+          city: activeEntregador.cidade,
+          state: activeEntregador.estado,
+          addressText: activeEntregador.endereco,
+        })
+      : { inMaintenance: false, scope: 'NONE' as const, message: '' };
+
+    if (!activeEntregador || driverMaintCheck.inMaintenance) {
       return { ringingForMe, waitingOtherOrFar };
     }
 
@@ -1075,6 +1090,15 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     for (const pedido of readyOrders) {
       const loja = lojaById[pedido.lojaId];
       if (!loja) continue;
+
+      const orderMaintCheck = resolveMaintenanceForLocation(maintenanceConfig, {
+        city: loja.cidade,
+        state: loja.estado,
+        addressText: pedido.enderecoEntrega || loja.endereco,
+      });
+      if (orderMaintCheck.inMaintenance) {
+        continue;
+      }
 
       const isBatchCandidate = canAcceptBatchMore
         ? canDriverAcceptBatchOrder(pedido, activeBatchOrders)
@@ -1243,6 +1267,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     platformRules,
     activeBatchOrders,
     presenceNowMs,
+    maintenanceConfig,
   ]);
 
   const dispatchTimeouts = useMemo(
@@ -1554,8 +1579,63 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   void onDeclineOrder;
   void offlinePkgVersion;
 
+  const driverMaintenance = resolveMaintenanceForLocation(maintenanceConfig, {
+    city: activeEntregador?.cidade,
+    state: activeEntregador?.estado,
+    addressText: activeEntregador?.endereco,
+  });
+
+  if (driverMaintenance.inMaintenance && activeBatchOrders.length === 0) {
+    return (
+      <div className="min-h-[calc(100vh-4rem)] w-full bg-[#FFF6EE] flex items-center justify-center p-4 sm:p-6">
+        <div className="max-w-md w-full bg-white rounded-3xl border border-[#FFD6BA] shadow-xl p-6 sm:p-8 text-center space-y-5">
+          <div className="flex flex-col items-center gap-3">
+            <div className="w-16 h-16 rounded-2xl bg-[#FFF0E6] text-[#FF6A00] flex items-center justify-center shadow-xs">
+              <Wrench className="w-8 h-8" />
+            </div>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-extrabold">
+              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+              Em manutenção
+            </span>
+          </div>
+          <div className="space-y-2">
+            <h1 className="font-display text-xl sm:text-2xl font-black text-neutral-900 leading-tight">
+              {driverMaintenance.scope === 'CITY' && driverMaintenance.cityName
+                ? `Manutenção em ${driverMaintenance.cityName}`
+                : driverMaintenance.scope === 'STATE' && driverMaintenance.stateCode
+                ? `Manutenção em ${driverMaintenance.stateCode}`
+                : 'BTMFood em manutenção'}
+            </h1>
+            <p className="text-sm text-neutral-600 leading-relaxed">
+              {driverMaintenance.message}
+            </p>
+            <p className="text-xs font-semibold text-neutral-500 pt-1">
+              Novas entregas estão pausadas nesta região e voltam automaticamente assim que a manutenção terminar.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-gradient-to-b from-[#FFF1E5] via-[#FFF7F0] to-[#FFECDD] pb-16">
+      {driverMaintenance.inMaintenance && activeBatchOrders.length > 0 && (
+        <div className="w-full bg-amber-50 border-b border-amber-300 px-3.5 py-2.5">
+          <div className="max-w-4xl mx-auto flex items-start gap-2.5 text-amber-950">
+            <Wrench className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
+            <div className="min-w-0 text-xs leading-snug">
+              <p className="font-extrabold">
+                Manutenção ativa — novas entregas estão pausadas na sua região.
+              </p>
+              <p className="mt-0.5">{driverMaintenance.message}</p>
+              <p className="mt-0.5 text-[11px] font-semibold text-amber-800">
+                Conclua normalmente sua entrega em andamento.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Faixa compacta VERMELHA no topo quando o sinal sumir — não trava o app */}
       {!isOnline && (
         <div

@@ -27,6 +27,7 @@ export const ADM_SIDEBAR_TABS = [
   'Colaboradores',
   'Registros',
   'Map',
+  'Ajustes',
 ] as const;
 
 export const SOCIO_PERMISSION_TABS = [

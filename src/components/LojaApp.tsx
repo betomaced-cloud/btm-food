@@ -71,6 +71,12 @@ import {
 } from '../lib/real-weather.ts';
 import { StoreLogoCropModal } from './StoreLogoCropModal.tsx';
 import {
+  EMPTY_MAINTENANCE_CONFIG,
+  type MaintenanceConfig,
+  isOrderInProgressStatus,
+  resolveMaintenanceForLocation,
+} from '../lib/maintenance-regions.ts';
+import {
   ALEGRE_ES_CENTER,
   BTMFOOD_ICON_LOJA_URL,
   BootstrapData,
@@ -168,6 +174,7 @@ interface LojaAppProps {
   data: BootstrapData;
   busy: boolean;
   userEmail?: string;
+  maintenanceConfig?: MaintenanceConfig;
   apiFetch: <T>(url: string, options?: RequestInit) => Promise<T>;
   menuSignal?: LojaMenuSignal | null;
   customSessionTargetId?: number | null;
@@ -324,6 +331,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   data,
   busy,
   userEmail,
+  maintenanceConfig = EMPTY_MAINTENANCE_CONFIG,
   apiFetch,
   menuSignal,
   customSessionTargetId,
@@ -3419,6 +3427,49 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     : null;
 
   const freteAtualHome = getLojaFreteProprio(loja);
+  const storeMaintenance = resolveMaintenanceForLocation(maintenanceConfig, {
+    city: loja.cidade,
+    state: loja.estado,
+    addressText: loja.endereco,
+  });
+  const hasActiveStoreOrders = lojaPedidos.some((p) =>
+    isOrderInProgressStatus(p.status)
+  );
+
+  if (storeMaintenance.inMaintenance && !hasActiveStoreOrders) {
+    return (
+      <div className="min-h-[calc(100vh-56px)] w-full bg-[#FFF6EE] flex items-center justify-center p-4 sm:p-6">
+        <div className="max-w-md w-full bg-white rounded-3xl border border-[#FFD6BA] shadow-xl p-6 sm:p-8 text-center space-y-5">
+          <div className="flex flex-col items-center gap-3">
+            <img
+              src={BTMFOOD_ICON_LOJA_URL}
+              alt="BTMFood Loja"
+              className="w-18 h-18 rounded-2xl object-contain p-2 bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#E54D00] shadow-md"
+            />
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-extrabold">
+              <Wrench className="w-3.5 h-3.5" />
+              Em manutenção
+            </span>
+          </div>
+          <div className="space-y-2">
+            <h1 className="font-display text-xl sm:text-2xl font-black text-neutral-900 leading-tight">
+              {storeMaintenance.scope === 'CITY' && storeMaintenance.cityName
+                ? `Manutenção em ${storeMaintenance.cityName}`
+                : storeMaintenance.scope === 'STATE' && storeMaintenance.stateCode
+                ? `Manutenção em ${storeMaintenance.stateCode}`
+                : 'BTMFood em manutenção'}
+            </h1>
+            <p className="text-sm text-neutral-600 leading-relaxed">
+              {storeMaintenance.message}
+            </p>
+            <p className="text-xs font-semibold text-neutral-500 pt-1">
+              Novos pedidos estão pausados nesta região e voltam automaticamente assim que a manutenção terminar.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -3428,6 +3479,22 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           : 'pb-8 bg-[#FFF9F5] min-h-[calc(100vh-56px)]'
       }
     >
+      {storeMaintenance.inMaintenance && hasActiveStoreOrders && (
+        <div className="w-full bg-amber-50 border-b border-amber-300 px-3.5 py-2.5">
+          <div className="max-w-5xl mx-auto flex items-start gap-2.5 text-amber-950">
+            <Wrench className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
+            <div className="min-w-0 text-xs leading-snug">
+              <p className="font-extrabold">
+                Manutenção ativa — novos pedidos estão pausados na sua região.
+              </p>
+              <p className="mt-0.5">{storeMaintenance.message}</p>
+              <p className="mt-0.5 text-[11px] font-semibold text-amber-800">
+                Finalize normalmente os pedidos já em andamento.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
       {activeSection === 'home' ? (
         <div className="relative min-h-[calc(100vh-56px)] overflow-hidden bg-gradient-to-b from-[#FFE6D1] via-[#FFF4EA] to-[#FFEDE0]">
           {/* Imagem representativa de fundo (delivery / lanche / moto) com filtro laranja suave */}

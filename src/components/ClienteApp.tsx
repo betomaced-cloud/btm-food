@@ -45,6 +45,7 @@ import {
   Volume2,
   VolumeX,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
 import { PasswordInput } from './PortalChrome.tsx';
@@ -55,6 +56,12 @@ import {
   resolveProductImageUrl,
   resolveStoreImageUrl,
 } from '../lib/smart-food-image.ts';
+import {
+  EMPTY_MAINTENANCE_CONFIG,
+  type MaintenanceConfig,
+  isOrderInProgressStatus,
+  resolveMaintenanceForLocation,
+} from '../lib/maintenance-regions.ts';
 import {
   ALEGRE_ES_CENTER,
   BootstrapData,
@@ -463,6 +470,7 @@ interface ClienteAppProps {
   userEmail: string;
   userName: string;
   userPhotoUrl?: string;
+  maintenanceConfig?: MaintenanceConfig;
   customSessionTargetId?: number | null;
   menuSignal?: PortalMenuSignal | null;
   isGuestMode?: boolean;
@@ -796,6 +804,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   userEmail,
   userName,
   userPhotoUrl = '',
+  maintenanceConfig = EMPTY_MAINTENANCE_CONFIG,
   customSessionTargetId = null,
   menuSignal = null,
   isGuestMode = false,
@@ -2185,6 +2194,29 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     if (gpsDetectedCity?.trim()) return gpsDetectedCity.trim();
     return customEndereco || 'sua região atual';
   }, [selectedDeliveryCityLabel, gpsDetectedCity, customEndereco]);
+
+  const clientMaintenance = useMemo(() => {
+    const knownCities = data.lojas
+      .filter((l) => Boolean(l.cidade?.trim()))
+      .map((l) => ({
+        cityName: l.cidade!.trim(),
+        stateCode: (l.estado || '').trim(),
+      }));
+    return resolveMaintenanceForLocation(maintenanceConfig, {
+      city: selectedDeliveryCityLabel || gpsDetectedCity,
+      state: activeCliente?.estado || '',
+      addressText: customEndereco || activeCliente?.enderecoPadrao || '',
+      knownCities,
+    });
+  }, [
+    maintenanceConfig,
+    data.lojas,
+    selectedDeliveryCityLabel,
+    gpsDetectedCity,
+    activeCliente?.estado,
+    activeCliente?.enderecoPadrao,
+    customEndereco,
+  ]);
 
   // Chave estável da origem atual do cliente + coordenadas individuais de cada loja
   const currentOriginRouteKey = useMemo(() => {
@@ -3964,8 +3996,23 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   const submitOrder = async (orderStatus?: 'AGUARDANDO_CONFIRMACAO' | 'NOVO') => {
     if (submittingOrder || submittingOrderRef.current) return;
+    if (clientMaintenance.inMaintenance) {
+      setCheckoutCpfError(clientMaintenance.message);
+      onNotify?.('err', clientMaintenance.message);
+      return;
+    }
     if (!currentLoja || cartEntries.length === 0) {
       onNotify?.('err', 'Adicione pelo menos um item à sacola antes de finalizar.');
+      return;
+    }
+    const storeMaintCheck = resolveMaintenanceForLocation(maintenanceConfig, {
+      city: currentLoja.cidade,
+      state: currentLoja.estado,
+      addressText: currentLoja.endereco,
+    });
+    if (storeMaintCheck.inMaintenance) {
+      setCheckoutCpfError(storeMaintCheck.message);
+      onNotify?.('err', storeMaintCheck.message);
       return;
     }
     if (!currentLoja.ativa) {
@@ -5082,6 +5129,18 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
       {viewMode === 'pedidos' ? (
         <div className="space-y-4">
+          {clientMaintenance.inMaintenance && (
+            <div className="rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3 flex items-start gap-2.5 shadow-xs">
+              <Wrench className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
+              <div className="min-w-0 text-xs text-amber-950 leading-relaxed">
+                <p className="font-extrabold">Manutenção ativa na sua região</p>
+                <p className="mt-0.5">{clientMaintenance.message}</p>
+                <p className="mt-0.5 text-[11px] font-semibold text-amber-800">
+                  Seus pedidos já em andamento continuam normalmente até finalizar.
+                </p>
+              </div>
+            </div>
+          )}
           {orderConfirmedBanner && (
             <div className="bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-sm">
               <div className="flex items-center gap-3 min-w-0">
@@ -5726,6 +5785,60 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               </div>
             );
           })()}
+        </div>
+      ) : clientMaintenance.inMaintenance ? (
+        <div className="max-w-lg mx-auto py-6 sm:py-10">
+          <div className="bg-white rounded-3xl border border-[#FFD6BA] shadow-lg p-6 sm:p-8 text-center space-y-5">
+            <div className="flex flex-col items-center gap-3">
+              <div className="w-16 h-16 rounded-2xl bg-[#FFF0E6] text-[#FF6A00] flex items-center justify-center shadow-xs">
+                <Wrench className="w-8 h-8" />
+              </div>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-extrabold">
+                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                Em manutenção
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              <h2 className="font-display text-xl sm:text-2xl font-black text-neutral-900 leading-tight">
+                {clientMaintenance.scope === 'CITY' && clientMaintenance.cityName
+                  ? `Manutenção em ${clientMaintenance.cityName}`
+                  : clientMaintenance.scope === 'STATE' && clientMaintenance.stateCode
+                  ? `Manutenção em ${clientMaintenance.stateCode}`
+                  : 'BTMFood em manutenção'}
+              </h2>
+              <p className="text-sm text-neutral-600 leading-relaxed">
+                {clientMaintenance.message}
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+              {clientOrders.some((p) => isOrderInProgressStatus(p.status)) && (
+                <button
+                  type="button"
+                  onClick={() => setViewMode('pedidos')}
+                  className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                >
+                  <ShoppingBag className="w-4 h-4 shrink-0" />
+                  <span>Acompanhar pedido em andamento</span>
+                </button>
+              )}
+
+              {clientMaintenance.scope !== 'GLOBAL' && !isGuestMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddressQuickAddOpen(false);
+                    setAddressPickerOpen(true);
+                  }}
+                  className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                >
+                  <MapPin className="w-4 h-4 shrink-0" />
+                  <span>Trocar endereço</span>
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       ) : !storeMenuOpen || !currentLoja ? (
         <div className="space-y-6">
@@ -10182,7 +10295,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       )}
 
       {/* Modal da Sacola (acionado pela sacolinha do topo) */}
-      {bagModalOpen && (
+      {bagModalOpen && !clientMaintenance.inMaintenance && (
         <div
           className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
           onClick={() => setBagModalOpen(false)}

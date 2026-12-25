@@ -201,9 +201,13 @@ import {
   unlockLojaBellAudio,
 } from './lib/lojaOrderBellAudio.ts';
 import {
-  setMaintenanceModeFirestore,
-  subscribeMaintenanceModeFirestore,
+  subscribeMaintenanceConfigFirestore,
 } from './lib/firestore-maintenance.ts';
+import {
+  DEFAULT_GLOBAL_MAINTENANCE_MESSAGE,
+  EMPTY_MAINTENANCE_CONFIG,
+  type MaintenanceConfig,
+} from './lib/maintenance-regions.ts';
 import {
   loadBootstrapFromFirestore,
   loadPublicCatalogFromFirestore,
@@ -1362,8 +1366,10 @@ const BtmfoodWorkspace: React.FC = () => {
 
   const activeUserEmail = (customSession?.email || '').trim();
   const activeUserName = (customSession?.nome || '').trim();
-  const [maintenanceMode, setMaintenanceMode] = useState<boolean>(false);
-  const [maintenanceBusy, setMaintenanceBusy] = useState<boolean>(false);
+  const [maintenanceConfig, setMaintenanceConfig] = useState<MaintenanceConfig>(
+    EMPTY_MAINTENANCE_CONFIG
+  );
+  const maintenanceMode = maintenanceConfig.maintenanceMode;
 
   useEffect(() => {
     latestDataRef.current = data;
@@ -1373,11 +1379,11 @@ const BtmfoodWorkspace: React.FC = () => {
 
   useEffect(() => {
     if (loading || !firebaseUid) {
-      setMaintenanceMode(false);
+      setMaintenanceConfig(EMPTY_MAINTENANCE_CONFIG);
       return;
     }
-    const unsubscribe = subscribeMaintenanceModeFirestore((active) => {
-      setMaintenanceMode(active);
+    const unsubscribe = subscribeMaintenanceConfigFirestore((cfg) => {
+      setMaintenanceConfig(cfg);
     });
     return () => {
       unsubscribe();
@@ -5676,7 +5682,8 @@ const BtmfoodWorkspace: React.FC = () => {
                 BTMFood em manutenção, voltamos já!
               </p>
               <p className="text-xs sm:text-sm text-red-600 font-medium">
-                Cliente, Loja e Entregador estão pausados temporariamente. Apenas a BTM Área Administrativa está liberada.
+                {maintenanceConfig.maintenanceMessage.trim() ||
+                  DEFAULT_GLOBAL_MAINTENANCE_MESSAGE}
               </p>
             </div>
           )}
@@ -5789,7 +5796,8 @@ const BtmfoodWorkspace: React.FC = () => {
                   BTMFOOD em manutenção, voltamos já!
                 </h1>
                 <p className="text-sm text-neutral-600 leading-relaxed">
-                  Estamos fazendo melhorias no aplicativo. Pedidos, entregas e novos cadastros voltam automaticamente assim que terminarmos.
+                  {maintenanceConfig.maintenanceMessage.trim() ||
+                    DEFAULT_GLOBAL_MAINTENANCE_MESSAGE}
                 </p>
               </div>
               {isEditMode && (
@@ -8306,7 +8314,8 @@ const BtmfoodWorkspace: React.FC = () => {
                     BTMFOOD em manutenção, voltamos já!
                   </h1>
                   <p className="text-sm text-neutral-600 leading-relaxed">
-                    Pedidos, entregas e cadastros estão pausados temporariamente. Assim que a manutenção terminar, o aplicativo volta ao normal automaticamente.
+                    {maintenanceConfig.maintenanceMessage.trim() ||
+                      DEFAULT_GLOBAL_MAINTENANCE_MESSAGE}
                   </p>
                 </div>
               </div>
@@ -8331,76 +8340,6 @@ const BtmfoodWorkspace: React.FC = () => {
     PORTAL_ENTRIES.find((p) => p.id === enteredPortal) ?? PORTAL_ENTRIES[0];
 
   const isAdmPortal = enteredPortal === 'ADM';
-
-  if (maintenanceMode && !isAdmPortal) {
-    return (
-      <div className="min-h-screen w-full bg-[#FF6A00] text-white flex flex-col items-center justify-center p-6 text-center">
-        <div className="max-w-md w-full bg-white text-neutral-900 rounded-3xl p-7 shadow-2xl space-y-5">
-          <div className="flex flex-col items-center gap-3">
-            <img
-              src={currentPortalMeta.appIconUrl}
-              alt={currentPortalMeta.homeTitle}
-              className="w-20 h-20 rounded-3xl object-contain p-2 bg-gradient-to-br from-[#FF7A1A] via-[#FF6600] to-[#E54D00] shadow-md shadow-[#FF6600]/25 ring-1 ring-inset ring-white/20"
-            />
-            <div className="w-12 h-12 rounded-2xl bg-[#FFF0E6] text-[#FF6A00] flex items-center justify-center">
-              <Wrench className="w-6 h-6" />
-            </div>
-          </div>
-          <div className="space-y-2">
-            <h1 className="text-2xl font-black text-[#FF6A00] leading-tight">
-              BTMFOOD em manutenção, voltamos já!
-            </h1>
-            <p className="text-sm text-neutral-600 leading-relaxed">
-              Pedidos, entregas e cadastros estão pausados temporariamente. Assim que a manutenção terminar, o aplicativo volta ao normal automaticamente.
-            </p>
-          </div>
-          {isEditMode && (
-            <button
-              type="button"
-              onClick={handleBackToHomeGate}
-              className="w-full h-11 rounded-2xl bg-[#FFF0E6] hover:bg-[#FFE3D1] text-[#FF6A00] text-xs font-extrabold transition-colors inline-flex items-center justify-center gap-1.5"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Voltar ao início
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  const canManageMaintenance = Boolean(
-    isAuthenticated &&
-      isEmailConfirmed &&
-      customSession?.portal === 'ADM' &&
-      !customSession?.isSocio &&
-      customSession?.canManageMaintenance === true
-  );
-
-  const handleToggleMaintenance = async () => {
-    if (!canManageMaintenance || maintenanceBusy) return;
-    setMaintenanceBusy(true);
-    try {
-      const nextActive = !maintenanceMode;
-      const savedActive = await setMaintenanceModeFirestore(nextActive);
-      setMaintenanceMode(savedActive);
-      notify(
-        'ok',
-        savedActive
-          ? 'Modo MANUTENÇÃO ATIVADO em todos os celulares!'
-          : 'Modo MANUTENÇÃO DESATIVADO — BTMFood voltou ao normal!'
-      );
-    } catch (err: unknown) {
-      const rawMsg =
-        err instanceof Error ? err.message : 'Erro ao alterar modo manutenção.';
-      const friendlyMsg = rawMsg.toLowerCase().includes('permission')
-        ? 'Permissão negada no Firestore ao salvar settings/config. Libere a escrita em settings/config nas Regras do Firestore.'
-        : rawMsg;
-      notify('err', friendlyMsg);
-    } finally {
-      setMaintenanceBusy(false);
-    }
-  };
 
   const isEntregadorFaceGateActive =
     enteredPortal === 'ENTREGADOR' &&
@@ -8431,36 +8370,6 @@ const BtmfoodWorkspace: React.FC = () => {
                 <span className="sm:hidden">BTM ADM</span>
                 <span className="hidden sm:inline">BTM Área Administrativa</span>
               </span>
-              {canManageMaintenance && (
-                <button
-                  type="button"
-                  disabled={maintenanceBusy}
-                  aria-pressed={maintenanceMode}
-                  aria-label={
-                    maintenanceMode
-                      ? 'App em manutenção (ON). Clique para voltar ao normal'
-                      : 'App funcionando normalmente (OFF). Clique para ativar manutenção'
-                  }
-                  onClick={() => void handleToggleMaintenance()}
-                  className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-full bg-white hover:bg-white/95 active:scale-95 transition-all text-[10px] sm:text-[11px] font-black tracking-wide shrink-0 shadow-xs cursor-pointer disabled:opacity-60 ${
-                    maintenanceMode ? 'text-amber-700' : 'text-emerald-700'
-                  }`}
-                  title={
-                    maintenanceMode
-                      ? 'Em manutenção (ON) — Clique para voltar ao normal'
-                      : 'Tudo funcionando (OFF) — Clique para colocar em manutenção'
-                  }
-                >
-                  <span
-                    className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full inline-block shrink-0 ${
-                      maintenanceMode
-                        ? 'bg-amber-400 animate-pulse'
-                        : 'bg-emerald-500'
-                    }`}
-                  />
-                  {maintenanceBusy ? '...' : maintenanceMode ? 'ON' : 'OFF'}
-                </button>
-              )}
             </div>
 
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -8967,6 +8876,8 @@ const BtmfoodWorkspace: React.FC = () => {
                   }
                   autoMoveOnline={autoMoveOnline}
                   onToggleAutoMove={() => setAutoMoveOnline((v) => !v)}
+                  maintenanceConfig={maintenanceConfig}
+                  onMaintenanceConfigChange={setMaintenanceConfig}
                   onRefresh={refreshAll}
                   onNotify={notify}
                 />
@@ -9013,6 +8924,7 @@ const BtmfoodWorkspace: React.FC = () => {
                   data={data}
                   busy={busy || fetching}
                   userEmail={activeUserEmail}
+                  maintenanceConfig={maintenanceConfig}
                   apiFetch={apiFetch}
                   menuSignal={
                     menuSignal &&
@@ -9358,6 +9270,7 @@ const BtmfoodWorkspace: React.FC = () => {
                 busy={busy || fetching}
                 userEmail={activeUserEmail}
                 userName={activeUserName}
+                maintenanceConfig={maintenanceConfig}
                 userPhotoUrl={
                   (
                     (customSession?.targetId
@@ -9518,6 +9431,7 @@ const BtmfoodWorkspace: React.FC = () => {
                     busy={busy || fetching}
                     isOnline={isOnline}
                     pendingSyncCount={pendingSyncCount}
+                    maintenanceConfig={maintenanceConfig}
                     verifiedEntregadorId={
                       verifiedEntregadorId ??
                       (customSession?.portal === 'ENTREGADOR'

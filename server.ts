@@ -3845,6 +3845,18 @@ app.post('/api/adm/verify-password', requireAuth, requireVerifiedEmail, async (r
   }
 });
 
+app.post('/api/adm/verify-login-password', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
+  try {
+    if (!assertMainAdmOnly(req, res)) return;
+    await verifyAdmPassword(String(req.body?.password ?? ''));
+    res.json({ ok: true });
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 403 : 500;
+    const message = error instanceof Error ? error.message : 'Senha do administrador incorreta.';
+    res.status(status).json({ error: message });
+  }
+});
+
 app.post('/api/adm/set-master-password', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
   try {
     if (!assertMainAdmOnly(req, res)) return;
