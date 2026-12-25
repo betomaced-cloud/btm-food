@@ -15,6 +15,7 @@ import {
   EyeOff,
   Headphones,
   KeyRound,
+  Loader2,
   Lock,
   LogOut,
   Map as MapIcon,
@@ -24,18 +25,22 @@ import {
   MessageSquareHeart,
   MoreVertical,
   Navigation,
+  RefreshCw,
   Send,
   ShieldCheck,
   Star,
   User,
   X,
 } from 'lucide-react';
-import { sendPasswordResetEmail } from 'firebase/auth';
+import {
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  updatePassword,
+} from 'firebase/auth';
 import { auth } from '../lib/firebase.ts';
 import {
   ACCOUNT_NOT_FOUND_FOR_RESET_MSG,
   checkRegisteredAccountForPasswordReset,
-  PASSWORD_RESET_LINK_SENT_MSG,
 } from '../lib/firestore-account-lookup.ts';
 import { isAiStudioEditMode } from '../lib/runtime-mode.ts';
 import {
@@ -1227,6 +1232,54 @@ export const TermsChecklistBox: React.FC<{
   );
 };
 
+function resolveChangePasswordOtpUrl(path: string): string | null {
+  const envOrigin = String(import.meta.env.VITE_BTM_BACKEND_ORIGIN ?? '')
+    .trim()
+    .replace(/\/+$/, '');
+  if (envOrigin) return `${envOrigin}${path}`;
+  const currentHost =
+    typeof window !== 'undefined'
+      ? (window.location.hostname || '').toLowerCase()
+      : '';
+  const isStaticHost =
+    currentHost === 'btmfood.com.br' ||
+    currentHost === 'www.btmfood.com.br' ||
+    currentHost.endsWith('.github.io') ||
+    (typeof window !== 'undefined' &&
+      window.location.protocol === 'capacitor:');
+  if (isStaticHost) return null;
+  return path;
+}
+
+async function postChangePasswordOtp<T>(
+  path: string,
+  body: Record<string, unknown>
+): Promise<{ ok: boolean; status: number; data: T | null }> {
+  const targetUrl = resolveChangePasswordOtpUrl(path);
+  if (!targetUrl) return { ok: false, status: 0, data: null };
+  const isCrossOrigin =
+    targetUrl.startsWith('http://') || targetUrl.startsWith('https://');
+  try {
+    const resp = await fetch(targetUrl, {
+      method: 'POST',
+      credentials: isCrossOrigin ? 'omit' : 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'BTMFood-App',
+      },
+      body: JSON.stringify(body),
+    });
+    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('application/json')) {
+      return { ok: false, status: resp.status, data: null };
+    }
+    const parsed = (await resp.json().catch(() => null)) as T | null;
+    return { ok: resp.ok, status: resp.status, data: parsed };
+  } catch {
+    return { ok: false, status: 0, data: null };
+  }
+}
+
 export const ChangePasswordModal: React.FC<{
   open: boolean;
   portal: AppMode;
@@ -1241,160 +1294,589 @@ export const ChangePasswordModal: React.FC<{
     currentPassword: string;
     newPassword: string;
   }) => Promise<boolean>;
-}> = ({ open, email, onClose }) => {
-  const [step, setStep] = useState<'request' | 'confirm'>('request');
+}> = ({ open, portal, email, onClose }) => {
+  const [step, setStep] = useState<'request' | 'confirm' | 'done'>('request');
   const [confirmEmailInput, setConfirmEmailInput] = useState(email || '');
   const [emailCode, setEmailCode] = useState('');
+  const [challengeToken, setChallengeToken] = useState('');
+  const [verifiedToken, setVerifiedToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [currentPasswordReauth, setCurrentPasswordReauth] = useState('');
+  const [needsReauth, setNeedsReauth] = useState(false);
+  const [showNewPwd, setShowNewPwd] = useState(false);
+  const [showConfirmPwd, setShowConfirmPwd] = useState(false);
+  const [showCurrentPwd, setShowCurrentPwd] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const codeInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (open) {
       setConfirmEmailInput(email || '');
       setStep('request');
       setEmailCode('');
+      setChallengeToken('');
+      setVerifiedToken('');
       setNewPassword('');
       setConfirmPassword('');
+      setCurrentPasswordReauth('');
+      setNeedsReauth(false);
+      setShowNewPwd(false);
+      setShowConfirmPwd(false);
+      setShowCurrentPwd(false);
+      setCooldown(0);
       setInfoMsg(null);
       setError(null);
     }
   }, [open, email]);
 
+  useEffect(() => {
+    if (!open || cooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [open, cooldown]);
+
   if (!open) return null;
 
-  const handleRequestCode = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const cleanEmail = confirmEmailInput.trim().toLowerCase();
+
+  const handleRequestCode = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     setError(null);
     setInfoMsg(null);
-    const cleanEmail = confirmEmailInput.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
       setError('Informe um e-mail válido cadastrado na sua conta.');
       return;
     }
     setBusy(true);
     try {
-      const { exists } = await checkRegisteredAccountForPasswordReset(cleanEmail);
-      if (!exists) {
-        setError(ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
+      if (!email) {
+        const { exists } = await checkRegisteredAccountForPasswordReset(cleanEmail);
+        if (!exists) {
+          setError(ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
+          return;
+        }
+      }
+      const res = await postChangePasswordOtp<{
+        ok?: boolean;
+        challengeToken?: string;
+        resendCooldownSeconds?: number;
+        retryAfterSeconds?: number;
+        error?: string;
+      }>('/api/auth/email-otp/send', {
+        email: cleanEmail,
+        purpose: 'PASSWORD_RESET',
+        portalLabel: 'BTMFood',
+      });
+
+      if (!res.data || !res.ok || !res.data.ok) {
+        if (res.data?.retryAfterSeconds && res.data.retryAfterSeconds > 0) {
+          setCooldown(res.data.retryAfterSeconds);
+        }
+        setError(
+          res.data?.error || 'Não foi possível enviar o código agora. Tente novamente.'
+        );
         return;
       }
-      await sendPasswordResetEmail(auth, cleanEmail);
-      setInfoMsg(PASSWORD_RESET_LINK_SENT_MSG);
-    } catch (err: unknown) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: string }).code ?? '')
-          : '';
-      if (code === 'auth/user-not-found') {
-        setError(ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
-      } else if (code === 'auth/invalid-email') {
-        setError('O endereço de e-mail informado é inválido.');
-      } else if (code === 'auth/too-many-requests') {
-        setError('Muitas tentativas seguidas. Aguarde alguns minutos.');
-      } else {
-        setError('Não foi possível enviar o link de redefinição no e-mail.');
-      }
+
+      setChallengeToken(res.data.challengeToken || '');
+      setVerifiedToken('');
+      setEmailCode('');
+      setNeedsReauth(false);
+      setCurrentPasswordReauth('');
+      setCooldown(res.data.resendCooldownSeconds ?? 60);
+      setStep('confirm');
+      setInfoMsg(null);
+      setError(null);
+      window.setTimeout(() => {
+        codeInputRef.current?.focus();
+      }, 60);
     } finally {
       setBusy(false);
     }
   };
 
+  const handleConfirmPasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setInfoMsg(null);
 
+    const cleanCode = emailCode.replace(/\D/g, '').slice(0, 4);
+    if (!verifiedToken && cleanCode.length !== 4) {
+      setError('Digite o código de 4 dígitos enviado para o seu e-mail.');
+      return;
+    }
+    if (!newPassword) {
+      setError('Digite a nova senha.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('A nova senha e a confirmação precisam ser iguais.');
+      return;
+    }
+    const strengthErr = validateStrongPassword(newPassword);
+    if (strengthErr) {
+      setError(strengthErr);
+      return;
+    }
+    if (needsReauth && !currentPasswordReauth) {
+      setError('Digite sua senha atual para confirmar a troca.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      let activeVerificationToken = verifiedToken;
+      if (!activeVerificationToken) {
+        const verifyRes = await postChangePasswordOtp<{
+          ok?: boolean;
+          verificationToken?: string;
+          error?: string;
+        }>('/api/auth/email-otp/verify', {
+          email: cleanEmail,
+          purpose: 'PASSWORD_RESET',
+          code: cleanCode,
+          challengeToken: challengeToken || undefined,
+        });
+
+        if (!verifyRes.data || !verifyRes.ok || !verifyRes.data.ok || !verifyRes.data.verificationToken) {
+          setError(
+            verifyRes.data?.error ||
+              'Código incorreto ou vencido. Verifique e tente novamente.'
+          );
+          return;
+        }
+        activeVerificationToken = verifyRes.data.verificationToken;
+        setVerifiedToken(activeVerificationToken);
+      }
+
+      const fbUser = auth.currentUser;
+      if (fbUser) {
+        try {
+          if (needsReauth && currentPasswordReauth && fbUser.email) {
+            const cred = EmailAuthProvider.credential(
+              fbUser.email,
+              currentPasswordReauth
+            );
+            await reauthenticateWithCredential(fbUser, cred);
+          }
+          await updatePassword(fbUser, newPassword);
+        } catch (fbErr: unknown) {
+          const fbCode =
+            typeof fbErr === 'object' && fbErr !== null && 'code' in fbErr
+              ? String((fbErr as { code?: unknown }).code ?? '')
+              : '';
+          if (fbCode === 'auth/requires-recent-login') {
+            // Tenta atualização direta via servidor (quando Admin SDK estiver ativo) antes de pedir senha atual
+            const srvRes = await postChangePasswordOtp<{
+              ok?: boolean;
+              error?: string;
+              adminSdkUnavailable?: boolean;
+            }>('/api/auth/cliente-email-otp/reset-password', {
+              email: cleanEmail,
+              authEmail: fbUser.email || cleanEmail,
+              portal: portal || 'CLIENTE',
+              resetToken: activeVerificationToken,
+              newPassword,
+              confirmPassword,
+            });
+            if (srvRes.ok && srvRes.data?.ok) {
+              setStep('done');
+              setInfoMsg('Senha alterada com sucesso!');
+              return;
+            }
+            setNeedsReauth(true);
+            setError(
+              'Por segurança, digite sua senha atual abaixo para concluir a troca da senha.'
+            );
+            return;
+          }
+          if (
+            fbCode === 'auth/wrong-password' ||
+            fbCode === 'auth/invalid-credential'
+          ) {
+            setError('Senha atual incorreta. Verifique e tente novamente.');
+            return;
+          }
+          if (fbCode === 'auth/weak-password') {
+            setError('Escolha uma senha mais forte (mínimo de 8 caracteres, com letras e números).');
+            return;
+          }
+          if (fbCode === 'auth/too-many-requests') {
+            setError('Muitas tentativas seguidas. Aguarde alguns minutos e tente novamente.');
+            return;
+          }
+          setError('Não foi possível alterar a senha agora. Tente novamente.');
+          return;
+        }
+
+        // Consome o token de uso único no servidor após a troca concluída no Firebase Auth
+        void postChangePasswordOtp('/api/auth/email-otp/consume', {
+          email: cleanEmail,
+          purpose: 'PASSWORD_RESET',
+          verificationToken: activeVerificationToken,
+        });
+
+        setStep('done');
+        setInfoMsg('Senha alterada com sucesso!');
+        return;
+      }
+
+      // Fallback para sessão não-Firebase (usa servidor)
+      const resetRes = await postChangePasswordOtp<{
+        ok?: boolean;
+        error?: string;
+      }>('/api/auth/cliente-email-otp/reset-password', {
+        email: cleanEmail,
+        portal: portal || 'CLIENTE',
+        resetToken: activeVerificationToken,
+        newPassword,
+        confirmPassword,
+      });
+
+      if (!resetRes.data || !resetRes.ok || !resetRes.data.ok) {
+        setError(
+          resetRes.data?.error ||
+            'Não foi possível concluir a troca de senha agora. Tente novamente.'
+        );
+        return;
+      }
+
+      setStep('done');
+      setInfoMsg('Senha alterada com sucesso!');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4">
-      <div className="max-w-md w-full bg-white rounded-3xl border border-[#FFD6BA] shadow-2xl apk-modal-card">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="max-w-md w-full bg-white rounded-3xl border-2 border-[#FF6A00] shadow-2xl overflow-hidden apk-modal-card"
+      >
         <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 shrink-0">
           {isAiStudioEditMode() && (
             <button
               type="button"
+              disabled={busy}
               onClick={onClose}
-              className="h-8 px-2.5 sm:px-3 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+              className="h-8 px-2.5 sm:px-3 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               Voltar
             </button>
           )}
-          <h3 className="text-sm sm:text-base font-extrabold truncate">
-            Redefinir senha por e-mail
-          </h3>
+          <div className="flex items-center gap-2 min-w-0">
+            <KeyRound className="w-4 h-4 shrink-0" />
+            <h3 className="text-sm sm:text-base font-extrabold truncate">
+              Trocar senha
+            </h3>
+          </div>
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
             aria-label="Fechar"
-            className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
+            className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form
-          onSubmit={handleRequestCode}
-          className="p-4 sm:p-5 space-y-3.5 apk-modal-scroll"
-        >
-          <div className="rounded-xl bg-[#FFF6EE] border border-[#FFD6BA] p-3 text-xs text-neutral-700 leading-relaxed">
-            Enviaremos um link oficial do Firebase para o seu e-mail cadastrado
-            para você redefinir sua senha com segurança.
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-              E-mail da conta *
-            </label>
-            <input
-              type="email"
-              required
-              readOnly={Boolean(email)}
-              value={confirmEmailInput}
-              onChange={(e) => setConfirmEmailInput(e.target.value)}
-              placeholder="seu@email.com"
-              className={`w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] text-sm focus:outline-none focus:border-[#FF6A00] ${
-                email ? 'bg-neutral-100 text-neutral-700' : 'bg-[#FFF8F3]'
-              }`}
-            />
-          </div>
-
-          {infoMsg && (
-            <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700">
-              {infoMsg}
+        {step === 'request' && (
+          <form
+            onSubmit={handleRequestCode}
+            className="p-4 sm:p-5 space-y-3.5 apk-modal-scroll"
+          >
+            <div className="rounded-xl bg-[#FFF6EE] border border-[#FFD6BA] p-3 text-xs text-neutral-700 leading-relaxed">
+              Enviaremos um código de <strong>4 dígitos</strong> para o seu e-mail
+              cadastrado. Você troca a senha aqui dentro do app, sem sair para
+              link nenhum.
             </div>
-          )}
 
-          {error && (
-            <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
-              {error}
+            <div>
+              <label className="block text-xs font-bold text-[#FF6A00] mb-1">
+                E-mail da conta
+              </label>
+              <input
+                type="email"
+                required
+                readOnly={Boolean(email)}
+                value={confirmEmailInput}
+                onChange={(e) => {
+                  setConfirmEmailInput(e.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder="seu@email.com"
+                className={`w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] text-sm focus:outline-none focus:border-[#FF6A00] ${
+                  email ? 'bg-neutral-100 text-neutral-700' : 'bg-[#FFF8F3]'
+                }`}
+              />
             </div>
-          )}
 
-          <div className="pt-1 space-y-2">
+            {error && (
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                {error}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onClose}
+                className="flex-1 h-11 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busy || cooldown > 0}
+                className="flex-1 h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {busy
+                  ? 'Enviando...'
+                  : cooldown > 0
+                  ? `Aguarde (${cooldown}s)`
+                  : 'Enviar código'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {step === 'confirm' && (
+          <form
+            onSubmit={handleConfirmPasswordChange}
+            className="p-4 sm:p-5 space-y-3.5 apk-modal-scroll"
+          >
+            <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-3 text-center space-y-1">
+              <p className="text-xs font-bold text-neutral-800 leading-relaxed">
+                Enviamos um código de 4 dígitos para{' '}
+                <span className="font-extrabold text-[#FF6A00] break-all">
+                  {cleanEmail}
+                </span>
+              </p>
+              <p className="text-[11px] font-medium text-neutral-500">
+                Vale por 10 minutos e só pode ser usado uma vez.
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="change-pwd-otp-code"
+                className="block text-xs font-bold text-neutral-700 mb-1 text-center"
+              >
+                Código de 4 dígitos
+              </label>
+              <input
+                id="change-pwd-otp-code"
+                ref={codeInputRef}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="one-time-code"
+                maxLength={4}
+                required
+                autoFocus
+                readOnly={Boolean(verifiedToken)}
+                placeholder="0000"
+                value={emailCode}
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+                  setEmailCode(digits);
+                  if (error) setError(null);
+                }}
+                className={`w-full h-12 px-4 rounded-xl border-2 text-center text-2xl font-extrabold font-mono-num tracking-[0.45em] focus:outline-none ${
+                  verifiedToken
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                    : 'border-[#FFD6BA] bg-white text-[#FF6A00] focus:border-[#FF6A00]'
+                }`}
+              />
+              {verifiedToken && (
+                <p className="text-[11px] font-bold text-emerald-700 text-center mt-1">
+                  Código confirmado
+                </p>
+              )}
+            </div>
+
+            {needsReauth && (
+              <div>
+                <label className="block text-xs font-bold text-neutral-700 mb-1">
+                  Senha atual da conta
+                </label>
+                <div className="relative">
+                  <input
+                    type={showCurrentPwd ? 'text' : 'password'}
+                    required
+                    value={currentPasswordReauth}
+                    onChange={(e) => {
+                      setCurrentPasswordReauth(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    placeholder="Digite sua senha atual"
+                    className="w-full h-10 pl-3 pr-10 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCurrentPwd((v) => !v)}
+                    aria-label="Mostrar ou ocultar senha atual"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-800 cursor-pointer"
+                  >
+                    {showCurrentPwd ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-bold text-neutral-700 mb-1">
+                Nova senha
+              </label>
+              <div className="relative">
+                <input
+                  type={showNewPwd ? 'text' : 'password'}
+                  required
+                  value={newPassword}
+                  onChange={(e) => {
+                    setNewPassword(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  placeholder="Mínimo 8 caracteres, letras e números"
+                  className="w-full h-10 pl-3 pr-10 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPwd((v) => !v)}
+                  aria-label="Mostrar ou ocultar nova senha"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-800 cursor-pointer"
+                >
+                  {showNewPwd ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-neutral-700 mb-1">
+                Confirmar nova senha
+              </label>
+              <div className="relative">
+                <input
+                  type={showConfirmPwd ? 'text' : 'password'}
+                  required
+                  value={confirmPassword}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  placeholder="Repita a nova senha"
+                  className="w-full h-10 pl-3 pr-10 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPwd((v) => !v)}
+                  aria-label="Mostrar ou ocultar confirmação da senha"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-800 cursor-pointer"
+                >
+                  {showConfirmPwd ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {infoMsg && (
+              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700">
+                {infoMsg}
+              </div>
+            )}
+
+            {error && (
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                {error}
+              </div>
+            )}
+
             <button
               type="submit"
-              disabled={busy}
-              className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold disabled:opacity-50"
+              disabled={busy || (!verifiedToken && emailCode.length !== 4)}
+              className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
-              {busy
-                ? 'Enviando link...'
-                : 'Enviar link de redefinição no e-mail'}
+              {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+              {busy ? 'Trocando senha...' : 'Confirmar nova senha'}
             </button>
-            {step === 'confirm' && (
+
+            <div className="flex items-center justify-between gap-2 pt-1">
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => {
                   setStep('request');
-                  setEmailCode('');
                   setError(null);
+                  setInfoMsg(null);
                 }}
-                className="w-full h-9 rounded-xl border border-[#FFD6BA] text-[#FF6A00] text-xs font-bold"
+                className="text-xs font-bold text-neutral-500 hover:text-neutral-800 cursor-pointer disabled:opacity-50"
               >
-                Reenviar link
+                Voltar
               </button>
-            )}
+              <button
+                type="button"
+                disabled={busy || cooldown > 0}
+                onClick={() => void handleRequestCode()}
+                className="text-xs font-extrabold text-[#FF6A00] hover:text-[#E55F00] inline-flex items-center gap-1 cursor-pointer disabled:text-neutral-400 disabled:cursor-not-allowed"
+              >
+                <RefreshCw className="w-3 h-3" />
+                {cooldown > 0
+                  ? `Reenviar código (${cooldown}s)`
+                  : 'Reenviar código'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {step === 'done' && (
+          <div className="p-6 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-7 h-7" />
+            </div>
+            <div className="space-y-1">
+              <h4 className="text-base font-extrabold text-neutral-900">
+                Senha alterada com sucesso!
+              </h4>
+              <p className="text-xs font-medium text-neutral-600">
+                Sua nova senha já está valendo para os próximos acessos.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer"
+            >
+              Fechar
+            </button>
           </div>
-        </form>
+        )}
       </div>
     </div>
   );

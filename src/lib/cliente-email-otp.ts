@@ -6,6 +6,7 @@ import {
   generateFourDigitCode,
   hashOtpCode,
   isResendConfigured,
+  isSmtpConfigured,
   sendClienteEmailOtpCode,
   verifyOtpCode,
 } from './mailer.ts';
@@ -425,7 +426,7 @@ export interface SendClienteOtpResult {
   ok: boolean;
   status: number;
   sent: boolean;
-  provider?: 'resend';
+  provider?: 'resend' | 'smtp';
   resendConfigured?: boolean;
   smtpConfigured: boolean;
   smtpFallbackAllowed?: boolean;
@@ -447,16 +448,18 @@ export async function requestClienteEmailOtp(params: {
 }): Promise<SendClienteOtpResult> {
   const email = normalizeEmail(params.email);
   const purpose: ClienteOtpPurpose = normalizeOtpPurpose(params.purpose);
+  const smtpReady = isSmtpConfigured();
   const resendReady = isResendConfigured();
+  const activeProvider: 'smtp' | 'resend' = smtpReady ? 'smtp' : 'resend';
 
   if (!isValidClienteOtpEmail(email)) {
     return {
       ok: false,
       status: 400,
       sent: false,
-      provider: 'resend',
+      provider: activeProvider,
       resendConfigured: resendReady,
-      smtpConfigured: resendReady,
+      smtpConfigured: smtpReady,
       error: 'Informe um endereço de e-mail válido.',
     };
   }
@@ -479,9 +482,9 @@ export async function requestClienteEmailOtp(params: {
         ok: false,
         status: 429,
         sent: false,
-        provider: 'resend',
+        provider: activeProvider,
         resendConfigured: resendReady,
-        smtpConfigured: resendReady,
+        smtpConfigured: smtpReady,
         retryAfterSeconds,
         error:
           'Muitas solicitações de código em sequência. Aguarde alguns minutos para tentar novamente.',
@@ -500,9 +503,9 @@ export async function requestClienteEmailOtp(params: {
         ok: false,
         status: 429,
         sent: false,
-        provider: 'resend',
+        provider: activeProvider,
         resendConfigured: resendReady,
-        smtpConfigured: resendReady,
+        smtpConfigured: smtpReady,
         retryAfterSeconds,
         error: `Aguarde ${retryAfterSeconds}s para reenviar um novo código.`,
       };
@@ -538,17 +541,17 @@ export async function requestClienteEmailOtp(params: {
     portalLabel: params.portalLabel,
   });
 
-  if (!mailRes.resendConfigured) {
+  if (!mailRes.resendConfigured && !mailRes.smtpConfigured) {
     otpMemoryStore.delete(key);
     return {
       ok: false,
       status: 503,
       sent: false,
-      provider: 'resend',
+      provider: mailRes.provider,
       resendConfigured: false,
       smtpConfigured: false,
-      errorCode: mailRes.errorCode || 'RESEND_NOT_CONFIGURED',
-      smtpErrorCode: mailRes.errorCode || 'RESEND_NOT_CONFIGURED',
+      errorCode: mailRes.errorCode || 'MAIL_NOT_CONFIGURED',
+      smtpErrorCode: mailRes.errorCode || 'MAIL_NOT_CONFIGURED',
       error: 'Não foi possível enviar agora, tente novamente',
     };
   }
@@ -559,11 +562,11 @@ export async function requestClienteEmailOtp(params: {
       ok: false,
       status: 502,
       sent: false,
-      provider: 'resend',
-      resendConfigured: true,
-      smtpConfigured: true,
-      errorCode: mailRes.errorCode || 'RESEND_SEND_FAILED',
-      smtpErrorCode: mailRes.errorCode || 'RESEND_SEND_FAILED',
+      provider: mailRes.provider,
+      resendConfigured: mailRes.resendConfigured,
+      smtpConfigured: mailRes.smtpConfigured,
+      errorCode: mailRes.errorCode || 'MAIL_SEND_FAILED',
+      smtpErrorCode: mailRes.errorCode || 'MAIL_SEND_FAILED',
       error: 'Não foi possível enviar agora, tente novamente',
     };
   }
@@ -590,9 +593,9 @@ export async function requestClienteEmailOtp(params: {
     ok: true,
     status: 200,
     sent: true,
-    provider: 'resend',
-    resendConfigured: true,
-    smtpConfigured: true,
+    provider: mailRes.provider,
+    resendConfigured: mailRes.resendConfigured,
+    smtpConfigured: mailRes.smtpConfigured,
     challengeToken,
     codeLength: CLIENTE_OTP_LENGTH,
     expiresInSeconds: Math.round(CLIENTE_OTP_TTL_MS / 1000),

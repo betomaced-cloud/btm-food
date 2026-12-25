@@ -2619,7 +2619,9 @@ app.post('/api/auth/cliente-email-change/request', async (req, res) => {
       console.error('[Cliente Email Change] Falha ao enviar código OTP:', {
         newEmail,
         status: otpResult.status,
+        provider: otpResult.provider,
         errorCode: otpResult.errorCode || 'OTP_SEND_FAILED',
+        smtpConfigured: otpResult.smtpConfigured,
         resendConfigured: otpResult.resendConfigured,
         error: otpResult.error,
       });

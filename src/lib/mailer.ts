@@ -204,6 +204,98 @@ function createSmtpTransporter(cfg: {
   });
 }
 
+async function sendViaSmtp(params: {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  purpose?: string;
+}): Promise<{
+  sent: boolean;
+  messageId?: string;
+  from: string;
+  errorCode?: string;
+  errorMessage?: string;
+}> {
+  const cfg = getSmtpConfig();
+  if (!cfg.host || !cfg.user || !cfg.pass) {
+    return {
+      sent: false,
+      from: cfg.from,
+      errorCode: 'SMTP_NOT_CONFIGURED',
+      errorMessage: 'SMTP não configurado no servidor.',
+    };
+  }
+
+  try {
+    const transporter = createSmtpTransporter(cfg);
+    const info = await transporter.sendMail({
+      from: cfg.from,
+      replyTo: DEFAULT_SENDER_EMAIL,
+      to: params.to,
+      subject: params.subject,
+      text: params.text,
+      html: params.html,
+    });
+    console.info(
+      `[SMTP Email Sent] id=${info.messageId || 'ok'} from=${cfg.from} to=${params.to} purpose=${params.purpose || 'general'}`
+    );
+    return {
+      sent: true,
+      messageId: info.messageId || 'smtp-ok',
+      from: cfg.from,
+    };
+  } catch (err) {
+    const diag = formatSmtpDiagnosticError(err, cfg);
+    const isAuthError =
+      diag.errorCode.includes('EAUTH') || diag.errorCode.includes('535');
+    if (cfg.port === 587 && !isAuthError) {
+      try {
+        const t465 = createSmtpTransporter({ ...cfg, port: 465 });
+        const info465 = await t465.sendMail({
+          from: cfg.from,
+          replyTo: DEFAULT_SENDER_EMAIL,
+          to: params.to,
+          subject: params.subject,
+          text: params.text,
+          html: params.html,
+        });
+        console.info(
+          `[SMTP Email Sent 465] id=${info465.messageId || 'ok'} from=${cfg.from} to=${params.to} purpose=${params.purpose || 'general'}`
+        );
+        return {
+          sent: true,
+          messageId: info465.messageId || 'smtp-465-ok',
+          from: cfg.from,
+        };
+      } catch (err465) {
+        const diag465 = formatSmtpDiagnosticError(err465, {
+          ...cfg,
+          port: 465,
+        });
+        console.error(
+          `[SMTP Email Error] purpose=${params.purpose || 'general'} from=${cfg.from} to=${params.to} code=${diag465.errorCode} detail=${diag465.errorMessage}`
+        );
+        return {
+          sent: false,
+          from: cfg.from,
+          errorCode: diag465.errorCode,
+          errorMessage: diag465.errorMessage,
+        };
+      }
+    }
+    console.error(
+      `[SMTP Email Error] purpose=${params.purpose || 'general'} from=${cfg.from} to=${params.to} code=${diag.errorCode} detail=${diag.errorMessage}`
+    );
+    return {
+      sent: false,
+      from: cfg.from,
+      errorCode: diag.errorCode,
+      errorMessage: diag.errorMessage,
+    };
+  }
+}
+
 export async function verifySmtpConnection(): Promise<{
   ok: boolean;
   smtpConfigured: boolean;
@@ -432,7 +524,7 @@ export function isResendConfigured(): boolean {
 
 export async function verifyResendEmailConfig(): Promise<{
   ok: boolean;
-  provider: 'resend';
+  provider: 'resend' | 'smtp';
   resendConfigured: boolean;
   smtpConfigured: boolean;
   smtpDirectConfigured: boolean;
@@ -446,13 +538,15 @@ export async function verifyResendEmailConfig(): Promise<{
   errorMessage?: string;
 }> {
   const cfg = getResendConfig();
+  const smtpReady = isSmtpConfigured();
+  const smtpCfg = getSmtpConfig();
   const base = {
-    provider: 'resend' as const,
+    provider: (smtpReady ? 'smtp' : 'resend') as 'resend' | 'smtp',
     resendConfigured: cfg.configured,
-    smtpConfigured: cfg.configured || isSmtpConfigured(),
-    smtpDirectConfigured: isSmtpConfigured(),
-    from: cfg.from,
-    defaultFrom: DEFAULT_RESEND_FROM,
+    smtpConfigured: smtpReady || cfg.configured,
+    smtpDirectConfigured: smtpReady,
+    from: smtpReady ? smtpCfg.from : cfg.from,
+    defaultFrom: smtpReady ? smtpCfg.from : DEFAULT_RESEND_FROM,
     hasExplicitFrom: cfg.hasExplicitFrom,
     keyPrefix: cfg.apiKey ? `${cfg.apiKey.slice(0, 3)}***` : undefined,
   };
@@ -612,7 +706,7 @@ export async function sendClienteEmailOtpCode(params: {
   portalLabel?: string;
 }): Promise<{
   sent: boolean;
-  provider: 'resend';
+  provider: 'resend' | 'smtp';
   resendConfigured: boolean;
   smtpConfigured: boolean;
   resendId?: string;
@@ -620,16 +714,17 @@ export async function sendClienteEmailOtpCode(params: {
   errorMessage?: string;
 }> {
   const cfg = getResendConfig();
-  if (!cfg.configured) {
+  const smtpReady = isSmtpConfigured();
+  if (!smtpReady && !cfg.configured) {
     console.error(
-      '[Resend OTP Error] RESEND_API_KEY não configurada nas Secrets do servidor.'
+      '[Email OTP Error] Nenhum provedor de e-mail configurado (SMTP_PASS e RESEND_API_KEY ausentes).'
     );
     return {
       sent: false,
-      provider: 'resend',
+      provider: 'smtp',
       resendConfigured: false,
       smtpConfigured: false,
-      errorCode: 'RESEND_NOT_CONFIGURED',
+      errorCode: 'MAIL_NOT_CONFIGURED',
       errorMessage: RESEND_USER_ERROR_MSG,
     };
   }
@@ -718,9 +813,47 @@ export async function sendClienteEmailOtpCode(params: {
     </div>
   `;
 
+  // Prioriza o remetente SMTP autenticado (btmfoodcaparao@gmail.com), que entrega para qualquer destinatário
+  // e evita bloqueio do remetente sandbox onboarding@resend.dev do Resend.
+  let smtpErrorCode: string | undefined;
+  if (smtpReady) {
+    const smtpRes = await sendViaSmtp({
+      to: params.to,
+      subject,
+      text,
+      html,
+      purpose: params.purpose,
+    });
+    if (smtpRes.sent) {
+      return {
+        sent: true,
+        provider: 'smtp',
+        resendConfigured: cfg.configured,
+        smtpConfigured: true,
+        resendId: smtpRes.messageId,
+      };
+    }
+    smtpErrorCode = smtpRes.errorCode || 'SMTP_SEND_FAILED';
+  }
+
+  if (!cfg.configured) {
+    return {
+      sent: false,
+      provider: 'smtp',
+      resendConfigured: false,
+      smtpConfigured: smtpReady,
+      errorCode: smtpErrorCode || 'MAIL_SEND_FAILED',
+      errorMessage: RESEND_USER_ERROR_MSG,
+    };
+  }
+
+  const isOnboardingSender = /onboarding@resend\.dev/i.test(cfg.from);
+  // Se RESEND_FROM aponta para sandbox (onboarding@resend.dev), tenta primeiro o domínio oficial antes do sandbox
+  const primaryResendFrom = isOnboardingSender ? DEFAULT_RESEND_FROM : cfg.from;
+
   let attempt = await postResendEmail({
     apiKey: cfg.apiKey,
-    from: cfg.from,
+    from: primaryResendFrom,
     to: params.to,
     replyTo: DEFAULT_SENDER_EMAIL,
     subject,
@@ -728,118 +861,28 @@ export async function sendClienteEmailOtpCode(params: {
     html,
   });
 
-  const isOnboardingSender = /onboarding@resend\.dev/i.test(cfg.from);
-  const isSandboxRecipientRestriction =
-    !attempt.ok &&
-    (attempt.status === 403 || attempt.status === 422) &&
-    (attempt.errorName === 'validation_error' ||
-      /only send testing emails|verify a domain|own email address/i.test(
-        String(attempt.errorMessage || '')
-      ));
-
-  // Se RESEND_FROM ficou apontado para onboarding@resend.dev (sandbox), tenta automaticamente o remetente oficial btmfood.com.br
-  if (isOnboardingSender && isSandboxRecipientRestriction && cfg.from !== DEFAULT_RESEND_FROM) {
-    console.warn(
-      `[Resend OTP] Remetente sandbox ${cfg.from} recusou destinatário (${attempt.status} ${attempt.errorName || ''}: ${attempt.errorMessage || ''}). Tentando ${DEFAULT_RESEND_FROM}.`
-    );
-    const domainAttempt = await postResendEmail({
-      apiKey: cfg.apiKey,
-      from: DEFAULT_RESEND_FROM,
-      to: params.to,
-      replyTo: DEFAULT_SENDER_EMAIL,
-      subject,
-      text,
-      html,
-    });
-    if (domainAttempt.ok) {
-      attempt = domainAttempt;
-    } else {
-      console.error(
-        `[Resend OTP Fallback Error] purpose=${params.purpose} from=${DEFAULT_RESEND_FROM} to=${params.to} status=${domainAttempt.status} name=${domainAttempt.errorName || 'UNKNOWN'} detail=${domainAttempt.errorMessage || 'Erro desconhecido'}`
-      );
-    }
-  }
-
-  // Se o domínio personalizado ainda não foi verificado no Resend e RESEND_FROM não foi forçado,
-  // tenta uma segunda chamada real com onboarding@resend.dev antes de falhar.
-  const isDomainNotVerifiedError =
-    !attempt.ok &&
-    (attempt.status === 403 || attempt.status === 422) &&
-    /domain is not verified|not verified|verify a domain/i.test(
-      String(attempt.errorMessage || '')
-    );
-
-  if (!isOnboardingSender && isDomainNotVerifiedError && !cfg.hasExplicitFrom && cfg.from !== RESEND_FALLBACK_FROM) {
-    console.warn(
-      `[Resend OTP] Remetente padrão ${cfg.from} recusado (${attempt.errorMessage}). Tentando envio real com ${RESEND_FALLBACK_FROM}.`
-    );
-    attempt = await postResendEmail({
-      apiKey: cfg.apiKey,
-      from: RESEND_FALLBACK_FROM,
-      to: params.to,
-      replyTo: DEFAULT_SENDER_EMAIL,
-      subject,
-      text,
-      html,
-    });
-  }
-
-  // Fallback transparente via SMTP já configurado no mailer quando Resend recusar o destinatário
-  if (!attempt.ok && isSmtpConfigured()) {
-    console.warn(
-      `[Resend OTP] Resend falhou (${attempt.status} ${attempt.errorName || ''}: ${attempt.errorMessage || ''}). Tentando entrega pelo SMTP já configurado.`
-    );
-    const smtpCfg = getSmtpConfig();
-    try {
-      const transporter = createSmtpTransporter(smtpCfg);
-      const info = await transporter.sendMail({
-        from: smtpCfg.from,
-        replyTo: DEFAULT_SENDER_EMAIL,
-        to: params.to,
-        subject,
-        text,
-        html,
-      });
-      console.info(
-        `[SMTP OTP Fallback Sent] id=${info.messageId || 'ok'} to=${params.to} purpose=${params.purpose}`
-      );
-      return {
-        sent: true,
-        provider: 'resend',
-        resendConfigured: true,
-        smtpConfigured: true,
-        resendId: info.messageId || 'smtp-fallback',
-      };
-    } catch (smtpErr) {
-      const diag = formatSmtpDiagnosticError(smtpErr, smtpCfg);
-      console.error(
-        `[SMTP OTP Fallback Error] purpose=${params.purpose} to=${params.to} code=${diag.errorCode} detail=${diag.errorMessage}`
-      );
-    }
-  }
-
   if (!attempt.ok) {
     console.error(
-      `[Resend OTP Error] purpose=${params.purpose} from=${cfg.from} status=${attempt.status} name=${attempt.errorName || 'UNKNOWN'} to=${params.to} detail=${attempt.errorMessage || 'Erro desconhecido'}`
+      `[Resend OTP Error] purpose=${params.purpose} from=${primaryResendFrom} status=${attempt.status} name=${attempt.errorName || 'UNKNOWN'} to=${params.to} detail=${attempt.errorMessage || 'Erro desconhecido'}`
     );
     return {
       sent: false,
-      provider: 'resend',
+      provider: smtpReady ? 'smtp' : 'resend',
       resendConfigured: true,
-      smtpConfigured: true,
-      errorCode: attempt.errorName || `RESEND_${attempt.status || 'ERROR'}`,
+      smtpConfigured: smtpReady,
+      errorCode: smtpErrorCode || attempt.errorName || `RESEND_${attempt.status || 'ERROR'}`,
       errorMessage: RESEND_USER_ERROR_MSG,
     };
   }
 
   console.info(
-    `[Resend OTP Sent] id=${attempt.id || 'ok'} to=${params.to} purpose=${params.purpose}`
+    `[Resend OTP Sent] id=${attempt.id || 'ok'} from=${primaryResendFrom} to=${params.to} purpose=${params.purpose}`
   );
   return {
     sent: true,
     provider: 'resend',
     resendConfigured: true,
-    smtpConfigured: true,
+    smtpConfigured: smtpReady,
     resendId: attempt.id,
   };
 }
@@ -888,9 +931,29 @@ export async function sendEmailChangedNoticeEmail(params: {
     </div>
   `;
 
-  let attempt = await postResendEmail({
+  if (isSmtpConfigured()) {
+    const smtpRes = await sendViaSmtp({
+      to: params.to,
+      subject,
+      text,
+      html,
+      purpose: 'EMAIL_CHANGE_NOTICE',
+    });
+    if (smtpRes.sent) {
+      return { sent: true };
+    }
+  }
+
+  if (!cfg.configured) {
+    return { sent: false, errorMessage: 'MAIL_NOT_CONFIGURED' };
+  }
+
+  const isOnboardingSender = /onboarding@resend\.dev/i.test(cfg.from);
+  const primaryResendFrom = isOnboardingSender ? DEFAULT_RESEND_FROM : cfg.from;
+
+  const attempt = await postResendEmail({
     apiKey: cfg.apiKey,
-    from: cfg.from,
+    from: primaryResendFrom,
     to: params.to,
     replyTo: DEFAULT_SENDER_EMAIL,
     subject,
@@ -898,70 +961,9 @@ export async function sendEmailChangedNoticeEmail(params: {
     html,
   });
 
-  const isOnboardingSender = /onboarding@resend\.dev/i.test(cfg.from);
-  const isSandboxRecipientRestriction =
-    !attempt.ok &&
-    (attempt.status === 403 || attempt.status === 422) &&
-    (attempt.errorName === 'validation_error' ||
-      /only send testing emails|verify a domain|own email address/i.test(
-        String(attempt.errorMessage || '')
-      ));
-
-  if (isOnboardingSender && isSandboxRecipientRestriction && cfg.from !== DEFAULT_RESEND_FROM) {
-    const domainAttempt = await postResendEmail({
-      apiKey: cfg.apiKey,
-      from: DEFAULT_RESEND_FROM,
-      to: params.to,
-      replyTo: DEFAULT_SENDER_EMAIL,
-      subject,
-      text,
-      html,
-    });
-    if (domainAttempt.ok) {
-      attempt = domainAttempt;
-    }
-  }
-
-  const isDomainNotVerifiedError =
-    !attempt.ok &&
-    (attempt.status === 403 || attempt.status === 422) &&
-    /domain is not verified|not verified|verify a domain/i.test(
-      String(attempt.errorMessage || '')
-    );
-
-  if (!isOnboardingSender && isDomainNotVerifiedError && !cfg.hasExplicitFrom && cfg.from !== RESEND_FALLBACK_FROM) {
-    attempt = await postResendEmail({
-      apiKey: cfg.apiKey,
-      from: RESEND_FALLBACK_FROM,
-      to: params.to,
-      replyTo: DEFAULT_SENDER_EMAIL,
-      subject,
-      text,
-      html,
-    });
-  }
-
-  if (!attempt.ok && isSmtpConfigured()) {
-    try {
-      const smtpCfg = getSmtpConfig();
-      const transporter = createSmtpTransporter(smtpCfg);
-      await transporter.sendMail({
-        from: smtpCfg.from,
-        replyTo: DEFAULT_SENDER_EMAIL,
-        to: params.to,
-        subject,
-        text,
-        html,
-      });
-      return { sent: true };
-    } catch {
-      // mantém log de aviso abaixo
-    }
-  }
-
   if (!attempt.ok) {
     console.warn(
-      `[Resend Email Change Notice] Falha ao avisar e-mail anterior: status=${attempt.status} detail=${attempt.errorMessage || 'unknown'}`
+      `[Resend Email Change Notice] Falha ao avisar e-mail anterior: status=${attempt.status} from=${primaryResendFrom} detail=${attempt.errorMessage || 'unknown'}`
     );
     return { sent: false, errorMessage: attempt.errorMessage };
   }
