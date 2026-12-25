@@ -5,8 +5,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   Banknote,
-  Bell,
-  BellOff,
   Bike,
   Bot,
   Briefcase,
@@ -57,14 +55,6 @@ import {
   resolveProductImageUrl,
   resolveStoreImageUrl,
 } from '../lib/smart-food-image.ts';
-import {
-  disableClientPushNotifications,
-  enableClientPushNotifications,
-  fetchServerPushPreference,
-  getPushPermissionState,
-  isLocalPushEnabled,
-  type PushPermissionState,
-} from '../lib/push-client.ts';
 import {
   ALEGRE_ES_CENTER,
   BootstrapData,
@@ -313,6 +303,12 @@ const REGIONAL_CITY_COORDS: Record<string, { label: string; lat: number; lng: nu
   cachoeiro: { label: 'Cachoeiro de Itapemirim', lat: -20.8492, lng: -41.1128 },
   'muniz freire': { label: 'Muniz Freire', lat: -20.4642, lng: -41.4131 },
   iuna: { label: 'Iúna', lat: -20.3458, lng: -41.5358 },
+  irupi: { label: 'Irupi', lat: -20.345, lng: -41.6414 },
+  ibatiba: { label: 'Ibatiba', lat: -20.2339, lng: -41.5106 },
+  'conceicao do castelo': { label: 'Conceição do Castelo', lat: -20.3653, lng: -41.2439 },
+  brejetuba: { label: 'Brejetuba', lat: -20.1456, lng: -41.2903 },
+  lajinha: { label: 'Lajinha', lat: -20.1508, lng: -41.6161 },
+  manhuacu: { label: 'Manhuaçu', lat: -20.2581, lng: -42.0336 },
   'dores do rio preto': { label: 'Dores do Rio Preto', lat: -20.6889, lng: -41.8447 },
   'divino de sao lourenco': { label: 'Divino de São Lourenço', lat: -20.6203, lng: -41.6861 },
   castelo: { label: 'Castelo', lat: -20.6036, lng: -41.1847 },
@@ -875,13 +871,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const [highlightedOrderId, setHighlightedOrderId] = useState<number | null>(
     null
   );
-  const [pushEnabled, setPushEnabled] = useState<boolean>(() =>
-    isLocalPushEnabled()
-  );
-  const [pushPermission, setPushPermission] = useState<PushPermissionState>(
-    () => getPushPermissionState()
-  );
-  const [pushToggleBusy, setPushToggleBusy] = useState<boolean>(false);
   const [selectedClienteId, setSelectedClienteId] = useState<number>(
     myCliente?.id ?? 0
   );
@@ -912,6 +901,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     orderStatus: 'AGUARDANDO_CONFIRMACAO' | 'NOVO';
   } | null>(null);
   const gpsDetectedCityRef = useRef<string | null>(null);
+  const lastResolvedGpsCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
   const visibleLojasRef = useRef<Loja[]>(visibleLojas);
   const customEnderecoRef = useRef<string>(customEndereco);
   useEffect(() => {
@@ -1260,7 +1250,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     async (coords: { lat: number; lng: number }): Promise<string | null> => {
       try {
         const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), 2600);
+        const timer = window.setTimeout(() => controller.abort(), 4500);
         const resp = await fetch(
           `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(
             String(coords.lat)
@@ -1278,7 +1268,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             };
           };
           const a = json?.address;
-          const cityName = (a?.city || a?.town || a?.village || a?.municipality || '').trim();
+          const cityName = (a?.city || a?.town || a?.municipality || a?.village || '').trim();
           if (cityName) return cityName;
         }
       } catch {
@@ -1333,6 +1323,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             setDestinoCoords(coords);
           }
           setGpsStatus('granted');
+          lastResolvedGpsCoordsRef.current = coords;
           void detectCityFromCoords(coords).then((city) => {
             if (city) applyDetectedGpsCity(city);
           });
@@ -1346,13 +1337,13 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     [detectCityFromCoords, applyDetectedGpsCity]
   );
 
-  // Atualiza GPS automaticamente ao abrir o app
+  // Atualiza GPS automaticamente ao abrir o app e ao mudar de cidade
   useEffect(() => {
     requestClientGps(false);
     if (!navigator.geolocation || typeof navigator.geolocation.watchPosition !== 'function') {
       return;
     }
-    let watchCityRequested = false;
+    let watchDetectInFlight = false;
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
         const coords = {
@@ -1364,11 +1355,19 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           setDestinoCoords(coords);
         }
         setGpsStatus('granted');
-        if (!gpsDetectedCityRef.current && !watchCityRequested) {
-          watchCityRequested = true;
-          void detectCityFromCoords(coords).then((city) => {
-            if (city) applyDetectedGpsCity(city);
-          });
+        const prev = lastResolvedGpsCoordsRef.current;
+        const movedEnough =
+          !prev || haversineKm(prev.lat, prev.lng, coords.lat, coords.lng) >= 1.5;
+        if ((!gpsDetectedCityRef.current || movedEnough) && !watchDetectInFlight) {
+          watchDetectInFlight = true;
+          lastResolvedGpsCoordsRef.current = coords;
+          void detectCityFromCoords(coords)
+            .then((city) => {
+              if (city) applyDetectedGpsCity(city);
+            })
+            .finally(() => {
+              watchDetectInFlight = false;
+            });
         }
       },
       () => {
@@ -1554,51 +1553,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       }
     }
   }, [menuSignal?.type, menuSignal?.tick, menuSignal?.pedidoId]);
-
-  useEffect(() => {
-    if (activeMenuScreen !== 'perfil' || isGuestMode) return;
-    setPushPermission(getPushPermissionState());
-    setPushEnabled(isLocalPushEnabled());
-    void fetchServerPushPreference({ apiFetch }).then((pref) => {
-      if (pref && getPushPermissionState() === 'granted') {
-        setPushEnabled(Boolean(pref.enabled));
-      }
-    });
-  }, [activeMenuScreen, isGuestMode, apiFetch]);
-
-  const handleToggleProfilePush = async () => {
-    if (pushToggleBusy) return;
-    setPushToggleBusy(true);
-    try {
-      if (pushEnabled) {
-        await disableClientPushNotifications({ apiFetch });
-        setPushEnabled(false);
-        setPushPermission(getPushPermissionState());
-        onNotify?.('ok', 'Notificações desativadas.');
-      } else {
-        const res = await enableClientPushNotifications({
-          requestPermission: true,
-          apiFetch,
-        });
-        setPushPermission(res.permission);
-        if (res.ok) {
-          setPushEnabled(true);
-          onNotify?.(
-            'ok',
-            'Notificações ativadas! Você será avisado sobre seus pedidos e promoções.'
-          );
-        } else {
-          setPushEnabled(false);
-          onNotify?.(
-            'err',
-            res.error || 'Não foi possível ativar as notificações.'
-          );
-        }
-      }
-    } finally {
-      setPushToggleBusy(false);
-    }
-  };
 
   useEffect(() => {
     if (activeMenuScreen === 'none') return;
@@ -5011,7 +4965,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             <ChevronDown className="w-4 h-4 text-[#FF6A00] shrink-0 group-hover:translate-y-0.5 transition-transform" />
           </button>
 
-          {!isGuestMode && gpsDetectedCity?.trim() && (
+          {gpsDetectedCity?.trim() && (
             <div className="flex items-center justify-start px-1">
               <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 select-none">
                 <MapPin className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
@@ -9164,69 +9118,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   {profileError}
                 </div>
               )}
-
-              {/* Configuração de Notificações Push (Ligar / Desligar) */}
-              <div className="rounded-2xl border border-[#FFD6BA] bg-[#FFF6EE] p-3.5 space-y-2">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                        pushEnabled
-                          ? 'bg-[#FF6A00] text-white'
-                          : 'bg-white text-neutral-500 border border-[#FFD6BA]'
-                      }`}
-                    >
-                      {pushEnabled ? (
-                        <Bell className="w-4 h-4" />
-                      ) : (
-                        <BellOff className="w-4 h-4" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-extrabold text-neutral-900 leading-tight">
-                        Notificações do BTMFood
-                      </p>
-                      <p className="text-[11px] font-semibold text-neutral-600 leading-snug mt-0.5">
-                        {pushPermission === 'denied'
-                          ? 'Bloqueadas nas configurações do navegador'
-                          : pushPermission === 'unsupported'
-                          ? 'Indisponível neste navegador'
-                          : pushEnabled
-                          ? 'Ligadas — pedidos e promoções mesmo com o app fechado'
-                          : 'Desligadas — toque para ativar avisos'}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={pushEnabled}
-                    aria-label={
-                      pushEnabled
-                        ? 'Desligar notificações'
-                        : 'Ligar notificações'
-                    }
-                    disabled={
-                      pushToggleBusy || pushPermission === 'unsupported'
-                    }
-                    onClick={() => void handleToggleProfilePush()}
-                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 ${
-                      pushEnabled ? 'bg-[#FF6A00]' : 'bg-neutral-300'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
-                        pushEnabled ? 'translate-x-6' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
-                {pushPermission === 'denied' && (
-                  <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">
-                    Para ativar novamente, permita notificações para este site nas configurações do navegador ou do Android.
-                  </p>
-                )}
-              </div>
 
               <div className="pt-2">
                 <button

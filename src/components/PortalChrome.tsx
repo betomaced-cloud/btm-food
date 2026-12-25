@@ -714,7 +714,7 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
             </>
           ) : (
             <>
-              {portal === 'CLIENTE' && clienteProfile && (
+              {portal === 'CLIENTE' ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -723,41 +723,41 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
                   }}
                   className="w-full px-3.5 py-2.5 mb-1 border-b border-[#FFE5D4] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-left flex items-center gap-2.5 transition-colors cursor-pointer"
                 >
-                  {isSafeProfileImageSrc(clienteProfile.fotoUrl) ? (
+                  {isSafeProfileImageSrc(clienteProfile?.fotoUrl) ? (
                     <img
-                      src={clienteProfile.fotoUrl}
-                      alt={clienteProfile.nome || 'Foto do perfil'}
+                      src={clienteProfile?.fotoUrl}
+                      alt={clienteProfile?.nome || 'Foto do perfil'}
                       className="w-9 h-9 rounded-full object-cover border border-[#FF6A00] shrink-0"
                     />
                   ) : (
                     <div className="w-9 h-9 rounded-full bg-[#FFF0E6] border border-[#FF6A00] text-[#FF6A00] text-xs font-extrabold flex items-center justify-center shrink-0">
-                      {getInitialsFromName(clienteProfile.nome)}
+                      {getInitialsFromName(clienteProfile?.nome)}
                     </div>
                   )}
                   <div className="min-w-0">
                     <p className="text-xs font-extrabold text-neutral-900 truncate">
-                      {clienteProfile.nome || 'Cliente BTMFood'}
+                      {clienteProfile?.nome || 'Cliente BTMFood'}
                     </p>
-                    {clienteProfile.email && (
+                    {clienteProfile?.email && (
                       <p className="text-[11px] font-medium text-neutral-500 truncate">
                         {clienteProfile.email}
                       </p>
                     )}
                   </div>
                 </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onSelectMenuAction('PERFIL');
+                  }}
+                  className="w-full px-4 py-2.5 text-left text-xs font-bold text-neutral-800 hover:bg-[#FFF0E6] hover:text-[#FF6A00] flex items-center gap-2.5 transition-colors"
+                >
+                  <User className="w-4 h-4 text-[#FF6A00]" />
+                  Meu perfil
+                </button>
               )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onSelectMenuAction('PERFIL');
-                }}
-                className="w-full px-4 py-2.5 text-left text-xs font-bold text-neutral-800 hover:bg-[#FFF0E6] hover:text-[#FF6A00] flex items-center gap-2.5 transition-colors"
-              >
-                <User className="w-4 h-4 text-[#FF6A00]" />
-                Meu perfil
-              </button>
 
               {portal === 'ENTREGADOR' && (
                 <button

@@ -37,7 +37,10 @@ export function isLocalPushEnabled(): boolean {
   try {
     const perm = getPushPermissionState();
     if (perm !== 'granted') return false;
-    return window.localStorage.getItem(PUSH_ENABLED_STORAGE_KEY) !== 'false';
+    if (window.localStorage.getItem(PUSH_ENABLED_STORAGE_KEY) === 'false') {
+      window.localStorage.setItem(PUSH_ENABLED_STORAGE_KEY, 'true');
+    }
+    return true;
   } catch {
     return false;
   }
