@@ -204,10 +204,20 @@ function stableNumericIdFromString(input: string): number {
   return (Math.abs(hash) % 900_000_000) + 1;
 }
 
+let monotonicNumericIdSeq = 0;
+
 function generateNumericId(): number {
   const base = Math.floor(Date.now() % 1_000_000_000);
-  const jitter = Math.floor(Math.random() * 90) + 10;
-  return base * 100 + jitter;
+  let randPart = Math.floor(Math.random() * 900);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    const arr = new Uint32Array(1);
+    globalThis.crypto.getRandomValues(arr);
+    randPart = arr[0] % 900;
+  }
+  monotonicNumericIdSeq = (monotonicNumericIdSeq + 1) % 1000;
+  // 900.000 combinações/ms (prefixo criptográfico 100..999 + sequência monotônica 000..999), seguro em JS/Firestore (< MAX_SAFE_INTEGER)
+  const suffix = (randPart + 100) * 1000 + monotonicNumericIdSeq;
+  return base * 1_000_000 + suffix;
 }
 
 function parseJsonBody(raw: BodyInit | null | undefined): Record<string, unknown> {
@@ -4696,7 +4706,14 @@ export async function executeFirestoreApi<T = unknown>(
     const metodo: 'PIX' | 'CARTAO' = isCard ? 'CARTAO' : 'PIX';
     const cfgs = await getConfiguracoesFirestore();
     const pixCfg = getPlatformPixConfig(cfgs);
-    const id = `rec_${Date.now()}_${Math.floor(Math.random() * 999)}`;
+    const recRandArr = new Uint32Array(2);
+    if (typeof globalThis.crypto?.getRandomValues === 'function') {
+      globalThis.crypto.getRandomValues(recRandArr);
+    } else {
+      recRandArr[0] = Math.floor(Math.random() * 0xffffffff);
+      recRandArr[1] = Math.floor(Math.random() * 0xffffffff);
+    }
+    const id = `rec_${Date.now()}_${recRandArr[0].toString(16)}${recRandArr[1].toString(16)}`;
     const qrCode =
       metodo === 'PIX'
         ? generatePixBrCode({
@@ -4708,19 +4725,20 @@ export async function executeFirestoreApi<T = unknown>(
           })
         : '';
 
+    // Segurança financeira: no fluxo sem gateway verificado no servidor, nenhuma recarga via cartão pode auto-creditar saldo gratuito.
     const recarga: WalletRechargeRecord & { expiraEm?: string } = {
       id,
       clienteId,
       valor,
       metodo,
-      status: isCard ? 'APROVADO' : 'PENDENTE',
+      status: 'PENDENTE',
       mpPaymentId: id,
       qrCode,
       qrCodeBase64: '',
       ticketUrl: '',
       expiraEm: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
       criadoEm: nowIso(),
-      aprovadoEm: isCard ? nowIso() : null,
+      aprovadoEm: null,
     };
 
     const existing = await readJsonConfigArray<WalletRechargeRecord>(WALLET_TOPUPS_CONFIG_KEY);
@@ -4728,66 +4746,9 @@ export async function executeFirestoreApi<T = unknown>(
 
     let novoSaldo: string | undefined;
     if (isCard && Number.isFinite(clienteId) && clienteId > 0) {
-      const cli = await resolveClienteDocForSaldo(clienteId);
-      if (cli) {
-        const cliRef = doc(db, 'clientes', cli.docId);
-        const resolvedUid = String(
-          cli.data.uid || cli.data.authUid || auth.currentUser?.uid || ''
-        ).trim();
-        const userRef = resolvedUid ? doc(db, 'users', resolvedUid) : null;
-        const ledgerRef = doc(db, 'transacoesSaldo', `recarga_${id}`);
-        const tsRec = nowIso();
-        novoSaldo = await runTransaction(db, async (tx) => {
-          const [snap, lockSnap] = await Promise.all([
-            tx.get(cliRef),
-            tx.get(ledgerRef),
-          ]);
-          const curCents = snap.exists()
-            ? readSaldoCentsFromClienteDoc(
-                snap.data() as Partial<Cliente & { saldoBTM?: number | string }>
-              )
-            : 0;
-          if (lockSnap.exists()) {
-            return fromCents(curCents).toFixed(2);
-          }
-          const nextCents = curCents + toCents(valor);
-          const nextNum = fromCents(nextCents);
-          const next = nextNum.toFixed(2);
-          tx.set(
-            cliRef,
-            { saldoCreditos: next, saldoBTM: nextNum, updatedAt: tsRec },
-            { merge: true }
-          );
-          if (userRef) {
-            tx.set(
-              userRef,
-              { saldoCreditos: next, saldoBTM: nextNum, updatedAt: tsRec },
-              { merge: true }
-            );
-          }
-          const ledgerPayload = {
-            id: `recarga_${id}`,
-            tipo: 'recarga_cartao',
-            clienteId: cli.data.id ?? clienteId,
-            clienteDocId: cli.docId,
-            userId: resolvedUid || null,
-            valorCreditado: valor,
-            saldoAntes: fromCents(curCents),
-            saldoDepois: nextNum,
-            descricao: `Recarga Carteira (Cartão) - +R$ ${valor.toFixed(2).replace('.', ',')} - Saldo atual R$ ${next.replace('.', ',')}`,
-            data: tsRec,
-            createdAt: tsRec,
-          };
-          tx.set(ledgerRef, ledgerPayload);
-          if (resolvedUid) {
-            tx.set(
-              doc(db, 'users', resolvedUid, 'extratoSaldo', `recarga_${id}`),
-              ledgerPayload
-            );
-          }
-          return next;
-        });
-      }
+      throw new Error(
+        'Recarga via cartão exige confirmação do gateway de pagamento no servidor. Utilize PIX ou aguarde a validação.'
+      );
     }
     return {
       payment: recarga,

@@ -121,6 +121,41 @@ service cloud.firestore {
       );
     }
 
+    function isStrictBalanceDebitOnly() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['saldoCreditos', 'saldoBTM', 'updatedAt']) &&
+        'saldoBTM' in existing() &&
+        (existing().saldoBTM is int || existing().saldoBTM is float) &&
+        'saldoBTM' in incoming() &&
+        (incoming().saldoBTM is int || incoming().saldoBTM is float) &&
+        incoming().saldoBTM >= 0 &&
+        incoming().saldoBTM <= existing().saldoBTM &&
+        (
+          !('saldoCreditos' in incoming()) ||
+          (incoming().saldoCreditos is string && incoming().saldoCreditos.matches('^[0-9]+(\\.[0-9]{1,2})?$'))
+        );
+    }
+
+    function isValidClienteEmailChangeUpdate() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['email', 'authEmail', 'emailVerificado', 'uid', 'authUid', 'updatedAt']) &&
+        (!('uid' in incoming().diff(existing()).affectedKeys()) || incoming().uid == request.auth.uid) &&
+        (!('authUid' in incoming().diff(existing()).affectedKeys()) || incoming().authUid == request.auth.uid) &&
+        incoming().email is string &&
+        incoming().email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+        (
+          (
+            (hasVerifiedEmail(incoming().email) || hasPasswordAuthEmail(incoming().email)) &&
+            (!('authEmail' in incoming()) || incoming().authEmail == null || hasVerifiedEmail(incoming().authEmail) || hasPasswordAuthEmail(incoming().authEmail))
+          ) ||
+          (
+            'authEmail' in incoming() &&
+            incoming().authEmail is string &&
+            incoming().authEmail.matches('^.+\\.cliente@portal\\.btmfood\\.app$') &&
+            (hasVerifiedEmail(incoming().authEmail) || hasPasswordAuthEmail(incoming().authEmail)) &&
+            incoming().email.lower().replace('@', '__').replace('[^a-z0-9._+-]', '_') == incoming().authEmail.lower().split('\\.cliente@portal\\.btmfood\\.app')[0]
+          )
+        );
+    }
+
     function isLojaOwner(data) {
       return isSignedIn() && (
         ('uid' in data && data.uid == request.auth.uid) ||
@@ -912,8 +947,12 @@ service cloud.firestore {
         (
           isOwnerUid(userId) &&
           (!('uid' in incoming()) || incoming().uid == request.auth.uid) &&
-          !incoming().diff(existing()).affectedKeys().hasAny(['bloqueado']) &&
+          !incoming().diff(existing()).affectedKeys().hasAny(['bloqueado', 'saldoBTM', 'saldoCreditos', 'ultimoPedidoEstornadoId']) &&
           isValidUserPortalClaims(incoming())
+        ) ||
+        (
+          isOwnerUid(userId) &&
+          isStrictBalanceDebitOnly()
         ) ||
         (
           incoming().diff(existing()).affectedKeys().hasOnly(['saldoCreditos', 'saldoBTM', 'ultimoPedidoEstornadoId', 'updatedAt']) &&
@@ -973,23 +1012,47 @@ service cloud.firestore {
       allow update: if isValidId(clienteId) && isSignedIn() && isValidCliente(incoming()) && (
         isAdmin() ||
         (
+          // Ação 1: Troca de e-mail verificada — altera SOMENTE campos de e-mail/sessão (nunca saldo, nome, CPF, bloqueio ou outro campo)
           isClienteOwner(existing()) &&
-          !incoming().diff(existing()).affectedKeys().hasAny(['id', 'nome', 'cpf', 'bloqueado']) &&
-          (
-            !incoming().diff(existing()).affectedKeys().hasAny(['email', 'authEmail']) ||
-            (
-              (hasVerifiedEmail(incoming().email) || hasPasswordAuthEmail(incoming().email)) &&
-              (!('authEmail' in incoming()) || incoming().authEmail == null || hasVerifiedEmail(incoming().authEmail) || hasPasswordAuthEmail(incoming().authEmail))
-            ) ||
-            (
-              'authEmail' in incoming() &&
-              incoming().authEmail is string &&
-              incoming().authEmail.matches('^.+\\.cliente@portal\\.btmfood\\.app$') &&
-              (hasVerifiedEmail(incoming().authEmail) || hasPasswordAuthEmail(incoming().authEmail))
-            )
-          )
+          isValidClienteEmailChangeUpdate()
         ) ||
         (
+          // Ação 2: Preparar migração de UID na troca de e-mail — altera SOMENTE authUid
+          isClienteOwner(existing()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['authUid', 'updatedAt']) &&
+          incoming().authUid is string &&
+          incoming().authUid.size() >= 1 &&
+          incoming().authUid.size() <= 128
+        ) ||
+        (
+          // Ação 3: Edição de perfil comum — bloqueia e-mail, identidade, saldo e flags de bloqueio
+          isClienteOwner(existing()) &&
+          !incoming().diff(existing()).affectedKeys().hasAny([
+            'id',
+            'nome',
+            'cpf',
+            'email',
+            'authEmail',
+            'emailVerificado',
+            'uid',
+            'authUid',
+            'bloqueado',
+            'saldoCreditos',
+            'saldoBTM',
+            'saldoCarteira',
+            'saldoAtual',
+            'ultimoPedidoEstornadoId',
+            'estradaDeChaoTravada',
+            'createdAt'
+          ])
+        ) ||
+        (
+          // Ação 4: Débito de saldo ao finalizar pedido ou gorjeta — permite SOMENTE redução de saldo
+          isClienteOwner(existing()) &&
+          isStrictBalanceDebitOnly()
+        ) ||
+        (
+          // Ação 5: Estorno atômico pela loja ao cancelar pedido ativo
           incoming().diff(existing()).affectedKeys().hasOnly(['saldoCreditos', 'saldoBTM', 'ultimoPedidoEstornadoId', 'updatedAt']) &&
           isAtomicCancelRefundForCliente()
         )
@@ -1451,6 +1514,7 @@ service cloud.firestore {
       allow update: if isValidId(cupomId) && isSignedIn() && isValidCupom(incoming()) && (
         isAdmin() ||
         (
+          existing().ativo == true &&
           !incoming().diff(existing()).affectedKeys().hasAny(['id', 'codigo', 'valor', 'tipo']) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'usos',
@@ -1460,7 +1524,9 @@ service cloud.firestore {
             'usadoPorEmail',
             'usadoEm',
             'usadoPedidoId'
-          ])
+          ]) &&
+          incoming().usos is int &&
+          incoming().usos == (('usos' in existing() && existing().usos is int) ? existing().usos : 0) + 1
         )
       );
       allow delete: if isValidId(cupomId) && isAdmin();
