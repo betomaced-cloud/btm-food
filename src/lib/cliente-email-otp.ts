@@ -486,8 +486,7 @@ export async function requestClienteEmailOtp(params: {
         resendConfigured: resendReady,
         smtpConfigured: smtpReady,
         retryAfterSeconds,
-        error:
-          'Muitas solicitações de código em sequência. Aguarde alguns minutos para tentar novamente.',
+        error: `Aguarde ${retryAfterSeconds} segundos para reenviar`,
       };
     }
   }
@@ -507,7 +506,7 @@ export async function requestClienteEmailOtp(params: {
         resendConfigured: resendReady,
         smtpConfigured: smtpReady,
         retryAfterSeconds,
-        error: `Aguarde ${retryAfterSeconds}s para reenviar um novo código.`,
+        error: `Aguarde ${retryAfterSeconds} segundos para reenviar`,
       };
     }
   }

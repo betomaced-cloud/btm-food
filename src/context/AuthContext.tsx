@@ -1755,6 +1755,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       if (!res.ok || !res.data.ok) {
+        if (
+          res.status === 429 &&
+          res.data.retryAfterSeconds &&
+          res.data.retryAfterSeconds > 0
+        ) {
+          return {
+            ok: false,
+            retryAfterSeconds: res.data.retryAfterSeconds,
+            error: `Aguarde ${res.data.retryAfterSeconds} segundos para reenviar`,
+          };
+        }
         return {
           ok: false,
           retryAfterSeconds: res.data.retryAfterSeconds,

@@ -25,7 +25,6 @@ import {
   MessageSquareHeart,
   MoreVertical,
   Navigation,
-  RefreshCw,
   Send,
   ShieldCheck,
   Star,
@@ -38,10 +37,6 @@ import {
   updatePassword,
 } from 'firebase/auth';
 import { auth } from '../lib/firebase.ts';
-import {
-  ACCOUNT_NOT_FOUND_FOR_RESET_MSG,
-  checkRegisteredAccountForPasswordReset,
-} from '../lib/firestore-account-lookup.ts';
 import { isAiStudioEditMode } from '../lib/runtime-mode.ts';
 import {
   ADULT_AGE_ERROR,
@@ -1232,54 +1227,6 @@ export const TermsChecklistBox: React.FC<{
   );
 };
 
-function resolveChangePasswordOtpUrl(path: string): string | null {
-  const envOrigin = String(import.meta.env.VITE_BTM_BACKEND_ORIGIN ?? '')
-    .trim()
-    .replace(/\/+$/, '');
-  if (envOrigin) return `${envOrigin}${path}`;
-  const currentHost =
-    typeof window !== 'undefined'
-      ? (window.location.hostname || '').toLowerCase()
-      : '';
-  const isStaticHost =
-    currentHost === 'btmfood.com.br' ||
-    currentHost === 'www.btmfood.com.br' ||
-    currentHost.endsWith('.github.io') ||
-    (typeof window !== 'undefined' &&
-      window.location.protocol === 'capacitor:');
-  if (isStaticHost) return null;
-  return path;
-}
-
-async function postChangePasswordOtp<T>(
-  path: string,
-  body: Record<string, unknown>
-): Promise<{ ok: boolean; status: number; data: T | null }> {
-  const targetUrl = resolveChangePasswordOtpUrl(path);
-  if (!targetUrl) return { ok: false, status: 0, data: null };
-  const isCrossOrigin =
-    targetUrl.startsWith('http://') || targetUrl.startsWith('https://');
-  try {
-    const resp = await fetch(targetUrl, {
-      method: 'POST',
-      credentials: isCrossOrigin ? 'omit' : 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'BTMFood-App',
-      },
-      body: JSON.stringify(body),
-    });
-    const ct = (resp.headers.get('content-type') || '').toLowerCase();
-    if (!ct.includes('application/json')) {
-      return { ok: false, status: resp.status, data: null };
-    }
-    const parsed = (await resp.json().catch(() => null)) as T | null;
-    return { ok: resp.ok, status: resp.status, data: parsed };
-  } catch {
-    return { ok: false, status: 0, data: null };
-  }
-}
-
 export const ChangePasswordModal: React.FC<{
   open: boolean;
   portal: AppMode;
@@ -1294,121 +1241,38 @@ export const ChangePasswordModal: React.FC<{
     currentPassword: string;
     newPassword: string;
   }) => Promise<boolean>;
-}> = ({ open, portal, email, onClose }) => {
-  const [step, setStep] = useState<'request' | 'confirm' | 'done'>('request');
-  const [confirmEmailInput, setConfirmEmailInput] = useState(email || '');
-  const [emailCode, setEmailCode] = useState('');
-  const [challengeToken, setChallengeToken] = useState('');
-  const [verifiedToken, setVerifiedToken] = useState('');
+}> = ({ open, portal, targetId, email, onClose, onSubmit }) => {
+  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [currentPasswordReauth, setCurrentPasswordReauth] = useState('');
-  const [needsReauth, setNeedsReauth] = useState(false);
+  const [showCurrentPwd, setShowCurrentPwd] = useState(false);
   const [showNewPwd, setShowNewPwd] = useState(false);
   const [showConfirmPwd, setShowConfirmPwd] = useState(false);
-  const [showCurrentPwd, setShowCurrentPwd] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
-  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const codeInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (open) {
-      setConfirmEmailInput(email || '');
-      setStep('request');
-      setEmailCode('');
-      setChallengeToken('');
-      setVerifiedToken('');
+      setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setCurrentPasswordReauth('');
-      setNeedsReauth(false);
+      setShowCurrentPwd(false);
       setShowNewPwd(false);
       setShowConfirmPwd(false);
-      setShowCurrentPwd(false);
-      setCooldown(0);
-      setInfoMsg(null);
+      setDone(false);
       setError(null);
     }
-  }, [open, email]);
-
-  useEffect(() => {
-    if (!open || cooldown <= 0) return;
-    const timer = window.setInterval(() => {
-      setCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [open, cooldown]);
+  }, [open]);
 
   if (!open) return null;
 
-  const cleanEmail = confirmEmailInput.trim().toLowerCase();
-
-  const handleRequestCode = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    setError(null);
-    setInfoMsg(null);
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
-      setError('Informe um e-mail válido cadastrado na sua conta.');
-      return;
-    }
-    setBusy(true);
-    try {
-      if (!email) {
-        const { exists } = await checkRegisteredAccountForPasswordReset(cleanEmail);
-        if (!exists) {
-          setError(ACCOUNT_NOT_FOUND_FOR_RESET_MSG);
-          return;
-        }
-      }
-      const res = await postChangePasswordOtp<{
-        ok?: boolean;
-        challengeToken?: string;
-        resendCooldownSeconds?: number;
-        retryAfterSeconds?: number;
-        error?: string;
-      }>('/api/auth/email-otp/send', {
-        email: cleanEmail,
-        purpose: 'PASSWORD_RESET',
-        portalLabel: 'BTMFood',
-      });
-
-      if (!res.data || !res.ok || !res.data.ok) {
-        if (res.data?.retryAfterSeconds && res.data.retryAfterSeconds > 0) {
-          setCooldown(res.data.retryAfterSeconds);
-        }
-        setError(
-          res.data?.error || 'Não foi possível enviar o código agora. Tente novamente.'
-        );
-        return;
-      }
-
-      setChallengeToken(res.data.challengeToken || '');
-      setVerifiedToken('');
-      setEmailCode('');
-      setNeedsReauth(false);
-      setCurrentPasswordReauth('');
-      setCooldown(res.data.resendCooldownSeconds ?? 60);
-      setStep('confirm');
-      setInfoMsg(null);
-      setError(null);
-      window.setTimeout(() => {
-        codeInputRef.current?.focus();
-      }, 60);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleConfirmPasswordChange = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setInfoMsg(null);
 
-    const cleanCode = emailCode.replace(/\D/g, '').slice(0, 4);
-    if (!verifiedToken && cleanCode.length !== 4) {
-      setError('Digite o código de 4 dígitos enviado para o seu e-mail.');
+    if (!currentPassword) {
+      setError('Digite sua senha atual.');
       return;
     }
     if (!newPassword) {
@@ -1416,7 +1280,11 @@ export const ChangePasswordModal: React.FC<{
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError('A nova senha e a confirmação precisam ser iguais.');
+      setError('As senhas não conferem');
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setError('A nova senha não pode ser igual à senha atual.');
       return;
     }
     const strengthErr = validateStrongPassword(newPassword);
@@ -1424,131 +1292,69 @@ export const ChangePasswordModal: React.FC<{
       setError(strengthErr);
       return;
     }
-    if (needsReauth && !currentPasswordReauth) {
-      setError('Digite sua senha atual para confirmar a troca.');
-      return;
-    }
 
     setBusy(true);
     try {
-      let activeVerificationToken = verifiedToken;
-      if (!activeVerificationToken) {
-        const verifyRes = await postChangePasswordOtp<{
-          ok?: boolean;
-          verificationToken?: string;
-          error?: string;
-        }>('/api/auth/email-otp/verify', {
-          email: cleanEmail,
-          purpose: 'PASSWORD_RESET',
-          code: cleanCode,
-          challengeToken: challengeToken || undefined,
-        });
-
-        if (!verifyRes.data || !verifyRes.ok || !verifyRes.data.ok || !verifyRes.data.verificationToken) {
-          setError(
-            verifyRes.data?.error ||
-              'Código incorreto ou vencido. Verifique e tente novamente.'
-          );
-          return;
-        }
-        activeVerificationToken = verifyRes.data.verificationToken;
-        setVerifiedToken(activeVerificationToken);
-      }
-
       const fbUser = auth.currentUser;
       if (fbUser) {
+        const authEmail = String(fbUser.email || email || '').trim().toLowerCase();
+        if (!authEmail) {
+          setError('Não foi possível identificar sua conta. Saia e entre novamente.');
+          return;
+        }
         try {
-          if (needsReauth && currentPasswordReauth && fbUser.email) {
-            const cred = EmailAuthProvider.credential(
-              fbUser.email,
-              currentPasswordReauth
-            );
-            await reauthenticateWithCredential(fbUser, cred);
-          }
+          const cred = EmailAuthProvider.credential(authEmail, currentPassword);
+          await reauthenticateWithCredential(fbUser, cred);
           await updatePassword(fbUser, newPassword);
         } catch (fbErr: unknown) {
           const fbCode =
             typeof fbErr === 'object' && fbErr !== null && 'code' in fbErr
               ? String((fbErr as { code?: unknown }).code ?? '')
               : '';
-          if (fbCode === 'auth/requires-recent-login') {
-            // Tenta atualização direta via servidor (quando Admin SDK estiver ativo) antes de pedir senha atual
-            const srvRes = await postChangePasswordOtp<{
-              ok?: boolean;
-              error?: string;
-              adminSdkUnavailable?: boolean;
-            }>('/api/auth/cliente-email-otp/reset-password', {
-              email: cleanEmail,
-              authEmail: fbUser.email || cleanEmail,
-              portal: portal || 'CLIENTE',
-              resetToken: activeVerificationToken,
-              newPassword,
-              confirmPassword,
-            });
-            if (srvRes.ok && srvRes.data?.ok) {
-              setStep('done');
-              setInfoMsg('Senha alterada com sucesso!');
-              return;
-            }
-            setNeedsReauth(true);
-            setError(
-              'Por segurança, digite sua senha atual abaixo para concluir a troca da senha.'
-            );
-            return;
-          }
           if (
             fbCode === 'auth/wrong-password' ||
-            fbCode === 'auth/invalid-credential'
+            fbCode === 'auth/invalid-credential' ||
+            fbCode === 'auth/invalid-login-credentials'
           ) {
-            setError('Senha atual incorreta. Verifique e tente novamente.');
+            setError('Senha atual incorreta');
             return;
           }
           if (fbCode === 'auth/weak-password') {
-            setError('Escolha uma senha mais forte (mínimo de 8 caracteres, com letras e números).');
+            setError(
+              'Escolha uma senha mais forte (mínimo de 8 caracteres, com letras e números).'
+            );
             return;
           }
           if (fbCode === 'auth/too-many-requests') {
-            setError('Muitas tentativas seguidas. Aguarde alguns minutos e tente novamente.');
+            setError(
+              'Muitas tentativas seguidas. Aguarde alguns minutos e tente novamente.'
+            );
             return;
           }
-          setError('Não foi possível alterar a senha agora. Tente novamente.');
+          setError('Não foi possível trocar a senha agora. Tente novamente.');
           return;
         }
+        setDone(true);
+        return;
+      }
 
-        // Consome o token de uso único no servidor após a troca concluída no Firebase Auth
-        void postChangePasswordOtp('/api/auth/email-otp/consume', {
-          email: cleanEmail,
-          purpose: 'PASSWORD_RESET',
-          verificationToken: activeVerificationToken,
+      try {
+        const ok = await onSubmit({
+          portal,
+          targetId,
+          email: String(email || '').trim().toLowerCase(),
+          currentPassword,
+          newPassword,
         });
-
-        setStep('done');
-        setInfoMsg('Senha alterada com sucesso!');
-        return;
+        if (ok) setDone(true);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : '';
+        if (/incorret|inválid|wrong|invalid/i.test(msg)) {
+          setError('Senha atual incorreta');
+        } else {
+          setError(msg || 'Não foi possível trocar a senha agora. Tente novamente.');
+        }
       }
-
-      // Fallback para sessão não-Firebase (usa servidor)
-      const resetRes = await postChangePasswordOtp<{
-        ok?: boolean;
-        error?: string;
-      }>('/api/auth/cliente-email-otp/reset-password', {
-        email: cleanEmail,
-        portal: portal || 'CLIENTE',
-        resetToken: activeVerificationToken,
-        newPassword,
-        confirmPassword,
-      });
-
-      if (!resetRes.data || !resetRes.ok || !resetRes.data.ok) {
-        setError(
-          resetRes.data?.error ||
-            'Não foi possível concluir a troca de senha agora. Tente novamente.'
-        );
-        return;
-      }
-
-      setStep('done');
-      setInfoMsg('Senha alterada com sucesso!');
     } finally {
       setBusy(false);
     }
@@ -1594,171 +1400,89 @@ export const ChangePasswordModal: React.FC<{
           </button>
         </div>
 
-        {step === 'request' && (
+        {done ? (
+          <div className="p-6 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-7 h-7" />
+            </div>
+            <div className="space-y-1">
+              <h4 className="text-base font-extrabold text-neutral-900">
+                Senha trocada com sucesso
+              </h4>
+              <p className="text-xs font-medium text-neutral-600">
+                Você continua conectado e sua nova senha já está valendo.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer"
+            >
+              Fechar
+            </button>
+          </div>
+        ) : (
           <form
-            onSubmit={handleRequestCode}
+            onSubmit={handleSubmit}
             className="p-4 sm:p-5 space-y-3.5 apk-modal-scroll"
           >
-            <div className="rounded-xl bg-[#FFF6EE] border border-[#FFD6BA] p-3 text-xs text-neutral-700 leading-relaxed">
-              Enviaremos um código de <strong>4 dígitos</strong> para o seu e-mail
-              cadastrado. Você troca a senha aqui dentro do app, sem sair para
-              link nenhum.
-            </div>
-
             <div>
-              <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                E-mail da conta
+              <label
+                htmlFor="change-pwd-current"
+                className="block text-xs font-bold text-neutral-700 mb-1"
+              >
+                Senha atual
               </label>
-              <input
-                type="email"
-                required
-                readOnly={Boolean(email)}
-                value={confirmEmailInput}
-                onChange={(e) => {
-                  setConfirmEmailInput(e.target.value);
-                  if (error) setError(null);
-                }}
-                placeholder="seu@email.com"
-                className={`w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] text-sm focus:outline-none focus:border-[#FF6A00] ${
-                  email ? 'bg-neutral-100 text-neutral-700' : 'bg-[#FFF8F3]'
-                }`}
-              />
-            </div>
-
-            {error && (
-              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
-                {error}
+              <div className="relative">
+                <input
+                  id="change-pwd-current"
+                  type={showCurrentPwd ? 'text' : 'password'}
+                  required
+                  autoFocus
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(e) => {
+                    setCurrentPassword(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  placeholder="Digite sua senha atual"
+                  className="w-full h-11 pl-3.5 pr-10 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCurrentPwd((v) => !v)}
+                  aria-label="Mostrar ou ocultar senha atual"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-800 cursor-pointer"
+                >
+                  {showCurrentPwd ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
               </div>
-            )}
-
-            <div className="flex items-center gap-2 pt-1">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onClose}
-                className="flex-1 h-11 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-bold cursor-pointer disabled:opacity-50"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={busy || cooldown > 0}
-                className="flex-1 h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                {busy
-                  ? 'Enviando...'
-                  : cooldown > 0
-                  ? `Aguarde (${cooldown}s)`
-                  : 'Enviar código'}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {step === 'confirm' && (
-          <form
-            onSubmit={handleConfirmPasswordChange}
-            className="p-4 sm:p-5 space-y-3.5 apk-modal-scroll"
-          >
-            <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-3 text-center space-y-1">
-              <p className="text-xs font-bold text-neutral-800 leading-relaxed">
-                Enviamos um código de 4 dígitos para{' '}
-                <span className="font-extrabold text-[#FF6A00] break-all">
-                  {cleanEmail}
-                </span>
-              </p>
-              <p className="text-[11px] font-medium text-neutral-500">
-                Vale por 10 minutos e só pode ser usado uma vez.
-              </p>
             </div>
 
             <div>
               <label
-                htmlFor="change-pwd-otp-code"
-                className="block text-xs font-bold text-neutral-700 mb-1 text-center"
+                htmlFor="change-pwd-new"
+                className="block text-xs font-bold text-neutral-700 mb-1"
               >
-                Código de 4 dígitos
-              </label>
-              <input
-                id="change-pwd-otp-code"
-                ref={codeInputRef}
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                autoComplete="one-time-code"
-                maxLength={4}
-                required
-                autoFocus
-                readOnly={Boolean(verifiedToken)}
-                placeholder="0000"
-                value={emailCode}
-                onChange={(e) => {
-                  const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
-                  setEmailCode(digits);
-                  if (error) setError(null);
-                }}
-                className={`w-full h-12 px-4 rounded-xl border-2 text-center text-2xl font-extrabold font-mono-num tracking-[0.45em] focus:outline-none ${
-                  verifiedToken
-                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
-                    : 'border-[#FFD6BA] bg-white text-[#FF6A00] focus:border-[#FF6A00]'
-                }`}
-              />
-              {verifiedToken && (
-                <p className="text-[11px] font-bold text-emerald-700 text-center mt-1">
-                  Código confirmado
-                </p>
-              )}
-            </div>
-
-            {needsReauth && (
-              <div>
-                <label className="block text-xs font-bold text-neutral-700 mb-1">
-                  Senha atual da conta
-                </label>
-                <div className="relative">
-                  <input
-                    type={showCurrentPwd ? 'text' : 'password'}
-                    required
-                    value={currentPasswordReauth}
-                    onChange={(e) => {
-                      setCurrentPasswordReauth(e.target.value);
-                      if (error) setError(null);
-                    }}
-                    placeholder="Digite sua senha atual"
-                    className="w-full h-10 pl-3 pr-10 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowCurrentPwd((v) => !v)}
-                    aria-label="Mostrar ou ocultar senha atual"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-800 cursor-pointer"
-                  >
-                    {showCurrentPwd ? (
-                      <EyeOff className="w-4 h-4" />
-                    ) : (
-                      <Eye className="w-4 h-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div>
-              <label className="block text-xs font-bold text-neutral-700 mb-1">
                 Nova senha
               </label>
               <div className="relative">
                 <input
+                  id="change-pwd-new"
                   type={showNewPwd ? 'text' : 'password'}
                   required
+                  autoComplete="new-password"
                   value={newPassword}
                   onChange={(e) => {
                     setNewPassword(e.target.value);
                     if (error) setError(null);
                   }}
                   placeholder="Mínimo 8 caracteres, letras e números"
-                  className="w-full h-10 pl-3 pr-10 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                  className="w-full h-11 pl-3.5 pr-10 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
                 />
                 <button
                   type="button"
@@ -1776,20 +1500,25 @@ export const ChangePasswordModal: React.FC<{
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-neutral-700 mb-1">
+              <label
+                htmlFor="change-pwd-confirm"
+                className="block text-xs font-bold text-neutral-700 mb-1"
+              >
                 Confirmar nova senha
               </label>
               <div className="relative">
                 <input
+                  id="change-pwd-confirm"
                   type={showConfirmPwd ? 'text' : 'password'}
                   required
+                  autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => {
                     setConfirmPassword(e.target.value);
                     if (error) setError(null);
                   }}
                   placeholder="Repita a nova senha"
-                  className="w-full h-10 pl-3 pr-10 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                  className="w-full h-11 pl-3.5 pr-10 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
                 />
                 <button
                   type="button"
@@ -1806,12 +1535,6 @@ export const ChangePasswordModal: React.FC<{
               </div>
             </div>
 
-            {infoMsg && (
-              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700">
-                {infoMsg}
-              </div>
-            )}
-
             {error && (
               <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
                 {error}
@@ -1820,62 +1543,13 @@ export const ChangePasswordModal: React.FC<{
 
             <button
               type="submit"
-              disabled={busy || (!verifiedToken && emailCode.length !== 4)}
+              disabled={busy}
               className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-              {busy ? 'Trocando senha...' : 'Confirmar nova senha'}
+              {busy ? 'Trocando...' : 'Confirmar troca'}
             </button>
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setStep('request');
-                  setError(null);
-                  setInfoMsg(null);
-                }}
-                className="text-xs font-bold text-neutral-500 hover:text-neutral-800 cursor-pointer disabled:opacity-50"
-              >
-                Voltar
-              </button>
-              <button
-                type="button"
-                disabled={busy || cooldown > 0}
-                onClick={() => void handleRequestCode()}
-                className="text-xs font-extrabold text-[#FF6A00] hover:text-[#E55F00] inline-flex items-center gap-1 cursor-pointer disabled:text-neutral-400 disabled:cursor-not-allowed"
-              >
-                <RefreshCw className="w-3 h-3" />
-                {cooldown > 0
-                  ? `Reenviar código (${cooldown}s)`
-                  : 'Reenviar código'}
-              </button>
-            </div>
           </form>
-        )}
-
-        {step === 'done' && (
-          <div className="p-6 text-center space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-7 h-7" />
-            </div>
-            <div className="space-y-1">
-              <h4 className="text-base font-extrabold text-neutral-900">
-                Senha alterada com sucesso!
-              </h4>
-              <p className="text-xs font-medium text-neutral-600">
-                Sua nova senha já está valendo para os próximos acessos.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer"
-            >
-              Fechar
-            </button>
-          </div>
         )}
       </div>
     </div>
