@@ -25,7 +25,6 @@ import {
   Plus,
   Receipt,
   RefreshCw,
-  RotateCcw,
   Search,
   Settings,
   ShieldCheck,
@@ -911,7 +910,7 @@ export function AdmAtendimentosTab({
           </div>
 
           {/* Botões Arredondados Organizados */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={() =>
@@ -921,26 +920,6 @@ export function AdmAtendimentosTab({
             >
               <Edit3 className="w-4 h-4 shrink-0" />
               <span>Editar Saldo</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                openSaldoAction('CLIENTE', cliente.id, cliente.nome, saldoCents, 'DAR')
-              }
-              className="min-h-[44px] px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Dar Saldo</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                openSaldoAction('CLIENTE', cliente.id, cliente.nome, saldoCents, 'ZERAR')
-              }
-              className="min-h-[44px] px-3 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4 shrink-0" />
-              <span>Zerar Saldo</span>
             </button>
             <button
               type="button"
@@ -1400,7 +1379,7 @@ export function AdmAtendimentosTab({
           </div>
 
           {/* Botões Arredondados */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             <button
               type="button"
               onClick={() =>
@@ -1410,16 +1389,6 @@ export function AdmAtendimentosTab({
             >
               <Edit3 className="w-4 h-4 shrink-0" />
               <span>Editar Saldo</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                openSaldoAction('LOJA', loja.id, loja.nome, saldoReceberCents, 'DAR')
-              }
-              className="min-h-[44px] px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Dar Saldo</span>
             </button>
             <button
               type="button"
@@ -1441,7 +1410,7 @@ export function AdmAtendimentosTab({
                   currentlyBlocked: isBlocked,
                 })
               }
-              className={`min-h-[44px] px-3 py-2.5 rounded-xl text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer ${
+              className={`col-span-2 sm:col-span-1 min-h-[44px] px-3 py-2.5 rounded-xl text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer ${
                 isBlocked ? 'bg-amber-600 hover:bg-amber-700' : 'bg-red-600 hover:bg-red-700'
               }`}
             >
@@ -1908,7 +1877,7 @@ export function AdmAtendimentosTab({
           </div>
 
           {/* Botões Arredondados */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             <button
               type="button"
               onClick={() =>
@@ -1918,16 +1887,6 @@ export function AdmAtendimentosTab({
             >
               <Edit3 className="w-4 h-4 shrink-0" />
               <span>Editar Saldo</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                openSaldoAction('ENTREGADOR', ent.id, ent.nome, saldoReceberCents, 'DAR')
-              }
-              className="min-h-[44px] px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Dar Saldo</span>
             </button>
             <button
               type="button"
@@ -1949,7 +1908,7 @@ export function AdmAtendimentosTab({
                   currentlyBlocked: isBlocked,
                 })
               }
-              className={`min-h-[44px] px-3 py-2.5 rounded-xl text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer ${
+              className={`col-span-2 sm:col-span-1 min-h-[44px] px-3 py-2.5 rounded-xl text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer ${
                 isBlocked ? 'bg-amber-600 hover:bg-amber-700' : 'bg-red-600 hover:bg-red-700'
               }`}
             >
