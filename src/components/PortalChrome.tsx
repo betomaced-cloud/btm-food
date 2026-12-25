@@ -255,6 +255,7 @@ interface GfoodBellAndMenuProps {
   cupons?: Cupom[];
   admSupportCount?: number;
   signOutBlocked?: boolean;
+  compact?: boolean;
   clienteProfile?: {
     nome?: string;
     email?: string;
@@ -308,6 +309,7 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
   cupons = [],
   admSupportCount = 0,
   signOutBlocked = false,
+  compact = false,
   clienteProfile = null,
   onMarkNotificationsRead,
   onDeleteNotification,
@@ -434,7 +436,7 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
   }, [bellOpen, menuOpen]);
 
   return (
-    <div ref={containerRef} className="relative flex items-center gap-1.5 shrink-0">
+    <div ref={containerRef} className={`relative flex items-center shrink-0 ${compact ? 'gap-1' : 'gap-1.5'}`}>
       {/* Sininho de Notificações */}
       <button
         type="button"
@@ -448,11 +450,15 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
           setConfirmDeleteAll(false);
           setBellOpen((prev) => !prev);
         }}
-        className="relative w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors shrink-0"
+        className={`relative bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors shrink-0 ${
+          compact ? 'w-8 h-8 rounded-lg' : 'w-10 h-10 rounded-xl'
+        }`}
       >
-        <Bell className="w-5 h-5" />
+        <Bell className={compact ? 'w-4 h-4' : 'w-5 h-5'} />
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-[19px] h-[19px] px-1 rounded-full bg-red-600 text-white border border-white text-[10px] font-black font-mono-num flex items-center justify-center shadow-sm">
+          <span className={`absolute -top-1 -right-1 px-1 rounded-full bg-red-600 text-white border border-white font-black font-mono-num flex items-center justify-center shadow-sm ${
+            compact ? 'min-w-[16px] h-[16px] text-[9px]' : 'min-w-[19px] h-[19px] text-[10px]'
+          }`}>
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
@@ -468,14 +474,16 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
           setMapSubmenuOpen(false);
           setMenuOpen((prev) => !prev);
         }}
-        className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors shrink-0"
+        className={`bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors shrink-0 ${
+          compact ? 'w-8 h-8 rounded-lg' : 'w-10 h-10 rounded-xl'
+        }`}
       >
-        <MoreVertical className="w-5 h-5" />
+        <MoreVertical className={compact ? 'w-4 h-4' : 'w-5 h-5'} />
       </button>
 
       {/* Popover Sininho */}
       {bellOpen && (
-        <div className="fixed left-3 right-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-12 sm:w-96 max-w-[calc(100vw-1.5rem)] bg-white text-neutral-800 rounded-2xl border border-[#FFD6BA] shadow-2xl overflow-hidden z-50">
+        <div className={`fixed left-3 right-3 ${compact ? 'top-12 sm:top-10' : 'top-16 sm:top-12'} sm:absolute sm:left-auto sm:right-0 sm:w-96 max-w-[calc(100vw-1.5rem)] bg-white text-neutral-800 rounded-2xl border border-[#FFD6BA] shadow-2xl overflow-hidden z-50`}>
           <div className="bg-[#FF6A00] text-white px-3.5 py-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <Bell className="w-4 h-4 shrink-0" />
@@ -652,7 +660,7 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
 
       {/* Dropdown 3 Pontinhos */}
       {menuOpen && (
-        <div className="fixed right-3 top-16 sm:absolute sm:right-0 sm:top-12 w-60 max-w-[calc(100vw-1.5rem)] bg-white text-neutral-800 rounded-2xl border border-[#FFD6BA] shadow-2xl overflow-hidden z-50 py-1.5">
+        <div className={`fixed right-3 ${compact ? 'top-12 sm:top-10' : 'top-16 sm:top-12'} sm:absolute sm:right-0 w-60 max-w-[calc(100vw-1.5rem)] bg-white text-neutral-800 rounded-2xl border border-[#FFD6BA] shadow-2xl overflow-hidden z-50 py-1.5`}>
           {portal === 'ADM' ? (
             <>
               <button

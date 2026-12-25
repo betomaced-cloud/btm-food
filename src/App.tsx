@@ -8427,9 +8427,17 @@ const BtmfoodWorkspace: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-              <span className="font-display text-xs sm:text-base font-extrabold tracking-tight text-white min-w-0 flex items-center gap-2">
+          <div className={`max-w-[1440px] mx-auto flex items-center justify-between ${
+            enteredPortal === 'CLIENTE'
+              ? 'px-2.5 sm:px-5 h-11 sm:h-12 gap-1.5 sm:gap-3'
+              : 'px-3 sm:px-6 h-14 sm:h-16 gap-2 sm:gap-4'
+          }`}>
+            <div className={`flex items-center min-w-0 ${enteredPortal === 'CLIENTE' ? 'gap-1.5 sm:gap-2' : 'gap-2 sm:gap-3'}`}>
+              <span className={`font-display font-extrabold tracking-tight text-white min-w-0 flex items-center ${
+                enteredPortal === 'CLIENTE'
+                  ? 'text-[13px] sm:text-base gap-1.5'
+                  : 'text-xs sm:text-base gap-2'
+              }`}>
                 <img
                   src={
                     enteredPortal === 'CLIENTE'
@@ -8440,11 +8448,20 @@ const BtmfoodWorkspace: React.FC = () => {
                       : BTMFOOD_LOGO_URL
                   }
                   alt={currentPortalMeta.homeTitle}
-                  className="w-9 h-9 sm:w-10 sm:h-10 object-contain drop-shadow-xs shrink-0"
+                  className={
+                    enteredPortal === 'CLIENTE'
+                      ? 'w-7 h-7 sm:w-8 sm:h-8 object-contain drop-shadow-xs shrink-0'
+                      : 'w-9 h-9 sm:w-10 sm:h-10 object-contain drop-shadow-xs shrink-0'
+                  }
                 />
                 <span className="truncate">
                   {enteredPortal === 'CLIENTE'
-                    ? 'BTMFood - Bora tá na Mesa!'
+                    ? (
+                      <>
+                        <span className="sm:hidden">BTM Food</span>
+                        <span className="hidden sm:inline">BTMFood - Bora tá na Mesa!</span>
+                      </>
+                    )
                     : currentPortalMeta.homeTitle}
                 </span>
               </span>
@@ -8456,7 +8473,7 @@ const BtmfoodWorkspace: React.FC = () => {
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className={`flex items-center shrink-0 ${enteredPortal === 'CLIENTE' ? 'gap-1' : 'gap-1.5'}`}>
               {renderEditAppSwitcher()}
               {enteredPortal === 'LOJA' && (
                 <button
@@ -8476,6 +8493,7 @@ const BtmfoodWorkspace: React.FC = () => {
                 enteredPortal === 'LOJA' ||
                 enteredPortal === 'ENTREGADOR') && (() => {
                 const isHidden = moneyHiddenByPortal[enteredPortal];
+                const isClienteCompact = enteredPortal === 'CLIENTE';
                 return (
                   <button
                     type="button"
@@ -8486,16 +8504,16 @@ const BtmfoodWorkspace: React.FC = () => {
                     }
                     title={isHidden ? 'Mostrar valores' : 'Esconder valores'}
                     onClick={() => toggleMoneyPrivacy(enteredPortal)}
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+                    className={`${isClienteCompact ? 'w-8 h-8 rounded-lg' : 'w-10 h-10 rounded-xl'} flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
                       isHidden
                         ? 'bg-white text-[#FF6A00] shadow-xs'
                         : 'bg-white/15 hover:bg-white/25 text-white'
                     }`}
                   >
                     {isHidden ? (
-                      <EyeOff className="w-5 h-5" />
+                      <EyeOff className={isClienteCompact ? 'w-4 h-4' : 'w-5 h-5'} />
                     ) : (
-                      <Eye className="w-5 h-5" />
+                      <Eye className={isClienteCompact ? 'w-4 h-4' : 'w-5 h-5'} />
                     )}
                   </button>
                 );
@@ -8509,9 +8527,9 @@ const BtmfoodWorkspace: React.FC = () => {
                     setMenuSignal({ type: 'PEDIDOS', tick: -Date.now() });
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                  className={`${enteredPortal === 'CLIENTE' ? 'w-8 h-8 rounded-lg' : 'w-10 h-10 rounded-xl'} bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer`}
                 >
-                  <Home className="w-5 h-5 text-white" />
+                  <Home className={`${enteredPortal === 'CLIENTE' ? 'w-4 h-4' : 'w-5 h-5'} text-white`} />
                 </button>
               ) : isEditMode ? (
                 <button
@@ -8534,16 +8552,16 @@ const BtmfoodWorkspace: React.FC = () => {
                   onClick={() => {
                     setMenuSignal({ type: 'SACOLA', tick: Date.now() });
                   }}
-                  className={`relative cursor-pointer rounded-xl flex flex-col items-center justify-center transition-all shrink-0 ${
+                  className={`relative cursor-pointer flex flex-col items-center justify-center transition-all shrink-0 ${
                     clientCartSummary.itemCount > 0
-                      ? 'btm-bag-blink min-w-[66px] h-12 px-2 border border-white'
-                      : 'w-11 h-10 bg-white/15 hover:bg-white/25 text-white'
+                      ? 'btm-bag-blink min-w-[54px] h-9 px-1.5 rounded-lg border border-white'
+                      : 'w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white'
                   }`}
                 >
                   <span className="relative flex items-center justify-center">
-                    <ShoppingBag className="w-5 h-5 shrink-0" />
+                    <ShoppingBag className="w-4 h-4 shrink-0" />
                     {clientCartSummary.itemCount > 0 && (
-                      <span className="absolute -top-2 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-black font-mono-num flex items-center justify-center shadow-sm border border-white">
+                      <span className="absolute -top-1.5 -right-2 min-w-[15px] h-[15px] px-0.5 rounded-full bg-red-600 text-white text-[9px] font-black font-mono-num flex items-center justify-center shadow-sm border border-white">
                         {clientCartSummary.itemCount > 99
                           ? '99+'
                           : clientCartSummary.itemCount}
@@ -8551,7 +8569,7 @@ const BtmfoodWorkspace: React.FC = () => {
                     )}
                   </span>
                   {clientCartSummary.itemCount > 0 && (
-                    <span className="text-[10px] font-black font-mono-num leading-none mt-0.5 whitespace-nowrap">
+                    <span className="text-[9px] font-black font-mono-num leading-none mt-0.5 whitespace-nowrap">
                       {formatBRL(clientCartSummary.total)}
                     </span>
                   )}
@@ -8564,6 +8582,7 @@ const BtmfoodWorkspace: React.FC = () => {
                 notificacoes={data?.notificacoes ?? []}
                 cupons={data?.cupons ?? []}
                 admSupportCount={0}
+                compact={enteredPortal === 'CLIENTE'}
                 clienteProfile={
                   enteredPortal === 'CLIENTE'
                     ? (() => {

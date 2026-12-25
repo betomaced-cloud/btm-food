@@ -4923,24 +4923,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
   return (
     <div className="pb-4">
-      {/* 1. TOPO Laranja contínuo com o cabeçalho, sem faixa branca */}
-      <div className="bg-[#FF6A00] pt-2 pb-5 px-4 sm:px-6 rounded-b-3xl shadow-md shadow-[#FF6A00]/15">
+      {/* 1. TOPO Laranja contínuo com o cabeçalho, compacto e sem espaço vazio */}
+      <div className="bg-[#FF6A00] pt-1 pb-2.5 sm:pb-3 px-2.5 sm:px-6 rounded-b-2xl shadow-sm shadow-[#FF6A00]/15">
         <div className="max-w-7xl mx-auto">
-          <div className="bg-white rounded-3xl p-3.5 sm:p-5 space-y-3 shadow-sm">
-        {/* Saudação limpa sem ícone duplicado */}
-        <div className="pb-1 border-b border-[#FFF0E6] min-w-0">
-          <p className="text-[10px] sm:text-[11px] font-extrabold text-[#FF6A00] uppercase tracking-wide truncate">
-            BTMFOOD - BORA TÁ NA MESA!
-          </p>
-          <h2 className="text-sm sm:text-lg font-black text-neutral-900 leading-snug">
-            Olá, o que você quer pedir hoje?
-          </h2>
-        </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
+          <div className="bg-white rounded-2xl p-2 sm:p-2.5 space-y-1.5 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
           {/* Barra de busca */}
           <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-[#FF6A00] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[#FF6A00] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               placeholder="O que você quer pedir hoje?"
@@ -4950,29 +4940,29 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 if (storeMenuOpen) setStoreMenuOpen(false);
                 if (viewMode !== 'cardapio') setViewMode('cardapio');
               }}
-              className="w-full h-11 sm:h-12 pl-10 pr-9 rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] text-sm font-medium text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#FF6A00] focus:bg-white transition-colors"
+              className="w-full h-9 sm:h-10 pl-9 pr-8 rounded-xl bg-[#FFF8F3] border border-[#FFD6BA] text-xs sm:text-sm font-medium text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:border-[#FF6A00] focus:bg-white transition-colors"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
                 aria-label="Limpar busca"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-[#FFE3D1] text-[#FF6A00] flex items-center justify-center hover:bg-[#FFD6BA]"
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-[#FFE3D1] text-[#FF6A00] flex items-center justify-center hover:bg-[#FFD6BA]"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3 h-3" />
               </button>
             )}
           </div>
 
           {/* Atalhos rápidos: Lojas e Meus Pedidos */}
-          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => {
                 setViewMode('cardapio');
                 setStoreMenuOpen(false);
               }}
-              className={`inline-flex h-10 sm:h-11 px-3.5 rounded-2xl text-xs font-bold transition-colors items-center justify-center ${
+              className={`inline-flex h-8 sm:h-10 px-3 rounded-xl text-xs font-bold transition-colors items-center justify-center whitespace-nowrap ${
                 viewMode === 'cardapio' && !storeMenuOpen
                   ? 'bg-[#FF6A00] text-white shadow-xs'
                   : 'bg-[#FFF0E6] text-[#FF6A00] hover:bg-[#FFE3D1]'
@@ -4984,7 +4974,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             <button
               type="button"
               onClick={() => requireAuthOrRun(() => setViewMode('pedidos'))}
-              className={`h-10 sm:h-11 px-3 sm:px-3.5 rounded-2xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 ${
+              className={`h-8 sm:h-10 px-2.5 sm:px-3 rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap ${
                 viewMode === 'pedidos'
                   ? 'bg-[#FF6A00] text-white shadow-xs'
                   : 'bg-[#FFF0E6] text-[#FF6A00] hover:bg-[#FFE3D1]'
@@ -5000,7 +4990,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         </div>
 
         {/* Seletor de endereço + Etiqueta compacta da Região */}
-        <div className="space-y-2">
+        <div className="space-y-1">
           <button
             type="button"
             onClick={() =>
@@ -5009,11 +4999,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 setAddressPickerOpen(true);
               })
             }
-            className="w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[#FFF8F3] hover:bg-[#FFF0E6] border border-[#FFD6BA] hover:border-[#FF6A00] text-left transition-all cursor-pointer group"
+            className="w-full h-8 sm:h-9 flex items-center justify-between gap-2 px-2.5 sm:px-3 rounded-xl bg-[#FFF8F3] hover:bg-[#FFF0E6] border border-[#FFD6BA] hover:border-[#FF6A00] text-left transition-all cursor-pointer group"
           >
-            <span className="flex items-center gap-2 min-w-0">
-              <MapPin className="w-4 h-4 text-[#FF6A00] shrink-0" />
-              <span className="text-xs sm:text-sm font-extrabold text-neutral-900 truncate">
+            <span className="flex items-center gap-1.5 min-w-0">
+              <MapPin className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
+              <span className="text-[11px] sm:text-xs font-extrabold text-neutral-900 truncate">
                 {isGuestMode
                   ? 'Faça seu login para escolher ou cadastrar seu endereço'
                   : customEndereco ||
@@ -5021,14 +5011,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     'Escolher seu endereço de entrega'}
               </span>
             </span>
-            <ChevronDown className="w-4 h-4 text-[#FF6A00] shrink-0 group-hover:translate-y-0.5 transition-transform" />
+            <ChevronDown className="w-3.5 h-3.5 text-[#FF6A00] shrink-0 group-hover:translate-y-0.5 transition-transform" />
           </button>
 
           {gpsDetectedCity?.trim() && (
             <div className="flex items-center justify-start px-1">
-              <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 select-none">
-                <MapPin className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
-                <span>Você está em {gpsDetectedCity.trim()}</span>
+              <p className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold text-neutral-600 leading-tight select-none truncate">
+                <MapPin className="w-3 h-3 text-[#FF6A00] shrink-0" />
+                <span className="truncate">Você está em {gpsDetectedCity.trim()}</span>
               </p>
             </div>
           )}
@@ -5036,35 +5026,35 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
         {/* Barra limpa: Saldo BTM + Adicionar saldo (somente quando logado) */}
         {!isGuestMode && (
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-2 border-t border-[#FFF0E6]">
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 pt-1.5 border-t border-[#FFF0E6]">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               {!myCliente && (
                 <button
                   type="button"
                   onClick={openPerfilScreen}
-                  className="px-3 py-1.5 rounded-xl bg-[#FF6A00] text-white text-xs font-bold hover:bg-[#E55F00] transition-colors shrink-0 cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-[#FF6A00] text-white text-[11px] font-bold hover:bg-[#E55F00] transition-colors shrink-0 cursor-pointer"
                 >
                   Completar cadastro
                 </button>
               )}
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
-              <div className="h-11 px-4 rounded-xl bg-[#FFF0E6] border-2 border-[#FFD6BA] text-[#FF6A00] font-extrabold inline-flex items-center gap-2 shadow-xs">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
+              <div className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg sm:rounded-xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] font-extrabold inline-flex items-center gap-1.5 shadow-xs">
                 <button
                   type="button"
                   onClick={() => setShowBalance((v) => !v)}
                   aria-label={showBalance ? 'Esconder saldo' : 'Mostrar saldo'}
                   title={showBalance ? 'Esconder saldo' : 'Mostrar saldo'}
-                  className="p-1 rounded-lg hover:bg-[#FFD6BA]/60 text-[#FF6A00] transition-colors cursor-pointer"
+                  className="p-0.5 rounded-md hover:bg-[#FFD6BA]/60 text-[#FF6A00] transition-colors cursor-pointer"
                 >
                   {showBalance ? (
-                    <Eye className="w-4 h-4" />
+                    <Eye className="w-3.5 h-3.5" />
                   ) : (
-                    <EyeOff className="w-4 h-4" />
+                    <EyeOff className="w-3.5 h-3.5" />
                   )}
                 </button>
-                <span className="font-mono-num text-base tracking-tight whitespace-nowrap">
+                <span className="font-mono-num text-xs sm:text-sm tracking-tight whitespace-nowrap">
                   {showBalance ? formatBRL(clienteSaldoCreditos) : 'R$ ••••••'}
                 </span>
               </div>
@@ -5074,9 +5064,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   resetAddBalanceModal();
                   setAddBalanceOpen(true);
                 }}
-                className="h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-sm font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-sm cursor-pointer transition-all"
+                className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg sm:rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs cursor-pointer transition-all"
               >
-                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                 Adicionar saldo
               </button>
             </div>
@@ -5086,7 +5076,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 pt-4 sm:pt-5 space-y-5 sm:space-y-6 w-full overflow-x-clip">
+      <div className="max-w-7xl mx-auto px-2.5 sm:px-6 pt-2.5 sm:pt-4 space-y-3 sm:space-y-4 w-full overflow-x-clip">
         {pendingDeliveryConfirmOrders.length > 0 && (
           <div className="space-y-2.5">
             {pendingDeliveryConfirmOrders.map((deliveredOrder) => {
@@ -5853,31 +5843,31 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           </div>
         </div>
       ) : !storeMenuOpen || !currentLoja ? (
-        <div className="space-y-6">
+        <div className="space-y-3.5 sm:space-y-4">
           {/* 0. PROMOÇÕES DA LOJA NO TOPO — 100% CLICÁVEIS (só exibe quando há lojas na região) */}
           {lojasBaseDentroRaio.length > 0 && (
-          <section className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <section className="flex gap-2.5 overflow-x-auto snap-x snap-mandatory pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:grid md:grid-cols-2 md:gap-3 md:overflow-visible md:pb-0">
             <button
               type="button"
               onClick={() => setPromoPageCategory('COMBOS_LANCHES')}
-              className="group cursor-pointer relative rounded-3xl overflow-hidden border-2 border-[#FFD6BA] hover:border-[#FF6A00] hover:translate-y-0.5 active:scale-[0.98] shadow-sm hover:shadow-lg text-left h-36 sm:h-44 transition-all"
+              className="group cursor-pointer relative rounded-2xl overflow-hidden border-2 border-[#FFD6BA] hover:border-[#FF6A00] hover:translate-y-0.5 active:scale-[0.98] shadow-sm hover:shadow-md text-left h-[76px] sm:h-[92px] w-[84%] sm:w-[70%] shrink-0 snap-start md:w-auto transition-all"
             >
               <img
                 src={BTMFOOD_PROMO_COMBO_URL}
                 alt="Promoção Hoje Combos e Lanches BTMFood"
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               />
-              <span className="absolute top-3 right-3 z-10 px-2.5 py-1 rounded-xl bg-white/95 text-[#FF6A00] text-[10px] font-black tracking-wide shadow-md opacity-95 group-hover:opacity-100 group-hover:bg-[#FF6A00] group-hover:text-white transition-all">
+              <span className="absolute top-1.5 right-2 sm:top-2 sm:right-2.5 z-10 px-1.5 sm:px-2 py-0.5 rounded-lg bg-white/95 text-[#FF6A00] text-[8px] sm:text-[9px] font-black tracking-wide shadow-sm opacity-95 group-hover:opacity-100 group-hover:bg-[#FF6A00] group-hover:text-white transition-all whitespace-nowrap">
                 CLIQUE PARA VER
               </span>
-              <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/40 to-transparent p-4 sm:p-5 flex flex-col justify-end text-white">
-                <span className="px-2.5 py-0.5 rounded-lg bg-[#FF6A00] text-[10px] font-extrabold tracking-wide w-fit mb-1.5">
+              <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/45 to-transparent px-2.5 py-2 sm:px-3.5 sm:py-2.5 flex flex-col justify-end text-white min-w-0">
+                <span className="px-1.5 py-0.5 rounded bg-[#FF6A00] text-[9px] sm:text-[10px] font-extrabold tracking-wide w-fit max-w-[65%] truncate mb-0.5 sm:mb-1 leading-none">
                   PROMOÇÃO HOJE · {detectedCityLabel.toUpperCase()}
                 </span>
-                <h3 className="text-base sm:text-lg font-extrabold leading-tight">
+                <h3 className="text-xs sm:text-[15px] font-extrabold leading-tight truncate">
                   Combos &amp; Lanches em Oferta
                 </h3>
-                <p className="text-xs text-white/90">
+                <p className="text-[10px] sm:text-xs text-white/90 leading-tight truncate">
                   Ver todos os combos e lanches com desconto
                 </p>
               </div>
@@ -5886,24 +5876,24 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             <button
               type="button"
               onClick={() => setPromoPageCategory('PIZZAS_MARMITAS_DOCES')}
-              className="group cursor-pointer relative rounded-3xl overflow-hidden border-2 border-[#FFD6BA] hover:border-[#FF6A00] hover:translate-y-0.5 active:scale-[0.98] shadow-sm hover:shadow-lg text-left h-36 sm:h-44 transition-all"
+              className="group cursor-pointer relative rounded-2xl overflow-hidden border-2 border-[#FFD6BA] hover:border-[#FF6A00] hover:translate-y-0.5 active:scale-[0.98] shadow-sm hover:shadow-md text-left h-[76px] sm:h-[92px] w-[84%] sm:w-[70%] shrink-0 snap-start md:w-auto transition-all"
             >
               <img
                 src={BTMFOOD_PROMO_PIZZA_URL}
                 alt="Promoção Hoje Pizzas Marmitas e Doces BTMFood"
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               />
-              <span className="absolute top-3 right-3 z-10 px-2.5 py-1 rounded-xl bg-white/95 text-[#FF6A00] text-[10px] font-black tracking-wide shadow-md opacity-95 group-hover:opacity-100 group-hover:bg-[#FF6A00] group-hover:text-white transition-all">
+              <span className="absolute top-1.5 right-2 sm:top-2 sm:right-2.5 z-10 px-1.5 sm:px-2 py-0.5 rounded-lg bg-white/95 text-[#FF6A00] text-[8px] sm:text-[9px] font-black tracking-wide shadow-sm opacity-95 group-hover:opacity-100 group-hover:bg-[#FF6A00] group-hover:text-white transition-all whitespace-nowrap">
                 CLIQUE PARA VER
               </span>
-              <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/40 to-transparent p-4 sm:p-5 flex flex-col justify-end text-white">
-                <span className="px-2.5 py-0.5 rounded-lg bg-[#FF6A00] text-[10px] font-extrabold tracking-wide w-fit mb-1.5">
+              <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/45 to-transparent px-2.5 py-2 sm:px-3.5 sm:py-2.5 flex flex-col justify-end text-white min-w-0">
+                <span className="px-1.5 py-0.5 rounded bg-[#FF6A00] text-[9px] sm:text-[10px] font-extrabold tracking-wide w-fit max-w-[65%] truncate mb-0.5 sm:mb-1 leading-none">
                   PROMOÇÃO HOJE · {detectedCityLabel.toUpperCase()}
                 </span>
-                <h3 className="text-base sm:text-lg font-extrabold leading-tight">
+                <h3 className="text-xs sm:text-[15px] font-extrabold leading-tight truncate">
                   Pizzas, Marmitas e Doces
                 </h3>
-                <p className="text-xs text-white/90">
+                <p className="text-[10px] sm:text-xs text-white/90 leading-tight truncate">
                   Ver ofertas de pizzas, marmitas e doces de hoje
                 </p>
               </div>
@@ -5998,24 +5988,24 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             <>
               {/* 2. DESTAQUES: Somente produtos em destaque clicáveis */}
               {featuredProducts.length > 0 && (
-                <section className="space-y-4">
+                <section className="space-y-2 sm:space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-8 h-8 rounded-xl bg-[#FF6A00] text-white flex items-center justify-center shrink-0">
-                        <Flame className="w-4 h-4" />
+                      <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-[#FF6A00] text-white flex items-center justify-center shrink-0">
+                        <Flame className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       </div>
                       <div className="min-w-0">
-                        <h2 className="text-lg sm:text-xl font-extrabold text-neutral-900 leading-tight">
+                        <h2 className="text-base sm:text-xl font-extrabold text-neutral-900 leading-tight">
                           Destaques
                         </h2>
-                        <p className="text-xs text-neutral-500">
+                        <p className="text-[11px] sm:text-xs text-neutral-500 leading-tight truncate">
                           Toque em qualquer produto para pedir agora
                         </p>
                       </div>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-4">
                     {featuredProducts.map(({ loja, item, precoAntigo, precoNovo }) => {
                       const prodFrete = getStoreFreightInfo(loja, {
                         subtotal: precoNovo,
@@ -6029,7 +6019,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           }
                           className="group cursor-pointer text-left w-full min-w-0 bg-white rounded-2xl sm:rounded-3xl overflow-hidden border-2 border-[#FFD6BA] hover:border-[#FF6A00] hover:translate-y-0.5 active:scale-[0.98] hover:shadow-lg transition-all flex flex-col shadow-xs relative"
                         >
-                          <span className="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-lg bg-[#FF6A00] text-white text-[9px] sm:text-[10px] font-extrabold tracking-wide shadow-sm">
+                          <span className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 z-10 px-1.5 sm:px-2 py-0.5 rounded-md sm:rounded-lg bg-[#FF6A00] text-white text-[9px] sm:text-[10px] font-extrabold tracking-wide shadow-sm">
                             OFERTA
                           </span>
                           <span className="absolute top-2 right-2 z-10 px-2 py-0.5 rounded-lg bg-black/70 text-white text-[9px] font-extrabold opacity-0 group-hover:opacity-100 transition-opacity">
@@ -6042,26 +6032,26 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
                           </div>
-                          <div className="flex-1 p-2.5 sm:p-3 bg-gradient-to-b from-white to-[#FFF8F3] flex flex-col justify-between gap-1.5">
+                          <div className="flex-1 p-2 sm:p-3 bg-gradient-to-b from-white to-[#FFF8F3] flex flex-col justify-between gap-1 min-w-0">
                             <div className="min-w-0">
-                              <p className="text-[10px] font-bold text-[#FF6A00] truncate">
+                              <p className="text-[10px] font-bold text-[#FF6A00] truncate leading-tight">
                                 {loja.nome}
                               </p>
                               <h3 className="font-extrabold text-xs sm:text-sm text-neutral-900 line-clamp-2 leading-tight mt-0.5">
                                 {item.nome}
                               </h3>
                             </div>
-                            <div className="pt-1 border-t border-[#FFE5D4] space-y-0.5">
-                              <div className="flex items-baseline justify-between gap-1">
-                                <span className="text-[10px] text-neutral-400 line-through font-mono-num">
+                            <div className="pt-1 border-t border-[#FFE5D4] space-y-0.5 min-w-0">
+                              <div className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0 min-w-0">
+                                <span className="text-[10px] text-neutral-400 line-through font-mono-num shrink-0">
                                   {formatBRL(precoAntigo)}
                                 </span>
-                                <span className="text-sm font-black text-[#FF6A00] font-mono-num">
+                                <span className="text-xs sm:text-sm font-black text-[#FF6A00] font-mono-num shrink-0">
                                   {formatBRL(precoNovo)}
                                 </span>
                               </div>
                               <p
-                                className={`text-[10px] font-extrabold truncate ${
+                                className={`text-[10px] font-extrabold truncate leading-tight ${
                                   prodFrete.isGratis
                                     ? 'text-emerald-600'
                                     : prodFrete.foraAreaEntrega
