@@ -6670,6 +6670,27 @@ export async function executeFirestoreApi<T = unknown>(
     return cliente as T;
   }
 
+  const cliPrepMigrationMatch = pathname.match(
+    /^\/api\/clientes\/(\d+)\/prepare-email-migration$/
+  );
+  if (cliPrepMigrationMatch && method === 'POST') {
+    const id = Number(cliPrepMigrationMatch[1]);
+    cachedCallerAuth = null;
+    const caller = await resolveCallerAuthContext();
+    if (!caller.authenticated || (!caller.isAdm && !caller.ownedClienteIds.has(id))) {
+      throw new Error('Acesso negado: você só pode preparar a troca do seu próprio e-mail.');
+    }
+    const newUid = String(body.newUid ?? '').trim();
+    if (!newUid || newUid.length > 128) {
+      throw new Error('Nova credencial de autenticação inválida.');
+    }
+    const found = await findDocById<Cliente>('clientes', id);
+    if (!found) throw new Error('Cliente não encontrado.');
+    await putDoc('clientes', found.docId, { authUid: newUid });
+    cachedCallerAuth = null;
+    return { ok: true, id, authUid: newUid } as T;
+  }
+
   const cliSyncEmailMatch = pathname.match(/^\/api\/clientes\/(\d+)\/sync-verified-email$/);
   if (cliSyncEmailMatch && method === 'POST') {
     const id = Number(cliSyncEmailMatch[1]);
@@ -6680,23 +6701,36 @@ export async function executeFirestoreApi<T = unknown>(
     }
     const newEmail = String(body.email ?? '').trim().toLowerCase();
     const authEmailNow = String(auth.currentUser?.email ?? '').trim().toLowerCase();
-    if (!newEmail || !authEmailNow || authEmailNow !== newEmail) {
+    const expectedScoped = buildPortalScopedAuthEmail(newEmail, 'CLIENTE').toLowerCase();
+    const matchesCurrentSession =
+      Boolean(newEmail) &&
+      Boolean(authEmailNow) &&
+      (authEmailNow === newEmail || authEmailNow === expectedScoped);
+    if (!matchesCurrentSession) {
       throw new Error('E-mail verificado não confere com a sessão atual.');
     }
     const found = await findDocById<Cliente>('clientes', id);
     if (!found) throw new Error('Cliente não encontrado.');
-    const patch = {
+    const curUid = auth.currentUser?.uid?.trim() || '';
+    const patch: Record<string, unknown> = {
       email: newEmail,
-      authEmail: newEmail,
+      authEmail: authEmailNow,
       emailVerificado: true,
     };
+    if (curUid) {
+      patch.uid = curUid;
+      patch.authUid = curUid;
+    }
     await putDoc('clientes', found.docId, patch);
-    const curUid = auth.currentUser?.uid?.trim() || '';
     if (curUid) {
       await putDoc('users', curUid, {
         uid: curUid,
         email: newEmail,
-        authEmail: newEmail,
+        authEmail: authEmailNow,
+        nome: found.data.nome || undefined,
+        portal: 'CLIENTE',
+        targetId: id,
+        portals: { CLIENTE: id },
         updatedAt: nowIso(),
       }).catch(() => {});
     }

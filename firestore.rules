@@ -973,8 +973,14 @@ service cloud.firestore {
           (
             !incoming().diff(existing()).affectedKeys().hasAny(['email', 'authEmail']) ||
             (
-              hasVerifiedEmail(incoming().email) &&
-              (!('authEmail' in incoming()) || incoming().authEmail == null || hasVerifiedEmail(incoming().authEmail))
+              (hasVerifiedEmail(incoming().email) || hasPasswordAuthEmail(incoming().email)) &&
+              (!('authEmail' in incoming()) || incoming().authEmail == null || hasVerifiedEmail(incoming().authEmail) || hasPasswordAuthEmail(incoming().authEmail))
+            ) ||
+            (
+              'authEmail' in incoming() &&
+              incoming().authEmail is string &&
+              incoming().authEmail.matches('^.+\\.cliente@portal\\.btmfood\\.app$') &&
+              (hasVerifiedEmail(incoming().authEmail) || hasPasswordAuthEmail(incoming().authEmail))
             )
           )
         ) ||

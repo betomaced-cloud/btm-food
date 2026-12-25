@@ -1714,6 +1714,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const cleanCurrent = String(payload.currentEmail ?? '').trim().toLowerCase();
       const cleanNew = String(payload.newEmail ?? '').trim().toLowerCase();
       const currentPassword = String(payload.currentPassword ?? '');
+      const currentAuthEmail = String(auth.currentUser?.email ?? '')
+        .trim()
+        .toLowerCase();
 
       let extraHeaders: Record<string, string> | undefined;
       if (auth.currentUser) {
@@ -1737,6 +1740,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         '/api/auth/cliente-email-change/request',
         {
           currentEmail: cleanCurrent,
+          currentAuthEmail: currentAuthEmail || undefined,
           newEmail: cleanNew,
           currentPassword,
         },
@@ -1746,8 +1750,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!res.data) {
         return {
           ok: false,
-          error:
-            'Não foi possível conectar ao servidor para enviar o código. Tente novamente.',
+          error: 'Não foi possível enviar agora, tente novamente',
         };
       }
 
@@ -1756,8 +1759,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           ok: false,
           retryAfterSeconds: res.data.retryAfterSeconds,
           error:
-            res.data.error ||
-            'Não foi possível enviar o código de confirmação agora.',
+            res.data.error || 'Não foi possível enviar agora, tente novamente',
         };
       }
 
@@ -1785,6 +1787,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const cleanNew = String(payload.newEmail ?? '').trim().toLowerCase();
       const currentPassword = String(payload.currentPassword ?? '');
       const cleanCode = String(payload.code ?? '').replace(/\D/g, '').slice(0, 4);
+      const currentAuthEmail = String(auth.currentUser?.email ?? '')
+        .trim()
+        .toLowerCase();
 
       let extraHeaders: Record<string, string> | undefined;
       if (auth.currentUser) {
@@ -1799,6 +1804,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const res = await postEmailOtpApi<{
         ok?: boolean;
         newEmail?: string;
+        updatedAuthEmail?: string;
+        migratedNewUid?: string;
+        migrationFinalizeToken?: string;
         remainingAttempts?: number;
         locked?: boolean;
         expired?: boolean;
@@ -1808,6 +1816,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         '/api/auth/cliente-email-change/confirm',
         {
           currentEmail: cleanCurrent,
+          currentAuthEmail: currentAuthEmail || undefined,
           newEmail: cleanNew,
           currentPassword,
           code: cleanCode,
@@ -1839,73 +1848,160 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const updatedEmail = String(res.data.newEmail || cleanNew)
         .trim()
         .toLowerCase();
+      const loginEmailForRefresh = String(
+        res.data.updatedAuthEmail || updatedEmail
+      )
+        .trim()
+        .toLowerCase();
+      const migratedNewUid = String(res.data.migratedNewUid || '').trim();
+      const migrationFinalizeToken = String(
+        res.data.migrationFinalizeToken || ''
+      ).trim();
 
-      // Reautentica silenciosamente no Firebase Auth com o novo e-mail para atualizar o ID token verificado
-      try {
-        const cred = await signInWithEmailAndPassword(
-          auth,
-          updatedEmail,
-          currentPassword
-        );
-        if (cred.user) {
-          await cred.user.getIdToken(true);
-          setUser(cred.user);
-        }
-      } catch {
+      // Se houve migração de credencial Firebase Auth, autoriza o novo UID no documento clientes/{id} ANTES de trocar a sessão
+      if (migratedNewUid && payload.clienteId && payload.clienteId > 0) {
         try {
-          if (auth.currentUser) {
-            await auth.currentUser.reload();
-            await auth.currentUser.getIdToken(true);
+          await apiFetch(
+            `/api/clientes/${payload.clienteId}/prepare-email-migration`,
+            {
+              method: 'POST',
+              body: JSON.stringify({ newUid: migratedNewUid }),
+            }
+          );
+        } catch (prepErr) {
+          console.error(
+            '[BTMFood Email Change] Falha ao preparar migração do cadastro:',
+            prepErr
+          );
+          return {
+            ok: false,
+            error:
+              'Não foi possível concluir a atualização do seu cadastro agora. Tente novamente.',
+          };
+        }
+      }
+
+      // Reautentica silenciosamente no Firebase Auth com o novo e-mail para atualizar o ID token
+      let freshNewIdToken = '';
+      setSuppressAutoSessionRestore(true);
+      try {
+        try {
+          const cred = await signInWithEmailAndPassword(
+            auth,
+            loginEmailForRefresh,
+            currentPassword
+          );
+          if (cred.user) {
+            freshNewIdToken = await cred.user.getIdToken(true);
+            setUser(cred.user);
           }
         } catch {
-          // ignora falha secundária de refresh local
+          try {
+            if (auth.currentUser) {
+              await auth.currentUser.reload();
+              freshNewIdToken = await auth.currentUser.getIdToken(true);
+            }
+          } catch {
+            // ignora falha secundária de refresh local
+          }
         }
-      }
 
-      // Sincroniza o novo e-mail verificado no cadastro Firestore do cliente
-      if (payload.clienteId && payload.clienteId > 0) {
-        try {
-          await apiFetch(`/api/clientes/${payload.clienteId}/sync-verified-email`, {
-            method: 'POST',
-            body: JSON.stringify({ email: updatedEmail }),
-          });
-        } catch (syncErr) {
-          console.warn(
-            '[BTMFood Email Change] Falha ao sincronizar documento Firestore:',
-            syncErr
-          );
-        }
-      }
-
-      // Atualiza sessão local em memória e storage
-      setCustomSession((prev) => {
-        if (!prev) return prev;
-        const nextSession: CustomPortalSessionInfo = {
-          ...prev,
-          email: updatedEmail,
-          emailVerificado: true,
-        };
-        const uidNow = auth.currentUser?.uid?.trim() || '';
-        if (uidNow) {
-          writePersistedPortalSession(nextSession.portal, uidNow, nextSession);
-        }
-        return nextSession;
-      });
-      setVerificationStatus((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          email: updatedEmail,
-          emailVerificado: true,
-          customSession: prev.customSession
-            ? {
-                ...prev.customSession,
-                email: updatedEmail,
-                emailVerificado: true,
+        // Sincroniza o novo e-mail verificado no cadastro Firestore do cliente
+        let firestoreSynced = !payload.clienteId || payload.clienteId <= 0;
+        if (payload.clienteId && payload.clienteId > 0) {
+          let lastSyncError = '';
+          for (let attempt = 0; attempt < 2 && !firestoreSynced; attempt += 1) {
+            try {
+              if (attempt > 0 && auth.currentUser) {
+                freshNewIdToken = await auth.currentUser.getIdToken(true);
               }
-            : prev.customSession,
-        };
-      });
+              await apiFetch(
+                `/api/clientes/${payload.clienteId}/sync-verified-email`,
+                {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    email: updatedEmail,
+                    authEmail: loginEmailForRefresh,
+                  }),
+                }
+              );
+              firestoreSynced = true;
+            } catch (syncErr) {
+              lastSyncError =
+                syncErr instanceof Error ? syncErr.message : String(syncErr);
+              console.warn(
+                '[BTMFood Email Change] Tentativa de sincronização Firestore falhou:',
+                lastSyncError
+              );
+            }
+          }
+          if (!firestoreSynced) {
+            console.error(
+              '[BTMFood Email Change] Falha ao sincronizar documento Firestore após 2 tentativas:',
+              lastSyncError
+            );
+            return {
+              ok: false,
+              error:
+                'Não foi possível salvar o novo e-mail no seu cadastro. Tente novamente.',
+            };
+          }
+        }
+
+        // Registra o novo e-mail no índice accountEmails do Firestore
+        void recordRegisteredAccountEmail(updatedEmail, 'CLIENTE').catch(() => {});
+
+        // Finaliza remoção da credencial antiga no Firebase Auth somente após Firestore 100% atualizado
+        if (migrationFinalizeToken && firestoreSynced) {
+          try {
+            const authHeader = freshNewIdToken
+              ? { Authorization: `Bearer ${freshNewIdToken}` }
+              : undefined;
+            await postEmailOtpApi(
+              '/api/auth/cliente-email-change/finalize-migration',
+              { migrationFinalizeToken },
+              authHeader
+            );
+          } catch (finErr) {
+            console.warn(
+              '[BTMFood Email Change] Aviso ao finalizar remoção da credencial anterior:',
+              finErr
+            );
+          }
+        }
+
+        // Atualiza sessão local em memória e storage
+        setCustomSession((prev) => {
+          if (!prev) return prev;
+          const nextSession: CustomPortalSessionInfo = {
+            ...prev,
+            email: updatedEmail,
+            emailVerificado: true,
+          };
+          const uidNow = auth.currentUser?.uid?.trim() || '';
+          if (uidNow) {
+            writePersistedPortalSession(nextSession.portal, uidNow, nextSession);
+          }
+          return nextSession;
+        });
+        setVerificationStatus((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            email: updatedEmail,
+            emailVerificado: true,
+            customSession: prev.customSession
+              ? {
+                  ...prev.customSession,
+                  email: updatedEmail,
+                  emailVerificado: true,
+                }
+              : prev.customSession,
+          };
+        });
+      } finally {
+        setSuppressAutoSessionRestore(false);
+      }
 
       return {
         ok: true,

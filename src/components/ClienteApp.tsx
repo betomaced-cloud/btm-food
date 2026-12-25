@@ -1009,6 +1009,15 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const [emailChangeCooldown, setEmailChangeCooldown] = useState(0);
   const [emailChangeBusy, setEmailChangeBusy] = useState(false);
   const [emailChangeError, setEmailChangeError] = useState<string | null>(null);
+  const emailChangeCodeInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!emailChangeModalOpen || emailChangeStep !== 'code') return;
+    const timer = window.setTimeout(() => {
+      emailChangeCodeInputRef.current?.focus();
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [emailChangeModalOpen, emailChangeStep]);
   const [checkoutCpfError, setCheckoutCpfError] = useState<string | null>(null);
   const [pendingVerify, setPendingVerify] =
     useState<PendingEmailVerification | null>(null);
@@ -3836,7 +3845,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       return;
     }
     if (newEmailClean === currentEmailClean) {
-      setEmailChangeError('Este já é o e-mail atual da sua conta.');
+      setEmailChangeError('Esse já é o e-mail da sua conta');
       return;
     }
     if (!emailChangePassword) {
@@ -3856,7 +3865,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           setEmailChangeCooldown(res.retryAfterSeconds);
         }
         setEmailChangeError(
-          res.error || 'Não foi possível enviar o código de confirmação.'
+          res.error || 'Não foi possível enviar agora, tente novamente'
         );
         return;
       }
@@ -3865,6 +3874,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       setEmailChangeStep('code');
       setEmailChangeCode('');
       setEmailChangeError(null);
+      window.setTimeout(() => {
+        emailChangeCodeInputRef.current?.focus();
+      }, 50);
     } finally {
       setEmailChangeBusy(false);
     }
@@ -9354,24 +9366,31 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 className="p-5 space-y-3.5"
               >
                 <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-3 text-center space-y-1">
-                  <p className="text-xs font-bold text-neutral-800">
-                    Código enviado para:
-                  </p>
-                  <p className="text-xs font-extrabold text-[#FF6A00] break-all">
-                    {emailChangeNewEmail.trim().toLowerCase()}
+                  <p className="text-xs font-bold text-neutral-800 leading-relaxed">
+                    Enviamos um código de 4 dígitos para{' '}
+                    <span className="font-extrabold text-[#FF6A00] break-all">
+                      {emailChangeNewEmail.trim().toLowerCase()}
+                    </span>
                   </p>
                   <p className="text-[11px] font-medium text-neutral-500">
-                    Digite o código de 4 dígitos abaixo. Ele vale por 10 minutos.
+                    Digite o código abaixo. Ele vale por 10 minutos.
                   </p>
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-neutral-700 block text-center">
-                    Código de confirmação
+                  <label
+                    htmlFor="cliente-email-change-code"
+                    className="text-xs font-bold text-neutral-700 block text-center"
+                  >
+                    Código de 4 dígitos
                   </label>
                   <input
+                    id="cliente-email-change-code"
+                    ref={emailChangeCodeInputRef}
                     type="text"
                     inputMode="numeric"
+                    pattern="[0-9]*"
+                    autoComplete="one-time-code"
                     maxLength={4}
                     required
                     autoFocus
@@ -9400,7 +9419,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   {emailChangeBusy && (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   )}
-                  Confirmar alteração
+                  Confirmar troca
                 </button>
 
                 <div className="flex items-center justify-between gap-2 pt-1">

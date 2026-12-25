@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'node:crypto';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -1593,7 +1594,10 @@ app.get('/api/auth/email-otp/health', async (req, res) => {
     return;
   }
   const diag = await verifyResendEmailConfig();
-  res.status(diag.ok ? 200 : 503).json(diag);
+  res.status(diag.ok ? 200 : 503).json({
+    ...diag,
+    adminAuthConfigured: isAdminAuthCredentialConfigured(),
+  });
 });
 
 app.post('/api/auth/email-otp/send', handleSendEmailOtpRoute);
@@ -1855,20 +1859,39 @@ app.post('/api/auth/cliente-email-otp/reset-password', handleResetPasswordWithEm
 app.post('/api/auth/email-otp/reset-password', handleResetPasswordWithEmailOtpRoute);
 
 const EMAIL_CHANGE_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PORTAL_SCOPED_AUTH_SUFFIX = '@portal.btmfood.app';
 
-async function verifyPasswordWithIdentityToolkit(
+function buildClienteScopedAuthEmailServer(email: string): string {
+  const clean = String(email ?? '').trim().toLowerCase();
+  const atIdx = clean.lastIndexOf('@');
+  if (atIdx <= 0) return clean;
+  const local = clean.slice(0, atIdx).replace(/[^a-z0-9._+-]/g, '_');
+  const domain = clean.slice(atIdx + 1).replace(/[^a-z0-9.-]/g, '_');
+  return `${local}__${domain}.cliente${PORTAL_SCOPED_AUTH_SUFFIX}`;
+}
+
+function isPortalScopedAuthEmailServer(email: string): boolean {
+  return String(email ?? '')
+    .trim()
+    .toLowerCase()
+    .endsWith(PORTAL_SCOPED_AUTH_SUFFIX);
+}
+
+async function verifySinglePasswordWithIdentityToolkit(
   email: string,
   password: string
 ): Promise<
-  | { ok: true; uid: string; email: string }
-  | { ok: false; status: number; error: string }
+  | { ok: true; uid: string; email: string; idToken: string }
+  | { ok: false; status: number; code: string; error: string }
 > {
   const webApiKey = getRuntimeFirebaseApiKey() || firebasePublicApiKey;
   if (!webApiKey) {
+    console.error('[Cliente Email Change] Firebase Web API Key não configurada no servidor.');
     return {
       ok: false,
       status: 503,
-      error: 'Validação de senha indisponível no servidor agora. Tente novamente mais tarde.',
+      code: 'API_KEY_MISSING',
+      error: 'Não foi possível validar sua senha agora. Tente novamente.',
     };
   }
   try {
@@ -1880,7 +1903,7 @@ async function verifyPasswordWithIdentityToolkit(
         body: JSON.stringify({
           email,
           password,
-          returnSecureToken: false,
+          returnSecureToken: true,
         }),
         signal: AbortSignal.timeout(7000),
       }
@@ -1888,6 +1911,7 @@ async function verifyPasswordWithIdentityToolkit(
     const body = (await signInResp.json().catch(() => null)) as {
       localId?: string;
       email?: string;
+      idToken?: string;
       error?: { message?: string };
     } | null;
 
@@ -1896,6 +1920,7 @@ async function verifyPasswordWithIdentityToolkit(
         ok: true,
         uid: String(body.localId),
         email: String(body.email || email).trim().toLowerCase(),
+        idToken: String(body.idToken || ''),
       };
     }
 
@@ -1912,13 +1937,15 @@ async function verifyPasswordWithIdentityToolkit(
       return {
         ok: false,
         status: 401,
-        error: 'Senha atual incorreta. Verifique e tente novamente.',
+        code,
+        error: 'Senha atual incorreta',
       };
     }
     if (code === 'TOO_MANY_ATTEMPTS_TRY_LATER') {
       return {
         ok: false,
         status: 429,
+        code,
         error: 'Muitas tentativas incorretas. Aguarde alguns minutos e tente novamente.',
       };
     }
@@ -1926,40 +1953,102 @@ async function verifyPasswordWithIdentityToolkit(
       return {
         ok: false,
         status: 403,
+        code,
         error: 'Esta conta está desativada.',
       };
     }
-    return {
-      ok: false,
-      status: 503,
-      error: 'Não foi possível confirmar sua senha atual agora. Tente novamente.',
-    };
-  } catch (err: unknown) {
-    console.warn('[Cliente Email Change] Falha de rede ao verificar senha atual:', {
-      errorName: err instanceof Error ? err.name : 'NETWORK_ERROR',
+    console.error('[Cliente Email Change] Identity Toolkit retornou erro inesperado ao validar senha:', {
+      status: signInResp.status,
+      code: code || 'UNKNOWN',
     });
     return {
       ok: false,
       status: 503,
+      code: code || 'UNKNOWN',
+      error: 'Não foi possível confirmar sua senha atual agora. Tente novamente.',
+    };
+  } catch (err: unknown) {
+    console.error('[Cliente Email Change] Falha de rede ao verificar senha atual:', {
+      errorName: err instanceof Error ? err.name : 'NETWORK_ERROR',
+      errorMessage: err instanceof Error ? err.message : String(err),
+    });
+    return {
+      ok: false,
+      status: 503,
+      code: 'NETWORK_ERROR',
       error: 'Erro de conexão ao verificar sua senha atual. Tente novamente.',
     };
   }
 }
 
+async function verifyPasswordWithIdentityToolkit(
+  candidateEmails: string[],
+  password: string
+): Promise<
+  | { ok: true; uid: string; email: string; idToken: string }
+  | { ok: false; status: number; error: string }
+> {
+  const uniqueCandidates = Array.from(
+    new Set(
+      candidateEmails
+        .map((e) => String(e ?? '').trim().toLowerCase())
+        .filter((e) => e && EMAIL_CHANGE_REGEX.test(e))
+    )
+  );
+  if (uniqueCandidates.length === 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'E-mail atual da conta não identificado.',
+    };
+  }
+
+  let lastFailure: { status: number; error: string } = {
+    status: 401,
+    error: 'Senha atual incorreta',
+  };
+
+  for (const candidate of uniqueCandidates) {
+    const attempt = await verifySinglePasswordWithIdentityToolkit(candidate, password);
+    if (attempt.ok) {
+      return attempt;
+    }
+    lastFailure = { status: attempt.status, error: attempt.error };
+    // Se não for credencial inválida/inexistente (ex.: rate limit, conta desativada, rede), interrompe imediatamente
+    if (attempt.status !== 401) {
+      break;
+    }
+  }
+
+  return { ok: false, status: lastFailure.status, error: lastFailure.error };
+}
+
 async function resolveEmailChangeCaller(req: express.Request): Promise<
-  | { ok: true; uid: string | null; email: string }
+  | {
+      ok: true;
+      uid: string | null;
+      displayEmail: string;
+      authEmail: string;
+      authCandidates: string[];
+    }
   | { ok: false; status: number; error: string }
 > {
   const bearerToken = extractBearerToken(req);
   let verifiedUid: string | null = null;
-  let verifiedEmail = '';
+  let verifiedAuthEmail = '';
 
-  if (bearerToken && isAdminAuthCredentialConfigured()) {
+  if (bearerToken) {
     try {
       const decoded = await adminAuth.verifyIdToken(bearerToken);
       verifiedUid = decoded.uid || null;
-      verifiedEmail = String(decoded.email ?? '').trim().toLowerCase();
-    } catch {
+      verifiedAuthEmail = String(decoded.email ?? '').trim().toLowerCase();
+    } catch (err: unknown) {
+      console.warn('[Cliente Email Change] Falha ao validar Bearer token:', {
+        errorCode:
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code ?? '')
+            : 'INVALID_TOKEN',
+      });
       return {
         ok: false,
         status: 401,
@@ -1971,8 +2060,26 @@ async function resolveEmailChangeCaller(req: express.Request): Promise<
   const bodyCurrentEmail = String(req.body?.currentEmail ?? '')
     .trim()
     .toLowerCase();
-  const currentEmail = verifiedEmail || bodyCurrentEmail;
-  if (!currentEmail || !EMAIL_CHANGE_REGEX.test(currentEmail)) {
+  const bodyAuthEmail = String(req.body?.currentAuthEmail ?? '')
+    .trim()
+    .toLowerCase();
+
+  const verifiedIsScoped =
+    Boolean(verifiedAuthEmail) && isPortalScopedAuthEmailServer(verifiedAuthEmail);
+
+  const displayEmail =
+    verifiedAuthEmail && !verifiedIsScoped
+      ? verifiedAuthEmail
+      : EMAIL_CHANGE_REGEX.test(bodyCurrentEmail)
+      ? bodyCurrentEmail
+      : verifiedAuthEmail;
+
+  const authEmail =
+    verifiedAuthEmail ||
+    (EMAIL_CHANGE_REGEX.test(bodyAuthEmail) ? bodyAuthEmail : '') ||
+    displayEmail;
+
+  if (!displayEmail || !EMAIL_CHANGE_REGEX.test(displayEmail)) {
     return {
       ok: false,
       status: 400,
@@ -1980,17 +2087,97 @@ async function resolveEmailChangeCaller(req: express.Request): Promise<
     };
   }
 
-  return { ok: true, uid: verifiedUid, email: currentEmail };
+  const authCandidates = Array.from(
+    new Set(
+      [
+        verifiedAuthEmail,
+        bodyAuthEmail,
+        displayEmail,
+        !isPortalScopedAuthEmailServer(displayEmail)
+          ? buildClienteScopedAuthEmailServer(displayEmail)
+          : '',
+      ].filter((v) => v && EMAIL_CHANGE_REGEX.test(v))
+    )
+  );
+
+  return {
+    ok: true,
+    uid: verifiedUid,
+    displayEmail,
+    authEmail,
+    authCandidates,
+  };
+}
+
+interface PendingEmailChangeMigration {
+  oldUid: string;
+  oldIdToken: string;
+  newUid: string;
+  newAuthEmail: string;
+  expiresAt: number;
+}
+
+const pendingEmailChangeMigrations = new Map<string, PendingEmailChangeMigration>();
+
+function prunePendingEmailChangeMigrations(): void {
+  const now = Date.now();
+  for (const [k, entry] of pendingEmailChangeMigrations.entries()) {
+    if (now > entry.expiresAt) {
+      pendingEmailChangeMigrations.delete(k);
+    }
+  }
+}
+
+async function lookupFirestoreAccountEmailIndex(
+  email: string
+): Promise<{ exists: boolean; hasClientePortal: boolean } | null> {
+  const clean = String(email ?? '').trim().toLowerCase();
+  if (!clean || !adminProjectId) return null;
+  const emailHash = crypto
+    .createHash('sha256')
+    .update(`btmfood-account-email-v1::${clean}`)
+    .digest('hex');
+  try {
+    const resp = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(adminProjectId)}/databases/(default)/documents/accountEmails/${encodeURIComponent(emailHash)}`,
+      { method: 'GET', signal: AbortSignal.timeout(5000) }
+    );
+    if (resp.status === 404) {
+      return { exists: false, hasClientePortal: false };
+    }
+    if (!resp.ok) return null;
+    const doc = (await resp.json().catch(() => null)) as {
+      fields?: {
+        exists?: { booleanValue?: boolean };
+        portals?: {
+          mapValue?: {
+            fields?: Record<string, { booleanValue?: boolean }>;
+          };
+        };
+      };
+    } | null;
+    const exists = doc?.fields?.exists?.booleanValue === true;
+    const hasClientePortal =
+      doc?.fields?.portals?.mapValue?.fields?.CLIENTE?.booleanValue === true;
+    return { exists, hasClientePortal };
+  } catch {
+    return null;
+  }
 }
 
 async function isEmailRegisteredInAnotherAccount(
   newEmail: string,
-  excludeUid: string
-): Promise<boolean> {
+  excludeUid: string,
+  currentDisplayEmail: string,
+  callerUsesScopedAlias: boolean
+): Promise<{ taken: boolean; useScopedTarget: boolean }> {
+  let primaryTakenByOther = false;
+  const scopedCandidate = buildClienteScopedAuthEmailServer(newEmail);
+
   try {
     const existingFb = await adminAuth.getUserByEmail(newEmail);
     if (existingFb && existingFb.uid !== excludeUid) {
-      return true;
+      primaryTakenByOther = true;
     }
   } catch (err: unknown) {
     const errCode =
@@ -2004,6 +2191,32 @@ async function isEmailRegisteredInAnotherAccount(
     }
   }
 
+  try {
+    const existingScoped = await adminAuth.getUserByEmail(scopedCandidate);
+    if (existingScoped && existingScoped.uid !== excludeUid) {
+      return { taken: true, useScopedTarget: false };
+    }
+  } catch (err: unknown) {
+    const errCode =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '')
+        : '';
+    if (errCode && errCode !== 'auth/user-not-found') {
+      console.warn('[Cliente Email Change] Falha ao consultar alias no Firebase Auth:', {
+        errorCode: errCode,
+      });
+    }
+  }
+
+  // Consulta também o índice público hash-only accountEmails no Cloud Firestore (funciona mesmo sem Admin SDK IAM)
+  const fsIndex = await lookupFirestoreAccountEmailIndex(newEmail);
+  if (fsIndex?.exists) {
+    if (fsIndex.hasClientePortal) {
+      return { taken: true, useScopedTarget: false };
+    }
+    primaryTakenByOther = true;
+  }
+
   if (process.env.DATABASE_URL || process.env.SQL_HOST) {
     try {
       const [row] = await db
@@ -2011,13 +2224,206 @@ async function isEmailRegisteredInAnotherAccount(
         .from(clientes)
         .where(eq(clientes.email, newEmail))
         .limit(1);
-      if (row) return true;
+      if (row && String(row.email ?? '').trim().toLowerCase() !== currentDisplayEmail) {
+        return { taken: true, useScopedTarget: false };
+      }
     } catch {
       // Ignora se PostgreSQL não estiver ativo
     }
   }
 
-  return false;
+  if (primaryTakenByOther) {
+    if (callerUsesScopedAlias) {
+      // O usuário já utiliza alias exclusivo de Cliente e nenhum outro Cliente usa esse e-mail
+      return { taken: false, useScopedTarget: true };
+    }
+    return { taken: true, useScopedTarget: false };
+  }
+
+  return { taken: false, useScopedTarget: false };
+}
+
+async function updateFirebaseAuthEmailForChange(params: {
+  uid: string;
+  newEmail: string;
+  targetAuthEmail: string;
+  currentPassword: string;
+  freshIdToken: string;
+  callerUsesScopedAlias: boolean;
+}): Promise<
+  | {
+      ok: true;
+      updatedAuthEmail: string;
+      migratedNewUid?: string;
+      migrationFinalizeToken?: string;
+    }
+  | { ok: false; status: number; error: string }
+> {
+  const {
+    uid,
+    newEmail,
+    targetAuthEmail,
+    currentPassword,
+    freshIdToken,
+    callerUsesScopedAlias,
+  } = params;
+
+  // 1) Caminho principal: Firebase Admin SDK (quando configurado com Service Account, mantém o mesmo UID)
+  if (isAdminAuthCredentialConfigured()) {
+    try {
+      await adminAuth.updateUser(uid, {
+        email: targetAuthEmail,
+        emailVerified: true,
+      });
+      return { ok: true, updatedAuthEmail: targetAuthEmail };
+    } catch (err: unknown) {
+      const errCode =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      if (errCode === 'auth/email-already-exists') {
+        return {
+          ok: false,
+          status: 409,
+          error: 'Esse e-mail já está cadastrado em outra conta',
+        };
+      }
+      console.warn('[Cliente Email Change] adminAuth.updateUser falhou, tentando Identity Toolkit:', {
+        projectId: adminProjectId,
+        errorCode: errCode || 'admin-sdk-error',
+        errorMessage: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  const webApiKey = getRuntimeFirebaseApiKey() || firebasePublicApiKey;
+  if (!webApiKey || !freshIdToken) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'Não foi possível concluir a troca de e-mail no servidor agora. Tente novamente.',
+    };
+  }
+
+  // 2) Tentativa direta via Identity Toolkit accounts:update com o idToken recém-autenticado
+  try {
+    const updateResp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:update?key=${encodeURIComponent(webApiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idToken: freshIdToken,
+          email: targetAuthEmail,
+          returnSecureToken: true,
+        }),
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    const body = (await updateResp.json().catch(() => null)) as {
+      email?: string;
+      error?: { message?: string };
+    } | null;
+
+    if (updateResp.ok && body?.email) {
+      return { ok: true, updatedAuthEmail: targetAuthEmail };
+    }
+
+    const code = String(body?.error?.message ?? '')
+      .trim()
+      .split(':')[0];
+    if (code === 'EMAIL_EXISTS') {
+      return {
+        ok: false,
+        status: 409,
+        error: 'Esse e-mail já está cadastrado em outra conta',
+      };
+    }
+
+    // 3) Quando o projeto Firebase exige Verify-Before-Update (OPERATION_NOT_ALLOWED) e não há Service Account IAM,
+    // cria a nova credencial autenticada após o OTP de 4 dígitos e devolve token único para finalizar após sincronizar Firestore.
+    if (code === 'OPERATION_NOT_ALLOWED') {
+      const signUpCandidates =
+        callerUsesScopedAlias && targetAuthEmail === newEmail
+          ? [newEmail, buildClienteScopedAuthEmailServer(newEmail)]
+          : [targetAuthEmail];
+
+      for (const candidateAuthEmail of signUpCandidates) {
+        const signUpResp = await fetch(
+          `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${encodeURIComponent(webApiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: candidateAuthEmail,
+              password: currentPassword,
+              returnSecureToken: true,
+            }),
+            signal: AbortSignal.timeout(8000),
+          }
+        );
+        const signUpBody = (await signUpResp.json().catch(() => null)) as {
+          localId?: string;
+          email?: string;
+          idToken?: string;
+          error?: { message?: string };
+        } | null;
+
+        if (signUpResp.ok && signUpBody?.localId) {
+          prunePendingEmailChangeMigrations();
+          const migrationFinalizeToken = crypto.randomBytes(24).toString('hex');
+          pendingEmailChangeMigrations.set(migrationFinalizeToken, {
+            oldUid: uid,
+            oldIdToken: freshIdToken,
+            newUid: String(signUpBody.localId),
+            newAuthEmail: candidateAuthEmail,
+            expiresAt: Date.now() + 5 * 60_000,
+          });
+          return {
+            ok: true,
+            updatedAuthEmail: candidateAuthEmail,
+            migratedNewUid: String(signUpBody.localId),
+            migrationFinalizeToken,
+          };
+        }
+
+        const signUpCode = String(signUpBody?.error?.message ?? '')
+          .trim()
+          .split(':')[0];
+        if (signUpCode === 'EMAIL_EXISTS') {
+          if (candidateAuthEmail !== signUpCandidates[signUpCandidates.length - 1]) {
+            continue;
+          }
+          return {
+            ok: false,
+            status: 409,
+            error: 'Esse e-mail já está cadastrado em outra conta',
+          };
+        }
+
+        console.error('[Cliente Email Change] Identity Toolkit accounts:signUp falhou:', {
+          status: signUpResp.status,
+          code: signUpCode || 'UNKNOWN',
+        });
+        break;
+      }
+    } else {
+      console.error('[Cliente Email Change] Identity Toolkit accounts:update falhou:', {
+        status: updateResp.status,
+        code: code || 'UNKNOWN',
+      });
+    }
+  } catch (netErr: unknown) {
+    console.error('[Cliente Email Change] Erro de rede ao atualizar e-mail no Identity Toolkit:', {
+      errorMessage: netErr instanceof Error ? netErr.message : String(netErr),
+    });
+  }
+
+  return {
+    ok: false,
+    status: 503,
+    error: 'Não foi possível concluir a troca de e-mail no servidor agora. Tente novamente.',
+  };
 }
 
 app.post('/api/auth/cliente-email-change/request', async (req, res) => {
@@ -2043,10 +2449,10 @@ app.post('/api/auth/cliente-email-change/request', async (req, res) => {
       return;
     }
 
-    if (newEmail === caller.email) {
+    if (newEmail === caller.displayEmail || newEmail === caller.authEmail) {
       res.status(400).json({
         ok: false,
-        error: 'Este já é o e-mail atual da sua conta.',
+        error: 'Esse já é o e-mail da sua conta',
       });
       return;
     }
@@ -2060,7 +2466,7 @@ app.post('/api/auth/cliente-email-change/request', async (req, res) => {
     }
 
     const passCheck = await verifyPasswordWithIdentityToolkit(
-      caller.email,
+      caller.authCandidates,
       currentPassword
     );
     if (!passCheck.ok) {
@@ -2076,14 +2482,17 @@ app.post('/api/auth/cliente-email-change/request', async (req, res) => {
       return;
     }
 
-    const alreadyTaken = await isEmailRegisteredInAnotherAccount(
+    const callerUsesScopedAlias = isPortalScopedAuthEmailServer(passCheck.email);
+    const emailCheck = await isEmailRegisteredInAnotherAccount(
       newEmail,
-      passCheck.uid
+      passCheck.uid,
+      caller.displayEmail,
+      callerUsesScopedAlias
     );
-    if (alreadyTaken) {
+    if (emailCheck.taken) {
       res.status(409).json({
         ok: false,
-        error: 'Este e-mail já está cadastrado em outra conta.',
+        error: 'Esse e-mail já está cadastrado em outra conta',
       });
       return;
     }
@@ -2105,12 +2514,33 @@ app.post('/api/auth/cliente-email-change/request', async (req, res) => {
       clientIp,
     });
 
+    if (!otpResult.ok) {
+      console.error('[Cliente Email Change] Falha ao enviar código OTP:', {
+        newEmail,
+        status: otpResult.status,
+        errorCode: otpResult.errorCode || 'OTP_SEND_FAILED',
+        resendConfigured: otpResult.resendConfigured,
+        error: otpResult.error,
+      });
+      if (otpResult.status === 400 || otpResult.status === 429) {
+        res.status(otpResult.status).json(otpResult);
+        return;
+      }
+      res.status(otpResult.status >= 400 ? otpResult.status : 502).json({
+        ...otpResult,
+        ok: false,
+        sent: false,
+        error: 'Não foi possível enviar agora, tente novamente',
+      });
+      return;
+    }
+
     res.status(otpResult.status).json(otpResult);
   } catch (error: unknown) {
     console.error('[Cliente Email Change Request Error]', error);
     res.status(500).json({
       ok: false,
-      error: 'Não foi possível enviar o código agora. Tente novamente.',
+      error: 'Não foi possível enviar agora, tente novamente',
     });
   }
 });
@@ -2138,10 +2568,10 @@ app.post('/api/auth/cliente-email-change/confirm', async (req, res) => {
       return;
     }
 
-    if (newEmail === caller.email) {
+    if (newEmail === caller.displayEmail || newEmail === caller.authEmail) {
       res.status(400).json({
         ok: false,
-        error: 'Este já é o e-mail atual da sua conta.',
+        error: 'Esse já é o e-mail da sua conta',
       });
       return;
     }
@@ -2155,7 +2585,7 @@ app.post('/api/auth/cliente-email-change/confirm', async (req, res) => {
     }
 
     const passCheck = await verifyPasswordWithIdentityToolkit(
-      caller.email,
+      caller.authCandidates,
       currentPassword
     );
     if (!passCheck.ok) {
@@ -2182,14 +2612,17 @@ app.post('/api/auth/cliente-email-change/confirm', async (req, res) => {
       return;
     }
 
-    const alreadyTaken = await isEmailRegisteredInAnotherAccount(
+    const callerUsesScopedAlias = isPortalScopedAuthEmailServer(passCheck.email);
+    const emailCheck = await isEmailRegisteredInAnotherAccount(
       newEmail,
-      passCheck.uid
+      passCheck.uid,
+      caller.displayEmail,
+      callerUsesScopedAlias
     );
-    if (alreadyTaken) {
+    if (emailCheck.taken) {
       res.status(409).json({
         ok: false,
-        error: 'Este e-mail já está cadastrado em outra conta.',
+        error: 'Esse e-mail já está cadastrado em outra conta',
       });
       return;
     }
@@ -2204,31 +2637,22 @@ app.post('/api/auth/cliente-email-change/confirm', async (req, res) => {
       return;
     }
 
-    try {
-      await adminAuth.updateUser(passCheck.uid, {
-        email: newEmail,
-        emailVerified: true,
-      });
-    } catch (err: unknown) {
-      const errCode =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code ?? '')
-          : '';
-      if (errCode === 'auth/email-already-exists') {
-        res.status(409).json({
-          ok: false,
-          error: 'Este e-mail já está cadastrado em outra conta.',
-        });
-        return;
-      }
-      console.error('[Cliente Email Change] Erro ao atualizar e-mail no Firebase Auth:', {
-        projectId: adminProjectId,
-        credentialConfigured: isAdminAuthCredentialConfigured(),
-        errorCode: errCode || 'admin-sdk-error',
-      });
-      res.status(503).json({
+    const targetAuthEmail = emailCheck.useScopedTarget
+      ? buildClienteScopedAuthEmailServer(newEmail)
+      : newEmail;
+
+    const authUpdate = await updateFirebaseAuthEmailForChange({
+      uid: passCheck.uid,
+      newEmail,
+      targetAuthEmail,
+      currentPassword,
+      freshIdToken: passCheck.idToken,
+      callerUsesScopedAlias,
+    });
+    if (!authUpdate.ok) {
+      res.status(authUpdate.status).json({
         ok: false,
-        error: 'Não foi possível concluir a troca de e-mail no servidor agora. Tente novamente.',
+        error: authUpdate.error,
       });
       return;
     }
@@ -2238,7 +2662,7 @@ app.post('/api/auth/cliente-email-change/confirm', async (req, res) => {
         await db
           .update(clientes)
           .set({ email: newEmail, emailVerificado: true })
-          .where(eq(clientes.email, caller.email));
+          .where(eq(clientes.email, caller.displayEmail));
       } catch {
         // Ignora caso PostgreSQL não esteja ativo no ambiente
       }
@@ -2246,15 +2670,22 @@ app.post('/api/auth/cliente-email-change/confirm', async (req, res) => {
 
     // Avisa o e-mail anterior sobre a alteração (sem bloquear o retorno em caso de falha externa)
     void sendEmailChangedNoticeEmail({
-      to: caller.email,
+      to: caller.displayEmail,
       newEmail,
       nome: nome || undefined,
     }).catch(() => {});
 
     res.json({
       ok: true,
-      oldEmail: caller.email,
+      oldEmail: caller.displayEmail,
       newEmail,
+      updatedAuthEmail: authUpdate.updatedAuthEmail,
+      ...(authUpdate.migratedNewUid
+        ? {
+            migratedNewUid: authUpdate.migratedNewUid,
+            migrationFinalizeToken: authUpdate.migrationFinalizeToken,
+          }
+        : {}),
       message: 'E-mail atualizado com sucesso',
     });
   } catch (error: unknown) {
@@ -2263,6 +2694,70 @@ app.post('/api/auth/cliente-email-change/confirm', async (req, res) => {
       ok: false,
       error: 'Erro ao confirmar a alteração de e-mail. Tente novamente.',
     });
+  }
+});
+
+app.post('/api/auth/cliente-email-change/finalize-migration', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ ok: false, error: 'Origem não autorizada.' });
+    return;
+  }
+  try {
+    prunePendingEmailChangeMigrations();
+    const token = String(req.body?.migrationFinalizeToken ?? '').trim();
+    if (!token) {
+      res.status(400).json({ ok: false, error: 'Token de finalização ausente.' });
+      return;
+    }
+    const entry = pendingEmailChangeMigrations.get(token);
+    if (!entry) {
+      res.status(404).json({ ok: false, error: 'Finalização expirada ou já concluída.' });
+      return;
+    }
+
+    const bearerToken = extractBearerToken(req);
+    if (!bearerToken) {
+      res.status(401).json({ ok: false, error: 'Autenticação obrigatória para finalizar.' });
+      return;
+    }
+    const decoded = await adminAuth.verifyIdToken(bearerToken);
+    if (decoded.uid !== entry.newUid) {
+      res.status(403).json({ ok: false, error: 'Sessão não corresponde à nova credencial.' });
+      return;
+    }
+
+    pendingEmailChangeMigrations.delete(token);
+
+    const webApiKey = getRuntimeFirebaseApiKey() || firebasePublicApiKey;
+    let oldDeleted = false;
+    if (webApiKey && entry.oldIdToken) {
+      try {
+        const delResp = await fetch(
+          `https://identitytoolkit.googleapis.com/v1/accounts:delete?key=${encodeURIComponent(webApiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idToken: entry.oldIdToken }),
+            signal: AbortSignal.timeout(8000),
+          }
+        );
+        oldDeleted = delResp.ok;
+        if (!delResp.ok) {
+          console.warn('[Cliente Email Change] Falha ao remover credencial antiga após migração:', {
+            status: delResp.status,
+          });
+        }
+      } catch (err: unknown) {
+        console.warn('[Cliente Email Change] Erro de rede ao remover credencial antiga:', {
+          errorMessage: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    res.json({ ok: true, oldDeleted });
+  } catch (error: unknown) {
+    console.error('[Cliente Email Change Finalize Error]', error);
+    res.status(500).json({ ok: false, error: 'Erro ao finalizar troca de e-mail.' });
   }
 });
 
