@@ -8655,6 +8655,31 @@ const BtmfoodWorkspace: React.FC = () => {
                 notificacoes={data?.notificacoes ?? []}
                 cupons={data?.cupons ?? []}
                 admSupportCount={0}
+                clienteProfile={
+                  enteredPortal === 'CLIENTE'
+                    ? (() => {
+                        const matchedCliente =
+                          (customSession?.targetId
+                            ? data?.clientes.find(
+                                (c) => c.id === customSession.targetId
+                              )
+                            : undefined) ??
+                          data?.clientes.find(
+                            (c) =>
+                              (c.email || '').trim().toLowerCase() ===
+                              activeUserEmail.trim().toLowerCase()
+                          );
+                        return {
+                          nome:
+                            matchedCliente?.nome ||
+                            activeUserName ||
+                            'Cliente BTMFood',
+                          email: matchedCliente?.email || activeUserEmail || '',
+                          fotoUrl: matchedCliente?.fotoUrl || '',
+                        };
+                      })()
+                    : null
+                }
                 signOutBlocked={
                   enteredPortal === 'ENTREGADOR' &&
                   entregadorHasActiveOrderInRoute
@@ -9333,7 +9358,18 @@ const BtmfoodWorkspace: React.FC = () => {
                 busy={busy || fetching}
                 userEmail={activeUserEmail}
                 userName={activeUserName}
-                userPhotoUrl=""
+                userPhotoUrl={
+                  (
+                    (customSession?.targetId
+                      ? data.clientes.find((c) => c.id === customSession.targetId)
+                      : undefined) ??
+                    data.clientes.find(
+                      (c) =>
+                        (c.email || '').trim().toLowerCase() ===
+                        activeUserEmail.trim().toLowerCase()
+                    )
+                  )?.fotoUrl || ''
+                }
                 customSessionTargetId={customSession?.portal === 'CLIENTE' ? customSession.targetId : null}
                 menuSignal={
                   menuSignal && menuSignal.type !== 'ADM_HOME'

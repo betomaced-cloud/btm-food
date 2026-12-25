@@ -10,6 +10,7 @@ import {
   Bike,
   Bot,
   Briefcase,
+  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -26,6 +27,7 @@ import {
   Loader2,
   LocateFixed,
   Lock,
+  Mail,
   MapPin,
   MessageCircle,
   Mic,
@@ -33,6 +35,7 @@ import {
   Pencil,
   Plus,
   QrCode,
+  RefreshCw,
   Scale,
   Search,
   ShoppingBag,
@@ -48,6 +51,7 @@ import {
 } from 'lucide-react';
 import { PasswordInput } from './PortalChrome.tsx';
 import { CepAddressInput } from './CepAddressFields.tsx';
+import { useAuth } from '../context/AuthContext.tsx';
 import { isAiStudioEditMode } from '../lib/runtime-mode.ts';
 import {
   resolveProductImageUrl,
@@ -243,26 +247,12 @@ function normalizeCityText(raw: string): string {
     .trim();
 }
 
-const LAST_KNOWN_REGION_STORAGE_KEY = 'btm_last_known_region_city_v1';
+const LEGACY_MANUAL_REGION_STORAGE_KEY = 'btm_last_known_region_city_v1';
 
-function readLastKnownRegionCity(): string | null {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = window.localStorage.getItem(LAST_KNOWN_REGION_STORAGE_KEY);
-    const cleaned = String(raw || '').trim();
-    return cleaned.length >= 2 ? cleaned : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeLastKnownRegionCity(city: string): void {
+function clearLegacyManualRegionStorage(): void {
   try {
     if (typeof window === 'undefined') return;
-    const cleaned = city.trim();
-    if (cleaned.length >= 2) {
-      window.localStorage.setItem(LAST_KNOWN_REGION_STORAGE_KEY, cleaned);
-    }
+    window.localStorage.removeItem(LEGACY_MANUAL_REGION_STORAGE_KEY);
   } catch {
     // ignore storage errors
   }
@@ -536,6 +526,7 @@ interface ClienteAppProps {
     cpf: string;
     email: string;
     enderecoPadrao: string;
+    fotoUrl?: string;
     lat?: number;
     lng?: number;
     estradaDeChao?: boolean;
@@ -544,11 +535,12 @@ interface ClienteAppProps {
   onUpdateCliente: (
     id: number,
     payload: {
-      nome: string;
-      telefone: string;
-      cpf: string;
+      nome?: string;
+      telefone?: string;
+      cpf?: string;
       email?: string;
-      enderecoPadrao: string;
+      fotoUrl?: string;
+      enderecoPadrao?: string;
       lat?: number;
       lng?: number;
       estradaDeChao?: boolean;
@@ -571,6 +563,110 @@ interface ClienteAppProps {
 
 const HEAVY_RAIN_DIRT_ROAD_MSG =
   'Está chovendo muito na sua região e sua estrada é de chão. O veículo não consegue chegar aí agora. Tente novamente quando a chuva passar ou escolha outro endereço em Estrada pavimentada.';
+
+const ALLOWED_PROFILE_PHOTO_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]);
+
+function isSafeClientPhotoSrc(src?: string | null): boolean {
+  const s = String(src ?? '').trim();
+  if (!s) return false;
+  return (
+    /^https:\/\//i.test(s) ||
+    /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(s)
+  );
+}
+
+function getClientInitials(name?: string | null): string {
+  const parts = String(name ?? '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'CL';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] || ''}${parts[parts.length - 1][0] || ''}`.toUpperCase();
+}
+
+function estimateDataUrlBytes(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(',');
+  const b64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  return Math.ceil((b64.length * 3) / 4);
+}
+
+function compressProfilePhotoToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const mime = String(file.type || '').toLowerCase();
+    if (!ALLOWED_PROFILE_PHOTO_MIME_TYPES.has(mime)) {
+      reject(
+        new Error('Formato inválido. Envie uma imagem JPG, PNG ou WEBP.')
+      );
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () =>
+      reject(new Error('Não foi possível ler o arquivo selecionado.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () =>
+        reject(
+          new Error('Arquivo inválido. Selecione uma imagem JPG, PNG ou WEBP.')
+        );
+      img.onload = () => {
+        const renderAt = (maxSide: number, quality: number): string => {
+          const scale = Math.min(
+            1,
+            maxSide / Math.max(img.width, img.height, 1)
+          );
+          const width = Math.max(1, Math.round(img.width * scale));
+          const height = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            throw new Error('Não foi possível processar a imagem.');
+          }
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          return canvas.toDataURL('image/jpeg', quality);
+        };
+
+        try {
+          const maxBytes = 195 * 1024; // Abaixo de 200 KB
+          const qualities = [0.86, 0.78, 0.7, 0.62, 0.54, 0.45, 0.36];
+          for (const q of qualities) {
+            const candidate = renderAt(512, q);
+            if (estimateDataUrlBytes(candidate) <= maxBytes) {
+              resolve(candidate);
+              return;
+            }
+          }
+          for (const side of [384, 320, 256]) {
+            for (const q of [0.74, 0.6, 0.48]) {
+              const candidate = renderAt(side, q);
+              if (estimateDataUrlBytes(candidate) <= maxBytes) {
+                resolve(candidate);
+                return;
+              }
+            }
+          }
+          resolve(renderAt(256, 0.45));
+        } catch (err) {
+          reject(
+            err instanceof Error
+              ? err
+              : new Error('Erro ao comprimir a foto de perfil.')
+          );
+        }
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 const StoreSquarePhoto: React.FC<{
   src: string;
@@ -703,6 +799,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   busy,
   userEmail,
   userName,
+  userPhotoUrl = '',
   customSessionTargetId = null,
   menuSignal = null,
   isGuestMode = false,
@@ -808,24 +905,18 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   const [gpsStatus, setGpsStatus] = useState<
     'requesting' | 'granted' | 'denied' | 'simulated'
   >('requesting');
-  const [selectedCityFilter, setSelectedCityFilter] = useState<string>('');
   const [gpsDetectedCity, setGpsDetectedCity] = useState<string | null>(null);
-  const [lastKnownRegionCity, setLastKnownRegionCity] = useState<string | null>(() =>
-    readLastKnownRegionCity()
-  );
   const [outsideAddressConfirmModal, setOutsideAddressConfirmModal] = useState<{
     currentCity: string;
     deliveryCity: string;
     orderStatus: 'AGUARDANDO_CONFIRMACAO' | 'NOVO';
   } | null>(null);
-  const selectedCityFilterRef = useRef<string>('');
-  const manualRegionSelectedRef = useRef<boolean>(false);
   const gpsDetectedCityRef = useRef<string | null>(null);
   const visibleLojasRef = useRef<Loja[]>(visibleLojas);
   const customEnderecoRef = useRef<string>(customEndereco);
   useEffect(() => {
-    selectedCityFilterRef.current = selectedCityFilter;
-  }, [selectedCityFilter]);
+    clearLegacyManualRegionStorage();
+  }, []);
   useEffect(() => {
     gpsDetectedCityRef.current = gpsDetectedCity;
   }, [gpsDetectedCity]);
@@ -840,8 +931,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     const cleaned = String(city || '').trim();
     if (!cleaned) return;
     setGpsDetectedCity(cleaned);
-    setLastKnownRegionCity(cleaned);
-    writeLastKnownRegionCity(cleaned);
   }, []);
 
   const [destinoCoords, setDestinoCoords] = useState<{
@@ -890,6 +979,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     cpf: '',
   });
   const [copiedCode, setCopiedCode] = useState(false);
+  const { requestClienteEmailChangeOtp, confirmClienteEmailChange } = useAuth();
   const [profileForm, setProfileForm] = useState({
     nome: '',
     telefone: '',
@@ -900,11 +990,26 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   });
   const [profilePinCoords, setProfilePinCoords] =
     useState<PinCoords>(ALEGRE_ES_CENTER);
-  const [profilePinConfirmed, setProfilePinConfirmed] = useState(false);
-  const [profilePinSource, setProfilePinSource] = useState<
-    'gps' | 'cep' | 'address' | 'pin' | null
-  >(null);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileSuccessMsg, setProfileSuccessMsg] = useState<string | null>(null);
+  const [profilePhotoPreview, setProfilePhotoPreview] = useState<string>(
+    userPhotoUrl || ''
+  );
+  const [profilePhotoBusy, setProfilePhotoBusy] = useState(false);
+  const [profilePhotoError, setProfilePhotoError] = useState<string | null>(null);
+  const [profilePhotoMenuOpen, setProfilePhotoMenuOpen] = useState(false);
+  const profilePhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const [emailChangeModalOpen, setEmailChangeModalOpen] = useState(false);
+  const [emailChangeStep, setEmailChangeStep] = useState<'credentials' | 'code'>(
+    'credentials'
+  );
+  const [emailChangeNewEmail, setEmailChangeNewEmail] = useState('');
+  const [emailChangePassword, setEmailChangePassword] = useState('');
+  const [emailChangeCode, setEmailChangeCode] = useState('');
+  const [emailChangeChallengeToken, setEmailChangeChallengeToken] = useState('');
+  const [emailChangeCooldown, setEmailChangeCooldown] = useState(0);
+  const [emailChangeBusy, setEmailChangeBusy] = useState(false);
+  const [emailChangeError, setEmailChangeError] = useState<string | null>(null);
   const [checkoutCpfError, setCheckoutCpfError] = useState<string | null>(null);
   const [pendingVerify, setPendingVerify] =
     useState<PendingEmailVerification | null>(null);
@@ -1221,11 +1326,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           };
           setClientGpsCoords(coords);
           if (
-            !manualRegionSelectedRef.current &&
-            !selectedCityFilterRef.current &&
-            (applyToDestination ||
-              addressModeRef.current === 'GPS' ||
-              !customEnderecoRef.current)
+            applyToDestination ||
+            addressModeRef.current === 'GPS' ||
+            !customEnderecoRef.current
           ) {
             setDestinoCoords(coords);
           }
@@ -1243,7 +1346,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     [detectCityFromCoords, applyDetectedGpsCity]
   );
 
-  // Atualiza GPS automaticamente ao abrir o app; só move destinoCoords se nenhuma cidade manual foi fixada
+  // Atualiza GPS automaticamente ao abrir o app
   useEffect(() => {
     requestClientGps(false);
     if (!navigator.geolocation || typeof navigator.geolocation.watchPosition !== 'function') {
@@ -1257,11 +1360,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           lng: pos.coords.longitude,
         };
         setClientGpsCoords(coords);
-        if (
-          !manualRegionSelectedRef.current &&
-          !selectedCityFilterRef.current &&
-          addressModeRef.current === 'GPS'
-        ) {
+        if (addressModeRef.current === 'GPS') {
           setDestinoCoords(coords);
         }
         setGpsStatus('granted');
@@ -1297,6 +1396,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       return;
     }
     setProfileError(null);
+    setProfileSuccessMsg(null);
+    setProfilePhotoError(null);
+    setProfilePhotoMenuOpen(false);
     if (myCliente) {
       setProfileForm({
         nome: myCliente.nome,
@@ -1306,14 +1408,13 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         enderecoPadrao: myCliente.enderecoPadrao,
         estradaDeChao: Boolean(myCliente.estradaDeChao),
       });
+      setProfilePhotoPreview(myCliente.fotoUrl || userPhotoUrl || '');
       const hasValidSaved = isValidNonZeroCoords(myCliente.lat, myCliente.lng);
       setProfilePinCoords(
         hasValidSaved
           ? { lat: Number(myCliente.lat), lng: Number(myCliente.lng) }
           : clientGpsCoords
       );
-      setProfilePinConfirmed(hasValidSaved);
-      setProfilePinSource(hasValidSaved ? 'address' : null);
     } else {
       setProfileForm({
         nome: userName || '',
@@ -1323,12 +1424,25 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         enderecoPadrao: customEndereco || '',
         estradaDeChao: estradaDeChaoDraft,
       });
+      setProfilePhotoPreview(userPhotoUrl || '');
       setProfilePinCoords(clientGpsCoords);
-      setProfilePinConfirmed(false);
-      setProfilePinSource(null);
     }
     setActiveMenuScreen('perfil');
-  }, [isGuestMode, onRequireLogin, myCliente, userName, userEmail, customEndereco, estradaDeChaoDraft, clientGpsCoords]);
+  }, [isGuestMode, onRequireLogin, myCliente, userName, userEmail, userPhotoUrl, customEndereco, estradaDeChaoDraft, clientGpsCoords]);
+
+  useEffect(() => {
+    if (myCliente?.fotoUrl !== undefined) {
+      setProfilePhotoPreview(myCliente.fotoUrl || '');
+    }
+  }, [myCliente?.fotoUrl]);
+
+  useEffect(() => {
+    if (emailChangeCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setEmailChangeCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [emailChangeCooldown]);
 
   const openEnderecosScreen = useCallback(() => {
     if (isGuestMode) {
@@ -1802,7 +1916,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         setGpsStatus('granted');
         setAddressMode('GPS');
         setSelectedAddressId('');
-        setSelectedCityFilter('');
 
         let resolvedLabel = 'Minha localização atual (GPS)';
         try {
@@ -2066,125 +2179,58 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     return Array.from(set);
   }, [visibleLojas]);
 
-  const availableCities = useMemo(() => {
-    const cityMap = new Map<string, string>();
-    const addCity = (raw?: string | null) => {
-      const cleaned = String(raw || '').trim();
-      const norm = normalizeCityText(cleaned);
-      if (norm.length >= 2 && !cityMap.has(norm)) {
-        cityMap.set(norm, cleaned);
+  const selectedDeliveryCityLabel = useMemo(() => {
+    const selectedAddrText = (
+      customEndereco ||
+      activeCliente?.enderecoPadrao ||
+      ''
+    ).trim();
+    if (addressMode === 'GPS') {
+      const fromGpsAddr = extractCityFromAddressText(
+        customEndereco,
+        visibleLojas
+      );
+      if (fromGpsAddr) return fromGpsAddr;
+      return gpsDetectedCity?.trim() || '';
+    }
+    if (selectedAddrText) {
+      const fromAddr = extractCityFromAddressText(
+        selectedAddrText,
+        visibleLojas
+      );
+      if (fromAddr) return fromAddr;
+      const matchesDefaultAddr =
+        !customEndereco.trim() ||
+        customEndereco.trim() === (activeCliente?.enderecoPadrao || '').trim();
+      if (matchesDefaultAddr && activeCliente?.cidade?.trim()) {
+        return activeCliente.cidade.trim();
       }
-    };
-    for (const loja of visibleLojas) addCity(loja.cidade);
-    for (const entry of Object.values(REGIONAL_CITY_COORDS)) addCity(entry.label);
-    addCity(gpsDetectedCity);
-    addCity(lastKnownRegionCity);
-    addCity(myCliente?.cidade);
-    return Array.from(cityMap.values()).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  }, [visibleLojas, gpsDetectedCity, lastKnownRegionCity, myCliente?.cidade]);
-
-  const effectiveAutoRegionCity = useMemo(() => {
-    if (gpsDetectedCity?.trim()) return gpsDetectedCity.trim();
-    if (lastKnownRegionCity?.trim()) return lastKnownRegionCity.trim();
-    const fromAddr = extractCityFromAddressText(
-      customEndereco || activeCliente?.enderecoPadrao || '',
-      visibleLojas
-    );
-    if (fromAddr) return fromAddr;
-    if (myCliente?.cidade?.trim()) return myCliente.cidade.trim();
-    return null;
+    }
+    return '';
   }, [
-    gpsDetectedCity,
-    lastKnownRegionCity,
+    addressMode,
     customEndereco,
     activeCliente?.enderecoPadrao,
+    activeCliente?.cidade,
     visibleLojas,
-    myCliente?.cidade,
+    gpsDetectedCity,
   ]);
 
-  const handleSelectCityFilter = useCallback(
-    (cityLabel: string) => {
-      const trimmed = cityLabel.trim();
-      setSelectedCityFilter(trimmed);
-      if (!trimmed) {
-        manualRegionSelectedRef.current = false;
-        if (activeSavedAddress && isValidNonZeroCoords(activeSavedAddress.lat, activeSavedAddress.lng)) {
-          setDestinoCoords({ lat: activeSavedAddress.lat, lng: activeSavedAddress.lng });
-        } else if (activeCliente && isValidNonZeroCoords(activeCliente.lat, activeCliente.lng)) {
-          setDestinoCoords({ lat: activeCliente.lat, lng: activeCliente.lng });
-        } else if (gpsStatus === 'granted') {
-          setDestinoCoords(clientGpsCoords);
-        }
-        if (gpsStatus !== 'granted') {
-          requestClientGps(false);
-        }
-        setQuoteCheckTick((t) => t + 1);
-        return;
-      }
-      manualRegionSelectedRef.current = true;
-      setLastKnownRegionCity(trimmed);
-      writeLastKnownRegionCity(trimmed);
-      const resolved = resolveCoordsForAddressText(
-        trimmed,
-        visibleLojas,
-        destinoCoords,
-        { allowCityFallbackWhenCoordsValid: true }
-      );
-      if (resolved.matched && isValidNonZeroCoords(resolved.lat, resolved.lng)) {
-        setDestinoCoords({ lat: resolved.lat, lng: resolved.lng });
-      }
-      setQuoteCheckTick((t) => t + 1);
-    },
-    [
-      activeSavedAddress,
-      activeCliente,
-      gpsStatus,
-      clientGpsCoords,
-      requestClientGps,
-      visibleLojas,
-      destinoCoords,
-    ]
-  );
-
   const activeAddressCityNorm = useMemo(() => {
-    if (selectedCityFilter.trim()) {
-      return normalizeCityText(selectedCityFilter);
+    if (selectedDeliveryCityLabel) {
+      return normalizeCityText(selectedDeliveryCityLabel);
     }
     if (gpsDetectedCity?.trim()) {
       return normalizeCityText(gpsDetectedCity);
     }
-    if (lastKnownRegionCity?.trim()) {
-      return normalizeCityText(lastKnownRegionCity);
-    }
-    const cityHint = extractCityFromAddressText(customEndereco, visibleLojas);
-    if (cityHint) return normalizeCityText(cityHint);
-    if (myCliente?.cidade?.trim()) return normalizeCityText(myCliente.cidade);
     return '';
-  }, [
-    selectedCityFilter,
-    gpsDetectedCity,
-    lastKnownRegionCity,
-    customEndereco,
-    visibleLojas,
-    myCliente?.cidade,
-  ]);
+  }, [selectedDeliveryCityLabel, gpsDetectedCity]);
 
   const activeRegionDisplayLabel = useMemo(() => {
-    if (selectedCityFilter.trim()) return selectedCityFilter.trim();
+    if (selectedDeliveryCityLabel) return selectedDeliveryCityLabel;
     if (gpsDetectedCity?.trim()) return gpsDetectedCity.trim();
-    if (lastKnownRegionCity?.trim()) return lastKnownRegionCity.trim();
-    const fromAddr = extractCityFromAddressText(customEndereco, visibleLojas);
-    if (fromAddr) return fromAddr;
-    if (myCliente?.cidade?.trim()) return myCliente.cidade.trim();
     return customEndereco || 'sua região atual';
-  }, [
-    selectedCityFilter,
-    gpsDetectedCity,
-    lastKnownRegionCity,
-    customEndereco,
-    visibleLojas,
-    myCliente?.cidade,
-  ]);
+  }, [selectedDeliveryCityLabel, gpsDetectedCity, customEndereco]);
 
   // Chave estável da origem atual do cliente + coordenadas individuais de cada loja
   const currentOriginRouteKey = useMemo(() => {
@@ -2332,37 +2378,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     storeRoutesLoading,
   ]);
 
-  const deliveryAddressCityNorm = useMemo(() => {
-    const cityHint = extractCityFromAddressText(
-      customEndereco || activeCliente?.enderecoPadrao || '',
-      visibleLojas
-    );
-    if (cityHint) return normalizeCityText(cityHint);
-    if (activeCliente?.cidade?.trim()) {
-      return normalizeCityText(activeCliente.cidade);
-    }
-    return '';
-  }, [customEndereco, activeCliente?.enderecoPadrao, activeCliente?.cidade, visibleLojas]);
-
   const matchesUserRegion = useCallback(
     (item: { loja: Loja; distKm: number | null; routeLoading: boolean }) => {
       const storeCityRaw = (item.loja.cidade || '').trim();
-      const selectedCityRaw = selectedCityFilter.trim();
-      if (selectedCityRaw) {
-        if (!storeCityRaw) return false;
-        return areSameCity(storeCityRaw, selectedCityRaw);
-      }
       if (activeAddressCityNorm && storeCityRaw) {
         if (!areSameCity(storeCityRaw, activeAddressCityNorm)) {
           return false;
-        }
-        // Se a região automática (GPS/última conhecida) for diferente do endereço salvo,
-        // mantém as lojas da região atual visíveis sem depender da distância do outro endereço.
-        if (
-          deliveryAddressCityNorm &&
-          !areSameCity(deliveryAddressCityNorm, activeAddressCityNorm)
-        ) {
-          return true;
         }
       }
       // Enquanto a rota real ainda está calculando, mantém a loja visível exibindo "Calculando frete..."
@@ -2376,13 +2397,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       );
       return item.distKm <= storeMaxKm;
     },
-    [
-      selectedCityFilter,
-      activeAddressCityNorm,
-      deliveryAddressCityNorm,
-      clientMaxRadiusKm,
-      platformRules,
-    ]
+    [activeAddressCityNorm, clientMaxRadiusKm, platformRules]
   );
 
   const lojasBaseDentroRaio = useMemo(
@@ -3750,9 +3765,193 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   };
 
 
+  const handleProfilePhotoFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setProfilePhotoError(null);
+    setProfilePhotoMenuOpen(false);
+
+    const previousPhoto = profilePhotoPreview;
+    setProfilePhotoBusy(true);
+    try {
+      const compressedDataUrl = await compressProfilePhotoToDataUrl(file);
+      setProfilePhotoPreview(compressedDataUrl);
+      if (myCliente) {
+        await apiFetch<Cliente>(`/api/clientes/${myCliente.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ fotoUrl: compressedDataUrl }),
+        });
+        await onRefresh();
+        onNotify?.('ok', 'Foto de perfil atualizada!');
+      }
+    } catch (err: unknown) {
+      setProfilePhotoPreview(previousPhoto);
+      setProfilePhotoError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível salvar a foto de perfil.'
+      );
+    } finally {
+      setProfilePhotoBusy(false);
+    }
+  };
+
+  const handleRemoveProfilePhoto = async () => {
+    setProfilePhotoError(null);
+    setProfilePhotoMenuOpen(false);
+    const previousPhoto = profilePhotoPreview;
+    setProfilePhotoPreview('');
+    if (!myCliente) return;
+
+    setProfilePhotoBusy(true);
+    try {
+      await apiFetch<Cliente>(`/api/clientes/${myCliente.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ fotoUrl: '' }),
+      });
+      await onRefresh();
+      onNotify?.('ok', 'Foto de perfil removida.');
+    } catch (err: unknown) {
+      setProfilePhotoPreview(previousPhoto);
+      setProfilePhotoError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível remover a foto agora.'
+      );
+    } finally {
+      setProfilePhotoBusy(false);
+    }
+  };
+
+  const openEmailChangeModal = () => {
+    setEmailChangeStep('credentials');
+    setEmailChangeNewEmail('');
+    setEmailChangePassword('');
+    setEmailChangeCode('');
+    setEmailChangeChallengeToken('');
+    setEmailChangeCooldown(0);
+    setEmailChangeError(null);
+    setEmailChangeModalOpen(true);
+  };
+
+  const handleRequestEmailChangeCode = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setEmailChangeError(null);
+    const currentEmailClean = (myCliente?.email || userEmail || profileForm.email)
+      .trim()
+      .toLowerCase();
+    const newEmailClean = emailChangeNewEmail.trim().toLowerCase();
+
+    if (!newEmailClean || !isValidEmail(newEmailClean)) {
+      setEmailChangeError('Digite um novo e-mail válido.');
+      return;
+    }
+    if (newEmailClean === currentEmailClean) {
+      setEmailChangeError('Este já é o e-mail atual da sua conta.');
+      return;
+    }
+    if (!emailChangePassword) {
+      setEmailChangeError('Digite sua senha atual para continuar.');
+      return;
+    }
+
+    setEmailChangeBusy(true);
+    try {
+      const res = await requestClienteEmailChangeOtp({
+        currentEmail: currentEmailClean,
+        newEmail: newEmailClean,
+        currentPassword: emailChangePassword,
+      });
+      if (!res.ok) {
+        if (res.retryAfterSeconds && res.retryAfterSeconds > 0) {
+          setEmailChangeCooldown(res.retryAfterSeconds);
+        }
+        setEmailChangeError(
+          res.error || 'Não foi possível enviar o código de confirmação.'
+        );
+        return;
+      }
+      setEmailChangeChallengeToken(res.challengeToken || '');
+      setEmailChangeCooldown(res.resendCooldownSeconds ?? 60);
+      setEmailChangeStep('code');
+      setEmailChangeCode('');
+      setEmailChangeError(null);
+    } finally {
+      setEmailChangeBusy(false);
+    }
+  };
+
+  const handleConfirmEmailChangeCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setEmailChangeError(null);
+    const cleanCode = emailChangeCode.replace(/\D/g, '').slice(0, 4);
+    if (cleanCode.length !== 4) {
+      setEmailChangeError('Digite o código de 4 dígitos enviado para o novo e-mail.');
+      return;
+    }
+
+    const currentEmailClean = (myCliente?.email || userEmail || profileForm.email)
+      .trim()
+      .toLowerCase();
+    const newEmailClean = emailChangeNewEmail.trim().toLowerCase();
+
+    setEmailChangeBusy(true);
+    try {
+      const res = await confirmClienteEmailChange({
+        clienteId: myCliente?.id ?? null,
+        currentEmail: currentEmailClean,
+        newEmail: newEmailClean,
+        currentPassword: emailChangePassword,
+        code: cleanCode,
+        challengeToken: emailChangeChallengeToken || undefined,
+        nome: myCliente?.nome || userName || undefined,
+      });
+      if (!res.ok) {
+        setEmailChangeError(
+          res.error || 'Código incorreto ou vencido. Verifique e tente novamente.'
+        );
+        return;
+      }
+
+      const confirmedEmail = res.newEmail || newEmailClean;
+      setProfileForm((f) => ({ ...f, email: confirmedEmail }));
+      setEmailChangeModalOpen(false);
+      setEmailChangePassword('');
+      setEmailChangeCode('');
+      setProfileSuccessMsg('E-mail atualizado com sucesso');
+      onNotify?.('ok', 'E-mail atualizado com sucesso');
+      await onRefresh();
+    } finally {
+      setEmailChangeBusy(false);
+    }
+  };
+
   const handleProfileSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileError(null);
+    setProfileSuccessMsg(null);
+
+    if (myCliente) {
+      if (!profileForm.telefone.trim() || !profileForm.enderecoPadrao.trim()) {
+        setProfileError('Preencha telefone e endereço.');
+        return;
+      }
+      const updated = await onUpdateCliente(myCliente.id, {
+        telefone: profileForm.telefone.trim(),
+        enderecoPadrao: profileForm.enderecoPadrao.trim(),
+        estradaDeChao: Boolean(myCliente.estradaDeChao),
+        cidadeCapital: false,
+      });
+      if (updated) {
+        setCustomEndereco(updated.enderecoPadrao);
+        setProfileError(null);
+        setActiveMenuScreen('none');
+      }
+      return;
+    }
 
     if (
       !profileForm.nome.trim() ||
@@ -3778,8 +3977,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     }
 
     const duplicate = data.clientes.some(
-      (c) =>
-        c.id !== myCliente?.id && stripDocumentDigits(c.cpf) === cpfDigits
+      (c) => stripDocumentDigits(c.cpf) === cpfDigits
     );
     if (duplicate) {
       setProfileError('Este CPF já está cadastrado');
@@ -3787,45 +3985,26 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     }
 
     const formattedCpf = maskCpf(cpfDigits);
-
-    if (myCliente) {
-      const updated = await onUpdateCliente(myCliente.id, {
-        nome: profileForm.nome.trim(),
-        telefone: profileForm.telefone.trim(),
-        cpf: formattedCpf,
-        email: emailClean,
-        enderecoPadrao: profileForm.enderecoPadrao.trim(),
-        lat: profilePinCoords.lat,
-        lng: profilePinCoords.lng,
-        estradaDeChao: Boolean(myCliente.estradaDeChao),
-        cidadeCapital: false,
-      });
-      if (updated) {
-        setCustomEndereco(updated.enderecoPadrao);
-        setProfileError(null);
-        setActiveMenuScreen('none');
-      }
-    } else {
-      const created = await onCreateCliente({
-        nome: profileForm.nome.trim(),
-        telefone: profileForm.telefone.trim(),
-        cpf: formattedCpf,
-        email: emailClean,
-        enderecoPadrao: profileForm.enderecoPadrao.trim(),
-        lat: profilePinCoords.lat,
-        lng: profilePinCoords.lng,
-        estradaDeChao: profileForm.estradaDeChao,
-        cidadeCapital: false,
-      });
-      if (created && created.id) {
-        setSelectedClienteId(created.id);
-        setCustomEndereco(created.enderecoPadrao);
-        setEstradaDeChaoDraft(Boolean(created.estradaDeChao));
-        setCidadeCapitalDraft(false);
-        setQuoteCheckTick((t) => t + 1);
-        setProfileError(null);
-        setActiveMenuScreen('none');
-      }
+    const created = await onCreateCliente({
+      nome: profileForm.nome.trim(),
+      telefone: profileForm.telefone.trim(),
+      cpf: formattedCpf,
+      email: emailClean,
+      ...(profilePhotoPreview ? { fotoUrl: profilePhotoPreview } : {}),
+      enderecoPadrao: profileForm.enderecoPadrao.trim(),
+      lat: profilePinCoords.lat,
+      lng: profilePinCoords.lng,
+      estradaDeChao: profileForm.estradaDeChao,
+      cidadeCapital: false,
+    });
+    if (created && created.id) {
+      setSelectedClienteId(created.id);
+      setCustomEndereco(created.enderecoPadrao);
+      setEstradaDeChaoDraft(Boolean(created.estradaDeChao));
+      setCidadeCapitalDraft(false);
+      setQuoteCheckTick((t) => t + 1);
+      setProfileError(null);
+      setActiveMenuScreen('none');
     }
   };
 
@@ -3936,10 +4115,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         : 1;
 
     const resolvedCustomerCity =
-      selectedCityFilter.trim() ||
       (addressMode === 'GPS' ? (gpsDetectedCity || '').trim() : '') ||
       extractCityFromAddressText(endereco, visibleLojas) ||
       activeCliente.cidade?.trim() ||
+      (gpsDetectedCity || '').trim() ||
       '';
     const currentStoreCity = (currentLoja.cidade || '').trim();
     if (
@@ -4832,37 +5011,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             <ChevronDown className="w-4 h-4 text-[#FF6A00] shrink-0 group-hover:translate-y-0.5 transition-transform" />
           </button>
 
-          {!isGuestMode && (
-            <div className="flex items-center justify-start">
-              <div className="relative inline-flex items-center max-w-full h-8 pl-3 pr-2.5 rounded-full bg-white hover:bg-[#FFF8F3] border border-[#FFD6BA] hover:border-[#FF6A00] text-xs font-bold text-neutral-800 transition-colors">
-                <span className="inline-flex items-center gap-1.5 min-w-0 pointer-events-none select-none">
-                  <span className="truncate">
-                    {selectedCityFilter.trim()
-                      ? `Minha região · ${selectedCityFilter.trim()}`
-                      : effectiveAutoRegionCity
-                      ? `Minha região · ${effectiveAutoRegionCity}`
-                      : 'Minha região'}
-                  </span>
-                  <ChevronDown className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
-                </span>
-                <select
-                  aria-label="Selecionar cidade"
-                  value={selectedCityFilter}
-                  onChange={(e) => handleSelectCityFilter(e.target.value)}
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                >
-                  <option value="">
-                    {effectiveAutoRegionCity
-                      ? `Minha região · ${effectiveAutoRegionCity}`
-                      : 'Minha região'}
-                  </option>
-                  {availableCities.map((city) => (
-                    <option key={city} value={city}>
-                      {city}
-                    </option>
-                  ))}
-                </select>
-              </div>
+          {!isGuestMode && gpsDetectedCity?.trim() && (
+            <div className="flex items-center justify-start px-1">
+              <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 select-none">
+                <MapPin className="w-3.5 h-3.5 text-[#FF6A00] shrink-0" />
+                <span>Você está em {gpsDetectedCity.trim()}</span>
+              </p>
             </div>
           )}
         </div>
@@ -5723,13 +5877,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   <h2 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-neutral-900 [text-wrap:balance]">
                     Nenhuma loja atende esse endereço ainda
                   </h2>
-                  <p className="text-sm sm:text-base font-semibold text-[#FF6A00]">
-                    Ainda não temos restaurantes na sua região, mas já já chegamos!
-                  </p>
                   <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed">
-                    {customEndereco
-                      ? `Endereço atual: ${customEndereco}. Escolha outra cidade, troque o endereço ou use sua localização GPS.`
-                      : 'Escolha outra cidade, troque o endereço ou use sua localização GPS para ver as lojas disponíveis.'}
+                    Ainda não temos restaurantes na sua região, mas já já chegamos! Toque em Trocar endereço ou use sua localização GPS.
                   </p>
                 </div>
 
@@ -5757,27 +5906,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       {gpsLocatingNow ? 'Localizando GPS...' : 'Usar minha localização'}
                     </span>
                   </button>
-
-                  <div className="relative min-w-[210px]">
-                    <select
-                      aria-label="Escolher outra cidade"
-                      value={selectedCityFilter}
-                      onChange={(e) => handleSelectCityFilter(e.target.value)}
-                      className="w-full min-h-[44px] pl-4 pr-10 rounded-xl bg-neutral-50 hover:bg-neutral-100 border border-neutral-300 focus:border-[#FF6A00] focus:outline-none text-sm font-bold text-neutral-800 appearance-none cursor-pointer transition-colors"
-                    >
-                      <option value="">
-                        {gpsDetectedCity
-                          ? `Usar GPS · ${gpsDetectedCity}`
-                          : 'Selecionar outra cidade'}
-                      </option>
-                      {availableCities.map((city) => (
-                        <option key={city} value={city}>
-                          {city}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="pointer-events-none w-4 h-4 text-neutral-500 absolute right-3.5 top-1/2 -translate-y-1/2" />
-                  </div>
                 </div>
               </section>
 
@@ -6364,26 +6492,39 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             </div>
 
             {activeCliente && (
-              <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl px-3 py-2.5 space-y-1">
-                <p className="text-xs sm:text-sm font-extrabold text-neutral-900">
-                  Cliente: {activeCliente.nome}
-                  {activeCliente.cpf ? ` (${activeCliente.cpf})` : ''}
-                </p>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold">
-                  <span
-                    className={
-                      activeClienteHasValidCpf
-                        ? 'text-emerald-700'
-                        : 'text-red-600'
-                    }
-                  >
-                    {activeClienteHasValidCpf
-                      ? `CPF verificado: ${activeCliente.cpf}`
-                      : 'CPF obrigatório para pedir'}
-                  </span>
-                  <span className="text-neutral-600 truncate max-w-[180px]">
-                    {activeCliente.email}
-                  </span>
+              <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl px-3 py-2.5 flex items-center gap-2.5">
+                {isSafeClientPhotoSrc(activeCliente.fotoUrl) ? (
+                  <img
+                    src={activeCliente.fotoUrl}
+                    alt={activeCliente.nome || 'Foto do cliente'}
+                    className="w-10 h-10 rounded-full object-cover border border-[#FF6A00] shrink-0"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-full bg-[#FFF0E6] border border-[#FF6A00] text-[#FF6A00] text-xs font-extrabold flex items-center justify-center shrink-0">
+                    {getClientInitials(activeCliente.nome)}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-xs sm:text-sm font-extrabold text-neutral-900 truncate">
+                    Cliente: {activeCliente.nome}
+                    {activeCliente.cpf ? ` (${activeCliente.cpf})` : ''}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold">
+                    <span
+                      className={
+                        activeClienteHasValidCpf
+                          ? 'text-emerald-700'
+                          : 'text-red-600'
+                      }
+                    >
+                      {activeClienteHasValidCpf
+                        ? `CPF verificado: ${activeCliente.cpf}`
+                        : 'CPF obrigatório para pedir'}
+                    </span>
+                    <span className="text-neutral-600 truncate max-w-[180px]">
+                      {activeCliente.email}
+                    </span>
+                  </div>
                 </div>
               </div>
             )}
@@ -8757,6 +8898,109 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               onSubmit={handleProfileSave}
               className="p-4 sm:p-5 space-y-3 apk-modal-scroll"
             >
+              {/* Foto de perfil do cliente */}
+              <div className="flex flex-col items-center pt-1 pb-2">
+                <input
+                  ref={profilePhotoInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleProfilePhotoFileChange}
+                  className="hidden"
+                />
+                <div className="relative">
+                  <button
+                    type="button"
+                    disabled={profilePhotoBusy}
+                    onClick={() => {
+                      setProfilePhotoError(null);
+                      if (isSafeClientPhotoSrc(profilePhotoPreview)) {
+                        setProfilePhotoMenuOpen((prev) => !prev);
+                      } else {
+                        profilePhotoInputRef.current?.click();
+                      }
+                    }}
+                    aria-label={
+                      isSafeClientPhotoSrc(profilePhotoPreview)
+                        ? 'Opções da foto de perfil'
+                        : 'Adicionar foto de perfil'
+                    }
+                    className="relative w-24 h-24 rounded-full overflow-hidden border-2 border-[#FF6A00] bg-[#FFF0E6] shadow-sm flex items-center justify-center cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#FF6A00]/40 disabled:opacity-60"
+                  >
+                    {isSafeClientPhotoSrc(profilePhotoPreview) ? (
+                      <img
+                        src={profilePhotoPreview}
+                        alt={profileForm.nome || userName || 'Foto de perfil'}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="text-2xl font-extrabold text-[#FF6A00] tracking-tight select-none">
+                        {getClientInitials(profileForm.nome || userName)}
+                      </span>
+                    )}
+                    {profilePhotoBusy && (
+                      <span className="absolute inset-0 bg-black/40 flex items-center justify-center">
+                        <Loader2 className="w-6 h-6 text-white animate-spin" />
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={profilePhotoBusy}
+                    onClick={() => {
+                      setProfilePhotoError(null);
+                      if (isSafeClientPhotoSrc(profilePhotoPreview)) {
+                        setProfilePhotoMenuOpen((prev) => !prev);
+                      } else {
+                        profilePhotoInputRef.current?.click();
+                      }
+                    }}
+                    aria-label="Alterar foto de perfil"
+                    className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-[#FF6A00] hover:bg-[#E55F00] text-white border-2 border-white shadow-md flex items-center justify-center transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <Camera className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {profilePhotoMenuOpen && isSafeClientPhotoSrc(profilePhotoPreview) && (
+                  <div className="mt-2.5 inline-flex items-center gap-2 bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-1.5 shadow-xs">
+                    <button
+                      type="button"
+                      disabled={profilePhotoBusy}
+                      onClick={() => {
+                        setProfilePhotoMenuOpen(false);
+                        profilePhotoInputRef.current?.click();
+                      }}
+                      className="h-8 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      Trocar foto
+                    </button>
+                    <button
+                      type="button"
+                      disabled={profilePhotoBusy}
+                      onClick={() => void handleRemoveProfilePhoto()}
+                      className="h-8 px-3 rounded-lg bg-white hover:bg-red-50 text-red-600 border border-red-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Remover foto
+                    </button>
+                  </div>
+                )}
+
+                {profilePhotoError && (
+                  <p className="mt-2 text-xs font-bold text-red-600 text-center">
+                    {profilePhotoError}
+                  </p>
+                )}
+              </div>
+
+              {profileSuccessMsg && (
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{profileSuccessMsg}</span>
+                </div>
+              )}
+
               {!myCliente && (
                 <div className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl">
                   Complete seus dados para liberar pedidos com CPF válido.
@@ -8764,57 +9008,119 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               )}
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-neutral-700 block">
-                  Nome
+                <label className="text-xs font-bold text-neutral-700 flex items-center gap-1.5">
+                  <span>Nome</span>
+                  {myCliente && (
+                    <Lock
+                      className="w-3.5 h-3.5 text-neutral-400 shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
                 </label>
                 <input
                   type="text"
-                  required
+                  required={!myCliente}
+                  readOnly={Boolean(myCliente)}
+                  tabIndex={myCliente ? -1 : undefined}
+                  aria-readonly={Boolean(myCliente)}
                   placeholder="Seu nome completo"
                   value={profileForm.nome}
-                  onChange={(e) =>
-                    setProfileForm((f) => ({ ...f, nome: e.target.value }))
+                  onChange={
+                    myCliente
+                      ? undefined
+                      : (e) =>
+                          setProfileForm((f) => ({
+                            ...f,
+                            nome: e.target.value,
+                          }))
                   }
-                  className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                  className={
+                    myCliente
+                      ? 'w-full h-10 px-3 rounded-xl border border-neutral-200 bg-neutral-100 text-neutral-600 text-sm cursor-not-allowed select-none focus:outline-none'
+                      : 'w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]'
+                  }
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-neutral-700 block">
-                  E-mail obrigatório *
+                <label className="text-xs font-bold text-neutral-700 flex items-center gap-1.5">
+                  <span>{myCliente ? 'E-mail' : 'E-mail obrigatório *'}</span>
+                  {myCliente && (
+                    <Lock
+                      className="w-3.5 h-3.5 text-neutral-400 shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
                 </label>
-                <input
-                  type="email"
-                  required
-                  placeholder="seu@email.com"
-                  value={profileForm.email}
-                  onChange={(e) => {
-                    setProfileForm((f) => ({ ...f, email: e.target.value }));
-                    if (profileError) setProfileError(null);
-                  }}
-                  className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
-                />
+                {myCliente ? (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="email"
+                      readOnly
+                      tabIndex={-1}
+                      aria-readonly="true"
+                      value={profileForm.email}
+                      className="min-w-0 flex-1 h-10 px-3 rounded-xl border border-neutral-200 bg-neutral-100 text-neutral-600 text-sm cursor-not-allowed select-none focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={openEmailChangeModal}
+                      className="h-10 px-3 rounded-xl border border-[#FF6A00] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                    >
+                      Alterar e-mail
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    type="email"
+                    required
+                    placeholder="seu@email.com"
+                    value={profileForm.email}
+                    onChange={(e) => {
+                      setProfileForm((f) => ({ ...f, email: e.target.value }));
+                      if (profileError) setProfileError(null);
+                    }}
+                    className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                  />
+                )}
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-neutral-700 block">
-                  CPF obrigatório *
+                <label className="text-xs font-bold text-neutral-700 flex items-center gap-1.5">
+                  <span>{myCliente ? 'CPF' : 'CPF obrigatório *'}</span>
+                  {myCliente && (
+                    <Lock
+                      className="w-3.5 h-3.5 text-neutral-400 shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
                 </label>
                 <input
                   type="text"
                   inputMode="numeric"
                   maxLength={14}
-                  required
+                  required={!myCliente}
+                  readOnly={Boolean(myCliente)}
+                  tabIndex={myCliente ? -1 : undefined}
+                  aria-readonly={Boolean(myCliente)}
                   placeholder="000.000.000-00"
                   value={profileForm.cpf}
-                  onChange={(e) => {
-                    setProfileForm((f) => ({
-                      ...f,
-                      cpf: maskCpf(e.target.value),
-                    }));
-                    if (profileError) setProfileError(null);
-                  }}
-                  className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-mono-num focus:outline-none focus:border-[#FF6A00]"
+                  onChange={
+                    myCliente
+                      ? undefined
+                      : (e) => {
+                          setProfileForm((f) => ({
+                            ...f,
+                            cpf: maskCpf(e.target.value),
+                          }));
+                          if (profileError) setProfileError(null);
+                        }
+                  }
+                  className={
+                    myCliente
+                      ? 'w-full h-10 px-3 rounded-xl border border-neutral-200 bg-neutral-100 text-neutral-600 text-sm font-mono-num cursor-not-allowed select-none focus:outline-none'
+                      : 'w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-mono-num focus:outline-none focus:border-[#FF6A00]'
+                  }
                 />
               </div>
 
@@ -8846,32 +9152,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       enderecoPadrao: nextVal,
                     }))
                   }
-                  onLocationResolved={({ lat, lng, source }) => {
+                  onLocationResolved={({ lat, lng }) => {
                     if (!isValidNonZeroCoords(lat, lng)) return;
                     setProfilePinCoords({ lat, lng });
-                    setProfilePinConfirmed(true);
-                    setProfilePinSource(source);
-                  }}
-                />
-                <AddressPinMap
-                  value={profilePinCoords}
-                  pinLabel="Sua casa aqui"
-                  title="Localização exata no mapa"
-                  helperText="Se o endereço cair em local diferente, toque no mapa ou arraste o alfinete até o ponto certo."
-                  realLocationObtained={profilePinConfirmed}
-                  locationSource={profilePinSource}
-                  onRealLocationObtained={(coords) => {
-                    setProfilePinCoords(coords);
-                    setProfilePinConfirmed(true);
-                    setProfilePinSource('gps');
-                  }}
-                  onManualPinChange={(coords) => {
-                    setProfilePinCoords(coords);
-                    setProfilePinConfirmed(true);
-                    setProfilePinSource('pin');
-                  }}
-                  onChange={(coords) => {
-                    setProfilePinCoords(coords);
                   }}
                 />
               </div>
@@ -8955,6 +9238,193 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Alteração de E-mail com Verificação por Código de 4 Dígitos */}
+      {emailChangeModalOpen && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !emailChangeBusy) {
+              setEmailChangeModalOpen(false);
+            }
+          }}
+          className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border-2 border-[#FF6A00] rounded-3xl w-full max-w-sm shadow-2xl overflow-hidden"
+          >
+            <div className="bg-[#FF6A00] text-white px-5 py-4 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Mail className="w-4 h-4 shrink-0" />
+                <h3 className="text-sm sm:text-base font-extrabold truncate">
+                  Alterar e-mail
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={emailChangeBusy}
+                onClick={() => setEmailChangeModalOpen(false)}
+                aria-label="Fechar janela de alteração de e-mail"
+                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {emailChangeStep === 'credentials' ? (
+              <form
+                onSubmit={handleRequestEmailChangeCode}
+                className="p-5 space-y-3.5"
+              >
+                <p className="text-xs font-medium text-neutral-600 leading-relaxed">
+                  Informe o novo e-mail e sua senha atual. Enviaremos um código
+                  de 4 dígitos para confirmar o novo endereço.
+                </p>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-neutral-700 block">
+                    Novo e-mail
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    autoFocus
+                    placeholder="novo@email.com"
+                    value={emailChangeNewEmail}
+                    onChange={(e) => {
+                      setEmailChangeNewEmail(e.target.value);
+                      if (emailChangeError) setEmailChangeError(null);
+                    }}
+                    className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-neutral-700 block">
+                    Senha atual da conta
+                  </label>
+                  <PasswordInput
+                    required
+                    placeholder="Digite sua senha atual"
+                    value={emailChangePassword}
+                    onChange={(e) => {
+                      setEmailChangePassword(e.target.value);
+                      if (emailChangeError) setEmailChangeError(null);
+                    }}
+                  />
+                </div>
+
+                {emailChangeError && (
+                  <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                    {emailChangeError}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={emailChangeBusy}
+                    onClick={() => setEmailChangeModalOpen(false)}
+                    className="flex-1 h-10 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={emailChangeBusy}
+                    className="flex-1 h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {emailChangeBusy && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    )}
+                    Enviar código
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form
+                onSubmit={handleConfirmEmailChangeCode}
+                className="p-5 space-y-3.5"
+              >
+                <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-3 text-center space-y-1">
+                  <p className="text-xs font-bold text-neutral-800">
+                    Código enviado para:
+                  </p>
+                  <p className="text-xs font-extrabold text-[#FF6A00] break-all">
+                    {emailChangeNewEmail.trim().toLowerCase()}
+                  </p>
+                  <p className="text-[11px] font-medium text-neutral-500">
+                    Digite o código de 4 dígitos abaixo. Ele vale por 10 minutos.
+                  </p>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-neutral-700 block text-center">
+                    Código de confirmação
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    required
+                    autoFocus
+                    placeholder="0000"
+                    value={emailChangeCode}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+                      setEmailChangeCode(digits);
+                      if (emailChangeError) setEmailChangeError(null);
+                    }}
+                    className="w-full h-12 px-4 rounded-xl border-2 border-[#FFD6BA] bg-white text-center text-2xl font-extrabold font-mono-num tracking-[0.45em] text-[#FF6A00] focus:outline-none focus:border-[#FF6A00]"
+                  />
+                </div>
+
+                {emailChangeError && (
+                  <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                    {emailChangeError}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={emailChangeBusy || emailChangeCode.length !== 4}
+                  className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {emailChangeBusy && (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  )}
+                  Confirmar alteração
+                </button>
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={emailChangeBusy}
+                    onClick={() => {
+                      setEmailChangeStep('credentials');
+                      setEmailChangeError(null);
+                    }}
+                    className="text-xs font-bold text-neutral-500 hover:text-neutral-800 cursor-pointer disabled:opacity-50"
+                  >
+                    Voltar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={emailChangeBusy || emailChangeCooldown > 0}
+                    onClick={() => void handleRequestEmailChangeCode()}
+                    className="text-xs font-extrabold text-[#FF6A00] hover:text-[#E55F00] inline-flex items-center gap-1 cursor-pointer disabled:text-neutral-400 disabled:cursor-not-allowed"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    {emailChangeCooldown > 0
+                      ? `Reenviar código (${emailChangeCooldown}s)`
+                      : 'Reenviar código'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

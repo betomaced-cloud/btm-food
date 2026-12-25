@@ -6588,9 +6588,18 @@ export async function executeFirestoreApi<T = unknown>(
       : callerCliCreate.uid;
 
     const id = generateNumericId();
+    const rawFotoUrl = typeof body.fotoUrl === 'string' ? body.fotoUrl.trim() : '';
+    const validInitFotoUrl =
+      rawFotoUrl &&
+      rawFotoUrl.length <= 290000 &&
+      (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(rawFotoUrl) ||
+        /^https:\/\//i.test(rawFotoUrl))
+        ? rawFotoUrl
+        : undefined;
     const cliente: Cliente = {
       id,
       nome: String(body.nome ?? '').trim(),
+      ...(validInitFotoUrl ? { fotoUrl: validInitFotoUrl } : {}),
       telefone: String(body.telefone ?? '').trim(),
       cpf: cpfRaw,
       email: emailNorm,
@@ -6633,6 +6642,40 @@ export async function executeFirestoreApi<T = unknown>(
     return cliente as T;
   }
 
+  const cliSyncEmailMatch = pathname.match(/^\/api\/clientes\/(\d+)\/sync-verified-email$/);
+  if (cliSyncEmailMatch && method === 'POST') {
+    const id = Number(cliSyncEmailMatch[1]);
+    cachedCallerAuth = null;
+    const caller = await resolveCallerAuthContext();
+    if (!caller.authenticated || (!caller.isAdm && !caller.ownedClienteIds.has(id))) {
+      throw new Error('Acesso negado: você só pode atualizar o seu próprio e-mail.');
+    }
+    const newEmail = String(body.email ?? '').trim().toLowerCase();
+    const authEmailNow = String(auth.currentUser?.email ?? '').trim().toLowerCase();
+    if (!newEmail || !authEmailNow || authEmailNow !== newEmail) {
+      throw new Error('E-mail verificado não confere com a sessão atual.');
+    }
+    const found = await findDocById<Cliente>('clientes', id);
+    if (!found) throw new Error('Cliente não encontrado.');
+    const patch = {
+      email: newEmail,
+      authEmail: newEmail,
+      emailVerificado: true,
+    };
+    await putDoc('clientes', found.docId, patch);
+    const curUid = auth.currentUser?.uid?.trim() || '';
+    if (curUid) {
+      await putDoc('users', curUid, {
+        uid: curUid,
+        email: newEmail,
+        authEmail: newEmail,
+        updatedAt: nowIso(),
+      }).catch(() => {});
+    }
+    cachedCallerAuth = null;
+    return { ...found.data, ...patch } as T;
+  }
+
   const cliMatch = pathname.match(/^\/api\/clientes\/(\d+)$/);
   if (cliMatch && method === 'PATCH') {
     const id = Number(cliMatch[1]);
@@ -6647,7 +6690,12 @@ export async function executeFirestoreApi<T = unknown>(
     delete patch.id;
     delete patch.createdAt;
     if (!caller.isAdm) {
+      delete patch.nome;
+      delete patch.cpf;
       delete patch.email;
+      delete patch.authEmail;
+      delete patch.uid;
+      delete patch.authUid;
       delete patch.saldoCreditos;
       delete patch.saldoBTM;
       delete patch.saldoCarteira;
@@ -6655,6 +6703,20 @@ export async function executeFirestoreApi<T = unknown>(
       delete patch.bloqueado;
       delete patch.estradaDeChaoTravada;
       delete patch.emailVerificado;
+    }
+    if ('fotoUrl' in patch) {
+      const rawFoto = typeof patch.fotoUrl === 'string' ? patch.fotoUrl.trim() : '';
+      if (rawFoto === '') {
+        patch.fotoUrl = '';
+      } else if (
+        rawFoto.length <= 290000 &&
+        (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(rawFoto) ||
+          /^https:\/\//i.test(rawFoto))
+      ) {
+        patch.fotoUrl = rawFoto;
+      } else {
+        throw new Error('Foto de perfil inválida ou acima do tamanho permitido.');
+      }
     }
     await putDoc('clientes', found.docId, patch);
     return { ...found.data, ...patch } as T;
@@ -6677,11 +6739,45 @@ export async function executeFirestoreApi<T = unknown>(
 
   const cliFlagsMatch = pathname.match(/^\/api\/clientes\/(\d+)\/flags$/);
   if (cliFlagsMatch && method === 'PATCH') {
-    await requireAdmCaller('Apenas administradores podem alterar flags de cliente.');
     const id = Number(cliFlagsMatch[1]);
+    const caller = await resolveCallerAuthContext();
+    if (!caller.authenticated || (!caller.isAdm && !caller.ownedClienteIds.has(id))) {
+      throw new Error('Acesso negado: você só pode alterar seu próprio endereço.');
+    }
     const found = await findDocById<Cliente>('clientes', id);
     if (found) {
-      await putDoc('clientes', found.docId, stripUndefined({ ...body }));
+      if (caller.isAdm) {
+        await putDoc('clientes', found.docId, stripUndefined({ ...body }));
+      } else {
+        const safePatch: Record<string, unknown> = {};
+        if (typeof body.enderecoPadrao === 'string') {
+          safePatch.enderecoPadrao = body.enderecoPadrao.trim();
+        }
+        if (Array.isArray(body.enderecosSalvos)) {
+          safePatch.enderecosSalvos = body.enderecosSalvos;
+        }
+        if (typeof body.lat === 'number' && Number.isFinite(body.lat)) {
+          safePatch.lat = body.lat;
+        }
+        if (typeof body.lng === 'number' && Number.isFinite(body.lng)) {
+          safePatch.lng = body.lng;
+        }
+        if (body.estradaDeChao !== undefined) {
+          safePatch.estradaDeChao = found.data.estradaDeChaoTravada
+            ? true
+            : Boolean(body.estradaDeChao);
+        }
+        if (body.cidadeCapital !== undefined) {
+          safePatch.cidadeCapital = Boolean(body.cidadeCapital);
+        }
+        if (typeof body.cidade === 'string') {
+          safePatch.cidade = body.cidade.trim();
+        }
+        if (typeof body.estado === 'string') {
+          safePatch.estado = body.estado.trim().toUpperCase();
+        }
+        await putDoc('clientes', found.docId, safePatch);
+      }
     }
     return { ok: true } as T;
   }

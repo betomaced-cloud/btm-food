@@ -14,7 +14,8 @@ export type ClienteOtpPurpose =
   | 'CLIENTE_LOGIN'
   | 'SIGNUP'
   | 'PASSWORD_RESET'
-  | 'ENTREGADOR_LOGIN';
+  | 'ENTREGADOR_LOGIN'
+  | 'EMAIL_CHANGE';
 
 export const CLIENTE_OTP_LENGTH = 4;
 export const CLIENTE_OTP_TTL_MS = 10 * 60 * 1000; // 10 minutos
@@ -69,6 +70,7 @@ export function normalizeOtpPurpose(raw: unknown): ClienteOtpPurpose {
   if (upper === 'CLIENTE_LOGIN' || upper === 'LOGIN') return 'CLIENTE_LOGIN';
   if (upper === 'PASSWORD_RESET') return 'PASSWORD_RESET';
   if (upper === 'ENTREGADOR_LOGIN') return 'ENTREGADOR_LOGIN';
+  if (upper === 'EMAIL_CHANGE') return 'EMAIL_CHANGE';
   return 'SIGNUP';
 }
 

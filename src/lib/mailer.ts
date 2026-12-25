@@ -595,7 +595,12 @@ async function postResendEmail(params: {
 export async function sendClienteEmailOtpCode(params: {
   to: string;
   code: string;
-  purpose: 'CLIENTE_LOGIN' | 'SIGNUP' | 'PASSWORD_RESET' | 'ENTREGADOR_LOGIN';
+  purpose:
+    | 'CLIENTE_LOGIN'
+    | 'SIGNUP'
+    | 'PASSWORD_RESET'
+    | 'ENTREGADOR_LOGIN'
+    | 'EMAIL_CHANGE';
   portalLabel?: string;
 }): Promise<{
   sent: boolean;
@@ -627,8 +632,12 @@ export async function sendClienteEmailOtpCode(params: {
   const cleanPortalLabel = String(params.portalLabel ?? '').trim();
   const portalSuffix = cleanPortalLabel ? ` (${cleanPortalLabel})` : '';
   const isPasswordReset = params.purpose === 'PASSWORD_RESET';
+  const isEmailChange = params.purpose === 'EMAIL_CHANGE';
+  const useBrandedTemplate = isPasswordReset || isEmailChange;
   const subject = isPasswordReset
     ? 'Recuperação de senha BTMFood'
+    : isEmailChange
+    ? 'Confirme seu novo e-mail BTMFood'
     : params.purpose === 'ENTREGADOR_LOGIN'
     ? `Seu código de acesso BTM Food Entregador é ${cleanCode}`
     : params.purpose === 'CLIENTE_LOGIN'
@@ -636,6 +645,8 @@ export async function sendClienteEmailOtpCode(params: {
     : `Seu código BTMFood é ${cleanCode}`;
   const text = isPasswordReset
     ? `Use o código de 4 dígitos abaixo para recuperar a senha da sua conta no BTMFood:\n\n${cleanCode}\n\nVale por 10 minutos. Não compartilhe com ninguém.`
+    : isEmailChange
+    ? `Use o código de 4 dígitos abaixo para confirmar seu novo e-mail no BTMFood:\n\n${cleanCode}\n\nVale por 10 minutos. Não compartilhe com ninguém.`
     : params.purpose === 'ENTREGADOR_LOGIN'
     ? `Seu código de verificação para entrar no App Entregador BTMFood é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`
     : params.purpose === 'CLIENTE_LOGIN'
@@ -643,13 +654,15 @@ export async function sendClienteEmailOtpCode(params: {
     : `Seu código do BTMFood${portalSuffix} é: ${cleanCode}. Vale por 10 minutos. Não compartilhe com ninguém.`;
   const subtitle = isPasswordReset
     ? 'Use o código de 4 dígitos abaixo para recuperar a senha da sua conta no BTMFood:'
+    : isEmailChange
+    ? 'Use o código de 4 dígitos abaixo para confirmar seu novo e-mail no BTMFood:'
     : params.purpose === 'ENTREGADOR_LOGIN'
     ? `Use o código de ${digitCount} dígitos abaixo para confirmar seu login no App Entregador BTMFood:`
     : params.purpose === 'CLIENTE_LOGIN'
     ? `Digite o código de ${digitCount} dígitos abaixo nas caixinhas do aplicativo BTMFood para entrar no cardápio:`
     : `Use o código de ${digitCount} dígitos abaixo para confirmar seu e-mail e finalizar seu cadastro no BTMFood${portalSuffix}:`;
 
-  const logoHtml = isPasswordReset
+  const logoHtml = useBrandedTemplate
     ? `<div style="text-align:center;margin:0 0 18px;">
         <img src="https://btmfood.com.br/logo-email.png" alt="BTMFood" width="140" style="width:140px;max-width:100%;height:auto;border-radius:16px;display:inline-block;border:0;" />
       </div>`
@@ -657,9 +670,15 @@ export async function sendClienteEmailOtpCode(params: {
 
   const headingHtml = isPasswordReset
     ? 'Recuperação de senha'
+    : isEmailChange
+    ? 'Confirme seu novo e-mail'
     : `Seu código BTMFood é ${safeCode}`;
 
-  const footerHtml = isPasswordReset
+  const footerReason = isEmailChange
+    ? 'Você recebeu este e-mail porque solicitou a alteração de e-mail da sua conta.'
+    : 'Você recebeu este e-mail porque solicitou a recuperação de senha da sua conta.';
+
+  const footerHtml = useBrandedTemplate
     ? `<p style="color:#333333;font-size:13px;line-height:1.5;margin:14px 0 0;text-align:center;">
         Vale por 10 minutos. Não compartilhe com ninguém.
       </p>
@@ -669,7 +688,7 @@ export async function sendClienteEmailOtpCode(params: {
           <a href="https://btmfood.com.br" style="color:#6B7280;text-decoration:none;">www.btmfood.com.br</a>
         </p>
         <p style="margin:0;font-size:11px;line-height:1.4;color:#9CA3AF;">
-          Você recebeu este e-mail porque solicitou a recuperação de senha da sua conta.
+          ${footerReason}
         </p>
       </div>`
     : `<p style="color:#333333;font-size:13px;line-height:1.5;margin:14px 0 0;">
@@ -749,6 +768,89 @@ export async function sendClienteEmailOtpCode(params: {
     smtpConfigured: true,
     resendId: attempt.id,
   };
+}
+
+export async function sendEmailChangedNoticeEmail(params: {
+  to: string;
+  newEmail: string;
+  nome?: string;
+}): Promise<{ sent: boolean; errorMessage?: string }> {
+  const cfg = getResendConfig();
+  if (!cfg.configured) {
+    return { sent: false, errorMessage: 'RESEND_NOT_CONFIGURED' };
+  }
+
+  const safeName = escapeHtml(String(params.nome || 'Cliente').trim() || 'Cliente');
+  const safeNewEmail = escapeHtml(String(params.newEmail || '').trim().toLowerCase());
+  const subject = 'Seu e-mail da conta BTMFood foi alterado';
+  const text = `Olá, ${params.nome || 'Cliente'}.\n\nInformamos que o e-mail de acesso da sua conta no BTMFood foi alterado para ${params.newEmail}.\n\nSe você não reconhece essa alteração, entre em contato com o suporte do BTMFood imediatamente.\n\nBTMFood — www.btmfood.com.br`;
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #FFD6BA;border-radius:16px;background:#FFFFFF;">
+      <div style="text-align:center;margin:0 0 18px;">
+        <img src="https://btmfood.com.br/logo-email.png" alt="BTMFood" width="140" style="width:140px;max-width:100%;height:auto;border-radius:16px;display:inline-block;border:0;" />
+      </div>
+      <h2 style="color:#FF6A00;margin:0 0 10px;">E-mail da conta alterado</h2>
+      <p style="color:#333333;font-size:14px;line-height:1.5;margin:0 0 12px;">
+        Olá, <strong>${safeName}</strong>.
+      </p>
+      <p style="color:#333333;font-size:14px;line-height:1.5;margin:0 0 14px;">
+        O e-mail vinculado à sua conta no BTMFood foi alterado com sucesso para:
+      </p>
+      <div style="background:#FFF0E6;border:1px solid #FFD6BA;border-radius:12px;padding:12px 14px;text-align:center;margin:0 0 16px;">
+        <strong style="color:#FF6A00;font-size:14px;word-break:break-all;">${safeNewEmail}</strong>
+      </div>
+      <p style="color:#555555;font-size:13px;line-height:1.5;margin:0;">
+        Se você não solicitou esta alteração, entre em contato imediatamente com o suporte do BTMFood.
+      </p>
+      <div style="margin-top:24px;padding-top:16px;border-top:1px solid #ECECEC;text-align:center;">
+        <p style="margin:0 0 4px;font-size:12px;font-weight:700;color:#333333;">BTMFood</p>
+        <p style="margin:0 0 8px;font-size:12px;line-height:1.4;">
+          <a href="https://btmfood.com.br" style="color:#6B7280;text-decoration:none;">www.btmfood.com.br</a>
+        </p>
+        <p style="margin:0;font-size:11px;line-height:1.4;color:#9CA3AF;">
+          Aviso de segurança enviado automaticamente para o e-mail anterior da sua conta.
+        </p>
+      </div>
+    </div>
+  `;
+
+  let attempt = await postResendEmail({
+    apiKey: cfg.apiKey,
+    from: cfg.from,
+    to: params.to,
+    replyTo: DEFAULT_SENDER_EMAIL,
+    subject,
+    text,
+    html,
+  });
+
+  const isDomainNotVerifiedError =
+    !attempt.ok &&
+    (attempt.status === 403 || attempt.status === 422) &&
+    /domain is not verified|not verified|verify a domain/i.test(
+      String(attempt.errorMessage || '')
+    );
+
+  if (isDomainNotVerifiedError && !cfg.hasExplicitFrom && cfg.from !== RESEND_FALLBACK_FROM) {
+    attempt = await postResendEmail({
+      apiKey: cfg.apiKey,
+      from: RESEND_FALLBACK_FROM,
+      to: params.to,
+      replyTo: DEFAULT_SENDER_EMAIL,
+      subject,
+      text,
+      html,
+    });
+  }
+
+  if (!attempt.ok) {
+    console.warn(
+      `[Resend Email Change Notice] Falha ao avisar e-mail anterior: status=${attempt.status} detail=${attempt.errorMessage || 'unknown'}`
+    );
+    return { sent: false, errorMessage: attempt.errorMessage };
+  }
+
+  return { sent: true };
 }
 
 export async function sendSecurityAlertEmail(params: {

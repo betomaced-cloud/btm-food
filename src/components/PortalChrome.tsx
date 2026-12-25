@@ -255,6 +255,11 @@ interface GfoodBellAndMenuProps {
   cupons?: Cupom[];
   admSupportCount?: number;
   signOutBlocked?: boolean;
+  clienteProfile?: {
+    nome?: string;
+    email?: string;
+    fotoUrl?: string;
+  } | null;
   onMarkNotificationsRead: () => Promise<void>;
   onDeleteNotification?: (id: number) => Promise<void>;
   onDeleteAllNotifications?: () => Promise<void>;
@@ -277,6 +282,25 @@ interface GfoodBellAndMenuProps {
   ) => void;
 }
 
+function isSafeProfileImageSrc(src?: string | null): boolean {
+  const s = String(src ?? '').trim();
+  if (!s) return false;
+  return (
+    /^https:\/\//i.test(s) ||
+    /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(s)
+  );
+}
+
+function getInitialsFromName(name?: string | null): string {
+  const parts = String(name ?? '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'CL';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] || ''}${parts[parts.length - 1][0] || ''}`.toUpperCase();
+}
+
 export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
   portal,
   targetId,
@@ -284,6 +308,7 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
   cupons = [],
   admSupportCount = 0,
   signOutBlocked = false,
+  clienteProfile = null,
   onMarkNotificationsRead,
   onDeleteNotification,
   onDeleteAllNotifications,
@@ -689,6 +714,39 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
             </>
           ) : (
             <>
+              {portal === 'CLIENTE' && clienteProfile && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onSelectMenuAction('PERFIL');
+                  }}
+                  className="w-full px-3.5 py-2.5 mb-1 border-b border-[#FFE5D4] bg-[#FFF8F3] hover:bg-[#FFF0E6] text-left flex items-center gap-2.5 transition-colors cursor-pointer"
+                >
+                  {isSafeProfileImageSrc(clienteProfile.fotoUrl) ? (
+                    <img
+                      src={clienteProfile.fotoUrl}
+                      alt={clienteProfile.nome || 'Foto do perfil'}
+                      className="w-9 h-9 rounded-full object-cover border border-[#FF6A00] shrink-0"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-full bg-[#FFF0E6] border border-[#FF6A00] text-[#FF6A00] text-xs font-extrabold flex items-center justify-center shrink-0">
+                      {getInitialsFromName(clienteProfile.nome)}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-neutral-900 truncate">
+                      {clienteProfile.nome || 'Cliente BTMFood'}
+                    </p>
+                    {clienteProfile.email && (
+                      <p className="text-[11px] font-medium text-neutral-500 truncate">
+                        {clienteProfile.email}
+                      </p>
+                    )}
+                  </div>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {

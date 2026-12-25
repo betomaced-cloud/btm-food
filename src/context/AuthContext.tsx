@@ -226,6 +226,35 @@ interface AuthContextValue {
     expired?: boolean;
     error?: string;
   }>;
+  requestClienteEmailChangeOtp: (payload: {
+    currentEmail: string;
+    newEmail: string;
+    currentPassword: string;
+  }) => Promise<{
+    ok: boolean;
+    challengeToken?: string;
+    resendCooldownSeconds?: number;
+    retryAfterSeconds?: number;
+    expiresInSeconds?: number;
+    error?: string;
+  }>;
+  confirmClienteEmailChange: (payload: {
+    clienteId?: number | null;
+    currentEmail: string;
+    newEmail: string;
+    currentPassword: string;
+    code: string;
+    challengeToken?: string;
+    nome?: string;
+  }) => Promise<{
+    ok: boolean;
+    newEmail?: string;
+    remainingAttempts?: number;
+    locked?: boolean;
+    expired?: boolean;
+    message?: string;
+    error?: string;
+  }>;
   portalGoogleLogin: (payload: {
     portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'ADM';
   }) => Promise<{
@@ -1614,7 +1643,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const postEmailOtpApi = useCallback(
-    async <T,>(path: string, body: Record<string, unknown>): Promise<{ ok: boolean; status: number; data: T | null }> => {
+    async <T,>(
+      path: string,
+      body: Record<string, unknown>,
+      extraHeaders?: Record<string, string>
+    ): Promise<{ ok: boolean; status: number; data: T | null }> => {
       const candidateUrls = resolveEmailOtpApiUrls(path);
       let lastRes: { ok: boolean; status: number; data: T | null } = {
         ok: false,
@@ -1633,6 +1666,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               'Content-Type': 'application/json',
               'X-Requested-With': 'BTMFood-App',
               'X-Btm-Portal': 'CLIENTE',
+              ...(extraHeaders ?? {}),
             },
             body: JSON.stringify(body),
           });
@@ -1648,7 +1682,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           }
           const parsed = (await resp.json().catch(() => null)) as T | null;
           lastRes = { ok: resp.ok, status: resp.status, data: parsed };
-          if (resp.ok || resp.status === 400 || resp.status === 401 || resp.status === 429) {
+          if (
+            resp.ok ||
+            resp.status === 400 ||
+            resp.status === 401 ||
+            resp.status === 403 ||
+            resp.status === 409 ||
+            resp.status === 429
+          ) {
             return lastRes;
           }
         } catch (err) {
@@ -1662,6 +1703,217 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       return lastRes;
     },
     [resolveEmailOtpApiUrls]
+  );
+
+  const requestClienteEmailChangeOtp = useCallback(
+    async (payload: {
+      currentEmail: string;
+      newEmail: string;
+      currentPassword: string;
+    }) => {
+      const cleanCurrent = String(payload.currentEmail ?? '').trim().toLowerCase();
+      const cleanNew = String(payload.newEmail ?? '').trim().toLowerCase();
+      const currentPassword = String(payload.currentPassword ?? '');
+
+      let extraHeaders: Record<string, string> | undefined;
+      if (auth.currentUser) {
+        try {
+          const idToken = await auth.currentUser.getIdToken();
+          if (idToken) extraHeaders = { Authorization: `Bearer ${idToken}` };
+        } catch {
+          // segue com validação de senha atual no servidor
+        }
+      }
+
+      const res = await postEmailOtpApi<{
+        ok?: boolean;
+        sent?: boolean;
+        challengeToken?: string;
+        resendCooldownSeconds?: number;
+        retryAfterSeconds?: number;
+        expiresInSeconds?: number;
+        error?: string;
+      }>(
+        '/api/auth/cliente-email-change/request',
+        {
+          currentEmail: cleanCurrent,
+          newEmail: cleanNew,
+          currentPassword,
+        },
+        extraHeaders
+      );
+
+      if (!res.data) {
+        return {
+          ok: false,
+          error:
+            'Não foi possível conectar ao servidor para enviar o código. Tente novamente.',
+        };
+      }
+
+      if (!res.ok || !res.data.ok) {
+        return {
+          ok: false,
+          retryAfterSeconds: res.data.retryAfterSeconds,
+          error:
+            res.data.error ||
+            'Não foi possível enviar o código de confirmação agora.',
+        };
+      }
+
+      return {
+        ok: true,
+        challengeToken: res.data.challengeToken,
+        resendCooldownSeconds: res.data.resendCooldownSeconds ?? 60,
+        expiresInSeconds: res.data.expiresInSeconds ?? 600,
+      };
+    },
+    [postEmailOtpApi]
+  );
+
+  const confirmClienteEmailChange = useCallback(
+    async (payload: {
+      clienteId?: number | null;
+      currentEmail: string;
+      newEmail: string;
+      currentPassword: string;
+      code: string;
+      challengeToken?: string;
+      nome?: string;
+    }) => {
+      const cleanCurrent = String(payload.currentEmail ?? '').trim().toLowerCase();
+      const cleanNew = String(payload.newEmail ?? '').trim().toLowerCase();
+      const currentPassword = String(payload.currentPassword ?? '');
+      const cleanCode = String(payload.code ?? '').replace(/\D/g, '').slice(0, 4);
+
+      let extraHeaders: Record<string, string> | undefined;
+      if (auth.currentUser) {
+        try {
+          const idToken = await auth.currentUser.getIdToken();
+          if (idToken) extraHeaders = { Authorization: `Bearer ${idToken}` };
+        } catch {
+          // segue com validação de senha atual no servidor
+        }
+      }
+
+      const res = await postEmailOtpApi<{
+        ok?: boolean;
+        newEmail?: string;
+        remainingAttempts?: number;
+        locked?: boolean;
+        expired?: boolean;
+        message?: string;
+        error?: string;
+      }>(
+        '/api/auth/cliente-email-change/confirm',
+        {
+          currentEmail: cleanCurrent,
+          newEmail: cleanNew,
+          currentPassword,
+          code: cleanCode,
+          challengeToken: payload.challengeToken || undefined,
+          nome: payload.nome || undefined,
+        },
+        extraHeaders
+      );
+
+      if (!res.data) {
+        return {
+          ok: false,
+          error:
+            'Não foi possível confirmar o código no servidor. Tente novamente.',
+        };
+      }
+
+      if (!res.ok || !res.data.ok) {
+        return {
+          ok: false,
+          remainingAttempts: res.data.remainingAttempts,
+          locked: res.data.locked,
+          expired: res.data.expired,
+          error:
+            res.data.error || 'Código incorreto ou vencido. Tente novamente.',
+        };
+      }
+
+      const updatedEmail = String(res.data.newEmail || cleanNew)
+        .trim()
+        .toLowerCase();
+
+      // Reautentica silenciosamente no Firebase Auth com o novo e-mail para atualizar o ID token verificado
+      try {
+        const cred = await signInWithEmailAndPassword(
+          auth,
+          updatedEmail,
+          currentPassword
+        );
+        if (cred.user) {
+          await cred.user.getIdToken(true);
+          setUser(cred.user);
+        }
+      } catch {
+        try {
+          if (auth.currentUser) {
+            await auth.currentUser.reload();
+            await auth.currentUser.getIdToken(true);
+          }
+        } catch {
+          // ignora falha secundária de refresh local
+        }
+      }
+
+      // Sincroniza o novo e-mail verificado no cadastro Firestore do cliente
+      if (payload.clienteId && payload.clienteId > 0) {
+        try {
+          await apiFetch(`/api/clientes/${payload.clienteId}/sync-verified-email`, {
+            method: 'POST',
+            body: JSON.stringify({ email: updatedEmail }),
+          });
+        } catch (syncErr) {
+          console.warn(
+            '[BTMFood Email Change] Falha ao sincronizar documento Firestore:',
+            syncErr
+          );
+        }
+      }
+
+      // Atualiza sessão local em memória e storage
+      setCustomSession((prev) => {
+        if (!prev) return prev;
+        const nextSession: CustomPortalSessionInfo = {
+          ...prev,
+          email: updatedEmail,
+          emailVerificado: true,
+        };
+        const uidNow = auth.currentUser?.uid?.trim() || '';
+        if (uidNow) {
+          writePersistedPortalSession(nextSession.portal, uidNow, nextSession);
+        }
+        return nextSession;
+      });
+      setVerificationStatus((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          email: updatedEmail,
+          emailVerificado: true,
+          customSession: prev.customSession
+            ? {
+                ...prev.customSession,
+                email: updatedEmail,
+                emailVerificado: true,
+              }
+            : prev.customSession,
+        };
+      });
+
+      return {
+        ok: true,
+        newEmail: updatedEmail,
+        message: res.data.message || 'E-mail atualizado com sucesso',
+      };
+    },
+    [apiFetch, postEmailOtpApi]
   );
 
   const requestEmailOtpCode = useCallback(
@@ -2675,6 +2927,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         consumeEmailOtpToken,
         resetPasswordWithEmailOtp,
         confirmClienteEmailOtpLogin,
+        requestClienteEmailChangeOtp,
+        confirmClienteEmailChange,
         portalGoogleLogin,
         portalSignup,
         createFirstAdmAccount,

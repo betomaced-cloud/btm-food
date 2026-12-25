@@ -99,6 +99,7 @@
         "authEmail": { "type": "string", "maxLength": 160 },
         "telefone": { "type": "string", "maxLength": 40 },
         "cpf": { "type": "string", "maxLength": 32 },
+        "fotoUrl": { "type": "string", "maxLength": 300000 },
         "enderecoPadrao": { "type": "string", "maxLength": 300 },
         "cidade": { "type": "string", "maxLength": 100 },
         "estado": { "type": "string", "maxLength": 8 },

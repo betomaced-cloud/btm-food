@@ -3554,11 +3554,11 @@ export async function createCliente(input: {
 export async function updateCliente(
   id: number,
   input: {
-    nome: string;
-    telefone: string;
-    cpf: string;
+    nome?: string;
+    telefone?: string;
+    cpf?: string;
     email?: string;
-    enderecoPadrao: string;
+    enderecoPadrao?: string;
     lat?: number;
     lng?: number;
     estradaDeChao?: boolean;
@@ -3569,7 +3569,21 @@ export async function updateCliente(
     const [existing] = await db.select().from(clientes).where(eq(clientes.id, id));
     if (!existing) return null;
 
-    const cpfDigits = stripDocumentDigits(input.cpf);
+    const nextNome =
+      input.nome !== undefined && String(input.nome).trim()
+        ? String(input.nome).trim()
+        : existing.nome;
+    const nextTelefone =
+      input.telefone !== undefined && String(input.telefone).trim()
+        ? String(input.telefone).trim()
+        : existing.telefone;
+    const nextEndereco =
+      input.enderecoPadrao !== undefined && String(input.enderecoPadrao).trim()
+        ? String(input.enderecoPadrao).trim()
+        : existing.enderecoPadrao;
+
+    const rawCpf = input.cpf !== undefined ? input.cpf : existing.cpf;
+    const cpfDigits = stripDocumentDigits(rawCpf);
     if (!isValidCpf(cpfDigits)) {
       throw new ValidationError('CPF obrigatório e válido.');
     }
@@ -3606,12 +3620,12 @@ export async function updateCliente(
     const [updated] = await db
       .update(clientes)
       .set({
-        nome: input.nome,
-        telefone: input.telefone,
+        nome: nextNome,
+        telefone: nextTelefone,
         cpf: formattedCpf,
         email: nextEmail,
         emailVerificado: emailChanged ? false : existing.emailVerificado,
-        enderecoPadrao: input.enderecoPadrao,
+        enderecoPadrao: nextEndereco,
         ...(input.lat !== undefined ? { lat: input.lat } : {}),
         ...(input.lng !== undefined ? { lng: input.lng } : {}),
         ...(input.estradaDeChao !== undefined

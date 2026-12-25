@@ -318,6 +318,7 @@ service cloud.firestore {
         isOptStrLen(data, 'authEmail', 160) &&
         isOptStrLen(data, 'telefone', 40) &&
         isOptStrLen(data, 'cpf', 32) &&
+        isOptStrLen(data, 'fotoUrl', 300000) &&
         isOptStrLen(data, 'enderecoPadrao', 300) &&
         isOptStrLen(data, 'cidade', 100) &&
         isOptStrLen(data, 'estado', 16) &&
@@ -962,7 +963,14 @@ service cloud.firestore {
         isAdmin() ||
         (
           isClienteOwner(existing()) &&
-          !incoming().diff(existing()).affectedKeys().hasAny(['id', 'email', 'bloqueado'])
+          !incoming().diff(existing()).affectedKeys().hasAny(['id', 'nome', 'cpf', 'bloqueado']) &&
+          (
+            !incoming().diff(existing()).affectedKeys().hasAny(['email', 'authEmail']) ||
+            (
+              hasVerifiedEmail(incoming().email) &&
+              (!('authEmail' in incoming()) || incoming().authEmail == null || hasVerifiedEmail(incoming().authEmail))
+            )
+          )
         ) ||
         (
           incoming().diff(existing()).affectedKeys().hasOnly(['saldoCreditos', 'saldoBTM', 'ultimoPedidoEstornadoId', 'updatedAt']) &&

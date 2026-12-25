@@ -47,6 +47,7 @@ import { AMBIENTE } from './src/lib/ambiente.ts';
 import {
   hashPasswordScrypt,
   isSmtpConfigured,
+  sendEmailChangedNoticeEmail,
   verifyResendEmailConfig,
 } from './src/lib/mailer.ts';
 import {
@@ -1445,6 +1446,14 @@ const handleSendEmailOtpRoute = async (
   try {
     const email = String(req.body?.email ?? '').trim().toLowerCase();
     const purpose = normalizeOtpPurpose(req.body?.purpose);
+    if (purpose === 'EMAIL_CHANGE') {
+      res.status(400).json({
+        ok: false,
+        sent: false,
+        error: 'Use o fluxo oficial de alteração de e-mail para solicitar este código.',
+      });
+      return;
+    }
     const portalLabel = String(req.body?.portalLabel ?? '')
       .trim()
       .slice(0, 40);
@@ -1567,6 +1576,7 @@ const handleConsumeEmailOtpRoute = (
 app.use('/api/auth/cliente-email-otp', applyEmailOtpCors);
 app.use('/api/auth/email-otp', applyEmailOtpCors);
 app.use('/api/auth/cliente-reset-email', applyEmailOtpCors);
+app.use('/api/auth/cliente-email-change', applyEmailOtpCors);
 app.use('/api/auth/portal-resend-otp', applyEmailOtpCors);
 app.use('/api/auth/verify-code', applyEmailOtpCors);
 
@@ -1843,6 +1853,418 @@ const handleResetPasswordWithEmailOtpRoute = async (
 
 app.post('/api/auth/cliente-email-otp/reset-password', handleResetPasswordWithEmailOtpRoute);
 app.post('/api/auth/email-otp/reset-password', handleResetPasswordWithEmailOtpRoute);
+
+const EMAIL_CHANGE_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+async function verifyPasswordWithIdentityToolkit(
+  email: string,
+  password: string
+): Promise<
+  | { ok: true; uid: string; email: string }
+  | { ok: false; status: number; error: string }
+> {
+  const webApiKey = getRuntimeFirebaseApiKey() || firebasePublicApiKey;
+  if (!webApiKey) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'Validação de senha indisponível no servidor agora. Tente novamente mais tarde.',
+    };
+  }
+  try {
+    const signInResp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(webApiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email,
+          password,
+          returnSecureToken: false,
+        }),
+        signal: AbortSignal.timeout(7000),
+      }
+    );
+    const body = (await signInResp.json().catch(() => null)) as {
+      localId?: string;
+      email?: string;
+      error?: { message?: string };
+    } | null;
+
+    if (signInResp.ok && body?.localId) {
+      return {
+        ok: true,
+        uid: String(body.localId),
+        email: String(body.email || email).trim().toLowerCase(),
+      };
+    }
+
+    const code = String(body?.error?.message ?? '')
+      .trim()
+      .split(':')[0];
+    if (
+      code === 'INVALID_LOGIN_CREDENTIALS' ||
+      code === 'INVALID_PASSWORD' ||
+      code === 'WRONG_PASSWORD' ||
+      code === 'EMAIL_NOT_FOUND' ||
+      code === 'INVALID_EMAIL'
+    ) {
+      return {
+        ok: false,
+        status: 401,
+        error: 'Senha atual incorreta. Verifique e tente novamente.',
+      };
+    }
+    if (code === 'TOO_MANY_ATTEMPTS_TRY_LATER') {
+      return {
+        ok: false,
+        status: 429,
+        error: 'Muitas tentativas incorretas. Aguarde alguns minutos e tente novamente.',
+      };
+    }
+    if (code === 'USER_DISABLED') {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Esta conta está desativada.',
+      };
+    }
+    return {
+      ok: false,
+      status: 503,
+      error: 'Não foi possível confirmar sua senha atual agora. Tente novamente.',
+    };
+  } catch (err: unknown) {
+    console.warn('[Cliente Email Change] Falha de rede ao verificar senha atual:', {
+      errorName: err instanceof Error ? err.name : 'NETWORK_ERROR',
+    });
+    return {
+      ok: false,
+      status: 503,
+      error: 'Erro de conexão ao verificar sua senha atual. Tente novamente.',
+    };
+  }
+}
+
+async function resolveEmailChangeCaller(req: express.Request): Promise<
+  | { ok: true; uid: string | null; email: string }
+  | { ok: false; status: number; error: string }
+> {
+  const bearerToken = extractBearerToken(req);
+  let verifiedUid: string | null = null;
+  let verifiedEmail = '';
+
+  if (bearerToken && isAdminAuthCredentialConfigured()) {
+    try {
+      const decoded = await adminAuth.verifyIdToken(bearerToken);
+      verifiedUid = decoded.uid || null;
+      verifiedEmail = String(decoded.email ?? '').trim().toLowerCase();
+    } catch {
+      return {
+        ok: false,
+        status: 401,
+        error: 'Sua sessão expirou. Saia e entre novamente antes de alterar o e-mail.',
+      };
+    }
+  }
+
+  const bodyCurrentEmail = String(req.body?.currentEmail ?? '')
+    .trim()
+    .toLowerCase();
+  const currentEmail = verifiedEmail || bodyCurrentEmail;
+  if (!currentEmail || !EMAIL_CHANGE_REGEX.test(currentEmail)) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'E-mail atual da conta não identificado.',
+    };
+  }
+
+  return { ok: true, uid: verifiedUid, email: currentEmail };
+}
+
+async function isEmailRegisteredInAnotherAccount(
+  newEmail: string,
+  excludeUid: string
+): Promise<boolean> {
+  try {
+    const existingFb = await adminAuth.getUserByEmail(newEmail);
+    if (existingFb && existingFb.uid !== excludeUid) {
+      return true;
+    }
+  } catch (err: unknown) {
+    const errCode =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '')
+        : '';
+    if (errCode && errCode !== 'auth/user-not-found') {
+      console.warn('[Cliente Email Change] Falha ao consultar e-mail no Firebase Auth:', {
+        errorCode: errCode,
+      });
+    }
+  }
+
+  if (process.env.DATABASE_URL || process.env.SQL_HOST) {
+    try {
+      const [row] = await db
+        .select({ id: clientes.id, email: clientes.email })
+        .from(clientes)
+        .where(eq(clientes.email, newEmail))
+        .limit(1);
+      if (row) return true;
+    } catch {
+      // Ignora se PostgreSQL não estiver ativo
+    }
+  }
+
+  return false;
+}
+
+app.post('/api/auth/cliente-email-change/request', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ ok: false, error: 'Origem não autorizada.' });
+    return;
+  }
+  try {
+    const caller = await resolveEmailChangeCaller(req);
+    if (!caller.ok) {
+      res.status(caller.status).json({ ok: false, error: caller.error });
+      return;
+    }
+
+    const newEmail = String(req.body?.newEmail ?? '').trim().toLowerCase();
+    const currentPassword = String(req.body?.currentPassword ?? '');
+
+    if (!newEmail || !EMAIL_CHANGE_REGEX.test(newEmail)) {
+      res.status(400).json({
+        ok: false,
+        error: 'Digite um novo e-mail válido.',
+      });
+      return;
+    }
+
+    if (newEmail === caller.email) {
+      res.status(400).json({
+        ok: false,
+        error: 'Este já é o e-mail atual da sua conta.',
+      });
+      return;
+    }
+
+    if (!currentPassword) {
+      res.status(400).json({
+        ok: false,
+        error: 'Informe sua senha atual para confirmar a alteração.',
+      });
+      return;
+    }
+
+    const passCheck = await verifyPasswordWithIdentityToolkit(
+      caller.email,
+      currentPassword
+    );
+    if (!passCheck.ok) {
+      res.status(passCheck.status).json({ ok: false, error: passCheck.error });
+      return;
+    }
+
+    if (caller.uid && passCheck.uid !== caller.uid) {
+      res.status(403).json({
+        ok: false,
+        error: 'Não foi possível validar a titularidade da conta.',
+      });
+      return;
+    }
+
+    const alreadyTaken = await isEmailRegisteredInAnotherAccount(
+      newEmail,
+      passCheck.uid
+    );
+    if (alreadyTaken) {
+      res.status(409).json({
+        ok: false,
+        error: 'Este e-mail já está cadastrado em outra conta.',
+      });
+      return;
+    }
+
+    const forwardedFor = req.headers['x-forwarded-for'];
+    const clientIp =
+      (Array.isArray(forwardedFor)
+        ? forwardedFor[0]
+        : String(forwardedFor ?? '')
+      )
+        .split(',')[0]
+        ?.trim() ||
+      req.ip ||
+      '';
+
+    const otpResult = await requestClienteEmailOtp({
+      email: newEmail,
+      purpose: 'EMAIL_CHANGE',
+      clientIp,
+    });
+
+    res.status(otpResult.status).json(otpResult);
+  } catch (error: unknown) {
+    console.error('[Cliente Email Change Request Error]', error);
+    res.status(500).json({
+      ok: false,
+      error: 'Não foi possível enviar o código agora. Tente novamente.',
+    });
+  }
+});
+
+app.post('/api/auth/cliente-email-change/confirm', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ ok: false, error: 'Origem não autorizada.' });
+    return;
+  }
+  try {
+    const caller = await resolveEmailChangeCaller(req);
+    if (!caller.ok) {
+      res.status(caller.status).json({ ok: false, error: caller.error });
+      return;
+    }
+
+    const newEmail = String(req.body?.newEmail ?? '').trim().toLowerCase();
+    const currentPassword = String(req.body?.currentPassword ?? '');
+    const code = String(req.body?.code ?? '').trim();
+    const challengeToken = String(req.body?.challengeToken ?? '').trim() || undefined;
+    const nome = String(req.body?.nome ?? '').trim().slice(0, 120);
+
+    if (!newEmail || !EMAIL_CHANGE_REGEX.test(newEmail)) {
+      res.status(400).json({ ok: false, error: 'Novo e-mail inválido.' });
+      return;
+    }
+
+    if (newEmail === caller.email) {
+      res.status(400).json({
+        ok: false,
+        error: 'Este já é o e-mail atual da sua conta.',
+      });
+      return;
+    }
+
+    if (!currentPassword) {
+      res.status(400).json({
+        ok: false,
+        error: 'Informe sua senha atual para concluir a alteração.',
+      });
+      return;
+    }
+
+    const passCheck = await verifyPasswordWithIdentityToolkit(
+      caller.email,
+      currentPassword
+    );
+    if (!passCheck.ok) {
+      res.status(passCheck.status).json({ ok: false, error: passCheck.error });
+      return;
+    }
+
+    if (caller.uid && passCheck.uid !== caller.uid) {
+      res.status(403).json({
+        ok: false,
+        error: 'Não foi possível validar a titularidade da conta.',
+      });
+      return;
+    }
+
+    const otpResult = await verifyClienteEmailOtp({
+      email: newEmail,
+      purpose: 'EMAIL_CHANGE',
+      code,
+      challengeToken,
+    });
+    if (!otpResult.ok || !otpResult.verificationToken) {
+      res.status(otpResult.status).json(otpResult);
+      return;
+    }
+
+    const alreadyTaken = await isEmailRegisteredInAnotherAccount(
+      newEmail,
+      passCheck.uid
+    );
+    if (alreadyTaken) {
+      res.status(409).json({
+        ok: false,
+        error: 'Este e-mail já está cadastrado em outra conta.',
+      });
+      return;
+    }
+
+    const consumed = consumeClienteVerifiedToken({
+      email: newEmail,
+      purpose: 'EMAIL_CHANGE',
+      token: otpResult.verificationToken,
+    });
+    if (!consumed.ok) {
+      res.status(400).json({ ok: false, error: consumed.error });
+      return;
+    }
+
+    try {
+      await adminAuth.updateUser(passCheck.uid, {
+        email: newEmail,
+        emailVerified: true,
+      });
+    } catch (err: unknown) {
+      const errCode =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      if (errCode === 'auth/email-already-exists') {
+        res.status(409).json({
+          ok: false,
+          error: 'Este e-mail já está cadastrado em outra conta.',
+        });
+        return;
+      }
+      console.error('[Cliente Email Change] Erro ao atualizar e-mail no Firebase Auth:', {
+        projectId: adminProjectId,
+        credentialConfigured: isAdminAuthCredentialConfigured(),
+        errorCode: errCode || 'admin-sdk-error',
+      });
+      res.status(503).json({
+        ok: false,
+        error: 'Não foi possível concluir a troca de e-mail no servidor agora. Tente novamente.',
+      });
+      return;
+    }
+
+    if (process.env.DATABASE_URL || process.env.SQL_HOST) {
+      try {
+        await db
+          .update(clientes)
+          .set({ email: newEmail, emailVerificado: true })
+          .where(eq(clientes.email, caller.email));
+      } catch {
+        // Ignora caso PostgreSQL não esteja ativo no ambiente
+      }
+    }
+
+    // Avisa o e-mail anterior sobre a alteração (sem bloquear o retorno em caso de falha externa)
+    void sendEmailChangedNoticeEmail({
+      to: caller.email,
+      newEmail,
+      nome: nome || undefined,
+    }).catch(() => {});
+
+    res.json({
+      ok: true,
+      oldEmail: caller.email,
+      newEmail,
+      message: 'E-mail atualizado com sucesso',
+    });
+  } catch (error: unknown) {
+    console.error('[Cliente Email Change Confirm Error]', error);
+    res.status(500).json({
+      ok: false,
+      error: 'Erro ao confirmar a alteração de e-mail. Tente novamente.',
+    });
+  }
+});
 
 app.post('/api/auth/cliente-delete-by-cpf', async (_req: AuthRequest, res) => {
   res.status(403).json({
@@ -5088,6 +5510,7 @@ app.patch('/api/clientes/:id', requireAuth, requireVerifiedEmail, async (req: Au
       });
       return;
     }
+    const isAdmCaller = isAdmPortalSession(req);
     const {
       nome,
       telefone,
@@ -5099,18 +5522,38 @@ app.patch('/api/clientes/:id', requireAuth, requireVerifiedEmail, async (req: Au
       estradaDeChao,
       cidadeCapital,
     } = req.body ?? {};
-    if (!nome || !telefone || !cpf || !enderecoPadrao) {
-      res
-        .status(400)
-        .json({ error: 'Nome, telefone, CPF e endereço são obrigatórios.' });
+    if (isAdmCaller) {
+      if (!nome || !telefone || !cpf || !enderecoPadrao) {
+        res
+          .status(400)
+          .json({ error: 'Nome, telefone, CPF e endereço são obrigatórios.' });
+        return;
+      }
+    } else if (
+      telefone !== undefined &&
+      !String(telefone).trim()
+    ) {
+      res.status(400).json({ error: 'Telefone é obrigatório.' });
+      return;
+    } else if (
+      enderecoPadrao !== undefined &&
+      !String(enderecoPadrao).trim()
+    ) {
+      res.status(400).json({ error: 'Endereço é obrigatório.' });
       return;
     }
     const updated = await updateCliente(id, {
-      nome: String(nome).trim(),
-      telefone: String(telefone).trim(),
-      cpf: String(cpf).trim(),
-      email: typeof email === 'string' ? email.trim() : undefined,
-      enderecoPadrao: String(enderecoPadrao).trim(),
+      ...(isAdmCaller
+        ? {
+            nome: String(nome).trim(),
+            cpf: String(cpf).trim(),
+            email: typeof email === 'string' ? email.trim() : undefined,
+          }
+        : {}),
+      ...(telefone !== undefined ? { telefone: String(telefone).trim() } : {}),
+      ...(enderecoPadrao !== undefined
+        ? { enderecoPadrao: String(enderecoPadrao).trim() }
+        : {}),
       lat: typeof lat === 'number' && Number.isFinite(lat) ? lat : undefined,
       lng: typeof lng === 'number' && Number.isFinite(lng) ? lng : undefined,
       ...(estradaDeChao !== undefined
@@ -5126,7 +5569,7 @@ app.patch('/api/clientes/:id', requireAuth, requireVerifiedEmail, async (req: Au
       res.status(404).json({ error: 'Cliente não encontrado.' });
       return;
     }
-    if (!updated.emailVerificado && updated.email) {
+    if (isAdmCaller && !updated.emailVerificado && updated.email) {
       await issueEmailVerification({
         email: updated.email,
         tipo: 'CLIENTE',
