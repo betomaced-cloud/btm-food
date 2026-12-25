@@ -362,6 +362,7 @@ service cloud.firestore {
         isOptBool(data, 'aprovado') &&
         isOptBool(data, 'aprovadoAdm') &&
         isOptBool(data, 'bloqueado') &&
+        isOptBool(data, 'bloqueadaAdm') &&
         isOptStrLen(data, 'saldoReceber', 24) &&
         isOptStrLen(data, 'saldoDevedor', 24) &&
         isOptStrLen(data, 'totalPago', 24) &&
@@ -385,6 +386,7 @@ service cloud.firestore {
         isOptBool(data, 'aprovado') &&
         isOptBool(data, 'aprovadoAdm') &&
         isOptBool(data, 'bloqueado') &&
+        isOptTsOrStr(data, 'bloqueadoAte', 64) &&
         isOptStrOrNum(data, 'saldoReceber', 24) &&
         isOptStrOrNum(data, 'saldoDevedor', 24) &&
         isOptStrOrNum(data, 'totalPago', 24) &&
@@ -767,9 +769,12 @@ service cloud.firestore {
       return configId in [
         'btm_caixa_pin_hash_v1',
         'adm_master_senha_hash',
+        'adm_master_email',
         'btm_caixa_pin_v1',
         'caixa_pin_seguranca',
-        'pix_privacy_random_key_v1'
+        'pix_privacy_random_key_v1',
+        'mp_access_token_test_enc',
+        'mp_access_token_prod_enc'
       ];
     }
 
@@ -1003,14 +1008,17 @@ service cloud.firestore {
           (!('saldoDevedor' in incoming()) || incoming().saldoDevedor == '0.00') &&
           (!('totalPago' in incoming()) || incoming().totalPago == '0.00') &&
           (!('aprovadoAdm' in incoming()) || incoming().aprovadoAdm == false) &&
-          (!('bloqueado' in incoming()) || incoming().bloqueado == false)
+          (!('bloqueado' in incoming()) || incoming().bloqueado == false) &&
+          (!('bloqueadaAdm' in incoming()) || incoming().bloqueadaAdm == false)
         )
       );
       allow update: if isValidId(lojaId) && isSignedIn() && isValidLoja(incoming()) && (
         isAdmin() ||
         (
           isLojaOwner(existing()) &&
-          !incoming().diff(existing()).affectedKeys().hasAny(['id', 'saldoReceber', 'saldoDevedor', 'totalPago', 'aprovado', 'aprovadoAdm', 'bloqueado'])
+          !incoming().diff(existing()).affectedKeys().hasAny(['id', 'saldoReceber', 'saldoDevedor', 'totalPago', 'aprovado', 'aprovadoAdm', 'bloqueado', 'bloqueadaAdm']) &&
+          (!('bloqueadaAdm' in existing()) || existing().bloqueadaAdm != true || !('ativa' in incoming()) || incoming().ativa == false) &&
+          (!('bloqueado' in existing()) || existing().bloqueado != true || !('ativa' in incoming()) || incoming().ativa == false)
         ) ||
         (
           incoming().diff(existing()).affectedKeys().hasOnly(['saldoReceber', 'saldoDevedor', 'ultimoPedidoLiquidadoId', 'updatedAt']) &&
@@ -1058,7 +1066,8 @@ service cloud.firestore {
           (!('saldoDevedor' in incoming()) || incoming().saldoDevedor == '0.00') &&
           (!('totalPago' in incoming()) || incoming().totalPago == '0.00') &&
           (!('aprovadoAdm' in incoming()) || incoming().aprovadoAdm == false) &&
-          (!('bloqueado' in incoming()) || incoming().bloqueado == false)
+          (!('bloqueado' in incoming()) || incoming().bloqueado == false) &&
+          (!('bloqueadoAte' in incoming()) || incoming().bloqueadoAte == null)
         )
       );
       allow update: if isValidId(entregadorId) && isSignedIn() && isValidEntregador(incoming()) && (
@@ -1067,7 +1076,7 @@ service cloud.firestore {
           (isOwnerUid(entregadorId) || isEntregadorOwner(existing())) &&
           (!('uid' in incoming().diff(existing()).affectedKeys()) || incoming().uid == request.auth.uid) &&
           (!('authUid' in incoming().diff(existing()).affectedKeys()) || incoming().authUid == request.auth.uid) &&
-          !incoming().diff(existing()).affectedKeys().hasAny(['id', 'bloqueado', 'aprovado', 'aprovadoAdm', 'saldoReceber', 'saldoDevedor', 'totalPago'])
+          !incoming().diff(existing()).affectedKeys().hasAny(['id', 'bloqueado', 'bloqueadoAte', 'aprovado', 'aprovadoAdm', 'saldoReceber', 'saldoDevedor', 'totalPago'])
         ) ||
         (
           incoming().diff(existing()).affectedKeys().hasOnly([

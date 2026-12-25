@@ -26,6 +26,8 @@ import {
   isEmailLikePixKey,
   isOwnerBypassEmail,
   normalizeDriverVehicleType,
+  normalizeOptionalCoverageKm,
+  normalizeVehicleCoverageKm,
   parseDriverVehicleChangeRequests,
   validateStrongPassword,
 } from './src/types/btm.ts';
@@ -608,7 +610,39 @@ function formatServerCepAddress(parts: {
   return segs.join(' - ');
 }
 
+const publicEndpointRateBucket = new Map<string, { count: number; resetAt: number }>();
+function checkPublicRateLimit(
+  req: express.Request,
+  res: express.Response,
+  scope: string,
+  maxPerMin: number
+): boolean {
+  const ip =
+    (typeof req.headers['x-forwarded-for'] === 'string'
+      ? req.headers['x-forwarded-for'].split(',')[0].trim()
+      : req.ip || 'unknown') || 'unknown';
+  const key = `${scope}:${ip}`;
+  const now = Date.now();
+  const bucket = publicEndpointRateBucket.get(key);
+  if (bucket && bucket.resetAt > now) {
+    if (bucket.count >= maxPerMin) {
+      res.status(429).json({
+        error: 'Muitas solicitações em pouco tempo. Aguarde alguns instantes.',
+      });
+      return false;
+    }
+    bucket.count += 1;
+  } else {
+    if (publicEndpointRateBucket.size > 4000) {
+      publicEndpointRateBucket.clear();
+    }
+    publicEndpointRateBucket.set(key, { count: 1, resetAt: now + 60_000 });
+  }
+  return true;
+}
+
 app.get('/api/cep/:cep', async (req, res) => {
+  if (!checkPublicRateLimit(req, res, 'cep', 120)) return;
   const digits = String(req.params.cep || '').replace(/\D/g, '');
   if (!/^\d{8}$/.test(digits)) {
     res.status(400).json({ error: 'CEP inválido. Informe 8 dígitos.' });
@@ -767,6 +801,7 @@ app.get('/api/cep/:cep', async (req, res) => {
 
 // Geocodificação de endereço brasileiro (usada para refinar o alfinete no mapa ao informar rua e número)
 app.get('/api/geocode', async (req, res) => {
+  if (!checkPublicRateLimit(req, res, 'geocode', 120)) return;
   const endereco = String(req.query.endereco ?? '').trim().slice(0, 180);
   const bairro = String(req.query.bairro ?? '').trim().slice(0, 100);
   const cidade = String(req.query.cidade ?? '').trim().slice(0, 100);
@@ -801,6 +836,11 @@ app.get('/api/geocode', async (req, res) => {
 
 // Cálculo de distância real pela rota rodoviária (Google Maps Platform Routes API computeRouteMatrix + fallback OSRM)
 app.post('/api/rotas/distancias', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
+  if (!checkPublicRateLimit(req, res, 'rotas', 120)) return;
   try {
     const rawOrigin = req.body?.origin;
     const rawDestinations = req.body?.destinations;
@@ -1131,7 +1171,33 @@ app.get('/api/push/config', async (_req, res) => {
   }
 });
 
+function isForeignScopedPushDeviceId(
+  deviceId: string,
+  session: ReturnType<typeof readPortalSessionFromRequest>
+): boolean {
+  const lower = deviceId.trim().toLowerCase();
+  if (!lower) return false;
+  if (session?.portal === 'ADM') return false;
+  if (lower.startsWith('cliente:')) {
+    const target = lower.slice('cliente:'.length);
+    return !(session?.portal === 'CLIENTE' && String(session.targetId ?? '') === target);
+  }
+  if (lower.startsWith('entregador:') || lower.startsWith('driver:')) {
+    const rest = lower.startsWith('entregador:')
+      ? lower.slice('entregador:'.length)
+      : lower.slice('driver:'.length).split(':')[0] || '';
+    if (rest === 'anon') return false;
+    return !(session?.portal === 'ENTREGADOR' && String(session.targetId ?? '') === rest);
+  }
+  return false;
+}
+
 app.post('/api/push/subscribe', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
+  if (!checkPublicRateLimit(req, res, 'push-sub', 60)) return;
   try {
     const session = readPortalSessionFromRequest(req);
     const clienteId =
@@ -1140,27 +1206,47 @@ app.post('/api/push/subscribe', async (req, res) => {
       typeof req.body?.portal === 'string'
         ? req.body.portal.trim().toUpperCase()
         : '';
+    // Somente sessões autenticadas de ENTREGADOR ou ADM podem vincular um entregadorId a alertas de corrida
+    if (
+      (bodyPortalRaw === 'ENTREGADOR' || req.body?.entregadorId) &&
+      session?.portal !== 'ENTREGADOR' &&
+      session?.portal !== 'ADM'
+    ) {
+      res.status(403).json({
+        error: 'Autenticação de entregador obrigatória para registrar notificações de corridas.',
+      });
+      return;
+    }
     const resolvedPortal: 'CLIENTE' | 'ENTREGADOR' | 'LOJA' | 'ADM' =
-      session?.portal === 'ENTREGADOR' || bodyPortalRaw === 'ENTREGADOR'
+      session?.portal === 'ENTREGADOR'
         ? 'ENTREGADOR'
         : session?.portal === 'LOJA'
         ? 'LOJA'
         : session?.portal === 'ADM'
-        ? 'ADM'
+        ? bodyPortalRaw === 'ENTREGADOR'
+          ? 'ENTREGADOR'
+          : 'ADM'
         : 'CLIENTE';
     const bodyEntregadorId = Number(req.body?.entregadorId);
     const entregadorId =
       session?.portal === 'ENTREGADOR' && session.targetId
         ? Number(session.targetId)
-        : resolvedPortal === 'ENTREGADOR' &&
+        : session?.portal === 'ADM' &&
           Number.isInteger(bodyEntregadorId) &&
           bodyEntregadorId > 0
         ? bodyEntregadorId
         : null;
     const { deviceId, fcmToken, webPushSubscription, enabled } = req.body ?? {};
+    const rawDeviceId = typeof deviceId === 'string' ? deviceId.trim().slice(0, 180) : '';
+    if (rawDeviceId && isForeignScopedPushDeviceId(rawDeviceId, session)) {
+      res.status(403).json({
+        error: 'Dispositivo vinculado a outra conta não autorizado.',
+      });
+      return;
+    }
     const resolvedDeviceId =
-      typeof deviceId === 'string' && deviceId.trim()
-        ? deviceId.trim()
+      rawDeviceId
+        ? rawDeviceId
         : typeof webPushSubscription?.endpoint === 'string'
         ? `ep:${webPushSubscription.endpoint.slice(-48)}`
         : typeof fcmToken === 'string' && fcmToken.trim()
@@ -1245,12 +1331,17 @@ app.post('/api/push/notify-driver-order', requireAuth, async (req: AuthRequest, 
 });
 
 app.get('/api/push/preference', async (req, res) => {
+  if (!checkPublicRateLimit(req, res, 'push-pref', 120)) return;
   try {
     const session = readPortalSessionFromRequest(req);
     const clienteId =
       session?.portal === 'CLIENTE' && session.targetId ? Number(session.targetId) : null;
     const deviceId =
-      typeof req.query?.deviceId === 'string' ? req.query.deviceId.trim() : '';
+      typeof req.query?.deviceId === 'string' ? req.query.deviceId.trim().slice(0, 180) : '';
+    if (deviceId && isForeignScopedPushDeviceId(deviceId, session)) {
+      res.status(403).json({ error: 'Sem permissão para consultar este dispositivo.' });
+      return;
+    }
     const pref = await getPushPreference({ deviceId, clienteId });
     res.json(pref);
   } catch (error: unknown) {
@@ -1261,13 +1352,23 @@ app.get('/api/push/preference', async (req, res) => {
 });
 
 app.post('/api/push/preference', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
+  if (!checkPublicRateLimit(req, res, 'push-pref-w', 60)) return;
   try {
     const session = readPortalSessionFromRequest(req);
     const clienteId =
       session?.portal === 'CLIENTE' && session.targetId ? Number(session.targetId) : null;
     const deviceId =
-      typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim() : '';
+      typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim().slice(0, 180) : '';
     const enabled = Boolean(req.body?.enabled);
+
+    if (deviceId && isForeignScopedPushDeviceId(deviceId, session)) {
+      res.status(403).json({ error: 'Sem permissão para alterar este dispositivo.' });
+      return;
+    }
 
     if (!deviceId && !clienteId) {
       res.status(400).json({ error: 'Identificador do dispositivo ou conta obrigatório.' });
@@ -6375,7 +6476,40 @@ app.get('/api/mercadopago/webhook', (_req, res) => {
   res.status(200).json({ ok: true });
 });
 
+function verifyMercadoPagoWebhookSignature(
+  req: express.Request,
+  dataId: string
+): boolean {
+  const secret = String(process.env.MERCADOPAGO_WEBHOOK_SECRET ?? '').trim();
+  if (!secret) return true;
+  const xSignature = String(req.headers['x-signature'] ?? '').trim();
+  const xRequestId = String(req.headers['x-request-id'] ?? '').trim();
+  if (!xSignature || !dataId) return false;
+  let ts = '';
+  let v1 = '';
+  for (const part of xSignature.split(',')) {
+    const [k, v] = part.split('=').map((s) => s.trim());
+    if (k === 'ts') ts = v || '';
+    if (k === 'v1') v1 = v || '';
+  }
+  if (!ts || !v1 || !/^[a-f0-9]{64}$/i.test(v1)) return false;
+  const manifest = `id:${dataId.toLowerCase()};request-id:${xRequestId};ts:${ts};`;
+  const expectedHex = crypto
+    .createHmac('sha256', secret)
+    .update(manifest)
+    .digest('hex');
+  try {
+    return crypto.timingSafeEqual(
+      Buffer.from(v1.toLowerCase(), 'hex'),
+      Buffer.from(expectedHex, 'hex')
+    );
+  } catch {
+    return false;
+  }
+}
+
 app.post('/api/mercadopago/webhook', async (req, res) => {
+  if (!checkPublicRateLimit(req, res, 'mp-webhook', 180)) return;
   try {
     const queryId =
       (typeof req.query['data.id'] === 'string' && req.query['data.id']) ||
@@ -6390,6 +6524,10 @@ app.post('/api/mercadopago/webhook', async (req, res) => {
     const resourceStr = typeof req.body?.resource === 'string' ? req.body.resource : '';
     const resourceMatch = resourceStr.match(/(\d{5,30})$/);
     const mpPaymentId = (bodyId || queryId || (resourceMatch ? resourceMatch[1] : '')).trim();
+    if (!verifyMercadoPagoWebhookSignature(req, mpPaymentId || queryId)) {
+      res.status(401).json({ error: 'Assinatura de webhook inválida.' });
+      return;
+    }
     if (mpPaymentId && /^\d{1,30}$/.test(mpPaymentId)) {
       await handleMercadoPagoWebhookPayment(mpPaymentId);
     }
@@ -7731,9 +7869,20 @@ app.post('/api/configuracoes', requireAuth, requireVerifiedEmail, async (req: Au
       res.status(400).json({ error: 'Formato inválido de configurações.' });
       return;
     }
+    const SERVER_SECRET_CONFIG_KEYS = new Set([
+      'btm_caixa_pin_hash_v1',
+      'adm_master_senha_hash',
+      'adm_master_email',
+      'btm_caixa_pin_v1',
+      'caixa_pin_seguranca',
+      'pix_privacy_random_key_v1',
+      'mp_access_token_test_enc',
+      'mp_access_token_prod_enc',
+    ]);
     const sanitized = items
       .filter((i) => typeof i?.chave === 'string' && typeof i?.valor === 'string')
-      .map((i) => ({ chave: i.chave.trim(), valor: i.valor.trim() }));
+      .map((i) => ({ chave: i.chave.trim(), valor: i.valor.trim() }))
+      .filter((i) => i.chave.length > 0 && !SERVER_SECRET_CONFIG_KEYS.has(i.chave));
 
     for (const item of sanitized) {
       if (
@@ -7789,11 +7938,37 @@ app.post('/api/configuracoes', requireAuth, requireVerifiedEmail, async (req: Au
         if (!Number.isFinite(parsed) || parsed < 0 || parsed > 500) {
           res.status(400).json({
             error:
-              'As taxas de entrega do app (taxa inicial e valor por km) devem ser números válidos a partir de 0.',
+              'As taxas de entrega do app (taxa inicial e valor por km) devem ser números válidos entre 0 e 500.',
           });
           return;
         }
         item.valor = String(Math.round(parsed * 100) / 100);
+      }
+      if (
+        item.chave === 'raio_entregador_km' ||
+        item.chave === 'cobertura_entrega_km'
+      ) {
+        const parsedKm = normalizeOptionalCoverageKm(item.valor);
+        if (parsedKm === null) {
+          res.status(400).json({
+            error: 'Distância de cobertura inválida. Informe um valor entre 1 e 100 km.',
+          });
+          return;
+        }
+        item.valor = String(parsedKm);
+      }
+      if (
+        item.chave === 'veiculo_km_bicicleta' ||
+        item.chave === 'veiculo_km_moto'
+      ) {
+        const parsedVehicleKm = normalizeVehicleCoverageKm(item.valor);
+        if (parsedVehicleKm === null) {
+          res.status(400).json({
+            error: 'Alcance por veículo inválido. Informe um valor entre 0,5 e 100 km.',
+          });
+          return;
+        }
+        item.valor = String(parsedVehicleKm);
       }
     }
 

@@ -156,7 +156,7 @@ function isDriverBlocked(ent: Entregador, nowMs: number): boolean {
 }
 
 function isLojaBlocked(loja: Loja): boolean {
-  return Boolean(loja.bloqueadaAdm);
+  return Boolean(loja.bloqueadaAdm || (loja as { bloqueado?: boolean }).bloqueado);
 }
 
 function isWithinLastDays(iso: string | null | undefined, days: number, nowMs: number): boolean {
@@ -605,14 +605,21 @@ export function AdmAtendimentosTab({
     id: number,
     nome: string,
     pix: string,
-    saldoReceberCents: number
+    saldoReceberCents: number,
+    saldoDevedorCents = 0
   ) => {
-    if (saldoReceberCents <= 0) {
-      onNotify('err', `${nome} não possui saldo a receber no momento.`);
+    const netPayableCents = Math.max(0, saldoReceberCents - Math.max(0, saldoDevedorCents));
+    if (netPayableCents <= 0) {
+      onNotify(
+        'err',
+        saldoReceberCents > 0 && saldoDevedorCents > 0
+          ? `${nome} possui saldo devedor (${formatBRL(fromCents(saldoDevedorCents))}) que compensa o saldo a receber.`
+          : `${nome} não possui saldo líquido a receber no momento.`
+      );
       return;
     }
-    setPayModal({ tipo, id, nome, pix, saldoReceberCents });
-    setPayValorInput(fromCents(saldoReceberCents).toFixed(2).replace('.', ','));
+    setPayModal({ tipo, id, nome, pix, saldoReceberCents: netPayableCents });
+    setPayValorInput(fromCents(netPayableCents).toFixed(2).replace('.', ','));
     setPayPinInput('');
     setPayConfirmStep(false);
     setCopiedPix(false);
@@ -655,6 +662,7 @@ export function AdmAtendimentosTab({
       onNotify('err', 'Digite o PIN de 4 dígitos do Caixa para confirmar o pagamento.');
       return;
     }
+    const payAmount = Math.min(amount, fromCents(payModal.saldoReceberCents));
     setPayBusy(true);
     try {
       const res = await runAdmCall(
@@ -665,12 +673,12 @@ export function AdmAtendimentosTab({
               tipo: payModal.tipo,
               id: payModal.id,
               action: 'PAGAR',
-              amount: Math.min(amount, fromCents(payModal.saldoReceberCents)),
+              amount: payAmount,
               pin: cleanPin,
               admNome,
             }),
           }),
-        `Pagamento de ${formatBRL(amount)} registrado para ${payModal.nome}!`
+        `Pagamento de ${formatBRL(payAmount)} registrado para ${payModal.nome}!`
       );
       if (res) {
         setPayModal(null);
@@ -708,6 +716,7 @@ export function AdmAtendimentosTab({
               body: JSON.stringify({
                 ativa: !nextBlocked,
                 bloqueadaAdm: nextBlocked,
+                bloqueado: nextBlocked,
               }),
             }),
           nextBlocked
@@ -1393,7 +1402,14 @@ export function AdmAtendimentosTab({
             <button
               type="button"
               onClick={() =>
-                openPayAction('LOJA', loja.id, loja.nome, loja.chavePix || '', saldoReceberCents)
+                openPayAction(
+                  'LOJA',
+                  loja.id,
+                  loja.nome,
+                  loja.chavePix || '',
+                  saldoReceberCents,
+                  saldoDevedorCents
+                )
               }
               className="min-h-[44px] px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
             >
@@ -1891,7 +1907,14 @@ export function AdmAtendimentosTab({
             <button
               type="button"
               onClick={() =>
-                openPayAction('ENTREGADOR', ent.id, ent.nome, ent.pix || '', saldoReceberCents)
+                openPayAction(
+                  'ENTREGADOR',
+                  ent.id,
+                  ent.nome,
+                  ent.pix || '',
+                  saldoReceberCents,
+                  toCents(ent.saldoDevedor)
+                )
               }
               className="min-h-[44px] px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
             >
@@ -3510,7 +3533,9 @@ export function AdmAtendimentosTab({
                   {payModal.pix || 'Pix: Não cadastrado'}
                 </p>
                 <p className="text-[11px] text-amber-800 font-semibold">
-                  Pix só será pago para titular com nome da loja
+                  {payModal.tipo === 'LOJA'
+                    ? 'Pix só será pago para titular com nome da loja'
+                    : 'Pix só será pago para titular no nome do entregador'}
                 </p>
               </div>
 

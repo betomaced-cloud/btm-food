@@ -1489,10 +1489,13 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
   const totalClientesCreditosCents = useMemo(
     () =>
-      data.clientes.reduce(
-        (sum, c) => sum + Math.max(0, toCents(c.saldoCreditos)),
-        0
-      ),
+      data.clientes.reduce((sum, c) => {
+        const rawSaldo =
+          c.saldoBTM !== undefined && Number.isFinite(Number(c.saldoBTM))
+            ? c.saldoBTM
+            : c.saldoCreditos;
+        return sum + Math.max(0, toCents(rawSaldo));
+      }, 0),
     [data.clientes]
   );
 

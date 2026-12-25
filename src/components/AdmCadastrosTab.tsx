@@ -237,7 +237,7 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
         photoUrl: l.imagemUrl || rev?.logoDataUrl || undefined,
         createdAt: l.createdAt || rev?.submittedAt || '',
         approvalStatus,
-        blocked: Boolean(l.bloqueadaAdm),
+        blocked: Boolean(l.bloqueadaAdm || (l as { bloqueado?: boolean }).bloqueado),
         active: Boolean(l.ativa),
         loja: l,
         review: rev,

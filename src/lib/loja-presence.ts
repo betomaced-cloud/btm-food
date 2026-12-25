@@ -58,19 +58,21 @@ export function isLojaExpiredByInactivity(
  */
 export function isLojaOnlineAndOpen(
   loja:
-    | Pick<
+    | (Pick<
         Loja,
         | 'ativa'
         | 'onlineHeartbeatMs'
         | 'inatividadeAteMs'
         | 'horariosSemana'
         | 'abertaForaDoHorario'
-      >
+        | 'bloqueadaAdm'
+      > & { bloqueado?: boolean })
     | null
     | undefined,
   nowDate: Date = new Date()
 ): boolean {
   if (!loja?.ativa) return false;
+  if (loja.bloqueadaAdm || loja.bloqueado) return false;
   if (isLojaExpiredByInactivity(loja, nowDate.getTime())) {
     return false;
   }

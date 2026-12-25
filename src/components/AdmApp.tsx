@@ -5776,15 +5776,13 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     </div>
                   </div>
                   <div className="flex gap-2">
-                    {isAiStudioEditMode() && (
-                      <button
-                        type="button"
-                        onClick={() => setLojaGearMode('MENU')}
-                        className="flex-1 h-9 rounded-lg border border-slate-200 text-xs font-bold text-slate-700"
-                      >
-                        Voltar
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setLojaGearMode('MENU')}
+                      className="flex-1 h-9 rounded-lg border border-slate-200 text-xs font-bold text-slate-700"
+                    >
+                      Voltar
+                    </button>
                     <button
                       type="submit"
                       disabled={isWorking}
@@ -6405,15 +6403,13 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     />
                   </div>
                   <div className="flex gap-2 pt-1">
-                    {isAiStudioEditMode() && (
-                      <button
-                        type="button"
-                        onClick={() => setDriverGearMode('MENU')}
-                        className="flex-1 h-9 rounded-lg border border-slate-200 text-xs font-bold text-slate-700"
-                      >
-                        Voltar
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDriverGearMode('MENU')}
+                      className="flex-1 h-9 rounded-lg border border-slate-200 text-xs font-bold text-slate-700"
+                    >
+                      Voltar
+                    </button>
                     <button
                       type="submit"
                       disabled={isWorking}
@@ -6544,15 +6540,13 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                       </p>
                     )}
                   </div>
-                  {isAiStudioEditMode() && (
-                    <button
-                      type="button"
-                      onClick={() => setClientGearMode('MENU')}
-                      className="w-full h-9 rounded-lg border border-slate-200 text-xs font-bold text-slate-700"
-                    >
-                      Voltar
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setClientGearMode('MENU')}
+                    className="w-full h-9 rounded-lg border border-slate-200 text-xs font-bold text-slate-700"
+                  >
+                    Voltar
+                  </button>
                 </div>
               )}
             </div>

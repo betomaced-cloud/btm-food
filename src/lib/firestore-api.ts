@@ -115,7 +115,9 @@ import {
   evaluateOrderWeightRules,
   fromCents,
   generatePixBrCode,
+  generateRandomBtmPixKey,
   getAvailableDriversForStore,
+  isEmailLikePixKey,
   LOJA_DELIVERY_SWITCH_COOLDOWN_MS,
   formatDeliverySwitchUnlockLabel,
   getDriverVehicleDisplayLabel,
@@ -843,9 +845,12 @@ export async function getConfiguracoesFirestore(): Promise<Configuracao[]> {
 const SECRET_CONFIG_KEYS = new Set<string>([
   'btm_caixa_pin_hash_v1',
   'adm_master_senha_hash',
+  'adm_master_email',
   'btm_caixa_pin_v1',
   'caixa_pin_seguranca',
   'pix_privacy_random_key_v1',
+  'mp_access_token_test_enc',
+  'mp_access_token_prod_enc',
 ]);
 
 export async function upsertConfiguracoesFirestore(
@@ -2398,7 +2403,64 @@ export async function executeFirestoreApi<T = unknown>(
       : typeof body.chave === 'string'
       ? [{ chave: body.chave, valor: String(body.valor ?? '') }]
       : [];
-    const safeItems = rawItems.filter((it) => it.chave !== CAIXA_PIN_CONFIG_KEY);
+    const safeItems = rawItems
+      .map((it) => ({
+        chave: String(it?.chave ?? '').trim(),
+        valor: String(it?.valor ?? '').trim(),
+      }))
+      .filter((it) => it.chave.length > 0 && it.chave !== CAIXA_PIN_CONFIG_KEY && !SECRET_CONFIG_KEYS.has(it.chave));
+
+    for (const item of safeItems) {
+      if (
+        item.chave === 'termo_digital_cliente' ||
+        item.chave === 'termo_escrito_loja' ||
+        item.chave === 'termo_escrito_entregador'
+      ) {
+        if (item.valor.length > 20000) {
+          throw new Error('O texto do termo excede o limite máximo de 20.000 caracteres.');
+        }
+      }
+      if (item.chave === 'chave_pix_plataforma') {
+        if (isEmailLikePixKey(item.valor)) {
+          throw new Error(
+            'Por privacidade, não é permitido usar e-mail como Chave PIX. Use apenas uma chave aleatória gerada pelo app.'
+          );
+        }
+        if (!item.valor) {
+          item.valor = generateRandomBtmPixKey();
+        }
+      }
+      if (item.chave === 'nome_recebedor_pix' && isEmailLikePixKey(item.valor)) {
+        throw new Error(
+          'Por privacidade, não use e-mail pessoal no nome do recebedor PIX.'
+        );
+      }
+      if (
+        item.chave === 'taxa_entregador_app_pct' ||
+        item.chave === 'taxa_loja_app_pct'
+      ) {
+        const parsed = Number(item.valor.replace(',', '.'));
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+          throw new Error(
+            'As taxas percentuais do app devem ser números entre 0 e 100.'
+          );
+        }
+        item.valor = String(Math.round(parsed * 100) / 100);
+      }
+      if (
+        item.chave === 'entregador_app_taxa_inicial' ||
+        item.chave === 'entregador_app_valor_km'
+      ) {
+        const parsed = Number(item.valor.replace(',', '.'));
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 500) {
+          throw new Error(
+            'As taxas de entrega do app (taxa inicial e valor por km) devem ser números válidos entre 0 e 500.'
+          );
+        }
+        item.valor = String(Math.round(parsed * 100) / 100);
+      }
+    }
+
     const vehicleCoverageKeys = new Set([
       'veiculo_km_bicicleta',
       'veiculo_km_moto',
@@ -2693,14 +2755,31 @@ export async function executeFirestoreApi<T = unknown>(
             listCollection<Pedido>('pedidos', 1000),
           ])
         : [[], []];
+    const existingPre = action === 'PAGAR' ? parseCaixaMovimentacoes(cfgsPre) : [];
     const balancePre =
       action === 'PAGAR'
         ? computeConfirmedCaixaBalanceCents(
             allPedidosPre,
-            parseCaixaMovimentacoes(cfgsPre),
+            existingPre,
             parseCaixaResetAtMs(cfgsPre)
           )
         : null;
+
+    if (action === 'PAGAR') {
+      const linkedPedidos = allPedidosPre
+        .filter((p) => (tipo === 'LOJA' ? p.lojaId === id : p.entregadorId === id))
+        .filter((p) => p.status !== 'CANCELADO');
+      const confirmedLinked = linkedPedidos.filter((p) => isPedidoConfirmedPaid(p));
+      const bonusTipo = tipo === 'LOJA' ? 'BONUS_SALDO_LOJA' : 'BONUS_SALDO_ENTREGADOR';
+      const hasManualBonus = existingPre.some(
+        (m) => m.tipo === bonusTipo && m.alvoTipo === tipo && m.alvoId === id
+      );
+      if (linkedPedidos.length > 0 && confirmedLinked.length === 0 && !hasManualBonus) {
+        throw new Error(
+          'Pagamento bloqueado: o pagamento do cliente ainda não foi confirmado no Caixa.'
+        );
+      }
+    }
 
     const targetRef = doc(db, colName, found.docId);
     const settledCents = await runTransaction(db, async (tx) => {
@@ -2840,7 +2919,7 @@ export async function executeFirestoreApi<T = unknown>(
         valStr
       );
     }
-    return { ok: true } as T;
+    return { ok: true, valorPago: fromCents(settledCents).toFixed(2) } as T;
   }
 
   if (pathname === '/api/adm/caixa/pin-status' && method === 'GET') {
@@ -2934,6 +3013,7 @@ export async function executeFirestoreApi<T = unknown>(
   }
 
   if (pathname === '/api/adm/caixa/limpar-saldos' && method === 'POST') {
+    await requireAdmCaller('Apenas administradores podem zerar os saldos do Caixa.');
     const currentUser = auth.currentUser;
     if (!currentUser) {
       throw new Error('Faça login como ADM para limpar os saldos.');
@@ -3214,7 +3294,9 @@ export async function executeFirestoreApi<T = unknown>(
       pedidosRef: pedidosRef.length > 0 ? pedidosRef : undefined,
     };
 
-    const nextList = [mov, ...existing].slice(0, 1500);
+    const freshCfgsAfterPay = await getConfiguracoesFirestore();
+    const freshExistingPay = parseCaixaMovimentacoes(freshCfgsAfterPay);
+    const nextList = [mov, ...freshExistingPay].slice(0, 1500);
     await upsertConfiguracoesFirestore([
       { chave: CAIXA_MOVIMENTACOES_CONFIG_KEY, valor: JSON.stringify(nextList) },
     ]);
@@ -3615,7 +3697,9 @@ export async function executeFirestoreApi<T = unknown>(
       descontoEntregador: fromCents(descontoEntregadorCents).toFixed(2),
     };
 
-    const nextList = [mov, ...existing].slice(0, 1500);
+    const freshCfgsAfterRefund = await getConfiguracoesFirestore();
+    const freshExistingRefund = parseCaixaMovimentacoes(freshCfgsAfterRefund);
+    const nextList = [mov, ...freshExistingRefund].slice(0, 1500);
     await upsertConfiguracoesFirestore([
       { chave: CAIXA_MOVIMENTACOES_CONFIG_KEY, valor: JSON.stringify(nextList) },
     ]);
@@ -5300,6 +5384,7 @@ export async function executeFirestoreApi<T = unknown>(
       delete patch.categoriaOutroStatus;
       delete patch.planoMensalista;
       delete patch.bloqueado;
+      delete patch.bloqueadaAdm;
       delete patch.emailVerificado;
       delete patch.raioEntregadorKm;
       delete patch.coberturaEntregaKm;
@@ -5308,6 +5393,15 @@ export async function executeFirestoreApi<T = unknown>(
       delete patch.proximaTrocaEntregaTexto;
       delete patch.podeTrocarEntregaHoje;
       delete patch.resetTrocaEntregaTrava;
+    } else if ('bloqueadaAdm' in patch || 'bloqueado' in patch) {
+      const nextBlocked = Boolean(
+        'bloqueadaAdm' in patch ? patch.bloqueadaAdm : patch.bloqueado
+      );
+      patch.bloqueadaAdm = nextBlocked;
+      patch.bloqueado = nextBlocked;
+      if (nextBlocked) {
+        patch.ativa = false;
+      }
     }
     if (patch.imagemUrl !== undefined) {
       const nextLogo = typeof patch.imagemUrl === 'string' ? patch.imagemUrl.trim() : '';
@@ -5494,6 +5588,12 @@ export async function executeFirestoreApi<T = unknown>(
           : null;
     }
     if (patch.ativa === true) {
+      const foundLojaWithBlock = found.data as Loja & { bloqueado?: boolean };
+      if (!caller.isAdm && (foundLojaWithBlock.bloqueadaAdm || foundLojaWithBlock.bloqueado)) {
+        throw new Error(
+          'Sua loja está bloqueada pelo administrador e não pode ser aberta no momento.'
+        );
+      }
       if (!caller.isAdm && found.data.aprovadoAdm === false) {
         throw new Error(
           'Sua loja ainda aguarda aprovação do ADM. Assim que os documentos forem conferidos, você poderá abrir.'
@@ -5913,6 +6013,7 @@ export async function executeFirestoreApi<T = unknown>(
       delete patch.totalPago;
       delete patch.aprovadoAdm;
       delete patch.bloqueado;
+      delete patch.bloqueadoAte;
       delete patch.dispensaReconhecimentoFacial;
       delete patch.emailVerificado;
       delete patch.tipoVeiculo;
@@ -5928,8 +6029,15 @@ export async function executeFirestoreApi<T = unknown>(
       if (patch.status === 'RESERVA' || found.data.status === 'RESERVA') {
         delete patch.status;
       }
+      const driverBlockedNow =
+        Boolean(found.data.bloqueado) ||
+        Boolean(
+          found.data.bloqueadoAte &&
+            Number.isFinite(Date.parse(found.data.bloqueadoAte)) &&
+            Date.parse(found.data.bloqueadoAte) > Date.now()
+        );
       if (
-        found.data.aprovadoAdm === false &&
+        (found.data.aprovadoAdm === false || driverBlockedNow) &&
         (patch.status === 'ONLINE' || patch.status === 'EM_ROTA')
       ) {
         delete patch.status;
@@ -5977,6 +6085,18 @@ export async function executeFirestoreApi<T = unknown>(
       throw new Error('Apenas administradores podem alterar o status de reserva.');
     }
     const isNowOnline = nextStatus === 'ONLINE' || nextStatus === 'EM_ROTA';
+    const isDriverBlockedNow =
+      Boolean(found.data.bloqueado) ||
+      Boolean(
+        found.data.bloqueadoAte &&
+          Number.isFinite(Date.parse(found.data.bloqueadoAte)) &&
+          Date.parse(found.data.bloqueadoAte) > Date.now()
+      );
+    if (!caller.isAdm && isNowOnline && isDriverBlockedNow) {
+      throw new Error(
+        'Sua conta de entregador está bloqueada pelo administrador e não pode ficar online.'
+      );
+    }
     if (!caller.isAdm && isNowOnline && found.data.aprovadoAdm === false) {
       throw new Error(
         'Seu cadastro ainda aguarda aprovação do ADM antes de ficar online.'
@@ -6011,7 +6131,24 @@ export async function executeFirestoreApi<T = unknown>(
       listPedidosScoped('entregadorId', id, 150),
     ]);
     const gpsAtivo = Boolean(body.gpsAtivo);
+    const isDriverBlockedGps =
+      Boolean(found?.data.bloqueado) ||
+      Boolean(
+        found?.data.bloqueadoAte &&
+          Number.isFinite(Date.parse(found.data.bloqueadoAte)) &&
+          Date.parse(found.data.bloqueadoAte) > Date.now()
+      );
     const hasActiveRun = getDriverActiveBatchOrders(id, allPedidosGps).length > 0;
+    if (!caller.isAdm && gpsAtivo && !hasActiveRun && isDriverBlockedGps) {
+      throw new Error(
+        'Sua conta de entregador está bloqueada pelo administrador e não pode ativar o GPS online.'
+      );
+    }
+    if (!caller.isAdm && gpsAtivo && !hasActiveRun && found?.data.aprovadoAdm === false) {
+      throw new Error(
+        'Seu cadastro ainda aguarda aprovação do ADM antes de ficar online.'
+      );
+    }
     const rawLat = Number(body.lat);
     const rawLng = Number(body.lng);
     const hasIncomingCoords =
@@ -7804,11 +7941,17 @@ export async function executeFirestoreApi<T = unknown>(
     const lojaId = Number(body.lojaId);
     const rawClienteId = body.clienteId ?? null;
     const usarCreditoRequested = Boolean(body.usarCreditos ?? body.usarCredito);
-    const [lojaFound, cfgs, clienteRec] = await Promise.all([
+    const [callerPreCreate, lojaFound, cfgs, clienteRec] = await Promise.all([
+      resolveCallerAuthContext(),
       findDocById<Loja>('lojas', lojaId),
       getConfiguracoesFirestore(),
       resolveClienteDocForSaldo(rawClienteId),
     ]);
+    if (!callerPreCreate.isAdm && clienteRec?.data.bloqueado === true) {
+      throw new Error(
+        'Sua conta está bloqueada pelo administrador e não pode realizar novos pedidos.'
+      );
+    }
     const clienteId =
       clienteRec && typeof clienteRec.data.id === 'number' && Number.isFinite(clienteRec.data.id)
         ? clienteRec.data.id
@@ -7821,7 +7964,9 @@ export async function executeFirestoreApi<T = unknown>(
         persistExpiredLojasToFirestore([loja]);
       }
       throw new Error(
-        'Esta loja está fechada no momento (offline) e não pode receber pedidos.'
+        loja && (loja.bloqueadaAdm || (loja as Loja & { bloqueado?: boolean }).bloqueado)
+          ? 'Esta loja está temporariamente indisponível para novos pedidos.'
+          : 'Esta loja está fechada no momento (offline) e não pode receber pedidos.'
       );
     }
 
@@ -8999,6 +9144,21 @@ export async function executeFirestoreApi<T = unknown>(
 
         if (!ent) {
           throw new Error('Cadastro do entregador não encontrado.');
+        }
+        if (
+          ent.data.bloqueado ||
+          (ent.data.bloqueadoAte &&
+            Number.isFinite(Date.parse(ent.data.bloqueadoAte)) &&
+            Date.parse(ent.data.bloqueadoAte) > Date.now())
+        ) {
+          throw new Error(
+            'Sua conta de entregador está bloqueada pelo administrador e não pode aceitar corridas.'
+          );
+        }
+        if (ent.data.aprovadoAdm === false) {
+          throw new Error(
+            'Seu cadastro de entregador ainda aguarda aprovação do ADM para aceitar corridas.'
+          );
         }
         if (ent.data.status === 'RESERVA') {
           throw new Error(
