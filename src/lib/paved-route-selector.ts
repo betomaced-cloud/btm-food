@@ -58,10 +58,15 @@ function normalizeRoadLabel(value: string): string {
     .toLowerCase();
 }
 
+export function isDirtRoadLabel(nameRaw: string): boolean {
+  const normalized = normalizeRoadLabel(nameRaw);
+  return Boolean(normalized && DIRT_ROAD_PATTERNS.some((re) => re.test(normalized)));
+}
+
 export function isLikelyDirtRoadStep(step: OsrmStepLike): boolean {
   const nameRaw = `${String(step.name ?? '')} ${String(step.ref ?? '')}`.trim();
   const normalized = normalizeRoadLabel(nameRaw);
-  if (normalized && DIRT_ROAD_PATTERNS.some((re) => re.test(normalized))) {
+  if (isDirtRoadLabel(nameRaw)) {
     return true;
   }
 
@@ -139,8 +144,8 @@ export function selectBestPavedOsrmRoute<T extends OsrmRouteLike>(
   if (!Array.isArray(routes) || routes.length === 0) return null;
 
   const avoidDirtRoads = options?.avoidDirtRoads !== false;
-  const maxDetourRatio = options?.maxDetourRatio ?? 1.5;
-  const maxDetourExtraMeters = (options?.maxDetourExtraKm ?? 4.0) * 1000;
+  const maxDetourRatio = options?.maxDetourRatio ?? 2.0;
+  const maxDetourExtraMeters = (options?.maxDetourExtraKm ?? 6.0) * 1000;
 
   const evaluated = routes.map((route, index) => ({
     route,
@@ -237,3 +242,180 @@ export function computeRemainingPolylineKm(
   }
   return Math.max(0.05, Math.round(remainingKm * 100) / 100);
 }
+
+export interface ValhallaManeuverLike {
+  type?: number;
+  instruction?: string;
+  street_names?: string[];
+  begin_street_names?: string[];
+  length?: number; // km
+  time?: number; // seconds
+  begin_shape_index?: number;
+  end_shape_index?: number;
+  rough?: boolean;
+  travel_mode?: string;
+}
+
+export interface ValhallaTripLike {
+  summary?: {
+    length?: number; // km
+    time?: number; // seconds
+  };
+  legs?: Array<{
+    shape?: string;
+    maneuvers?: ValhallaManeuverLike[];
+  }>;
+}
+
+export interface ValhallaRouteSelection<T extends ValhallaTripLike = ValhallaTripLike> {
+  selectedTrip: T;
+  selectedIndex: number;
+  avoidedDirtRoad: boolean;
+  hasDirtRoadWarning: boolean;
+  dirtMeters: number;
+  dirtRatio: number;
+  surfaceType: RouteSurfaceType;
+}
+
+/**
+ * Decodifica polilinha Valhalla (precisão 1e6) para coordenadas [lng, lat] do MapLibre.
+ */
+export function decodePolyline6(encoded: string): [number, number][] {
+  if (!encoded || typeof encoded !== 'string') return [];
+  const coordinates: [number, number][] = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  const len = encoded.length;
+
+  while (index < len) {
+    let result = 0;
+    let shift = 0;
+    let b: number;
+    do {
+      if (index >= len) return coordinates;
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20);
+    lat += result & 1 ? ~(result >> 1) : result >> 1;
+
+    result = 0;
+    shift = 0;
+    do {
+      if (index >= len) return coordinates;
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20);
+    lng += result & 1 ? ~(result >> 1) : result >> 1;
+
+    coordinates.push([lng * 1e-6, lat * 1e-6]);
+  }
+  return coordinates;
+}
+
+function assessValhallaTripSurface(trip: ValhallaTripLike): {
+  totalMeters: number;
+  dirtMeters: number;
+  dirtRatio: number;
+  surfaceType: RouteSurfaceType;
+} {
+  const maneuvers = trip.legs?.[0]?.maneuvers ?? [];
+  let sumMeters = 0;
+  let dirtMeters = 0;
+
+  for (const m of maneuvers) {
+    const segMeters =
+      typeof m.length === 'number' && Number.isFinite(m.length) ? Math.max(0, m.length * 1000) : 0;
+    sumMeters += segMeters;
+    const streets = [
+      ...(Array.isArray(m.street_names) ? m.street_names : []),
+      ...(Array.isArray(m.begin_street_names) ? m.begin_street_names : []),
+    ].join(' ');
+    if (segMeters > 0 && (m.rough === true || isDirtRoadLabel(streets))) {
+      dirtMeters += segMeters;
+    }
+  }
+
+  const totalMeters =
+    typeof trip.summary?.length === 'number' &&
+    Number.isFinite(trip.summary.length) &&
+    trip.summary.length > 0
+      ? trip.summary.length * 1000
+      : sumMeters;
+  const denom = Math.max(1, totalMeters);
+  const dirtRatio = Math.min(1, Math.max(0, dirtMeters / denom));
+  const surfaceType: RouteSurfaceType =
+    dirtRatio <= 0.05 && dirtMeters < 80
+      ? 'PAVED'
+      : dirtRatio >= 0.45
+      ? 'DIRT'
+      : 'MIXED';
+
+  return {
+    totalMeters,
+    dirtMeters: Math.round(dirtMeters),
+    dirtRatio,
+    surfaceType,
+  };
+}
+
+/**
+ * Seleciona a melhor rota Valhalla priorizando asfalto/pavimentação.
+ * Como o roteador Valhalla já é chamado com `exclude_unpaved: true` e `use_tracks: 0`,
+ * a rota principal (index 0) já evita estradas de chão no meio do trajeto;
+ * só troca para alternativa se ela tiver substancialmente menos trecho de chão/rough.
+ */
+export function selectBestPavedValhallaTrip<T extends ValhallaTripLike>(
+  trips: T[],
+  options?: { maxDetourRatio?: number; maxDetourExtraKm?: number }
+): ValhallaRouteSelection<T> | null {
+  if (!Array.isArray(trips) || trips.length === 0) return null;
+
+  const maxDetourRatio = options?.maxDetourRatio ?? 2.0;
+  const maxDetourExtraMeters = (options?.maxDetourExtraKm ?? 6.0) * 1000;
+
+  const evaluated = trips.map((trip, index) => ({
+    trip,
+    index,
+    assessment: assessValhallaTripSurface(trip),
+  }));
+
+  const primary = evaluated[0];
+  let best = primary;
+
+  if (primary.assessment.dirtMeters >= 80 && evaluated.length > 1) {
+    const primaryDist = Math.max(1, primary.assessment.totalMeters);
+    for (let i = 1; i < evaluated.length; i += 1) {
+      const cand = evaluated[i];
+      const candDist = Math.max(1, cand.assessment.totalMeters);
+      const detourRatio = candDist / primaryDist;
+      const extraMeters = candDist - primaryDist;
+      if (detourRatio > maxDetourRatio && extraMeters > maxDetourExtraMeters) {
+        continue;
+      }
+
+      const fullyPavedUpgrade =
+        cand.assessment.surfaceType === 'PAVED' && best.assessment.surfaceType !== 'PAVED';
+      const materiallyLessDirt =
+        cand.assessment.dirtMeters + Math.max(150, best.assessment.dirtMeters * 0.1) <
+        best.assessment.dirtMeters;
+
+      if (fullyPavedUpgrade || materiallyLessDirt) {
+        best = cand;
+      }
+    }
+  }
+
+  return {
+    selectedTrip: best.trip,
+    selectedIndex: best.index,
+    avoidedDirtRoad: best.index !== 0,
+    hasDirtRoadWarning: best.assessment.surfaceType !== 'PAVED',
+    dirtMeters: best.assessment.dirtMeters,
+    dirtRatio: best.assessment.dirtRatio,
+    surfaceType: best.assessment.surfaceType,
+  };
+}
+

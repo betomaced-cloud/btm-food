@@ -659,7 +659,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     toStoreKm: number | null;
     toCustomerKm: number | null;
     etaMin: number | null;
-    source: 'osrm' | 'cache' | 'fallback';
+    source: 'valhalla' | 'osrm' | 'cache' | 'fallback';
   }>({
     toStoreKm: null,
     toCustomerKm: null,
@@ -687,7 +687,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const [customRouteMetrics, setCustomRouteMetrics] = useState<{
     distanceKm: number;
     durationMin: number;
-    source: 'osrm' | 'cache' | 'fallback';
+    source: 'valhalla' | 'osrm' | 'cache' | 'fallback';
   } | null>(null);
   const [customRouteLoading, setCustomRouteLoading] = useState(false);
 
@@ -1017,7 +1017,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         element: motoEl,
         anchor: 'center',
         rotationAlignment: 'map',
-        pitchAlignment: 'map',
+        pitchAlignment: 'viewport',
       })
         .setLngLat([driverPos.lng, driverPos.lat])
         .setRotation(headingRef.current)
@@ -2199,8 +2199,8 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const isDarkTheme = theme === 'dark';
 
   const wrapperClass = isFullscreen
-    ? 'fixed inset-0 z-[80] flex flex-col bg-[#15131B]'
-    : 'rounded-2xl overflow-hidden border-2 border-[#FF6A00]/45 bg-white shadow-sm';
+    ? 'fixed inset-0 z-[80] w-full max-w-[100vw] h-[100dvh] overflow-hidden flex flex-col bg-[#15131B]'
+    : 'w-full max-w-full min-w-0 rounded-2xl overflow-hidden border-2 border-[#FF6A00]/45 bg-white shadow-sm';
 
   return (
     <div className={wrapperClass}>
@@ -2220,13 +2220,13 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       {/* Barra superior estilo GPS 99 */}
       {!cleanMapMode && (
         <div
-          className={`px-3 py-2.5 flex items-center justify-between gap-2 shrink-0 ${
+          className={`w-full max-w-full min-w-0 overflow-hidden py-2.5 flex items-center justify-between gap-2 shrink-0 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] ${
             isDarkTheme
               ? 'bg-[#1D1924] text-white border-b border-[#FF6A00]/35'
               : 'bg-gradient-to-r from-[#FF6A00] to-[#E85900] text-white'
           }`}
         >
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
             <div className="w-8 h-8 rounded-xl bg-white/18 flex items-center justify-center shrink-0">
               <Navigation className="w-4 h-4 text-white" />
             </div>
@@ -2236,7 +2236,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                   {destinoTitulo}
                 </p>
                 {pedido && (
-                  <span className="font-mono-num text-[11px] font-black bg-white text-[#FF6A00] px-1.5 py-0.5 rounded-md shrink-0">
+                  <span className="font-mono-num text-[10px] sm:text-[11px] font-black bg-white text-[#FF6A00] px-1.5 py-0.5 rounded-md shrink-0 whitespace-nowrap">
                     {activeDistKm.toFixed(1)} km · ~{activeEtaMin} min
                   </span>
                 )}
@@ -2253,7 +2253,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                 type="button"
                 onClick={onOpenOfflineMaps}
                 title="Filtrar e baixar mapa offline de qualquer cidade do Brasil"
-                className="h-8 px-2.5 rounded-lg bg-white text-[#FF6A00] hover:bg-[#FFF3E8] text-[11px] font-black inline-flex items-center gap-1 shadow-xs cursor-pointer"
+                className="h-8 px-2 sm:px-2.5 rounded-lg bg-white text-[#FF6A00] hover:bg-[#FFF3E8] text-[10.5px] sm:text-[11px] font-black inline-flex items-center gap-1 shadow-xs whitespace-nowrap cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden xs:inline">Cidades BR</span>
@@ -2265,16 +2265,16 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
               aria-label={
                 isFullscreen ? 'Sair da tela cheia' : 'Abrir mapa 3D em tela cheia'
               }
-              className="h-8 px-2.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+              className="h-8 px-2 sm:px-2.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[10.5px] sm:text-[11px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
             >
               {isFullscreen ? (
                 <>
-                  <Minimize2 className="w-3.5 h-3.5" />
+                  <Minimize2 className="w-3.5 h-3.5 shrink-0" />
                   Fechar
                 </>
               ) : (
                 <>
-                  <Maximize2 className="w-3.5 h-3.5" />
+                  <Maximize2 className="w-3.5 h-3.5 shrink-0" />
                   Tela cheia
                 </>
               )}
@@ -2293,29 +2293,29 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         onPointerMoveCapture={handleMapPointerMoveCapture}
         onPointerUpCapture={handleMapTouchEndCapture}
         onPointerCancelCapture={handleMapTouchEndCapture}
-        className={`relative w-full overflow-hidden ${
-          isFullscreen ? 'flex-1' : 'h-[340px] sm:h-[400px]'
+        className={`relative w-full max-w-full min-w-0 overflow-hidden ${
+          isFullscreen ? 'flex-1 min-h-0' : 'h-[340px] sm:h-[400px]'
         } ${isDarkTheme ? 'bg-[#15131B]' : 'bg-[#FFF8F2]'}`}
       >
         <div
           ref={containerRef}
-          className="w-full h-full"
+          className="absolute inset-0 w-full h-full"
           style={{ touchAction: 'none' }}
         />
 
         {/* Banner de Navegação GPS Curva a Curva (estilo 99 / Waze) */}
         {!cleanMapMode &&
           (nextManeuver ? (
-            <div className="absolute top-3 left-3 right-16 z-20 pointer-events-none">
-              <div className="bg-[#1A1622]/95 border-2 border-[#FF6A00] text-white rounded-2xl px-3 py-2 shadow-xl backdrop-blur-xs flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-[#FF6A00] flex items-center justify-center shrink-0 shadow-md">
+            <div className="absolute top-3 left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(4rem,calc(env(safe-area-inset-right,0px)+3.5rem))] z-20 min-w-0 max-w-full pointer-events-none">
+              <div className="w-full max-w-full min-w-0 overflow-hidden bg-[#1A1622]/95 border-2 border-[#FF6A00] text-white rounded-2xl px-2.5 sm:px-3 py-2 shadow-xl backdrop-blur-xs flex items-center gap-2 sm:gap-2.5">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#FF6A00] flex items-center justify-center shrink-0 shadow-md">
                   {renderManeuverIcon(
                     nextManeuver.step.maneuverType,
                     nextManeuver.step.modifier
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline gap-1.5">
+                  <div className="flex items-baseline gap-1.5 min-w-0">
                     <span className="font-mono-num text-sm font-black text-[#FF9447] shrink-0">
                       {nextManeuver.distanceLabel}
                     </span>
@@ -2336,15 +2336,15 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                 <button
                   type="button"
                   onClick={onOpenOfflineMaps}
-                  className="mt-1.5 pointer-events-auto bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-black px-2.5 py-1 rounded-lg shadow-lg inline-flex items-center gap-1 cursor-pointer"
+                  className="mt-1.5 max-w-full pointer-events-auto bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-black px-2.5 py-1 rounded-lg shadow-lg inline-flex items-center gap-1 cursor-pointer"
                 >
                   <AlertTriangle className="w-3 h-3 shrink-0" />
-                  <span>Mapa desatualizado, atualizar</span>
+                  <span className="truncate">Mapa desatualizado, atualizar</span>
                 </button>
               )}
             </div>
           ) : hasOutdatedMapPack && onOpenOfflineMaps ? (
-            <div className="absolute top-3 left-3 right-16 z-20 pointer-events-auto">
+            <div className="absolute top-3 left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(4rem,calc(env(safe-area-inset-right,0px)+3.5rem))] z-20 min-w-0 max-w-full pointer-events-auto">
               <button
                 type="button"
                 onClick={onOpenOfflineMaps}
@@ -2355,9 +2355,9 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
               </button>
             </div>
           ) : (
-            <div className="absolute top-3 left-3 right-16 z-20 flex flex-wrap items-center gap-1.5 pointer-events-none">
+            <div className="absolute top-3 left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(4rem,calc(env(safe-area-inset-right,0px)+3.5rem))] z-20 min-w-0 max-w-full flex flex-wrap items-center gap-1.5 pointer-events-none">
               <span
-                className={`px-2.5 py-1 rounded-xl text-[10px] font-black shadow-md backdrop-blur-xs border ${
+                className={`max-w-full truncate px-2.5 py-1 rounded-xl text-[10px] font-black shadow-md backdrop-blur-xs border leading-tight ${
                   isDarkTheme
                     ? 'bg-[#1D1924]/90 text-[#FF9447] border-[#FF6A00]/40'
                     : 'bg-white/95 text-[#FF6A00] border-[#FFD6BA]'
@@ -2367,7 +2367,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                 {followMode ? 'Seguindo moto' : 'Mapa livre'}
               </span>
               {!isOnline && downloadedPacksCount > 0 && (
-                <span className="px-2.5 py-1 rounded-xl text-[10px] font-black bg-emerald-600 text-white shadow-md">
+                <span className="max-w-full truncate px-2.5 py-1 rounded-xl text-[10px] font-black bg-emerald-600 text-white shadow-md">
                   Mapa offline ativo
                 </span>
               )}
@@ -2375,7 +2375,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           ))}
 
         {/* Controles flutuantes na direita: botão de olho SEMPRE visível + controles do mapa */}
-        <div className="absolute top-3 right-3 z-40 flex flex-col items-end gap-2">
+        <div className="absolute top-3 right-[max(0.75rem,env(safe-area-inset-right,0px))] z-40 flex flex-col items-end gap-2">
           {/* Botão fixo de modo limpo (olho) — nunca some */}
           <button
             type="button"
@@ -2505,22 +2505,22 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
 
         {/* Pilha flutuante inferior sobre o mapa em tela cheia (sem faixa branca!) */}
         {!cleanMapMode && (
-          <div className="absolute bottom-3 left-3 right-3 z-30 flex flex-col gap-2 pointer-events-none">
+          <div className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(0.75rem,env(safe-area-inset-right,0px))] z-30 min-w-0 max-w-full flex flex-col gap-2 pointer-events-none">
             {/* Linha: Velocímetro GPS + Baixar mapa + Seguir moto */}
-            <div className="flex items-end justify-between gap-2">
-              <div className="flex items-center gap-2 pointer-events-auto">
+            <div className="w-full max-w-full min-w-0 flex items-end justify-between gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 pointer-events-auto">
                 {/* Velocímetro em tempo real (km/h) estilo GPS profissional */}
                 <div
-                  className={`w-12 h-12 rounded-2xl shadow-lg border-2 flex flex-col items-center justify-center leading-none ${
+                  className={`w-11 h-11 sm:w-12 sm:h-12 shrink-0 rounded-2xl shadow-lg border-2 flex flex-col items-center justify-center leading-none ${
                     isDarkTheme
                       ? 'bg-[#1D1924]/95 border-[#FF6A00] text-white'
                       : 'bg-white/95 border-[#FF6A00] text-neutral-900'
                   }`}
                 >
-                  <span className="font-mono-num text-base font-black leading-none">
+                  <span className="font-mono-num text-sm sm:text-base font-black leading-none">
                     {speedKmh}
                   </span>
-                  <span className="text-[8px] font-black text-[#FF6A00] uppercase mt-0.5">
+                  <span className="text-[7.5px] sm:text-[8px] font-black text-[#FF6A00] uppercase mt-0.5">
                     km/h
                   </span>
                 </div>
@@ -2529,14 +2529,14 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                   <button
                     type="button"
                     onClick={onOpenOfflineMaps}
-                    className={`h-10 px-3 rounded-xl shadow-lg border text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                    className={`h-10 min-w-0 max-w-full px-2.5 sm:px-3 rounded-xl shadow-lg border text-[10.5px] sm:text-[11px] font-extrabold inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all ${
                       isDarkTheme
                         ? 'bg-[#241F2D]/95 border-[#FF6A00]/50 text-[#FFB27A]'
                         : 'bg-white/95 border-[#FFD6BA] text-[#FF6A00]'
                     }`}
                   >
                     <Download className="w-3.5 h-3.5 shrink-0" />
-                    <span>
+                    <span className="truncate">
                       {downloadedPacksCount > 0
                         ? `Offline (${downloadedPacksCount})`
                         : 'Baixar mapa'}
@@ -2548,23 +2548,23 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
               <button
                 type="button"
                 onClick={handleRecenterFollow}
-                className={`pointer-events-auto h-10 px-3.5 rounded-xl shadow-lg text-xs font-black inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                className={`pointer-events-auto shrink-0 h-10 px-2.5 sm:px-3.5 rounded-xl shadow-lg text-[11px] sm:text-xs font-black inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all ${
                   followMode
                     ? 'bg-[#FF6A00] text-white border-2 border-white'
                     : 'bg-neutral-950 text-white border-2 border-[#FF6A00]'
                 }`}
               >
-                <LocateFixed className="w-4 h-4 shrink-0" />
+                <LocateFixed className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span>{followMode ? 'Seguindo' : 'Seguir moto'}</span>
               </button>
             </div>
 
             {/* Campo flutuante "Para onde você vai?" / Card da rota traçada (somente em tela cheia) */}
             {isFullscreen && (
-              <div className="pointer-events-auto flex flex-col gap-2">
+              <div className="pointer-events-auto w-full max-w-full min-w-0 flex flex-col gap-2">
                 {customDest ? (
                   <div
-                    className={`rounded-2xl shadow-2xl border-2 px-3.5 py-2.5 flex items-center gap-2.5 backdrop-blur-md ${
+                    className={`w-full max-w-full min-w-0 overflow-hidden rounded-2xl shadow-2xl border-2 px-3 sm:px-3.5 py-2.5 flex items-center gap-2 sm:gap-2.5 backdrop-blur-md ${
                       isDarkTheme
                         ? 'bg-[#1D1924]/95 border-[#FF6A00] text-white'
                         : 'bg-white/95 border-[#FF6A00] text-neutral-900'
@@ -2622,7 +2622,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                       searchQuery.trim().length >= 3 &&
                       (searchLoading || searchResults.length > 0 || searchError) && (
                         <div
-                          className={`max-h-56 overflow-y-auto rounded-2xl shadow-2xl border backdrop-blur-md divide-y ${
+                          className={`w-full max-w-full min-w-0 max-h-56 overflow-y-auto overflow-x-hidden rounded-2xl shadow-2xl border backdrop-blur-md divide-y ${
                             isDarkTheme
                               ? 'bg-[#1D1924]/95 border-[#FF6A00]/50 text-white divide-white/10'
                               : 'bg-white/95 border-[#FFD6BA] text-neutral-900 divide-[#FFE6D5]'
@@ -2640,7 +2640,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                               type="button"
                               onMouseDown={(e) => e.preventDefault()}
                               onClick={() => handleSelectAddressSuggestion(item)}
-                              className={`w-full px-3.5 py-2.5 text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
+                              className={`w-full min-w-0 px-3.5 py-2.5 text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
                                 isDarkTheme ? 'hover:bg-white/10' : 'hover:bg-[#FFF3EA]'
                               }`}
                             >
@@ -2675,7 +2675,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
 
                     {/* Campo arredondado "Para onde você vai?" flutuando sobre o mapa */}
                     <div
-                      className={`h-12 px-4 rounded-full shadow-2xl border-2 flex items-center gap-2.5 backdrop-blur-md transition-colors ${
+                      className={`w-full max-w-full min-w-0 overflow-hidden h-12 px-3 sm:px-4 rounded-full shadow-2xl border-2 flex items-center gap-2 sm:gap-2.5 backdrop-blur-md transition-colors ${
                         searchFocused
                           ? 'border-[#FF6A00]'
                           : isDarkTheme
@@ -2690,6 +2690,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                       <Search className="w-4 h-4 text-[#FF6A00] shrink-0" />
                       <input
                         type="text"
+                        size={1}
                         value={searchQuery}
                         onFocus={() => setSearchFocused(true)}
                         onBlur={() => {
@@ -2698,7 +2699,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder="Para onde você vai?"
                         aria-label="Para onde você vai?"
-                        className={`flex-1 min-w-0 bg-transparent text-sm font-semibold focus:outline-none ${
+                        className={`w-full flex-1 min-w-0 max-w-full bg-transparent text-sm font-semibold focus:outline-none ${
                           isDarkTheme
                             ? 'text-white placeholder:text-neutral-400'
                             : 'text-neutral-900 placeholder:text-neutral-500'

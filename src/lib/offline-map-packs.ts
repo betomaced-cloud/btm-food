@@ -2,8 +2,11 @@ import * as maplibregl from 'maplibre-gl';
 import type { RequestParameters, StyleSpecification } from 'maplibre-gl';
 import { type Loja, haversineKm } from '../types/btm.ts';
 import {
+  type ValhallaTripLike,
   computeRemainingPolylineKm,
+  decodePolyline6,
   selectBestPavedOsrmRoute,
+  selectBestPavedValhallaTrip,
 } from './paved-route-selector.ts';
 
 export type DriverMapTheme = 'light' | 'dark';
@@ -61,7 +64,7 @@ export interface CachedRouteResult {
   distanceKm: number;
   durationMin: number;
   steps: RouteNavigationStep[];
-  source: 'osrm' | 'cache' | 'fallback';
+  source: 'valhalla' | 'osrm' | 'cache' | 'fallback';
   avoidedDirtRoad?: boolean;
   hasDirtRoadWarning?: boolean;
 }
@@ -1352,6 +1355,60 @@ export function formatManeuverDistance(meters: number): string {
   return `${(meters / 1000).toFixed(1)} km`;
 }
 
+function mapValhallaManeuverType(valhallaType: number): {
+  maneuverType: string;
+  modifier: string;
+} {
+  switch (valhallaType) {
+    case 1:
+    case 2:
+    case 3:
+      return { maneuverType: 'depart', modifier: 'straight' };
+    case 4:
+    case 5:
+    case 6:
+      return { maneuverType: 'arrive', modifier: 'straight' };
+    case 9:
+      return { maneuverType: 'turn', modifier: 'slight right' };
+    case 10:
+      return { maneuverType: 'turn', modifier: 'right' };
+    case 11:
+      return { maneuverType: 'turn', modifier: 'sharp right' };
+    case 12:
+    case 13:
+      return { maneuverType: 'turn', modifier: 'uturn' };
+    case 14:
+      return { maneuverType: 'turn', modifier: 'sharp left' };
+    case 15:
+      return { maneuverType: 'turn', modifier: 'left' };
+    case 16:
+      return { maneuverType: 'turn', modifier: 'slight left' };
+    case 17:
+      return { maneuverType: 'on ramp', modifier: 'straight' };
+    case 18:
+      return { maneuverType: 'on ramp', modifier: 'right' };
+    case 19:
+      return { maneuverType: 'on ramp', modifier: 'left' };
+    case 20:
+      return { maneuverType: 'off ramp', modifier: 'right' };
+    case 21:
+      return { maneuverType: 'off ramp', modifier: 'left' };
+    case 23:
+      return { maneuverType: 'continue', modifier: 'slight right' };
+    case 24:
+      return { maneuverType: 'continue', modifier: 'slight left' };
+    case 26:
+    case 27:
+      return { maneuverType: 'roundabout', modifier: 'straight' };
+    case 37:
+      return { maneuverType: 'merge', modifier: 'right' };
+    case 38:
+      return { maneuverType: 'merge', modifier: 'left' };
+    default:
+      return { maneuverType: 'continue', modifier: 'straight' };
+  }
+}
+
 export async function fetchOrLoadCachedRoute(params: {
   cacheKey: string;
   origin: { lat: number; lng: number };
@@ -1359,6 +1416,7 @@ export async function fetchOrLoadCachedRoute(params: {
   isOnline: boolean;
 }): Promise<CachedRouteResult> {
   const { cacheKey, origin, destination, isOnline } = params;
+  const pavedCacheKey = `${cacheKey}_paved_v2`;
   const directKm = haversineKm(
     origin.lat,
     origin.lng,
@@ -1366,8 +1424,129 @@ export async function fetchOrLoadCachedRoute(params: {
     destination.lng
   );
 
-  // Tenta OSRM real pelas ruas com manobras curva a curva (steps=true) quando online
+  // 1) Tenta Valhalla primeiro: penaliza fortemente estradas de chão (surface unpaved/dirt/gravel/ground/sand),
+  //    highway=track/path e tracktype ruim no cálculo real da rota, permitindo trecho de chão só se não houver
+  //    alternativa pavimentada ou no trechinho final do destino.
   if (isOnline && (typeof navigator === 'undefined' || navigator.onLine)) {
+    try {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 5500);
+      const res = await fetch('https://valhalla1.openstreetmap.de/route', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          locations: [
+            { lat: origin.lat, lon: origin.lng },
+            { lat: destination.lat, lon: destination.lng },
+          ],
+          costing: 'auto',
+          costing_options: {
+            auto: {
+              exclude_unpaved: true,
+              use_tracks: 0,
+              use_living_streets: 0.8,
+              service_penalty: 35,
+              alley_penalty: 25,
+              shortest: false,
+            },
+          },
+          alternates: 2,
+          directions_options: {
+            language: 'pt-BR',
+            units: 'kilometers',
+          },
+        }),
+      });
+      window.clearTimeout(timeout);
+      if (res.ok) {
+        const json = (await res.json()) as {
+          trip?: ValhallaTripLike;
+          alternates?: Array<{ trip?: ValhallaTripLike }>;
+        };
+        const candidateTrips: ValhallaTripLike[] = [];
+        if (json.trip) candidateTrips.push(json.trip);
+        if (Array.isArray(json.alternates)) {
+          for (const alt of json.alternates) {
+            if (alt?.trip) candidateTrips.push(alt.trip);
+          }
+        }
+        const selected = selectBestPavedValhallaTrip(candidateTrips, {
+          maxDetourRatio: 2.0,
+          maxDetourExtraKm: 6.0,
+        });
+        const leg = selected?.selectedTrip?.legs?.[0];
+        const coords = leg?.shape ? decodePolyline6(leg.shape) : [];
+        if (coords.length >= 2) {
+          const distanceKm =
+            typeof selected?.selectedTrip?.summary?.length === 'number' &&
+            Number.isFinite(selected.selectedTrip.summary.length)
+              ? selected.selectedTrip.summary.length
+              : directKm;
+          const durationMin =
+            typeof selected?.selectedTrip?.summary?.time === 'number' &&
+            Number.isFinite(selected.selectedTrip.summary.time)
+              ? Math.max(1, Math.round(selected.selectedTrip.summary.time / 60))
+              : Math.max(1, Math.round(distanceKm * 2.8));
+
+          const rawManeuvers = Array.isArray(leg?.maneuvers) ? leg.maneuvers : [];
+          const steps: RouteNavigationStep[] = rawManeuvers.map((m) => {
+            const { maneuverType, modifier } = mapValhallaManeuverType(
+              typeof m.type === 'number' ? m.type : 8
+            );
+            const roadName = Array.isArray(m.street_names) && m.street_names.length > 0
+              ? String(m.street_names[0]).trim()
+              : Array.isArray(m.begin_street_names) && m.begin_street_names.length > 0
+              ? String(m.begin_street_names[0]).trim()
+              : '';
+            const shapeIdx =
+              typeof m.begin_shape_index === 'number' &&
+              m.begin_shape_index >= 0 &&
+              m.begin_shape_index < coords.length
+                ? m.begin_shape_index
+                : 0;
+            const rawInstruction =
+              typeof m.instruction === 'string' && m.instruction.trim()
+                ? m.instruction.trim()
+                : translateOsrmManeuverPt(maneuverType, modifier, roadName);
+            return {
+              instruction: rawInstruction,
+              roadName,
+              maneuverType,
+              modifier,
+              distanceMeters:
+                typeof m.length === 'number' && Number.isFinite(m.length)
+                  ? Math.max(0, Math.round(m.length * 1000))
+                  : 0,
+              location: coords[shapeIdx],
+            };
+          });
+
+          void idbPut<StoredRouteRecord>(STORE_ROUTES, {
+            key: pavedCacheKey,
+            coordinates: coords,
+            distanceKm,
+            durationMin,
+            steps,
+            updatedAt: Date.now(),
+          });
+
+          return {
+            coordinates: coords,
+            distanceKm,
+            durationMin,
+            steps,
+            source: 'valhalla',
+            avoidedDirtRoad: Boolean(selected?.avoidedDirtRoad),
+            hasDirtRoadWarning: Boolean(selected?.hasDirtRoadWarning),
+          };
+        }
+      }
+    } catch {
+      // Valhalla indisponível ou timeout — cai para OSRM com seleção pavimentada
+    }
+
+    // 2) Fallback online: OSRM real pelas ruas com alternativas e filtro anti-estrada-de-chão
     try {
       const controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), 6000);
@@ -1467,7 +1646,7 @@ export async function fetchOrLoadCachedRoute(params: {
             });
 
           void idbPut<StoredRouteRecord>(STORE_ROUTES, {
-            key: cacheKey,
+            key: pavedCacheKey,
             coordinates: coords,
             distanceKm,
             durationMin,
@@ -1491,8 +1670,10 @@ export async function fetchOrLoadCachedRoute(params: {
     }
   }
 
-  // Offline ou OSRM indisponível: tenta a última rota de ruas + manobras salva em IndexedDB
-  const cached = await idbGet<StoredRouteRecord>(STORE_ROUTES, cacheKey);
+  // Offline ou roteadores indisponíveis: tenta a rota pavimentada salva em IndexedDB (ou cache legado)
+  const cached =
+    (await idbGet<StoredRouteRecord>(STORE_ROUTES, pavedCacheKey)) ??
+    (await idbGet<StoredRouteRecord>(STORE_ROUTES, cacheKey));
   if (cached && Array.isArray(cached.coordinates) && cached.coordinates.length >= 2) {
     const trimmed = [...cached.coordinates];
     trimmed[0] = [origin.lng, origin.lat];
@@ -1595,7 +1776,9 @@ export async function prefetchDeliveryCorridorMapAndRoutes(params: {
       routeCached = results.some(
         (r) =>
           r.status === 'fulfilled' &&
-          (r.value.source === 'osrm' || r.value.source === 'cache')
+          (r.value.source === 'valhalla' ||
+            r.value.source === 'osrm' ||
+            r.value.source === 'cache')
       );
     }
   } catch {
