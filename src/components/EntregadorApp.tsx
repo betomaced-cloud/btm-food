@@ -18,6 +18,7 @@ import {
   Lock,
   Mail,
   MapPin,
+  Motorbike,
   Navigation,
   RefreshCw,
   RotateCcw,
@@ -1304,7 +1305,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                   `${idx + 1}º ${q.entregador.nome.split(' ')[0]} (${q.distanciaKm.toFixed(2)} km)`
               )
               .join(' · ')
-          : `Nenhum entregador ONLINE compatível no raio de ${myMaxKm} km`;
+          : 'Nenhum entregador ONLINE compatível no momento';
 
       const inQueueAsBatch =
         Boolean(isBatchCandidate?.allowed) &&
@@ -1347,7 +1348,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           batchPreview,
         });
       } else {
-        let reason = `Aguardando fila no alcance de ${myReach.vehicleLabel} (${myMaxKm} km).`;
+        let reason = 'Aguardando fila de entregas.';
         let retryAtMs: number | null = null;
         if (
           activeEntregador.id &&
@@ -3400,15 +3401,13 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                 ) : dispatchOverview.ringingForMe.length === 0 ? (
                   <div className="bg-gradient-to-br from-[#FFF3E8] to-[#FFE8D6] border border-[#FFC496] rounded-2xl p-6 text-center space-y-2">
                     <div className="w-11 h-11 rounded-2xl bg-[#FF6A00]/15 text-[#FF6A00] flex items-center justify-center mx-auto">
-                      <Clock className="w-5 h-5" />
+                      <Motorbike className="w-6 h-6" />
                     </div>
                     <p className="text-sm font-bold text-[#C84A00]">
-                      Nenhuma corrida tocando para você neste instante.
+                      Segura aí, meu consagrado
                     </p>
                     <p className="text-xs text-neutral-600 max-w-sm mx-auto">
-                      Seu veículo (<strong>{activeVehicleLabel}</strong>) recebe pedidos no alcance de até{' '}
-                      <strong className="font-mono-num">{activeEffectiveRadiusKm} km</strong>{' '}
-                      da loja e do cliente, tocando primeiro para quem está mais perto.
+                      Tu já tá online, só falta a loja chamar. Tocou o pedido, tu aceita e nós acelera, entendeu?
                     </p>
                   </div>
                 ) : (
@@ -3565,7 +3564,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                 {dispatchOverview.waitingOtherOrFar.length > 0 && (
                   <div className="bg-[#FFF0E6]/70 border border-[#FFD6BA] rounded-2xl p-4 space-y-2.5">
                     <p className="text-xs font-bold text-[#FF6A00]">
-                      Outros pedidos prontos no alcance de {activeVehicleLabel} (até {activeEffectiveRadiusKm} km · tocando para entregador mais próximo):
+                      Outros pedidos prontos (tocando para entregador mais próximo):
                     </p>
                     {dispatchOverview.waitingOtherOrFar.map(
                       ({ pedido, loja, reason, queueSummary, retryAtMs }) => {
