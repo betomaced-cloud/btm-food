@@ -267,7 +267,13 @@ export const AdmBrindesTab: React.FC<AdmBrindesTabProps> = ({
 
   const currentMonthSpentCents = useMemo(() => {
     return brindeOrders.reduce((sum, p) => {
-      if (p.status === 'CANCELADO') return sum;
+      if (
+        p.status === 'CANCELADO' ||
+        p.status === 'DEVOLVIDO' ||
+        p.status === 'NAO_DEVOLVIDO'
+      ) {
+        return sum;
+      }
       if (getMonthKey(p.createdAt) !== currentMonthKey) return sum;
       return sum + getBrindeCostCents(p);
     }, 0);
@@ -275,7 +281,13 @@ export const AdmBrindesTab: React.FC<AdmBrindesTabProps> = ({
 
   const filteredSpentCents = useMemo(() => {
     return filteredBrindes.reduce((sum, p) => {
-      if (p.status === 'CANCELADO') return sum;
+      if (
+        p.status === 'CANCELADO' ||
+        p.status === 'DEVOLVIDO' ||
+        p.status === 'NAO_DEVOLVIDO'
+      ) {
+        return sum;
+      }
       return sum + getBrindeCostCents(p);
     }, 0);
   }, [filteredBrindes]);
@@ -858,13 +870,22 @@ export const AdmBrindesTab: React.FC<AdmBrindesTabProps> = ({
                       </p>
                       <p
                         className={`text-sm font-black font-mono-num ${
-                          p.status === 'CANCELADO'
+                          p.status === 'CANCELADO' ||
+                          p.status === 'DEVOLVIDO' ||
+                          p.status === 'NAO_DEVOLVIDO'
                             ? 'text-slate-400 line-through'
                             : 'text-[#C24A00]'
                         }`}
                       >
                         {formatBRL(fromCents(costCents))}
                       </p>
+                      {(p.status === 'CANCELADO' ||
+                        p.status === 'DEVOLVIDO' ||
+                        p.status === 'NAO_DEVOLVIDO') && (
+                        <p className="text-[10px] font-semibold text-slate-500">
+                          Fora do total do mês
+                        </p>
+                      )}
                     </div>
 
                     {p.brindeFotoEntrega && (

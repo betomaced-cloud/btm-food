@@ -8010,7 +8010,14 @@ export async function executeFirestoreApi<T = unknown>(
     const curYear = nowDate.getFullYear();
     const curMonth = nowDate.getMonth();
     const mesAtualGastoCents = allPedidosMonth.reduce((sum, p) => {
-      if (!p.isBrindeBtm || p.status === 'CANCELADO') return sum;
+      if (
+        !p.isBrindeBtm ||
+        p.status === 'CANCELADO' ||
+        p.status === 'DEVOLVIDO' ||
+        p.status === 'NAO_DEVOLVIDO'
+      ) {
+        return sum;
+      }
       const d = new Date(p.createdAt || '');
       if (Number.isNaN(d.getTime())) return sum;
       if (d.getFullYear() !== curYear || d.getMonth() !== curMonth) return sum;
@@ -10499,6 +10506,33 @@ export async function executeFirestoreApi<T = unknown>(
 
         tx.set(pedidoRef, txPedidoPatch, { merge: true });
       });
+
+      if (pedido.isBrindeBtm) {
+        const isReturned = nextStatus === 'DEVOLVIDO';
+        const custoStr = String(
+          pedido.brindeCustoBtm ||
+            fromCents(toCents(pedido.subtotal) + toCents(pedido.taxaEntrega)).toFixed(2)
+        );
+        const custoBr = custoStr.replace('.', ',');
+        const reasonDesc = isReturned
+          ? `Cliente ausente: o brinde #${pedido.id} (${pedido.clienteNome}) voltou à loja. O custo de R$ ${custoBr} saiu do total de brindes do mês e não houve cobrança ao cliente.`
+          : `O brinde #${pedido.id} (${pedido.clienteNome}) foi encerrado como não devolvido. O custo de R$ ${custoBr} saiu do total de brindes do mês.`;
+        await Promise.all([
+          createSystemNotificacao({
+            portal: 'ADM',
+            targetId: null,
+            titulo: isReturned
+              ? `Brinde #${pedido.id} devolvido`
+              : `Brinde #${pedido.id} não devolvido`,
+            mensagem: reasonDesc,
+          }).catch(() => {}),
+          appendRegistro(
+            isReturned ? 'BRINDE_DEVOLVIDO' : 'BRINDE_NAO_DEVOLVIDO',
+            reasonDesc,
+            custoStr
+          ).catch(() => {}),
+        ]);
+      }
 
       return { ok: true } as T;
     }

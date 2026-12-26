@@ -6,6 +6,7 @@ import admCardEntregadoresImg from '../assets/images/adm_card_entregadores.webp'
 import admCardClientesImg from '../assets/images/adm_card_clientes.webp';
 import admCardPedidosImg from '../assets/images/adm_card_pedidos.webp';
 import admCardPendenciasImg from '../assets/images/adm_card_pendencias.webp';
+import marketingPromocoesBg from '../assets/images/marketing_promocoes_bg.webp';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -1986,10 +1987,37 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       <section
         className={`${
           mobileTabOpen ? 'block' : 'hidden lg:block'
-        } flex-1 min-w-0 w-full p-3 sm:p-5 lg:p-6 space-y-4 sm:space-y-5 overflow-x-hidden`}
+        } flex-1 min-w-0 w-full relative overflow-x-hidden ${
+          marketingHubOpen && allowedMarketingTabs.length > 0
+            ? 'min-h-[calc(100dvh-56px)] flex flex-col bg-[#1F0E06]'
+            : 'p-3 sm:p-5 lg:p-6 space-y-4 sm:space-y-5'
+        }`}
       >
+        {marketingHubOpen && allowedMarketingTabs.length > 0 && (
+          <div className="absolute inset-0 z-0 pointer-events-none select-none overflow-hidden">
+            <img
+              src={marketingPromocoesBg}
+              alt="Fundo temático de marketing e delivery BTM Food"
+              loading="eager"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-center"
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/38 to-black/62"
+            />
+          </div>
+        )}
+
         {/* Barra superior com botão ☰ visível em todas as páginas do Admin */}
-        <div className="flex items-center justify-between gap-2.5 pb-2 border-b border-[#FFD6BA]">
+        <div
+          className={`relative z-10 flex items-center justify-between gap-2.5 ${
+            marketingHubOpen && allowedMarketingTabs.length > 0
+              ? 'px-4 pt-4 sm:px-6 sm:pt-5 pb-2 border-b border-white/15'
+              : 'pb-2 border-b border-[#FFD6BA]'
+          }`}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -2007,13 +2035,29 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                 setMobileTabOpen(false);
                 window.scrollTo({ top: 0 });
               }}
-              className="lg:hidden min-h-[40px] px-3 rounded-xl bg-white border border-[#FFD6BA] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs shrink-0 cursor-pointer"
+              className={`lg:hidden min-h-[40px] px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs shrink-0 cursor-pointer transition-colors ${
+                marketingHubOpen && allowedMarketingTabs.length > 0
+                  ? 'bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/30 text-white'
+                  : 'bg-white border border-[#FFD6BA] hover:bg-[#FFF0E6] text-[#FF6A00]'
+              }`}
             >
               <ArrowLeft className="w-4 h-4 shrink-0" />
               <span>Abas</span>
             </button>
-            <div className="min-w-0 flex-1 flex items-center gap-2 text-slate-900">
-              <span className="text-[#FF6A00] shrink-0">
+            <div
+              className={`min-w-0 flex-1 flex items-center gap-2 ${
+                marketingHubOpen && allowedMarketingTabs.length > 0
+                  ? 'text-white'
+                  : 'text-slate-900'
+              }`}
+            >
+              <span
+                className={`shrink-0 ${
+                  marketingHubOpen && allowedMarketingTabs.length > 0
+                    ? 'text-orange-300'
+                    : 'text-[#FF6A00]'
+                }`}
+              >
                 {brindesOpen ? (
                   <Gift className="w-4 h-4 shrink-0" />
                 ) : marketingHubOpen ? (
@@ -2033,8 +2077,20 @@ export const AdmApp: React.FC<AdmAppProps> = ({
           </div>
         </div>
         {isSocio && lockedCity && (
-          <div className="bg-[#FFF4EC] border border-[#FF6A00]/40 rounded-xl px-4 py-2.5 flex items-center gap-2.5 text-xs text-slate-900 shadow-xs">
-            <Lock className="w-4 h-4 text-[#FF6A00] shrink-0" />
+          <div
+            className={`relative z-10 rounded-xl px-4 py-2.5 flex items-center gap-2.5 text-xs shadow-xs ${
+              marketingHubOpen && allowedMarketingTabs.length > 0
+                ? 'mx-4 mt-3 sm:mx-6 bg-black/40 backdrop-blur-md border border-white/25 text-white'
+                : 'bg-[#FFF4EC] border border-[#FF6A00]/40 text-slate-900'
+            }`}
+          >
+            <Lock
+              className={`w-4 h-4 shrink-0 ${
+                marketingHubOpen && allowedMarketingTabs.length > 0
+                  ? 'text-orange-300'
+                  : 'text-[#FF6A00]'
+              }`}
+            />
             <span>
               <strong>
                 Acesso de Sócio travado na cidade: {lockedCity.toUpperCase()}
@@ -2045,25 +2101,16 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         )}
         {/* ======================== HUB: MARKETING E PROMOÇÕES ======================== */}
         {marketingHubOpen && allowedMarketingTabs.length > 0 && (
-          <div className="space-y-5">
-            <div className="rounded-3xl bg-gradient-to-r from-[#FF6A00] via-[#FF7A1A] to-[#EA580C] p-5 sm:p-6 text-white shadow-md flex items-center gap-4">
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center shrink-0">
-                <Megaphone className="w-6 h-6 sm:w-7 sm:h-7 text-white" />
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-xl sm:text-2xl font-black leading-tight">
-                  Marketing e Promoções
-                </h1>
-                <p className="text-xs sm:text-sm text-white/90 mt-0.5">
-                  Escolha abaixo a ferramenta de divulgação, cupons, banners ou cartões presente que deseja abrir.
-                </p>
-              </div>
-            </div>
+          <div className="relative z-10 flex-1 flex flex-col px-4 py-6 sm:px-8 sm:py-10">
+            <header className="text-center pt-1 pb-6 sm:pt-2 sm:pb-8">
+              <h1 className="text-3xl sm:text-4xl lg:text-[2.75rem] font-extrabold tracking-tight text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.45)] [text-wrap:balance]">
+                Marketing e Promoções
+              </h1>
+            </header>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {allowedMarketingTabs.map((tab) => {
-                const meta = MARKETING_CARD_META[tab];
-                return (
+            <div className="flex-1 flex items-center justify-center pb-8 sm:pb-12">
+              <div className="w-full max-w-5xl grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+                {allowedMarketingTabs.map((tab) => (
                   <button
                     key={tab}
                     type="button"
@@ -2072,65 +2119,35 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                       setMarketingHubOpen(false);
                       window.scrollTo({ top: 0 });
                     }}
-                    className="group text-left bg-white border border-[#FFD6BA] hover:border-[#FF6A00] rounded-3xl p-5 sm:p-6 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-4 cursor-pointer active:scale-[0.99]"
+                    className="group w-full min-h-[118px] sm:min-h-[132px] p-4 rounded-2xl bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/30 hover:border-white/60 shadow-[0_8px_28px_rgba(0,0,0,0.28)] flex flex-col items-center justify-center gap-2.5 text-center text-white cursor-pointer transition-all duration-150 hover:scale-[1.03] hover:-translate-y-0.5 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black/40"
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div
-                        className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${meta.iconBg} text-white flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform shrink-0 [&>svg]:w-7 [&>svg]:h-7`}
-                      >
-                        {TAB_ICON_MAP[tab]}
-                      </div>
-                      <span className="text-[11px] font-extrabold text-[#C24A00] bg-[#FFF0E6] border border-[#FFD6BA] px-2.5 py-1 rounded-full shrink-0">
-                        {meta.badge}
-                      </span>
-                    </div>
-                    <div className="space-y-1.5">
-                      <h2 className="text-base sm:text-lg font-black text-slate-900 group-hover:text-[#FF6A00] transition-colors">
-                        {tab}
-                      </h2>
-                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                        {meta.description}
-                      </p>
-                    </div>
-                    <div className="pt-1 flex items-center gap-1.5 text-xs font-extrabold text-[#FF6A00]">
-                      <span>Abrir {tab}</span>
-                      <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                    </div>
-                  </button>
-                );
-              })}
-              {isMainAdmin && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBrindesOpen(true);
-                    setMarketingHubOpen(false);
-                    window.scrollTo({ top: 0 });
-                  }}
-                  className="group text-left bg-gradient-to-br from-[#FFF8F3] to-white border-2 border-[#FF6A00]/50 hover:border-[#FF6A00] rounded-3xl p-5 sm:p-6 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-4 cursor-pointer active:scale-[0.99] sm:col-span-2"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#FF6A00] to-[#C2410C] text-white flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform shrink-0">
-                      <Gift className="w-7 h-7" />
-                    </div>
-                    <span className="text-[11px] font-extrabold text-white bg-[#FF6A00] px-2.5 py-1 rounded-full shrink-0">
-                      Pago pelo BTM · Exclusivo Admin
+                    <span className="w-11 h-11 rounded-xl bg-white/18 group-hover:bg-[#FF6A00]/90 flex items-center justify-center text-white transition-colors duration-150 shrink-0 [&>svg]:w-5 [&>svg]:h-5">
+                      {TAB_ICON_MAP[tab]}
                     </span>
-                  </div>
-                  <div className="space-y-1.5">
-                    <h2 className="text-base sm:text-lg font-black text-slate-900 group-hover:text-[#FF6A00] transition-colors">
+                    <span className="text-[13px] sm:text-sm font-bold leading-snug text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)] [text-wrap:balance]">
+                      {tab}
+                    </span>
+                  </button>
+                ))}
+                {isMainAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBrindesOpen(true);
+                      setMarketingHubOpen(false);
+                      window.scrollTo({ top: 0 });
+                    }}
+                    className="group last:odd:col-span-2 last:odd:w-[calc(50%-0.375rem)] last:odd:justify-self-center sm:last:odd:col-span-1 sm:last:odd:w-full min-h-[118px] sm:min-h-[132px] p-4 rounded-2xl bg-[#FF6A00]/32 hover:bg-[#FF6A00]/48 backdrop-blur-md border border-orange-200/55 hover:border-white/75 shadow-[0_8px_28px_rgba(0,0,0,0.3)] flex flex-col items-center justify-center gap-2.5 text-center text-white cursor-pointer transition-all duration-150 hover:scale-[1.03] hover:-translate-y-0.5 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black/40"
+                  >
+                    <span className="w-11 h-11 rounded-xl bg-[#FF6A00] group-hover:bg-white group-hover:text-[#FF6A00] flex items-center justify-center text-white transition-colors duration-150 shrink-0 shadow-sm">
+                      <Gift className="w-5 h-5" />
+                    </span>
+                    <span className="text-[13px] sm:text-sm font-bold leading-snug text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)] [text-wrap:balance]">
                       Enviar Brinde
-                    </h2>
-                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                      Envie um produto de loja aberta para um cliente sem nenhum custo para ele. O BTM paga 100% da loja e da entrega como despesa de marketing.
-                    </p>
-                  </div>
-                  <div className="pt-1 flex items-center gap-1.5 text-xs font-extrabold text-[#FF6A00]">
-                    <span>Abrir Enviar Brinde</span>
-                    <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                  </div>
-                </button>
-              )}
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}
