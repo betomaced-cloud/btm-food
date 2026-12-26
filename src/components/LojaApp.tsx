@@ -7826,27 +7826,38 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                 Pedido #{p.id}
                               </span>
                               <span className="text-neutral-300">·</span>
-                              <span
-                                className={`text-xs font-bold px-2 py-0.5 rounded-md border ${
-                                  paySummary.cashDueCents > 0
-                                    ? 'text-amber-900 bg-amber-100 border-amber-300'
-                                    : 'text-emerald-800 bg-emerald-100 border-emerald-200'
-                                }`}
-                              >
-                                {paySummary.cashDueCents > 0
-                                  ? `Cobrar na Retirada: ${formatCentsBRL(paySummary.cashDueCents)} (Dinheiro)`
-                                  : paySummary.paidByFullCredit
-                                  ? 'Pago com Saldo BTM (Não cobrar)'
-                                  : p.pixConfirmado
-                                  ? `Pago via ${paySummary.paymentMethodLabel}`
-                                  : 'NOVO'}
-                              </span>
+                              {p.isBrindeBtm ? (
+                                <span className="text-xs font-extrabold text-white bg-[#FF6A00] px-2.5 py-0.5 rounded-md border border-[#EA580C]">
+                                  🎁 BRINDE PAGO PELO BTM · Cliente R$ 0,00
+                                </span>
+                              ) : (
+                                <span
+                                  className={`text-xs font-bold px-2 py-0.5 rounded-md border ${
+                                    paySummary.cashDueCents > 0
+                                      ? 'text-amber-900 bg-amber-100 border-amber-300'
+                                      : 'text-emerald-800 bg-emerald-100 border-emerald-200'
+                                  }`}
+                                >
+                                  {paySummary.cashDueCents > 0
+                                    ? `Cobrar na Retirada: ${formatCentsBRL(paySummary.cashDueCents)} (Dinheiro)`
+                                    : paySummary.paidByFullCredit
+                                    ? 'Pago com Saldo BTM (Não cobrar)'
+                                    : p.pixConfirmado
+                                    ? `Pago via ${paySummary.paymentMethodLabel}`
+                                    : 'NOVO'}
+                                </span>
+                              )}
                               {isRetirada && (
                                 <span className="text-xs font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
                                   RETIRAR NA LOJA · TAXA R$ 0,00
                                 </span>
                               )}
                             </div>
+                            {p.isBrindeBtm && (
+                              <p className="text-xs font-bold text-[#C24A00] bg-[#FFF4EC] border border-[#FFD6BA] rounded-lg px-2.5 py-1.5 mt-1.5">
+                                Brinde enviado pelo BTM Food: a loja recebe o valor integral normalmente ({formatBRL(p.valorLoja)}). Não cobrar nada do cliente.
+                              </p>
+                            )}
                             <p className="text-xs text-neutral-600 mt-1">
                               <strong className="text-neutral-900 font-bold">
                                 Cliente: {p.clienteNome || 'Cliente'}
@@ -8421,8 +8432,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                 DÍGITOS
                               </span>
                             )}
+                            {p.isBrindeBtm && (
+                              <span className="text-[10px] font-extrabold bg-[#FF6A00] text-white px-2 py-0.5 rounded-md">
+                                🎁 BRINDE BTM · PAGO PELO APP · SEM CÓDIGO
+                              </span>
+                            )}
                             {renderTipoEnderecoBadge(p)}
-                            {p.codigoEntrega && !isProprio && !isRetirada && (
+                            {p.codigoEntrega && !p.isBrindeBtm && !isProprio && !isRetirada && (
                               <>
                                 <span className="text-neutral-300">·</span>
                                 <span className="text-xs font-mono-num font-bold bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] px-2 py-0.5 rounded-md">

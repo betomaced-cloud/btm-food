@@ -9742,21 +9742,70 @@ const BtmfoodWorkspace: React.FC = () => {
                   entregadorId,
                   codigoConfirmacao,
                   liveLat,
-                  liveLng
+                  liveLng,
+                  brindeProof
                 ) => {
                   const driverSnapshot = latestDataRef.current?.entregadores.find(
                     (e) => e.id === entregadorId
                   );
                   const fallbackCoords =
-                    typeof liveLat === 'number' &&
-                    typeof liveLng === 'number' &&
-                    Number.isFinite(liveLat) &&
-                    Number.isFinite(liveLng)
+                    typeof brindeProof?.lat === 'number' &&
+                    typeof brindeProof?.lng === 'number' &&
+                    Number.isFinite(brindeProof.lat) &&
+                    Number.isFinite(brindeProof.lng)
+                      ? { lat: brindeProof.lat, lng: brindeProof.lng }
+                      : typeof liveLat === 'number' &&
+                        typeof liveLng === 'number' &&
+                        Number.isFinite(liveLat) &&
+                        Number.isFinite(liveLng)
                       ? { lat: liveLat, lng: liveLng }
                       : lastLocalGpsRef.current ??
                         (driverSnapshot?.lat != null && driverSnapshot?.lng != null
                           ? { lat: driverSnapshot.lat, lng: driverSnapshot.lng }
                           : undefined);
+
+                  if (brindeProof?.fotoDataUrl) {
+                    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                      notify(
+                        'err',
+                        'Para entregar o brinde com foto na porta, conecte-se à internet.'
+                      );
+                      return false;
+                    }
+                    setBusy(true);
+                    try {
+                      await apiFetch(`/api/pedidos/${pedidoId}/status`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({
+                          status: 'ENTREGUE',
+                          entregadorId,
+                          codigoConfirmacao: '',
+                          validarCodigo: false,
+                          origem: 'ENTREGADOR',
+                          brindeFotoEntrega: brindeProof.fotoDataUrl,
+                          brindeFotoEntregaEm:
+                            brindeProof.capturedAtIso || new Date().toISOString(),
+                          ...(fallbackCoords
+                            ? { lat: fallbackCoords.lat, lng: fallbackCoords.lng }
+                            : {}),
+                        }),
+                      });
+                      removeOfflineDeliveryPackage(pedidoId);
+                      await refreshAll();
+                      notify('ok', 'Brinde entregue com foto registrada!');
+                      return true;
+                    } catch (err: unknown) {
+                      notify(
+                        'err',
+                        err instanceof Error
+                          ? err.message
+                          : 'Erro ao confirmar entrega do brinde.'
+                      );
+                      return false;
+                    } finally {
+                      setBusy(false);
+                    }
+                  }
 
                   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
                     applyOfflineMutation({

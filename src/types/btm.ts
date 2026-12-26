@@ -1233,6 +1233,17 @@ export interface Pedido {
   finalizadoPorAdm?: boolean;
   finalizadoPorAdmNome?: string | null;
   finalizadoPorAdmEm?: string | null;
+  isBrindeBtm?: boolean;
+  brindeEnviadoPor?: string;
+  brindeEnviadoPorUid?: string;
+  brindeCustoBtm?: string;
+  brindeDespesaMarketing?: boolean;
+  brindeObservacao?: string;
+  brindeFotoEntrega?: string;
+  brindeFotoEntregaEm?: string | null;
+  brindeEntregaLat?: number | null;
+  brindeEntregaLng?: number | null;
+  clientRequestId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -4673,8 +4684,12 @@ export function isPedidoRevenueRealized(
     | 'valorLoja'
     | 'valorEntregador'
     | 'valorApp'
+    | 'isBrindeBtm'
   >
 ): boolean {
+  if (pedido.isBrindeBtm) {
+    return false;
+  }
   if (
     pedido.status === 'CANCELADO' ||
     pedido.status === 'DEVOLVIDO' ||

@@ -5360,6 +5360,17 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                             </span>
                           </div>
 
+                          {p.isBrindeBtm && (
+                            <div className="bg-gradient-to-r from-[#FFF4EC] to-[#FFEDD5] border-2 border-[#FF6A00]/60 rounded-2xl p-3.5 sm:p-4 space-y-1">
+                              <p className="text-sm font-black text-[#C24A00]">
+                                🎁 Você ganhou um brinde do BTM Food!
+                              </p>
+                              <p className="text-xs text-neutral-800 leading-relaxed">
+                                Brinde pago 100% pelo BTM Food · <strong>Você não paga nada (R$ 0,00)</strong>. O entregador confirmará a entrega com uma foto na sua porta — não precisa de código.
+                              </p>
+                            </div>
+                          )}
+
                           {isRetiradaPedido &&
                             p.status === 'AGUARDANDO_CONFIRMACAO' && (
                               <div className="bg-amber-50/70 border border-amber-200 rounded-xl px-3 py-2 text-xs font-semibold text-amber-900 inline-flex items-center gap-2">
@@ -5410,6 +5421,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           )}
 
                           {!isRetiradaPedido &&
+                            !p.isBrindeBtm &&
                             p.status === 'EM_ENTREGA' &&
                             p.chegouClienteEm && (
                             <div className="bg-amber-50 border-2 border-amber-500 rounded-2xl p-4 text-center space-y-2 shadow-sm">
@@ -5470,6 +5482,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           )}
 
                           {!isRetiradaPedido &&
+                            !p.isBrindeBtm &&
                             p.codigoEntrega &&
                             p.status === 'EM_ENTREGA' &&
                             !p.chegouClienteEm &&
@@ -5494,6 +5507,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           )}
 
                           {!isRetiradaPedido &&
+                            !p.isBrindeBtm &&
                             p.codigoEntrega &&
                             !(
                               p.status === 'EM_ENTREGA' &&
@@ -5832,7 +5846,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                                 </span>
                               </div>
                               <span className="font-mono-num font-bold text-xs text-neutral-700 shrink-0">
-                                {formatBRL(p.valorTotal)}
+                                {p.isBrindeBtm
+                                  ? '🎁 Brinde BTM · R$ 0,00'
+                                  : formatBRL(p.valorTotal)}
                               </span>
                             </div>
 

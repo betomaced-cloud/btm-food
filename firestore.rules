@@ -526,6 +526,12 @@ service cloud.firestore {
         isOptStrLen(data, 'valorLoja', 24) &&
         isOptStrLen(data, 'codigoEntrega', 16) &&
         isOptStrLen(data, 'codigoEntregaHash', 256) &&
+        isOptBool(data, 'isBrindeBtm') &&
+        isOptBool(data, 'brindeDespesaMarketing') &&
+        isOptStrLen(data, 'brindeCustoBtm', 24) &&
+        isOptStrLen(data, 'brindeEnviadoPor', 160) &&
+        isOptStrLen(data, 'brindeFotoEntrega', 300000) &&
+        isOptStrLen(data, 'brindeFotoEntregaEm', 64) &&
         isOptListMax(data, 'itens', 100) &&
         isOptListMax(data, 'recusadoPorIds', 200) &&
         (data.status != 'AGUARDANDO_ENTREGADOR' || isOpenForAppDriver(data)) &&
@@ -1405,8 +1411,21 @@ service cloud.firestore {
                 'rotaOrdem',
                 'rotaTotalPedidos',
                 'disponivelEntregadorApp',
+                'brindeFotoEntrega',
+                'brindeFotoEntregaEm',
+                'brindeEntregaLat',
+                'brindeEntregaLng',
                 'updatedAt'
-              ])
+              ]) &&
+              (
+                !incoming().diff(existing()).affectedKeys().hasAny([
+                  'brindeFotoEntrega',
+                  'brindeFotoEntregaEm',
+                  'brindeEntregaLat',
+                  'brindeEntregaLng'
+                ]) ||
+                ('isBrindeBtm' in existing() && existing().isBrindeBtm == true)
+              )
             ) ||
             // 2d. Driver confirms return at store with store return code (DEVOLVIDO)
             (

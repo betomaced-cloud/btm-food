@@ -1067,6 +1067,7 @@ function buildPedidoCaixaEntradaMov(
   pedido: Pedido,
   loja?: Pick<Loja, 'nome' | 'cidade'> | null
 ): CaixaMovimentacao | null {
+  if (pedido.isBrindeBtm) return null;
   if (!isPedidoConfirmedPaid(pedido)) return null;
   const totalCents = getPedidoEffectiveTotalCents(pedido);
   if (totalCents <= 0) return null;
@@ -1144,6 +1145,7 @@ async function ensurePedidoCaixaEntradaFirestore(
   pedido: Pedido,
   loja?: Pick<Loja, 'nome' | 'cidade'> | null
 ): Promise<boolean> {
+  if (pedido.isBrindeBtm) return false;
   const mov = buildPedidoCaixaEntradaMov(pedido, loja);
   if (!mov) return false;
   const cfgs = await getConfiguracoesFirestore();
@@ -1196,6 +1198,7 @@ async function removePedidoCaixaEntradaFirestore(pedidoId: number): Promise<void
 }
 
 async function syncCancelledPedidoCaixaEntradaFirestore(pedido: Pedido): Promise<void> {
+  if (pedido.isBrindeBtm) return;
   const paidInCaixaCents = didPedidoReceiveOnlinePayment(pedido)
     ? getPedidoRefundEligibility(pedido).paidInCaixaCents
     : 0;
@@ -7875,6 +7878,283 @@ export async function executeFirestoreApi<T = unknown>(
     return quote as T;
   }
 
+  if (
+    (pathname === '/api/adm/brindes/calcular' || pathname === '/api/adm/brindes') &&
+    method === 'POST'
+  ) {
+    await requireAdmCaller('Apenas administradores podem enviar brindes.');
+    const callerAdm = await resolveCallerAuthContext();
+    if (!callerAdm.isMainAdmin) {
+      throw new Error('Apenas o administrador principal pode enviar brindes.');
+    }
+
+    const clienteId = Number(body.clienteId);
+    const lojaId = Number(body.lojaId);
+    const produtoId = String(body.produtoId ?? '').trim();
+    const produtoNome = String(body.produtoNome ?? '').trim();
+    const quantidade = Math.min(20, Math.max(1, Math.floor(Number(body.quantidade ?? 1) || 1)));
+    const observacao = String(body.observacao ?? '').trim().slice(0, 300);
+    const clientRequestId = String(body.clientRequestId ?? '').trim().slice(0, 120);
+
+    if (pathname === '/api/adm/brindes' && clientRequestId) {
+      const existingAll = await listCollection<Pedido>('pedidos', 200);
+      const dup = existingAll.find(
+        (p) => p.isBrindeBtm && p.clientRequestId === clientRequestId
+      );
+      if (dup) {
+        return dup as T;
+      }
+    }
+
+    if (!Number.isFinite(clienteId) || clienteId <= 0) {
+      throw new Error('Selecione um cliente válido.');
+    }
+    if (!Number.isFinite(lojaId) || lojaId <= 0) {
+      throw new Error('Selecione uma loja aberta.');
+    }
+
+    const [cliFound, lojaFound, cfgs, allPedidosMonth] = await Promise.all([
+      findDocById<Cliente>('clientes', clienteId),
+      findDocById<Loja>('lojas', lojaId),
+      getConfiguracoesFirestore(),
+      listCollection<Pedido>('pedidos', 500),
+    ]);
+
+    if (!cliFound) throw new Error('Cliente não encontrado.');
+    if (!lojaFound) throw new Error('Loja não encontrada.');
+
+    const cliente = cliFound.data;
+    const loja = lojaFound.data;
+    const enderecoCliente = String(
+      body.enderecoEntrega || cliente.enderecoPadrao || ''
+    ).trim();
+    if (!enderecoCliente) {
+      throw new Error('Cliente sem endereço de entrega.');
+    }
+
+    const lojaAberta = isLojaOnlineAndOpen(loja);
+    if (!lojaAberta) {
+      throw new Error(
+        loja.bloqueadaAdm || (loja as Loja & { bloqueado?: boolean }).bloqueado
+          ? 'Esta loja está temporariamente indisponível para receber pedidos.'
+          : 'Esta loja fechou ou está offline agora. Escolha uma loja aberta.'
+      );
+    }
+
+    const storeCity = String(loja.cidade ?? '').trim();
+    const customerCity = String(cliente.cidade ?? '').trim();
+    if (storeCity && customerCity && !areSameCity(storeCity, customerCity)) {
+      throw new Error(
+        `Esta loja atende apenas a cidade de ${storeCity}. O endereço do cliente está em ${customerCity}.`
+      );
+    }
+
+    const menu = Array.isArray(loja.cardapio) ? loja.cardapio : [];
+    const matchedItem = menu.find((m) =>
+      produtoId
+        ? String(m.id) === produtoId
+        : produtoNome &&
+          String(m.nome || '').trim().toLowerCase() === produtoNome.toLowerCase()
+    );
+    if (!matchedItem || matchedItem.pausado) {
+      throw new Error(
+        'Este produto não está mais disponível no cardápio da loja.'
+      );
+    }
+
+    const unitPrice = Math.max(0, Number(matchedItem.preco) || 0);
+    if (unitPrice <= 0) {
+      throw new Error('O produto selecionado está sem preço válido.');
+    }
+
+    const destLat = Number(
+      body.destinoLat ?? cliente.lat ?? loja.lat ?? ALEGRE_ES_CENTER.lat
+    );
+    const destLng = Number(
+      body.destinoLng ?? cliente.lng ?? loja.lng ?? ALEGRE_ES_CENTER.lng
+    );
+    const rawDistKm =
+      isValidRouteCoord(loja.lat, loja.lng) && isValidRouteCoord(destLat, destLng)
+        ? Math.max(0.2, haversineKm(loja.lat, loja.lng, destLat, destLng) * 1.25)
+        : 1.5;
+
+    const rules = parseDeliveryPricingRules(cfgs);
+    const platformRules = parseGfoodPlatformRules(cfgs);
+    const isOwnDriver = Boolean(loja.usaEntregadorProprio);
+    const freteProprio = getLojaFreteProprio(loja);
+    const maxAllowedKm = getEffectiveLojaCoverageKm(loja, platformRules);
+    const subtotalNum = Number((unitPrice * quantidade).toFixed(2));
+
+    const pricing = calculateOrderPricing({
+      subtotal: subtotalNum,
+      distanciaKm: Number(rawDistKm.toFixed(2)),
+      rules,
+      platformRules,
+      maxAllowedKm,
+      tipoEntrega: 'ENTREGA',
+      entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
+      descontoCupom: 0,
+      mensalista: Boolean(loja.planoMensalista),
+      isAguaEGas: isAguaEGasCategory(loja.categoria),
+      isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja.categoria),
+      valorInicialFrete: freteProprio.valor_inicial,
+      valorPorKmFrete: freteProprio.valor_por_km,
+      freteGratisAcima: null,
+    });
+
+    const subtotalCents = Math.max(0, toCents(pricing.subtotal));
+    const freteCents = Math.max(0, toCents(pricing.taxaEntregaCliente));
+    const custoTotalCents = subtotalCents + freteCents;
+
+    const nowDate = new Date();
+    const curYear = nowDate.getFullYear();
+    const curMonth = nowDate.getMonth();
+    const mesAtualGastoCents = allPedidosMonth.reduce((sum, p) => {
+      if (!p.isBrindeBtm || p.status === 'CANCELADO') return sum;
+      const d = new Date(p.createdAt || '');
+      if (Number.isNaN(d.getTime())) return sum;
+      if (d.getFullYear() !== curYear || d.getMonth() !== curMonth) return sum;
+      const c =
+        toCents(p.brindeCustoBtm) > 0
+          ? toCents(p.brindeCustoBtm)
+          : toCents(p.subtotal) + toCents(p.taxaEntrega);
+      return sum + Math.max(0, c);
+    }, 0);
+
+    if (pathname === '/api/adm/brindes/calcular') {
+      return {
+        subtotal: fromCents(subtotalCents),
+        taxaEntrega: fromCents(freteCents),
+        custoTotalBtm: fromCents(custoTotalCents),
+        distanciaKm: pricing.distanciaKm,
+        foraAreaEntrega: Boolean(pricing.foraAreaEntrega),
+        maxAllowedKm,
+        isOwnDriver,
+        lojaAberta,
+        produtoDisponivel: !matchedItem.pausado,
+        mesAtualGasto: fromCents(mesAtualGastoCents),
+        mesAtualGastoCents,
+      } as T;
+    }
+
+    if (pricing.foraAreaEntrega) {
+      throw new Error(
+        `O endereço do cliente está fora da área de entrega desta loja (limite de ${maxAllowedKm} km).`
+      );
+    }
+
+    const id = generateNumericId();
+    const ts = nowIso();
+    const admSenderName = String(
+      body.admNome ||
+        auth.currentUser?.displayName ||
+        auth.currentUser?.email ||
+        'Administrador BTM Food'
+    ).trim();
+    const lojaWithOwners = loja as Loja & {
+      uid?: string;
+      authUid?: string;
+      id_dono?: string;
+    };
+    const valorLojaCents = isOwnDriver ? custoTotalCents : subtotalCents;
+    const valorEntregadorCents = isOwnDriver ? 0 : freteCents;
+    const custoTotalStr = fromCents(custoTotalCents).toFixed(2);
+    const custoTotalBr = custoTotalStr.replace('.', ',');
+
+    const brindeOrder: Pedido = {
+      id,
+      lojaId,
+      lojaUid: String(
+        lojaWithOwners.uid ||
+          lojaWithOwners.authUid ||
+          (lojaWithOwners.id_dono && !String(lojaWithOwners.id_dono).includes('@')
+            ? lojaWithOwners.id_dono
+            : '') ||
+          ''
+      ).trim(),
+      clienteId,
+      clienteUid: String(
+        (cliente as Cliente & { uid?: string; authUid?: string }).uid ||
+          (cliente as Cliente & { uid?: string; authUid?: string }).authUid ||
+          ''
+      ).trim(),
+      entregadorId: null,
+      disponivelEntregadorApp: false,
+      clienteNome: String(cliente.nome || 'Cliente').trim(),
+      enderecoEntrega: enderecoCliente,
+      destinoLat: destLat,
+      destinoLng: destLng,
+      distanciaKm: pricing.distanciaKm,
+      recusadoPorIds: [],
+      itens: [
+        {
+          nome: matchedItem.nome,
+          qtd: quantidade,
+          preco: unitPrice,
+          ...(matchedItem.pesoKg ? { pesoKg: matchedItem.pesoKg } : {}),
+        },
+      ],
+      subtotal: fromCents(subtotalCents).toFixed(2),
+      taxaEntrega: fromCents(freteCents).toFixed(2),
+      valorTotal: '0.00',
+      valorLoja: fromCents(valorLojaCents).toFixed(2),
+      valorEntregador: fromCents(valorEntregadorCents).toFixed(2),
+      taxaLoja: '0.00',
+      valorApp: '0.00',
+      formaPagamento: 'PIX',
+      tipoEntrega: 'ENTREGA',
+      cupomCodigo: '',
+      descontoCupom: '0.00',
+      entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
+      status: 'NOVO',
+      pixConfirmado: true,
+      pixChaveUsada: '',
+      creditoUsado: '0.00',
+      valorPagoComSaldo: 0,
+      statusPagamentoSaldo: 'BRINDE_PAGO_PELO_BTM',
+      codigoEntrega: '',
+      codigoEntregaHash: '',
+      temCodigoEntrega: false,
+      pagoLoja: false,
+      pagoEntregador: false,
+      isBrindeBtm: true,
+      brindeEnviadoPor: admSenderName,
+      brindeEnviadoPorUid: auth.currentUser?.uid || '',
+      brindeCustoBtm: custoTotalStr,
+      brindeDespesaMarketing: true,
+      ...(observacao ? { brindeObservacao: observacao } : {}),
+      ...(clientRequestId ? { clientRequestId } : {}),
+      createdAt: ts,
+      updatedAt: ts,
+    };
+
+    await putDoc('pedidos', String(id), brindeOrder as unknown as Record<string, unknown>);
+
+    await Promise.all([
+      createSystemNotificacao({
+        portal: 'CLIENTE',
+        targetId: clienteId,
+        cidade: cliente.cidade || loja.cidade || '',
+        titulo: 'Você ganhou um brinde do BTM Food 🎁',
+        mensagem: `${quantidade}x ${matchedItem.nome} de ${loja.nome} — totalmente pago pelo BTM Food! Você não paga nada e não precisa informar código; o entregador confirmará a entrega com uma foto na sua porta.`,
+      }),
+      createSystemNotificacao({
+        portal: 'LOJA',
+        targetId: lojaId,
+        cidade: loja.cidade || '',
+        titulo: `🎁 Brinde pago pelo BTM · Pedido #${id}`,
+        mensagem: `Novo pedido de brinde (${quantidade}x ${matchedItem.nome}) para ${cliente.nome}. Cliente paga R$ 0,00; a loja recebe integralmente (R$ ${fromCents(valorLojaCents).toFixed(2).replace('.', ',')}) sem descontos.`,
+      }),
+      appendRegistro(
+        'BRINDE_ENVIADO',
+        `${admSenderName} enviou brinde #${id} (${quantidade}x ${matchedItem.nome} de ${loja.nome}) para ${cliente.nome}. Despesa de marketing BTM: R$ ${custoTotalBr}.`,
+        custoTotalStr
+      ).catch(() => {}),
+    ]);
+
+    return brindeOrder as T;
+  }
+
   if (pathname === '/api/pedidos' && method === 'POST') {
     const clientRequestId = String(body.clientRequestId ?? '').trim();
     if (clientRequestId && auth.currentUser?.uid) {
@@ -8864,8 +9144,9 @@ export async function executeFirestoreApi<T = unknown>(
       }
       if (nextStatus === 'CANCELADO' && pedido.status !== 'CANCELADO') {
         const needsClientRefundCheck =
-          toCents(pedido.creditoUsado) > 0 ||
-          (Boolean(pedido.gorjetaPaga) && toCents(pedido.gorjetaEntregador) > 0);
+          !pedido.isBrindeBtm &&
+          (toCents(pedido.creditoUsado) > 0 ||
+            (Boolean(pedido.gorjetaPaga) && toCents(pedido.gorjetaEntregador) > 0));
         const [entFound, cliFound, lojaFound, allPedidosCancel] = await Promise.all([
           pedido.entregadorId
             ? findDocById<Entregador>('entregadores', pedido.entregadorId)
@@ -9089,7 +9370,36 @@ export async function executeFirestoreApi<T = unknown>(
         // Ajusta a entrada no Caixa para manter apenas eventual Pix/Cartão externo aguardando devolução
         // (remove completamente a parcela de Saldo BTM que já foi estornada automaticamente).
         const updatedCancelPedido = { ...pedido, ...patch } as Pedido;
-        await syncCancelledPedidoCaixaEntradaFirestore(updatedCancelPedido).catch(() => {});
+        if (pedido.isBrindeBtm) {
+          const lojaLabel = lojaFound?.data.nome || `Loja #${pedido.lojaId}`;
+          const custoStr = String(
+            pedido.brindeCustoBtm ||
+              fromCents(toCents(pedido.subtotal) + toCents(pedido.taxaEntrega)).toFixed(2)
+          );
+          const custoBr = custoStr.replace('.', ',');
+          const reasonTitle = isLojaAction
+            ? `Brinde #${pedido.id} recusado/cancelado pela loja`
+            : `Brinde #${pedido.id} cancelado`;
+          const reasonDesc = isLojaAction
+            ? `A loja ${lojaLabel} recusou/cancelou o brinde #${pedido.id} para ${pedido.clienteNome}. O custo de R$ ${custoBr} saiu do total de brindes do mês.`
+            : `O brinde #${pedido.id} (${lojaLabel} → ${pedido.clienteNome}) foi cancelado. O custo de R$ ${custoBr} saiu do total de brindes do mês.`;
+          await Promise.all([
+            createSystemNotificacao({
+              portal: 'ADM',
+              targetId: null,
+              cidade: lojaFound?.data.cidade || '',
+              titulo: reasonTitle,
+              mensagem: reasonDesc,
+            }),
+            appendRegistro(
+              isLojaAction ? 'BRINDE_RECUSADO_LOJA' : 'BRINDE_CANCELADO',
+              reasonDesc,
+              custoStr
+            ).catch(() => {}),
+          ]);
+        } else {
+          await syncCancelledPedidoCaixaEntradaFirestore(updatedCancelPedido).catch(() => {});
+        }
 
         return updatedCancelPedido as T;
       }
@@ -9300,15 +9610,18 @@ export async function executeFirestoreApi<T = unknown>(
         ) as T;
       }
       if (nextStatus === 'ENTREGUE') {
+        const isBrindeOrder = Boolean(pedido.isBrindeBtm);
+        const reqOriginPre = String(body.origem ?? '').toUpperCase();
         const providedCode = String(
           body.codigoConfirmacao ?? body.codigoEntrega ?? ''
         )
           .replace(/\D/g, '')
           .trim();
         const mustValidateCode =
-          Boolean(body.validarCodigo) || providedCode.length > 0;
+          !isBrindeOrder && (Boolean(body.validarCodigo) || providedCode.length > 0);
         const expectedPlain = String(pedido.codigoEntrega ?? '').trim();
-        const hasExpectedCode = Boolean(expectedPlain || pedido.codigoEntregaHash);
+        const hasExpectedCode =
+          !isBrindeOrder && Boolean(expectedPlain || pedido.codigoEntregaHash);
         const codeMatches =
           providedCode.length === 4 &&
           ((expectedPlain && providedCode === expectedPlain) ||
@@ -9318,11 +9631,39 @@ export async function executeFirestoreApi<T = unknown>(
           throw new Error(DELIVERY_PIN_ERROR_MSG);
         }
 
+        // Para brindes BTM: sem código de 4 dígitos, mas com foto obrigatória na porta do cliente
+        if (isBrindeOrder && reqOriginPre === 'ENTREGADOR') {
+          const rawDoorPhoto =
+            typeof body.brindeFotoEntrega === 'string'
+              ? body.brindeFotoEntrega.trim()
+              : '';
+          const validDoorPhoto =
+            rawDoorPhoto.length > 30 &&
+            rawDoorPhoto.length <= 290000 &&
+            /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(rawDoorPhoto);
+          if (!validDoorPhoto) {
+            throw new Error(
+              'Tire uma foto obrigatória na porta do cliente para confirmar a entrega do brinde.'
+            );
+          }
+          patch.brindeFotoEntrega = rawDoorPhoto;
+          patch.brindeFotoEntregaEm =
+            typeof body.brindeFotoEntregaEm === 'string' && body.brindeFotoEntregaEm.trim()
+              ? body.brindeFotoEntregaEm.trim()
+              : nowIso();
+          if (typeof body.lat === 'number' && Number.isFinite(body.lat)) {
+            patch.brindeEntregaLat = body.lat;
+          }
+          if (typeof body.lng === 'number' && Number.isFinite(body.lng)) {
+            patch.brindeEntregaLng = body.lng;
+          }
+        }
+
         // Se foi validado offline com o código real de 4 dígitos do cliente, o código
         // prova presencialmente a entrega mesmo com eventual deriva de GPS interno ou
         // atraso de sincronização quando o entregador volta para área com cobertura.
         const isOfflineVerifiedDelivery =
-          Boolean(body.entregueOffline) && hasExpectedCode && codeMatches;
+          !isBrindeOrder && Boolean(body.entregueOffline) && hasExpectedCode && codeMatches;
         const offlineTs =
           typeof body.entregueOfflineEm === 'string' && body.entregueOfflineEm.trim()
             ? body.entregueOfflineEm.trim()
@@ -9591,14 +9932,14 @@ export async function executeFirestoreApi<T = unknown>(
         }
 
         const updatedPedido = { ...pedido, ...patch } as Pedido;
-        if (isPedidoConfirmedPaid(updatedPedido)) {
+        if (!updatedPedido.isBrindeBtm && isPedidoConfirmedPaid(updatedPedido)) {
           await ensurePedidoCaixaEntradaFirestore(updatedPedido).catch(() => false);
         }
         return updatedPedido as T;
       }
       await putDoc('pedidos', found.docId, patch);
       const updatedPedido = { ...pedido, ...patch } as Pedido;
-      if (isPedidoConfirmedPaid(updatedPedido)) {
+      if (!updatedPedido.isBrindeBtm && isPedidoConfirmedPaid(updatedPedido)) {
         await ensurePedidoCaixaEntradaFirestore(updatedPedido).catch(() => false);
       }
       return updatedPedido as T;

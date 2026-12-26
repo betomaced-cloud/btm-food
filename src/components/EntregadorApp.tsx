@@ -11,6 +11,7 @@ import {
   CloudRain,
   Compass,
   Download,
+  Gift,
   Headphones,
   LocateFixed,
   LocateOff,
@@ -117,6 +118,7 @@ import {
   DeliverySuccessSummary,
   OfflineDeliveryPinModal,
 } from './OfflineDeliveryPinModal.tsx';
+import { GiftDoorPhotoModal } from './GiftDoorPhotoModal.tsx';
 import {
   DELIVERY_PIN_ERROR_MSG,
   DRIVER_HIDDEN_CUSTOMER_LABEL,
@@ -375,7 +377,13 @@ interface EntregadorAppProps {
     entregadorId: number,
     codigoConfirmacao: string,
     lat?: number | null,
-    lng?: number | null
+    lng?: number | null,
+    brindeProof?: {
+      fotoDataUrl: string;
+      capturedAtIso: string;
+      lat: number | null;
+      lng: number | null;
+    }
   ) => Promise<boolean>;
   onVerifyEmailCode: (payload: {
     email: string;
@@ -432,6 +440,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   const [pendingVerify, setPendingVerify] =
     useState<PendingEmailVerification | null>(null);
   const [pinModalPedido, setPinModalPedido] = useState<Pedido | null>(null);
+  const [giftPhotoPedido, setGiftPhotoPedido] = useState<Pedido | null>(null);
   const [offlinePkgVersion, setOfflinePkgVersion] = useState(0);
   const [entregaConfirmadaInfo, setEntregaConfirmadaInfo] = useState<{
     pedidoId: number;
@@ -2715,6 +2724,17 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                       </div>
                     ) : !chegouNoCliente ? (
                       <div className="space-y-2.5">
+                        {activeRun.isBrindeBtm && (
+                          <div className="rounded-xl bg-gradient-to-r from-[#FFF4EC] to-[#FFEDD5] border-2 border-[#FF6A00]/60 px-3 py-2.5 flex items-start gap-2 text-xs text-[#7C2D12]">
+                            <Gift className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
+                            <p className="leading-snug">
+                              <strong className="font-black text-[#C24A00]">
+                                BRINDE PAGO PELO BTM FOOD
+                              </strong>{' '}
+                              · Sem código. Ao chegar, tire uma foto na porta do cliente e toque em &quot;Entreguei o brinde&quot;. Você recebe a corrida normalmente.
+                            </p>
+                          </div>
+                        )}
                         <button
                           type="button"
                           disabled={busy || !canMarkAtCustomer}
@@ -2728,7 +2748,9 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                 liveLng
                               );
                             }
-                            if (hasHiddenDeliveryPin) {
+                            if (activeRun.isBrindeBtm) {
+                              setGiftPhotoPedido(activeRun);
+                            } else if (hasHiddenDeliveryPin) {
                               setPinModalPedido(activeRun);
                             }
                           }}
@@ -2737,7 +2759,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                           <CheckCircle2 className="w-5 h-5 shrink-0" />
                           {busy ? 'Registrando...' : 'Cheguei no Cliente'}
                         </button>
-                        {savedOfflinePkg && (
+                        {savedOfflinePkg && !activeRun.isBrindeBtm && (
                           <p className="text-[11px] font-semibold text-neutral-600 text-center">
                             {savedOfflinePkg.mapReady
                               ? 'Mapa e endereço salvos no celular para entrega sem internet'
@@ -2752,7 +2774,31 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                       </div>
                     ) : (
                       <div className="space-y-2.5">
-                        {hasHiddenDeliveryPin ? (
+                        {activeRun.isBrindeBtm ? (
+                          <>
+                            <div className="rounded-xl bg-gradient-to-r from-[#FFF4EC] to-[#FFEDD5] border-2 border-[#FF6A00]/60 px-3 py-2.5 flex items-start gap-2 text-xs text-[#7C2D12]">
+                              <Gift className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
+                              <p className="leading-snug">
+                                <strong className="font-black text-[#C24A00]">
+                                  BRINDE PAGO PELO BTM FOOD
+                                </strong>{' '}
+                                · Não exige código. Tire uma foto obrigatória na porta do cliente e confirme.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={busy || !canMarkAtCustomer}
+                              onClick={() => {
+                                if (!canMarkAtCustomer) return;
+                                setGiftPhotoPedido(activeRun);
+                              }}
+                              className="w-full h-14 px-4 rounded-2xl bg-[#FF6A00] hover:bg-[#E65F00] active:scale-[0.99] text-white text-base font-black flex items-center justify-center gap-2 shadow-md shadow-[#FF6A00]/25 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                            >
+                              <Camera className="w-5 h-5 shrink-0" />
+                              Tirar foto e entregar o brinde
+                            </button>
+                          </>
+                        ) : hasHiddenDeliveryPin ? (
                           <button
                             type="button"
                             disabled={busy || !canMarkAtCustomer}
@@ -2825,7 +2871,9 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                           </button>
                         )}
                         <p className="text-[11px] font-semibold text-neutral-600 text-center">
-                          {hasHiddenDeliveryPin
+                          {activeRun.isBrindeBtm
+                            ? 'Foto na porta do cliente obrigatória (sem código). Se ninguém atender, use o fluxo normal de devolução.'
+                            : hasHiddenDeliveryPin
                             ? 'Peça os 4 números na tela do cliente para liberar a entrega — funciona mesmo sem internet.'
                             : 'Confirme ao entregar o pedido ao cliente.'}
                         </p>
@@ -4189,6 +4237,63 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
           };
           speakDriverPersonaDeliveryCompleted(pinModalPedido.id);
           return { ok: true, summary };
+        }}
+      />
+
+      <GiftDoorPhotoModal
+        open={Boolean(giftPhotoPedido)}
+        pedido={giftPhotoPedido}
+        busy={busy}
+        lat={
+          liveDriverGps?.lat ??
+          (activeEntregador &&
+          isValidGeoCoord(activeEntregador.lat, activeEntregador.lng)
+            ? activeEntregador.lat
+            : null)
+        }
+        lng={
+          liveDriverGps?.lng ??
+          (activeEntregador &&
+          isValidGeoCoord(activeEntregador.lat, activeEntregador.lng)
+            ? activeEntregador.lng
+            : null)
+        }
+        onClose={() => setGiftPhotoPedido(null)}
+        onConfirmDelivered={async (proof) => {
+          if (!giftPhotoPedido || !activeEntregador) return false;
+          const ok = await onDeliverOrder(
+            giftPhotoPedido.id,
+            activeEntregador.id,
+            '',
+            proof.lat,
+            proof.lng,
+            proof
+          );
+          if (!ok) return false;
+          const isSecondaryStop = Number(giftPhotoPedido.rotaOrdem ?? 1) > 1;
+          const waitFeeCents = isSecondaryStop
+            ? 0
+            : toCents(giftPhotoPedido.taxaEsperaLoja) > 0
+            ? toCents(giftPhotoPedido.taxaEsperaLoja)
+            : giftPhotoPedido.chegouLojaEm && giftPhotoPedido.coletadoLojaEm
+            ? calculateStoreWaitFee(
+                giftPhotoPedido.chegouLojaEm,
+                giftPhotoPedido.coletadoLojaEm
+              ).feeCents
+            : 0;
+          const totalCents =
+            Math.max(0, toCents(giftPhotoPedido.valorEntregador)) +
+            Math.max(0, waitFeeCents);
+          setEntregaConfirmadaInfo({
+            pedidoId: giftPhotoPedido.id,
+            valor: giftPhotoPedido.valorEntregador,
+            taxaEsperaLoja: fromCents(waitFeeCents).toFixed(2),
+            totalRecebido: fromCents(totalCents).toFixed(2),
+            offlinePending: false,
+          });
+          speakDriverPersonaDeliveryCompleted(giftPhotoPedido.id);
+          setGiftPhotoPedido(null);
+          return true;
         }}
       />
 
