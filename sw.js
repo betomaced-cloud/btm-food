@@ -1,5 +1,5 @@
 // BTMFood Unified PWA Service Worker — Offline Shell + Web Push Notifications (Cliente, Loja & Entregador)
-const CACHE_NAME = 'btmfood-pwa-v5';
+const CACHE_NAME = 'btmfood-pwa-v7';
 const APP_SHELL_URLS = [
   '/',
   '/cliente',
@@ -8,6 +8,26 @@ const APP_SHELL_URLS = [
   '/icon-512.png',
   '/pwa-entregador-192x192.png',
   '/pwa-entregador-512x512.png',
+  '/assets/audios_btm/200m_direita.mp3',
+  '/assets/audios_btm/200m_esquerda.mp3',
+  '/assets/audios_btm/chegou_cliente.mp3',
+  '/assets/audios_btm/chegou_loja.mp3',
+  '/assets/audios_btm/entrega_feita.mp3',
+  '/assets/audios_btm/errou_caminho.mp3',
+  '/assets/audios_btm/ficou_online.mp3',
+  '/assets/audios_btm/fim_turno.mp3',
+  '/assets/audios_btm/nova_entrega.mp3',
+  '/assets/audios_btm/radar.mp3',
+  '/assets/audios_btm/retorno.mp3',
+  '/assets/audios_btm/rotatoria.mp3',
+  '/assets/audios_btm/saiu_entrega.mp3',
+  '/assets/audios_btm/seguir_loja.mp3',
+  '/assets/audios_btm/seguir_reto.mp3',
+  '/assets/audios_btm/sem_entrega.mp3',
+  '/assets/audios_btm/semaforo.mp3',
+  '/assets/audios_btm/teste_lendario.mp3',
+  '/assets/audios_btm/virar_direita.mp3',
+  '/assets/audios_btm/virar_esquerda.mp3',
 ];
 
 const DRIVER_URGENT_VIBRATE = [600, 200, 600, 200, 800, 200, 600];

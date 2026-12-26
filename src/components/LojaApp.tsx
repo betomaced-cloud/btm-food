@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowLeftRight,
   Banknote,
   BellRing,
@@ -74,6 +76,15 @@ import {
   readCachedRealWeather,
 } from '../lib/real-weather.ts';
 import { StoreLogoCropModal } from './StoreLogoCropModal.tsx';
+import { MenuCategoryPicker } from './MenuCategoryPicker.tsx';
+import { useMobileFullscreenOverlay } from '../lib/use-mobile-fullscreen.ts';
+import {
+  cleanMenuCategoryName,
+  collectStoreMenuCategories,
+  groupMenuItemsByCategory,
+  normalizeMenuCategoryKey,
+  resolveCategoryChoice,
+} from '../lib/menu-categories.ts';
 import {
   EMPTY_MAINTENANCE_CONFIG,
   type MaintenanceConfig,
@@ -91,7 +102,6 @@ import {
   BootstrapData,
   Cliente,
   AGUA_E_GAS_COMMISSION_PCT,
-  DELIVERY_MENU_CATEGORY_PRESETS,
   DRIVER_CALL_TIMEOUT_MS,
   Entregador,
   EntregadorOrigem,
@@ -654,6 +664,16 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   } | null>(null);
   const [unlockProvaInput, setUnlockProvaInput] = useState('');
   const [unlockBusy, setUnlockBusy] = useState(false);
+  const weatherOverlayRef = useMobileFullscreenOverlay<HTMLDivElement>(
+    openStoreWeatherModal,
+    () => setOpenStoreWeatherModal(false)
+  );
+  const unlockClientOverlayRef = useMobileFullscreenOverlay<HTMLDivElement>(
+    Boolean(unlockClientModal),
+    () => {
+      if (!unlockBusy) setUnlockClientModal(null);
+    }
+  );
   const [pendingVerify, setPendingVerify] =
     useState<PendingEmailVerification | null>(null);
   const [returnCodeBusyId, setReturnCodeBusyId] = useState<number | null>(null);
@@ -1044,12 +1064,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [configValorInicial, setConfigValorInicial] = useState('3,00');
   const [configValorPorKm, setConfigValorPorKm] = useState('1,50');
   const [cardapioDraft, setCardapioDraft] = useState<MenuItem[]>([]);
+  const [customMenuCategories, setCustomMenuCategories] = useState<string[]>([]);
   const [newItemForm, setNewItemForm] = useState<{
     nome: string;
     descricao: string;
     preco: string;
     categoriaCardapio: string;
-    categoriaCardapioOutro: string;
     pesoKg: string;
     imagemUrl: string;
     modoMontagem: 'MONTADO' | 'CLIENTE_MONTA';
@@ -1058,8 +1078,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     nome: '',
     descricao: '',
     preco: '',
-    categoriaCardapio: 'Restaurante',
-    categoriaCardapioOutro: '',
+    categoriaCardapio: '',
     pesoKg: '0.5',
     imagemUrl: '',
     modoMontagem: 'MONTADO',
@@ -1076,7 +1095,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     descricao: string;
     preco: string;
     categoriaCardapio: string;
-    categoriaCardapioOutro: string;
     pesoKg: string;
     imagemUrl: string;
     modoMontagem: 'MONTADO' | 'CLIENTE_MONTA';
@@ -1429,6 +1447,42 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     loja?.valor_por_km,
     loja?.cardapio,
   ]);
+
+  // Ao trocar de loja, limpa categorias temporárias e categoria selecionada no form
+  useEffect(() => {
+    setCustomMenuCategories([]);
+    setNewItemForm((prev) => ({
+      ...prev,
+      categoriaCardapio: '',
+    }));
+  }, [loja?.id]);
+
+  const storeMenuCategories = useMemo(
+    () => collectStoreMenuCategories(cardapioDraft, customMenuCategories),
+    [cardapioDraft, customMenuCategories]
+  );
+
+  const groupedCardapio = useMemo(
+    () => groupMenuItemsByCategory(cardapioDraft),
+    [cardapioDraft]
+  );
+
+  const registerMenuCategory = useCallback(
+    (raw: string): string => {
+      const resolved = resolveCategoryChoice(raw, storeMenuCategories);
+      if (!resolved) return '';
+      const key = normalizeMenuCategoryKey(resolved);
+      setCustomMenuCategories((prev) => {
+        if (prev.some((cat) => normalizeMenuCategoryKey(cat) === key)) {
+          return prev;
+        }
+        return [...prev, resolved];
+      });
+      return resolved;
+    },
+    [storeMenuCategories]
+  );
+
 
   const lojaPedidos = useMemo(() => {
     if (!loja) return [];
@@ -3224,10 +3278,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     }
 
     const resolvedMenuCat = isDeliveryMenuEnabled
-      ? newItemForm.categoriaCardapio === 'Outro'
-        ? newItemForm.categoriaCardapioOutro.trim() || 'Outro'
-        : newItemForm.categoriaCardapio.trim() || 'Restaurante'
-      : undefined;
+      ? cleanMenuCategoryName(newItemForm.categoriaCardapio)
+      : '';
+    if (isDeliveryMenuEnabled && !resolvedMenuCat) {
+      setCardapioFeedback({
+        type: 'err',
+        text: 'Escolha ou crie uma categoria para o produto (ex: Marmitas, Bebidas, Sobremesas).',
+      });
+      return;
+    }
 
     const item: MenuItem = {
       id: `item-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -3247,15 +3306,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     const nextList = [...cardapioDraft, item];
     const saved = await persistCardapioList(
       nextList,
-      `"${nome}" adicionado e publicado no cardápio!`
+      resolvedMenuCat
+        ? `"${nome}" adicionado na categoria "${resolvedMenuCat}"!`
+        : `"${nome}" adicionado e publicado no cardápio!`
     );
     if (saved) {
+      if (resolvedMenuCat) registerMenuCategory(resolvedMenuCat);
       setNewItemForm((prev) => ({
         nome: '',
         descricao: '',
         preco: '',
-        categoriaCardapio: prev.categoriaCardapio,
-        categoriaCardapioOutro: '',
+        categoriaCardapio: resolvedMenuCat || prev.categoriaCardapio,
         pesoKg: '0.5',
         imagemUrl: '',
         modoMontagem: 'MONTADO',
@@ -3266,20 +3327,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const handleStartEditCardapioItem = (item: MenuItem) => {
     setCardapioFeedback(null);
-    const isPresetCat = DELIVERY_MENU_CATEGORY_PRESETS.includes(
-      (item.categoriaCardapio || '') as (typeof DELIVERY_MENU_CATEGORY_PRESETS)[number]
-    );
     setEditingItemId(item.id);
     setEditItemForm({
       nome: item.nome || '',
       descricao: item.descricao || '',
       preco: String(item.preco ?? '').replace('.', ','),
-      categoriaCardapio: isPresetCat
-        ? item.categoriaCardapio || 'Restaurante'
-        : item.categoriaCardapio
-        ? 'Outro'
-        : 'Restaurante',
-      categoriaCardapioOutro: isPresetCat ? '' : item.categoriaCardapio || '',
+      categoriaCardapio: cleanMenuCategoryName(item.categoriaCardapio || ''),
       pesoKg: String(item.pesoKg ?? 0).replace('.', ','),
       imagemUrl: item.imagemUrl || '',
       modoMontagem: item.modoMontagem === 'CLIENTE_MONTA' ? 'CLIENTE_MONTA' : 'MONTADO',
@@ -3318,10 +3371,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       return;
     }
     const resolvedMenuCat = isDeliveryMenuEnabled
-      ? editItemForm.categoriaCardapio === 'Outro'
-        ? editItemForm.categoriaCardapioOutro.trim() || 'Outro'
-        : editItemForm.categoriaCardapio.trim() || 'Restaurante'
-      : undefined;
+      ? cleanMenuCategoryName(editItemForm.categoriaCardapio)
+      : '';
+    if (isDeliveryMenuEnabled && !resolvedMenuCat) {
+      setCardapioFeedback({
+        type: 'err',
+        text: 'Escolha ou crie uma categoria para o produto (ex: Marmitas, Bebidas, Sobremesas).',
+      });
+      return;
+    }
 
     const nextList = cardapioDraft.map((it) =>
       it.id === editingItemId
@@ -3346,9 +3404,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     );
     const saved = await persistCardapioList(
       nextList,
-      `"${nome}" atualizado no cardápio!`
+      resolvedMenuCat
+        ? `"${nome}" atualizado na categoria "${resolvedMenuCat}"!`
+        : `"${nome}" atualizado no cardápio!`
     );
     if (saved) {
+      if (resolvedMenuCat) registerMenuCategory(resolvedMenuCat);
       setEditingItemId(null);
       setEditItemForm(null);
     }
@@ -6733,9 +6794,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   ) : (
                     <>
                       <strong>Delivery:</strong> sem limite de peso por pedido.
-                      As categorias dos produtos (Restaurante, Pizzas,
-                      Hambúrgueres, Lanchonete, Açaí, Japonesa, etc.) são
-                      escolhidas abaixo no <strong>Cardápio / Produtos</strong>.
+                      As categorias dos produtos do seu cardápio (Marmitas,
+                      Bebidas, Sobremesas, etc.) são criadas e escolhidas no{' '}
+                      <strong>Cardápio / Produtos</strong>.
                     </>
                   )}
                 </div>
@@ -6855,51 +6916,39 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </div>
 
               {isDeliveryMenuEnabled && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                      Categoria do cardápio *
-                    </label>
-                    <select
-                      value={newItemForm.categoriaCardapio}
-                      onChange={(e) =>
-                        setNewItemForm((f) => ({
-                          ...f,
-                          categoriaCardapio: e.target.value,
-                          categoriaCardapioOutro:
-                            e.target.value === 'Outro'
-                              ? f.categoriaCardapioOutro
-                              : '',
-                        }))
+                <div className="space-y-1">
+                  <label
+                    htmlFor="new-item-categoria-btn"
+                    className="block text-[11px] font-bold text-neutral-600"
+                  >
+                    Categoria do produto no cardápio *
+                  </label>
+                  <MenuCategoryPicker
+                    id="new-item-categoria-btn"
+                    value={newItemForm.categoriaCardapio}
+                    existingCategories={storeMenuCategories}
+                    disabled={busy || cardapioSaving}
+                    error={
+                      Boolean(
+                        cardapioFeedback?.type === 'err' &&
+                          !cleanMenuCategoryName(newItemForm.categoriaCardapio)
+                      )
+                    }
+                    placeholder="Toque para escolher ou criar (ex: Marmitas, Bebidas)"
+                    onChange={(nextCategory) => {
+                      const resolved = registerMenuCategory(nextCategory);
+                      setNewItemForm((f) => ({
+                        ...f,
+                        categoriaCardapio: resolved,
+                      }));
+                      if (cardapioFeedback?.type === 'err') {
+                        setCardapioFeedback(null);
                       }
-                      className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                    >
-                      {DELIVERY_MENU_CATEGORY_PRESETS.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  {newItemForm.categoriaCardapio === 'Outro' && (
-                    <div>
-                      <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                        Nome da categoria personalizada
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Ex: Espetinhos, Massas, Pastelaria..."
-                        value={newItemForm.categoriaCardapioOutro}
-                        onChange={(e) =>
-                          setNewItemForm((f) => ({
-                            ...f,
-                            categoriaCardapioOutro: e.target.value,
-                          }))
-                        }
-                        className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                      />
-                    </div>
-                  )}
+                    }}
+                  />
+                  <p className="text-[11px] text-neutral-500">
+                    Escolha uma categoria do seu cardápio ou crie uma nova digitando o nome.
+                  </p>
                 </div>
               )}
 
@@ -7232,9 +7281,26 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   Nenhum produto cadastrado ainda. Use o formulário acima para adicionar seu primeiro item ao cardápio.
                 </div>
               ) : (
-                <div className="space-y-3">
-                  {cardapioDraft.map((item) => {
-                    const isEditing = editingItemId === item.id && editItemForm !== null;
+                <div className="space-y-5">
+                  {(isDeliveryMenuEnabled
+                    ? groupedCardapio
+                    : [{ category: '', key: '__all__', items: cardapioDraft }]
+                  ).map((group) => (
+                    <div key={group.key} className="space-y-2.5">
+                      {isDeliveryMenuEnabled && (
+                        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#FFF0E6] border border-[#FFD6BA]">
+                          <h3 className="text-xs sm:text-sm font-extrabold text-[#FF6A00] truncate">
+                            {group.category}
+                          </h3>
+                          <span className="text-[11px] font-extrabold text-neutral-700 bg-white border border-[#FFD6BA] px-2 py-0.5 rounded-lg shrink-0">
+                            {group.items.length}{' '}
+                            {group.items.length === 1 ? 'item' : 'itens'}
+                          </span>
+                        </div>
+                      )}
+                      <div className="space-y-3">
+                        {group.items.map((item) => {
+                          const isEditing = editingItemId === item.id && editItemForm !== null;
 
                     if (isEditing && editItemForm) {
                       return (
@@ -7258,59 +7324,39 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           </div>
 
                           {isDeliveryMenuEnabled && (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <div>
-                                <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                                  Categoria do cardápio
-                                </label>
-                                <select
-                                  value={editItemForm.categoriaCardapio}
-                                  onChange={(e) =>
-                                    setEditItemForm((prev) =>
-                                      prev
-                                        ? {
-                                            ...prev,
-                                            categoriaCardapio: e.target.value,
-                                            categoriaCardapioOutro:
-                                              e.target.value === 'Outro'
-                                                ? prev.categoriaCardapioOutro
-                                                : '',
-                                          }
-                                        : prev
-                                    )
-                                  }
-                                  className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs font-semibold text-neutral-900"
-                                >
-                                  {DELIVERY_MENU_CATEGORY_PRESETS.map((cat) => (
-                                    <option key={cat} value={cat}>
-                                      {cat}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                              {editItemForm.categoriaCardapio === 'Outro' && (
-                                <div>
-                                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
-                                    Nome da categoria personalizada
-                                  </label>
-                                  <input
-                                    type="text"
-                                    placeholder="Ex: Massas, Espetinhos..."
-                                    value={editItemForm.categoriaCardapioOutro}
-                                    onChange={(e) =>
-                                      setEditItemForm((prev) =>
-                                        prev
-                                          ? {
-                                              ...prev,
-                                              categoriaCardapioOutro: e.target.value,
-                                            }
-                                          : prev
+                            <div className="space-y-1">
+                              <label className="block text-[11px] font-bold text-neutral-600">
+                                Categoria do produto no cardápio *
+                              </label>
+                              <MenuCategoryPicker
+                                compact
+                                value={editItemForm.categoriaCardapio}
+                                existingCategories={storeMenuCategories}
+                                disabled={busy || cardapioSaving}
+                                error={
+                                  Boolean(
+                                    cardapioFeedback?.type === 'err' &&
+                                      !cleanMenuCategoryName(
+                                        editItemForm.categoriaCardapio
                                       )
-                                    }
-                                    className="w-full h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs text-neutral-900"
-                                  />
-                                </div>
-                              )}
+                                  )
+                                }
+                                placeholder="Toque para escolher ou criar categoria"
+                                onChange={(nextCategory) => {
+                                  const resolved = registerMenuCategory(nextCategory);
+                                  setEditItemForm((prev) =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          categoriaCardapio: resolved,
+                                        }
+                                      : prev
+                                  );
+                                  if (cardapioFeedback?.type === 'err') {
+                                    setCardapioFeedback(null);
+                                  }
+                                }}
+                              />
                             </div>
                           )}
 
@@ -7728,7 +7774,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         </div>
                       </div>
                     );
-                  })}
+                        })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -9359,124 +9408,134 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         </>
       )}
 
-        {/* Modal Obrigatório: Clima na Região ao Abrir Loja */}
-        {openStoreWeatherModal && loja && (
-          <div
-            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
-            onClick={() => setOpenStoreWeatherModal(false)}
-          >
+        {/* Tela cheia dedicada no celular: Clima na Região ao Abrir Loja */}
+        {openStoreWeatherModal &&
+          loja &&
+          typeof document !== 'undefined' &&
+          createPortal(
             <div
-              className="w-full max-w-lg bg-white border-2 border-[#FF6A00] rounded-3xl shadow-2xl apk-modal-card"
-              onClick={(e) => e.stopPropagation()}
+              ref={weatherOverlayRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Clima na Região da Loja"
+              className="fixed inset-0 z-[1350] bg-white sm:bg-black/60 sm:backdrop-blur-xs flex flex-col sm:items-center sm:justify-center sm:p-4 overflow-hidden"
+              onClick={() => setOpenStoreWeatherModal(false)}
             >
-              <div className="bg-[#FF6A00] px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 text-white shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
-                  <CloudRain className="w-5 h-5 shrink-0" />
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-extrabold leading-tight">
-                      {loja.ativa
-                        ? 'Atualizar Clima na Região da Loja'
-                        : 'Obrigatório antes de ABRIR A LOJA'}
-                    </h3>
-                    <p className="text-[11px] text-white/90">
-                      Sua marcação fica sincronizada com entregadores e clientes.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setOpenStoreWeatherModal(false)}
-                  className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="p-4 sm:p-5 space-y-4 apk-modal-scroll">
-                <WeatherResponsibilityWarningBox />
-
-                <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-3 text-xs space-y-1">
-                  <p className="font-extrabold text-[#FF6A00]">
-                    Situação sincronizada na sua região agora:
-                  </p>
-                  <p className="text-neutral-700">
-                    Entregadores:{' '}
-                    <strong className="text-red-700">
-                      {regionalWeather.totalMauTempoDrivers} marcaram Mau tempo
-                    </strong>{' '}
-                    ·{' '}
-                    <strong className="text-emerald-700">
-                      {regionalWeather.totalTempoBomDrivers} marcaram Tempo bom
-                    </strong>
-                    .
-                  </p>
-                  <p className="text-neutral-700">
-                    Outras lojas: <strong>{regionalWeather.totalMauTempoLojas}</strong> Mau tempo ·{' '}
-                    <strong>{regionalWeather.totalTempoBomLojas}</strong> Tempo bom.
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <p className="text-xs font-extrabold text-neutral-900">
-                    Como está o tempo na sua região? (escolha obrigatória)
-                  </p>
-
-                  <label
-                    className={`flex items-center gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition-colors ${
-                      selectedStoreClima === 'TEMPO_BOM'
-                        ? 'bg-emerald-50 border-emerald-600'
-                        : 'bg-white border-neutral-200 hover:border-[#FF6A00]'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="loja-clima-abrir"
-                      checked={selectedStoreClima === 'TEMPO_BOM'}
-                      onChange={() => setSelectedStoreClima('TEMPO_BOM')}
-                      className="w-4 h-4 accent-emerald-600"
-                    />
-                    <Sun className="w-5 h-5 text-emerald-600 shrink-0" />
-                    <div className="text-xs">
-                      <span className="font-extrabold text-neutral-900 block">
-                        Tempo bom na minha região
-                      </span>
-                      <span className="text-[11px] text-neutral-600">
-                        Condições normais para entregas.
-                      </span>
-                    </div>
-                  </label>
-
-                  <label
-                    className={`flex items-center gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition-colors ${
-                      selectedStoreClima === 'MAU_TEMPO'
-                        ? 'bg-red-50 border-red-600'
-                        : 'bg-white border-neutral-200 hover:border-red-400'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="loja-clima-abrir"
-                      checked={selectedStoreClima === 'MAU_TEMPO'}
-                      onChange={() => setSelectedStoreClima('MAU_TEMPO')}
-                      className="w-4 h-4 accent-red-600"
-                    />
-                    <CloudRain className="w-5 h-5 text-red-600 shrink-0" />
-                    <div className="text-xs">
-                      <span className="font-extrabold text-red-900 block">
-                        Mau tempo na minha região
-                      </span>
-                      <span className="text-[11px] text-red-800">
-                        Chuva forte, barro ou estradas ruins na região.
-                      </span>
-                    </div>
-                  </label>
-                </div>
-
-                <div className="flex items-center gap-2 pt-1">
+              <div
+                className="w-full h-full sm:h-auto sm:max-h-[90dvh] sm:max-w-lg bg-white sm:border-2 sm:border-[#FF6A00] sm:rounded-3xl sm:shadow-2xl flex flex-col overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <header className="bg-[#FF6A00] px-4 sm:px-5 pt-[max(env(safe-area-inset-top),14px)] pb-3.5 flex items-center gap-3 text-white shrink-0">
                   <button
                     type="button"
                     onClick={() => setOpenStoreWeatherModal(false)}
-                    className="h-11 px-4 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-xs font-bold"
+                    aria-label="Voltar"
+                    className="min-h-[44px] px-3 rounded-xl bg-white/20 hover:bg-white/30 text-white text-sm font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer touch-manipulation"
+                  >
+                    <ArrowLeft className="w-4 h-4 shrink-0" />
+                    <span>Voltar</span>
+                  </button>
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <CloudRain className="w-5 h-5 shrink-0" />
+                    <div className="min-w-0">
+                      <h3 className="text-sm sm:text-base font-extrabold leading-tight truncate">
+                        {loja.ativa
+                          ? 'Atualizar Clima na Região'
+                          : 'Antes de abrir a loja'}
+                      </h3>
+                      <p className="text-[11px] text-white/90 truncate">
+                        Sincronizado com entregadores e clientes
+                      </p>
+                    </div>
+                  </div>
+                </header>
+
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-5 space-y-4">
+                  <WeatherResponsibilityWarningBox />
+
+                  <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-3.5 text-xs space-y-1">
+                    <p className="font-extrabold text-[#FF6A00]">
+                      Situação sincronizada na sua região agora:
+                    </p>
+                    <p className="text-neutral-700">
+                      Entregadores:{' '}
+                      <strong className="text-red-700">
+                        {regionalWeather.totalMauTempoDrivers} marcaram Mau tempo
+                      </strong>{' '}
+                      ·{' '}
+                      <strong className="text-emerald-700">
+                        {regionalWeather.totalTempoBomDrivers} marcaram Tempo bom
+                      </strong>
+                      .
+                    </p>
+                    <p className="text-neutral-700">
+                      Outras lojas: <strong>{regionalWeather.totalMauTempoLojas}</strong> Mau tempo ·{' '}
+                      <strong>{regionalWeather.totalTempoBomLojas}</strong> Tempo bom.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <p className="text-xs sm:text-sm font-extrabold text-neutral-900">
+                      Como está o tempo na sua região? (escolha obrigatória)
+                    </p>
+
+                    <label
+                      className={`flex items-center gap-3 p-4 rounded-2xl border-2 cursor-pointer transition-colors touch-manipulation ${
+                        selectedStoreClima === 'TEMPO_BOM'
+                          ? 'bg-emerald-50 border-emerald-600'
+                          : 'bg-white border-neutral-200 hover:border-[#FF6A00]'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="loja-clima-abrir"
+                        checked={selectedStoreClima === 'TEMPO_BOM'}
+                        onChange={() => setSelectedStoreClima('TEMPO_BOM')}
+                        className="w-5 h-5 accent-emerald-600 shrink-0"
+                      />
+                      <Sun className="w-5 h-5 text-emerald-600 shrink-0" />
+                      <div className="text-xs sm:text-sm">
+                        <span className="font-extrabold text-neutral-900 block">
+                          Tempo bom na minha região
+                        </span>
+                        <span className="text-xs text-neutral-600">
+                          Condições normais para entregas.
+                        </span>
+                      </div>
+                    </label>
+
+                    <label
+                      className={`flex items-center gap-3 p-4 rounded-2xl border-2 cursor-pointer transition-colors touch-manipulation ${
+                        selectedStoreClima === 'MAU_TEMPO'
+                          ? 'bg-red-50 border-red-600'
+                          : 'bg-white border-neutral-200 hover:border-red-400'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="loja-clima-abrir"
+                        checked={selectedStoreClima === 'MAU_TEMPO'}
+                        onChange={() => setSelectedStoreClima('MAU_TEMPO')}
+                        className="w-5 h-5 accent-red-600 shrink-0"
+                      />
+                      <CloudRain className="w-5 h-5 text-red-600 shrink-0" />
+                      <div className="text-xs sm:text-sm">
+                        <span className="font-extrabold text-red-900 block">
+                          Mau tempo na minha região
+                        </span>
+                        <span className="text-xs text-red-800">
+                          Chuva forte, barro ou estradas ruins na região.
+                        </span>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="shrink-0 bg-white border-t border-[#FFE5D4] px-5 pt-3 pb-[max(env(safe-area-inset-bottom),16px)] flex items-center gap-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+                  <button
+                    type="button"
+                    onClick={() => setOpenStoreWeatherModal(false)}
+                    className="min-h-[50px] px-4 rounded-2xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-sm font-bold cursor-pointer touch-manipulation"
                   >
                     Cancelar
                   </button>
@@ -9484,185 +9543,221 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     type="button"
                     disabled={!selectedStoreClima || busy}
                     onClick={handleConfirmOpenStoreWithWeather}
-                    className="flex-1 h-11 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold disabled:opacity-45"
+                    className="flex-1 min-h-[50px] px-4 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold disabled:opacity-45 cursor-pointer touch-manipulation"
                   >
                     {loja.ativa
-                      ? 'Confirmar e Atualizar Clima'
-                      : 'Confirmar Clima e Abrir Loja'}
+                      ? 'Confirmar clima'
+                      : 'Confirmar e abrir loja'}
                   </button>
                 </div>
               </div>
-            </div>
-          </div>
-        )}
+            </div>,
+            document.body
+          )}
 
         {/* Modal de Confirmação: Abrir Loja fora do horário normal */}
-        {outOfHoursConfirmModal && loja && (
-          <div
-            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
-            onClick={() => setOutOfHoursConfirmModal(false)}
-          >
+        {outOfHoursConfirmModal &&
+          loja &&
+          typeof document !== 'undefined' &&
+          createPortal(
             <div
-              className="w-full max-w-md bg-white border-2 border-[#FF6A00] rounded-3xl shadow-2xl overflow-hidden"
-              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Fora do horário normal"
+              className="fixed inset-0 z-[1350] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+              onClick={() => setOutOfHoursConfirmModal(false)}
             >
-              <div className="bg-[#FF6A00] px-5 py-4 flex items-center justify-between gap-2 text-white">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Clock className="w-5 h-5 shrink-0" />
-                  <h3 className="text-sm sm:text-base font-extrabold leading-tight">
-                    Fora do horário normal
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setOutOfHoursConfirmModal(false)}
-                  className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="p-5 space-y-4">
-                <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-snug">
-                  {LOJA_FORA_HORARIO_CONFIRM_MSG}
-                </p>
-                <p className="text-xs text-neutral-600 leading-relaxed">
-                  Horário cadastrado ({lojaTodayScheduleLabel}). O cronômetro de inatividade ({inactivityDurationMin} min) continuará valendo normalmente.
-                </p>
-
-                <div className="grid grid-cols-2 gap-3 pt-1">
+              <div
+                className="w-full max-w-md bg-white border-2 border-[#FF6A00] rounded-3xl shadow-2xl overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="bg-[#FF6A00] px-5 py-4 flex items-center justify-between gap-2 text-white">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Clock className="w-5 h-5 shrink-0" />
+                    <h3 className="text-sm sm:text-base font-extrabold leading-tight">
+                      Fora do horário normal
+                    </h3>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setOutOfHoursConfirmModal(false)}
-                    className="h-12 rounded-2xl bg-neutral-100 hover:bg-neutral-200 border border-neutral-300 text-neutral-800 text-sm font-black cursor-pointer"
+                    aria-label="Fechar"
+                    className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0 cursor-pointer"
                   >
-                    NÃO
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleConfirmOpenOutOfHours()}
-                    className="h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-sm disabled:opacity-50 cursor-pointer"
-                  >
-                    SIM
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
+
+                <div className="p-5 space-y-4">
+                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-snug">
+                    {LOJA_FORA_HORARIO_CONFIRM_MSG}
+                  </p>
+                  <p className="text-xs text-neutral-600 leading-relaxed">
+                    Horário cadastrado ({lojaTodayScheduleLabel}). O cronômetro de inatividade ({inactivityDurationMin} min) continuará valendo normalmente.
+                  </p>
+
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setOutOfHoursConfirmModal(false)}
+                      className="h-12 rounded-2xl bg-neutral-100 hover:bg-neutral-200 border border-neutral-300 text-neutral-800 text-sm font-black cursor-pointer"
+                    >
+                      NÃO
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleConfirmOpenOutOfHours()}
+                      className="h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-sm disabled:opacity-50 cursor-pointer"
+                    >
+                      SIM
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
-        )}
+            </div>,
+            document.body
+          )}
 
         {/* Modal de Confirmação: Troca do Modo de Entrega (trava de 36 horas) */}
-        {pendingDeliverySwitchOwnDriver !== null && loja && (
-          <div
-            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
-            onClick={() => setPendingDeliverySwitchOwnDriver(null)}
-          >
+        {pendingDeliverySwitchOwnDriver !== null &&
+          loja &&
+          typeof document !== 'undefined' &&
+          createPortal(
             <div
-              className="w-full max-w-md bg-white border-2 border-[#FF6A00] rounded-3xl shadow-2xl overflow-hidden"
-              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Atenção antes de trocar"
+              className="fixed inset-0 z-[1350] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+              onClick={() => setPendingDeliverySwitchOwnDriver(null)}
             >
-              <div className="bg-[#FF6A00] px-5 py-4 flex items-center justify-between gap-2 text-white">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <AlertTriangle className="w-5 h-5 shrink-0" />
-                  <h3 className="text-sm sm:text-base font-extrabold leading-tight">
-                    Atenção antes de trocar
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPendingDeliverySwitchOwnDriver(null)}
-                  className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="p-5 space-y-4">
-                <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-snug">
-                  Se você trocar para{' '}
-                  <span className="text-[#FF6A00]">
-                    {pendingDeliverySwitchOwnDriver
-                      ? 'Entrega PRÓPRIA'
-                      : 'Entrega do APP'}
-                  </span>
-                  , você só poderá trocar novamente daqui a{' '}
-                  <span className="text-[#FF6A00]">
-                    {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas
-                  </span>
-                  .
-                </p>
-                <p className="text-xs text-neutral-600 leading-relaxed">
-                  Deseja confirmar a troca do modo de entrega agora? Caso precise mudar antes das 36 horas, será necessário solicitar ao Suporte.
-                </p>
-
-                <div className="grid grid-cols-2 gap-3 pt-1">
+              <div
+                className="w-full max-w-md bg-white border-2 border-[#FF6A00] rounded-3xl shadow-2xl overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="bg-[#FF6A00] px-5 py-4 flex items-center justify-between gap-2 text-white">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <AlertTriangle className="w-5 h-5 shrink-0" />
+                    <h3 className="text-sm sm:text-base font-extrabold leading-tight">
+                      Atenção antes de trocar
+                    </h3>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setPendingDeliverySwitchOwnDriver(null)}
-                    className="h-12 rounded-2xl bg-neutral-100 hover:bg-neutral-200 border border-neutral-300 text-neutral-800 text-sm font-black cursor-pointer"
+                    aria-label="Fechar"
+                    className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0 cursor-pointer"
                   >
-                    Cancelar
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      const target = pendingDeliverySwitchOwnDriver;
-                      setPendingDeliverySwitchOwnDriver(null);
-                      void executeToggleDeliveryMode(target);
-                    }}
-                    className="h-12 rounded-2xl bg-gradient-to-r from-[#FF6A00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white text-sm font-black shadow-sm disabled:opacity-50 cursor-pointer"
-                  >
-                    Sim, trocar
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
-              </div>
-            </div>
-          </div>
-        )}
 
-        {/* Modal: Loja corrige Estrada de chão travada do Cliente (com prova) */}
-        {unlockClientModal && (
-          <div
-            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
-            onClick={() => setUnlockClientModal(null)}
-          >
-            <div
-              className="w-full max-w-md bg-white border-2 border-red-500 rounded-3xl shadow-2xl apk-modal-card"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="bg-red-700 px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 text-white shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Lock className="w-4 h-4 shrink-0" />
-                  <h3 className="text-sm font-extrabold leading-tight">
-                    Corrigir Estrada de chão com Prova
-                  </h3>
+                <div className="p-5 space-y-4">
+                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-snug">
+                    Se você trocar para{' '}
+                    <span className="text-[#FF6A00]">
+                      {pendingDeliverySwitchOwnDriver
+                        ? 'Entrega PRÓPRIA'
+                        : 'Entrega do APP'}
+                    </span>
+                    , você só poderá trocar novamente daqui a{' '}
+                    <span className="text-[#FF6A00]">
+                      {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas
+                    </span>
+                    .
+                  </p>
+                  <p className="text-xs text-neutral-600 leading-relaxed">
+                    Deseja confirmar a troca do modo de entrega agora? Caso precise mudar antes das 36 horas, será necessário solicitar ao Suporte.
+                  </p>
+
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setPendingDeliverySwitchOwnDriver(null)}
+                      className="h-12 rounded-2xl bg-neutral-100 hover:bg-neutral-200 border border-neutral-300 text-neutral-800 text-sm font-black cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        const target = pendingDeliverySwitchOwnDriver;
+                        setPendingDeliverySwitchOwnDriver(null);
+                        void executeToggleDeliveryMode(target);
+                      }}
+                      className="h-12 rounded-2xl bg-gradient-to-r from-[#FF6A00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white text-sm font-black shadow-sm disabled:opacity-50 cursor-pointer"
+                    >
+                      Sim, trocar
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setUnlockClientModal(null)}
-                  className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
               </div>
-              <div className="p-4 sm:p-5 space-y-3 text-xs apk-modal-scroll">
-                <p className="text-neutral-700">
-                  Cliente: <strong>{unlockClientModal.clienteNome}</strong>. Esta correção destrava o endereço do cliente para <strong>Estrada pavimentada</strong> e fica registrada com sua prova no histórico imutável.
-                </p>
-                <textarea
-                  rows={3}
-                  value={unlockProvaInput}
-                  onChange={(e) => setUnlockProvaInput(e.target.value)}
-                  placeholder="Descreva a prova (ex: foto do calçamento / rua asfaltada confirmada no WhatsApp...)"
-                  className="w-full p-3 rounded-xl border border-neutral-300 text-xs focus:outline-none focus:border-red-600"
-                />
-                <div className="flex items-center gap-2">
+            </div>,
+            document.body
+          )}
+
+        {/* Tela cheia dedicada no celular: Loja corrige Estrada de chão travada do Cliente (com prova) */}
+        {unlockClientModal &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              ref={unlockClientOverlayRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Corrigir Estrada de chão com Prova"
+              className="fixed inset-0 z-[1350] bg-white sm:bg-black/60 sm:backdrop-blur-xs flex flex-col sm:items-center sm:justify-center sm:p-4 overflow-hidden"
+              onClick={() => {
+                if (!unlockBusy) setUnlockClientModal(null);
+              }}
+            >
+              <div
+                className="w-full h-full sm:h-auto sm:max-h-[90dvh] sm:max-w-md bg-white sm:border-2 sm:border-red-500 sm:rounded-3xl sm:shadow-2xl flex flex-col overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <header className="bg-red-700 px-4 sm:px-5 pt-[max(env(safe-area-inset-top),14px)] pb-3.5 flex items-center gap-3 text-white shrink-0">
                   <button
                     type="button"
+                    disabled={unlockBusy}
                     onClick={() => setUnlockClientModal(null)}
-                    className="h-10 px-4 rounded-xl bg-neutral-100 text-neutral-700 font-bold"
+                    aria-label="Voltar"
+                    className="min-h-[44px] px-3 rounded-xl bg-white/20 hover:bg-white/30 text-white text-sm font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 touch-manipulation"
+                  >
+                    <ArrowLeft className="w-4 h-4 shrink-0" />
+                    <span>Voltar</span>
+                  </button>
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <Lock className="w-4 h-4 shrink-0" />
+                    <h3 className="text-sm sm:text-base font-extrabold leading-tight truncate">
+                      Corrigir Estrada de chão
+                    </h3>
+                  </div>
+                </header>
+
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-6 space-y-4">
+                  <p className="text-sm text-neutral-700 leading-relaxed">
+                    Cliente: <strong>{unlockClientModal.clienteNome}</strong>. Esta correção destrava o endereço do cliente para <strong>Estrada pavimentada</strong> e fica registrada com sua prova no histórico imutável.
+                  </p>
+                  <div className="space-y-1.5">
+                    <label className="block text-sm font-extrabold text-neutral-800">
+                      Descreva a prova
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={unlockProvaInput}
+                      onChange={(e) => setUnlockProvaInput(e.target.value)}
+                      placeholder="Ex: foto do calçamento / rua asfaltada confirmada pelo cliente..."
+                      className="w-full p-4 rounded-2xl border-2 border-neutral-300 text-base focus:outline-none focus:border-red-600 resize-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="shrink-0 bg-white border-t border-neutral-200 px-5 pt-3 pb-[max(env(safe-area-inset-bottom),16px)] flex items-center gap-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+                  <button
+                    type="button"
+                    disabled={unlockBusy}
+                    onClick={() => setUnlockClientModal(null)}
+                    className="min-h-[50px] px-4 rounded-2xl bg-neutral-100 text-neutral-700 text-sm font-bold cursor-pointer touch-manipulation"
                   >
                     Cancelar
                   </button>
@@ -9670,78 +9765,84 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     type="button"
                     disabled={unlockBusy || unlockProvaInput.trim().length < 5}
                     onClick={handleUnlockClientEstradaChao}
-                    className="flex-1 h-10 px-4 rounded-xl bg-red-700 hover:bg-red-800 text-white font-extrabold disabled:opacity-45"
+                    className="flex-1 min-h-[50px] px-4 rounded-2xl bg-red-700 hover:bg-red-800 text-white text-sm font-extrabold disabled:opacity-45 cursor-pointer touch-manipulation"
                   >
-                    {unlockBusy ? 'Salvando...' : 'Confirmar Correção com Prova'}
+                    {unlockBusy ? 'Salvando...' : 'Confirmar correção'}
                   </button>
                 </div>
               </div>
-            </div>
-          </div>
-        )}
+            </div>,
+            document.body
+          )}
 
-        {deleteConfirmPedido && (
-          <div
-            onClick={() => {
-              if (deletingPedidoId === null) setDeleteConfirmPedido(null);
-            }}
-            className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
-          >
+        {deleteConfirmPedido &&
+          typeof document !== 'undefined' &&
+          createPortal(
             <div
-              onClick={(e) => e.stopPropagation()}
-              className="bg-white border-2 border-red-600 rounded-3xl w-full max-w-sm shadow-2xl apk-modal-card"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Excluir Pedido ${deleteConfirmPedido.id}`}
+              onClick={() => {
+                if (deletingPedidoId === null) setDeleteConfirmPedido(null);
+              }}
+              className="fixed inset-0 z-[1350] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
             >
-              <div className="bg-red-600 text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Trash2 className="w-4 h-4 shrink-0" />
-                  <h3 className="text-sm font-extrabold truncate">
-                    Excluir Pedido #{deleteConfirmPedido.id}
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  disabled={deletingPedidoId !== null}
-                  onClick={() => setDeleteConfirmPedido(null)}
-                  aria-label="Fechar confirmação"
-                  className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="p-4 sm:p-5 space-y-4 apk-modal-scroll">
-                <div className="space-y-1.5">
-                  <p className="text-base font-extrabold text-neutral-900">
-                    Tem certeza que quer excluir?
-                  </p>
-                  <p className="text-xs text-neutral-600">
-                    Pedido <strong className="font-mono-num">#{deleteConfirmPedido.id}</strong> de{' '}
-                    <strong>{deleteConfirmPedido.clienteNome}</strong> ({formatBRL(deleteConfirmPedido.valorTotal)}). Essa ação apaga o pedido permanentemente.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white border-2 border-red-600 rounded-3xl w-full max-w-sm shadow-2xl overflow-hidden"
+              >
+                <div className="bg-red-600 text-white px-5 py-4 flex items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Trash2 className="w-4 h-4 shrink-0" />
+                    <h3 className="text-sm font-extrabold truncate">
+                      Excluir Pedido #{deleteConfirmPedido.id}
+                    </h3>
+                  </div>
                   <button
                     type="button"
                     disabled={deletingPedidoId !== null}
                     onClick={() => setDeleteConfirmPedido(null)}
-                    className="h-11 px-4 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-extrabold"
+                    aria-label="Fechar confirmação"
+                    className="w-9 h-9 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
                   >
-                    Não, voltar
-                  </button>
-                  <button
-                    type="button"
-                    disabled={deletingPedidoId !== null}
-                    onClick={() => void handleConfirmDeletePedido()}
-                    className="h-11 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold disabled:opacity-50"
-                  >
-                    {deletingPedidoId !== null ? 'Excluindo...' : 'Sim, excluir'}
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
+
+                <div className="p-5 space-y-4">
+                  <div className="space-y-1.5">
+                    <p className="text-base font-extrabold text-neutral-900">
+                      Tem certeza que quer excluir?
+                    </p>
+                    <p className="text-xs text-neutral-600">
+                      Pedido <strong className="font-mono-num">#{deleteConfirmPedido.id}</strong> de{' '}
+                      <strong>{deleteConfirmPedido.clienteNome}</strong> ({formatBRL(deleteConfirmPedido.valorTotal)}). Essa ação apaga o pedido permanentemente.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      disabled={deletingPedidoId !== null}
+                      onClick={() => setDeleteConfirmPedido(null)}
+                      className="h-12 px-4 rounded-2xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-sm font-extrabold cursor-pointer"
+                    >
+                      Não, voltar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingPedidoId !== null}
+                      onClick={() => void handleConfirmDeletePedido()}
+                      className="h-12 px-4 rounded-2xl bg-red-600 hover:bg-red-700 text-white text-sm font-extrabold disabled:opacity-50 cursor-pointer"
+                    >
+                      {deletingPedidoId !== null ? 'Excluindo...' : 'Sim, excluir'}
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
-        )}
+            </div>,
+            document.body
+          )}
 
         {pinGateModal && loja && (
           <LojaPinModal

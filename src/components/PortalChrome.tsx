@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ClienteAvatar } from './ClienteAvatar.tsx';
 import {
   ArrowLeft,
@@ -40,6 +41,13 @@ import {
 } from 'firebase/auth';
 import { auth } from '../lib/firebase.ts';
 import { isAiStudioEditMode } from '../lib/runtime-mode.ts';
+import { useMobileFullscreenOverlay } from '../lib/use-mobile-fullscreen.ts';
+import {
+  PasswordFieldErrors,
+  hasPasswordFieldErrors,
+  mapChangePasswordBackendError,
+  validateChangePasswordFields,
+} from '../lib/password-change-validation.ts';
 import {
   ADULT_AGE_ERROR,
   AppMode,
@@ -48,7 +56,6 @@ import {
   Notificacao,
   calculateAgeFromBirthDate,
   formatDateTime,
-  validateStrongPassword,
 } from '../types/btm.ts';
 import {
   SUPPORT_PRIORITY_LABELS,
@@ -1270,8 +1277,14 @@ export const ChangePasswordModal: React.FC<{
   const [showNewPwd, setShowNewPwd] = useState(false);
   const [showConfirmPwd, setShowConfirmPwd] = useState(false);
   const [done, setDone] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<PasswordFieldErrors>({});
   const [busy, setBusy] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const overlayRef = useMobileFullscreenOverlay<HTMLDivElement>(open, () => {
+    if (!busy) onCloseRef.current();
+  });
 
   useEffect(() => {
     if (open) {
@@ -1282,45 +1295,52 @@ export const ChangePasswordModal: React.FC<{
       setShowNewPwd(false);
       setShowConfirmPwd(false);
       setDone(false);
-      setError(null);
+      setFieldErrors({});
+      setBusy(false);
     }
   }, [open]);
 
-  if (!open) return null;
+  // Deu certo: mostra confirmação e volta sozinho para a tela anterior
+  useEffect(() => {
+    if (!open || !done) return;
+    const timer = window.setTimeout(() => {
+      onCloseRef.current();
+    }, 1600);
+    return () => window.clearTimeout(timer);
+  }, [open, done]);
+
+  if (!open || typeof document === 'undefined') return null;
+
+  const clearFieldError = (key: keyof PasswordFieldErrors) => {
+    setFieldErrors((prev) => {
+      if (!prev[key] && !prev.general) return prev;
+      return { ...prev, [key]: undefined, general: undefined };
+    });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
-
-    if (!currentPassword) {
-      setError('Digite sua senha atual.');
-      return;
-    }
-    if (!newPassword) {
-      setError('Digite a nova senha.');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setError('As senhas não conferem');
-      return;
-    }
-    if (newPassword === currentPassword) {
-      setError('A nova senha não pode ser igual à senha atual.');
-      return;
-    }
-    const strengthErr = validateStrongPassword(newPassword);
-    if (strengthErr) {
-      setError(strengthErr);
+    const validation = validateChangePasswordFields({
+      currentPassword,
+      newPassword,
+      confirmPassword,
+    });
+    if (hasPasswordFieldErrors(validation)) {
+      setFieldErrors(validation);
       return;
     }
 
+    setFieldErrors({});
     setBusy(true);
     try {
       const fbUser = auth.currentUser;
       if (fbUser) {
         const authEmail = String(fbUser.email || email || '').trim().toLowerCase();
         if (!authEmail) {
-          setError('Não foi possível identificar sua conta. Saia e entre novamente.');
+          setFieldErrors({
+            general:
+              'Não foi possível identificar sua conta. Saia e entre novamente.',
+          });
           return;
         }
         try {
@@ -1328,31 +1348,7 @@ export const ChangePasswordModal: React.FC<{
           await reauthenticateWithCredential(fbUser, cred);
           await updatePassword(fbUser, newPassword);
         } catch (fbErr: unknown) {
-          const fbCode =
-            typeof fbErr === 'object' && fbErr !== null && 'code' in fbErr
-              ? String((fbErr as { code?: unknown }).code ?? '')
-              : '';
-          if (
-            fbCode === 'auth/wrong-password' ||
-            fbCode === 'auth/invalid-credential' ||
-            fbCode === 'auth/invalid-login-credentials'
-          ) {
-            setError('Senha atual incorreta');
-            return;
-          }
-          if (fbCode === 'auth/weak-password') {
-            setError(
-              'Escolha uma senha mais forte (mínimo de 8 caracteres, com letras e números).'
-            );
-            return;
-          }
-          if (fbCode === 'auth/too-many-requests') {
-            setError(
-              'Muitas tentativas seguidas. Aguarde alguns minutos e tente novamente.'
-            );
-            return;
-          }
-          setError('Não foi possível trocar a senha agora. Tente novamente.');
+          setFieldErrors(mapChangePasswordBackendError(fbErr));
           return;
         }
         setDone(true);
@@ -1367,213 +1363,251 @@ export const ChangePasswordModal: React.FC<{
           currentPassword,
           newPassword,
         });
-        if (ok) setDone(true);
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : '';
-        if (/incorret|inválid|wrong|invalid/i.test(msg)) {
-          setError('Senha atual incorreta');
+        if (ok) {
+          setDone(true);
         } else {
-          setError(msg || 'Não foi possível trocar a senha agora. Tente novamente.');
+          setFieldErrors({
+            general: 'Não foi possível trocar a senha agora. Tente novamente.',
+          });
         }
+      } catch (err: unknown) {
+        setFieldErrors(mapChangePasswordBackendError(err));
       }
     } finally {
       setBusy(false);
     }
   };
 
-  return (
+  return createPortal(
     <div
+      ref={overlayRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Trocar senha"
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) onClose();
       }}
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-[1400] bg-white sm:bg-black/55 sm:backdrop-blur-xs flex flex-col sm:items-center sm:justify-center sm:p-4 overflow-hidden"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="max-w-md w-full bg-white rounded-3xl border-2 border-[#FF6A00] shadow-2xl overflow-hidden apk-modal-card"
+        className="w-full h-full sm:h-auto sm:max-h-[90dvh] sm:max-w-md bg-white sm:rounded-3xl sm:border-2 sm:border-[#FF6A00] sm:shadow-2xl flex flex-col overflow-hidden"
       >
-        <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 shrink-0">
-          {isAiStudioEditMode() && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onClose}
-              className="h-8 px-2.5 sm:px-3 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Voltar
-            </button>
-          )}
-          <div className="flex items-center gap-2 min-w-0">
-            <KeyRound className="w-4 h-4 shrink-0" />
-            <h3 className="text-sm sm:text-base font-extrabold truncate">
-              Trocar senha
-            </h3>
-          </div>
+        {/* Cabeçalho fixo no topo com botão Voltar sempre visível */}
+        <header className="bg-[#FF6A00] text-white px-4 sm:px-5 pt-[max(env(safe-area-inset-top),14px)] pb-3.5 flex items-center gap-3 shrink-0 shadow-xs">
           <button
             type="button"
             disabled={busy}
             onClick={onClose}
-            aria-label="Fechar"
-            className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
+            aria-label="Voltar"
+            className="min-h-[44px] px-3 rounded-xl bg-white/15 hover:bg-white/25 active:bg-white/30 text-white text-sm font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 touch-manipulation"
           >
-            <X className="w-4 h-4" />
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>Voltar</span>
           </button>
-        </div>
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <KeyRound className="w-4 h-4 shrink-0" />
+            <h3 className="text-base font-extrabold truncate">Trocar senha</h3>
+          </div>
+        </header>
 
         {done ? (
-          <div className="p-6 text-center space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-7 h-7" />
+          <div className="flex-1 flex flex-col items-center justify-center px-6 py-10 text-center space-y-5 overflow-y-auto">
+            <div className="w-16 h-16 rounded-3xl bg-emerald-100 text-emerald-700 flex items-center justify-center shadow-xs">
+              <CheckCircle2 className="w-9 h-9" />
             </div>
-            <div className="space-y-1">
-              <h4 className="text-base font-extrabold text-neutral-900">
+            <div className="space-y-1.5 max-w-xs">
+              <h4 className="text-lg font-extrabold text-neutral-900">
                 Senha trocada com sucesso
               </h4>
-              <p className="text-xs font-medium text-neutral-600">
-                Você continua conectado e sua nova senha já está valendo.
+              <p className="text-sm font-medium text-neutral-600 leading-relaxed">
+                Sua nova senha já está valendo. Voltando para a tela anterior...
               </p>
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer"
+              className="w-full max-w-xs min-h-[50px] rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold cursor-pointer touch-manipulation"
             >
-              Fechar
+              Voltar agora
             </button>
           </div>
         ) : (
           <form
+            noValidate
             onSubmit={handleSubmit}
-            className="p-4 sm:p-5 space-y-3.5 apk-modal-scroll"
+            className="flex-1 min-h-0 flex flex-col overflow-hidden"
           >
-            <div>
-              <label
-                htmlFor="change-pwd-current"
-                className="block text-xs font-bold text-neutral-700 mb-1"
-              >
-                Senha atual
-              </label>
-              <div className="relative">
-                <input
-                  id="change-pwd-current"
-                  type={showCurrentPwd ? 'text' : 'password'}
-                  required
-                  autoFocus
-                  autoComplete="current-password"
-                  value={currentPassword}
-                  onChange={(e) => {
-                    setCurrentPassword(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  placeholder="Digite sua senha atual"
-                  className="w-full h-11 pl-3.5 pr-10 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowCurrentPwd((v) => !v)}
-                  aria-label="Mostrar ou ocultar senha atual"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-800 cursor-pointer"
+            {/* Área rolável com os campos grandes e espaçados */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-6 space-y-5">
+              <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed">
+                Digite sua senha atual e escolha uma nova senha forte com pelo menos 8 caracteres, letras e números.
+              </p>
+
+              {/* Senha atual */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="change-pwd-current"
+                  className="block text-sm font-extrabold text-neutral-800"
                 >
-                  {showCurrentPwd ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
+                  Senha atual
+                </label>
+                <div className="relative">
+                  <input
+                    id="change-pwd-current"
+                    type={showCurrentPwd ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    aria-invalid={Boolean(fieldErrors.current)}
+                    onChange={(e) => {
+                      setCurrentPassword(e.target.value);
+                      clearFieldError('current');
+                    }}
+                    placeholder="Digite sua senha atual"
+                    className={`w-full h-12 sm:h-13 pl-4 pr-12 rounded-2xl border-2 bg-[#FFF8F3] text-base text-neutral-900 focus:outline-none focus:bg-white transition-colors ${
+                      fieldErrors.current
+                        ? 'border-red-500 focus:border-red-600'
+                        : 'border-[#FFD6BA] focus:border-[#FF6A00]'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCurrentPwd((v) => !v)}
+                    aria-label="Mostrar ou ocultar senha atual"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 rounded-xl text-neutral-600 hover:text-neutral-900 flex items-center justify-center cursor-pointer touch-manipulation"
+                  >
+                    {showCurrentPwd ? (
+                      <EyeOff className="w-5 h-5" />
+                    ) : (
+                      <Eye className="w-5 h-5" />
+                    )}
+                  </button>
+                </div>
+                {fieldErrors.current && (
+                  <p role="alert" className="text-xs font-bold text-red-600 px-1">
+                    {fieldErrors.current}
+                  </p>
+                )}
               </div>
+
+              {/* Nova senha */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="change-pwd-new"
+                  className="block text-sm font-extrabold text-neutral-800"
+                >
+                  Nova senha
+                </label>
+                <div className="relative">
+                  <input
+                    id="change-pwd-new"
+                    type={showNewPwd ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={newPassword}
+                    aria-invalid={Boolean(fieldErrors.newPwd)}
+                    onChange={(e) => {
+                      setNewPassword(e.target.value);
+                      clearFieldError('newPwd');
+                    }}
+                    placeholder="Mínimo 8 caracteres, letras e números"
+                    className={`w-full h-12 sm:h-13 pl-4 pr-12 rounded-2xl border-2 bg-[#FFF8F3] text-base text-neutral-900 focus:outline-none focus:bg-white transition-colors ${
+                      fieldErrors.newPwd
+                        ? 'border-red-500 focus:border-red-600'
+                        : 'border-[#FFD6BA] focus:border-[#FF6A00]'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPwd((v) => !v)}
+                    aria-label="Mostrar ou ocultar nova senha"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 rounded-xl text-neutral-600 hover:text-neutral-900 flex items-center justify-center cursor-pointer touch-manipulation"
+                  >
+                    {showNewPwd ? (
+                      <EyeOff className="w-5 h-5" />
+                    ) : (
+                      <Eye className="w-5 h-5" />
+                    )}
+                  </button>
+                </div>
+                {fieldErrors.newPwd && (
+                  <p role="alert" className="text-xs font-bold text-red-600 px-1">
+                    {fieldErrors.newPwd}
+                  </p>
+                )}
+              </div>
+
+              {/* Confirmar nova senha */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="change-pwd-confirm"
+                  className="block text-sm font-extrabold text-neutral-800"
+                >
+                  Confirmar nova senha
+                </label>
+                <div className="relative">
+                  <input
+                    id="change-pwd-confirm"
+                    type={showConfirmPwd ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    aria-invalid={Boolean(fieldErrors.confirm)}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      clearFieldError('confirm');
+                    }}
+                    placeholder="Repita a nova senha"
+                    className={`w-full h-12 sm:h-13 pl-4 pr-12 rounded-2xl border-2 bg-[#FFF8F3] text-base text-neutral-900 focus:outline-none focus:bg-white transition-colors ${
+                      fieldErrors.confirm
+                        ? 'border-red-500 focus:border-red-600'
+                        : 'border-[#FFD6BA] focus:border-[#FF6A00]'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPwd((v) => !v)}
+                    aria-label="Mostrar ou ocultar confirmação da senha"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 rounded-xl text-neutral-600 hover:text-neutral-900 flex items-center justify-center cursor-pointer touch-manipulation"
+                  >
+                    {showConfirmPwd ? (
+                      <EyeOff className="w-5 h-5" />
+                    ) : (
+                      <Eye className="w-5 h-5" />
+                    )}
+                  </button>
+                </div>
+                {fieldErrors.confirm && (
+                  <p role="alert" className="text-xs font-bold text-red-600 px-1">
+                    {fieldErrors.confirm}
+                  </p>
+                )}
+              </div>
+
+              {fieldErrors.general && (
+                <div
+                  role="alert"
+                  className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs sm:text-sm font-bold text-red-700"
+                >
+                  {fieldErrors.general}
+                </div>
+              )}
             </div>
 
-            <div>
-              <label
-                htmlFor="change-pwd-new"
-                className="block text-xs font-bold text-neutral-700 mb-1"
+            {/* Botão Salvar fixo embaixo, sempre visível mesmo com o teclado aberto */}
+            <div className="shrink-0 bg-white border-t border-[#FFE5D4] px-5 pt-3 pb-[max(env(safe-area-inset-bottom),16px)] shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full min-h-[52px] rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] active:scale-[0.99] text-white text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 touch-manipulation shadow-sm transition-all"
               >
-                Nova senha
-              </label>
-              <div className="relative">
-                <input
-                  id="change-pwd-new"
-                  type={showNewPwd ? 'text' : 'password'}
-                  required
-                  autoComplete="new-password"
-                  value={newPassword}
-                  onChange={(e) => {
-                    setNewPassword(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  placeholder="Mínimo 8 caracteres, letras e números"
-                  className="w-full h-11 pl-3.5 pr-10 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowNewPwd((v) => !v)}
-                  aria-label="Mostrar ou ocultar nova senha"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-800 cursor-pointer"
-                >
-                  {showNewPwd ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
+                {busy && <Loader2 className="w-5 h-5 animate-spin shrink-0" />}
+                {busy ? 'Salvando...' : 'Salvar nova senha'}
+              </button>
             </div>
-
-            <div>
-              <label
-                htmlFor="change-pwd-confirm"
-                className="block text-xs font-bold text-neutral-700 mb-1"
-              >
-                Confirmar nova senha
-              </label>
-              <div className="relative">
-                <input
-                  id="change-pwd-confirm"
-                  type={showConfirmPwd ? 'text' : 'password'}
-                  required
-                  autoComplete="new-password"
-                  value={confirmPassword}
-                  onChange={(e) => {
-                    setConfirmPassword(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  placeholder="Repita a nova senha"
-                  className="w-full h-11 pl-3.5 pr-10 rounded-xl border border-[#FFD6BA] bg-white text-sm focus:outline-none focus:border-[#FF6A00]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmPwd((v) => !v)}
-                  aria-label="Mostrar ou ocultar confirmação da senha"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-800 cursor-pointer"
-                >
-                  {showConfirmPwd ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {error && (
-              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={busy}
-              className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-              {busy ? 'Trocando...' : 'Confirmar troca'}
-            </button>
           </form>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -1594,11 +1628,15 @@ export const FeedbackModal: React.FC<{
   const [comentario, setComentario] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const overlayRef = useMobileFullscreenOverlay<HTMLDivElement>(open, () => {
+    if (!busy) onClose();
+  });
+
   useEffect(() => {
     if (open) setAutorNome(defaultNome);
   }, [open, defaultNome]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1621,91 +1659,105 @@ export const FeedbackModal: React.FC<{
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4">
-      <div className="max-w-md w-full bg-white rounded-3xl border border-[#FFD6BA] shadow-2xl apk-modal-card">
-        <div className="bg-[#FF6A00] text-white px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 shrink-0">
-          {isAiStudioEditMode() && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-8 px-2.5 sm:px-3 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Voltar
-            </button>
-          )}
-          <h3 className="text-sm font-extrabold truncate">Enviar Feedback</h3>
+  return createPortal(
+    <div
+      ref={overlayRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Enviar Feedback"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+      className="fixed inset-0 z-[1400] bg-white sm:bg-black/55 sm:backdrop-blur-xs flex flex-col sm:items-center sm:justify-center sm:p-4 overflow-hidden"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full h-full sm:h-auto sm:max-h-[90dvh] sm:max-w-md bg-white sm:rounded-3xl sm:border-2 sm:border-[#FFD6BA] sm:shadow-2xl flex flex-col overflow-hidden"
+      >
+        <header className="bg-[#FF6A00] text-white px-4 sm:px-5 pt-[max(env(safe-area-inset-top),14px)] pb-3.5 flex items-center gap-3 shrink-0">
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
-            aria-label="Fechar"
-            className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
+            aria-label="Voltar"
+            className="min-h-[44px] px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 touch-manipulation"
           >
-            <X className="w-4 h-4" />
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>Voltar</span>
           </button>
-        </div>
+          <h3 className="text-base font-extrabold truncate flex-1">
+            Enviar Feedback
+          </h3>
+        </header>
 
-        <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4 apk-modal-scroll">
-          <div>
-            <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-              Seu Nome
-            </label>
-            <input
-              type="text"
-              required
-              value={autorNome}
-              onChange={(e) => setAutorNome(e.target.value)}
-              className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm"
-            />
-          </div>
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 min-h-0 flex flex-col overflow-hidden"
+        >
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-6 space-y-5">
+            <div className="space-y-1.5">
+              <label className="block text-sm font-extrabold text-[#FF6A00]">
+                Seu Nome
+              </label>
+              <input
+                type="text"
+                required
+                value={autorNome}
+                onChange={(e) => setAutorNome(e.target.value)}
+                className="w-full h-12 px-4 rounded-2xl border-2 border-[#FFD6BA] bg-[#FFF8F3] text-base focus:outline-none focus:border-[#FF6A00]"
+              />
+            </div>
 
-          <div>
-            <label className="block text-xs font-bold text-[#FF6A00] mb-1.5">
-              Nota para o app (1 a 5)
-            </label>
-            <div className="flex items-center gap-2">
-              {[1, 2, 3, 4, 5].map((star) => (
-                <button
-                  key={star}
-                  type="button"
-                  onClick={() => setNota(star)}
-                  className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors ${
-                    star <= nota
-                      ? 'bg-[#FF6A00] border-[#FF6A00] text-white'
-                      : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-400'
-                  }`}
-                >
-                  <Star className="w-5 h-5 fill-current" />
-                </button>
-              ))}
+            <div className="space-y-2">
+              <label className="block text-sm font-extrabold text-[#FF6A00]">
+                Nota para o app (1 a 5)
+              </label>
+              <div className="flex items-center gap-2.5">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => setNota(star)}
+                    className={`w-12 h-12 rounded-2xl border-2 flex items-center justify-center transition-colors cursor-pointer touch-manipulation ${
+                      star <= nota
+                        ? 'bg-[#FF6A00] border-[#FF6A00] text-white'
+                        : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-400'
+                    }`}
+                  >
+                    <Star className="w-5 h-5 fill-current" />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-sm font-extrabold text-[#FF6A00]">
+                Seu comentário *
+              </label>
+              <textarea
+                required
+                rows={4}
+                value={comentario}
+                onChange={(e) => setComentario(e.target.value)}
+                placeholder="Conte sua experiência com o BTMFood..."
+                className="w-full p-4 rounded-2xl border-2 border-[#FFD6BA] bg-[#FFF8F3] text-base resize-none focus:outline-none focus:border-[#FF6A00]"
+              />
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-              Seu comentário *
-            </label>
-            <textarea
-              required
-              rows={3}
-              value={comentario}
-              onChange={(e) => setComentario(e.target.value)}
-              placeholder="Conte sua experiência com o BTMFood..."
-              className="w-full p-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm resize-none"
-            />
+          <div className="shrink-0 bg-white border-t border-[#FFE5D4] px-5 pt-3 pb-[max(env(safe-area-inset-bottom),16px)] shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+            <button
+              type="submit"
+              disabled={busy || !comentario.trim()}
+              className="w-full min-h-[52px] rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-base font-extrabold disabled:opacity-50 cursor-pointer touch-manipulation"
+            >
+              {busy ? 'Enviando...' : 'Enviar Feedback'}
+            </button>
           </div>
-
-          <button
-            type="submit"
-            disabled={busy || !comentario.trim()}
-            className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold disabled:opacity-50"
-          >
-            {busy ? 'Enviando...' : 'Enviar Feedback'}
-          </button>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

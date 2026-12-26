@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Delete, KeyRound, Lock, ShieldCheck, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ArrowLeft, Delete, KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { useMobileFullscreenOverlay } from '../lib/use-mobile-fullscreen.ts';
 
 export type LojaPinModalMode = 'create' | 'verify' | 'change';
 
@@ -81,6 +83,9 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
   const [attemptsLeft, setAttemptsLeft] = useState<number | null>(null);
   const [lockedUntilMs, setLockedUntilMs] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const pinOverlayRef = useMobileFullscreenOverlay<HTMLDivElement>(open, () => {
+    if (!busy) onClose();
+  });
 
   const inputRefs = useRef<Array<HTMLInputElement | null>>([null, null, null, null]);
   const pinSlotsRef = useRef<PinSlots>(EMPTY_SLOTS);
@@ -787,19 +792,35 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
       ? 'Escolha 4 números para o novo PIN desta loja.'
       : 'Repita o novo PIN para concluir a alteração.';
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
+      ref={pinOverlayRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={headerTitle}
       onClick={() => {
         if (!busy) onClose();
       }}
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-[1350] bg-white sm:bg-black/55 sm:backdrop-blur-xs flex flex-col sm:items-center sm:justify-center sm:p-4 overflow-hidden"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white border-2 border-[#FF6A00] rounded-3xl w-full max-w-sm md:max-w-md shadow-2xl overflow-hidden apk-modal-card"
+        className="w-full h-full sm:h-auto sm:max-h-[92dvh] sm:max-w-md bg-white sm:border-2 sm:border-[#FF6A00] sm:rounded-3xl sm:shadow-2xl flex flex-col overflow-hidden"
       >
-        <div className="bg-gradient-to-r from-[#FF6A00] to-[#E64D00] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
+        <header className="bg-gradient-to-r from-[#FF6A00] to-[#E64D00] text-white px-4 sm:px-5 pt-[max(env(safe-area-inset-top),14px)] pb-3.5 flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+            aria-label="Voltar"
+            className="min-h-[44px] px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 touch-manipulation"
+          >
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>Voltar</span>
+          </button>
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             {mode === 'create' ? (
               <ShieldCheck className="w-4 h-4 shrink-0" />
             ) : mode === 'change' ? (
@@ -807,20 +828,11 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
             ) : (
               <Lock className="w-4 h-4 shrink-0" />
             )}
-            <h3 className="text-sm font-extrabold truncate">{headerTitle}</h3>
+            <h3 className="text-base font-extrabold truncate">{headerTitle}</h3>
           </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            aria-label="Fechar"
-            className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        </header>
 
-        <div className="p-4 sm:p-5 space-y-4 apk-modal-scroll">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-5 space-y-4">
           <div className="text-center space-y-1">
             <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-snug">
               {promptTitle}
@@ -1021,18 +1033,19 @@ export const LojaPinModal: React.FC<LojaPinModalProps> = ({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-2 pt-1">
+          <div className="flex items-center justify-between gap-2 pt-1 pb-[max(env(safe-area-inset-bottom),12px)]">
             <button
               type="button"
               disabled={busy}
               onClick={onClose}
-              className="w-full h-11 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-xs font-extrabold cursor-pointer transition-colors"
+              className="w-full min-h-[48px] rounded-2xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-sm font-extrabold cursor-pointer transition-colors touch-manipulation"
             >
               {busy ? 'Verificando PIN...' : 'Cancelar'}
             </button>
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
