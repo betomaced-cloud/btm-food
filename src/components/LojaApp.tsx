@@ -4294,22 +4294,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         </button>
                       </div>
 
-                      <div className="text-[11px] text-neutral-600 leading-snug space-y-1">
-                        <p>
-                          <strong>Dica:</strong> se ficar sem mexer na tela por{' '}
-                          <strong className="font-mono-num text-neutral-900">
-                            {inactivityDurationMin} min
-                          </strong>{' '}
-                          (restam{' '}
-                          <strong className="font-mono-num text-neutral-900">
-                            {formatLojaCountdownMMSS(inactivityRemainingMs)}
-                          </strong>
-                          ), a loja fecha sozinha por inatividade. <strong>Mesmo com o app fechado ou minimizado</strong>, o cronômetro continua rodando para a loja não ficar aberta por esquecimento.
-                        </p>
-                        <p className="text-red-700 font-semibold">
-                          Atenção: se chegar um pedido novo e não for confirmado em até <strong>5 minutos</strong>, a loja fecha automaticamente e você será avisado.
-                        </p>
-                      </div>
                     </div>
                   );
                 })()
