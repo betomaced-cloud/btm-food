@@ -5,7 +5,15 @@
 //   para manter o canal de áudio e as chamadas ativos mesmo com a tela apagada / app minimizado
 // - Toca continuamente em loop com vibração forte + notificação do Service Worker até o entregador aceitar/recusar
 
+import { readGpsVoiceConfig, stopGpsVoiceSpeech } from './gps-voice-navigation.ts';
+import {
+  LENDARIO_AUDIO_FILES,
+  setLendarioUrgentAlertLock,
+  unlockLendarioAudioContext,
+} from './lendario-voice.ts';
+
 const DRIVER_ALERT_MP3_URL = '/assets/aistudio/Battletoads_aeeca68c.mp3';
+const LENDARIO_NEW_DELIVERY_MP3_URL = LENDARIO_AUDIO_FILES.nova_entrega;
 const DRIVER_VIBRATION_PATTERN = [600, 200, 600, 200, 800, 200, 600];
 const DRIVER_NOTIF_TAG = 'btm-driver-ride-alert';
 
@@ -14,6 +22,10 @@ let audioCtx: AudioContext | null = null;
 let decodedBuffer: AudioBuffer | null = null;
 let decodePromise: Promise<AudioBuffer | null> | null = null;
 let rawArrayBufferPromise: Promise<ArrayBuffer | null> | null = null;
+
+let decodedLendarioAlertBuffer: AudioBuffer | null = null;
+let decodeLendarioAlertPromise: Promise<AudioBuffer | null> | null = null;
+let rawLendarioAlertPromise: Promise<ArrayBuffer | null> | null = null;
 
 let activeBufferSource: AudioBufferSourceNode | null = null;
 let activeFallbackAudio: HTMLAudioElement | null = null;
@@ -280,10 +292,60 @@ async function ensureDecodedAudioBuffer(): Promise<AudioBuffer | null> {
   return decodePromise;
 }
 
+function fetchLendarioAlertBytesOnce(): Promise<ArrayBuffer | null> {
+  if (rawLendarioAlertPromise) return rawLendarioAlertPromise;
+  if (typeof fetch !== 'function') return Promise.resolve(null);
+
+  rawLendarioAlertPromise = fetch(LENDARIO_NEW_DELIVERY_MP3_URL, {
+    method: 'GET',
+    cache: 'force-cache',
+  })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      return await res.arrayBuffer();
+    })
+    .catch(() => {
+      rawLendarioAlertPromise = null;
+      return null;
+    });
+
+  return rawLendarioAlertPromise;
+}
+
+async function ensureDecodedLendarioAlertBuffer(): Promise<AudioBuffer | null> {
+  if (decodedLendarioAlertBuffer) return decodedLendarioAlertBuffer;
+  if (decodeLendarioAlertPromise) return decodeLendarioAlertPromise;
+
+  const ctx = ensureAudioContext();
+  if (!ctx) return null;
+
+  decodeLendarioAlertPromise = (async () => {
+    try {
+      const bytes = await fetchLendarioAlertBytesOnce();
+      if (!bytes || bytes.byteLength === 0) {
+        decodeLendarioAlertPromise = null;
+        return null;
+      }
+      const copy = bytes.slice(0);
+      const buffer = await ctx.decodeAudioData(copy);
+      decodedLendarioAlertBuffer = buffer;
+      return buffer;
+    } catch {
+      decodeLendarioAlertPromise = null;
+      return null;
+    }
+  })();
+
+  return decodeLendarioAlertPromise;
+}
+
 /**
  * Pré-carrega os bytes do MP3 leve na memória em segundo plano (sem bloquear a interface).
  */
 export function preloadDriverAlertAudio(): Promise<boolean> {
+  if (readGpsVoiceConfig().driverPersona === 'lendario') {
+    void fetchLendarioAlertBytesOnce();
+  }
   return fetchMp3BytesOnce().then((bytes) => Boolean(bytes && bytes.byteLength > 0));
 }
 
@@ -443,12 +505,16 @@ function stopActiveSoundNodes(): void {
  * sem nunca conflitar, mutar ou pausar o toque ativo.
  */
 export function unlockDriverAudio(): void {
+  unlockLendarioAudioContext();
   const ctx = ensureAudioContext();
   if (ctx && ctx.state === 'suspended') {
     void ctx.resume().catch(() => {});
   }
   if (!decodedBuffer) {
     void ensureDecodedAudioBuffer();
+  }
+  if (readGpsVoiceConfig().driverPersona === 'lendario' && !decodedLendarioAlertBuffer) {
+    void ensureDecodedLendarioAlertBuffer();
   }
   if (keepAliveEnabled) {
     ensureSilentKeepAliveAudioPlaying();
@@ -462,6 +528,7 @@ export function unlockDriverAudio(): void {
 export function stopDriverAlert(): void {
   activeRunId += 1;
   isRingingActive = false;
+  setLendarioUrgentAlertLock(false);
   stopActiveSoundNodes();
   stopDriverVibration();
   setMediaSessionPlaying(false);
@@ -498,7 +565,10 @@ function playSynthChimeOnce(ctx: AudioContext, runId: number): Promise<boolean> 
   });
 }
 
-function playFallbackHtmlAudioOnce(runId: number): Promise<boolean> {
+function playFallbackHtmlAudioOnce(
+  runId: number,
+  url: string = DRIVER_ALERT_MP3_URL
+): Promise<boolean> {
   if (runId !== activeRunId || typeof Audio === 'undefined') {
     return Promise.resolve(false);
   }
@@ -515,7 +585,7 @@ function playFallbackHtmlAudioOnce(runId: number): Promise<boolean> {
       resolve(ok && runId === activeRunId);
     };
 
-    const audio = new Audio(DRIVER_ALERT_MP3_URL);
+    const audio = new Audio(url);
     audio.volume = 1.0;
     audio.preload = 'auto';
     activeFallbackAudio = audio;
@@ -533,6 +603,7 @@ function playFallbackHtmlAudioOnce(runId: number): Promise<boolean> {
 async function playAlertSoundOnce(runId: number): Promise<boolean> {
   if (runId !== activeRunId) return false;
 
+  const useLendarioAlert = readGpsVoiceConfig().driverPersona === 'lendario';
   const ctx = ensureAudioContext();
   if (ctx) {
     if (ctx.state === 'suspended') {
@@ -544,7 +615,10 @@ async function playAlertSoundOnce(runId: number): Promise<boolean> {
     }
     if (runId !== activeRunId) return false;
 
-    const buffer = decodedBuffer || (await ensureDecodedAudioBuffer());
+    const buffer = useLendarioAlert
+      ? (decodedLendarioAlertBuffer || (await ensureDecodedLendarioAlertBuffer())) ??
+        (decodedBuffer || (await ensureDecodedAudioBuffer()))
+      : decodedBuffer || (await ensureDecodedAudioBuffer());
     if (runId !== activeRunId) return false;
 
     if (buffer && ctx.state === 'running') {
@@ -586,7 +660,15 @@ async function playAlertSoundOnce(runId: number): Promise<boolean> {
   }
 
   triggerDriverVibration();
-  const htmlPlayed = await playFallbackHtmlAudioOnce(runId);
+  if (useLendarioAlert) {
+    const lendarioHtmlOk = await playFallbackHtmlAudioOnce(
+      runId,
+      LENDARIO_NEW_DELIVERY_MP3_URL
+    );
+    if (lendarioHtmlOk || runId !== activeRunId) return lendarioHtmlOk;
+  }
+
+  const htmlPlayed = await playFallbackHtmlAudioOnce(runId, DRIVER_ALERT_MP3_URL);
   if (htmlPlayed || runId !== activeRunId) return htmlPlayed;
 
   if (ctx && ctx.state === 'running') {
@@ -628,6 +710,10 @@ export async function playDriverNewRideAlert(
   pedidoId?: number | string | null
 ): Promise<void> {
   stopDriverAlert();
+  // Nova entrega tem prioridade máxima: interrompe qualquer áudio de GPS imediatamente
+  stopGpsVoiceSpeech();
+  setLendarioUrgentAlertLock(true);
+
   const ctx = ensureAudioContext();
   if (ctx && ctx.state === 'suspended') {
     void ctx.resume().catch(() => {});
@@ -670,6 +756,7 @@ export async function playDriverNewRideAlert(
 
   if (runId === activeRunId) {
     isRingingActive = false;
+    setLendarioUrgentAlertLock(false);
     setMediaSessionPlaying(false);
   }
 }

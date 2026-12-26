@@ -50,6 +50,10 @@ export interface RouteNavigationStep {
   modifier: string;
   distanceMeters: number;
   location: [number, number]; // [lng, lat]
+  /** Somente preenchido se o roteador/mapa informar explicitamente radar real */
+  hasSpeedCamera?: boolean;
+  /** Somente preenchido se o roteador/mapa informar explicitamente semáforo real */
+  hasTrafficSignal?: boolean;
 }
 
 export interface CachedRouteResult {
@@ -1391,6 +1395,11 @@ export async function fetchOrLoadCachedRoute(params: {
                   modifier?: string;
                   location?: [number, number];
                 };
+                intersections?: Array<{
+                  classes?: string[];
+                  traffic_signal?: boolean;
+                  speed_camera?: boolean;
+                }>;
               }>;
             }>;
           }>;
@@ -1421,6 +1430,27 @@ export async function fetchOrLoadCachedRoute(params: {
               const mType = String(s.maneuver?.type ?? 'continue');
               const mMod = String(s.maneuver?.modifier ?? 'straight');
               const roadName = String(s.name ?? '').trim();
+              const intersections = Array.isArray(s.intersections)
+                ? s.intersections
+                : [];
+              const hasSpeedCamera = intersections.some(
+                (inter) =>
+                  inter?.speed_camera === true ||
+                  (Array.isArray(inter?.classes) &&
+                    inter.classes.some((c) => {
+                      const low = String(c).toLowerCase();
+                      return low === 'speed_camera' || low === 'radar';
+                    }))
+              );
+              const hasTrafficSignal = intersections.some(
+                (inter) =>
+                  inter?.traffic_signal === true ||
+                  (Array.isArray(inter?.classes) &&
+                    inter.classes.some((c) => {
+                      const low = String(c).toLowerCase();
+                      return low === 'traffic_signals' || low === 'traffic_signal';
+                    }))
+              );
               return {
                 instruction: translateOsrmManeuverPt(mType, mMod, roadName),
                 roadName,
@@ -1431,6 +1461,8 @@ export async function fetchOrLoadCachedRoute(params: {
                     ? s.distance
                     : 0,
                 location: s.maneuver!.location as [number, number],
+                ...(hasSpeedCamera ? { hasSpeedCamera: true } : {}),
+                ...(hasTrafficSignal ? { hasTrafficSignal: true } : {}),
               };
             });
 

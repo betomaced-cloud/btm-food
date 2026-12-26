@@ -21,6 +21,7 @@ import {
   Navigation,
   RefreshCw,
   RotateCcw,
+  Settings,
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
@@ -138,7 +139,18 @@ import {
   isDriverHeartbeatFresh,
   isValidNonZeroCoords,
 } from '../lib/geo-validation.ts';
-import { speakDriverPersonaDeliveryCompleted } from '../lib/gps-voice-navigation.ts';
+import {
+  type DriverGpsVoicePersona,
+  GPS_VOICE_CONFIG_EVENT,
+  type GpsVoicePackConfig,
+  preloadAllLendarioAudios,
+  readGpsVoiceConfig,
+  setDriverGpsVoicePersona,
+  speakDriverPersonaDeliveryCompleted,
+  speakDriverVoiceSample,
+  speakLendarioDriverEvent,
+  unlockLendarioAudioContext,
+} from '../lib/gps-voice-navigation.ts';
 
 interface SingleSwipeTrackProps {
   disabled?: boolean;
@@ -320,7 +332,8 @@ interface EntregadorAppProps {
       | 'ENDERECO'
       | 'MEU_VEICULO'
       | 'GPS_3D'
-      | 'BAIXAR_MAPAS';
+      | 'BAIXAR_MAPAS'
+      | 'CONFIGURACOES';
     tick: number;
   } | null;
   onNotify?: (type: 'ok' | 'err', text: string) => void;
@@ -679,25 +692,77 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
 
   const lastProcessedMenuTickRef = useRef<number | null>(null);
 
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [driverVoiceConfig, setDriverVoiceConfig] = useState<GpsVoicePackConfig>(() =>
+    readGpsVoiceConfig()
+  );
+  const [driverVoiceTestBusy, setDriverVoiceTestBusy] = useState(false);
+  const idleNoDeliveryPlayedRef = useRef(false);
+
+  useEffect(() => {
+    const syncVoice = () => setDriverVoiceConfig(readGpsVoiceConfig());
+    window.addEventListener(GPS_VOICE_CONFIG_EVENT, syncVoice);
+    if (readGpsVoiceConfig().driverPersona === 'lendario') {
+      void preloadAllLendarioAudios();
+    }
+    return () => {
+      window.removeEventListener(GPS_VOICE_CONFIG_EVENT, syncVoice);
+    };
+  }, []);
+
+  const handleSelectDriverVoiceSetting = (persona: DriverGpsVoicePersona) => {
+    const updated = setDriverGpsVoicePersona(persona);
+    setDriverVoiceConfig(updated);
+    if (persona === 'lendario') {
+      unlockLendarioAudioContext();
+      void speakLendarioDriverEvent('teste_lendario', {
+        force: true,
+        ignoreCooldown: true,
+        priority: 'lifecycle',
+        fallbackText: 'Eu sou o Lendário, seu guia GPS da BTM Food.',
+      });
+    }
+    onNotify?.(
+      'ok',
+      persona === 'lendario'
+        ? 'Voz do entregador alterada para Lendário (áudios offline salvos no app).'
+        : 'Voz do entregador alterada para Padrão.'
+    );
+  };
+
+  const handleTestDriverVoiceSetting = async () => {
+    setDriverVoiceTestBusy(true);
+    try {
+      unlockLendarioAudioContext();
+      await speakDriverVoiceSample(driverVoiceConfig.driverPersona, driverVoiceConfig.style);
+    } finally {
+      setDriverVoiceTestBusy(false);
+    }
+  };
+
   useEffect(() => {
     if (!menuSignal) return;
     if (lastProcessedMenuTickRef.current === menuSignal.tick) return;
     lastProcessedMenuTickRef.current = menuSignal.tick;
     if (menuSignal.type === 'PERFIL') {
       setSecurityPanelOpen(false);
+      setSettingsModalOpen(false);
       setProfileModalSection('PERFIL');
       setProfileModalOpen(true);
     } else if (menuSignal.type === 'ENDERECO') {
       setSecurityPanelOpen(false);
+      setSettingsModalOpen(false);
       setProfileModalSection('ENDERECO');
       setProfileModalOpen(true);
     } else if (menuSignal.type === 'MEU_VEICULO') {
       setProfileModalOpen(false);
+      setSettingsModalOpen(false);
       setProfileVehicleLockWarning(false);
       setSecurityPanelOpen(true);
     } else if (menuSignal.type === 'PEDIDOS') {
       setProfileModalOpen(false);
       setSecurityPanelOpen(false);
+      setSettingsModalOpen(false);
       if (activeRunRef.current) {
         setRunMinimizedToHome(true);
       }
@@ -705,6 +770,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     } else if (menuSignal.type === 'GPS_3D') {
       setProfileModalOpen(false);
       setSecurityPanelOpen(false);
+      setSettingsModalOpen(false);
       setOfflineMapsModalOpen(false);
       if (isShowingDeliveryScreenRef.current) {
         setRunMapFullscreen(true);
@@ -714,22 +780,30 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     } else if (menuSignal.type === 'BAIXAR_MAPAS') {
       setProfileModalOpen(false);
       setSecurityPanelOpen(false);
+      setSettingsModalOpen(false);
       setOfflineMapsModalOpen(true);
+    } else if (menuSignal.type === 'CONFIGURACOES') {
+      setProfileModalOpen(false);
+      setSecurityPanelOpen(false);
+      setOfflineMapsModalOpen(false);
+      setDriverVoiceConfig(readGpsVoiceConfig());
+      setSettingsModalOpen(true);
     }
   }, [menuSignal?.type, menuSignal?.tick]);
 
   useEffect(() => {
-    if (!profileModalOpen && !securityPanelOpen && !bugReportOpen) return;
+    if (!profileModalOpen && !securityPanelOpen && !bugReportOpen && !settingsModalOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setProfileModalOpen(false);
         setSecurityPanelOpen(false);
         setBugReportOpen(false);
+        setSettingsModalOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [profileModalOpen, securityPanelOpen, bugReportOpen]);
+  }, [profileModalOpen, securityPanelOpen, bugReportOpen, settingsModalOpen]);
 
   const handleSubmitBugReport = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -772,6 +846,12 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     try {
       await onToggleGps(activeEntregador.id, true);
       setPresenceNowMs(Date.now());
+      idleNoDeliveryPlayedRef.current = false;
+      void speakLendarioDriverEvent('ficou_online', {
+        dedupeKey: `lendario_online:${activeEntregador.id}`,
+        priority: 'lifecycle',
+        ignoreCooldown: true,
+      });
       void enableDriverPushNotifications({
         entregadorId: activeEntregador.id,
         requestPermission: true,
@@ -794,6 +874,12 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     try {
       await onToggleGps(activeEntregador.id, false);
       setPresenceNowMs(Date.now());
+      idleNoDeliveryPlayedRef.current = false;
+      void speakLendarioDriverEvent('fim_turno', {
+        dedupeKey: `lendario_offline:${activeEntregador.id}`,
+        priority: 'lifecycle',
+        ignoreCooldown: true,
+      });
     } catch (err: unknown) {
       onNotify?.(
         'err',
@@ -1027,6 +1113,12 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
         }),
       });
       setArrivedStoreInfo(res);
+      void speakLendarioDriverEvent('chegou_loja', {
+        dedupeKey: `lendario_chegou_loja:${res.pedidoId}`,
+        priority: 'lifecycle',
+        fallbackText: 'Você chegou na loja. Confirme a retirada do pedido.',
+        chime: 'arrive',
+      });
       await onRefresh();
       onNotify?.(
         'ok',
@@ -1607,6 +1699,44 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
     }
     prevRingingKeyRef.current = ringingKey;
   }, [ringingKey, firstRingingSubtitle, firstRingingRide?.pedido.id]);
+
+  // Pacote Lendário: se ficar 5 minutos online sem cair entrega, toca sem_entrega.mp3 uma única vez
+  useEffect(() => {
+    const isIdleOnline =
+      isDriverEffectivelyOnline &&
+      !activeRun &&
+      !ringingKey &&
+      driverVoiceConfig.driverPersona === 'lendario';
+
+    if (!isDriverEffectivelyOnline || Boolean(activeRun) || Boolean(ringingKey)) {
+      idleNoDeliveryPlayedRef.current = false;
+      return;
+    }
+
+    if (!isIdleOnline || idleNoDeliveryPlayedRef.current) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      if (idleNoDeliveryPlayedRef.current) return;
+      idleNoDeliveryPlayedRef.current = true;
+      void speakLendarioDriverEvent('sem_entrega', {
+        dedupeKey: `lendario_sem_entrega:${activeEntregador?.id ?? 0}`,
+        priority: 'lifecycle',
+        ignoreCooldown: true,
+      });
+    }, 5 * 60 * 1000);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [
+    isDriverEffectivelyOnline,
+    activeRun,
+    ringingKey,
+    driverVoiceConfig.driverPersona,
+    activeEntregador?.id,
+  ]);
 
   useEffect(() => {
     const onPkgUpdate = () => setOfflinePkgVersion((v) => v + 1);
@@ -2191,7 +2321,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                 disabled={busy}
                 onClick={() => {
                   if (activeEntregador.gpsAtivo) {
-                    void onToggleGps(activeEntregador.id, false);
+                    void handleGoOfflineDirect();
                   } else {
                     void handleGoOnlineDirect();
                   }
@@ -2669,6 +2799,11 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                       activeEntregador.id
                                     );
                                   }
+                                  void speakLendarioDriverEvent('saiu_entrega', {
+                                    dedupeKey: `lendario_saiu_entrega:${activeRun.id}`,
+                                    priority: 'lifecycle',
+                                    fallbackText: 'Pedido coletado. Saindo para entrega.',
+                                  });
                                 } catch (err: unknown) {
                                   onNotify?.(
                                     'err',
@@ -2696,6 +2831,11 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                     activeRun.id,
                                     activeEntregador.id
                                   );
+                                  void speakLendarioDriverEvent('saiu_entrega', {
+                                    dedupeKey: `lendario_saiu_entrega:${activeRun.id}`,
+                                    priority: 'lifecycle',
+                                    fallbackText: 'Pedido coletado. Saindo para entrega.',
+                                  });
                                 }
                               }}
                               className="w-full h-10 px-4 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-900 text-xs font-extrabold flex items-center justify-center gap-2 transition-all disabled:opacity-50 cursor-pointer"
@@ -2713,6 +2853,11 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                   activeRun.id,
                                   activeEntregador.id
                                 );
+                                void speakLendarioDriverEvent('saiu_entrega', {
+                                  dedupeKey: `lendario_saiu_entrega:${activeRun.id}`,
+                                  priority: 'lifecycle',
+                                  fallbackText: 'Pedido coletado. Saindo para entrega.',
+                                });
                               }
                             }}
                             className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
@@ -2748,6 +2893,13 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                 liveLng
                               );
                             }
+                            void speakLendarioDriverEvent('chegou_cliente', {
+                              dedupeKey: `lendario_chegou_cliente:${activeRun.id}`,
+                              priority: 'lifecycle',
+                              fallbackText:
+                                'Você chegou ao endereço do cliente. Peça o código de 4 números.',
+                              chime: 'arrive',
+                            });
                             if (activeRun.isBrindeBtm) {
                               setGiftPhotoPedido(activeRun);
                             } else if (hasHiddenDeliveryPin) {
@@ -3217,7 +3369,13 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                                   type="button"
                                   disabled={busy}
                                   onClick={() => {
-                                    void onAcceptOrder(pedido.id, activeEntregador.id);
+                                    void onAcceptOrder(pedido.id, activeEntregador.id).then(() => {
+                                      void speakLendarioDriverEvent('seguir_loja', {
+                                        dedupeKey: `lendario_seguir_loja:${pedido.id}`,
+                                        priority: 'lifecycle',
+                                        fallbackText: 'Iniciando rota para a loja.',
+                                      });
+                                    });
                                   }}
                                   className="flex-1 h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm transition-all disabled:opacity-50 cursor-pointer"
                                 >
@@ -3423,7 +3581,13 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                               disabled={busy || remainingSec <= 0}
                               onAccept={() => {
                                 stopDriverAlert();
-                                void onAcceptOrder(pedido.id, activeEntregador.id);
+                                void onAcceptOrder(pedido.id, activeEntregador.id).then(() => {
+                                  void speakLendarioDriverEvent('seguir_loja', {
+                                    dedupeKey: `lendario_seguir_loja:${pedido.id}`,
+                                    priority: 'lifecycle',
+                                    fallbackText: 'Iniciando rota para a loja.',
+                                  });
+                                });
                               }}
                             />
                           </div>
@@ -4306,6 +4470,132 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
         driverLng={liveDriverGps?.lng ?? activeEntregador?.lng}
         onPacksChanged={setDownloadedMapPacks}
       />
+
+      {settingsModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setSettingsModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-3xl border border-[#FFD6BA] shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-gradient-to-r from-[#FF6A00] to-[#FF8533] text-white px-5 py-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                  <Settings className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-base font-black leading-tight truncate">
+                    Configurações
+                  </h2>
+                  <p className="text-[11px] font-semibold text-white/90 truncate">
+                    App do Entregador BTM Food
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettingsModalOpen(false)}
+                aria-label="Fechar configurações"
+                className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <Volume2 className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                  <h3 className="text-sm font-black text-neutral-900">
+                    Voz do entregador
+                  </h3>
+                </div>
+                <p className="text-xs font-medium text-neutral-600 leading-relaxed">
+                  Escolha a voz usada nos avisos de entrega e na navegação GPS do entregador.
+                </p>
+
+                <div className="grid grid-cols-2 gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectDriverVoiceSetting('padrao')}
+                    className={`rounded-2xl border-2 px-3.5 py-3 text-left transition-all cursor-pointer ${
+                      driverVoiceConfig.driverPersona !== 'lendario'
+                        ? 'bg-[#FFF4EC] border-[#FF6A00] shadow-sm'
+                        : 'bg-white border-neutral-200 hover:border-[#FFD6BA]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-sm font-black text-neutral-900">
+                        Padrão
+                      </span>
+                      {driverVoiceConfig.driverPersona !== 'lendario' && (
+                        <CheckCircle2 className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-[11px] font-semibold text-neutral-500 mt-1 leading-snug">
+                      Voz e alertas padrão do app
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectDriverVoiceSetting('lendario')}
+                    className={`rounded-2xl border-2 px-3.5 py-3 text-left transition-all cursor-pointer ${
+                      driverVoiceConfig.driverPersona === 'lendario'
+                        ? 'bg-[#FFF4EC] border-[#FF6A00] shadow-sm'
+                        : 'bg-white border-neutral-200 hover:border-[#FFD6BA]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-sm font-black text-neutral-900">
+                        Lendário
+                      </span>
+                      {driverVoiceConfig.driverPersona === 'lendario' && (
+                        <CheckCircle2 className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-[11px] font-semibold text-neutral-500 mt-1 leading-snug">
+                      19 áudios salvos no app · offline
+                    </p>
+                  </button>
+                </div>
+
+                {driverVoiceConfig.driverPersona === 'lendario' && (
+                  <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] px-3.5 py-3 text-xs text-neutral-700 leading-relaxed">
+                    <p className="font-black text-[#CC5200]">
+                      Pacote de voz do Lendário ativo
+                    </p>
+                    <p className="font-medium mt-0.5">
+                      Os 19 áudios ficam guardados dentro do próprio aplicativo para tocar sem atraso e funcionar até sem internet.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={driverVoiceTestBusy}
+                  onClick={() => void handleTestDriverVoiceSetting()}
+                  className="flex-1 h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-black inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  <Volume2 className="w-4 h-4 shrink-0" />
+                  {driverVoiceTestBusy ? 'Tocando...' : 'Testar voz'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSettingsModalOpen(false)}
+                  className="h-11 px-4 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-extrabold transition-colors cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <EmailVerificationModal
         pending={pendingVerify}

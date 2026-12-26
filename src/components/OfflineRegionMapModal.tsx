@@ -110,13 +110,20 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
     setVoiceSampleError(null);
   }, [open]);
 
-  const selectedVoiceValue: GpsFemaleVoiceStyle | 'ze_comeia' =
-    voiceConfig.driverPersona === 'ze_comeia'
+  const selectedVoiceValue: GpsFemaleVoiceStyle | 'lendario' | 'ze_comeia' =
+    voiceConfig.driverPersona === 'lendario'
+      ? 'lendario'
+      : voiceConfig.driverPersona === 'ze_comeia'
       ? 'ze_comeia'
       : voiceConfig.style;
 
   const handleSelectDriverVoice = (value: string) => {
     setVoiceSampleError(null);
+    if (value === 'lendario') {
+      const next = setDriverGpsVoicePersona('lendario');
+      setVoiceConfig(next);
+      return;
+    }
     if (value === 'ze_comeia') {
       const next = setDriverGpsVoicePersona('ze_comeia');
       setVoiceConfig(next);
@@ -129,7 +136,7 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
   };
 
   const handleTestDriverVoice = async (
-    persona?: 'padrao' | 'ze_comeia',
+    persona?: 'padrao' | 'lendario' | 'ze_comeia',
     style?: GpsFemaleVoiceStyle
   ) => {
     setVoiceSampleError(null);
@@ -406,6 +413,7 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
                   </option>
                 )
               )}
+              <option value="lendario">Lendário (Offline)</option>
               <option value="ze_comeia">Zé Comeia</option>
             </select>
 

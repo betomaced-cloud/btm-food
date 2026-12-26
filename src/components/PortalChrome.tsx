@@ -27,6 +27,7 @@ import {
   MoreVertical,
   Navigation,
   Send,
+  Settings,
   ShieldCheck,
   Star,
   User,
@@ -274,6 +275,7 @@ interface GfoodBellAndMenuProps {
       | 'MEU_VEICULO'
       | 'GPS_3D'
       | 'BAIXAR_MAPAS'
+      | 'CONFIGURACOES'
       | 'CARTOES'
       | 'TROCAR_SENHA'
       | 'CHAT'
@@ -853,6 +855,20 @@ export const GfoodBellAndMenu: React.FC<GfoodBellAndMenuProps> = ({
                     </div>
                   )}
                 </div>
+              )}
+
+              {portal === 'ENTREGADOR' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onSelectMenuAction('CONFIGURACOES');
+                  }}
+                  className="w-full px-4 py-2.5 text-left text-xs font-bold text-neutral-800 hover:bg-[#FFF0E6] hover:text-[#FF6A00] flex items-center gap-2.5 transition-colors cursor-pointer"
+                >
+                  <Settings className="w-4 h-4 text-[#FF6A00]" />
+                  Configurações
+                </button>
               )}
 
               {portal === 'CLIENTE' && (

@@ -7,8 +7,25 @@
  * local das preferências e frases de navegação (1 a 3 paradas por rota).
  */
 
+import {
+  type LendarioAudioEvent,
+  LENDARIO_GPS_EVENTS,
+  getLendarioManeuverClip,
+  playLendarioClip,
+  preloadAllLendarioAudios,
+  stopLendarioAudio,
+  unlockLendarioAudioContext,
+} from './lendario-voice.ts';
+
 export type GpsFemaleVoiceStyle = 'clara' | 'sofia' | 'ana';
-export type DriverGpsVoicePersona = 'padrao' | 'ze_comeia';
+export type DriverGpsVoicePersona = 'padrao' | 'lendario' | 'ze_comeia';
+
+export {
+  type LendarioAudioEvent,
+  getLendarioManeuverClip,
+  preloadAllLendarioAudios,
+  unlockLendarioAudioContext,
+};
 
 export interface GpsVoicePackConfig {
   enabled: boolean;
@@ -196,7 +213,11 @@ export function readGpsVoiceConfig(): GpsVoicePackConfig {
     const style: GpsFemaleVoiceStyle =
       parsed.style === 'sofia' || parsed.style === 'ana' ? parsed.style : 'clara';
     const driverPersona: DriverGpsVoicePersona =
-      parsed.driverPersona === 'ze_comeia' ? 'ze_comeia' : 'padrao';
+      parsed.driverPersona === 'lendario'
+        ? 'lendario'
+        : parsed.driverPersona === 'ze_comeia'
+        ? 'ze_comeia'
+        : 'padrao';
     const volume =
       typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
         ? Math.min(1, Math.max(0.3, parsed.volume))
@@ -414,14 +435,19 @@ export function stopZeComeiaAudio(): void {
   }
 }
 
-export function stopGpsVoiceSpeech(): void {
-  stopZeComeiaAudio();
+function cancelWebSpeechOnly(): void {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   try {
     window.speechSynthesis.cancel();
   } catch {
     // ignore
   }
+}
+
+export function stopGpsVoiceSpeech(): void {
+  stopZeComeiaAudio();
+  stopLendarioAudio();
+  cancelWebSpeechOnly();
 }
 
 export function speakFemaleGpsInstruction(
@@ -456,6 +482,7 @@ export function speakFemaleGpsInstruction(
   lastSpokenAt = now;
 
   stopZeComeiaAudio();
+  stopLendarioAudio();
 
   if (options?.chime && options.chime !== 'none') {
     playNavigationSoftChime(options.chime, cfg.volume);
@@ -518,10 +545,55 @@ export function setDriverGpsVoicePersona(
     packInstalled: true,
     installedAt: new Date().toISOString(),
   });
-  if (persona === 'ze_comeia') {
+  if (persona === 'lendario') {
+    unlockLendarioAudioContext();
+    void preloadAllLendarioAudios();
+  } else if (persona === 'ze_comeia') {
     void prefetchAllZeComeiaVoices();
   }
   return saved;
+}
+
+export function isLendarioDriverVoiceActive(): boolean {
+  return readGpsVoiceConfig().driverPersona === 'lendario';
+}
+
+export async function speakLendarioDriverEvent(
+  event: LendarioAudioEvent,
+  options?: {
+    dedupeKey?: string;
+    force?: boolean;
+    ignoreCooldown?: boolean;
+    fallbackText?: string;
+    chime?: 'turn' | 'arrive' | 'none';
+    priority?: 'gps' | 'lifecycle' | 'urgent';
+  }
+): Promise<boolean> {
+  const cfg = readGpsVoiceConfig();
+  if (!options?.force) {
+    if (cfg.driverPersona !== 'lendario') return false;
+    if (LENDARIO_GPS_EVENTS.has(event) && !cfg.enabled) return false;
+  }
+
+  return await playLendarioClip(event, {
+    volume: cfg.volume,
+    dedupeKey: options?.dedupeKey,
+    ignoreCooldown: options?.ignoreCooldown || options?.force,
+    priority: options?.priority,
+    onBeforePlay: () => {
+      stopZeComeiaAudio();
+      cancelWebSpeechOnly();
+    },
+    onFallback: () => {
+      if (options?.fallbackText) {
+        speakFemaleGpsInstruction(options.fallbackText, {
+          force: true,
+          ignoreCooldown: true,
+          chime: options.chime ?? 'none',
+        });
+      }
+    },
+  });
 }
 
 export function getZeComeiaManeuverEvent(
@@ -714,6 +786,16 @@ export function speakDriverPersonaDeliveryCompleted(
   pedidoId: string | number
 ): boolean {
   const cfg = readGpsVoiceConfig();
+  if (cfg.driverPersona === 'lendario') {
+    void speakLendarioDriverEvent('entrega_feita', {
+      dedupeKey: `lendario_done:${pedidoId}`,
+      ignoreCooldown: true,
+      priority: 'lifecycle',
+      fallbackText: 'Entrega concluída com sucesso.',
+      chime: 'arrive',
+    });
+    return true;
+  }
   if (!cfg.enabled) return false;
   if (cfg.driverPersona === 'ze_comeia') {
     return speakZeComeiaGpsEvent('delivery_completed', {
@@ -743,6 +825,16 @@ export async function speakDriverVoiceSample(
 ): Promise<{ ok: boolean; error?: string }> {
   const cfg = readGpsVoiceConfig();
   const activePersona = persona ?? cfg.driverPersona;
+  if (activePersona === 'lendario') {
+    unlockLendarioAudioContext();
+    const ok = await speakLendarioDriverEvent('teste_lendario', {
+      force: true,
+      ignoreCooldown: true,
+      priority: 'lifecycle',
+      fallbackText: 'Eu sou o Lendário, seu guia GPS da BTM Food.',
+    });
+    return { ok };
+  }
   if (activePersona === 'ze_comeia') {
     return playZeComeiaGpsEventAudio('route_start', {
       force: true,
