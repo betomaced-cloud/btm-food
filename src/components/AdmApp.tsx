@@ -34,6 +34,7 @@ import {
   Mail,
   Map as MapIcon,
   MapPin,
+  Megaphone,
   Menu,
   MessageCircle,
   Motorbike,
@@ -87,6 +88,8 @@ import {
 import {
   ALEGRE_ES_CENTER,
   ADM_SIDEBAR_TABS,
+  MARKETING_PROMOCOES_TABS,
+  type MarketingPromocoesTab,
   AdmSidebarTab,
   BootstrapData,
   Cliente,
@@ -185,6 +188,38 @@ const TAB_ICON_MAP: Record<AdmSidebarTab, React.ReactNode> = {
   Ajustes: <Settings className="w-4 h-4 shrink-0" />,
 };
 
+type AdmMenuEntry = AdmSidebarTab | 'Marketing e Promoções';
+
+const MARKETING_CARD_META: Record<
+  MarketingPromocoesTab,
+  { description: string; badge: string; iconBg: string }
+> = {
+  'Cupom e Avisos': {
+    description:
+      'Crie cupons segmentados por cidade ou loja e dispare avisos nos sininhos dos apps.',
+    badge: 'Cupons e notificações',
+    iconBg: 'from-[#FF8A33] to-[#FF6A00]',
+  },
+  'Cupom Especial': {
+    description:
+      'Emita cupons exclusivos de uso único para campanhas e clientes selecionados.',
+    badge: 'Uso único',
+    iconBg: 'from-[#FB923C] to-[#EA580C]',
+  },
+  'Carrossel Publicidade': {
+    description:
+      'Gerencie os banners rotativos de publicidade exibidos no início do app Cliente.',
+    badge: 'Banners do app',
+    iconBg: 'from-[#F97316] to-[#C2410C]',
+  },
+  'Cartões Presente BTM': {
+    description:
+      'Gere códigos exclusivos de 9 dígitos para vender ou presentear saldo no BTMFood.',
+    badge: 'Códigos de 9 dígitos',
+    iconBg: 'from-[#FF7A1A] to-[#D94F00]',
+  },
+};
+
 function normText(v: string | null | undefined): string {
   return String(v ?? '')
     .normalize('NFD')
@@ -279,9 +314,31 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     return filtered.length > 0 ? filtered : ['Meu Painel'];
   }, [customSession, isMainAdmin, isSocio]);
 
+  const allowedMarketingTabs = useMemo<MarketingPromocoesTab[]>(() => {
+    return MARKETING_PROMOCOES_TABS.filter((t) => allowedTabs.includes(t));
+  }, [allowedTabs]);
+
+  const sidebarMenuItems = useMemo<AdmMenuEntry[]>(() => {
+    const marketingSet = new Set<string>(MARKETING_PROMOCOES_TABS);
+    const items: AdmMenuEntry[] = [];
+    let addedMarketing = false;
+    for (const tab of allowedTabs) {
+      if (marketingSet.has(tab)) {
+        if (!addedMarketing) {
+          items.push('Marketing e Promoções');
+          addedMarketing = true;
+        }
+        continue;
+      }
+      items.push(tab);
+    }
+    return items;
+  }, [allowedTabs]);
+
   const [activeTab, setActiveTab] = useState<AdmSidebarTab>(
     () => allowedTabs[0] ?? 'Meu Painel'
   );
+  const [marketingHubOpen, setMarketingHubOpen] = useState(false);
   const [ajustesUnlocked, setAjustesUnlocked] = useState(false);
   const [ajustesPwdModalOpen, setAjustesPwdModalOpen] = useState(false);
   const [ajustesPendingMobileOpen, setAjustesPendingMobileOpen] = useState(false);
@@ -294,9 +351,24 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   const sidebarRef = useRef<HTMLElement | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
-  const handleSelectAdmTab = useCallback(
-    (tab: AdmSidebarTab, fromMobile: boolean) => {
-      if (tab === 'Ajustes' && !ajustesUnlocked) {
+  const isMarketingSubTab = useMemo(
+    () =>
+      (MARKETING_PROMOCOES_TABS as readonly string[]).includes(activeTab),
+    [activeTab]
+  );
+
+  const handleSelectAdmMenuEntry = useCallback(
+    (entry: AdmMenuEntry, fromMobile: boolean) => {
+      if (entry === 'Marketing e Promoções') {
+        setMarketingHubOpen(true);
+        setSidebarOpen(false);
+        if (fromMobile) {
+          setMobileTabOpen(true);
+        }
+        window.scrollTo({ top: 0 });
+        return;
+      }
+      if (entry === 'Ajustes' && !ajustesUnlocked) {
         setAjustesPendingMobileOpen(fromMobile);
         setAjustesPwdInput('');
         setAjustesPwdError(null);
@@ -304,10 +376,11 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         setSidebarOpen(false);
         return;
       }
-      if (tab === 'Atendimentos') {
+      if (entry === 'Atendimentos') {
         setAtendimentosResetTick((t) => t + 1);
       }
-      setActiveTab(tab);
+      setMarketingHubOpen(false);
+      setActiveTab(entry);
       setSidebarOpen(false);
       if (fromMobile) {
         setMobileTabOpen(true);
@@ -406,6 +479,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       return;
     }
     if (menuSignal.type === 'ADM_HOME') {
+      setMarketingHubOpen(false);
       setActiveTab(allowedTabs.includes('Meu Painel') ? 'Meu Painel' : allowedTabs[0]);
       setMobileTabOpen(false);
       setProfileModalOpen(false);
@@ -1765,14 +1839,15 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             aria-label="Abas do ADM"
             className="grid grid-cols-2 gap-3"
           >
-            {allowedTabs.map((tab) => {
-              const isAtendimentos = tab === 'Atendimentos';
-              const hasPending = tab === 'Cadastros' && pendingCadastrosCount > 0;
+            {sidebarMenuItems.map((entry) => {
+              const isAtendimentos = entry === 'Atendimentos';
+              const isMarketing = entry === 'Marketing e Promoções';
+              const hasPending = entry === 'Cadastros' && pendingCadastrosCount > 0;
               return (
                 <button
-                  key={`mob-tab-${tab}`}
+                  key={`mob-tab-${entry}`}
                   type="button"
-                  onClick={() => handleSelectAdmTab(tab, true)}
+                  onClick={() => handleSelectAdmMenuEntry(entry, true)}
                   className={`relative min-h-[96px] p-4 rounded-2xl border text-left flex flex-col justify-between gap-2.5 shadow-sm active:scale-[0.98] transition-all cursor-pointer ${
                     isAtendimentos
                       ? 'bg-[#FF6A00] border-[#E55F00] text-white'
@@ -1787,7 +1862,11 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                           : 'bg-[#FFF0E6] text-[#FF6A00]'
                       }`}
                     >
-                      {TAB_ICON_MAP[tab]}
+                      {isMarketing ? (
+                        <Megaphone className="w-4 h-4 shrink-0" />
+                      ) : (
+                        TAB_ICON_MAP[entry]
+                      )}
                     </span>
                     {hasPending && (
                       <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-red-600 text-white text-[11px] font-black inline-flex items-center justify-center shadow-xs">
@@ -1796,7 +1875,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     )}
                   </div>
                   <span className="text-sm font-extrabold leading-tight">
-                    {tab}
+                    {entry}
                   </span>
                 </button>
               );
@@ -1850,17 +1929,20 @@ export const AdmApp: React.FC<AdmAppProps> = ({
           className="flex-1 overflow-y-auto flex flex-col gap-1 p-3"
           aria-label="Menu Administrativo"
         >
-          {allowedTabs.map((tab) => {
-            const isActive = activeTab === tab;
-            const isAtendimentos = tab === 'Atendimentos';
+          {sidebarMenuItems.map((entry) => {
+            const isMarketing = entry === 'Marketing e Promoções';
+            const isActive = isMarketing
+              ? marketingHubOpen || isMarketingSubTab
+              : !marketingHubOpen && activeTab === entry;
+            const isAtendimentos = entry === 'Atendimentos';
             return (
               <button
-                key={tab}
+                key={entry}
                 type="button"
                 tabIndex={sidebarOpen ? 0 : -1}
                 onClick={() =>
-                  handleSelectAdmTab(
-                    tab,
+                  handleSelectAdmMenuEntry(
+                    entry,
                     typeof window !== 'undefined' && window.innerWidth < 1024
                   )
                 }
@@ -1874,9 +1956,13 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     : 'text-white/95 hover:bg-white/15 hover:text-white'
                 }`}
               >
-                {TAB_ICON_MAP[tab]}
-                <span className="truncate flex-1">{tab}</span>
-                {tab === 'Cadastros' && pendingCadastrosCount > 0 && (
+                {isMarketing ? (
+                  <Megaphone className="w-4 h-4 shrink-0" />
+                ) : (
+                  TAB_ICON_MAP[entry]
+                )}
+                <span className="truncate flex-1">{entry}</span>
+                {entry === 'Cadastros' && pendingCadastrosCount > 0 && (
                   <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-black leading-none shadow-xs">
                     {pendingCadastrosCount}
                   </span>
@@ -1918,8 +2004,16 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               <span>Abas</span>
             </button>
             <div className="min-w-0 flex-1 flex items-center gap-2 text-slate-900">
-              <span className="text-[#FF6A00] shrink-0">{TAB_ICON_MAP[activeTab]}</span>
-              <span className="text-sm font-extrabold truncate">{activeTab}</span>
+              <span className="text-[#FF6A00] shrink-0">
+                {marketingHubOpen ? (
+                  <Megaphone className="w-4 h-4 shrink-0" />
+                ) : (
+                  TAB_ICON_MAP[activeTab]
+                )}
+              </span>
+              <span className="text-sm font-extrabold truncate">
+                {marketingHubOpen ? 'Marketing e Promoções' : activeTab}
+              </span>
             </div>
           </div>
         </div>
@@ -1934,8 +2028,83 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             </span>
           </div>
         )}
+        {/* ======================== HUB: MARKETING E PROMOÇÕES ======================== */}
+        {marketingHubOpen && allowedMarketingTabs.length > 0 && (
+          <div className="space-y-5">
+            <div className="rounded-3xl bg-gradient-to-r from-[#FF6A00] via-[#FF7A1A] to-[#EA580C] p-5 sm:p-6 text-white shadow-md flex items-center gap-4">
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center shrink-0">
+                <Megaphone className="w-6 h-6 sm:w-7 sm:h-7 text-white" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-xl sm:text-2xl font-black leading-tight">
+                  Marketing e Promoções
+                </h1>
+                <p className="text-xs sm:text-sm text-white/90 mt-0.5">
+                  Escolha abaixo a ferramenta de divulgação, cupons, banners ou cartões presente que deseja abrir.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {allowedMarketingTabs.map((tab) => {
+                const meta = MARKETING_CARD_META[tab];
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(tab);
+                      setMarketingHubOpen(false);
+                      window.scrollTo({ top: 0 });
+                    }}
+                    className="group text-left bg-white border border-[#FFD6BA] hover:border-[#FF6A00] rounded-3xl p-5 sm:p-6 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-4 cursor-pointer active:scale-[0.99]"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div
+                        className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${meta.iconBg} text-white flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform shrink-0 [&>svg]:w-7 [&>svg]:h-7`}
+                      >
+                        {TAB_ICON_MAP[tab]}
+                      </div>
+                      <span className="text-[11px] font-extrabold text-[#C24A00] bg-[#FFF0E6] border border-[#FFD6BA] px-2.5 py-1 rounded-full shrink-0">
+                        {meta.badge}
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      <h2 className="text-base sm:text-lg font-black text-slate-900 group-hover:text-[#FF6A00] transition-colors">
+                        {tab}
+                      </h2>
+                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                        {meta.description}
+                      </p>
+                    </div>
+                    <div className="pt-1 flex items-center gap-1.5 text-xs font-extrabold text-[#FF6A00]">
+                      <span>Abrir {tab}</span>
+                      <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {/* Voltar para Marketing e Promoções quando dentro de uma das 4 abas */}
+        {!marketingHubOpen && isMarketingSubTab && (
+          <div>
+            <button
+              type="button"
+              onClick={() => {
+                setMarketingHubOpen(true);
+                window.scrollTo({ top: 0 });
+              }}
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#FFF4EC] hover:bg-[#FFE6D4] border border-[#FFD6BA] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>Voltar para Marketing e Promoções</span>
+            </button>
+          </div>
+        )}
         {/* ======================== TAB 1: MEU PAINEL ======================== */}
-        {activeTab === 'Meu Painel' && (
+        {!marketingHubOpen && activeTab === 'Meu Painel' && (
           <div className="space-y-3 sm:space-y-4">
             {/* Banner Principal Laranja compacto (~metade da altura anterior) */}
             <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#FF6A00] via-[#EA580C] to-[#9A3412] shadow-md min-h-[104px] sm:min-h-[118px] lg:min-h-[130px] flex items-center">
@@ -2233,7 +2402,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         )}
 
         {/* ===================== TAB 2: ATENDIMENTOS ===================== */}
-        {activeTab === 'Atendimentos' && (
+        {!marketingHubOpen && activeTab === 'Atendimentos' && (
           <AdmAtendimentosTab
             key={`${atendimentosInitialSection}-${atendimentosResetTick}`}
             initialSection={atendimentosInitialSection}
@@ -2322,7 +2491,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         )}
 
         {/* ===================== TAB 3: CADASTROS ===================== */}
-        {activeTab === 'Cadastros' && (
+        {!marketingHubOpen && activeTab === 'Cadastros' && (
           <AdmCadastrosTab
             data={data}
             lockedCity={lockedCity}
@@ -2336,7 +2505,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         )}
 
         {/* ==================== TAB 6: CUPOM E AVISOS ==================== */}
-        {activeTab === 'Cupom e Avisos' && (
+        {!marketingHubOpen && activeTab === 'Cupom e Avisos' && (
           <div className="space-y-5">
             <div>
               <h1 className="text-lg font-extrabold text-slate-900">Cupom e Avisos</h1>
@@ -3048,7 +3217,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         )}
 
         {/* ==================== TAB 6A: CUPOM ESPECIAL (USO ÚNICO) ==================== */}
-        {activeTab === 'Cupom Especial' && (
+        {!marketingHubOpen && activeTab === 'Cupom Especial' && (
           <AdmSpecialCouponsTab
             data={data}
             isWorking={isWorking}
@@ -3061,7 +3230,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         )}
 
         {/* ================= TAB 6A-2: CARROSSEL DE PUBLICIDADE (APP CLIENTE) ================= */}
-        {activeTab === 'Carrossel Publicidade' && (
+        {!marketingHubOpen && activeTab === 'Carrossel Publicidade' && (
           <AdmCarouselAdsTab
             data={data}
             isWorking={isWorking}
@@ -3072,7 +3241,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         )}
 
         {/* ======================== TAB 6B: CARTÕES PRESENTE BTM ======================== */}
-        {activeTab === 'Cartões Presente BTM' && (
+        {!marketingHubOpen && activeTab === 'Cartões Presente BTM' && (
           <div className="space-y-5">
             <div>
               <h1 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
@@ -3467,7 +3636,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         )}
 
         {/* ======================== TAB 7: SÓCIOS ======================== */}
-        {activeTab === 'Sócios' && (
+        {!marketingHubOpen && activeTab === 'Sócios' && (
           <div className="space-y-5">
             <div>
               <h1 className="text-lg font-extrabold text-slate-900">Sócios</h1>
@@ -3937,7 +4106,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         )}
 
         {/* ==================== TAB 8: COLABORADORES ==================== */}
-        {activeTab === 'Colaboradores' && (
+        {!marketingHubOpen && activeTab === 'Colaboradores' && (
           <div className="space-y-5">
             <div>
               <h1 className="text-lg font-extrabold text-slate-900">Colaboradores</h1>
@@ -4248,7 +4417,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         )}
 
         {/* ======================= TAB 2: CAIXA (SOMENTE ADM) ======================= */}
-        {activeTab === 'Caixa' && isMainAdmin && (
+        {!marketingHubOpen && activeTab === 'Caixa' && isMainAdmin && (
           !financeUnlocked ? (
             <div className="space-y-5">
               <div>
@@ -4800,7 +4969,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         )}
 
         {/* ======================= TAB 10: REGISTROS ======================= */}
-        {activeTab === 'Registros' && (
+        {!marketingHubOpen && activeTab === 'Registros' && (
           <div className="space-y-4">
             <div>
               <h1 className="text-lg font-extrabold text-slate-900">Registros</h1>
@@ -4868,7 +5037,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         )}
 
         {/* ======================= TAB 11: MAP ======================= */}
-        {activeTab === 'Map' && (
+        {!marketingHubOpen && activeTab === 'Map' && (
           <div className="space-y-4">
             <div>
               <h1 className="text-lg font-extrabold text-slate-900">Map</h1>
@@ -4989,7 +5158,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         )}
 
         {/* ======================= TAB 12: AJUSTES ======================= */}
-        {activeTab === 'Ajustes' && isMainAdmin && ajustesUnlocked && (
+        {!marketingHubOpen && activeTab === 'Ajustes' && isMainAdmin && ajustesUnlocked && (
           <AdmAjustesTab
             lojas={data.lojas}
             maintenanceConfig={maintenanceConfig}

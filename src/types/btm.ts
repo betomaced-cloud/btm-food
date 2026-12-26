@@ -47,6 +47,15 @@ export const LEGACY_ATENDIMENTOS_TABS = [
 
 export type AdmSidebarTab = (typeof ADM_SIDEBAR_TABS)[number];
 
+export const MARKETING_PROMOCOES_TABS = [
+  'Cupom e Avisos',
+  'Cupom Especial',
+  'Carrossel Publicidade',
+  'Cartões Presente BTM',
+] as const;
+
+export type MarketingPromocoesTab = (typeof MARKETING_PROMOCOES_TABS)[number];
+
 export const OWNER_BYPASS_EMAIL = 'beto.maced@gmail.com';
 
 export function isOwnerBypassEmail(email: string | null | undefined): boolean {
