@@ -13,7 +13,9 @@ import {
   Eye,
   EyeOff,
   Flag,
+  Loader2,
   LocateFixed,
+  MapPin,
   Maximize2,
   Minimize2,
   Minus,
@@ -21,6 +23,7 @@ import {
   Navigation,
   Plus,
   RotateCcw,
+  Search,
   Sun,
   WifiOff,
   X,
@@ -310,12 +313,13 @@ function createMotoMarkerElement(): HTMLDivElement {
 
 function createPinMarkerElement(params: {
   label: string;
-  variant: 'store' | 'customer' | 'upcoming';
+  variant: 'store' | 'customer' | 'upcoming' | 'search';
   stopBadge?: number;
 }): HTMLDivElement {
   const { label, variant, stopBadge } = params;
   const isStore = variant === 'store';
   const isUpcoming = variant === 'upcoming';
+  const isSearch = variant === 'search';
   const el = document.createElement('div');
   el.style.display = 'flex';
   el.style.flexDirection = 'column';
@@ -338,6 +342,10 @@ function createPinMarkerElement(params: {
   if (isStore) {
     badge.style.background = '#FFFFFF';
     badge.style.color = '#D94D00';
+    badge.style.border = '1.5px solid #FF6A00';
+  } else if (isSearch) {
+    badge.style.background = '#1A1622';
+    badge.style.color = '#FFFFFF';
     badge.style.border = '1.5px solid #FF6A00';
   } else if (isUpcoming) {
     badge.style.background = '#FF6A00';
@@ -380,6 +388,22 @@ function createPinMarkerElement(params: {
       icon.appendChild(svgNode('path', { d }));
     }
     pin.appendChild(icon);
+  } else if (isSearch) {
+    pin.style.background = '#1A1622';
+    pin.style.border = '2.5px solid #FF6A00';
+    const icon = svgNode('svg', {
+      width: '15',
+      height: '15',
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: '#FFFFFF',
+      'stroke-width': '2.4',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    });
+    icon.appendChild(svgNode('path', { d: 'M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0' }));
+    icon.appendChild(svgNode('circle', { cx: '12', cy: '10', r: '3' }));
+    pin.appendChild(icon);
   } else if (stopBadge) {
     pin.style.background = isUpcoming ? '#FF6A00' : '#059669';
     pin.style.color = '#FFFFFF';
@@ -412,7 +436,7 @@ function createPinMarkerElement(params: {
   tip.style.height = '0';
   tip.style.borderLeft = '6px solid transparent';
   tip.style.borderRight = '6px solid transparent';
-  tip.style.borderTop = isStore || isUpcoming ? '8px solid #FF6A00' : '8px solid #059669';
+  tip.style.borderTop = isStore || isUpcoming || isSearch ? '8px solid #FF6A00' : '8px solid #059669';
   tip.style.marginTop = '-1px';
 
   el.appendChild(badge);
@@ -643,11 +667,36 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     source: 'fallback',
   });
 
+  // Pesquisa livre de endereço dentro do GPS 3D (não cancela nem atrapalha entrega ativa)
+  interface AddressSuggestion {
+    id: string;
+    name: string;
+    subtitle: string;
+    lat: number;
+    lng: number;
+  }
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchResults, setSearchResults] = useState<AddressSuggestion[]>([]);
+  const [customDest, setCustomDest] = useState<AddressSuggestion | null>(null);
+  const [customNavActive, setCustomNavActive] = useState(false);
+  const [customRouteCoords, setCustomRouteCoords] = useState<[number, number][]>([]);
+  const [customRouteSteps, setCustomRouteSteps] = useState<RouteNavigationStep[]>([]);
+  const [customRouteMetrics, setCustomRouteMetrics] = useState<{
+    distanceKm: number;
+    durationMin: number;
+    source: 'osrm' | 'cache' | 'fallback';
+  } | null>(null);
+  const [customRouteLoading, setCustomRouteLoading] = useState(false);
+
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const motoMarkerRef = useRef<maplibregl.Marker | null>(null);
   const storeMarkerRef = useRef<maplibregl.Marker | null>(null);
   const customerMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const customPinMarkerRef = useRef<maplibregl.Marker | null>(null);
   const prevPosRef = useRef<{ lat: number; lng: number } | null>(null);
   const headingRef = useRef<number>(0);
   const followModeRef = useRef<boolean>(true);
@@ -1241,12 +1290,311 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     multiStopSignature,
   ]);
 
-  // Sincroniza geometria das rotas nas camadas MapLibre
+  // Busca sugestões de endereço enquanto o entregador digita (Photon PT-BR + fallback Nominatim BR)
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!isFullscreen || customDest || q.length < 3) {
+      setSearchResults([]);
+      setSearchLoading(false);
+      setSearchError(null);
+      return;
+    }
+
+    if (!isOnline && typeof navigator !== 'undefined' && !navigator.onLine) {
+      setSearchResults([]);
+      setSearchLoading(false);
+      setSearchError('Sem internet para buscar endereços.');
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setSearchLoading(true);
+      setSearchError(null);
+      try {
+        const found: AddressSuggestion[] = [];
+        const seen = new Set<string>();
+        const pushUnique = (item: AddressSuggestion) => {
+          const key = `${item.lat.toFixed(4)},${item.lng.toFixed(4)}:${item.name.toLowerCase()}`;
+          if (seen.has(key) || !Number.isFinite(item.lat) || !Number.isFinite(item.lng)) {
+            return;
+          }
+          seen.add(key);
+          found.push(item);
+        };
+
+        // 1. Photon (typeahead rápido em PT com viés geográfico próximo da moto)
+        try {
+          const photonUrl = new URL('https://photon.komoot.io/api/');
+          photonUrl.searchParams.set('q', q);
+          photonUrl.searchParams.set('limit', '6');
+          photonUrl.searchParams.set('lang', 'pt');
+          photonUrl.searchParams.set('lat', driverPos.lat.toFixed(5));
+          photonUrl.searchParams.set('lon', driverPos.lng.toFixed(5));
+          const resp = await fetch(photonUrl.toString(), { signal: controller.signal });
+          if (resp.ok) {
+            const data = (await resp.json()) as {
+              features?: Array<{
+                geometry?: { coordinates?: [number, number] };
+                properties?: {
+                  name?: string;
+                  street?: string;
+                  housenumber?: string;
+                  district?: string;
+                  suburb?: string;
+                  city?: string;
+                  state?: string;
+                  countrycode?: string;
+                  osm_id?: number;
+                };
+              }>;
+            };
+            for (const f of data.features ?? []) {
+              const p = f.properties;
+              const coords = f.geometry?.coordinates;
+              if (!p || !Array.isArray(coords) || coords.length < 2) continue;
+              if (p.countrycode && p.countrycode.toUpperCase() !== 'BR') continue;
+              const streetLine = [p.street, p.housenumber].filter(Boolean).join(', ');
+              const mainName = String(p.name || streetLine || q).trim();
+              const subParts = [
+                streetLine && streetLine !== mainName ? streetLine : '',
+                p.district || p.suburb || '',
+                [p.city, p.state].filter(Boolean).join(' - '),
+              ].filter(Boolean);
+              pushUnique({
+                id: `ph_${p.osm_id ?? ''}_${coords[1]}_${coords[0]}`,
+                name: mainName,
+                subtitle: subParts.join(' · ') || 'Brasil',
+                lat: coords[1],
+                lng: coords[0],
+              });
+            }
+          }
+        } catch {
+          // tenta Nominatim abaixo
+        }
+
+        // 2. Fallback Nominatim Brasil caso Photon não retorne sugestões
+        if (found.length === 0 && !cancelled) {
+          const nomUrl = new URL('https://nominatim.openstreetmap.org/search');
+          nomUrl.searchParams.set('format', 'json');
+          nomUrl.searchParams.set('addressdetails', '1');
+          nomUrl.searchParams.set('limit', '6');
+          nomUrl.searchParams.set('countrycodes', 'br');
+          nomUrl.searchParams.set('q', q);
+          const nomResp = await fetch(nomUrl.toString(), { signal: controller.signal });
+          if (nomResp.ok) {
+            const list = (await nomResp.json()) as Array<{
+              place_id?: number;
+              display_name?: string;
+              lat?: string;
+              lon?: string;
+              address?: {
+                road?: string;
+                house_number?: string;
+                suburb?: string;
+                neighbourhood?: string;
+                city?: string;
+                town?: string;
+                village?: string;
+                state?: string;
+              };
+            }>;
+            for (const row of list) {
+              const lat = Number(row.lat);
+              const lng = Number(row.lon);
+              const addr = row.address;
+              const road = [addr?.road, addr?.house_number].filter(Boolean).join(', ');
+              const firstLabel =
+                road || String(row.display_name || q).split(',')[0].trim();
+              const city = addr?.city || addr?.town || addr?.village || '';
+              const subParts = [
+                addr?.neighbourhood || addr?.suburb || '',
+                [city, addr?.state].filter(Boolean).join(' - '),
+              ].filter(Boolean);
+              pushUnique({
+                id: `nm_${row.place_id ?? ''}_${lat}_${lng}`,
+                name: firstLabel,
+                subtitle:
+                  subParts.join(' · ') ||
+                  String(row.display_name || '').slice(0, 65),
+                lat,
+                lng,
+              });
+            }
+          }
+        }
+
+        if (!cancelled) {
+          setSearchResults(found.slice(0, 6));
+          if (found.length === 0) {
+            setSearchError('Nenhum endereço encontrado.');
+          }
+        }
+      } catch {
+        if (!cancelled && !controller.signal.aborted) {
+          setSearchError('Não foi possível buscar agora.');
+        }
+      } finally {
+        if (!cancelled) {
+          setSearchLoading(false);
+        }
+      }
+    }, 320);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery, isFullscreen, customDest, isOnline, driverPos.lat, driverPos.lng]);
+
+  // Marcador exclusivo para o endereço pesquisado (nunca remove pins da loja/cliente da entrega ativa)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    ensureRouteLayers(map, theme, activeRouteCoords, nextRouteCoords);
-  }, [mapReady, activeRouteCoords, nextRouteCoords, theme]);
+
+    customPinMarkerRef.current?.remove();
+    customPinMarkerRef.current = null;
+    if (!customDest) return;
+
+    const pinEl = createPinMarkerElement({
+      label: customDest.name,
+      variant: 'search',
+    });
+    customPinMarkerRef.current = new maplibregl.Marker({
+      element: pinEl,
+      anchor: 'bottom',
+    })
+      .setLngLat([customDest.lng, customDest.lat])
+      .addTo(map);
+  }, [mapReady, customDest]);
+
+  // Calcula rota OSRM para o endereço pesquisado (mesmo motor de rota e cache do app)
+  const customDestKey = customDest ? `${customDest.lat.toFixed(5)},${customDest.lng.toFixed(5)}` : '';
+  useEffect(() => {
+    if (!customDest) {
+      setCustomRouteCoords([]);
+      setCustomRouteSteps([]);
+      setCustomRouteMetrics(null);
+      setCustomRouteLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setCustomRouteLoading(true);
+    const loadCustomRoute = async () => {
+      try {
+        const res = await fetchOrLoadCachedRoute({
+          cacheKey: `custom_${customDest.lat.toFixed(4)}_${customDest.lng.toFixed(4)}`,
+          origin: driverPos,
+          destination: { lat: customDest.lat, lng: customDest.lng },
+          isOnline,
+        });
+        if (cancelled) return;
+        setCustomRouteCoords(res.coordinates);
+        setCustomRouteSteps(res.steps);
+        setCustomRouteMetrics({
+          distanceKm: res.distanceKm,
+          durationMin: res.durationMin,
+          source: res.source,
+        });
+      } finally {
+        if (!cancelled) {
+          setCustomRouteLoading(false);
+        }
+      }
+    };
+
+    void loadCustomRoute();
+    return () => {
+      cancelled = true;
+    };
+  }, [customDestKey, driverKey, isOnline]);
+
+  // Enquadra o preview da rota pesquisada na tela quando o usuário escolhe uma sugestão
+  const prevCustomDestIdRef = useRef<string>('');
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !customDest || customNavActive) return;
+    if (prevCustomDestIdRef.current === customDest.id) return;
+    prevCustomDestIdRef.current = customDest.id;
+
+    setFollowMode(false);
+    followModeRef.current = false;
+    const bounds = new maplibregl.LngLatBounds();
+    bounds.extend([driverPos.lng, driverPos.lat]);
+    bounds.extend([customDest.lng, customDest.lat]);
+    map.fitBounds(bounds, {
+      padding: { top: 100, bottom: 185, left: 48, right: 64 },
+      pitch: is3DRef.current ? 40 : 0,
+      maxZoom: 16.5,
+      duration: 650,
+    });
+  }, [customDest, customNavActive, driverPos.lat, driverPos.lng]);
+
+  const handleSelectAddressSuggestion = (item: AddressSuggestion) => {
+    prevCustomDestIdRef.current = '';
+    setCustomDest(item);
+    setCustomNavActive(false);
+    setSearchQuery('');
+    setSearchResults([]);
+    setSearchError(null);
+    setSearchFocused(false);
+  };
+
+  const handleCancelCustomRoute = () => {
+    prevCustomDestIdRef.current = '';
+    setCustomDest(null);
+    setCustomNavActive(false);
+    setCustomRouteCoords([]);
+    setCustomRouteSteps([]);
+    setCustomRouteMetrics(null);
+    setSearchQuery('');
+    setSearchResults([]);
+    setSearchError(null);
+    setSearchFocused(false);
+    setFollowMode(true);
+    followModeRef.current = true;
+    const map = mapRef.current;
+    if (map) {
+      map.easeTo({
+        center: [driverPos.lng, driverPos.lat],
+        bearing: headingRef.current,
+        pitch: is3DRef.current ? 58 : 0,
+        zoom: 17,
+        duration: 500,
+      });
+    }
+  };
+
+  const handleStartCustomNavigation = () => {
+    if (!customDest) return;
+    setCustomNavActive(true);
+    setFollowMode(true);
+    followModeRef.current = true;
+    const map = mapRef.current;
+    if (map) {
+      map.easeTo({
+        center: [driverPos.lng, driverPos.lat],
+        bearing: headingRef.current,
+        pitch: is3DRef.current ? 58 : 0,
+        zoom: 17,
+        duration: 550,
+      });
+    }
+  };
+
+  // Sincroniza geometria das rotas nas camadas MapLibre
+  const displayedRouteCoords = customDest ? customRouteCoords : activeRouteCoords;
+  const displayedNextRouteCoords = customDest ? [] : nextRouteCoords;
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    ensureRouteLayers(map, theme, displayedRouteCoords, displayedNextRouteCoords);
+  }, [mapReady, displayedRouteCoords, displayedNextRouteCoords, theme]);
 
   const handleToggleTheme = () => {
     const next: DriverMapTheme = theme === 'light' ? 'dark' : 'light';
@@ -1323,28 +1671,34 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     );
   }, [routeMetrics.toCustomerKm, goingToStore, storePos, driverPos, customerPos]);
 
-  const activeDistKm =
-    goingToStore && distAteLojaKm !== null
-      ? distAteLojaKm
-      : distAteClienteKm ?? 0;
+  const activeDistKm = customDest
+    ? customRouteMetrics?.distanceKm ??
+      haversineKm(driverPos.lat, driverPos.lng, customDest.lat, customDest.lng)
+    : goingToStore && distAteLojaKm !== null
+    ? distAteLojaKm
+    : distAteClienteKm ?? 0;
 
-  const activeEtaMin =
-    routeMetrics.etaMin ?? Math.max(1, Math.round(activeDistKm * 2.8));
+  const activeEtaMin = customDest
+    ? customRouteMetrics?.durationMin ?? Math.max(1, Math.round(activeDistKm * 2.8))
+    : routeMetrics.etaMin ?? Math.max(1, Math.round(activeDistKm * 2.8));
 
-  // Próxima manobra curva a curva (estilo GPS 99 / Waze)
+  const effectiveSteps = customDest ? customRouteSteps : activeRouteSteps;
+
+  // Próxima manobra curva a curva (funciona tanto para a entrega quanto para o endereço pesquisado)
   const nextManeuver = useMemo(() => {
-    if (!pedido || activeRouteSteps.length === 0) return null;
+    if ((!pedido && !customDest) || effectiveSteps.length === 0) return null;
+    if (customDest && !customNavActive) return null;
     // Procura a próxima manobra relevante além do ponto inicial de partida
     const upcoming =
-      activeRouteSteps.find((step, idx) => {
-        if (idx === 0 && step.maneuverType === 'depart' && activeRouteSteps.length > 1) {
+      effectiveSteps.find((step, idx) => {
+        if (idx === 0 && step.maneuverType === 'depart' && effectiveSteps.length > 1) {
           return false;
         }
         const distMeters =
           haversineKm(driverPos.lat, driverPos.lng, step.location[1], step.location[0]) *
           1000;
         return distMeters > 18 || step.maneuverType === 'arrive';
-      }) ?? activeRouteSteps[activeRouteSteps.length - 1];
+      }) ?? effectiveSteps[effectiveSteps.length - 1];
 
     const distToTurnMeters =
       haversineKm(
@@ -1359,7 +1713,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       distanceMeters: distToTurnMeters,
       distanceLabel: formatManeuverDistance(distToTurnMeters),
     };
-  }, [pedido, activeRouteSteps, driverPos.lat, driverPos.lng]);
+  }, [pedido, customDest, customNavActive, effectiveSteps, driverPos.lat, driverPos.lng]);
 
   const currentBatchStopNumber = useMemo(() => {
     if (!pedido || batchStops.length <= 1) return 1;
@@ -1380,7 +1734,27 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
 
   // Pacote de Voz do GPS (Padrão, Lendário ou Zé Comeia): anuncia início da rota e troca de parada
   useEffect(() => {
-    if (!voiceConfig.enabled || !pedido) return;
+    if (!voiceConfig.enabled) return;
+    if (customDest) {
+      if (!customNavActive) return;
+      const customRouteKey = `custom:${customDest.id}`;
+      if (lastVoiceRouteKeyRef.current !== customRouteKey) {
+        lastVoiceRouteKeyRef.current = customRouteKey;
+        routeStartedAtRef.current = Date.now();
+        minTargetDistOnLegRef.current = Infinity;
+        hadMovedOnLegRef.current = false;
+        stoppedSinceRef.current = null;
+        lastMotionAnchorRef.current = { lat: driverPos.lat, lng: driverPos.lng };
+        if (!isLendarioVoice && !isZeComeiaVoice) {
+          speakFemaleGpsInstruction(`Iniciando rota para ${customDest.name}.`, {
+            dedupeKey: `start:${customRouteKey}`,
+            chime: 'turn',
+          });
+        }
+      }
+      return;
+    }
+    if (!pedido) return;
     const totalStops = Math.max(1, batchStops.length);
     const routeKey = `${pedido.id}:${goingToStore ? 'store' : 'customer'}:${currentBatchStopNumber}/${totalStops}`;
     if (lastVoiceRouteKeyRef.current !== routeKey) {
@@ -1447,6 +1821,8 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     batchStops.length,
     driverPos.lat,
     driverPos.lng,
+    customDest,
+    customNavActive,
   ]);
 
   // Rastreia deslocamento real na perna atual (usado para detectar saída de rota no Zé Comeia e no Lendário)
@@ -1514,10 +1890,18 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   }, [voiceConfig.enabled, isZeComeiaVoice, pedido?.id, activeDistKm, driverSpeed]);
 
   useEffect(() => {
-    if (!voiceConfig.enabled || !pedido) return;
+    if (!voiceConfig.enabled) return;
+    if (customDest && !customNavActive) return;
+    if (!customDest && !pedido) return;
+
     const targetDistMeters = activeDistKm * 1000;
-    const legPrefix = `${pedido.id}:${goingToStore ? 'store' : 'customer'}`;
-    const arrivalKey = `${pedido.id}:${goingToStore ? 'arr_store' : 'arr_customer'}`;
+    const activeTargetId = customDest ? `custom_${customDest.id}` : `${pedido?.id ?? ''}`;
+    const legPrefix = customDest
+      ? `custom:${customDest.id}`
+      : `${pedido?.id ?? ''}:${goingToStore ? 'store' : 'customer'}`;
+    const arrivalKey = customDest
+      ? `custom_arr:${customDest.id}`
+      : `${pedido?.id ?? ''}:${goingToStore ? 'arr_store' : 'arr_customer'}`;
 
     if (Number.isFinite(targetDistMeters) && targetDistMeters > 0) {
       if (targetDistMeters < minTargetDistOnLegRef.current) {
@@ -1525,7 +1909,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       }
     }
 
-    // 1. Chegou ao destino (loja ou cliente)
+    // 1. Chegou ao destino (loja, cliente ou endereço pesquisado)
     if (
       Number.isFinite(targetDistMeters) &&
       targetDistMeters > 0 &&
@@ -1533,15 +1917,22 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       lastVoiceArrivalKeyRef.current !== arrivalKey
     ) {
       lastVoiceArrivalKeyRef.current = arrivalKey;
+      if (customDest) {
+        speakFemaleGpsInstruction(`Você chegou ao destino: ${customDest.name}.`, {
+          dedupeKey: arrivalKey,
+          chime: 'arrive',
+        });
+        return;
+      }
       const fallbackPhrase = buildNavigationVoicePhrase({
         event: goingToStore ? 'arrive_store' : 'arrive_customer',
         targetName: goingToStore
           ? loja?.nome
-          : canDriverSeeCustomerName(pedido)
+          : pedido && canDriverSeeCustomerName(pedido)
           ? pedido.clienteNome
           : '',
       });
-      if (isLendarioVoice) {
+      if (isLendarioVoice && pedido) {
         void speakLendarioDriverEvent(
           goingToStore ? 'chegou_loja' : 'chegou_cliente',
           {
@@ -1576,9 +1967,9 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     ) {
       const now = Date.now();
       let minDistToRouteMeters = Infinity;
-      if (activeRouteCoords.length >= 2) {
-        for (let i = 0; i < activeRouteCoords.length; i += 1) {
-          const [rLng, rLat] = activeRouteCoords[i];
+      if (displayedRouteCoords.length >= 2) {
+        for (let i = 0; i < displayedRouteCoords.length; i += 1) {
+          const [rLng, rLat] = displayedRouteCoords[i];
           const d = haversineKm(driverPos.lat, driverPos.lng, rLat, rLng) * 1000;
           if (d < minDistToRouteMeters) minDistToRouteMeters = d;
         }
@@ -1587,7 +1978,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         minTargetDistOnLegRef.current < 180 &&
         targetDistMeters > minTargetDistOnLegRef.current + 90;
       const offRoute =
-        activeRouteCoords.length >= 2 &&
+        displayedRouteCoords.length >= 2 &&
         minDistToRouteMeters > 75 &&
         hadMovedOnLegRef.current;
 
@@ -1645,7 +2036,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     // 5. Manobras curva a curva (esquerda, direita, siga em frente, rotatória, retorno, 200m e radar/semáforo reais)
     if (!nextManeuver) return;
     const mDist = nextManeuver.distanceMeters;
-    const stepSig = `${pedido.id}:${nextManeuver.step.maneuverType}:${nextManeuver.step.modifier}:${nextManeuver.step.roadName}`;
+    const stepSig = `${activeTargetId}:${nextManeuver.step.maneuverType}:${nextManeuver.step.modifier}:${nextManeuver.step.roadName}`;
 
     // Radar e semáforo: SOMENTE se o mapa/GPS informar explicitamente (nunca inventar aviso)
     if (isLendarioVoice && mDist <= 220 && mDist >= 25) {
@@ -1760,7 +2151,9 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     goingToStore,
     loja?.nome,
     activeDistKm,
-    activeRouteCoords,
+    displayedRouteCoords,
+    customDest,
+    customNavActive,
     driverPos.lat,
     driverPos.lng,
     nextManeuver,
@@ -1927,7 +2320,11 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                       {nextManeuver.distanceLabel}
                     </span>
                     <span className="text-[10px] font-bold text-white/70 truncate">
-                      {goingToStore ? 'até a loja' : 'até o cliente'}
+                      {customDest
+                        ? `até ${customDest.name}`
+                        : goingToStore
+                        ? 'até a loja'
+                        : 'até o cliente'}
                     </span>
                   </div>
                   <p className="text-xs font-extrabold text-white truncate leading-snug">
@@ -2106,100 +2503,236 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           )}
         </div>
 
-        {/* Barra flutuante inferior esquerda/direita: Velocímetro GPS + Baixar Cidades BR + Seguir Moto */}
+        {/* Pilha flutuante inferior sobre o mapa em tela cheia (sem faixa branca!) */}
         {!cleanMapMode && (
-          <div className="absolute bottom-3 left-3 right-3 z-20 flex items-end justify-between gap-2 pointer-events-none">
-            <div className="flex items-center gap-2 pointer-events-auto">
-              {/* Velocímetro em tempo real (km/h) estilo GPS profissional */}
-              <div
-                className={`w-12 h-12 rounded-2xl shadow-lg border-2 flex flex-col items-center justify-center leading-none ${
-                  isDarkTheme
-                    ? 'bg-[#1D1924]/95 border-[#FF6A00] text-white'
-                    : 'bg-white/95 border-[#FF6A00] text-neutral-900'
-                }`}
-              >
-                <span className="font-mono-num text-base font-black leading-none">
-                  {speedKmh}
-                </span>
-                <span className="text-[8px] font-black text-[#FF6A00] uppercase mt-0.5">
-                  km/h
-                </span>
-              </div>
-
-              {onOpenOfflineMaps && (
-                <button
-                  type="button"
-                  onClick={onOpenOfflineMaps}
-                  className={`h-10 px-3 rounded-xl shadow-lg border text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+          <div className="absolute bottom-3 left-3 right-3 z-30 flex flex-col gap-2 pointer-events-none">
+            {/* Linha: Velocímetro GPS + Baixar mapa + Seguir moto */}
+            <div className="flex items-end justify-between gap-2">
+              <div className="flex items-center gap-2 pointer-events-auto">
+                {/* Velocímetro em tempo real (km/h) estilo GPS profissional */}
+                <div
+                  className={`w-12 h-12 rounded-2xl shadow-lg border-2 flex flex-col items-center justify-center leading-none ${
                     isDarkTheme
-                      ? 'bg-[#241F2D]/95 border-[#FF6A00]/50 text-[#FFB27A]'
-                      : 'bg-white/95 border-[#FFD6BA] text-[#FF6A00]'
+                      ? 'bg-[#1D1924]/95 border-[#FF6A00] text-white'
+                      : 'bg-white/95 border-[#FF6A00] text-neutral-900'
                   }`}
                 >
-                  <Download className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {downloadedPacksCount > 0
-                      ? `Offline (${downloadedPacksCount})`
-                      : 'Baixar mapa'}
+                  <span className="font-mono-num text-base font-black leading-none">
+                    {speedKmh}
                   </span>
-                </button>
-              )}
+                  <span className="text-[8px] font-black text-[#FF6A00] uppercase mt-0.5">
+                    km/h
+                  </span>
+                </div>
+
+                {onOpenOfflineMaps && (
+                  <button
+                    type="button"
+                    onClick={onOpenOfflineMaps}
+                    className={`h-10 px-3 rounded-xl shadow-lg border text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                      isDarkTheme
+                        ? 'bg-[#241F2D]/95 border-[#FF6A00]/50 text-[#FFB27A]'
+                        : 'bg-white/95 border-[#FFD6BA] text-[#FF6A00]'
+                    }`}
+                  >
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {downloadedPacksCount > 0
+                        ? `Offline (${downloadedPacksCount})`
+                        : 'Baixar mapa'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleRecenterFollow}
+                className={`pointer-events-auto h-10 px-3.5 rounded-xl shadow-lg text-xs font-black inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
+                  followMode
+                    ? 'bg-[#FF6A00] text-white border-2 border-white'
+                    : 'bg-neutral-950 text-white border-2 border-[#FF6A00]'
+                }`}
+              >
+                <LocateFixed className="w-4 h-4 shrink-0" />
+                <span>{followMode ? 'Seguindo' : 'Seguir moto'}</span>
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={handleRecenterFollow}
-              className={`pointer-events-auto h-10 px-3.5 rounded-xl shadow-lg text-xs font-black inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
-                followMode
-                  ? 'bg-[#FF6A00] text-white border-2 border-white'
-                  : 'bg-neutral-950 text-white border-2 border-[#FF6A00]'
-              }`}
-            >
-              <LocateFixed className="w-4 h-4 shrink-0" />
-              <span>{followMode ? 'Seguindo' : 'Seguir moto'}</span>
-            </button>
+            {/* Campo flutuante "Para onde você vai?" / Card da rota traçada (somente em tela cheia) */}
+            {isFullscreen && (
+              <div className="pointer-events-auto flex flex-col gap-2">
+                {customDest ? (
+                  <div
+                    className={`rounded-2xl shadow-2xl border-2 px-3.5 py-2.5 flex items-center gap-2.5 backdrop-blur-md ${
+                      isDarkTheme
+                        ? 'bg-[#1D1924]/95 border-[#FF6A00] text-white'
+                        : 'bg-white/95 border-[#FF6A00] text-neutral-900'
+                    }`}
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-[#FF6A00] text-white flex items-center justify-center shrink-0">
+                      <Navigation className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-black truncate leading-tight">
+                        {customDest.name}
+                      </p>
+                      <p
+                        className={`text-[11px] font-bold truncate mt-0.5 ${
+                          isDarkTheme ? 'text-[#FFB27A]' : 'text-[#CC5200]'
+                        }`}
+                      >
+                        {customRouteLoading
+                          ? 'Calculando rota...'
+                          : `${activeDistKm.toFixed(1)} km · ~${activeEtaMin} min`}
+                        {pedido ? ` · Pedido #${pedido.id} ativo` : ''}
+                      </p>
+                    </div>
+                    {!customNavActive ? (
+                      <button
+                        type="button"
+                        onClick={handleStartCustomNavigation}
+                        className="h-9 px-3.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-black shrink-0 cursor-pointer active:scale-95 transition-all"
+                      >
+                        Iniciar
+                      </button>
+                    ) : (
+                      <span className="h-8 px-2.5 rounded-xl bg-emerald-600 text-white text-[10px] font-black inline-flex items-center shrink-0">
+                        Navegando
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleCancelCustomRoute}
+                      aria-label="Cancelar rota pesquisada"
+                      title="Cancelar rota"
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-colors ${
+                        isDarkTheme
+                          ? 'bg-white/10 hover:bg-white/20 text-white'
+                          : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-700'
+                      }`}
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {/* Sugestões de endereço flutuantes acima do campo */}
+                    {searchFocused &&
+                      searchQuery.trim().length >= 3 &&
+                      (searchLoading || searchResults.length > 0 || searchError) && (
+                        <div
+                          className={`max-h-56 overflow-y-auto rounded-2xl shadow-2xl border backdrop-blur-md divide-y ${
+                            isDarkTheme
+                              ? 'bg-[#1D1924]/95 border-[#FF6A00]/50 text-white divide-white/10'
+                              : 'bg-white/95 border-[#FFD6BA] text-neutral-900 divide-[#FFE6D5]'
+                          }`}
+                        >
+                          {searchLoading && searchResults.length === 0 && (
+                            <div className="px-3.5 py-3 flex items-center gap-2 text-xs font-semibold text-neutral-500">
+                              <Loader2 className="w-4 h-4 animate-spin text-[#FF6A00] shrink-0" />
+                              Buscando endereços...
+                            </div>
+                          )}
+                          {searchResults.map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => handleSelectAddressSuggestion(item)}
+                              className={`w-full px-3.5 py-2.5 text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
+                                isDarkTheme ? 'hover:bg-white/10' : 'hover:bg-[#FFF3EA]'
+                              }`}
+                            >
+                              <div className="w-8 h-8 rounded-full bg-[#FF6A00]/15 text-[#FF6A00] flex items-center justify-center shrink-0">
+                                <MapPin className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-black truncate leading-tight">
+                                  {item.name}
+                                </p>
+                                <p
+                                  className={`text-[11px] font-medium truncate ${
+                                    isDarkTheme ? 'text-neutral-300' : 'text-neutral-500'
+                                  }`}
+                                >
+                                  {item.subtitle}
+                                </p>
+                              </div>
+                            </button>
+                          ))}
+                          {!searchLoading && searchResults.length === 0 && searchError && (
+                            <p
+                              className={`px-3.5 py-3 text-xs font-semibold ${
+                                isDarkTheme ? 'text-neutral-300' : 'text-neutral-500'
+                              }`}
+                            >
+                              {searchError}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                    {/* Campo arredondado "Para onde você vai?" flutuando sobre o mapa */}
+                    <div
+                      className={`h-12 px-4 rounded-full shadow-2xl border-2 flex items-center gap-2.5 backdrop-blur-md transition-colors ${
+                        searchFocused
+                          ? 'border-[#FF6A00]'
+                          : isDarkTheme
+                          ? 'border-[#FF6A00]/55'
+                          : 'border-[#FFD6BA]'
+                      } ${
+                        isDarkTheme
+                          ? 'bg-[#1D1924]/92 text-white'
+                          : 'bg-white/95 text-neutral-900'
+                      }`}
+                    >
+                      <Search className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onFocus={() => setSearchFocused(true)}
+                        onBlur={() => {
+                          window.setTimeout(() => setSearchFocused(false), 180);
+                        }}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Para onde você vai?"
+                        aria-label="Para onde você vai?"
+                        className={`flex-1 min-w-0 bg-transparent text-sm font-semibold focus:outline-none ${
+                          isDarkTheme
+                            ? 'text-white placeholder:text-neutral-400'
+                            : 'text-neutral-900 placeholder:text-neutral-500'
+                        }`}
+                      />
+                      {searchLoading && (
+                        <Loader2 className="w-4 h-4 animate-spin text-[#FF6A00] shrink-0" />
+                      )}
+                      {searchQuery && !searchLoading && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery('');
+                            setSearchResults([]);
+                            setSearchError(null);
+                          }}
+                          aria-label="Limpar busca"
+                          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
+                            isDarkTheme
+                              ? 'bg-white/10 text-neutral-200 hover:bg-white/20'
+                              : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'
+                          }`}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         )}
-
       </div>
-
-      {/* Rodapé resumido em tela cheia para sair rapidamente sem perder a corrida */}
-      {isFullscreen && !cleanMapMode && (
-        <div
-          className={`px-4 py-3 flex items-center justify-between gap-3 shrink-0 border-t ${
-            isDarkTheme
-              ? 'bg-[#1D1924] border-[#FF6A00]/30 text-white'
-              : 'bg-white border-[#FFD6BA] text-neutral-900'
-          }`}
-        >
-          <div className="min-w-0">
-            <p className="text-[11px] font-bold text-[#FF6A00] uppercase">
-              {pedido
-                ? goingToStore
-                  ? `1º passo · Retirar Pedido #${pedido.id} na loja`
-                  : `Entregar Pedido #${pedido.id} ao cliente`
-                : 'Navegação 3D BTMFood'}
-            </p>
-            <p className="text-xs font-extrabold truncate">
-              {pedido
-                ? goingToStore && distAteLojaKm !== null
-                  ? `Loja: ${distAteLojaKm.toFixed(2)} km · Cliente: ${(
-                      distAteClienteKm ?? 0
-                    ).toFixed(2)} km`
-                  : `Restam ${activeDistKm.toFixed(2)} km (~${activeEtaMin} min)`
-                : 'Gire com dois dedos, dê zoom ou toque em Seguir moto'}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFullscreen(false)}
-            className="h-10 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-black inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-            Voltar ao pedido
-          </button>
-        </div>
-      )}
     </div>
   );
 };
