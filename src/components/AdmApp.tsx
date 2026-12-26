@@ -1936,9 +1936,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         )}
         {/* ======================== TAB 1: MEU PAINEL ======================== */}
         {activeTab === 'Meu Painel' && (
-          <div className="space-y-5 sm:space-y-6">
-            {/* Banner Principal Laranja com Imagem de Administração de Delivery */}
-            <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#FF6A00] via-[#EA580C] to-[#9A3412] shadow-md min-h-[190px] sm:min-h-[235px] lg:min-h-[260px] flex items-end sm:items-center">
+          <div className="space-y-3 sm:space-y-4">
+            {/* Banner Principal Laranja compacto (~metade da altura anterior) */}
+            <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#FF6A00] via-[#EA580C] to-[#9A3412] shadow-md min-h-[104px] sm:min-h-[118px] lg:min-h-[130px] flex items-center">
               <img
                 src={admPainelHeroImg}
                 alt="Administração de delivery BTM Food com pedidos, loja e entregador"
@@ -1951,23 +1951,23 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                 aria-hidden="true"
                 className="absolute inset-0 bg-gradient-to-r from-[#2B1002]/92 via-[#7C2D12]/72 to-[#FF6A00]/22"
               />
-              <div className="relative z-10 w-full px-5 py-6 sm:px-8 sm:py-8 lg:px-10 max-w-2xl space-y-2">
-                <p className="text-xs sm:text-sm font-semibold text-orange-100">
+              <div className="relative z-10 w-full px-4 py-3 sm:px-6 sm:py-4 lg:px-7 max-w-2xl space-y-0.5 sm:space-y-1">
+                <p className="text-[11px] sm:text-xs font-semibold text-orange-100 leading-tight">
                   {painelGreeting}
                 </p>
-                <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-white [text-wrap:balance]">
+                <h1 className="text-xl sm:text-2xl lg:text-[1.75rem] font-extrabold tracking-tight text-white leading-tight [text-wrap:balance]">
                   Meu Painel
                 </h1>
-                <p className="text-xs sm:text-sm text-orange-50/95 leading-relaxed max-w-xl">
-                  Acompanhe lojas, entregadores, clientes, pedidos de hoje e cadastros pendentes em um só lugar.
+                <p className="text-[11px] sm:text-xs text-orange-50/95 leading-snug max-w-xl">
+                  Acompanhe lojas, entregadores, clientes, pedidos de hoje e pendências em um só lugar.
                 </p>
               </div>
             </section>
 
-            {/* 5 Cards Grandes com Imagens Próprias e Números Reais */}
+            {/* 5 Cards compactos com número visível sobre a imagem (2 por linha no celular, todos visíveis no PC) */}
             <section
               aria-label="Resumo operacional"
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4"
+              className="grid grid-cols-2 lg:grid-cols-6 gap-2.5 sm:gap-3.5"
             >
               {(
                 [
@@ -1978,8 +1978,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     subtitle: `${activeLojasCount} ${activeLojasCount === 1 ? 'ativa agora' : 'ativas agora'}`,
                     image: admCardLojasImg,
                     alt: 'Balcão de restaurante com pedidos prontos para entrega',
-                    actionLabel: 'Abrir Lojas',
                     colSpan: 'lg:col-span-2',
+                    heightClass: 'h-[124px] sm:h-[144px] lg:h-[164px]',
                     enabled: allowedTabs.includes('Atendimentos'),
                     onClick: () => openAtendimentosAt('LOJAS'),
                   },
@@ -1990,8 +1990,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     subtitle: `${overviewOnlineDriversCount} online agora`,
                     image: admCardEntregadoresImg,
                     alt: 'Entregador com mochila térmica laranja ao lado da moto',
-                    actionLabel: 'Abrir Entregadores',
                     colSpan: 'lg:col-span-2',
+                    heightClass: 'h-[124px] sm:h-[144px] lg:h-[164px]',
                     enabled: allowedTabs.includes('Atendimentos'),
                     onClick: () => openAtendimentosAt('ENTREGADORES'),
                   },
@@ -2002,8 +2002,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     subtitle: `${activeClientesCount} ${activeClientesCount === 1 ? 'ativo' : 'ativos'}`,
                     image: admCardClientesImg,
                     alt: 'Clientes reunidos à mesa aproveitando refeições entregues',
-                    actionLabel: 'Abrir Clientes',
                     colSpan: 'lg:col-span-2',
+                    heightClass: 'h-[124px] sm:h-[144px] lg:h-[164px]',
                     enabled: allowedTabs.includes('Atendimentos'),
                     onClick: () => openAtendimentosAt('CLIENTES'),
                   },
@@ -2013,14 +2013,14 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     value: ordersTodayCount,
                     subtitle:
                       ordersTodayCount === 0
-                        ? 'nenhum pedido hoje'
+                        ? 'nenhum hoje'
                         : ordersTodayCount === 1
-                        ? 'pedido registrado hoje'
-                        : 'pedidos registrados hoje',
+                        ? 'pedido hoje'
+                        : 'pedidos hoje',
                     image: admCardPedidosImg,
                     alt: 'Sacolas e embalagens de delivery organizadas no balcão',
-                    actionLabel: 'Abrir Pedidos',
                     colSpan: 'lg:col-span-3',
+                    heightClass: 'h-[124px] sm:h-[144px] lg:h-[154px]',
                     enabled: allowedTabs.includes('Atendimentos'),
                     onClick: () => openAtendimentosAt('PEDIDOS'),
                   },
@@ -2030,12 +2030,12 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     value: pendingCadastrosCount,
                     subtitle:
                       pendingCadastrosCount === 0
-                        ? 'nenhum cadastro aguardando'
+                        ? 'nenhum aguardando'
                         : 'aguardando aprovação',
                     image: admCardPendenciasImg,
                     alt: 'Mesa de análise com pasta laranja para aprovação de cadastros',
-                    actionLabel: 'Abrir Cadastros',
-                    colSpan: 'sm:col-span-2 lg:col-span-3',
+                    colSpan: 'col-span-2 lg:col-span-3',
+                    heightClass: 'h-[112px] sm:h-[136px] lg:h-[154px]',
                     enabled: allowedTabs.includes('Cadastros'),
                     onClick: () => {
                       if (allowedTabs.includes('Cadastros')) {
@@ -2050,56 +2050,56 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   type="button"
                   disabled={!card.enabled}
                   onClick={card.onClick}
-                  className={`${card.colSpan} group relative flex flex-col text-left bg-white rounded-2xl overflow-hidden border ${
+                  className={`${card.colSpan} ${card.heightClass} group relative w-full text-left rounded-2xl overflow-hidden border ${
                     card.id === 'pendencias' && card.value > 0
-                      ? 'border-amber-300'
-                      : 'border-orange-100'
-                  } shadow-sm transition-all duration-200 ${
+                      ? 'border-amber-300 ring-1 ring-amber-300/60'
+                      : 'border-orange-200/80'
+                  } shadow-sm bg-gradient-to-br from-[#FF6A00] via-[#EA580C] to-[#9A3412] transition-all duration-200 ${
                     card.enabled
                       ? 'cursor-pointer hover:shadow-md hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6A00] focus-visible:ring-offset-2'
                       : 'opacity-80 cursor-default'
                   }`}
                 >
-                  <div className="relative w-full h-44 sm:h-48 overflow-hidden bg-gradient-to-br from-[#FF6A00]/20 via-orange-100 to-orange-50 shrink-0">
-                    <img
-                      src={card.image}
-                      alt={card.alt}
-                      loading="lazy"
-                      decoding="async"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]"
-                    />
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent"
-                    />
-                    <span className="absolute bottom-3 left-4 right-4 text-base sm:text-lg font-extrabold text-white drop-shadow-xs">
-                      {card.title}
-                    </span>
-                  </div>
+                  <img
+                    src={card.image}
+                    alt={card.alt}
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.04]"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-t from-[#1E0A02]/92 via-[#2B1002]/52 to-black/15"
+                  />
 
-                  <div className="flex-1 w-full p-4 sm:p-5 flex items-end justify-between gap-3">
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="text-3xl sm:text-4xl font-extrabold font-mono-num tabular-nums text-slate-900 leading-none">
+                  <div className="relative z-10 h-full w-full p-2.5 sm:p-4 flex flex-col justify-end gap-0.5 sm:gap-1 min-w-0">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
+                      <span className="text-[13px] sm:text-base lg:text-lg font-extrabold text-white leading-tight drop-shadow-sm truncate">
+                        {card.title}
+                      </span>
+                      <span className="text-2xl sm:text-3xl lg:text-4xl font-black font-mono-num tabular-nums text-[#FFBA82] leading-none drop-shadow-sm shrink-0">
                         {card.value}
-                      </p>
-                      <p
-                        className={`text-xs sm:text-sm font-medium leading-snug pt-1 ${
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <span
+                        className={`text-[11px] sm:text-xs font-semibold leading-tight truncate ${
                           card.id === 'pendencias' && card.value > 0
-                            ? 'text-amber-700 font-semibold'
-                            : 'text-slate-600'
+                            ? 'text-amber-200'
+                            : 'text-orange-50/95'
                         }`}
                       >
                         {card.subtitle}
-                      </p>
-                    </div>
-
-                    {card.enabled && (
-                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[#EA580C] whitespace-nowrap shrink-0 group-hover:translate-x-0.5 transition-transform">
-                        {card.actionLabel}
-                        <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       </span>
-                    )}
+                      {card.enabled && (
+                        <ArrowRight
+                          className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-orange-200 shrink-0 group-hover:translate-x-0.5 transition-transform"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
                   </div>
                 </button>
               ))}
