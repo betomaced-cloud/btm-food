@@ -14,6 +14,7 @@ import {
   FileCheck2,
   FileText,
   IdCard,
+  Loader2,
   Mail,
   MapPin,
   Phone,
@@ -23,6 +24,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Store,
+  Trash2,
   Truck,
   User,
   UserCheck,
@@ -89,6 +91,7 @@ interface AdmCadastrosTabProps {
   data: BootstrapData;
   lockedCity: string;
   presenceNowMs: number;
+  canDeleteClientePhoto?: boolean;
   apiFetch: <T>(url: string, options?: RequestInit) => Promise<T>;
   onRefreshBootstrap: () => Promise<void>;
   onNotify: (type: 'ok' | 'err', text: string) => void;
@@ -152,6 +155,7 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
   data,
   lockedCity,
   presenceNowMs,
+  canDeleteClientePhoto = false,
   apiFetch,
   onRefreshBootstrap,
   onNotify,
@@ -168,11 +172,28 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [motivoInput, setMotivoInput] = useState('');
   const [decisionBusy, setDecisionBusy] = useState(false);
+  const [deletePhotoTarget, setDeletePhotoTarget] = useState<{
+    id: number;
+    nome: string;
+    photoUrl: string;
+  } | null>(null);
+  const [deletePhotoBusy, setDeletePhotoBusy] = useState(false);
   const [lightbox, setLightbox] = useState<{
     title: string;
     dataUrl: string;
     fileName: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (!deletePhotoTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !deletePhotoBusy) {
+        setDeletePhotoTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deletePhotoTarget, deletePhotoBusy]);
 
   const loadReviews = useCallback(async () => {
     setLoadingReviews(true);
@@ -509,6 +530,63 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
     }
   };
 
+  const handleConfirmDeleteClientePhoto = async () => {
+    if (!deletePhotoTarget || !canDeleteClientePhoto || deletePhotoBusy) return;
+    const target = deletePhotoTarget;
+    setDeletePhotoBusy(true);
+    try {
+      const oldPhotoUrl = target.photoUrl.trim();
+      const isFirebaseStorageUrl =
+        /^https:\/\/firebasestorage\.googleapis\.com\//i.test(oldPhotoUrl) ||
+        /^https:\/\/storage\.googleapis\.com\//i.test(oldPhotoUrl) ||
+        /^https:\/\/[^/]*\.firebasestorage\.app\//i.test(oldPhotoUrl) ||
+        /^gs:\/\//i.test(oldPhotoUrl);
+
+      if (isFirebaseStorageUrl) {
+        try {
+          const [{ getStorage, ref, deleteObject }, { app }] = await Promise.all([
+            import('firebase/storage'),
+            import('../lib/firebase.ts'),
+          ]);
+          const storage = getStorage(app);
+          await deleteObject(ref(storage, oldPhotoUrl));
+        } catch (storageErr: unknown) {
+          const code =
+            typeof storageErr === 'object' && storageErr !== null && 'code' in storageErr
+              ? String((storageErr as { code?: unknown }).code ?? '')
+              : '';
+          if (code && code !== 'storage/object-not-found') {
+            console.warn('Falha ao apagar arquivo antigo no Storage:', storageErr);
+          }
+        }
+      }
+
+      await apiFetch(`/api/clientes/${target.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ fotoUrl: '' }),
+      });
+
+      if (lightbox && lightbox.dataUrl === target.photoUrl) {
+        setLightbox(null);
+      }
+      setDeletePhotoTarget(null);
+      await onRefreshBootstrap();
+      onNotify(
+        'ok',
+        `Foto de perfil de ${target.nome} excluída. O cliente agora aparece com as iniciais.`
+      );
+    } catch (err: unknown) {
+      onNotify(
+        'err',
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível excluir a foto de perfil deste cliente.'
+      );
+    } finally {
+      setDeletePhotoBusy(false);
+    }
+  };
+
   const renderStatusBadge = (item: UnifiedCadastroItem) => {
     if (item.kind === 'LOJA' || item.kind === 'ENTREGADOR') {
       if (item.approvalStatus === 'EM_ANALISE') {
@@ -689,13 +767,6 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
             ]
           : [])
       );
-    } else if (selectedProfile.kind === 'CLIENTE' && selectedProfile.photoUrl) {
-      docs.push({
-        id: 'foto_cliente',
-        label: 'Foto do Perfil do Cliente',
-        dataUrl: selectedProfile.photoUrl,
-        fileName: 'foto_cliente.jpg',
-      });
     }
 
     return docs;
@@ -850,7 +921,24 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                 <div className="flex items-center gap-3.5 min-w-0 flex-1">
                   <div className="relative shrink-0">
-                    {renderAvatar(selectedProfile, 'lg')}
+                    {selectedProfile.photoUrl ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLightbox({
+                            title: `${selectedProfile.nome} — Foto Principal`,
+                            dataUrl: selectedProfile.photoUrl!,
+                            fileName: `foto_${selectedProfile.id}.jpg`,
+                          })
+                        }
+                        aria-label="Ampliar foto do perfil"
+                        className="block rounded-2xl focus:outline-none focus:ring-2 focus:ring-white/80 cursor-pointer hover:opacity-95 transition-opacity"
+                      >
+                        {renderAvatar(selectedProfile, 'lg')}
+                      </button>
+                    ) : (
+                      renderAvatar(selectedProfile, 'lg')
+                    )}
                     {selectedProfile.photoUrl && (
                       <button
                         type="button"
@@ -888,20 +976,39 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
                 </div>
 
                 {selectedProfile.photoUrl && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setLightbox({
-                        title: `${selectedProfile.nome} — Foto Principal`,
-                        dataUrl: selectedProfile.photoUrl!,
-                        fileName: `foto_${selectedProfile.id}.jpg`,
-                      })
-                    }
-                    className="h-9 px-3.5 rounded-xl bg-white/20 hover:bg-white/30 border border-white/30 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
-                  >
-                    <ZoomIn className="w-3.5 h-3.5" />
-                    Ver foto ampliada
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLightbox({
+                          title: `${selectedProfile.nome} — Foto Principal`,
+                          dataUrl: selectedProfile.photoUrl!,
+                          fileName: `foto_${selectedProfile.id}.jpg`,
+                        })
+                      }
+                      className="h-9 px-3.5 rounded-xl bg-white/20 hover:bg-white/30 border border-white/30 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5" />
+                      Ver foto ampliada
+                    </button>
+                    {canDeleteClientePhoto && selectedProfile.kind === 'CLIENTE' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeletePhotoTarget({
+                            id: selectedProfile.id,
+                            nome: selectedProfile.nome,
+                            photoUrl: selectedProfile.photoUrl!,
+                          })
+                        }
+                        disabled={deletePhotoBusy}
+                        className="h-9 px-3.5 rounded-xl bg-red-600 hover:bg-red-700 border border-white/25 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors disabled:opacity-60"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Excluir foto do perfil
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -1679,6 +1786,94 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
                   className="max-w-full max-h-[75vh] object-contain rounded-xl border border-slate-200 bg-white"
                 />
               )}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* ======================== MODAL DE CONFIRMAÇÃO — EXCLUIR FOTO DO CLIENTE ======================== */}
+      {deletePhotoTarget && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !deletePhotoBusy && setDeletePhotoTarget(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-client-photo-title"
+            className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-[#FF6A00] text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Trash2 className="w-4 h-4 shrink-0" />
+                <h3
+                  id="delete-client-photo-title"
+                  className="text-sm font-extrabold truncate"
+                >
+                  Excluir a foto de perfil deste cliente?
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={deletePhotoBusy}
+                onClick={() => setDeletePhotoTarget(null)}
+                aria-label="Fechar"
+                className="w-7 h-7 rounded-lg bg-white/20 hover:bg-white/30 flex items-center justify-center cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="flex items-center gap-3 p-3 rounded-xl bg-[#FFF8F3] border border-[#FFD6BA]">
+                <ClienteAvatar
+                  src={deletePhotoTarget.photoUrl}
+                  name={deletePhotoTarget.nome}
+                  size="md"
+                  shape="rounded"
+                  ring="orange"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-slate-900 truncate">
+                    {deletePhotoTarget.nome}
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    Cliente #{deletePhotoTarget.id}
+                  </p>
+                </div>
+              </div>
+              <p className="text-xs text-slate-700 leading-relaxed">
+                A foto será removida do cadastro. O cliente passará a aparecer com as
+                iniciais no fundo laranja e poderá colocar outra foto depois normalmente.
+                A conta e os demais dados não serão excluídos.
+              </p>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={deletePhotoBusy}
+                  onClick={() => setDeletePhotoTarget(null)}
+                  className="h-9 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={deletePhotoBusy}
+                  onClick={() => void handleConfirmDeleteClientePhoto()}
+                  className="h-9 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {deletePhotoBusy ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Excluindo...
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Excluir foto
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
         </div>

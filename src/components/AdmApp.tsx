@@ -2327,6 +2327,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             data={data}
             lockedCity={lockedCity}
             presenceNowMs={presenceNowMs}
+            canDeleteClientePhoto={isMainAdmin}
             apiFetch={apiFetch}
             onRefreshBootstrap={onRefresh}
             onNotify={onNotify}
