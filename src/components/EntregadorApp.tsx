@@ -1782,18 +1782,20 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   return (
     <div className="relative min-h-[calc(100vh-4rem)] bg-[#FFFBF7] pb-16">
       {/* Fundo suave marca d'água com motos de entrega laranja nas bordas e base */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none select-none absolute inset-0 overflow-hidden"
-      >
-        <img
-          src={entregadorBgMotos}
-          alt=""
-          referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-bottom opacity-45"
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#FFFBF7]/80 via-[#FFFBF7]/65 to-[#FFFBF7]/15" />
-      </div>
+      {!standaloneMapOpen && !runMapFullscreen && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute inset-0 overflow-hidden"
+        >
+          <img
+            src={entregadorBgMotos}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover object-bottom opacity-45"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#FFFBF7]/80 via-[#FFFBF7]/65 to-[#FFFBF7]/15" />
+        </div>
+      )}
       {driverMaintenance.inMaintenance && activeBatchOrders.length > 0 && (
         <div className="relative w-full bg-amber-50 border-b border-amber-300 px-3.5 py-2.5">
           <div className="max-w-4xl mx-auto flex items-start gap-2.5 text-amber-950">

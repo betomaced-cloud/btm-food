@@ -39,11 +39,13 @@ import {
 } from '../types/btm.ts';
 import {
   type DriverMapTheme,
+  type OfflineMapPackMeta,
   type RouteNavigationStep,
   buildBtmMapStyle,
   fetchOrLoadCachedRoute,
   formatManeuverDistance,
   getSavedDriverMapTheme,
+  listDownloadedMapPacks,
   prepareMapLibreWorker,
   registerBtmMapProtocols,
   saveDriverMapTheme,
@@ -607,6 +609,636 @@ function ensureRouteLayers(
   }
 }
 
+interface AddressSuggestion {
+  id: string;
+  name: string;
+  subtitle: string;
+  lat: number;
+  lng: number;
+  offline?: boolean;
+}
+
+const SEARCH_DEBOUNCE_MS = 400;
+const SEARCH_TIMEOUT_MS = 5000;
+const MAX_SEARCH_SUGGESTIONS = 5;
+const SEARCH_NOT_FOUND_MSG = 'Não achei, tenta de novo';
+const SEARCH_CACHE_KEY = 'btm_gps_search_cache_v1';
+const SEARCH_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const SEARCH_CACHE_MAX_ENTRIES = 40;
+
+interface CachedSearchEntry {
+  ts: number;
+  results: AddressSuggestion[];
+}
+
+const memorySearchCache = new Map<string, CachedSearchEntry>();
+let searchCacheHydrated = false;
+
+function normalizeSearchText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+function hydrateSearchCache() {
+  if (searchCacheHydrated || typeof window === 'undefined') return;
+  searchCacheHydrated = true;
+  try {
+    const raw = window.localStorage.getItem(SEARCH_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, CachedSearchEntry>;
+    const now = Date.now();
+    for (const [key, entry] of Object.entries(parsed)) {
+      if (
+        entry &&
+        typeof entry.ts === 'number' &&
+        Array.isArray(entry.results) &&
+        now - entry.ts < SEARCH_CACHE_TTL_MS
+      ) {
+        memorySearchCache.set(key, entry);
+      }
+    }
+  } catch {
+    // ignora cache corrompido
+  }
+}
+
+function readCachedSearch(normKey: string): AddressSuggestion[] | null {
+  hydrateSearchCache();
+  const entry = memorySearchCache.get(normKey);
+  if (!entry) return null;
+  if (Date.now() - entry.ts >= SEARCH_CACHE_TTL_MS) {
+    memorySearchCache.delete(normKey);
+    return null;
+  }
+  return entry.results;
+}
+
+function writeCachedSearch(normKey: string, results: AddressSuggestion[]) {
+  if (results.length === 0) return;
+  hydrateSearchCache();
+  memorySearchCache.set(normKey, { ts: Date.now(), results });
+  if (memorySearchCache.size > SEARCH_CACHE_MAX_ENTRIES) {
+    const oldestKey = memorySearchCache.keys().next().value;
+    if (oldestKey) memorySearchCache.delete(oldestKey);
+  }
+  if (typeof window === 'undefined') return;
+  try {
+    const obj: Record<string, CachedSearchEntry> = {};
+    for (const [k, v] of memorySearchCache.entries()) {
+      obj[k] = v;
+    }
+    window.localStorage.setItem(SEARCH_CACHE_KEY, JSON.stringify(obj));
+  } catch {
+    // ignora limite de armazenamento
+  }
+}
+
+interface AddressSearchOverlayProps {
+  isDarkTheme: boolean;
+  isFullscreen: boolean;
+  isOnline: boolean;
+  downloadedPacksCount: number;
+  driverPosRef: React.MutableRefObject<{ lat: number; lng: number }>;
+  dismissSignal: number;
+  onSelect: (item: AddressSuggestion) => void;
+  onActiveChange: (active: boolean) => void;
+}
+
+const AddressSearchOverlay = React.memo<AddressSearchOverlayProps>(
+  ({
+    isDarkTheme,
+    isFullscreen,
+    isOnline,
+    downloadedPacksCount,
+    driverPosRef,
+    dismissSignal,
+    onSelect,
+    onActiveChange,
+  }) => {
+    const [query, setQuery] = useState('');
+    const [focused, setFocused] = useState(false);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [results, setResults] = useState<AddressSuggestion[]>([]);
+    const inputRef = useRef<HTMLInputElement | null>(null);
+    const offlinePacksRef = useRef<OfflineMapPackMeta[]>([]);
+    const abortRef = useRef<AbortController | null>(null);
+    const activeReportedRef = useRef<boolean>(false);
+    const lastDismissSignalRef = useRef<number>(dismissSignal);
+
+    const reportActive = useCallback(
+      (next: boolean) => {
+        if (activeReportedRef.current !== next) {
+          activeReportedRef.current = next;
+          onActiveChange(next);
+        }
+      },
+      [onActiveChange]
+    );
+
+    useEffect(() => {
+      reportActive(focused || query.length > 0);
+    }, [focused, query.length, reportActive]);
+
+    // Precarrega metadados dos pacotes offline baixados (rápido e local)
+    useEffect(() => {
+      if (!isFullscreen) return;
+      let cancelled = false;
+      listDownloadedMapPacks()
+        .then((packs) => {
+          if (!cancelled) offlinePacksRef.current = packs;
+        })
+        .catch(() => {
+          // ignora erro de leitura do IndexedDB
+        });
+      return () => {
+        cancelled = true;
+      };
+    }, [isFullscreen, downloadedPacksCount]);
+
+    const dismiss = useCallback(() => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      inputRef.current?.blur();
+      setQuery('');
+      setResults([]);
+      setError(null);
+      setLoading(false);
+      setFocused(false);
+      reportActive(false);
+      if (
+        typeof window !== 'undefined' &&
+        (window.scrollY !== 0 || window.scrollX !== 0)
+      ) {
+        window.scrollTo(0, 0);
+      }
+    }, [reportActive]);
+
+    // Permite que o botão Voltar do celular ou Sair feche a busca sem travar
+    useEffect(() => {
+      if (dismissSignal !== lastDismissSignalRef.current) {
+        lastDismissSignalRef.current = dismissSignal;
+        dismiss();
+      }
+    }, [dismissSignal, dismiss]);
+
+    // Cancela qualquer requisição pendente ao desmontar
+    useEffect(() => {
+      return () => {
+        abortRef.current?.abort();
+        abortRef.current = null;
+      };
+    }, []);
+
+    // Busca leve: 400ms debounce, mín 3 letras, offline primeiro, cache, máx 5 resultados e timeout rígido de 5s
+    useEffect(() => {
+      const q = query.trim();
+      if (!isFullscreen || q.length < 3) {
+        abortRef.current?.abort();
+        abortRef.current = null;
+        setResults([]);
+        setLoading(false);
+        setError(null);
+        return;
+      }
+
+      const normQ = normalizeSearchText(q);
+      const offlineMatches: AddressSuggestion[] = offlinePacksRef.current
+        .filter((pack) => {
+          const hay = normalizeSearchText(`${pack.name} ${pack.state}`);
+          return hay.includes(normQ);
+        })
+        .slice(0, MAX_SEARCH_SUGGESTIONS)
+        .map((pack) => ({
+          id: `offline_${pack.cityId}`,
+          name: `${pack.name} - ${pack.state}`,
+          subtitle: 'Mapa offline baixado',
+          lat: pack.lat,
+          lng: pack.lng,
+          offline: true,
+        }));
+
+      const mergeWithOffline = (onlineItems: AddressSuggestion[]) => {
+        const merged: AddressSuggestion[] = [];
+        const seen = new Set<string>();
+        const pushUnique = (item: AddressSuggestion) => {
+          if (
+            merged.length >= MAX_SEARCH_SUGGESTIONS ||
+            !Number.isFinite(item.lat) ||
+            !Number.isFinite(item.lng)
+          ) {
+            return;
+          }
+          const key = `${item.lat.toFixed(3)},${item.lng.toFixed(3)}:${normalizeSearchText(item.name)}`;
+          if (seen.has(key)) return;
+          seen.add(key);
+          merged.push(item);
+        };
+        for (const item of offlineMatches) pushUnique(item);
+        for (const item of onlineItems) pushUnique(item);
+        return merged;
+      };
+
+      // Cache instantâneo (sem ir na rede de novo)
+      const cached = readCachedSearch(normQ);
+      if (cached) {
+        abortRef.current?.abort();
+        abortRef.current = null;
+        setResults(mergeWithOffline(cached));
+        setLoading(false);
+        setError(null);
+        return;
+      }
+
+      // Mostra resultados offline imediatamente enquanto espera o debounce
+      if (offlineMatches.length > 0) {
+        setResults(offlineMatches);
+        setError(null);
+      }
+
+      const isDeviceOffline =
+        !isOnline && typeof navigator !== 'undefined' && !navigator.onLine;
+      if (isDeviceOffline) {
+        setLoading(false);
+        if (offlineMatches.length === 0) {
+          setResults([]);
+          setError(SEARCH_NOT_FOUND_MSG);
+        }
+        return;
+      }
+
+      let cancelled = false;
+      let timedOut = false;
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      const debounceTimer = window.setTimeout(() => {
+        if (cancelled) return;
+        setLoading(true);
+        setError(null);
+
+        const timeoutTimer = window.setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, SEARCH_TIMEOUT_MS);
+
+        const run = async () => {
+          const onlineFound: AddressSuggestion[] = [];
+          const seenOnline = new Set<string>();
+          const pushOnline = (item: AddressSuggestion) => {
+            if (
+              onlineFound.length >= MAX_SEARCH_SUGGESTIONS ||
+              !Number.isFinite(item.lat) ||
+              !Number.isFinite(item.lng)
+            ) {
+              return;
+            }
+            const key = `${item.lat.toFixed(4)},${item.lng.toFixed(4)}:${normalizeSearchText(item.name)}`;
+            if (seenOnline.has(key)) return;
+            seenOnline.add(key);
+            onlineFound.push(item);
+          };
+
+          const { lat: refLat, lng: refLng } = driverPosRef.current;
+
+          try {
+            // 1. Photon (typeahead rápido em PT com viés geográfico próximo da moto)
+            try {
+              const photonUrl = new URL('https://photon.komoot.io/api/');
+              photonUrl.searchParams.set('q', q);
+              photonUrl.searchParams.set('limit', String(MAX_SEARCH_SUGGESTIONS));
+              photonUrl.searchParams.set('lang', 'pt');
+              photonUrl.searchParams.set('lat', refLat.toFixed(5));
+              photonUrl.searchParams.set('lon', refLng.toFixed(5));
+              const resp = await fetch(photonUrl.toString(), {
+                signal: controller.signal,
+              });
+              if (resp.ok) {
+                const data = (await resp.json()) as {
+                  features?: Array<{
+                    geometry?: { coordinates?: [number, number] };
+                    properties?: {
+                      name?: string;
+                      street?: string;
+                      housenumber?: string;
+                      district?: string;
+                      suburb?: string;
+                      city?: string;
+                      state?: string;
+                      countrycode?: string;
+                      osm_id?: number;
+                    };
+                  }>;
+                };
+                for (const f of data.features ?? []) {
+                  const p = f.properties;
+                  const coords = f.geometry?.coordinates;
+                  if (!p || !Array.isArray(coords) || coords.length < 2) continue;
+                  if (p.countrycode && p.countrycode.toUpperCase() !== 'BR') {
+                    continue;
+                  }
+                  const streetLine = [p.street, p.housenumber]
+                    .filter(Boolean)
+                    .join(', ');
+                  const mainName = String(p.name || streetLine || q).trim();
+                  const subParts = [
+                    streetLine && streetLine !== mainName ? streetLine : '',
+                    p.district || p.suburb || '',
+                    [p.city, p.state].filter(Boolean).join(' - '),
+                  ].filter(Boolean);
+                  pushOnline({
+                    id: `ph_${p.osm_id ?? ''}_${coords[1]}_${coords[0]}`,
+                    name: mainName,
+                    subtitle: subParts.join(' · ') || 'Brasil',
+                    lat: coords[1],
+                    lng: coords[0],
+                  });
+                }
+              }
+            } catch {
+              // se estourou o timeout ou foi abortado, não tenta fallback
+            }
+
+            // 2. Fallback Nominatim Brasil caso Photon não tenha retornado nada e ainda haja tempo
+            if (
+              onlineFound.length === 0 &&
+              !cancelled &&
+              !timedOut &&
+              !controller.signal.aborted
+            ) {
+              try {
+                const nomUrl = new URL('https://nominatim.openstreetmap.org/search');
+                nomUrl.searchParams.set('format', 'json');
+                nomUrl.searchParams.set('addressdetails', '1');
+                nomUrl.searchParams.set('limit', String(MAX_SEARCH_SUGGESTIONS));
+                nomUrl.searchParams.set('countrycodes', 'br');
+                nomUrl.searchParams.set('q', q);
+                const nomResp = await fetch(nomUrl.toString(), {
+                  signal: controller.signal,
+                });
+                if (nomResp.ok) {
+                  const list = (await nomResp.json()) as Array<{
+                    place_id?: number;
+                    display_name?: string;
+                    lat?: string;
+                    lon?: string;
+                    address?: {
+                      road?: string;
+                      house_number?: string;
+                      suburb?: string;
+                      neighbourhood?: string;
+                      city?: string;
+                      town?: string;
+                      village?: string;
+                      state?: string;
+                    };
+                  }>;
+                  for (const row of list) {
+                    const lat = Number(row.lat);
+                    const lng = Number(row.lon);
+                    const addr = row.address;
+                    const road = [addr?.road, addr?.house_number]
+                      .filter(Boolean)
+                      .join(', ');
+                    const firstLabel =
+                      road || String(row.display_name || q).split(',')[0].trim();
+                    const city = addr?.city || addr?.town || addr?.village || '';
+                    const subParts = [
+                      addr?.neighbourhood || addr?.suburb || '',
+                      [city, addr?.state].filter(Boolean).join(' - '),
+                    ].filter(Boolean);
+                    pushOnline({
+                      id: `nm_${row.place_id ?? ''}_${lat}_${lng}`,
+                      name: firstLabel,
+                      subtitle:
+                        subParts.join(' · ') ||
+                        String(row.display_name || '').slice(0, 65),
+                      lat,
+                      lng,
+                    });
+                  }
+                }
+              } catch {
+                // tratado abaixo
+              }
+            }
+
+            if (cancelled) return;
+
+            const merged = mergeWithOffline(onlineFound);
+            if (onlineFound.length > 0) {
+              writeCachedSearch(normQ, onlineFound);
+            }
+            setResults(merged);
+            if (merged.length === 0) {
+              setError(SEARCH_NOT_FOUND_MSG);
+            } else {
+              setError(null);
+            }
+          } finally {
+            window.clearTimeout(timeoutTimer);
+            if (!cancelled) {
+              setLoading(false);
+            }
+          }
+        };
+
+        void run();
+      }, SEARCH_DEBOUNCE_MS);
+
+      return () => {
+        cancelled = true;
+        window.clearTimeout(debounceTimer);
+        controller.abort();
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+        }
+      };
+    }, [query, isFullscreen, isOnline, driverPosRef]);
+
+    const handlePick = (item: AddressSuggestion) => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      inputRef.current?.blur();
+      setQuery('');
+      setResults([]);
+      setError(null);
+      setLoading(false);
+      setFocused(false);
+      reportActive(false);
+      onSelect(item);
+    };
+
+    const showDropdown =
+      focused &&
+      query.trim().length >= 3 &&
+      (loading || results.length > 0 || Boolean(error));
+
+    return (
+      <>
+        {showDropdown && (
+          <div
+            className={`w-full max-w-full min-w-0 max-h-[min(14rem,42dvh)] overflow-y-auto overflow-x-hidden rounded-2xl shadow-2xl border backdrop-blur-md divide-y ${
+              isDarkTheme
+                ? 'bg-[#1D1924]/95 border-[#FF6A00]/50 text-white divide-white/10'
+                : 'bg-white/95 border-[#FFD6BA] text-neutral-900 divide-[#FFE6D5]'
+            }`}
+          >
+            {loading && results.length === 0 && (
+              <div className="px-3.5 py-3 flex items-center gap-2 text-xs font-semibold text-neutral-500">
+                <Loader2 className="w-4 h-4 animate-spin text-[#FF6A00] shrink-0" />
+                Buscando endereços...
+              </div>
+            )}
+            {results.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => handlePick(item)}
+                className={`w-full min-w-0 px-3.5 py-2.5 text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
+                  isDarkTheme ? 'hover:bg-white/10' : 'hover:bg-[#FFF3EA]'
+                }`}
+              >
+                <div
+                  className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                    item.offline
+                      ? 'bg-emerald-500/15 text-emerald-600'
+                      : 'bg-[#FF6A00]/15 text-[#FF6A00]'
+                  }`}
+                >
+                  <MapPin className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-black truncate leading-tight">
+                    {item.name}
+                  </p>
+                  <p
+                    className={`text-[11px] font-medium truncate ${
+                      item.offline
+                        ? 'text-emerald-600 font-bold'
+                        : isDarkTheme
+                        ? 'text-neutral-300'
+                        : 'text-neutral-500'
+                    }`}
+                  >
+                    {item.subtitle}
+                  </p>
+                </div>
+              </button>
+            ))}
+            {!loading && results.length === 0 && error && (
+              <p
+                className={`px-3.5 py-3 text-xs font-semibold ${
+                  isDarkTheme ? 'text-neutral-300' : 'text-neutral-500'
+                }`}
+              >
+                {error}
+              </p>
+            )}
+          </div>
+        )}
+
+        <div
+          className={`w-full max-w-full min-w-0 overflow-hidden h-12 px-2.5 sm:px-4 rounded-full shadow-2xl border-2 flex items-center gap-2 sm:gap-2.5 backdrop-blur-md transition-colors ${
+            focused
+              ? 'border-[#FF6A00]'
+              : isDarkTheme
+              ? 'border-[#FF6A00]/55'
+              : 'border-[#FFD6BA]'
+          } ${
+            isDarkTheme
+              ? 'bg-[#1D1924]/92 text-white'
+              : 'bg-white/95 text-neutral-900'
+          }`}
+        >
+          {focused || query.length > 0 ? (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={dismiss}
+              aria-label="Voltar e fechar pesquisa"
+              title="Fechar pesquisa"
+              className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-colors ${
+                isDarkTheme
+                  ? 'bg-white/10 text-white hover:bg-white/20'
+                  : 'bg-[#FFF3E8] text-[#FF6A00] hover:bg-[#FFE4CC]'
+              }`}
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          ) : (
+            <Search className="w-4 h-4 text-[#FF6A00] shrink-0 ml-1" />
+          )}
+          <input
+            ref={inputRef}
+            type="text"
+            inputMode="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            data-no-autoscroll="true"
+            size={1}
+            value={query}
+            onFocus={() => {
+              setFocused(true);
+              if (
+                typeof window !== 'undefined' &&
+                (window.scrollY !== 0 || window.scrollX !== 0)
+              ) {
+                window.scrollTo(0, 0);
+              }
+            }}
+            onBlur={() => {
+              window.setTimeout(() => {
+                setFocused(false);
+                if (typeof window !== 'undefined' && isFullscreen) {
+                  window.scrollTo(0, 0);
+                }
+              }, 160);
+            }}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Para onde você vai?"
+            aria-label="Para onde você vai?"
+            className={`w-full flex-1 min-w-0 max-w-full bg-transparent text-sm font-semibold focus:outline-none ${
+              isDarkTheme
+                ? 'text-white placeholder:text-neutral-400'
+                : 'text-neutral-900 placeholder:text-neutral-500'
+            }`}
+          />
+          {loading && (
+            <Loader2 className="w-4 h-4 animate-spin text-[#FF6A00] shrink-0" />
+          )}
+          {!loading && (query || focused) && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={dismiss}
+              aria-label={
+                query ? 'Cancelar pesquisa e fechar teclado' : 'Fechar teclado'
+              }
+              title="Cancelar pesquisa"
+              className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
+                isDarkTheme
+                  ? 'bg-white/10 text-neutral-200 hover:bg-white/20'
+                  : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'
+              }`}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </>
+    );
+  }
+);
+AddressSearchOverlay.displayName = 'AddressSearchOverlay';
+
 export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   pedido = null,
   loja,
@@ -625,11 +1257,14 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const isFullscreen =
     typeof fullscreenProp === 'boolean' ? fullscreenProp : internalFullscreen;
 
+  const [searchActive, setSearchActive] = useState(false);
+  const [searchDismissSignal, setSearchDismissSignal] = useState(0);
+
   const setFullscreen = useCallback(
     (next: boolean) => {
       if (!next) {
-        searchInputRef.current?.blur();
-        setSearchFocused(false);
+        setSearchDismissSignal((c) => c + 1);
+        setSearchActive(false);
         setCleanMapMode(false);
       }
       if (onFullscreenChange) {
@@ -673,19 +1308,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     source: 'fallback',
   });
 
-  // Pesquisa livre de endereço dentro do GPS 3D (não cancela nem atrapalha entrega ativa)
-  interface AddressSuggestion {
-    id: string;
-    name: string;
-    subtitle: string;
-    lat: number;
-    lng: number;
-  }
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchFocused, setSearchFocused] = useState(false);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [searchResults, setSearchResults] = useState<AddressSuggestion[]>([]);
+  // Destino livre pesquisado dentro do GPS 3D (estados de digitação vivem isolados em AddressSearchOverlay)
   const [customDest, setCustomDest] = useState<AddressSuggestion | null>(null);
   const [customNavActive, setCustomNavActive] = useState(false);
   const [customRouteCoords, setCustomRouteCoords] = useState<[number, number][]>([]);
@@ -698,14 +1321,28 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const [customRouteLoading, setCustomRouteLoading] = useState(false);
   const [viewportRect, setViewportRect] = useState<{
     top: number;
-    left: number;
-    width: number;
+    height: number;
+    keyboardOpen: boolean;
+  } | null>(null);
+  const viewportRectRef = useRef<{
+    top: number;
     height: number;
     keyboardOpen: boolean;
   } | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const driverPosRef = useRef<{ lat: number; lng: number }>({
+    lat: ALEGRE_ES_CENTER.lat,
+    lng: ALEGRE_ES_CENTER.lng,
+  });
+  const historyDepthRef = useRef<number>(0);
+  const ignorePopCountRef = useRef<number>(0);
+  const isFullscreenRef = useRef<boolean>(isFullscreen);
+  isFullscreenRef.current = isFullscreen;
+  const searchActiveRef = useRef<boolean>(searchActive);
+  searchActiveRef.current = searchActive;
+  const setFullscreenRef = useRef(setFullscreen);
+  setFullscreenRef.current = setFullscreen;
   const mapRef = useRef<maplibregl.Map | null>(null);
   const motoMarkerRef = useRef<maplibregl.Marker | null>(null);
   const storeMarkerRef = useRef<maplibregl.Marker | null>(null);
@@ -863,6 +1500,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     pedido?.destinoLat,
     pedido?.destinoLng,
   ]);
+  driverPosRef.current = driverPos;
 
   const storePos = useMemo(
     () =>
@@ -1088,6 +1726,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   // e ajusta o container exatamente à altura visível (visualViewport) acima do teclado virtual.
   useEffect(() => {
     if (!isFullscreen || typeof window === 'undefined') {
+      viewportRectRef.current = null;
       setViewportRect(null);
       return;
     }
@@ -1096,13 +1735,17 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     const body = document.body;
     const prevScrollY = window.scrollY;
     const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlOverflowX = html.style.overflowX;
     const prevBodyOverflow = body.style.overflow;
+    const prevBodyOverflowX = body.style.overflowX;
     const prevBodyOverscroll = body.style.overscrollBehavior;
 
     html.style.overflow = 'hidden';
+    html.style.overflowX = 'hidden';
     body.style.overflow = 'hidden';
+    body.style.overflowX = 'hidden';
     body.style.overscrollBehavior = 'none';
-    if (prevScrollY !== 0) {
+    if (prevScrollY !== 0 || window.scrollX !== 0) {
       window.scrollTo(0, 0);
     }
 
@@ -1119,15 +1762,24 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
 
     const syncViewport = () => {
       resetScrollGuard();
-      const width = Math.max(240, Math.round(vv?.width ?? window.innerWidth));
       const height = Math.max(220, Math.round(vv?.height ?? window.innerHeight));
       const top = Math.max(0, Math.round(vv?.offsetTop ?? 0));
-      const left = Math.max(0, Math.round(vv?.offsetLeft ?? 0));
       if (height > baselineHeight) {
         baselineHeight = height;
       }
       const keyboardOpen = baselineHeight - height > 120;
-      setViewportRect({ top, left, width, height, keyboardOpen });
+      const prev = viewportRectRef.current;
+      if (
+        prev &&
+        prev.top === top &&
+        prev.height === height &&
+        prev.keyboardOpen === keyboardOpen
+      ) {
+        return;
+      }
+      const nextRect = { top, height, keyboardOpen };
+      viewportRectRef.current = nextRect;
+      setViewportRect(nextRect);
 
       const map = mapRef.current;
       if (map) {
@@ -1155,14 +1807,65 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       window.removeEventListener('orientationchange', syncViewport);
       window.removeEventListener('scroll', resetScrollGuard);
       html.style.overflow = prevHtmlOverflow;
+      html.style.overflowX = prevHtmlOverflowX;
       body.style.overflow = prevBodyOverflow;
+      body.style.overflowX = prevBodyOverflowX;
       body.style.overscrollBehavior = prevBodyOverscroll;
+      viewportRectRef.current = null;
       setViewportRect(null);
       if (prevScrollY > 0) {
         window.scrollTo(0, prevScrollY);
       }
     };
   }, [isFullscreen]);
+
+  // Botão Voltar do celular: fecha primeiro a pesquisa; apertando de novo, sai da tela cheia do GPS
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      if (ignorePopCountRef.current > 0) {
+        ignorePopCountRef.current -= 1;
+        return;
+      }
+      if (searchActiveRef.current) {
+        historyDepthRef.current = Math.min(historyDepthRef.current, 1);
+        setSearchDismissSignal((c) => c + 1);
+        setSearchActive(false);
+        return;
+      }
+      if (isFullscreenRef.current) {
+        historyDepthRef.current = 0;
+        setFullscreenRef.current(false);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (isFullscreen) {
+      if (historyDepthRef.current === 0) {
+        window.history.pushState({ btmGpsMap: 'fullscreen' }, '');
+        historyDepthRef.current = 1;
+      }
+      if (searchActive && historyDepthRef.current === 1) {
+        window.history.pushState({ btmGpsMap: 'search' }, '');
+        historyDepthRef.current = 2;
+      } else if (!searchActive && historyDepthRef.current === 2) {
+        historyDepthRef.current = 1;
+        ignorePopCountRef.current += 1;
+        window.history.back();
+      }
+    } else if (historyDepthRef.current > 0) {
+      const stepsBack = historyDepthRef.current;
+      historyDepthRef.current = 0;
+      ignorePopCountRef.current += 1;
+      window.history.go(-stepsBack);
+    }
+  }, [isFullscreen, searchActive]);
 
   // Troca tema Claro Laranja (Dia) <-> Escuro Laranja (Noite) mantendo rotas e 3D
   useEffect(() => {
@@ -1384,166 +2087,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     multiStopSignature,
   ]);
 
-  // Busca sugestões de endereço enquanto o entregador digita (Photon PT-BR + fallback Nominatim BR)
-  useEffect(() => {
-    const q = searchQuery.trim();
-    if (!isFullscreen || customDest || q.length < 3) {
-      setSearchResults([]);
-      setSearchLoading(false);
-      setSearchError(null);
-      return;
-    }
-
-    if (!isOnline && typeof navigator !== 'undefined' && !navigator.onLine) {
-      setSearchResults([]);
-      setSearchLoading(false);
-      setSearchError('Sem internet para buscar endereços.');
-      return;
-    }
-
-    let cancelled = false;
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      setSearchLoading(true);
-      setSearchError(null);
-      try {
-        const found: AddressSuggestion[] = [];
-        const seen = new Set<string>();
-        const pushUnique = (item: AddressSuggestion) => {
-          const key = `${item.lat.toFixed(4)},${item.lng.toFixed(4)}:${item.name.toLowerCase()}`;
-          if (seen.has(key) || !Number.isFinite(item.lat) || !Number.isFinite(item.lng)) {
-            return;
-          }
-          seen.add(key);
-          found.push(item);
-        };
-
-        // 1. Photon (typeahead rápido em PT com viés geográfico próximo da moto)
-        try {
-          const photonUrl = new URL('https://photon.komoot.io/api/');
-          photonUrl.searchParams.set('q', q);
-          photonUrl.searchParams.set('limit', '6');
-          photonUrl.searchParams.set('lang', 'pt');
-          photonUrl.searchParams.set('lat', driverPos.lat.toFixed(5));
-          photonUrl.searchParams.set('lon', driverPos.lng.toFixed(5));
-          const resp = await fetch(photonUrl.toString(), { signal: controller.signal });
-          if (resp.ok) {
-            const data = (await resp.json()) as {
-              features?: Array<{
-                geometry?: { coordinates?: [number, number] };
-                properties?: {
-                  name?: string;
-                  street?: string;
-                  housenumber?: string;
-                  district?: string;
-                  suburb?: string;
-                  city?: string;
-                  state?: string;
-                  countrycode?: string;
-                  osm_id?: number;
-                };
-              }>;
-            };
-            for (const f of data.features ?? []) {
-              const p = f.properties;
-              const coords = f.geometry?.coordinates;
-              if (!p || !Array.isArray(coords) || coords.length < 2) continue;
-              if (p.countrycode && p.countrycode.toUpperCase() !== 'BR') continue;
-              const streetLine = [p.street, p.housenumber].filter(Boolean).join(', ');
-              const mainName = String(p.name || streetLine || q).trim();
-              const subParts = [
-                streetLine && streetLine !== mainName ? streetLine : '',
-                p.district || p.suburb || '',
-                [p.city, p.state].filter(Boolean).join(' - '),
-              ].filter(Boolean);
-              pushUnique({
-                id: `ph_${p.osm_id ?? ''}_${coords[1]}_${coords[0]}`,
-                name: mainName,
-                subtitle: subParts.join(' · ') || 'Brasil',
-                lat: coords[1],
-                lng: coords[0],
-              });
-            }
-          }
-        } catch {
-          // tenta Nominatim abaixo
-        }
-
-        // 2. Fallback Nominatim Brasil caso Photon não retorne sugestões
-        if (found.length === 0 && !cancelled) {
-          const nomUrl = new URL('https://nominatim.openstreetmap.org/search');
-          nomUrl.searchParams.set('format', 'json');
-          nomUrl.searchParams.set('addressdetails', '1');
-          nomUrl.searchParams.set('limit', '6');
-          nomUrl.searchParams.set('countrycodes', 'br');
-          nomUrl.searchParams.set('q', q);
-          const nomResp = await fetch(nomUrl.toString(), { signal: controller.signal });
-          if (nomResp.ok) {
-            const list = (await nomResp.json()) as Array<{
-              place_id?: number;
-              display_name?: string;
-              lat?: string;
-              lon?: string;
-              address?: {
-                road?: string;
-                house_number?: string;
-                suburb?: string;
-                neighbourhood?: string;
-                city?: string;
-                town?: string;
-                village?: string;
-                state?: string;
-              };
-            }>;
-            for (const row of list) {
-              const lat = Number(row.lat);
-              const lng = Number(row.lon);
-              const addr = row.address;
-              const road = [addr?.road, addr?.house_number].filter(Boolean).join(', ');
-              const firstLabel =
-                road || String(row.display_name || q).split(',')[0].trim();
-              const city = addr?.city || addr?.town || addr?.village || '';
-              const subParts = [
-                addr?.neighbourhood || addr?.suburb || '',
-                [city, addr?.state].filter(Boolean).join(' - '),
-              ].filter(Boolean);
-              pushUnique({
-                id: `nm_${row.place_id ?? ''}_${lat}_${lng}`,
-                name: firstLabel,
-                subtitle:
-                  subParts.join(' · ') ||
-                  String(row.display_name || '').slice(0, 65),
-                lat,
-                lng,
-              });
-            }
-          }
-        }
-
-        if (!cancelled) {
-          setSearchResults(found.slice(0, 6));
-          if (found.length === 0) {
-            setSearchError('Nenhum endereço encontrado.');
-          }
-        }
-      } catch {
-        if (!cancelled && !controller.signal.aborted) {
-          setSearchError('Não foi possível buscar agora.');
-        }
-      } finally {
-        if (!cancelled) {
-          setSearchLoading(false);
-        }
-      }
-    }, 320);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [searchQuery, isFullscreen, customDest, isOnline, driverPos.lat, driverPos.lng]);
-
   // Marcador exclusivo para o endereço pesquisado (nunca remove pins da loja/cliente da entrega ativa)
   useEffect(() => {
     const map = mapRef.current;
@@ -1628,31 +2171,20 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     });
   }, [customDest, customNavActive, driverPos.lat, driverPos.lng]);
 
-  const handleDismissSearch = () => {
-    searchInputRef.current?.blur();
-    setSearchQuery('');
-    setSearchResults([]);
-    setSearchError(null);
-    setSearchFocused(false);
-    if (typeof window !== 'undefined' && (window.scrollY !== 0 || window.scrollX !== 0)) {
-      window.scrollTo(0, 0);
-    }
-  };
+  const handleSearchActiveChange = useCallback((active: boolean) => {
+    setSearchActive(active);
+  }, []);
 
-  const handleSelectAddressSuggestion = (item: AddressSuggestion) => {
-    searchInputRef.current?.blur();
+  const handleSelectAddressSuggestion = useCallback((item: AddressSuggestion) => {
     prevCustomDestIdRef.current = '';
     setCustomDest(item);
     setCustomNavActive(false);
-    setSearchQuery('');
-    setSearchResults([]);
-    setSearchError(null);
-    setSearchFocused(false);
+    setSearchActive(false);
     setCleanMapMode(false);
     if (typeof window !== 'undefined' && (window.scrollY !== 0 || window.scrollX !== 0)) {
       window.scrollTo(0, 0);
     }
-  };
+  }, []);
 
   const handleCancelCustomRoute = () => {
     prevCustomDestIdRef.current = '';
@@ -1661,10 +2193,8 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     setCustomRouteCoords([]);
     setCustomRouteSteps([]);
     setCustomRouteMetrics(null);
-    setSearchQuery('');
-    setSearchResults([]);
-    setSearchError(null);
-    setSearchFocused(false);
+    setSearchDismissSignal((c) => c + 1);
+    setSearchActive(false);
     setFollowMode(true);
     followModeRef.current = true;
     const map = mapRef.current;
@@ -2309,20 +2839,21 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const isDarkTheme = theme === 'dark';
   const isKeyboardOpen = Boolean(isFullscreen && viewportRect?.keyboardOpen);
   const showHeader = isFullscreen || !cleanMapMode;
-  const hideChromeForTyping = Boolean(isFullscreen && searchFocused && isKeyboardOpen);
+  const hideChromeForTyping = Boolean(isFullscreen && searchActive && isKeyboardOpen);
 
   const wrapperClass = isFullscreen
-    ? 'fixed inset-0 z-[80] overflow-hidden flex flex-col bg-[#15131B]'
+    ? 'fixed inset-0 z-[80] w-full max-w-[100vw] overflow-hidden flex flex-col bg-[#15131B]'
     : 'w-full max-w-full min-w-0 rounded-2xl overflow-hidden border-2 border-[#FF6A00]/45 bg-white shadow-sm';
 
   const fullscreenViewportStyle: React.CSSProperties | undefined =
     isFullscreen && viewportRect
       ? {
           top: viewportRect.top,
-          left: viewportRect.left,
-          width: viewportRect.width,
+          left: 0,
+          right: 0,
+          width: '100%',
+          maxWidth: '100vw',
           height: viewportRect.height,
-          right: 'auto',
           bottom: 'auto',
         }
       : undefined;
@@ -2337,7 +2868,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         <div
           role="status"
           aria-live="polite"
-          className="w-full bg-red-600 text-white px-3.5 py-2 flex items-center justify-center gap-2 text-center shrink-0 border-b border-red-700/60"
+          className="w-full max-w-full bg-red-600 text-white px-3 py-2 flex items-center justify-center gap-2 text-center shrink-0 border-b border-red-700/60"
         >
           <WifiOff className="w-4 h-4 text-white shrink-0" />
           <p className="text-xs font-extrabold leading-snug tracking-tight">
@@ -2349,7 +2880,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       {/* Barra superior estilo GPS 99 — sempre fixa e visível em tela cheia, inclusive com teclado aberto */}
       {showHeader && (
         <div
-          className={`relative z-50 w-full max-w-full min-w-0 overflow-hidden pb-2.5 flex items-center justify-between gap-2 shrink-0 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] ${
+          className={`relative z-50 w-full max-w-full min-w-0 overflow-hidden px-3 pb-2.5 flex items-center justify-between gap-2 shrink-0 ${
             isFullscreen
               ? 'pt-[max(0.625rem,env(safe-area-inset-top,0px))]'
               : 'pt-2.5'
@@ -2398,12 +2929,16 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
               aria-label={
                 isFullscreen ? 'Sair da tela cheia' : 'Abrir mapa 3D em tela cheia'
               }
-              className="h-8 px-2 sm:px-2.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[10.5px] sm:text-[11px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+              className={
+                isFullscreen
+                  ? 'h-9 px-3 rounded-xl bg-white text-[#D94D00] hover:bg-[#FFF3E8] text-xs font-black inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all'
+                  : 'h-8 px-2 sm:px-2.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[10.5px] sm:text-[11px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer'
+              }
             >
               {isFullscreen ? (
                 <>
-                  <Minimize2 className="w-3.5 h-3.5 shrink-0" />
-                  Fechar
+                  <Minimize2 className="w-4 h-4 shrink-0" />
+                  Sair
                 </>
               ) : (
                 <>
@@ -2439,7 +2974,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         {/* Banner de Navegação GPS Curva a Curva (estilo 99 / Waze) */}
         {!cleanMapMode && !hideChromeForTyping &&
           (nextManeuver ? (
-            <div className="absolute top-3 left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(4rem,calc(env(safe-area-inset-right,0px)+3.5rem))] z-20 min-w-0 max-w-full pointer-events-none">
+            <div className="absolute top-3 left-3 right-16 z-20 min-w-0 max-w-full pointer-events-none">
               <div className="w-full max-w-full min-w-0 overflow-hidden bg-[#1A1622]/95 border-2 border-[#FF6A00] text-white rounded-2xl px-2.5 sm:px-3 py-2 shadow-xl backdrop-blur-xs flex items-center gap-2 sm:gap-2.5">
                 <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#FF6A00] flex items-center justify-center shrink-0 shadow-md">
                   {renderManeuverIcon(
@@ -2477,7 +3012,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
               )}
             </div>
           ) : hasOutdatedMapPack && onOpenOfflineMaps ? (
-            <div className="absolute top-3 left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(4rem,calc(env(safe-area-inset-right,0px)+3.5rem))] z-20 min-w-0 max-w-full pointer-events-auto">
+            <div className="absolute top-3 left-3 right-16 z-20 min-w-0 max-w-full pointer-events-auto">
               <button
                 type="button"
                 onClick={onOpenOfflineMaps}
@@ -2488,7 +3023,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
               </button>
             </div>
           ) : (
-            <div className="absolute top-3 left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(4rem,calc(env(safe-area-inset-right,0px)+3.5rem))] z-20 min-w-0 max-w-full flex flex-wrap items-center gap-1.5 pointer-events-none">
+            <div className="absolute top-3 left-3 right-16 z-20 min-w-0 max-w-full flex flex-wrap items-center gap-1.5 pointer-events-none">
               <span
                 className={`max-w-full truncate px-2.5 py-1 rounded-xl text-[10px] font-black shadow-md backdrop-blur-xs border leading-tight ${
                   isDarkTheme
@@ -2508,7 +3043,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           ))}
 
         {/* Controles flutuantes na direita: botão de olho SEMPRE visível + controles do mapa */}
-        <div className="absolute top-3 right-[max(0.75rem,env(safe-area-inset-right,0px))] z-40 flex flex-col items-end gap-2">
+        <div className="absolute top-3 right-3 z-40 flex flex-col items-end gap-2">
           {/* Botão fixo de modo limpo (olho) — nunca some */}
           <button
             type="button"
@@ -2638,7 +3173,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
 
         {/* Pilha flutuante inferior sobre o mapa em tela cheia (sem faixa branca!) */}
         {!cleanMapMode && (
-          <div className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(0.75rem,env(safe-area-inset-right,0px))] z-30 min-w-0 max-w-full flex flex-col gap-2 pointer-events-none">
+          <div className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] left-3 right-3 z-30 min-w-0 max-w-full flex flex-col gap-2 pointer-events-none">
             {/* Linha: Velocímetro GPS + Baixar mapa + Seguir moto */}
             {!hideChromeForTyping && (
             <div className="w-full max-w-full min-w-0 flex items-end justify-between gap-1.5 sm:gap-2">
@@ -2751,147 +3286,16 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <>
-                    {/* Sugestões de endereço flutuantes acima do campo */}
-                    {searchFocused &&
-                      searchQuery.trim().length >= 3 &&
-                      (searchLoading || searchResults.length > 0 || searchError) && (
-                        <div
-                          className={`w-full max-w-full min-w-0 max-h-[min(14rem,42dvh)] overflow-y-auto overflow-x-hidden rounded-2xl shadow-2xl border backdrop-blur-md divide-y ${
-                            isDarkTheme
-                              ? 'bg-[#1D1924]/95 border-[#FF6A00]/50 text-white divide-white/10'
-                              : 'bg-white/95 border-[#FFD6BA] text-neutral-900 divide-[#FFE6D5]'
-                          }`}
-                        >
-                          {searchLoading && searchResults.length === 0 && (
-                            <div className="px-3.5 py-3 flex items-center gap-2 text-xs font-semibold text-neutral-500">
-                              <Loader2 className="w-4 h-4 animate-spin text-[#FF6A00] shrink-0" />
-                              Buscando endereços...
-                            </div>
-                          )}
-                          {searchResults.map((item) => (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => handleSelectAddressSuggestion(item)}
-                              className={`w-full min-w-0 px-3.5 py-2.5 text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
-                                isDarkTheme ? 'hover:bg-white/10' : 'hover:bg-[#FFF3EA]'
-                              }`}
-                            >
-                              <div className="w-8 h-8 rounded-full bg-[#FF6A00]/15 text-[#FF6A00] flex items-center justify-center shrink-0">
-                                <MapPin className="w-4 h-4" />
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <p className="text-xs font-black truncate leading-tight">
-                                  {item.name}
-                                </p>
-                                <p
-                                  className={`text-[11px] font-medium truncate ${
-                                    isDarkTheme ? 'text-neutral-300' : 'text-neutral-500'
-                                  }`}
-                                >
-                                  {item.subtitle}
-                                </p>
-                              </div>
-                            </button>
-                          ))}
-                          {!searchLoading && searchResults.length === 0 && searchError && (
-                            <p
-                              className={`px-3.5 py-3 text-xs font-semibold ${
-                                isDarkTheme ? 'text-neutral-300' : 'text-neutral-500'
-                              }`}
-                            >
-                              {searchError}
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                    {/* Campo arredondado "Para onde você vai?" flutuando sobre o mapa */}
-                    <div
-                      className={`w-full max-w-full min-w-0 overflow-hidden h-12 px-2.5 sm:px-4 rounded-full shadow-2xl border-2 flex items-center gap-2 sm:gap-2.5 backdrop-blur-md transition-colors ${
-                        searchFocused
-                          ? 'border-[#FF6A00]'
-                          : isDarkTheme
-                          ? 'border-[#FF6A00]/55'
-                          : 'border-[#FFD6BA]'
-                      } ${
-                        isDarkTheme
-                          ? 'bg-[#1D1924]/92 text-white'
-                          : 'bg-white/95 text-neutral-900'
-                      }`}
-                    >
-                      {searchFocused || searchQuery.length > 0 ? (
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={handleDismissSearch}
-                          aria-label="Voltar e fechar pesquisa"
-                          title="Fechar pesquisa"
-                          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-colors ${
-                            isDarkTheme
-                              ? 'bg-white/10 text-white hover:bg-white/20'
-                              : 'bg-[#FFF3E8] text-[#FF6A00] hover:bg-[#FFE4CC]'
-                          }`}
-                        >
-                          <ArrowLeft className="w-4 h-4" />
-                        </button>
-                      ) : (
-                        <Search className="w-4 h-4 text-[#FF6A00] shrink-0 ml-1" />
-                      )}
-                      <input
-                        ref={searchInputRef}
-                        type="text"
-                        inputMode="search"
-                        enterKeyHint="search"
-                        data-no-autoscroll="true"
-                        size={1}
-                        value={searchQuery}
-                        onFocus={() => {
-                          setSearchFocused(true);
-                          if (typeof window !== 'undefined' && (window.scrollY !== 0 || window.scrollX !== 0)) {
-                            window.scrollTo(0, 0);
-                          }
-                        }}
-                        onBlur={() => {
-                          window.setTimeout(() => {
-                            setSearchFocused(false);
-                            if (typeof window !== 'undefined' && isFullscreen) {
-                              window.scrollTo(0, 0);
-                            }
-                          }, 180);
-                        }}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Para onde você vai?"
-                        aria-label="Para onde você vai?"
-                        className={`w-full flex-1 min-w-0 max-w-full bg-transparent text-sm font-semibold focus:outline-none ${
-                          isDarkTheme
-                            ? 'text-white placeholder:text-neutral-400'
-                            : 'text-neutral-900 placeholder:text-neutral-500'
-                        }`}
-                      />
-                      {searchLoading && (
-                        <Loader2 className="w-4 h-4 animate-spin text-[#FF6A00] shrink-0" />
-                      )}
-                      {!searchLoading && (searchQuery || searchFocused) && (
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={handleDismissSearch}
-                          aria-label={searchQuery ? 'Cancelar pesquisa e fechar teclado' : 'Fechar teclado'}
-                          title="Cancelar pesquisa"
-                          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
-                            isDarkTheme
-                              ? 'bg-white/10 text-neutral-200 hover:bg-white/20'
-                              : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'
-                          }`}
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </>
+                  <AddressSearchOverlay
+                    isDarkTheme={isDarkTheme}
+                    isFullscreen={isFullscreen}
+                    isOnline={isOnline}
+                    downloadedPacksCount={downloadedPacksCount}
+                    driverPosRef={driverPosRef}
+                    dismissSignal={searchDismissSignal}
+                    onSelect={handleSelectAddressSuggestion}
+                    onActiveChange={handleSearchActiveChange}
+                  />
                 )}
               </div>
             )}
