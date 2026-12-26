@@ -289,9 +289,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   const [ajustesPwdError, setAjustesPwdError] = useState<string | null>(null);
   const [ajustesPwdBusy, setAjustesPwdBusy] = useState(false);
   const [atendimentosResetTick, setAtendimentosResetTick] = useState(0);
-  const [sidebarOpen, setSidebarOpen] = useState(
-    () => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : false)
-  );
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mobileTabOpen, setMobileTabOpen] = useState(false);
   const sidebarRef = useRef<HTMLElement | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
@@ -310,11 +308,10 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         setAtendimentosResetTick((t) => t + 1);
       }
       setActiveTab(tab);
+      setSidebarOpen(false);
       if (fromMobile) {
         setMobileTabOpen(true);
         window.scrollTo({ top: 0 });
-      } else {
-        setSidebarOpen(false);
       }
     },
     [ajustesUnlocked]
@@ -1715,17 +1712,29 @@ export const AdmApp: React.FC<AdmAppProps> = ({
           />
           <div className="relative z-10 space-y-4">
           <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-white/75 backdrop-blur-md border border-white/70 shadow-sm">
-            <div className="min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#FF6A00] truncate">
-                {isSocio
-                  ? `Sócio · ${lockedCity || 'Cidade travada'}`
-                  : customSession && !customSession.isAdmin
-                  ? 'Colaborador'
-                  : 'Administrador'}
-              </p>
-              <h1 className="text-lg font-extrabold text-slate-900 truncate">
-                {admNome}
-              </h1>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                aria-expanded={sidebarOpen}
+                aria-label="Abrir Menu ADM"
+                title="Abrir Menu ADM"
+                className="w-10 h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white inline-flex items-center justify-center shadow-xs shrink-0 cursor-pointer transition-colors"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#FF6A00] truncate">
+                  {isSocio
+                    ? `Sócio · ${lockedCity || 'Cidade travada'}`
+                    : customSession && !customSession.isAdmin
+                    ? 'Colaborador'
+                    : 'Administrador'}
+                </p>
+                <h1 className="text-lg font-extrabold text-slate-900 truncate">
+                  {admNome}
+                </h1>
+              </div>
             </div>
             {pendingCadastrosCount > 0 && allowedTabs.includes('Cadastros') && (
               <button
@@ -1797,99 +1806,121 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         </div>
       )}
 
-      {/* Desktop Left Orange Sidebar with Menu ADM toggle + Tabs (lg+) */}
+      {/* Fundo escurecido ao abrir o Menu ADM */}
+      <div
+        aria-hidden="true"
+        onClick={() => setSidebarOpen(false)}
+        className={`fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-[1px] transition-opacity duration-200 ${
+          sidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
+      />
+
+      {/* Menu lateral em gaveta sobreposta (escondido por padrão em todas as páginas) */}
       <aside
         ref={sidebarRef}
-        className={`hidden lg:flex shrink-0 bg-[#FF6A00] text-white border-r border-[#E55F00] flex-col sticky top-12 h-[calc(100vh-3rem)] transition-all duration-200 z-30 ${
-          sidebarOpen ? 'w-56 shadow-lg' : 'w-14'
+        aria-hidden={!sidebarOpen}
+        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-[#FF6A00] text-white shadow-2xl flex flex-col transform transition-transform duration-200 ease-out ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full pointer-events-none'
         }`}
       >
-        <div className="p-2 border-b border-white/20">
+        <div className="px-4 py-3.5 border-b border-white/20 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-sm font-extrabold text-white truncate">Menu ADM</p>
+            <p className="text-[11px] font-medium text-white/90 truncate">
+              {admNome} ·{' '}
+              {isSocio
+                ? `Sócio (${lockedCity || 'Cidade travada'})`
+                : customSession && !customSession.isAdmin
+                ? 'Colaborador'
+                : 'Administrador'}
+            </p>
+          </div>
           <button
             type="button"
-            onClick={() => setSidebarOpen((prev) => !prev)}
-            aria-expanded={sidebarOpen}
-            aria-label={sidebarOpen ? 'Fechar Menu ADM' : 'Abrir Menu ADM'}
-            title={sidebarOpen ? 'Fechar Menu ADM' : 'Abrir Menu ADM'}
-            className="w-full h-10 px-2 rounded-lg bg-[#D95300] hover:bg-[#C24A00] text-white border border-white/30 text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Fechar Menu ADM"
+            title="Fechar Menu ADM"
+            className="w-9 h-9 rounded-lg bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
           >
-            <Menu className="w-4 h-4 shrink-0" />
-            {sidebarOpen && <span>Menu ADM</span>}
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        {sidebarOpen && (
-          <>
-            <div className="px-3.5 py-2.5 border-b border-white/20">
-              <p className="text-xs font-extrabold text-white truncate">{admNome}</p>
-              <p className="text-[10px] font-medium text-white/90 truncate">
-                {isSocio
-                  ? `Sócio · ${lockedCity || 'Cidade travada'}`
-                  : customSession && !customSession.isAdmin
-                  ? 'Colaborador'
-                  : 'Administrador'}
-              </p>
-            </div>
-
-            <nav
-              className="flex-1 overflow-y-auto flex flex-col gap-1 p-2.5"
-              aria-label="Menu Administrativo"
-            >
-              {allowedTabs.map((tab) => {
-                const isActive = activeTab === tab;
-                const isAtendimentos = tab === 'Atendimentos';
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => handleSelectAdmTab(tab, false)}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-extrabold text-left transition-colors whitespace-nowrap cursor-pointer ${
-                      isActive
-                        ? isAtendimentos
-                          ? 'bg-white text-[#FF6A00] shadow-sm ring-2 ring-white'
-                          : 'bg-[#C24A00] text-white ring-1 ring-white/80 shadow-xs'
-                        : isAtendimentos
-                        ? 'bg-white/20 text-white ring-1 ring-white/70 hover:bg-white hover:text-[#FF6A00]'
-                        : 'text-white/95 hover:bg-white/15 hover:text-white'
-                    }`}
-                  >
-                    {TAB_ICON_MAP[tab]}
-                    <span className="truncate flex-1">{tab}</span>
-                    {tab === 'Cadastros' && pendingCadastrosCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-black leading-none shadow-xs">
-                        {pendingCadastrosCount}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-          </>
-        )}
+        <nav
+          className="flex-1 overflow-y-auto flex flex-col gap-1 p-3"
+          aria-label="Menu Administrativo"
+        >
+          {allowedTabs.map((tab) => {
+            const isActive = activeTab === tab;
+            const isAtendimentos = tab === 'Atendimentos';
+            return (
+              <button
+                key={tab}
+                type="button"
+                tabIndex={sidebarOpen ? 0 : -1}
+                onClick={() =>
+                  handleSelectAdmTab(
+                    tab,
+                    typeof window !== 'undefined' && window.innerWidth < 1024
+                  )
+                }
+                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-extrabold text-left transition-colors whitespace-nowrap cursor-pointer ${
+                  isActive
+                    ? isAtendimentos
+                      ? 'bg-white text-[#FF6A00] shadow-sm ring-2 ring-white'
+                      : 'bg-[#C24A00] text-white ring-1 ring-white/80 shadow-xs'
+                    : isAtendimentos
+                    ? 'bg-white/20 text-white ring-1 ring-white/70 hover:bg-white hover:text-[#FF6A00]'
+                    : 'text-white/95 hover:bg-white/15 hover:text-white'
+                }`}
+              >
+                {TAB_ICON_MAP[tab]}
+                <span className="truncate flex-1">{tab}</span>
+                {tab === 'Cadastros' && pendingCadastrosCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-black leading-none shadow-xs">
+                    {pendingCadastrosCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
       </aside>
 
-      {/* Main Content Area (no celular abre em tela inteira ao clicar na aba; no desktop fica sempre visível) */}
+      {/* Main Content Area — usa toda a largura da tela quando o menu está fechado */}
       <section
         className={`${
           mobileTabOpen ? 'block' : 'hidden lg:block'
-        } flex-1 min-w-0 w-full max-w-7xl mx-auto p-3 sm:p-5 lg:p-6 space-y-4 sm:space-y-5 overflow-x-hidden`}
+        } flex-1 min-w-0 w-full p-3 sm:p-5 lg:p-6 space-y-4 sm:space-y-5 overflow-x-hidden`}
       >
-        {/* Barra limpa de retorno para as abas no celular */}
-        <div className="lg:hidden flex items-center gap-2.5 pb-2 border-b border-[#FFD6BA]">
-          <button
-            type="button"
-            onClick={() => {
-              setMobileTabOpen(false);
-              window.scrollTo({ top: 0 });
-            }}
-            className="min-h-[42px] px-3 rounded-xl bg-white border border-[#FFD6BA] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs shrink-0 cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span>Abas</span>
-          </button>
-          <div className="min-w-0 flex-1 flex items-center gap-2 text-slate-900">
-            <span className="text-[#FF6A00] shrink-0">{TAB_ICON_MAP[activeTab]}</span>
-            <span className="text-sm font-extrabold truncate">{activeTab}</span>
+        {/* Barra superior com botão ☰ visível em todas as páginas do Admin */}
+        <div className="flex items-center justify-between gap-2.5 pb-2 border-b border-[#FFD6BA]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-expanded={sidebarOpen}
+              aria-label="Abrir Menu ADM"
+              title="Abrir Menu ADM"
+              className="h-10 w-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white inline-flex items-center justify-center shadow-sm shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6A00] focus-visible:ring-offset-2"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileTabOpen(false);
+                window.scrollTo({ top: 0 });
+              }}
+              className="lg:hidden min-h-[40px] px-3 rounded-xl bg-white border border-[#FFD6BA] hover:bg-[#FFF0E6] text-[#FF6A00] text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>Abas</span>
+            </button>
+            <div className="min-w-0 flex-1 flex items-center gap-2 text-slate-900">
+              <span className="text-[#FF6A00] shrink-0">{TAB_ICON_MAP[activeTab]}</span>
+              <span className="text-sm font-extrabold truncate">{activeTab}</span>
+            </div>
           </div>
         </div>
         {isSocio && lockedCity && (
