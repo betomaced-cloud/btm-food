@@ -31,7 +31,6 @@ import {
   resolveCityToOfflineRegion,
 } from '../lib/offline-map-packs.ts';
 import {
-  GPS_FEMALE_VOICE_PROFILES,
   type GpsFemaleVoiceStyle,
   type GpsVoicePackConfig,
   installOfflineFemaleVoicePack,
@@ -110,33 +109,23 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
     setVoiceSampleError(null);
   }, [open]);
 
-  const selectedVoiceValue: GpsFemaleVoiceStyle | 'lendario' | 'ze_comeia' =
-    voiceConfig.driverPersona === 'lendario'
-      ? 'lendario'
-      : voiceConfig.driverPersona === 'ze_comeia'
-      ? 'ze_comeia'
-      : voiceConfig.style;
+  const selectedVoiceValue: 'padrao' | 'lendario' =
+    voiceConfig.driverPersona === 'lendario' ? 'lendario' : 'padrao';
 
   const handleSelectDriverVoice = (value: string) => {
     setVoiceSampleError(null);
     if (value === 'lendario') {
       const next = setDriverGpsVoicePersona('lendario');
       setVoiceConfig(next);
+      void handleTestDriverVoice('lendario', next.style);
       return;
     }
-    if (value === 'ze_comeia') {
-      const next = setDriverGpsVoicePersona('ze_comeia');
-      setVoiceConfig(next);
-      return;
-    }
-    const styleKey: GpsFemaleVoiceStyle =
-      value === 'sofia' || value === 'ana' ? value : 'clara';
-    const next = installOfflineFemaleVoicePack(styleKey);
+    const next = installOfflineFemaleVoicePack('clara');
     setVoiceConfig(next);
   };
 
   const handleTestDriverVoice = async (
-    persona?: 'padrao' | 'lendario' | 'ze_comeia',
+    persona?: 'padrao' | 'lendario',
     style?: GpsFemaleVoiceStyle
   ) => {
     setVoiceSampleError(null);
@@ -406,15 +395,8 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
               aria-label="Voz do GPS"
               className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs sm:text-sm font-bold text-neutral-800 focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/20 cursor-pointer"
             >
-              {(Object.keys(GPS_FEMALE_VOICE_PROFILES) as GpsFemaleVoiceStyle[]).map(
-                (styleKey) => (
-                  <option key={styleKey} value={styleKey}>
-                    {GPS_FEMALE_VOICE_PROFILES[styleKey].name}
-                  </option>
-                )
-              )}
-              <option value="lendario">Lendário (Offline)</option>
-              <option value="ze_comeia">Zé Comeia</option>
+              <option value="padrao">Padrão</option>
+              <option value="lendario">Lendário</option>
             </select>
 
             <button

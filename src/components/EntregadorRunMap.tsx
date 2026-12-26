@@ -50,7 +50,6 @@ import { isValidNonZeroCoords } from '../lib/geo-validation.ts';
 import { canDriverSeeCustomerName } from '../lib/delivery-pin.ts';
 import {
   type DriverGpsVoicePersona,
-  GPS_FEMALE_VOICE_PROFILES,
   GPS_VOICE_CONFIG_EVENT,
   type GpsFemaleVoiceStyle,
   type GpsVoicePackConfig,
@@ -66,7 +65,6 @@ import {
   setDriverGpsVoicePersona,
   speakDriverVoiceSample,
   speakFemaleGpsInstruction,
-  speakFemaleVoiceSample,
   speakLendarioDriverEvent,
   speakZeComeiaGpsEvent,
   stopGpsVoiceSpeech,
@@ -1831,18 +1829,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     void handlePlayVoiceSample(persona, updated.style);
   };
 
-  const handleSelectVoiceStyle = (style: GpsFemaleVoiceStyle) => {
-    const updated = saveGpsVoiceConfig({
-      enabled: true,
-      driverPersona: 'padrao',
-      style,
-      packInstalled: true,
-      installedAt: new Date().toISOString(),
-    });
-    setVoiceConfig(updated);
-    speakFemaleVoiceSample(style);
-  };
-
   const speedKmh = useMemo(() => {
     if (typeof driverSpeed === 'number' && Number.isFinite(driverSpeed) && driverSpeed > 0.3) {
       return Math.round(driverSpeed * 3.6);
@@ -2262,7 +2248,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           </div>
         )}
 
-        {/* Painel rápido de Voz do GPS (Padrão / Zé Comeia — exclusivo do entregador) */}
+        {/* Painel rápido de Voz do GPS (Padrão / Lendário — exclusivo do entregador) */}
         {!cleanMapMode && voicePanelOpen && (
           <div
             className={`absolute bottom-16 left-3 right-3 sm:left-auto sm:right-3 sm:w-80 z-30 rounded-2xl shadow-2xl border-2 p-3.5 space-y-3 ${
@@ -2283,9 +2269,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                   }`}
                 >
                   {isLendarioVoice
-                    ? 'Lendário ativo · 19 áudios locais offline'
-                    : isZeComeiaVoice
-                    ? 'Zé Comeia ativo · Voz de personagem caipira'
+                    ? 'Lendário ativo · áudios offline no app'
                     : `${getActiveFemaleVoiceSummary().voiceName} · Padrão offline`}
                 </p>
               </div>
@@ -2299,28 +2283,28 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
               </button>
             </div>
 
-            {/* Seletor principal: Voz do entregador (Padrão / Lendário / Zé Comeia) */}
-            <div className="grid grid-cols-3 gap-1.5">
+            {/* Seletor principal: apenas Padrão e Lendário ocupando toda a largura */}
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => handleSelectVoicePersona('padrao')}
-                className={`h-10 rounded-xl border text-[11px] font-black transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                  !isLendarioVoice && !isZeComeiaVoice
+                className={`h-11 w-full rounded-xl border text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                  !isLendarioVoice
                     ? 'bg-[#FF6A00] border-[#FF6A00] text-white shadow-sm'
                     : isDarkTheme
                     ? 'bg-white/5 border-white/15 text-neutral-100 hover:bg-white/10'
                     : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-900 hover:bg-[#FFEEE2]'
                 }`}
               >
-                {!isLendarioVoice && !isZeComeiaVoice && (
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                {!isLendarioVoice && (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
                 )}
                 <span>Padrão</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectVoicePersona('lendario')}
-                className={`h-10 rounded-xl border text-[11px] font-black transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                className={`h-11 w-full rounded-xl border text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                   isLendarioVoice
                     ? 'bg-[#FF6A00] border-[#FF6A00] text-white shadow-sm'
                     : isDarkTheme
@@ -2329,102 +2313,11 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                 }`}
               >
                 {isLendarioVoice && (
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
                 )}
                 <span>Lendário</span>
               </button>
-              <button
-                type="button"
-                onClick={() => handleSelectVoicePersona('ze_comeia')}
-                className={`h-10 rounded-xl border text-[11px] font-black transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                  isZeComeiaVoice
-                    ? 'bg-[#FF6A00] border-[#FF6A00] text-white shadow-sm'
-                    : isDarkTheme
-                    ? 'bg-white/5 border-white/15 text-neutral-100 hover:bg-white/10'
-                    : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-900 hover:bg-[#FFEEE2]'
-                }`}
-              >
-                {isZeComeiaVoice && (
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>Zé Comeia</span>
-              </button>
             </div>
-
-            {isLendarioVoice ? (
-              <div
-                className={`rounded-xl px-3 py-2.5 border text-[11px] leading-snug ${
-                  isDarkTheme
-                    ? 'bg-white/5 border-[#FF6A00]/40 text-neutral-200'
-                    : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-700'
-                }`}
-              >
-                <p className="font-black text-[#FF6A00] mb-0.5">
-                  Voz do Lendário ativada
-                </p>
-                <p className="font-medium">
-                  Pacote com 19 áudios salvos dentro do app para entregas e GPS, funcionando até sem internet.
-                </p>
-              </div>
-            ) : isZeComeiaVoice ? (
-              <div
-                className={`rounded-xl px-3 py-2.5 border text-[11px] leading-snug ${
-                  isDarkTheme
-                    ? 'bg-white/5 border-[#FF6A00]/40 text-neutral-200'
-                    : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-700'
-                }`}
-              >
-                <p className="font-black text-[#FF6A00] mb-0.5">
-                  Voz do Zé Comeia ativada
-                </p>
-                <p className="font-medium">
-                  Voz humana caipira do interior, animada e com fome durante toda a rota.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                {(Object.keys(GPS_FEMALE_VOICE_PROFILES) as GpsFemaleVoiceStyle[]).map(
-                  (styleKey) => {
-                    const prof = GPS_FEMALE_VOICE_PROFILES[styleKey];
-                    const selected = voiceConfig.style === styleKey;
-                    return (
-                      <button
-                        key={styleKey}
-                        type="button"
-                        onClick={() => handleSelectVoiceStyle(styleKey)}
-                        className={`w-full text-left rounded-xl px-3 py-2 border transition-all cursor-pointer flex items-center justify-between gap-2 ${
-                          selected
-                            ? 'bg-[#FF6A00] border-[#FF6A00] text-white'
-                            : isDarkTheme
-                            ? 'bg-white/5 border-white/10 text-neutral-100 hover:bg-white/10'
-                            : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-900 hover:bg-[#FFEEE2]'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-black leading-tight truncate">
-                            {prof.name}
-                          </p>
-                          <p
-                            className={`text-[10px] font-medium truncate ${
-                              selected
-                                ? 'text-white/90'
-                                : isDarkTheme
-                                ? 'text-neutral-300'
-                                : 'text-neutral-600'
-                            }`}
-                          >
-                            {prof.subtitle}
-                          </p>
-                        </div>
-                        {selected && (
-                          <CheckCircle2 className="w-4 h-4 text-white shrink-0" />
-                        )}
-                      </button>
-                    );
-                  }
-                )}
-              </div>
-            )}
 
             {voiceSampleError && (
               <p className="text-[11px] font-bold text-red-500 leading-snug">
