@@ -378,10 +378,10 @@ export function resolveDeliveryModeSwitchStatus(
     }
   }
   return {
-    ultimaTrocaEntregaEm: rec.ultimaTrocaEm,
+    ultimaTrocaEntregaEm: null,
     proximaTrocaEntregaEm: null,
     proximaTrocaEntregaTexto: null,
-    podeTrocarEntregaHoje: false,
+    podeTrocarEntregaHoje: true,
   };
 }
 

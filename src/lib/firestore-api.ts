@@ -122,6 +122,7 @@ import {
   generateRandomBtmPixKey,
   getAvailableDriversForStore,
   isEmailLikePixKey,
+  LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS,
   LOJA_DELIVERY_SWITCH_COOLDOWN_MS,
   formatDeliverySwitchUnlockLabel,
   getDriverVehicleDisplayLabel,
@@ -5690,9 +5691,11 @@ export async function executeFirestoreApi<T = unknown>(
       delete patch.coberturaEntregaKm;
       delete patch.ultimaTrocaEntregaEm;
       delete patch.proximaTrocaEntregaEm;
+      delete patch.proximaTrocaEntregaMs;
       delete patch.proximaTrocaEntregaTexto;
       delete patch.podeTrocarEntregaHoje;
       delete patch.resetTrocaEntregaTrava;
+      delete patch.admBypassDeliveryLock;
     } else if ('bloqueadaAdm' in patch || 'bloqueado' in patch) {
       const nextBlocked = Boolean(
         'bloqueadaAdm' in patch ? patch.bloqueadaAdm : patch.bloqueado
@@ -5721,10 +5724,14 @@ export async function executeFirestoreApi<T = unknown>(
     }
     const admResettingDeliveryCooldown =
       caller.isAdm && body.resetTrocaEntregaTrava === true;
+    const admBypassDeliveryLock =
+      caller.isAdm && body.admBypassDeliveryLock === true;
     delete patch.resetTrocaEntregaTrava;
+    delete patch.admBypassDeliveryLock;
     if (admResettingDeliveryCooldown) {
       patch.ultimaTrocaEntregaEm = null;
       patch.proximaTrocaEntregaEm = null;
+      patch.proximaTrocaEntregaMs = null;
       patch.proximaTrocaEntregaTexto = null;
       patch.podeTrocarEntregaHoje = true;
     }
@@ -5739,19 +5746,19 @@ export async function executeFirestoreApi<T = unknown>(
         const nextOwn = Boolean(patch.usaEntregadorProprio);
         const currentOwn = Boolean(found.data.usaEntregadorProprio);
         patch.usaEntregadorProprio = nextOwn;
-        if (nextOwn !== currentOwn && !caller.isAdm) {
-          const cooldown = getLojaDeliverySwitchCooldown(found.data, Date.now());
+        if (nextOwn !== currentOwn && !admBypassDeliveryLock) {
+          const nowMs = Date.now();
+          const cooldown = getLojaDeliverySwitchCooldown(found.data, nowMs);
           if (cooldown.locked) {
             throw new Error(
-              cooldown.requiresAdmRelease
-                ? 'Período de 36 horas encerrado. Para trocar o modo de entrega novamente, peça liberação ao ADM.'
-                : `Troca travada por 36 horas! Faltam ${cooldown.remainingLabel} (até ${cooldown.nextAllowedLabel}).`
+              `Troca travada! Liberado em ${cooldown.remainingLabel} (em ${cooldown.nextAllowedLabel}). Só o ADM pode liberar antes das ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas.`
             );
           }
-          const switchedAtMs = Date.now();
+          const switchedAtMs = nowMs;
           const unlockAtMs = switchedAtMs + LOJA_DELIVERY_SWITCH_COOLDOWN_MS;
           patch.ultimaTrocaEntregaEm = new Date(switchedAtMs).toISOString();
           patch.proximaTrocaEntregaEm = new Date(unlockAtMs).toISOString();
+          patch.proximaTrocaEntregaMs = unlockAtMs;
           patch.proximaTrocaEntregaTexto = formatDeliverySwitchUnlockLabel(unlockAtMs);
           patch.podeTrocarEntregaHoje = false;
         }
@@ -6020,6 +6027,7 @@ export async function executeFirestoreApi<T = unknown>(
     await putDoc('lojas', found.docId, {
       ultimaTrocaEntregaEm: null,
       proximaTrocaEntregaEm: null,
+      proximaTrocaEntregaMs: null,
       proximaTrocaEntregaTexto: null,
       podeTrocarEntregaHoje: true,
     });
@@ -6033,6 +6041,7 @@ export async function executeFirestoreApi<T = unknown>(
         ...found.data,
         ultimaTrocaEntregaEm: null,
         proximaTrocaEntregaEm: null,
+        proximaTrocaEntregaMs: null,
         proximaTrocaEntregaTexto: null,
         podeTrocarEntregaHoje: true,
       },

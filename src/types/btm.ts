@@ -458,6 +458,7 @@ export interface Loja {
   usaEntregadorProprio?: boolean;
   ultimaTrocaEntregaEm?: string | null;
   proximaTrocaEntregaEm?: string | null;
+  proximaTrocaEntregaMs?: number | null;
   proximaTrocaEntregaTexto?: string | null;
   podeTrocarEntregaHoje?: boolean;
   limitePesoKg?: number | null;
@@ -585,7 +586,10 @@ export function formatDeliverySwitchRemainingLabel(remainingMs: number): string 
 
 export function getLojaDeliverySwitchCooldown(
   loja:
-    | Pick<Loja, 'ultimaTrocaEntregaEm' | 'proximaTrocaEntregaEm'>
+    | Pick<
+        Loja,
+        'ultimaTrocaEntregaEm' | 'proximaTrocaEntregaEm' | 'proximaTrocaEntregaMs'
+      >
     | null
     | undefined,
   nowMs: number = Date.now()
@@ -600,6 +604,12 @@ export function getLojaDeliverySwitchCooldown(
       nextAllowedLabel: null,
     };
   }
+  const proximaMsNum =
+    typeof loja.proximaTrocaEntregaMs === 'number' &&
+    Number.isFinite(loja.proximaTrocaEntregaMs) &&
+    loja.proximaTrocaEntregaMs > 0
+      ? loja.proximaTrocaEntregaMs
+      : Number.NaN;
   const ultimaMs = loja.ultimaTrocaEntregaEm
     ? Date.parse(loja.ultimaTrocaEntregaEm)
     : Number.NaN;
@@ -608,7 +618,9 @@ export function getLojaDeliverySwitchCooldown(
     : Number.NaN;
 
   let nextAllowedMs = Number.NaN;
-  if (Number.isFinite(ultimaMs) && ultimaMs > 0) {
+  if (Number.isFinite(proximaMsNum)) {
+    nextAllowedMs = proximaMsNum;
+  } else if (Number.isFinite(ultimaMs) && ultimaMs > 0) {
     nextAllowedMs = ultimaMs + LOJA_DELIVERY_SWITCH_COOLDOWN_MS;
   } else if (Number.isFinite(proximaStoredMs) && proximaStoredMs > 0) {
     nextAllowedMs = proximaStoredMs;
@@ -627,12 +639,12 @@ export function getLojaDeliverySwitchCooldown(
 
   if (nowMs >= nextAllowedMs) {
     return {
-      locked: true,
-      requiresAdmRelease: true,
+      locked: false,
+      requiresAdmRelease: false,
       remainingMs: 0,
       remainingLabel: '',
-      nextAllowedIso: new Date(nextAllowedMs).toISOString(),
-      nextAllowedLabel: formatDeliverySwitchUnlockLabel(nextAllowedMs),
+      nextAllowedIso: null,
+      nextAllowedLabel: null,
     };
   }
 

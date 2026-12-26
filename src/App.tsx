@@ -9299,12 +9299,25 @@ const BtmfoodWorkspace: React.FC = () => {
                 onUpdateLojaConfig={async (id, payload) => {
                   setBusy(true);
                   try {
-                    await apiFetch(`/api/lojas/${id}`, {
+                    const updated = await apiFetch<Loja>(`/api/lojas/${id}`, {
                       method: 'PATCH',
                       body: JSON.stringify(payload),
                     });
+                    if (updated && typeof updated === 'object' && Number(updated.id) === id) {
+                      setData((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              lojas: prev.lojas.map((l) =>
+                                l.id === id ? { ...l, ...updated } : l
+                              ),
+                            }
+                          : prev
+                      );
+                    }
                     await refreshAll();
                     notify('ok', 'Configuração da loja atualizada!');
+                    return updated;
                   } finally {
                     setBusy(false);
                   }

@@ -5948,9 +5948,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                           }`}
                         >
                           {deliveryCooldown.locked
-                            ? deliveryCooldown.requiresAdmRelease
-                              ? 'Aguardando liberação'
-                              : `Faltam ${deliveryCooldown.remainingLabel}`
+                            ? `Faltam ${deliveryCooldown.remainingLabel}`
                             : 'Liberada'}
                         </span>
                       </button>

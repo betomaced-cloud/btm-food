@@ -378,7 +378,7 @@ service cloud.firestore {
     function isValidLoja(data) {
       return (isAdmin() && isSentinel(data)) || (
         data.keys().hasAll(['id', 'nome']) &&
-        data.keys().size() <= 115 &&
+        data.keys().size() <= 120 &&
         (data.id is int || isStrLen(data.id, 1, 64)) &&
         isStrLen(data.nome, 1, 160) &&
         isOptStrLen(data, 'proprietarioNome', 160) &&
@@ -393,6 +393,12 @@ service cloud.firestore {
         isOptBool(data, 'online') &&
         isOptBool(data, 'ativa') &&
         isOptBool(data, 'abertaForaDoHorario') &&
+        isOptBool(data, 'usaEntregadorProprio') &&
+        isOptTsOrStr(data, 'ultimaTrocaEntregaEm', 64) &&
+        isOptTsOrStr(data, 'proximaTrocaEntregaEm', 64) &&
+        isOptNumber(data, 'proximaTrocaEntregaMs') &&
+        isOptStrLen(data, 'proximaTrocaEntregaTexto', 80) &&
+        isOptBool(data, 'podeTrocarEntregaHoje') &&
         isOptNumber(data, 'onlineHeartbeatMs') &&
         isOptNumber(data, 'inatividadeMinutos') &&
         isOptNumber(data, 'inatividadeAteMs') &&
@@ -408,6 +414,41 @@ service cloud.firestore {
         isOptNumber(data, 'ultimoPedidoLiquidadoId') &&
         isOptListMax(data, 'cardapio', 300) &&
         isOptListMax(data, 'produtos', 300)
+      );
+    }
+
+    function isValidOwnerDeliveryModeUpdate() {
+      return (
+        (('usaEntregadorProprio' in existing() && existing().usaEntregadorProprio == true) ==
+          ('usaEntregadorProprio' in incoming() && incoming().usaEntregadorProprio == true)) &&
+        !incoming().diff(existing()).affectedKeys().hasAny([
+          'ultimaTrocaEntregaEm',
+          'proximaTrocaEntregaEm',
+          'proximaTrocaEntregaMs',
+          'proximaTrocaEntregaTexto',
+          'podeTrocarEntregaHoje'
+        ])
+      ) || (
+        (('usaEntregadorProprio' in existing() && existing().usaEntregadorProprio == true) !=
+          ('usaEntregadorProprio' in incoming() && incoming().usaEntregadorProprio == true)) &&
+        (
+          !('proximaTrocaEntregaMs' in existing()) ||
+          existing().proximaTrocaEntregaMs == null ||
+          (
+            (existing().proximaTrocaEntregaMs is int || existing().proximaTrocaEntregaMs is float) &&
+            request.time.toMillis() >= existing().proximaTrocaEntregaMs
+          )
+        ) &&
+        ('proximaTrocaEntregaMs' in incoming()) &&
+        (incoming().proximaTrocaEntregaMs is int || incoming().proximaTrocaEntregaMs is float) &&
+        incoming().proximaTrocaEntregaMs >= request.time.toMillis() + 129300000 &&
+        incoming().proximaTrocaEntregaMs <= request.time.toMillis() + 129900000 &&
+        ('podeTrocarEntregaHoje' in incoming()) &&
+        incoming().podeTrocarEntregaHoje == false &&
+        ('ultimaTrocaEntregaEm' in incoming()) &&
+        isStrLen(incoming().ultimaTrocaEntregaEm, 10, 64) &&
+        ('proximaTrocaEntregaEm' in incoming()) &&
+        isStrLen(incoming().proximaTrocaEntregaEm, 10, 64)
       );
     }
 
@@ -1102,6 +1143,7 @@ service cloud.firestore {
         (
           isLojaOwner(existing()) &&
           !incoming().diff(existing()).affectedKeys().hasAny(['id', 'saldoReceber', 'saldoDevedor', 'totalPago', 'aprovado', 'aprovadoAdm', 'bloqueado', 'bloqueadaAdm']) &&
+          isValidOwnerDeliveryModeUpdate() &&
           (!('bloqueadaAdm' in existing()) || existing().bloqueadaAdm != true || !('ativa' in incoming()) || incoming().ativa == false) &&
           (!('bloqueado' in existing()) || existing().bloqueado != true || !('ativa' in incoming()) || incoming().ativa == false)
         ) ||
