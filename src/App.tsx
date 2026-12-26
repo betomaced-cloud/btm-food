@@ -133,7 +133,12 @@ import { CepAddressInput } from './components/CepAddressFields.tsx';
 import { AddressPinMap, PinCoords } from './components/AddressPinMap.tsx';
 import { NativeGoogleAuthBridge } from './components/NativeGoogleAuthBridge.tsx';
 import { isNativeGoogleAuthBridgePage } from './lib/native-google-custom-tab.ts';
-import { findPortalTargetByEmail } from './lib/firestore-api.ts';
+import {
+  buildPortalScopedAuthEmail,
+  findPortalTargetByEmail,
+  isPortalScopedAuthEmail,
+  tryLinkStoreByOwnerContact,
+} from './lib/firestore-api.ts';
 import { isValidNonZeroCoords } from './lib/geo-validation.ts';
 import { validateStoreLogoImage } from './lib/logo-moderation.ts';
 import {
@@ -209,6 +214,7 @@ import {
   type MaintenanceConfig,
 } from './lib/maintenance-regions.ts';
 import {
+  getLastLojasLoadError,
   loadBootstrapFromFirestore,
   loadPublicCatalogFromFirestore,
   sanitizeBootstrapForPortal,
@@ -594,6 +600,7 @@ const BtmfoodWorkspace: React.FC = () => {
   const [fetching, setFetching] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [lojasLoadError, setLojasLoadError] = useState<string | null>(null);
   const [usingFallbackData, setUsingFallbackData] = useState(false);
 
   const activeRoutePortal: AppMode = dedicatedApp ?? 'CLIENTE';
@@ -1614,8 +1621,12 @@ const BtmfoodWorkspace: React.FC = () => {
       };
       const scoped = scopeForActivePortal(normalized);
       const merged = applyOfflineQueueToBootstrap(scoped, readOfflineQueue());
+      const loadErr = getLastLojasLoadError();
       setData(merged);
       setBootstrapError(null);
+      setLojasLoadError(
+        loadErr && merged.lojas.length === 0 ? loadErr : null
+      );
       setUsingFallbackData(false);
       writePersistentBootstrapCache(merged);
     } catch {
@@ -1630,6 +1641,7 @@ const BtmfoodWorkspace: React.FC = () => {
           : EMPTY_BOOTSTRAP_FALLBACK
       );
       setBootstrapError(null);
+      setLojasLoadError('Não consegui carregar sua loja, tenta de novo');
       setUsingFallbackData(false);
     } finally {
       setFetching(false);
@@ -3448,10 +3460,21 @@ const BtmfoodWorkspace: React.FC = () => {
 
     const matched = lojasList.filter((l) => {
       if (customSession.targetId && l.id === customSession.targetId) return true;
+      const rawL = l as unknown as { uid?: string; authUid?: string; authEmail?: string };
       const lEmail = (l.email || '').trim().toLowerCase();
+      const lAuthEmail = (rawL.authEmail || '').trim().toLowerCase();
       const lOwner = String(l.id_dono || '').trim();
+      const lUid = String(rawL.uid || '').trim();
+      const lAuthUid = String(rawL.authUid || '').trim();
+      const lScopedAlias = lEmail
+        ? buildPortalScopedAuthEmail(lEmail, 'LOJA').toLowerCase()
+        : '';
       if (lEmail && ownerKeys.has(lEmail)) return true;
-      if (lOwner && ownerKeys.has(lOwner)) return true;
+      if (lAuthEmail && ownerKeys.has(lAuthEmail)) return true;
+      if (lScopedAlias && ownerKeys.has(lScopedAlias)) return true;
+      if (lOwner && (ownerKeys.has(lOwner) || ownerKeys.has(lOwner.toLowerCase()))) return true;
+      if (lUid && ownerKeys.has(lUid)) return true;
+      if (lAuthUid && ownerKeys.has(lAuthUid)) return true;
       return false;
     });
 
@@ -9288,6 +9311,26 @@ const BtmfoodWorkspace: React.FC = () => {
                 onOpenSupport={(nome) =>
                   setSupportModal({ open: true, origem: 'LOJA', nome })
                 }
+                loadError={lojasLoadError}
+                onSignOut={handleSignOutAll}
+                onStartStoreSignup={async () => {
+                  const prefillEmail =
+                    activeUserEmail && !isPortalScopedAuthEmail(activeUserEmail)
+                      ? activeUserEmail
+                      : '';
+                  await handleSignOutAll({ bypassActiveOrderCheck: true });
+                  setSelectedPortal('LOJA');
+                  setPortalAuthView('cadastro');
+                  if (prefillEmail) {
+                    setSignupForm((f) => ({ ...f, email: prefillEmail }));
+                  }
+                }}
+                onRefreshSession={async () => {
+                  setLojasLoadError(null);
+                  await refreshVerificationStatus();
+                  await refreshAll();
+                }}
+                onTryLinkStore={tryLinkStoreByOwnerContact}
               />
               ))}
 

@@ -44,7 +44,10 @@ import {
   persistExpiredLojasToFirestore,
 } from './loja-presence.ts';
 import { isRegisteredAdmInFirestore } from './firestore-adm.ts';
-import { isSensitiveConfigKeyForNonAdm } from './firestore-bootstrap.ts';
+import {
+  ensureUserPortalLink,
+  isSensitiveConfigKeyForNonAdm,
+} from './firestore-bootstrap.ts';
 import {
   recordRegisteredAccountEmail,
 } from './firestore-account-lookup.ts';
@@ -373,9 +376,66 @@ export async function checkDuplicateInPortalCollection(params: {
   return { duplicate: false };
 }
 
+function normalizeOwnerPhoneDigits(value: unknown): string {
+  const digits = String(value ?? '').replace(/\D+/g, '');
+  if (digits.length > 11 && digits.startsWith('55')) {
+    return digits.slice(2);
+  }
+  return digits;
+}
+
+function maskEmailForHint(email: string): string {
+  const clean = email.trim().toLowerCase();
+  const at = clean.indexOf('@');
+  if (at <= 1) return clean;
+  const local = clean.slice(0, at);
+  const domain = clean.slice(at + 1);
+  return `${local.slice(0, 2)}***@${domain}`;
+}
+
+async function tryAutoRelinkLojaDoc(
+  docId: string,
+  lojaId: number,
+  raw: Record<string, unknown>,
+  curUid: string,
+  emailNorm: string
+): Promise<boolean> {
+  if (!curUid && !emailNorm) return false;
+  const realEmail =
+    emailNorm && !isPortalScopedAuthEmail(emailNorm) ? emailNorm : '';
+  const patch: Record<string, unknown> = {};
+  if (curUid) {
+    if (!String(raw.uid || '').trim()) patch.uid = curUid;
+    if (!String(raw.authUid || '').trim()) patch.authUid = curUid;
+    if (!String(raw.id_dono || '').trim()) patch.id_dono = curUid;
+  }
+  if (realEmail && !String(raw.authEmail || '').trim()) {
+    patch.authEmail = realEmail;
+  }
+  let docUpdated = Object.keys(patch).length === 0;
+  if (!docUpdated) {
+    try {
+      await updateDoc(doc(db, 'lojas', docId), {
+        ...patch,
+        updatedAt: serverTimestamp(),
+      });
+      docUpdated = true;
+    } catch {
+      // Se a regra bloquear (ex: e-mail ainda não verificado ou vínculo apenas por telefone),
+      // nunca apaga nem sobrescreve nada.
+      docUpdated = false;
+    }
+  }
+  if (docUpdated) {
+    void ensureUserPortalLink('LOJA', lojaId);
+  }
+  return docUpdated;
+}
+
 export async function findPortalTargetByEmail(
   portal: ScopedAccountPortal,
-  email: string
+  email: string,
+  options?: { phone?: string | null }
 ): Promise<{
   id: number;
   nome: string;
@@ -385,7 +445,9 @@ export async function findPortalTargetByEmail(
 } | null> {
   const emailNorm = String(email ?? '').trim().toLowerCase();
   const curUid = auth.currentUser?.uid?.trim() || '';
-  if (!emailNorm && !curUid) return null;
+  const curAuthEmail = String(auth.currentUser?.email ?? '').trim().toLowerCase();
+  let phoneDigits = normalizeOwnerPhoneDigits(options?.phone);
+  if (!emailNorm && !curUid && phoneDigits.length < 10) return null;
   const colName = getPortalCollectionName(portal);
 
   const extractProfile = (
@@ -442,24 +504,297 @@ export async function findPortalTargetByEmail(
     }
   }
 
-  if (!emailNorm) return null;
+  // Para LOJA: busca também por /users/{uid}.portals.LOJA, uid/authUid/id_dono, alias de portal e telefone
+  if (portal === 'LOJA' && curUid) {
+    let linkedLojaId = 0;
+    try {
+      const userSnap = await getDoc(doc(db, 'users', curUid));
+      if (userSnap.exists()) {
+        const uData = userSnap.data() as Record<string, unknown>;
+        const portalsObj = uData.portals as Record<string, unknown> | undefined;
+        const candidateId = Number(
+          portalsObj?.LOJA ?? (uData.portal === 'LOJA' ? uData.targetId : 0)
+        );
+        if (Number.isInteger(candidateId) && candidateId > 0) {
+          linkedLojaId = candidateId;
+        }
+        if (phoneDigits.length < 10) {
+          phoneDigits = normalizeOwnerPhoneDigits(
+            uData.telefone || uData.phone || uData.whatsapp
+          );
+        }
+      }
+    } catch {
+      // segue para busca na coleção lojas
+    }
+
+    if (linkedLojaId > 0) {
+      try {
+        const directSnap = await getDoc(doc(db, 'lojas', String(linkedLojaId)));
+        if (directSnap.exists() && !isSentinelData(directSnap.id, directSnap.data())) {
+          const raw = directSnap.data() as Record<string, unknown>;
+          const found = extractProfile(directSnap.id, raw);
+          if (found) {
+            void tryAutoRelinkLojaDoc(
+              directSnap.id,
+              found.id,
+              raw,
+              curUid,
+              emailNorm || curAuthEmail
+            );
+            return found;
+          }
+        }
+      } catch {
+        // segue para busca na coleção lojas
+      }
+    }
+  }
+
+  if (!emailNorm && !(portal === 'LOJA' && (curUid || phoneDigits.length >= 10))) {
+    return null;
+  }
 
   try {
     const snap = await getDocs(query(collection(db, colName), limit(DEFAULT_READ_LIMIT)));
+    let phoneFallbackMatch: {
+      docId: string;
+      raw: Record<string, unknown>;
+      profile: {
+        id: number;
+        nome: string;
+        email: string;
+        authEmail?: string;
+        emailVerificado?: boolean;
+      };
+    } | null = null;
+
     for (const d of snap.docs) {
       if (isSentinelData(d.id, d.data())) continue;
       const raw = d.data() as Record<string, unknown>;
       const docEmail = String(raw?.email ?? '').trim().toLowerCase();
       const docAuthEmail = String(raw?.authEmail ?? '').trim().toLowerCase();
+      const docUid = String(raw?.uid ?? '').trim();
+      const docAuthUid = String(raw?.authUid ?? '').trim();
+      const docDono = String(raw?.id_dono ?? '').trim();
+
+      if (portal === 'LOJA') {
+        const scopedForDoc = docEmail
+          ? buildPortalScopedAuthEmail(docEmail, 'LOJA').toLowerCase()
+          : '';
+        const matchesUid =
+          Boolean(curUid) &&
+          (docUid === curUid || docAuthUid === curUid || docDono === curUid);
+        const matchesEmail =
+          Boolean(emailNorm) &&
+          (docEmail === emailNorm ||
+            (docAuthEmail && docAuthEmail === emailNorm) ||
+            (docDono && docDono.toLowerCase() === emailNorm) ||
+            (scopedForDoc &&
+              (scopedForDoc === emailNorm || scopedForDoc === curAuthEmail)));
+
+        if (matchesUid || matchesEmail) {
+          const found = extractProfile(d.id, raw);
+          if (found) {
+            void tryAutoRelinkLojaDoc(
+              d.id,
+              found.id,
+              raw,
+              curUid,
+              emailNorm || curAuthEmail
+            );
+            return found;
+          }
+        }
+
+        if (
+          !phoneFallbackMatch &&
+          phoneDigits.length >= 10 &&
+          normalizeOwnerPhoneDigits(raw?.telefone) === phoneDigits
+        ) {
+          const found = extractProfile(d.id, raw);
+          if (found) {
+            phoneFallbackMatch = { docId: d.id, raw, profile: found };
+          }
+        }
+        continue;
+      }
+
       if (docEmail === emailNorm || (docAuthEmail && docAuthEmail === emailNorm)) {
         const found = extractProfile(d.id, raw);
         if (found) return found;
+      }
+    }
+
+    // Se só achou pelo telefone do dono, tenta revincular automaticamente com segurança
+    if (portal === 'LOJA' && phoneFallbackMatch) {
+      const relinked = await tryAutoRelinkLojaDoc(
+        phoneFallbackMatch.docId,
+        phoneFallbackMatch.profile.id,
+        phoneFallbackMatch.raw,
+        curUid,
+        emailNorm || curAuthEmail
+      );
+      if (relinked) {
+        return phoneFallbackMatch.profile;
       }
     }
   } catch {
     // ignora
   }
   return null;
+}
+
+export type LinkStoreByContactResult =
+  | {
+      status: 'linked';
+      lojaId: number;
+      lojaNome: string;
+    }
+  | {
+      status: 'needs_support';
+      lojaId: number;
+      lojaNome: string;
+      maskedEmail: string;
+    }
+  | {
+      status: 'not_found';
+    }
+  | {
+      status: 'error';
+      message: string;
+    };
+
+export async function tryLinkStoreByOwnerContact(params: {
+  phone?: string;
+  email?: string;
+  lojaNome?: string;
+}): Promise<LinkStoreByContactResult> {
+  const fbUser = auth.currentUser;
+  const curUid = fbUser?.uid?.trim() || '';
+  const curEmail = String(fbUser?.email ?? '').trim().toLowerCase();
+  if (!curUid) {
+    return { status: 'error', message: 'Sessão expirada. Entre novamente na sua conta.' };
+  }
+
+  const phoneDigits = normalizeOwnerPhoneDigits(params.phone);
+  const inputEmail = String(params.email ?? '').trim().toLowerCase();
+  const inputLojaNome = String(params.lojaNome ?? '').trim().toLowerCase();
+
+  if (phoneDigits.length < 10 && !inputEmail.includes('@')) {
+    return {
+      status: 'error',
+      message: 'Informe seu telefone com DDD ou o e-mail cadastrado na loja.',
+    };
+  }
+
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'lojas'), limit(DEFAULT_READ_LIMIT))
+    );
+    let matchedDoc: {
+      docId: string;
+      id: number;
+      nome: string;
+      raw: Record<string, unknown>;
+    } | null = null;
+
+    for (const d of snap.docs) {
+      if (isSentinelData(d.id, d.data())) continue;
+      const raw = d.data() as Record<string, unknown>;
+      const idNum =
+        typeof raw?.id === 'number' && Number.isFinite(raw.id)
+          ? raw.id
+          : Number(d.id);
+      if (!Number.isInteger(idNum) || idNum <= 0) continue;
+
+      const docEmail = String(raw?.email ?? '').trim().toLowerCase();
+      const docAuthEmail = String(raw?.authEmail ?? '').trim().toLowerCase();
+      const docDono = String(raw?.id_dono ?? '').trim().toLowerCase();
+      const docPhone = normalizeOwnerPhoneDigits(raw?.telefone);
+      const docNome = String(raw?.nome ?? '').trim();
+
+      const emailHit =
+        Boolean(inputEmail) &&
+        (docEmail === inputEmail ||
+          docAuthEmail === inputEmail ||
+          docDono === inputEmail);
+      const phoneHit =
+        phoneDigits.length >= 10 &&
+        Boolean(docPhone) &&
+        docPhone === phoneDigits;
+      const curAccountHit =
+        String(raw?.uid ?? '').trim() === curUid ||
+        String(raw?.authUid ?? '').trim() === curUid ||
+        String(raw?.id_dono ?? '').trim() === curUid ||
+        (curEmail &&
+          !isPortalScopedAuthEmail(curEmail) &&
+          (docEmail === curEmail || docAuthEmail === curEmail));
+
+      if (emailHit || phoneHit || curAccountHit) {
+        if (
+          inputLojaNome &&
+          docNome.toLowerCase().includes(inputLojaNome)
+        ) {
+          matchedDoc = { docId: d.id, id: idNum, nome: docNome || `Loja #${idNum}`, raw };
+          break;
+        }
+        if (!matchedDoc || curAccountHit || (emailHit && phoneHit)) {
+          matchedDoc = { docId: d.id, id: idNum, nome: docNome || `Loja #${idNum}`, raw };
+        }
+      }
+    }
+
+    if (!matchedDoc) {
+      return { status: 'not_found' };
+    }
+
+    const relinked = await tryAutoRelinkLojaDoc(
+      matchedDoc.docId,
+      matchedDoc.id,
+      matchedDoc.raw,
+      curUid,
+      curEmail
+    );
+    if (relinked) {
+      return {
+        status: 'linked',
+        lojaId: matchedDoc.id,
+        lojaNome: matchedDoc.nome,
+      };
+    }
+
+    // Loja encontrada, mas e-mail da conta atual difere do e-mail salvo: abre chamado seguro pro ADM vincular
+    try {
+      const chamadoId = generateNumericId();
+      await putDoc('chamadosSuporte', String(chamadoId), {
+        id: chamadoId,
+        origem: 'LOJA',
+        uid: curUid,
+        remetenteNome: matchedDoc.nome,
+        assunto: `Vincular conta à loja #${matchedDoc.id}`,
+        mensagem: `Lojista solicitou vínculo da conta ${curEmail || curUid} à loja "${matchedDoc.nome}" (ID #${matchedDoc.id}). Telefone informado: ${params.phone || 'não informado'}. E-mail informado: ${inputEmail || 'não informado'}.`,
+        status: 'ABERTO',
+        respostaAdm: '',
+        createdAt: nowIso(),
+      });
+    } catch {
+      // não impede o usuário de falar no WhatsApp
+    }
+
+    const docEmail = String(matchedDoc.raw.email ?? '').trim();
+    return {
+      status: 'needs_support',
+      lojaId: matchedDoc.id,
+      lojaNome: matchedDoc.nome,
+      maskedEmail: docEmail ? maskEmailForHint(docEmail) : '',
+    };
+  } catch {
+    return {
+      status: 'error',
+      message: 'Não consegui consultar as lojas agora. Verifique sua internet e tente de novo.',
+    };
+  }
 }
 
 export async function markPortalEmailVerifiedInFirestore(

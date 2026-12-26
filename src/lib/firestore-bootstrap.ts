@@ -92,6 +92,11 @@ const COLLECTION_READ_LIMIT = 500;
 
 let initialCollectionsEnsured = false;
 const linkedPortalCache = new Map<string, number>();
+let lastLojasLoadError: string | null = null;
+
+export function getLastLojasLoadError(): string | null {
+  return lastLojasLoadError;
+}
 
 export async function ensureUserPortalLink(
   portal: 'CLIENTE' | 'LOJA' | 'ENTREGADOR',
@@ -708,6 +713,9 @@ export async function loadBootstrapFromFirestore(
     const settled = reads[i];
     if (settled.status === 'fulfilled') {
       const { snap } = settled.value;
+      if (colName === 'lojas') {
+        lastLojasLoadError = null;
+      }
       if (!snap) {
         (bootstrap as unknown as Record<string, unknown>)[colName] = [];
         continue;
@@ -725,6 +733,9 @@ export async function loadBootstrapFromFirestore(
         (bootstrap as unknown as Record<string, unknown>)[colName] = mappedDocs;
       }
     } else {
+      if (colName === 'lojas') {
+        lastLojasLoadError = 'Não consegui carregar sua loja, tenta de novo';
+      }
       if (!ADM_ONLY_BOOTSTRAP_COLLECTIONS.has(colName)) {
         console.warn(
           `Firestore read ${colName} warning:`,
@@ -1089,17 +1100,32 @@ function normIdentityEmail(v: unknown): string {
 }
 
 function recordMatchesIdentity(
-  rec: { id?: number; email?: string; authEmail?: string; uid?: string; authUid?: string },
+  rec: {
+    id?: number;
+    email?: string;
+    authEmail?: string;
+    uid?: string;
+    authUid?: string;
+    id_dono?: string;
+  },
   id: PortalSanitizeIdentity
 ): boolean {
   if (id.targetId && Number(rec.id) === Number(id.targetId)) return true;
-  if (id.uid && (String(rec.uid || '') === id.uid || String(rec.authUid || '') === id.uid)) {
+  const recDono = String(rec.id_dono || '').trim();
+  if (
+    id.uid &&
+    (String(rec.uid || '').trim() === id.uid ||
+      String(rec.authUid || '').trim() === id.uid ||
+      recDono === id.uid)
+  ) {
     return true;
   }
   const emailNorm = normIdentityEmail(id.email);
   if (
     emailNorm &&
-    (normIdentityEmail(rec.email) === emailNorm || normIdentityEmail(rec.authEmail) === emailNorm)
+    (normIdentityEmail(rec.email) === emailNorm ||
+      normIdentityEmail(rec.authEmail) === emailNorm ||
+      normIdentityEmail(recDono) === emailNorm)
   ) {
     return true;
   }
@@ -1214,7 +1240,14 @@ export function sanitizeBootstrapForPortal(
     for (const l of data.lojas) {
       if (
         recordMatchesIdentity(
-          l as unknown as { id?: number; email?: string; authEmail?: string; uid?: string; authUid?: string },
+          l as unknown as {
+            id?: number;
+            email?: string;
+            authEmail?: string;
+            uid?: string;
+            authUid?: string;
+            id_dono?: string;
+          },
           identity
         )
       ) {
@@ -1534,7 +1567,9 @@ export function subscribeRealtimeOrderSync(
         if (!resolvedTargetId && (uid || email)) {
           try {
             if (portal === 'LOJA') {
-              const s = await getDocs(query(collection(db, 'lojas'), limit(250)));
+              const s = await getDocs(
+                query(collection(db, 'lojas'), limit(COLLECTION_READ_LIMIT))
+              );
               resolvedTargetId = matchOwnedEntityId(
                 mapCollectionDocs(s.docs),
                 uid,
@@ -1681,7 +1716,7 @@ export function subscribeRealtimeOrderSync(
   if (handlers.onLojas) {
     const onLojas = handlers.onLojas;
     const isAdmRealtime = handlers.isAdm === true || handlers.portalHint === 'ADM';
-    const q = query(collection(db, 'lojas'), limit(250));
+    const q = query(collection(db, 'lojas'), limit(COLLECTION_READ_LIMIT));
     unsubs.push(
       onSnapshot(
         q,

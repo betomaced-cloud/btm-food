@@ -22,10 +22,13 @@ import {
   Droplets,
   Image as ImageIcon,
   KeyRound,
+  Link2,
   Loader2,
   Lock,
+  LogOut,
   Mail,
   MapPin,
+  MessageCircle,
   Minus,
   PackageCheck,
   PauseCircle,
@@ -33,6 +36,7 @@ import {
   Phone,
   PlayCircle,
   Plus,
+  PlusCircle,
   QrCode,
   RefreshCw,
   RotateCcw,
@@ -260,6 +264,20 @@ interface LojaAppProps {
     nome?: string;
   }) => Promise<boolean>;
   onOpenSupport: (lojaNome: string) => void;
+  loadError?: string | null;
+  onSignOut?: () => void | Promise<void>;
+  onStartStoreSignup?: () => void | Promise<void>;
+  onRefreshSession?: () => Promise<void>;
+  onTryLinkStore?: (params: {
+    phone?: string;
+    email?: string;
+    lojaNome?: string;
+  }) => Promise<
+    | { status: 'linked'; lojaId: number; lojaNome: string }
+    | { status: 'needs_support'; lojaId: number; lojaNome: string; maskedEmail: string }
+    | { status: 'not_found' }
+    | { status: 'error'; message: string }
+  >;
 }
 
 const DriverAvatarCard: React.FC<{ entregador: Entregador }> = ({
@@ -355,6 +373,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   onUpdateLojaConfig,
   onVerifyEmailCode,
   onResendEmailCode,
+  onOpenSupport,
+  loadError,
+  onSignOut,
+  onStartStoreSignup,
+  onRefreshSession,
+  onTryLinkStore,
 }) => {
   const emailMatchedLoja = useMemo(() => {
     const norm = String(userEmail ?? '').trim().toLowerCase();
@@ -367,10 +391,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const loja = useMemo(() => {
     if (customSessionTargetId) {
-      return data.lojas.find((l) => l.id === customSessionTargetId) ?? null;
+      const byTarget = data.lojas.find((l) => l.id === customSessionTargetId);
+      if (byTarget) return byTarget;
     }
-    return emailMatchedLoja;
-  }, [data.lojas, customSessionTargetId, emailMatchedLoja]);
+    return emailMatchedLoja ?? ownerLojas?.[0] ?? null;
+  }, [data.lojas, customSessionTargetId, emailMatchedLoja, ownerLojas]);
 
   const myOwnerLojas = useMemo(() => {
     if (ownerLojas && ownerLojas.length > 0) return ownerLojas;
@@ -378,6 +403,19 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   }, [ownerLojas, loja]);
 
   const [isProtectedAdminEmailAsync, setIsProtectedAdminEmailAsync] = useState(false);
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [linkPhone, setLinkPhone] = useState('');
+  const [linkEmail, setLinkEmail] = useState(() =>
+    String(userEmail || '').trim().toLowerCase()
+  );
+  const [linkLojaNome, setLinkLojaNome] = useState('');
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkFeedback, setLinkFeedback] = useState<{
+    type: 'ok' | 'warn' | 'err';
+    text: string;
+    extraWhatsapp?: string;
+  } | null>(null);
+  const [retryingLoad, setRetryingLoad] = useState(false);
 
   const isProtectedAdminEmail = useMemo(() => {
     const candidateEmail = (loja?.email || userEmail || auth.currentUser?.email || '')
@@ -3375,26 +3413,338 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   };
 
   if (!loja) {
+    const supportPhoneCfg = data.configuracoes.find((c) => {
+      const k = String(c.chave || '').trim().toLowerCase();
+      return (
+        k === 'suporte_whatsapp' ||
+        k === 'whatsapp_suporte' ||
+        k === 'btm_whatsapp' ||
+        k === 'telefone_suporte' ||
+        k === 'contato_whatsapp'
+      );
+    });
+    const supportDigits = String(supportPhoneCfg?.valor || '').replace(/\D+/g, '');
+    const buildWhatsappUrl = (customText?: string) => {
+      const msg =
+        customText ||
+        `Olá BTMFood! Entrei no app da loja com a conta ${userEmail || '(sem e-mail)'} e preciso de ajuda para acessar/vincular minha loja.`;
+      const target = supportDigits
+        ? supportDigits.startsWith('55')
+          ? supportDigits
+          : `55${supportDigits}`
+        : '';
+      return `https://wa.me/${target}?text=${encodeURIComponent(msg)}`;
+    };
+
+    const handleRetryLoadStore = async () => {
+      setRetryingLoad(true);
+      try {
+        if (onRefreshSession) {
+          await onRefreshSession();
+        } else {
+          await onRefresh();
+        }
+      } finally {
+        setRetryingLoad(false);
+      }
+    };
+
+    const handleSubmitLinkStore = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!onTryLinkStore) return;
+      setLinkBusy(true);
+      setLinkFeedback(null);
+      try {
+        const res = await onTryLinkStore({
+          phone: linkPhone,
+          email: linkEmail || userEmail || '',
+          lojaNome: linkLojaNome,
+        });
+        if (res.status === 'linked') {
+          setLinkFeedback({
+            type: 'ok',
+            text: `Loja "${res.lojaNome}" vinculada com sucesso! Abrindo seu painel...`,
+          });
+          onNotify?.('ok', `Loja "${res.lojaNome}" vinculada!`);
+          if (onRefreshSession) {
+            await onRefreshSession();
+          } else {
+            await onRefresh();
+          }
+        } else if (res.status === 'needs_support') {
+          const waMsg = `Olá BTMFood! Já tenho a loja "${res.lojaNome}" (#${res.lojaId}) e preciso vincular à conta ${userEmail || linkEmail}. Telefone: ${linkPhone || 'não informado'}.`;
+          setLinkFeedback({
+            type: 'warn',
+            text: `Encontramos a loja "${res.lojaNome}"${
+              res.maskedEmail ? ` (e-mail cadastrado: ${res.maskedEmail})` : ''
+            }. Já avisamos a BTM para confirmar o vínculo por segurança. Você também pode chamar no WhatsApp agora para agilizar.`,
+            extraWhatsapp: buildWhatsappUrl(waMsg),
+          });
+        } else if (res.status === 'not_found') {
+          setLinkFeedback({
+            type: 'err',
+            text: 'Não encontramos uma loja com esse telefone ou e-mail. Confira os dados, crie sua loja ou fale com a BTM no WhatsApp.',
+          });
+        } else {
+          setLinkFeedback({
+            type: 'err',
+            text: res.message,
+          });
+        }
+      } finally {
+        setLinkBusy(false);
+      }
+    };
+
+    const isLoadingInitial = !loadError && (busy || retryingLoad);
+
     return (
-      <div className="pb-4">
-        <div className="bg-[#FF6A00] text-white pt-2 pb-6 px-4 sm:px-6 rounded-b-3xl shadow-md shadow-[#FF6A00]/15">
-          <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+      <div className="min-h-[82vh] pb-8 bg-[#FFF7F1]">
+        <div className="bg-[#FF6A00] text-white pt-3 pb-6 px-4 sm:px-6 rounded-b-3xl shadow-md shadow-[#FF6A00]/15">
+          <div className="max-w-xl mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <img
                 src={BTMFOOD_ICON_LOJA_URL}
                 alt="BTM Para seus Negócios"
-                className="w-12 h-12 object-contain drop-shadow-sm shrink-0"
+                className="w-11 h-11 object-contain drop-shadow-sm shrink-0"
               />
-              <p className="text-sm font-bold text-white/95">
-                BTM Para seus Negócios
-              </p>
+              <div className="min-w-0">
+                <p className="text-sm font-black text-white truncate">
+                  BTM Para seus Negócios
+                </p>
+                {userEmail && (
+                  <p className="text-[11px] font-medium text-white/85 truncate">
+                    {userEmail}
+                  </p>
+                )}
+              </div>
             </div>
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={() => void onSignOut()}
+                className="h-9 px-3 rounded-xl bg-white/18 hover:bg-white/28 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sair
+              </button>
+            )}
           </div>
         </div>
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-5 space-y-4">
-          <p className="text-center text-sm text-neutral-600">
-            Nenhuma loja vinculada a esta conta.
-          </p>
+
+        <div className="max-w-xl mx-auto px-4 pt-6">
+          {isLoadingInitial ? (
+            <div className="bg-white rounded-3xl border border-[#FFD6BA] shadow-sm p-8 text-center space-y-3">
+              <RefreshCw className="w-8 h-8 text-[#FF6A00] animate-spin mx-auto" />
+              <h2 className="text-base font-black text-neutral-900">
+                Carregando sua loja...
+              </h2>
+              <p className="text-xs text-neutral-500">
+                Estamos buscando seus dados com segurança.
+              </p>
+            </div>
+          ) : loadError ? (
+            <div className="bg-white rounded-3xl border-2 border-amber-200 shadow-sm p-6 text-center space-y-5">
+              <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center mx-auto">
+                <WifiOff className="w-7 h-7" />
+              </div>
+              <div className="space-y-1.5">
+                <h1 className="text-lg font-black text-neutral-900 leading-tight">
+                  Não consegui carregar sua loja, tenta de novo
+                </h1>
+                <p className="text-xs text-neutral-600 leading-relaxed">
+                  Pode ser falha momentânea de internet. Sua loja e seus dados
+                  não foram apagados.
+                </p>
+              </div>
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => void handleRetryLoadStore()}
+                  disabled={retryingLoad}
+                  className="w-full h-12 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-md shadow-[#FF6A00]/20 cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`w-4 h-4 ${retryingLoad ? 'animate-spin' : ''}`}
+                  />
+                  Tentar de novo
+                </button>
+                <a
+                  href={buildWhatsappUrl()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full h-11 rounded-2xl bg-[#25D366] hover:bg-[#1FB858] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Falar com a BTM no WhatsApp
+                </a>
+                {onSignOut && (
+                  <button
+                    type="button"
+                    onClick={() => void onSignOut()}
+                    className="w-full h-11 rounded-2xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    Sair e entrar com outra conta
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="bg-white rounded-3xl border border-[#FFD6BA] shadow-sm p-6 space-y-5">
+              <div className="text-center space-y-2">
+                <div className="w-14 h-14 rounded-2xl bg-[#FFF0E5] text-[#FF6A00] flex items-center justify-center mx-auto">
+                  <Store className="w-7 h-7" />
+                </div>
+                <h1 className="text-xl font-black text-neutral-900 leading-tight">
+                  Você ainda não tem uma loja aqui
+                </h1>
+                <p className="text-xs text-neutral-600 leading-relaxed max-w-sm mx-auto">
+                  {userEmail
+                    ? `A conta ${userEmail} ainda não está ligada a uma loja. Crie sua loja agora ou vincule um cadastro existente.`
+                    : 'Esta conta ainda não está ligada a uma loja. Escolha como deseja continuar.'}
+                </p>
+              </div>
+
+              <div className="space-y-2.5">
+                {onStartStoreSignup && (
+                  <button
+                    type="button"
+                    onClick={() => void onStartStoreSignup()}
+                    className="w-full h-13 py-3.5 px-4 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-md shadow-[#FF6A00]/25 cursor-pointer active:scale-[0.99] transition-all"
+                  >
+                    <PlusCircle className="w-5 h-5 shrink-0" />
+                    Criar minha loja
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLinkModalOpen((v) => !v);
+                    setLinkFeedback(null);
+                  }}
+                  className="w-full h-12 px-4 rounded-2xl bg-[#FFF3E8] hover:bg-[#FFE6D1] border border-[#FFD0AD] text-[#CC5200] text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Link2 className="w-4 h-4 shrink-0" />
+                  Já tenho loja, vincular minha conta
+                </button>
+
+                {linkModalOpen && (
+                  <form
+                    onSubmit={handleSubmitLinkStore}
+                    className="rounded-2xl bg-[#FFF9F4] border border-[#FFDCC2] p-4 space-y-3"
+                  >
+                    <p className="text-xs font-extrabold text-neutral-800">
+                      Informe os dados usados no cadastro da sua loja:
+                    </p>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-neutral-700">
+                        Telefone / WhatsApp da loja
+                      </label>
+                      <input
+                        type="tel"
+                        value={linkPhone}
+                        onChange={(e) => setLinkPhone(e.target.value)}
+                        placeholder="(28) 99999-9999"
+                        className="w-full h-10 px-3 rounded-xl bg-white border border-[#FFD6BA] text-sm font-medium focus:outline-none focus:border-[#FF6A00]"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-neutral-700">
+                        E-mail do dono / loja
+                      </label>
+                      <input
+                        type="email"
+                        value={linkEmail}
+                        onChange={(e) => setLinkEmail(e.target.value)}
+                        placeholder="dono@minhaloja.com"
+                        className="w-full h-10 px-3 rounded-xl bg-white border border-[#FFD6BA] text-sm font-medium focus:outline-none focus:border-[#FF6A00]"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-neutral-700">
+                        Nome da loja (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={linkLojaNome}
+                        onChange={(e) => setLinkLojaNome(e.target.value)}
+                        placeholder="Ex: Pizzaria do João"
+                        className="w-full h-10 px-3 rounded-xl bg-white border border-[#FFD6BA] text-sm font-medium focus:outline-none focus:border-[#FF6A00]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={linkBusy || (!linkPhone.trim() && !linkEmail.trim())}
+                      className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    >
+                      {linkBusy ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Search className="w-4 h-4" />
+                      )}
+                      {linkBusy ? 'Procurando sua loja...' : 'Buscar e vincular loja'}
+                    </button>
+
+                    {linkFeedback && (
+                      <div
+                        className={`rounded-xl p-3 text-xs font-semibold space-y-2 ${
+                          linkFeedback.type === 'ok'
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : linkFeedback.type === 'warn'
+                            ? 'bg-amber-50 text-amber-900 border border-amber-200'
+                            : 'bg-red-50 text-red-700 border border-red-200'
+                        }`}
+                      >
+                        <p className="leading-relaxed">{linkFeedback.text}</p>
+                        {linkFeedback.extraWhatsapp && (
+                          <a
+                            href={linkFeedback.extraWhatsapp}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full h-9 rounded-lg bg-[#25D366] hover:bg-[#1FB858] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            Confirmar no WhatsApp da BTM
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </form>
+                )}
+
+                {onSignOut && (
+                  <button
+                    type="button"
+                    onClick={() => void onSignOut()}
+                    className="w-full h-11 px-4 rounded-2xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <LogOut className="w-4 h-4 shrink-0" />
+                    Sair e entrar com outra conta
+                  </button>
+                )}
+
+                <a
+                  href={buildWhatsappUrl()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full h-11 px-4 rounded-2xl bg-[#25D366] hover:bg-[#1FB858] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4 shrink-0" />
+                  Falar com a BTM no WhatsApp
+                </a>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenSupport(userEmail || 'Lojista')}
+                  className="w-full py-2 text-[11px] font-bold text-[#CC5200] hover:underline cursor-pointer"
+                >
+                  Abrir chamado de suporte pelo app
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );
