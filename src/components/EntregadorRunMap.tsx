@@ -3,6 +3,7 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowUp,
   Box,
   CheckCircle2,
@@ -626,6 +627,11 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
 
   const setFullscreen = useCallback(
     (next: boolean) => {
+      if (!next) {
+        searchInputRef.current?.blur();
+        setSearchFocused(false);
+        setCleanMapMode(false);
+      }
       if (onFullscreenChange) {
         onFullscreenChange(next);
       } else {
@@ -690,8 +696,16 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     source: 'valhalla' | 'osrm' | 'cache' | 'fallback';
   } | null>(null);
   const [customRouteLoading, setCustomRouteLoading] = useState(false);
+  const [viewportRect, setViewportRect] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    height: number;
+    keyboardOpen: boolean;
+  } | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const motoMarkerRef = useRef<maplibregl.Marker | null>(null);
   const storeMarkerRef = useRef<maplibregl.Marker | null>(null);
@@ -1067,6 +1081,86 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
+    };
+  }, [isFullscreen]);
+
+  // Em tela cheia: trava rolagem do documento por trás do mapa (sem vazar banner da loja atrás do teclado)
+  // e ajusta o container exatamente à altura visível (visualViewport) acima do teclado virtual.
+  useEffect(() => {
+    if (!isFullscreen || typeof window === 'undefined') {
+      setViewportRect(null);
+      return;
+    }
+
+    const html = document.documentElement;
+    const body = document.body;
+    const prevScrollY = window.scrollY;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyOverscroll = body.style.overscrollBehavior;
+
+    html.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    body.style.overscrollBehavior = 'none';
+    if (prevScrollY !== 0) {
+      window.scrollTo(0, 0);
+    }
+
+    const vv = window.visualViewport;
+    let baselineHeight = Math.max(window.innerHeight, vv?.height ?? 0);
+    let resizeTimerA: number | null = null;
+    let resizeTimerB: number | null = null;
+
+    const resetScrollGuard = () => {
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0);
+      }
+    };
+
+    const syncViewport = () => {
+      resetScrollGuard();
+      const width = Math.max(240, Math.round(vv?.width ?? window.innerWidth));
+      const height = Math.max(220, Math.round(vv?.height ?? window.innerHeight));
+      const top = Math.max(0, Math.round(vv?.offsetTop ?? 0));
+      const left = Math.max(0, Math.round(vv?.offsetLeft ?? 0));
+      if (height > baselineHeight) {
+        baselineHeight = height;
+      }
+      const keyboardOpen = baselineHeight - height > 120;
+      setViewportRect({ top, left, width, height, keyboardOpen });
+
+      const map = mapRef.current;
+      if (map) {
+        map.resize();
+        if (resizeTimerA !== null) window.clearTimeout(resizeTimerA);
+        if (resizeTimerB !== null) window.clearTimeout(resizeTimerB);
+        resizeTimerA = window.setTimeout(() => mapRef.current?.resize(), 80);
+        resizeTimerB = window.setTimeout(() => mapRef.current?.resize(), 260);
+      }
+    };
+
+    syncViewport();
+    vv?.addEventListener('resize', syncViewport);
+    vv?.addEventListener('scroll', syncViewport);
+    window.addEventListener('resize', syncViewport);
+    window.addEventListener('orientationchange', syncViewport);
+    window.addEventListener('scroll', resetScrollGuard, { passive: true });
+
+    return () => {
+      if (resizeTimerA !== null) window.clearTimeout(resizeTimerA);
+      if (resizeTimerB !== null) window.clearTimeout(resizeTimerB);
+      vv?.removeEventListener('resize', syncViewport);
+      vv?.removeEventListener('scroll', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+      window.removeEventListener('orientationchange', syncViewport);
+      window.removeEventListener('scroll', resetScrollGuard);
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      body.style.overscrollBehavior = prevBodyOverscroll;
+      setViewportRect(null);
+      if (prevScrollY > 0) {
+        window.scrollTo(0, prevScrollY);
+      }
     };
   }, [isFullscreen]);
 
@@ -1534,7 +1628,19 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     });
   }, [customDest, customNavActive, driverPos.lat, driverPos.lng]);
 
+  const handleDismissSearch = () => {
+    searchInputRef.current?.blur();
+    setSearchQuery('');
+    setSearchResults([]);
+    setSearchError(null);
+    setSearchFocused(false);
+    if (typeof window !== 'undefined' && (window.scrollY !== 0 || window.scrollX !== 0)) {
+      window.scrollTo(0, 0);
+    }
+  };
+
   const handleSelectAddressSuggestion = (item: AddressSuggestion) => {
+    searchInputRef.current?.blur();
     prevCustomDestIdRef.current = '';
     setCustomDest(item);
     setCustomNavActive(false);
@@ -1542,6 +1648,10 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     setSearchResults([]);
     setSearchError(null);
     setSearchFocused(false);
+    setCleanMapMode(false);
+    if (typeof window !== 'undefined' && (window.scrollY !== 0 || window.scrollX !== 0)) {
+      window.scrollTo(0, 0);
+    }
   };
 
   const handleCancelCustomRoute = () => {
@@ -2197,13 +2307,32 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     : 'Modo offline ativo · GPS em tempo real';
 
   const isDarkTheme = theme === 'dark';
+  const isKeyboardOpen = Boolean(isFullscreen && viewportRect?.keyboardOpen);
+  const showHeader = isFullscreen || !cleanMapMode;
+  const hideChromeForTyping = Boolean(isFullscreen && searchFocused && isKeyboardOpen);
 
   const wrapperClass = isFullscreen
-    ? 'fixed inset-0 z-[80] w-full max-w-[100vw] h-[100dvh] overflow-hidden flex flex-col bg-[#15131B]'
+    ? 'fixed inset-0 z-[80] overflow-hidden flex flex-col bg-[#15131B]'
     : 'w-full max-w-full min-w-0 rounded-2xl overflow-hidden border-2 border-[#FF6A00]/45 bg-white shadow-sm';
 
+  const fullscreenViewportStyle: React.CSSProperties | undefined =
+    isFullscreen && viewportRect
+      ? {
+          top: viewportRect.top,
+          left: viewportRect.left,
+          width: viewportRect.width,
+          height: viewportRect.height,
+          right: 'auto',
+          bottom: 'auto',
+        }
+      : undefined;
+
   return (
-    <div className={wrapperClass}>
+    <div
+      className={wrapperClass}
+      style={fullscreenViewportStyle}
+      data-fullscreen-map={isFullscreen ? 'true' : undefined}
+    >
       {isFullscreen && !isOnline && (
         <div
           role="status"
@@ -2217,10 +2346,14 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           </p>
         </div>
       )}
-      {/* Barra superior estilo GPS 99 */}
-      {!cleanMapMode && (
+      {/* Barra superior estilo GPS 99 — sempre fixa e visível em tela cheia, inclusive com teclado aberto */}
+      {showHeader && (
         <div
-          className={`w-full max-w-full min-w-0 overflow-hidden py-2.5 flex items-center justify-between gap-2 shrink-0 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] ${
+          className={`relative z-50 w-full max-w-full min-w-0 overflow-hidden pb-2.5 flex items-center justify-between gap-2 shrink-0 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] ${
+            isFullscreen
+              ? 'pt-[max(0.625rem,env(safe-area-inset-top,0px))]'
+              : 'pt-2.5'
+          } ${
             isDarkTheme
               ? 'bg-[#1D1924] text-white border-b border-[#FF6A00]/35'
               : 'bg-gradient-to-r from-[#FF6A00] to-[#E85900] text-white'
@@ -2304,7 +2437,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         />
 
         {/* Banner de Navegação GPS Curva a Curva (estilo 99 / Waze) */}
-        {!cleanMapMode &&
+        {!cleanMapMode && !hideChromeForTyping &&
           (nextManeuver ? (
             <div className="absolute top-3 left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(4rem,calc(env(safe-area-inset-right,0px)+3.5rem))] z-20 min-w-0 max-w-full pointer-events-none">
               <div className="w-full max-w-full min-w-0 overflow-hidden bg-[#1A1622]/95 border-2 border-[#FF6A00] text-white rounded-2xl px-2.5 sm:px-3 py-2 shadow-xl backdrop-blur-xs flex items-center gap-2 sm:gap-2.5">
@@ -2507,6 +2640,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         {!cleanMapMode && (
           <div className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(0.75rem,env(safe-area-inset-right,0px))] z-30 min-w-0 max-w-full flex flex-col gap-2 pointer-events-none">
             {/* Linha: Velocímetro GPS + Baixar mapa + Seguir moto */}
+            {!hideChromeForTyping && (
             <div className="w-full max-w-full min-w-0 flex items-end justify-between gap-1.5 sm:gap-2">
               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 pointer-events-auto">
                 {/* Velocímetro em tempo real (km/h) estilo GPS profissional */}
@@ -2558,6 +2692,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                 <span>{followMode ? 'Seguindo' : 'Seguir moto'}</span>
               </button>
             </div>
+            )}
 
             {/* Campo flutuante "Para onde você vai?" / Card da rota traçada (somente em tela cheia) */}
             {isFullscreen && (
@@ -2622,7 +2757,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                       searchQuery.trim().length >= 3 &&
                       (searchLoading || searchResults.length > 0 || searchError) && (
                         <div
-                          className={`w-full max-w-full min-w-0 max-h-56 overflow-y-auto overflow-x-hidden rounded-2xl shadow-2xl border backdrop-blur-md divide-y ${
+                          className={`w-full max-w-full min-w-0 max-h-[min(14rem,42dvh)] overflow-y-auto overflow-x-hidden rounded-2xl shadow-2xl border backdrop-blur-md divide-y ${
                             isDarkTheme
                               ? 'bg-[#1D1924]/95 border-[#FF6A00]/50 text-white divide-white/10'
                               : 'bg-white/95 border-[#FFD6BA] text-neutral-900 divide-[#FFE6D5]'
@@ -2675,7 +2810,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
 
                     {/* Campo arredondado "Para onde você vai?" flutuando sobre o mapa */}
                     <div
-                      className={`w-full max-w-full min-w-0 overflow-hidden h-12 px-3 sm:px-4 rounded-full shadow-2xl border-2 flex items-center gap-2 sm:gap-2.5 backdrop-blur-md transition-colors ${
+                      className={`w-full max-w-full min-w-0 overflow-hidden h-12 px-2.5 sm:px-4 rounded-full shadow-2xl border-2 flex items-center gap-2 sm:gap-2.5 backdrop-blur-md transition-colors ${
                         searchFocused
                           ? 'border-[#FF6A00]'
                           : isDarkTheme
@@ -2687,14 +2822,45 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                           : 'bg-white/95 text-neutral-900'
                       }`}
                     >
-                      <Search className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                      {searchFocused || searchQuery.length > 0 ? (
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={handleDismissSearch}
+                          aria-label="Voltar e fechar pesquisa"
+                          title="Fechar pesquisa"
+                          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-colors ${
+                            isDarkTheme
+                              ? 'bg-white/10 text-white hover:bg-white/20'
+                              : 'bg-[#FFF3E8] text-[#FF6A00] hover:bg-[#FFE4CC]'
+                          }`}
+                        >
+                          <ArrowLeft className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <Search className="w-4 h-4 text-[#FF6A00] shrink-0 ml-1" />
+                      )}
                       <input
+                        ref={searchInputRef}
                         type="text"
+                        inputMode="search"
+                        enterKeyHint="search"
+                        data-no-autoscroll="true"
                         size={1}
                         value={searchQuery}
-                        onFocus={() => setSearchFocused(true)}
+                        onFocus={() => {
+                          setSearchFocused(true);
+                          if (typeof window !== 'undefined' && (window.scrollY !== 0 || window.scrollX !== 0)) {
+                            window.scrollTo(0, 0);
+                          }
+                        }}
                         onBlur={() => {
-                          window.setTimeout(() => setSearchFocused(false), 180);
+                          window.setTimeout(() => {
+                            setSearchFocused(false);
+                            if (typeof window !== 'undefined' && isFullscreen) {
+                              window.scrollTo(0, 0);
+                            }
+                          }, 180);
                         }}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder="Para onde você vai?"
@@ -2708,15 +2874,13 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
                       {searchLoading && (
                         <Loader2 className="w-4 h-4 animate-spin text-[#FF6A00] shrink-0" />
                       )}
-                      {searchQuery && !searchLoading && (
+                      {!searchLoading && (searchQuery || searchFocused) && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setSearchQuery('');
-                            setSearchResults([]);
-                            setSearchError(null);
-                          }}
-                          aria-label="Limpar busca"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={handleDismissSearch}
+                          aria-label={searchQuery ? 'Cancelar pesquisa e fechar teclado' : 'Fechar teclado'}
+                          title="Cancelar pesquisa"
                           className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
                             isDarkTheme
                               ? 'bg-white/10 text-neutral-200 hover:bg-white/20'

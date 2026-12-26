@@ -10274,8 +10274,12 @@ function MainAppShell() {
       if (!target) return;
       const tag = target.tagName;
       if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') return;
+      const skipAutoScroll =
+        target.hasAttribute('data-no-autoscroll') ||
+        Boolean(target.closest('[data-fullscreen-map="true"]'));
       window.setTimeout(() => {
         syncKeyboardOffset();
+        if (skipAutoScroll) return;
         try {
           target.scrollIntoView({ behavior: 'smooth', block: 'center' });
         } catch {
