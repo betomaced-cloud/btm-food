@@ -395,8 +395,8 @@ export const OfflineRegionMapModal: React.FC<OfflineRegionMapModalProps> = ({
               aria-label="Voz do GPS"
               className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-[#FFD6BA] bg-white text-xs sm:text-sm font-bold text-neutral-800 focus:outline-none focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/20 cursor-pointer"
             >
-              <option value="padrao">Padrão</option>
               <option value="lendario">Lendário</option>
+              <option value="padrao">Padrão</option>
             </select>
 
             <button

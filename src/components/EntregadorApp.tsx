@@ -140,16 +140,12 @@ import {
   isValidNonZeroCoords,
 } from '../lib/geo-validation.ts';
 import {
-  type DriverGpsVoicePersona,
   GPS_VOICE_CONFIG_EVENT,
   type GpsVoicePackConfig,
   preloadAllLendarioAudios,
   readGpsVoiceConfig,
-  setDriverGpsVoicePersona,
   speakDriverPersonaDeliveryCompleted,
-  speakDriverVoiceSample,
   speakLendarioDriverEvent,
-  unlockLendarioAudioContext,
 } from '../lib/gps-voice-navigation.ts';
 
 interface SingleSwipeTrackProps {
@@ -696,7 +692,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   const [driverVoiceConfig, setDriverVoiceConfig] = useState<GpsVoicePackConfig>(() =>
     readGpsVoiceConfig()
   );
-  const [driverVoiceTestBusy, setDriverVoiceTestBusy] = useState(false);
   const idleNoDeliveryPlayedRef = useRef(false);
 
   useEffect(() => {
@@ -709,36 +704,6 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
       window.removeEventListener(GPS_VOICE_CONFIG_EVENT, syncVoice);
     };
   }, []);
-
-  const handleSelectDriverVoiceSetting = (persona: DriverGpsVoicePersona) => {
-    const updated = setDriverGpsVoicePersona(persona);
-    setDriverVoiceConfig(updated);
-    if (persona === 'lendario') {
-      unlockLendarioAudioContext();
-      void speakLendarioDriverEvent('teste_lendario', {
-        force: true,
-        ignoreCooldown: true,
-        priority: 'lifecycle',
-        fallbackText: 'Eu sou o Lendário, seu guia GPS da BTM Food.',
-      });
-    }
-    onNotify?.(
-      'ok',
-      persona === 'lendario'
-        ? 'Voz do entregador alterada para Lendário (áudios offline salvos no app).'
-        : 'Voz do entregador alterada para Padrão.'
-    );
-  };
-
-  const handleTestDriverVoiceSetting = async () => {
-    setDriverVoiceTestBusy(true);
-    try {
-      unlockLendarioAudioContext();
-      await speakDriverVoiceSample(driverVoiceConfig.driverPersona, driverVoiceConfig.style);
-    } finally {
-      setDriverVoiceTestBusy(false);
-    }
-  };
 
   useEffect(() => {
     if (!menuSignal) return;
@@ -4505,84 +4470,29 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
             </div>
 
             <div className="p-5 space-y-4">
-              <div className="space-y-2.5">
+              <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] p-4 space-y-2">
                 <div className="flex items-center gap-2">
                   <Volume2 className="w-4 h-4 text-[#FF6A00] shrink-0" />
                   <h3 className="text-sm font-black text-neutral-900">
-                    Voz do entregador
+                    Voz do GPS
                   </h3>
                 </div>
                 <p className="text-xs font-medium text-neutral-600 leading-relaxed">
-                  Escolha a voz usada nos avisos de entrega e na navegação GPS do entregador.
+                  A escolha da voz ({driverVoiceConfig.driverPersona === 'padrao' ? 'Padrão' : 'Lendário'}) fica centralizada na tela <strong>Baixar mapa da minha região</strong>.
                 </p>
-
-                <div className="grid grid-cols-2 gap-2.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectDriverVoiceSetting('padrao')}
-                    className={`rounded-2xl border-2 px-3.5 py-3 text-left transition-all cursor-pointer ${
-                      driverVoiceConfig.driverPersona !== 'lendario'
-                        ? 'bg-[#FFF4EC] border-[#FF6A00] shadow-sm'
-                        : 'bg-white border-neutral-200 hover:border-[#FFD6BA]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-sm font-black text-neutral-900">
-                        Padrão
-                      </span>
-                      {driverVoiceConfig.driverPersona !== 'lendario' && (
-                        <CheckCircle2 className="w-4 h-4 text-[#FF6A00] shrink-0" />
-                      )}
-                    </div>
-                    <p className="text-[11px] font-semibold text-neutral-500 mt-1 leading-snug">
-                      Voz e alertas padrão do app
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleSelectDriverVoiceSetting('lendario')}
-                    className={`rounded-2xl border-2 px-3.5 py-3 text-left transition-all cursor-pointer ${
-                      driverVoiceConfig.driverPersona === 'lendario'
-                        ? 'bg-[#FFF4EC] border-[#FF6A00] shadow-sm'
-                        : 'bg-white border-neutral-200 hover:border-[#FFD6BA]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-sm font-black text-neutral-900">
-                        Lendário
-                      </span>
-                      {driverVoiceConfig.driverPersona === 'lendario' && (
-                        <CheckCircle2 className="w-4 h-4 text-[#FF6A00] shrink-0" />
-                      )}
-                    </div>
-                    <p className="text-[11px] font-semibold text-neutral-500 mt-1 leading-snug">
-                      19 áudios salvos no app · offline
-                    </p>
-                  </button>
-                </div>
-
-                {driverVoiceConfig.driverPersona === 'lendario' && (
-                  <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFD6BA] px-3.5 py-3 text-xs text-neutral-700 leading-relaxed">
-                    <p className="font-black text-[#CC5200]">
-                      Pacote de voz do Lendário ativo
-                    </p>
-                    <p className="font-medium mt-0.5">
-                      Os 19 áudios ficam guardados dentro do próprio aplicativo para tocar sem atraso e funcionar até sem internet.
-                    </p>
-                  </div>
-                )}
               </div>
 
               <div className="flex items-center gap-2.5 pt-1">
                 <button
                   type="button"
-                  disabled={driverVoiceTestBusy}
-                  onClick={() => void handleTestDriverVoiceSetting()}
-                  className="flex-1 h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-black inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
+                  onClick={() => {
+                    setSettingsModalOpen(false);
+                    setOfflineMapsModalOpen(true);
+                  }}
+                  className="flex-1 h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-black inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
-                  <Volume2 className="w-4 h-4 shrink-0" />
-                  {driverVoiceTestBusy ? 'Tocando...' : 'Testar voz'}
+                  <Download className="w-4 h-4 shrink-0" />
+                  Abrir Baixar mapa
                 </button>
                 <button
                   type="button"

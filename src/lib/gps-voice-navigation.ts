@@ -47,7 +47,7 @@ export interface GpsVoiceProfileMeta {
 }
 
 export const GPS_VOICE_PACK_VERSION = 'pt-BR-female-v1';
-export const STORAGE_GPS_VOICE_PACK_KEY = 'btm_gps_female_voice_pack_v1';
+export const STORAGE_GPS_VOICE_PACK_KEY = 'btm_gps_voice_pack_v2';
 export const GPS_VOICE_CONFIG_EVENT = 'btm:gps-voice-config-changed';
 
 export const GPS_FEMALE_VOICE_PROFILES: Record<
@@ -102,7 +102,7 @@ export type ZeComeiaGpsEvent = keyof typeof ZE_COMEIA_GPS_PHRASES;
 const DEFAULT_VOICE_CONFIG: GpsVoicePackConfig = {
   enabled: true,
   style: 'clara',
-  driverPersona: 'padrao',
+  driverPersona: 'lendario',
   volume: 1,
   packInstalled: true,
   installedAt: null,
@@ -213,11 +213,11 @@ export function readGpsVoiceConfig(): GpsVoicePackConfig {
     const style: GpsFemaleVoiceStyle =
       parsed.style === 'sofia' || parsed.style === 'ana' ? parsed.style : 'clara';
     const driverPersona: DriverGpsVoicePersona =
-      parsed.driverPersona === 'lendario'
-        ? 'lendario'
+      parsed.driverPersona === 'padrao'
+        ? 'padrao'
         : parsed.driverPersona === 'ze_comeia'
         ? 'ze_comeia'
-        : 'padrao';
+        : 'lendario';
     const volume =
       typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
         ? Math.min(1, Math.max(0.3, parsed.volume))

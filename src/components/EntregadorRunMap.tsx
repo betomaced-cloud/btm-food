@@ -22,8 +22,6 @@ import {
   Plus,
   RotateCcw,
   Sun,
-  Volume2,
-  VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -49,21 +47,15 @@ import {
 import { isValidNonZeroCoords } from '../lib/geo-validation.ts';
 import { canDriverSeeCustomerName } from '../lib/delivery-pin.ts';
 import {
-  type DriverGpsVoicePersona,
   GPS_VOICE_CONFIG_EVENT,
-  type GpsFemaleVoiceStyle,
   type GpsVoicePackConfig,
   buildNavigationVoicePhrase,
-  getActiveFemaleVoiceSummary,
   getLendarioManeuverClip,
   getZeComeiaManeuverEvent,
   prefetchAllZeComeiaVoices,
   preloadAllLendarioAudios,
   preloadFemaleGpsVoices,
   readGpsVoiceConfig,
-  saveGpsVoiceConfig,
-  setDriverGpsVoicePersona,
-  speakDriverVoiceSample,
   speakFemaleGpsInstruction,
   speakLendarioDriverEvent,
   speakZeComeiaGpsEvent,
@@ -625,9 +617,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const [voiceConfig, setVoiceConfig] = useState<GpsVoicePackConfig>(() =>
     readGpsVoiceConfig()
   );
-  const [voicePanelOpen, setVoicePanelOpen] = useState(false);
-  const [voiceSampleBusy, setVoiceSampleBusy] = useState(false);
-  const [voiceSampleError, setVoiceSampleError] = useState<string | null>(null);
   const [cleanMapMode, setCleanMapMode] = useState(false);
   const [is3D, setIs3D] = useState(true);
   const [followMode, setFollowMode] = useState(true);
@@ -681,13 +670,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const cleanSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const handleToggleCleanMapMode = useCallback(() => {
-    setCleanMapMode((prev) => {
-      const next = !prev;
-      if (next) {
-        setVoicePanelOpen(false);
-      }
-      return next;
-    });
+    setCleanMapMode((prev) => !prev);
   }, []);
 
   const isCleanToggleTarget = (target: EventTarget | null) =>
@@ -1783,52 +1766,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     nextManeuver,
   ]);
 
-  const handlePlayVoiceSample = async (
-    persona?: DriverGpsVoicePersona,
-    style?: GpsFemaleVoiceStyle
-  ) => {
-    setVoiceSampleError(null);
-    setVoiceSampleBusy(true);
-    try {
-      const res = await speakDriverVoiceSample(
-        persona ?? voiceConfig.driverPersona,
-        style ?? voiceConfig.style
-      );
-      if (!res.ok && res.error) {
-        setVoiceSampleError(res.error);
-      }
-    } finally {
-      setVoiceSampleBusy(false);
-    }
-  };
-
-  const handleToggleVoiceEnabled = () => {
-    const nextEnabled = !voiceConfig.enabled;
-    const updated = saveGpsVoiceConfig({ enabled: nextEnabled });
-    setVoiceConfig(updated);
-    setVoiceSampleError(null);
-    if (nextEnabled) {
-      if (updated.driverPersona === 'lendario') {
-        void handlePlayVoiceSample('lendario', updated.style);
-      } else if (updated.driverPersona === 'ze_comeia') {
-        void handlePlayVoiceSample('ze_comeia', updated.style);
-      } else {
-        speakFemaleGpsInstruction('Voz feminina do GPS ativada.', {
-          force: true,
-          chime: 'turn',
-        });
-      }
-    } else {
-      stopGpsVoiceSpeech();
-    }
-  };
-
-  const handleSelectVoicePersona = (persona: DriverGpsVoicePersona) => {
-    const updated = setDriverGpsVoicePersona(persona);
-    setVoiceConfig(updated);
-    void handlePlayVoiceSample(persona, updated.style);
-  };
-
   const speedKmh = useMemo(() => {
     if (typeof driverSpeed === 'number' && Number.isFinite(driverSpeed) && driverSpeed > 0.3) {
       return Math.round(driverSpeed * 3.6);
@@ -2075,30 +2012,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
 
           {!cleanMapMode && (
             <>
-              {/* Botão Voz Feminina do GPS (liga/desliga + seletor de pacote offline) */}
-              <button
-                type="button"
-                onClick={() => setVoicePanelOpen((prev) => !prev)}
-                title="Pacote de voz feminina do GPS (PT-BR offline)"
-                aria-label="Configurar voz feminina do GPS"
-                className={`w-11 h-11 rounded-xl shadow-lg border flex flex-col items-center justify-center cursor-pointer transition-all active:scale-95 ${
-                  voiceConfig.enabled
-                    ? 'bg-[#FF6A00] border-white text-white'
-                    : isDarkTheme
-                    ? 'bg-[#241F2D] border-[#FF6A00]/50 text-neutral-300'
-                    : 'bg-white border-[#FFD6BA] text-neutral-500'
-                }`}
-              >
-                {voiceConfig.enabled ? (
-                  <Volume2 className="w-4 h-4" />
-                ) : (
-                  <VolumeX className="w-4 h-4" />
-                )}
-                <span className="text-[8px] font-black leading-none mt-0.5">
-                  {voiceConfig.enabled ? 'VOZ' : 'MUDO'}
-                </span>
-              </button>
-
               {/* Modo Claro Laranja (Dia) / Escuro Laranja (Noite) */}
               <button
                 type="button"
@@ -2248,108 +2161,6 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           </div>
         )}
 
-        {/* Painel rápido de Voz do GPS (Padrão / Lendário — exclusivo do entregador) */}
-        {!cleanMapMode && voicePanelOpen && (
-          <div
-            className={`absolute bottom-16 left-3 right-3 sm:left-auto sm:right-3 sm:w-80 z-30 rounded-2xl shadow-2xl border-2 p-3.5 space-y-3 ${
-              isDarkTheme
-                ? 'bg-[#1D1924] border-[#FF6A00] text-white'
-                : 'bg-white border-[#FF6A00] text-neutral-900'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-xs font-black text-[#FF6A00] flex items-center gap-1.5">
-                  <Volume2 className="w-4 h-4 shrink-0" />
-                  Voz do GPS
-                </p>
-                <p
-                  className={`text-[10px] font-semibold truncate ${
-                    isDarkTheme ? 'text-neutral-300' : 'text-neutral-500'
-                  }`}
-                >
-                  {isLendarioVoice
-                    ? 'Lendário ativo · áudios offline no app'
-                    : `${getActiveFemaleVoiceSummary().voiceName} · Padrão offline`}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setVoicePanelOpen(false)}
-                aria-label="Fechar painel de voz"
-                className="w-8 h-8 rounded-lg bg-[#FF6A00]/15 text-[#FF6A00] flex items-center justify-center shrink-0 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Seletor principal: apenas Padrão e Lendário ocupando toda a largura */}
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => handleSelectVoicePersona('padrao')}
-                className={`h-11 w-full rounded-xl border text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                  !isLendarioVoice
-                    ? 'bg-[#FF6A00] border-[#FF6A00] text-white shadow-sm'
-                    : isDarkTheme
-                    ? 'bg-white/5 border-white/15 text-neutral-100 hover:bg-white/10'
-                    : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-900 hover:bg-[#FFEEE2]'
-                }`}
-              >
-                {!isLendarioVoice && (
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                )}
-                <span>Padrão</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectVoicePersona('lendario')}
-                className={`h-11 w-full rounded-xl border text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                  isLendarioVoice
-                    ? 'bg-[#FF6A00] border-[#FF6A00] text-white shadow-sm'
-                    : isDarkTheme
-                    ? 'bg-white/5 border-white/15 text-neutral-100 hover:bg-white/10'
-                    : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-900 hover:bg-[#FFEEE2]'
-                }`}
-              >
-                {isLendarioVoice && (
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                )}
-                <span>Lendário</span>
-              </button>
-            </div>
-
-            {voiceSampleError && (
-              <p className="text-[11px] font-bold text-red-500 leading-snug">
-                {voiceSampleError}
-              </p>
-            )}
-
-            <div className="grid grid-cols-2 gap-2 pt-0.5">
-              <button
-                type="button"
-                disabled={voiceSampleBusy}
-                onClick={() => void handlePlayVoiceSample()}
-                className="h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E65F00] text-white text-xs font-black cursor-pointer disabled:opacity-60"
-              >
-                {voiceSampleBusy ? 'Carregando...' : 'Testar voz'}
-              </button>
-              <button
-                type="button"
-                onClick={handleToggleVoiceEnabled}
-                className={`h-10 rounded-xl text-xs font-black cursor-pointer border ${
-                  voiceConfig.enabled
-                    ? isDarkTheme
-                      ? 'bg-white/10 border-white/20 text-white'
-                      : 'bg-neutral-100 border-neutral-200 text-neutral-800'
-                    : 'bg-emerald-600 border-emerald-600 text-white'
-                }`}
-              >
-                {voiceConfig.enabled ? 'Silenciar GPS' : 'Ativar Voz'}
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Rodapé resumido em tela cheia para sair rapidamente sem perder a corrida */}
