@@ -119,7 +119,6 @@ import {
   getCaixaProfitAdjustmentCents,
   getDevolucaoNetProfitImpactCents,
   getDevolucaoUnrecoveredLossCents,
-  getLojaDeliverySwitchCooldown,
   getPlatformPixConfig,
   getVehicleMaxKm,
   isEmailLikePixKey,
@@ -5550,10 +5549,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                         estado: newLoja.estado.trim().toUpperCase(),
                         chavePix: newLoja.chavePix.trim(),
                         comissaoPct: Number(newLoja.comissaoPct) || 5,
-                        usaEntregadorProprio:
-                          newLoja.categoria === 'Água e Gás'
-                            ? true
-                            : newLoja.usaEntregadorProprio,
+                        usaEntregadorProprio: false,
                         planoMensalista: newLoja.planoMensalista,
                         ...(resolvedCoords
                           ? {
@@ -5621,9 +5617,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                       setNewLoja((f) => ({
                         ...f,
                         categoria: nextCat,
-                        ...(nextCat === 'Água e Gás'
-                          ? { usaEntregadorProprio: true, comissaoPct: '4.9' }
-                          : {}),
                       }));
                     }}
                     className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs bg-white"
@@ -5815,27 +5808,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={
-                      newLoja.categoria === 'Água e Gás'
-                        ? true
-                        : newLoja.usaEntregadorProprio
-                    }
-                    disabled={newLoja.categoria === 'Água e Gás'}
-                    onChange={(e) =>
-                      setNewLoja((f) => ({
-                        ...f,
-                        usaEntregadorProprio: e.target.checked,
-                      }))
-                    }
-                    className="accent-[#FF6A00]"
-                  />
-                  {newLoja.categoria === 'Água e Gás'
-                    ? 'Entrega própria obrigatória (Água e Gás · comissão 4,5%)'
-                    : 'Usa entregador próprio'}
-                </label>
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
                     checked={newLoja.planoMensalista}
                     onChange={(e) =>
                       setNewLoja((f) => ({
@@ -5910,50 +5882,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     <KeyRound className="w-4 h-4 text-[#FF6A00]" />
                     Gerar senha provisória para o lojista
                   </button>
-
-                  {(() => {
-                    const deliveryCooldown =
-                      getLojaDeliverySwitchCooldown(activeGearLoja);
-                    return (
-                      <button
-                        type="button"
-                        disabled={isWorking}
-                        onClick={() =>
-                          void runAdmCall(
-                            () =>
-                              apiFetch(
-                                `/api/lojas/${activeGearLoja.id}/zerar-trava-entrega`,
-                                { method: 'POST' }
-                              ),
-                            `Troca de entrega liberada para a loja ${activeGearLoja.nome}! A loja já pode alterar o modo de entrega novamente.`
-                          )
-                        }
-                        className={`w-full min-h-[42px] py-2 px-3.5 rounded-lg border text-left text-xs font-bold flex items-center justify-between gap-2 cursor-pointer ${
-                          deliveryCooldown.locked
-                            ? 'border-[#FF6A00] bg-[#FFF5EE] hover:bg-[#FFE8D6] text-[#CC4E00]'
-                            : 'border-slate-200 hover:bg-slate-50 text-slate-800'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2 min-w-0">
-                          <Unlock className="w-4 h-4 text-[#FF6A00] shrink-0" />
-                          <span className="truncate">
-                            Liberar troca de entrega
-                          </span>
-                        </span>
-                        <span
-                          className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md shrink-0 font-mono-num ${
-                            deliveryCooldown.locked
-                              ? 'bg-[#FF6A00] text-white'
-                              : 'bg-emerald-100 text-emerald-700'
-                          }`}
-                        >
-                          {deliveryCooldown.locked
-                            ? `Faltam ${deliveryCooldown.remainingLabel}`
-                            : 'Liberada'}
-                        </span>
-                      </button>
-                    );
-                  })()}
 
                   <button
                     type="button"

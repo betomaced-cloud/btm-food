@@ -1,8 +1,8 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
 import { Hn as ArrowLeft, Kn as require_react, N as ShieldCheck, V as RefreshCw, Y as Phone, b as TriangleAlert, g as UserPlus, gn as CircleCheck, gt as LogOut } from "./vendor-icons-B-B6KGMu.js";
-import { Pt as getDriverVehicleDisplayLabel } from "./btm-CSfxSWuV.js";
-import { G as compressSelfieDataUrl, K as preloadFaceModels, T as entregador_motoboy_btm_1797771051444_default, U as FACE_MISMATCH_MESSAGE, W as compareDriverSelfiesBrowser, q as validateDriverSelfieBrowser } from "./vite-entry-2yETGqZY.js";
-import { FaceCameraCapture } from "./FaceCameraCapture-tOJakcXr.js";
+import { jt as getDriverVehicleDisplayLabel } from "./btm-D1s5ern6.js";
+import { G as compressSelfieDataUrl, K as preloadFaceModels, T as entregador_motoboy_btm_1797771051444_default, U as FACE_MISMATCH_MESSAGE, W as compareDriverSelfiesBrowser, q as validateDriverSelfieBrowser } from "./vite-entry-Brf_4xiY.js";
+import { FaceCameraCapture } from "./FaceCameraCapture-C2FBetaJ.js";
 import { t as require_jsx_runtime } from "./vendor-react-B3BQJ535.js";
 // src/components/EntregadorFaceGate.tsx
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);

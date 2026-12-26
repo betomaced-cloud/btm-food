@@ -75,7 +75,6 @@ import {
   type ClientPricingQuote,
   DEFAULT_GFOOD_STORE_FEE_TABLE,
   DELIVERY_AUTO_CONFIRM_MS,
-  DELIVERY_OWN_DRIVER_COMMISSION_PCT,
   DRIVER_CALL_TIMEOUT_MS,
   DRIVER_GPS_ACTION_RADIUS_METERS,
   DRIVER_GPS_CUSTOMER_BLOCKED_MSG,
@@ -88,7 +87,6 @@ import {
   getBrazilDateKey,
   getDriverVehicleDisplayLabel,
   getEffectiveDriverMaxKm,
-  getLojaFreteProprio,
   getNextBrazilDayInfo,
   type GfoodPlatformRules,
   getPlatformPixConfig,
@@ -101,9 +99,7 @@ import {
   isValidCpf,
   isValidCpfOrCnpj,
   isValidEmail,
-  LOJA_DELIVERY_MODE_SWITCH_CONFIG_KEY,
   type LojaAguaGasEntregaConfig,
-  type LojaEntregaTrocaRecord,
   type LojaTaxaEntregaModo,
   maskCpf,
   maskCpfOrCnpj,
@@ -297,137 +293,6 @@ export async function saveAguaGasDeliveryFeeConfig(
     .insert(configuracoes)
     .values({
       chave: AGUA_E_GAS_DELIVERY_FEE_CONFIG_KEY,
-      valor: serialized,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: configuracoes.chave,
-      set: { valor: serialized, updatedAt: now },
-    });
-}
-
-export function parseDeliveryModeSwitchMap(
-  allConfigs: Array<{ chave: string; valor: string }>
-): Record<string, LojaEntregaTrocaRecord> {
-  const row = allConfigs.find(
-    (c) => c.chave === LOJA_DELIVERY_MODE_SWITCH_CONFIG_KEY
-  );
-  if (!row?.valor) return {};
-  try {
-    const parsed = JSON.parse(row.valor);
-    if (!parsed || typeof parsed !== 'object') return {};
-    const out: Record<string, LojaEntregaTrocaRecord> = {};
-    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      if (!v || typeof v !== 'object') continue;
-      const rec = v as Record<string, unknown>;
-      const dataDiaBrt = String(rec.dataDiaBrt ?? '').trim();
-      const ultimaTrocaEm = String(rec.ultimaTrocaEm ?? '').trim();
-      if (!dataDiaBrt || !ultimaTrocaEm) continue;
-      out[k] = {
-        ultimaTrocaEm,
-        dataDiaBrt,
-        modoAtual: rec.modoAtual === 'PROPRIO' ? 'PROPRIO' : 'APP',
-      };
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-export const LOJA_DELIVERY_MODE_LOCK_HOURS = 36;
-const LOJA_DELIVERY_MODE_LOCK_MS = LOJA_DELIVERY_MODE_LOCK_HOURS * 60 * 60 * 1000;
-
-export function resolveDeliveryModeSwitchStatus(
-  lojaId: number,
-  switchMap: Record<string, LojaEntregaTrocaRecord>,
-  now: Date = new Date()
-): {
-  ultimaTrocaEntregaEm: string | null;
-  proximaTrocaEntregaEm: string | null;
-  proximaTrocaEntregaTexto: string | null;
-  podeTrocarEntregaHoje: boolean;
-} {
-  const rec = switchMap[String(lojaId)];
-  if (!rec) {
-    return {
-      ultimaTrocaEntregaEm: null,
-      proximaTrocaEntregaEm: null,
-      proximaTrocaEntregaTexto: null,
-      podeTrocarEntregaHoje: true,
-    };
-  }
-  const lastMs = Date.parse(rec.ultimaTrocaEm);
-  if (Number.isFinite(lastMs)) {
-    const unlockMs = lastMs + LOJA_DELIVERY_MODE_LOCK_MS;
-    if (now.getTime() < unlockMs) {
-      const unlockDate = new Date(unlockMs);
-      const unlockLabel = new Intl.DateTimeFormat('pt-BR', {
-        timeZone: 'America/Sao_Paulo',
-        day: '2-digit',
-        month: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-      }).format(unlockDate);
-      return {
-        ultimaTrocaEntregaEm: rec.ultimaTrocaEm,
-        proximaTrocaEntregaEm: unlockDate.toISOString(),
-        proximaTrocaEntregaTexto: unlockLabel,
-        podeTrocarEntregaHoje: false,
-      };
-    }
-  }
-  return {
-    ultimaTrocaEntregaEm: null,
-    proximaTrocaEntregaEm: null,
-    proximaTrocaEntregaTexto: null,
-    podeTrocarEntregaHoje: true,
-  };
-}
-
-export async function saveDeliveryModeSwitchRecord(
-  lojaId: number,
-  record: LojaEntregaTrocaRecord
-): Promise<void> {
-  const [row] = await db
-    .select()
-    .from(configuracoes)
-    .where(eq(configuracoes.chave, LOJA_DELIVERY_MODE_SWITCH_CONFIG_KEY))
-    .limit(1);
-  const current = parseDeliveryModeSwitchMap(row ? [row] : []);
-  current[String(lojaId)] = record;
-  const serialized = JSON.stringify(current);
-  const now = new Date();
-  await db
-    .insert(configuracoes)
-    .values({
-      chave: LOJA_DELIVERY_MODE_SWITCH_CONFIG_KEY,
-      valor: serialized,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: configuracoes.chave,
-      set: { valor: serialized, updatedAt: now },
-    });
-}
-
-export async function resetDeliveryModeSwitchRecord(
-  lojaId: number
-): Promise<void> {
-  const [row] = await db
-    .select()
-    .from(configuracoes)
-    .where(eq(configuracoes.chave, LOJA_DELIVERY_MODE_SWITCH_CONFIG_KEY))
-    .limit(1);
-  const current = parseDeliveryModeSwitchMap(row ? [row] : []);
-  if (!(String(lojaId) in current)) return;
-  delete current[String(lojaId)];
-  const serialized = JSON.stringify(current);
-  const now = new Date();
-  await db
-    .insert(configuracoes)
-    .values({
-      chave: LOJA_DELIVERY_MODE_SWITCH_CONFIG_KEY,
       valor: serialized,
       updatedAt: now,
     })
@@ -1747,26 +1612,14 @@ export async function getBootstrapData(
     const isAdmCaller = callerPortal === 'ADM';
     const lockedCity = String(options?.allowedCity ?? '').trim();
     const aguaGasFeeMap = parseAguaGasDeliveryFeeMap(allConfigs);
-    const deliverySwitchMap = parseDeliveryModeSwitchMap(allConfigs);
 
     let allLojas = allLojasRaw.map(({ senhaHash: _s, ...safe }) => {
-      const isAguaGas = isAguaEGasCategory(safe.categoria);
       const feeCfg = resolveAguaGasDeliveryFeeForLoja(safe, aguaGasFeeMap);
-      const switchStatus = resolveDeliveryModeSwitchStatus(
-        safe.id,
-        deliverySwitchMap
-      );
       return {
         ...safe,
-        ...(isAguaGas
-          ? {
-              usaEntregadorProprio: true,
-              comissaoPct: AGUA_E_GAS_COMMISSION_PCT.toFixed(2),
-            }
-          : {}),
+        usaEntregadorProprio: false,
         taxaEntregaModo: feeCfg.modo,
         taxaEntregaValor: feeCfg.valor,
-        ...switchStatus,
       };
     });
     const admFaceExemptIds = parseAdmFaceExemptDriverIds(allConfigs);
@@ -2213,7 +2066,7 @@ export async function getPublicCatalogBootstrapData() {
         ativa: l.ativa,
         climaDeclarado: l.climaDeclarado,
         climaDeclaradoEm: l.climaDeclaradoEm,
-        usaEntregadorProprio: isAguaGas ? true : l.usaEntregadorProprio,
+        usaEntregadorProprio: false,
         limitePesoKg: l.limitePesoKg,
         planoMensalista: false,
         documento: '',
@@ -2420,20 +2273,8 @@ export async function createLoja(input: {
     const resolvedCategoria =
       isOutro && catOutro ? `Outro: ${catOutro}` : input.categoria.trim();
     const isAguaGas = isAguaEGasCategory(resolvedCategoria);
-    const usaEntregadorProprio = isAguaGas
-      ? true
-      : Boolean(input.usaEntregadorProprio);
-    const parsedCustomLimit =
-      input.limitePesoKg !== undefined && input.limitePesoKg !== null
-        ? Number(input.limitePesoKg)
-        : null;
-    const resolvedLimitePesoKg =
-      usaEntregadorProprio &&
-      parsedCustomLimit !== null &&
-      Number.isFinite(parsedCustomLimit) &&
-      parsedCustomLimit > 0
-        ? Math.round(parsedCustomLimit * 100) / 100
-        : null;
+    const usaEntregadorProprio = false;
+    const resolvedLimitePesoKg = null;
 
     const sanitizedCardapio = sanitizeCardapioItems(input.cardapio);
     const defaultMenu: MenuItem[] = sanitizedCardapio;
@@ -2622,50 +2463,8 @@ export async function updateLojaConfig(
         : loja.categoria;
 
     const nextIsAguaGas = isAguaEGasCategory(nextCategoria);
-    const nextIsDelivery = isDeliveryCategory(nextCategoria);
-
-    const nextUsaProprio = nextIsAguaGas
-      ? true
-      : input.usaEntregadorProprio !== undefined
-      ? Boolean(input.usaEntregadorProprio)
-      : loja.usaEntregadorProprio;
-
-    const isDeliveryModeSwitch =
-      nextIsDelivery &&
-      input.usaEntregadorProprio !== undefined &&
-      Boolean(input.usaEntregadorProprio) !== Boolean(loja.usaEntregadorProprio);
-
-    if (isDeliveryModeSwitch) {
-      const allConfigsBefore = await db.select().from(configuracoes);
-      const switchMapBefore = parseDeliveryModeSwitchMap(allConfigsBefore);
-      const switchStatusBefore = resolveDeliveryModeSwitchStatus(
-        loja.id,
-        switchMapBefore
-      );
-      if (!switchStatusBefore.podeTrocarEntregaHoje) {
-        throw new ValidationError(
-          switchStatusBefore.proximaTrocaEntregaTexto
-            ? `Troca bloqueada! Você só poderá solicitar nova troca após 36 horas (em ${switchStatusBefore.proximaTrocaEntregaTexto}). Caso precise trocar antes, peça liberação ao ADM.`
-            : 'Para trocar o modo de entrega novamente, solicite a liberação manual ao ADM no painel administrativo.'
-        );
-      }
-    }
-
-    let nextLimitePesoKg = loja.limitePesoKg;
-    if (!nextUsaProprio) {
-      nextLimitePesoKg = null;
-    } else if (input.limitePesoKg !== undefined) {
-      if (input.limitePesoKg === null) {
-        nextLimitePesoKg = null;
-      } else {
-        const parsed = Number(input.limitePesoKg);
-        if (!Number.isFinite(parsed) || parsed < 0) {
-          throw new ValidationError('Informe um limite de peso em KG válido.');
-        }
-        nextLimitePesoKg =
-          parsed > 0 ? Math.round(parsed * 100) / 100 : null;
-      }
-    }
+    const nextUsaProprio = false;
+    const nextLimitePesoKg: number | null = null;
 
     const nextCardapio =
       input.cardapio !== undefined
@@ -2759,8 +2558,6 @@ export async function updateLojaConfig(
         ...(nextGeoPatch ? { lat: nextGeoPatch.lat, lng: nextGeoPatch.lng } : {}),
         ...(nextIsAguaGas
           ? { comissaoPct: AGUA_E_GAS_COMMISSION_PCT.toFixed(2) }
-          : nextIsDelivery && nextUsaProprio
-          ? { comissaoPct: DELIVERY_OWN_DRIVER_COMMISSION_PCT.toFixed(2) }
           : input.comissaoPct !== undefined && Number.isFinite(Number(input.comissaoPct))
           ? { comissaoPct: Math.min(100, Math.max(0, Number(input.comissaoPct))).toFixed(2) }
           : {}),
@@ -2771,7 +2568,7 @@ export async function updateLojaConfig(
         ...(input.chavePix !== undefined ? { chavePix: input.chavePix.trim() } : {}),
         categoria: nextCategoria,
         ...(input.categoriaOutro !== undefined ? { categoriaOutro: input.categoriaOutro.trim() } : {}),
-        usaEntregadorProprio: nextUsaProprio,
+        usaEntregadorProprio: false,
         limitePesoKg: nextLimitePesoKg,
         planoMensalista: nextPlanoMensalista,
         cardapio: nextCardapio,
@@ -2781,15 +2578,6 @@ export async function updateLojaConfig(
 
     if (updated && nextTaxaEntregaCfg) {
       await saveAguaGasDeliveryFeeConfig(updated.id, nextTaxaEntregaCfg);
-    }
-
-    if (updated && isDeliveryModeSwitch) {
-      const switchNow = new Date();
-      await saveDeliveryModeSwitchRecord(updated.id, {
-        ultimaTrocaEm: switchNow.toISOString(),
-        dataDiaBrt: getBrazilDateKey(switchNow),
-        modoAtual: nextUsaProprio ? 'PROPRIO' : 'APP',
-      });
     }
 
     if (updated) {
@@ -2805,9 +2593,7 @@ export async function updateLojaConfig(
       } else {
         await logRegistro(
           'LOJA_CONFIG',
-          `Configuração da loja ${updated.nome} atualizada (Taxa: ${updated.comissaoPct}% · Entrega: ${
-            updated.usaEntregadorProprio ? 'PRÓPRIA' : 'APP'
-          } · Cidade: ${updated.cidade || '-'}).`,
+          `Configuração da loja ${updated.nome} atualizada (Taxa: ${updated.comissaoPct}% · Entrega: APP · Cidade: ${updated.cidade || '-'}).`,
           undefined,
           input.admNome || 'ADM'
         );
@@ -2818,15 +2604,11 @@ export async function updateLojaConfig(
       updated,
       parseAguaGasDeliveryFeeMap(allConfigsAfter)
     );
-    const switchStatusAfter = resolveDeliveryModeSwitchStatus(
-      updated.id,
-      parseDeliveryModeSwitchMap(allConfigsAfter)
-    );
     return {
       ...updated,
+      usaEntregadorProprio: false,
       taxaEntregaModo: feeCfg.modo,
       taxaEntregaValor: feeCfg.valor,
-      ...switchStatusAfter,
     };
   } catch (error) {
     if (error instanceof ValidationError) throw error;
@@ -4196,23 +3978,7 @@ export async function calculatePedidoQuoteServer(input: {
     restrictedCategories: platformRules.categoriasLimitePeso,
   });
 
-  const lojaIsAguaGas = isAguaEGasCategory(loja.categoria);
-  const lojaIsDeliveryOwnDriver =
-    !lojaIsAguaGas &&
-    isDeliveryCategory(loja.categoria) &&
-    Boolean(loja.usaEntregadorProprio);
-  const usesCustomOwnDelivery = lojaIsAguaGas || lojaIsDeliveryOwnDriver;
-  const aguaGasFeeCfg = usesCustomOwnDelivery
-    ? resolveAguaGasDeliveryFeeForLoja(
-        loja,
-        parseAguaGasDeliveryFeeMap(allConfigs)
-      )
-    : undefined;
-
-  const resolvedOrigem: EntregadorOrigem =
-    tipoEntrega === 'ENTREGA' && (loja.usaEntregadorProprio || lojaIsAguaGas)
-      ? 'PROPRIO'
-      : 'APP';
+  const resolvedOrigem: EntregadorOrigem = 'APP';
 
   const routeRes =
     tipoEntrega === 'ENTREGA'
@@ -4234,7 +4000,6 @@ export async function calculatePedidoQuoteServer(input: {
         ? platformRules.raioClienteCapitalKm
         : platformRules.raioClientePadraoKm)
   );
-  const freteProprioLoja = getLojaFreteProprio(loja as unknown as Parameters<typeof getLojaFreteProprio>[0]);
 
   const pricing = calculateOrderPricing({
     subtotal: fromCents(subtotalCents),
@@ -4246,12 +4011,6 @@ export async function calculatePedidoQuoteServer(input: {
     maxAllowedKm: maxAllowedRadiusKm,
     mensalista: Boolean(loja.planoMensalista),
     platformRules,
-    isAguaEGas: lojaIsAguaGas,
-    isDeliveryOwnDriver: lojaIsDeliveryOwnDriver,
-    customDeliveryFeeMode: aguaGasFeeCfg?.modo,
-    customDeliveryFeeValue: aguaGasFeeCfg?.valor,
-    valorInicialFrete: freteProprioLoja.valor_inicial,
-    valorPorKmFrete: freteProprioLoja.valor_por_km,
     freteGratisAcima: (loja as { freteGratisAcima?: number | null }).freteGratisAcima ?? null,
   });
 
@@ -4275,18 +4034,15 @@ export async function calculatePedidoQuoteServer(input: {
       ? Math.min(clienteSaldoCents, totalCents)
       : 0;
   const valorPagarFinalCents = Math.max(0, totalCents - creditoAplicadoCents);
-  const entregadoresDisponiveis =
-    loja.usaEntregadorProprio || lojaIsAguaGas
-      ? 1
-      : await countAvailableDriversNearStore(
-          loja as unknown as {
-            lat: number;
-            lng: number;
-            raioEntregadorKm?: number | null;
-          },
-          platformRules,
-          tipoEntrega === 'ENTREGA' ? rawDistanciaKm : undefined
-        );
+  const entregadoresDisponiveis = await countAvailableDriversNearStore(
+    loja as unknown as {
+      lat: number;
+      lng: number;
+      raioEntregadorKm?: number | null;
+    },
+    platformRules,
+    tipoEntrega === 'ENTREGA' ? rawDistanciaKm : undefined
+  );
 
   const effectiveEstradaDeChao =
     input.estradaDeChao !== undefined
@@ -4341,7 +4097,7 @@ export async function calculatePedidoQuoteServer(input: {
     pesoExcedido: weightEval.pesoExcedido,
     pesoModo: weightEval.modoPeso,
     pesoMensagem: weightEval.mensagem,
-    usaEntregadorProprio: Boolean(loja.usaEntregadorProprio),
+    usaEntregadorProprio: false,
   };
 }
 
@@ -4395,23 +4151,7 @@ export async function createPedido(input: {
     const platformRules = parseGfoodPlatformRules(allConfigs);
     const pixConfig = getPlatformPixConfig(allConfigs);
 
-    const lojaIsAguaGas = isAguaEGasCategory(loja.categoria);
-    const lojaIsDeliveryOwnDriver =
-      !lojaIsAguaGas &&
-      isDeliveryCategory(loja.categoria) &&
-      Boolean(loja.usaEntregadorProprio);
-    const usesCustomOwnDelivery = lojaIsAguaGas || lojaIsDeliveryOwnDriver;
-    const aguaGasFeeCfg = usesCustomOwnDelivery
-      ? resolveAguaGasDeliveryFeeForLoja(
-          loja,
-          parseAguaGasDeliveryFeeMap(allConfigs)
-        )
-      : undefined;
-
-    const resolvedEntregadorOrigem: EntregadorOrigem =
-      tipoEntrega === 'ENTREGA' && (loja.usaEntregadorProprio || lojaIsAguaGas)
-        ? 'PROPRIO'
-        : 'APP';
+    const resolvedEntregadorOrigem: EntregadorOrigem = 'APP';
 
     let destinoLat = input.destinoLat;
     let destinoLng = input.destinoLng;
@@ -4577,7 +4317,7 @@ export async function createPedido(input: {
       );
     }
 
-    if (tipoEntrega === 'ENTREGA' && !loja.usaEntregadorProprio && !lojaIsAguaGas) {
+    if (tipoEntrega === 'ENTREGA') {
       const driversAvailable = await countAvailableDriversNearStore(
         loja as unknown as {
           lat: number;
@@ -4594,10 +4334,6 @@ export async function createPedido(input: {
       }
     }
 
-    const freteProprioCreate = getLojaFreteProprio(
-      loja as unknown as Parameters<typeof getLojaFreteProprio>[0]
-    );
-
     const basePricing = calculateOrderPricing({
       subtotal: fromCents(subtotalCents),
       distanciaKm: rawDistanciaKm,
@@ -4608,12 +4344,6 @@ export async function createPedido(input: {
       maxAllowedKm: maxAllowedRadiusKm,
       mensalista: Boolean(loja.planoMensalista),
       platformRules,
-      isAguaEGas: lojaIsAguaGas,
-      isDeliveryOwnDriver: lojaIsDeliveryOwnDriver,
-      customDeliveryFeeMode: aguaGasFeeCfg?.modo,
-      customDeliveryFeeValue: aguaGasFeeCfg?.valor,
-      valorInicialFrete: freteProprioCreate.valor_inicial,
-      valorPorKmFrete: freteProprioCreate.valor_por_km,
       freteGratisAcima: (loja as { freteGratisAcima?: number | null }).freteGratisAcima ?? null,
     });
 
@@ -4642,12 +4372,6 @@ export async function createPedido(input: {
       maxAllowedKm: maxAllowedRadiusKm,
       mensalista: Boolean(loja.planoMensalista),
       platformRules,
-      isAguaEGas: lojaIsAguaGas,
-      isDeliveryOwnDriver: lojaIsDeliveryOwnDriver,
-      customDeliveryFeeMode: aguaGasFeeCfg?.modo,
-      customDeliveryFeeValue: aguaGasFeeCfg?.valor,
-      valorInicialFrete: freteProprioCreate.valor_inicial,
-      valorPorKmFrete: freteProprioCreate.valor_por_km,
       freteGratisAcima: (loja as { freteGratisAcima?: number | null }).freteGratisAcima ?? null,
     });
 
@@ -4901,30 +4625,12 @@ export async function updatePedidoStatus(input: {
         );
       }
     }
-    const [pedidoLoja] = await db
-      .select()
-      .from(lojas)
-      .where(eq(lojas.id, pedido.lojaId));
-    const lojaIsAguaGas = isAguaEGasCategory(pedidoLoja?.categoria);
-    const lojaIsDeliveryOwnDriver =
-      !lojaIsAguaGas &&
-      isDeliveryCategory(pedidoLoja?.categoria) &&
-      Boolean(pedidoLoja?.usaEntregadorProprio);
-    const lojaForcesOwnDriver = lojaIsAguaGas || lojaIsDeliveryOwnDriver;
-
     const tipoEntrega: TipoEntrega =
       pedido.tipoEntrega === 'RETIRADA' ? 'RETIRADA' : 'ENTREGA';
 
-    if (
-      lojaForcesOwnDriver &&
-      tipoEntrega === 'ENTREGA' &&
-      (input.entregadorOrigem === 'APP' ||
-        (input.entregadorId !== undefined && input.entregadorId !== null))
-    ) {
+    if (input.entregadorOrigem === 'PROPRIO') {
       throw new ValidationError(
-        lojaIsAguaGas
-          ? 'Lojas da categoria Água e Gás utilizam apenas entrega própria. O entregador do app não é utilizado nesta categoria.'
-          : 'Esta loja está no modo Entrega PRÓPRIA. O entregador do app não é utilizado enquanto esse modo estiver ativo.'
+        'A entrega própria foi desativada. Todas as entregas são feitas pelos entregadores do app.'
       );
     }
 
@@ -4942,11 +4648,6 @@ export async function updatePedidoStatus(input: {
     const nextEntregadorOrigem: EntregadorOrigem =
       tipoEntrega === 'RETIRADA'
         ? 'APP'
-        : lojaForcesOwnDriver
-        ? 'PROPRIO'
-        : input.entregadorOrigem === 'PROPRIO' ||
-          input.entregadorOrigem === 'APP'
-        ? input.entregadorOrigem
         : pedido.entregadorOrigem === 'PROPRIO'
         ? 'PROPRIO'
         : 'APP';
@@ -5150,17 +4851,6 @@ export async function updatePedidoStatus(input: {
       const allConfigs = await db.select().from(configuracoes);
       const rules = parseDeliveryPricingRules(allConfigs);
       const pRules = parseGfoodPlatformRules(allConfigs);
-      const usesCustomOwnDeliveryForFee =
-        lojaIsAguaGas ||
-        (isDeliveryCategory(lojaForFee?.categoria) &&
-          nextEntregadorOrigem === 'PROPRIO');
-      const aguaGasFeeCfg =
-        usesCustomOwnDeliveryForFee && lojaForFee
-          ? resolveAguaGasDeliveryFeeForLoja(
-              lojaForFee,
-              parseAguaGasDeliveryFeeMap(allConfigs)
-            )
-          : undefined;
       const recalculated = calculateOrderPricing({
         subtotal: parseMoney(pedido.subtotal),
         distanciaKm: pedido.distanciaKm,
@@ -5170,13 +4860,6 @@ export async function updatePedidoStatus(input: {
         descontoCupom: parseMoney(pedido.descontoCupom),
         mensalista: Boolean(lojaForFee?.planoMensalista),
         platformRules: pRules,
-        isAguaEGas: lojaIsAguaGas,
-        isDeliveryOwnDriver:
-          !lojaIsAguaGas &&
-          isDeliveryCategory(lojaForFee?.categoria) &&
-          nextEntregadorOrigem === 'PROPRIO',
-        customDeliveryFeeMode: aguaGasFeeCfg?.modo,
-        customDeliveryFeeValue: aguaGasFeeCfg?.valor,
       });
       nextValorLojaStr = toMoneyString(recalculated.valorLoja);
       nextValorEntregadorStr = toMoneyString(recalculated.valorEntregador);
@@ -5698,20 +5381,6 @@ export async function chamarEntregadorPedido(id: number) {
       db.select().from(lojas).where(eq(lojas.id, pedido.lojaId)),
       db.select().from(entregadores),
     ]);
-
-    if (isAguaEGasCategory(lojaRow?.categoria)) {
-      throw new ValidationError(
-        'Lojas da categoria Água e Gás utilizam apenas entrega própria. O entregador do app não pode ser chamado nesta categoria.'
-      );
-    }
-    if (
-      isDeliveryCategory(lojaRow?.categoria) &&
-      Boolean(lojaRow?.usaEntregadorProprio)
-    ) {
-      throw new ValidationError(
-        'Esta loja está no modo Entrega PRÓPRIA. O entregador do app não pode ser chamado enquanto esse modo estiver ativo.'
-      );
-    }
 
     const queue = await findEligibleProximityDriversForPedido({
       loja: lojaRow,

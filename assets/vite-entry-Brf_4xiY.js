@@ -1,12 +1,12 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-DjpmYp3w.js","assets/rolldown-runtime-BtDSRbSq.js","assets/btm-CSfxSWuV.js","assets/vendor-face-Dh1Hcabk.js","assets/vendor-firebase-wIoBt0Tk.js","assets/AdmApp-DPoxQCRA.js","assets/vendor-icons-B-B6KGMu.js","assets/driverAlertAudio-BE4UwDDS.js","assets/gps-voice-navigation-CKJ8yZ15.js","assets/esm-BikYdzeE.js","assets/ClienteAvatar-B_3KZdsG.js","assets/vendor-react-B3BQJ535.js","assets/vendor-maps-Dv6Bfzvf.js","assets/preload-helper-BhofnfyO.js","assets/firebase-Ck3_xIuj.js","assets/LojaApp-SVPk1PjL.js","assets/native-camera-CelRrg0L.js","assets/EmailVerificationModal-BmAzPIEr.js","assets/ClienteApp-CnCqLPnO.js","assets/SupportRobotChat-BAv8XYh4.js","assets/maplibre-gl-DhVz5OEO.css","assets/EntregadorApp-CoY4itCd.js","assets/EntregadorFaceGate-CgXB5x2g.js","assets/FaceCameraCapture-tOJakcXr.js","assets/EntregadorEmailGate-CbkhgrrM.js","assets/SignatureReviewGate-B3HZUW3W.js","assets/SupportModal-xFzCsCN9.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-DgvNT2t9.js","assets/rolldown-runtime-BtDSRbSq.js","assets/btm-D1s5ern6.js","assets/vendor-face-Dh1Hcabk.js","assets/vendor-firebase-wIoBt0Tk.js","assets/AdmApp-Sdmws_wf.js","assets/vendor-icons-B-B6KGMu.js","assets/driverAlertAudio-BE4UwDDS.js","assets/gps-voice-navigation-CKJ8yZ15.js","assets/esm-BikYdzeE.js","assets/ClienteAvatar-B_3KZdsG.js","assets/vendor-react-B3BQJ535.js","assets/vendor-maps-Dv6Bfzvf.js","assets/preload-helper-BhofnfyO.js","assets/firebase-BUy6QGqZ.js","assets/LojaApp-BzJMPZ0o.js","assets/native-camera-BLBus9ZP.js","assets/EmailVerificationModal-DmG48HrC.js","assets/ClienteApp-ImtIHVYy.js","assets/SupportRobotChat-CkYqe_b5.js","assets/maplibre-gl-DhVz5OEO.css","assets/EntregadorApp-CRYuWona.js","assets/EntregadorFaceGate-up8L6LXz.js","assets/FaceCameraCapture-C2FBetaJ.js","assets/EntregadorEmailGate-DlUpmAfE.js","assets/SignatureReviewGate-D3ir6NZ7.js","assets/SupportModal-BemqUeKe.js"])))=>i.map(i=>d[i]);
 import { i as __toESM, n as __exportAll } from "./rolldown-runtime-BtDSRbSq.js";
 import { n as require_client, t as require_jsx_runtime } from "./vendor-react-B3BQJ535.js";
 import { $t as CreditCard, Cn as Check, Ct as LayoutDashboard, D as Sun, F as Settings, Fn as BellRing, Gt as EllipsisVertical, Hn as ArrowLeft, Ht as Eye, I as Send, Jt as Download, Kn as require_react, L as Search, M as ShoppingBag, Mn as Bot, Mt as Headphones, N as ShieldCheck, Nn as Bike, O as Store, P as ShieldAlert, Pn as Bell, Ut as EyeOff, V as RefreshCw, Zt as Crosshair, _n as CircleAlert, _t as Lock, at as MessageSquare, b as TriangleAlert, bn as ChevronLeft, bt as LocateFixed, ct as MessageCircle, dn as ClipboardList, et as Navigation, fn as CircleQuestionMark, ft as Map$1, gn as CircleCheck, gt as LogOut, h as User, ht as Mail, i as Wrench, k as Star, kt as House, mt as MapPinOff, on as CloudRain, p as UtensilsCrossed, pt as MapPin, r as X, st as MessageSquareHeart, un as Clock, v as Upload, vn as ChevronUp, wn as CheckCheck, wt as KeyRound, xn as ChevronDown, xt as LoaderCircle, yn as ChevronRight, zt as FileText } from "./vendor-icons-B-B6KGMu.js";
 import { t as __vitePreload } from "./preload-helper-BhofnfyO.js";
 import { c as APIProvider, d as require_react_dom, i as RenderingType, l as useApiLoadingStatus, o as useMap, r as Map$2, s as APILoadingStatus, t as AdvancedMarker } from "./vendor-maps-Dv6Bfzvf.js";
 import { A as confirmPasswordReset, B as reauthenticateWithCredential, C as serverTimestamp, E as applyActionCode, F as getRedirectResult, G as signInWithPopup, H as sendPasswordResetEmail, J as updatePassword, K as signInWithRedirect, M as fetchSignInMethodsForEmail, N as getAdditionalUserInfo, T as GoogleAuthProvider, U as signInWithCredential, V as sendEmailVerification, W as signInWithEmailAndPassword, X as verifyPasswordResetCode, Y as updateProfile, _ as writeBatch, a as getDoc, c as limit, d as orderBy, f as query, g as where, h as updateDoc, i as deleteDoc, j as createUserWithEmailAndPassword, m as setDoc, p as runTransaction, q as signOut, r as addDoc, s as getDocs, u as onSnapshot, v as collection, w as EmailAuthProvider, y as doc, z as onAuthStateChanged } from "./vendor-firebase-wIoBt0Tk.js";
-import { a as app, c as db, d as handleFirestoreError, i as OperationType, n as FIREBASE_DATABASE_ID, o as auth, r as FIREBASE_PROJECT_ID, s as buildFirestoreErrorInfo, t as FIREBASE_API_KEY, u as getFirebaseMessagingSafe } from "./firebase-Ck3_xIuj.js";
-import { $ as areSameCity, $t as isAguaEGasCategory, Bn as stripDocumentDigits, Cn as normalizeOptionalCoverageKm, D as DRIVER_GPS_STORE_BLOCKED_MSG, Dn as parseAtendimentoSaldoMovs, Dt as generatePixBrCode, E as DRIVER_GPS_CUSTOMER_BLOCKED_MSG, En as orderBatchDeliveriesByProximity, Et as fromCents, Fn as parseGfoodPlatformRules, Gn as validateStrongPassword, Gt as getPedidoRefundEligibility, Hn as validateAdultBirthDate, Ht as getPedidoCaixaInflowCents, In as parseGiftCardsBtm, It as getEffectiveLojaCoverageKm, J as TERMS_CONFIG_KEY_CLIENTE, Jn as getEffectiveDriverStatus, Jt as getProximityDispatchQueue, K as STORE_CATEGORY_PRESETS, Kt as getPedidoSettledPartyDeltas, Ln as resolveTermsClauses, M as GIFT_CARDS_CONFIG_KEY, Mn as parseDeliveryPricingRules, Nt as getDriverActiveBatchOrders, On as parseCaixaAjusteFinanceiro, Ot as generateRandomBtmPixKey, P as LOJA_DELIVERY_SWITCH_COOLDOWN_MS, Pn as parseDriverVehicleChangeRequests, Pt as getDriverVehicleDisplayLabel, Q as applySignedDeltaToReceberDevedor, Qn as isValidNonZeroCoords, Qt as haversineKm, R as LOJA_LOCKED_BY_DRIVER_ERROR, Rn as sanitizeLojaHorariosSemana, Rt as getLojaDeliverySwitchCooldown, Sn as normalizeDriverVehicleType, Tn as normalizeVehicleCoverageKm, Ut as getPedidoCashDueCents, Vn as toCents, W as ORDER_MP_PAYMENTS_CONFIG_KEY, Wt as getPedidoEffectiveTotalCents, X as TERMS_CONFIG_KEY_LOJA, Xn as isDriverHeartbeatFresh, Y as TERMS_CONFIG_KEY_ENTREGADOR, Z as WALLET_TOPUPS_CONFIG_KEY, Zt as hasConfiguredLojaSchedule, _ as BTMFOOD_TERMO_LOJA, _n as isValidCpfOrCnpj, a as ATENDIMENTO_SALDO_MOVS_CONFIG_KEY, an as isMercadoPagoTestToken, at as calculateOrderPricing, bn as maskCpf, bt as formatDateTime, c as BTMFOOD_ICON_ADM_URL, cn as isPedidoConfirmedPaid, ct as canDriverAcceptBatchOrder, d as BTMFOOD_ICON_LOJA_URL, dt as computeCardInstallmentDetails, f as BTMFOOD_LOGO_URL, g as BTMFOOD_TERMO_ENTREGADOR, gn as isValidCpf, gt as formatCaixaFormaFromPedido, h as BTMFOOD_TERMO_CLIENTE, ht as formatBRL, i as ALEGRE_ES_CENTER, in as isMercadoPagoProdToken, j as DRIVER_VEHICLE_REQUESTS_CONFIG_KEY, jn as parseCaixaResetAtMs, k as DRIVER_SIGNUP_VEHICLE_OPTIONS, kn as parseCaixaMovimentacoes, kt as getAvailableDriversForStore, l as BTMFOOD_ICON_CLIENTE_URL, ln as isPedidoDriverCashPending, lt as clampLojaInactivityMinutes, mn as isSecondaryBatchPedido, mt as evaluateOrderWeightRules, nn as isEmailLikePixKey, nt as calculateAgeFromBirthDate, o as AVISO_RESPONSABILIDADE_CLIMA, ot as calculateStoreWaitFee, pt as didPedidoReceiveOnlinePayment, q as STORE_WAIT_FEE_MAX_CENTS, qt as getPlatformPixConfig, rt as calculateBatchAdditionalOrderPayout, s as BLOCKED_DELIVERED_CANCEL_LOG, sn as isOwnerBypassEmail, st as canClienteCancelPedido, tn as isDeliveryCategory, tt as buildLojaInactivityPauseReason, u as BTMFOOD_ICON_ENTREGADOR_URL, un as isPedidoLockedByAppDriver, ut as computeCaixaFinancialSnapshot, vn as isValidEmail, x as CAIXA_RESET_AT_CONFIG_KEY, xn as maskCpfOrCnpj, xt as formatDeliverySwitchUnlockLabel, y as CAIXA_MOVIMENTACOES_CONFIG_KEY, yn as isWithinLojaSchedule, yt as formatClimaDeclaracaoLabel, zn as setMoneyValuesHidden, zt as getLojaFreteProprio } from "./btm-CSfxSWuV.js";
+import { a as app, c as db, d as handleFirestoreError, i as OperationType, n as FIREBASE_DATABASE_ID, o as auth, r as FIREBASE_PROJECT_ID, s as buildFirestoreErrorInfo, t as FIREBASE_API_KEY, u as getFirebaseMessagingSafe } from "./firebase-BUy6QGqZ.js";
+import { $ as buildLojaInactivityPauseReason, $t as isMercadoPagoProdToken, A as DRIVER_VEHICLE_REQUESTS_CONFIG_KEY, An as parseGfoodPlatformRules, At as getDriverActiveBatchOrders, Bn as validateStrongPassword, Bt as getPedidoRefundEligibility, Cn as parseCaixaAjusteFinanceiro, Ct as fromCents, Dn as parseDeliveryPricingRules, E as DRIVER_GPS_STORE_BLOCKED_MSG, En as parseCaixaResetAtMs, Et as getAvailableDriversForStore, Fn as stripDocumentDigits, G as STORE_WAIT_FEE_MAX_CENTS, Gn as isDriverHeartbeatFresh, H as ORDER_MP_PAYMENTS_CONFIG_KEY, Ht as getPlatformPixConfig, I as LOJA_LOCKED_BY_DRIVER_ERROR, In as toCents, J as TERMS_CONFIG_KEY_LOJA, K as TERMS_CONFIG_KEY_CLIENTE, Kt as hasConfiguredLojaSchedule, Ln as validateAdultBirthDate, Lt as getPedidoCaixaInflowCents, Mn as resolveTermsClauses, Nn as sanitizeLojaHorariosSemana, Nt as getEffectiveLojaCoverageKm, O as DRIVER_SIGNUP_VEHICLE_OPTIONS, Pn as setMoneyValuesHidden, Rt as getPedidoCashDueCents, Sn as parseAtendimentoSaldoMovs, T as DRIVER_GPS_CUSTOMER_BLOCKED_MSG, Tt as generateRandomBtmPixKey, Un as getEffectiveDriverStatus, Ut as getProximityDispatchQueue, Vt as getPedidoSettledPartyDeltas, W as STORE_CATEGORY_PRESETS, X as applySignedDeltaToReceberDevedor, Y as WALLET_TOPUPS_CONFIG_KEY, Z as areSameCity, Zt as isEmailLikePixKey, _n as normalizeDriverVehicleType, _t as formatClimaDeclaracaoLabel, a as AVISO_RESPONSABILIDADE_CLIMA, an as isPedidoLockedByAppDriver, at as canClienteCancelPedido, b as CAIXA_RESET_AT_CONFIG_KEY, bn as normalizeVehicleCoverageKm, c as BTMFOOD_ICON_CLIENTE_URL, ct as computeCaixaFinancialSnapshot, d as BTMFOOD_LOGO_URL, dn as isValidCpf, dt as didPedidoReceiveOnlinePayment, en as isMercadoPagoTestToken, et as calculateAgeFromBirthDate, fn as isValidCpfOrCnpj, ft as evaluateOrderWeightRules, g as BTMFOOD_TERMO_LOJA, gn as maskCpfOrCnpj, h as BTMFOOD_TERMO_ENTREGADOR, hn as maskCpf, i as ATENDIMENTO_SALDO_MOVS_CONFIG_KEY, in as isPedidoDriverCashPending, it as calculateStoreWaitFee, j as GIFT_CARDS_CONFIG_KEY, jn as parseGiftCardsBtm, jt as getDriverVehicleDisplayLabel, kn as parseDriverVehicleChangeRequests, l as BTMFOOD_ICON_ENTREGADOR_URL, ln as isSecondaryBatchPedido, lt as computeCardInstallmentDetails, m as BTMFOOD_TERMO_CLIENTE, mn as isWithinLojaSchedule, mt as formatCaixaFormaFromPedido, nn as isOwnerBypassEmail, o as BLOCKED_DELIVERED_CANCEL_LOG, ot as canDriverAcceptBatchOrder, pn as isValidEmail, pt as formatBRL, q as TERMS_CONFIG_KEY_ENTREGADOR, qn as isValidNonZeroCoords, qt as haversineKm, r as ALEGRE_ES_CENTER, rn as isPedidoConfirmedPaid, rt as calculateOrderPricing, s as BTMFOOD_ICON_ADM_URL, st as clampLojaInactivityMinutes, tt as calculateBatchAdditionalOrderPayout, u as BTMFOOD_ICON_LOJA_URL, v as CAIXA_MOVIMENTACOES_CONFIG_KEY, vn as normalizeOptionalCoverageKm, vt as formatDateTime, wn as parseCaixaMovimentacoes, wt as generatePixBrCode, xn as orderBatchDeliveriesByProximity, zt as getPedidoEffectiveTotalCents } from "./btm-D1s5ern6.js";
 import { t as ClienteAvatar } from "./ClienteAvatar-B_3KZdsG.js";
 // \0vite/modulepreload-polyfill.js
 (function polyfill() {
@@ -550,7 +550,7 @@ var SystemBarsPluginWeb = class extends WebPlugin {
 };
 registerPlugin("SystemBars", { web: () => new SystemBarsPluginWeb() });
 // node_modules/@capacitor/splash-screen/dist/esm/index.js
-var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-D2DjzuFk.js").then((m) => new m.SplashScreenWeb()), []) });
+var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web--49I5PCE.js").then((m) => new m.SplashScreenWeb()), []) });
 // node_modules/@capacitor/status-bar/dist/esm/definitions.js
 var Style;
 (function(Style) {
@@ -679,9 +679,9 @@ async function sendFirebaseEmailVerificationLink(fbUser) {
 	}
 }
 // node_modules/@capacitor/app/dist/esm/index.js
-var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-C0nQU9WA.js").then((m) => new m.AppWeb()), []) });
+var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-CF_Uc4U8.js").then((m) => new m.AppWeb()), []) });
 // node_modules/@capacitor/browser/dist/esm/index.js
-var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-Djde7DOu.js").then((m) => new m.BrowserWeb()), []) });
+var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-BT6TQ4fL.js").then((m) => new m.BrowserWeb()), []) });
 var NATIVE_AUTH_CALLBACK_URL = `com.btmfood.cliente://auth-callback`;
 var PUBLIC_BRIDGE_ORIGIN = "https://btmfood.com.br";
 var BRIDGE_QUERY_FLAG = "native_google_auth";
@@ -1203,10 +1203,12 @@ function isLojaOnlineAndOpen(loja, nowDate = /* @__PURE__ */ new Date()) {
 */
 function normalizeLojaOnlineStatus(loja, nowDate = /* @__PURE__ */ new Date()) {
 	const effectiveOpen = isLojaOnlineAndOpen(loja, nowDate);
-	if (loja.ativa === effectiveOpen) return loja;
+	const needsForceAppDelivery = Boolean(loja.usaEntregadorProprio);
+	if (loja.ativa === effectiveOpen && !needsForceAppDelivery) return loja;
 	const expiredByInactivity = isLojaExpiredByInactivity(loja, nowDate.getTime());
 	return {
 		...loja,
+		usaEntregadorProprio: false,
 		ativa: effectiveOpen,
 		...expiredByInactivity && !loja.pausaMotivo ? { pausaMotivo: buildLojaInactivityPauseReason(loja.inatividadeMinutos ?? 15) } : {}
 	};
@@ -7608,7 +7610,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			totalPago: "0.00",
 			ativa: false,
 			onlineHeartbeatMs: null,
-			usaEntregadorProprio: Boolean(body.usaEntregadorProprio),
+			usaEntregadorProprio: false,
 			limitePesoKg: body.limitePesoKg ? Number(body.limitePesoKg) : null,
 			planoMensalista: Boolean(body.planoMensalista),
 			documento: String(body.documento ?? "").trim(),
@@ -7700,17 +7702,19 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			delete patch.emailVerificado;
 			delete patch.raioEntregadorKm;
 			delete patch.coberturaEntregaKm;
-			delete patch.ultimaTrocaEntregaEm;
-			delete patch.proximaTrocaEntregaEm;
-			delete patch.proximaTrocaEntregaTexto;
-			delete patch.podeTrocarEntregaHoje;
-			delete patch.resetTrocaEntregaTrava;
 		} else if ("bloqueadaAdm" in patch || "bloqueado" in patch) {
 			const nextBlocked = Boolean("bloqueadaAdm" in patch ? patch.bloqueadaAdm : patch.bloqueado);
 			patch.bloqueadaAdm = nextBlocked;
 			patch.bloqueado = nextBlocked;
 			if (nextBlocked) patch.ativa = false;
 		}
+		delete patch.ultimaTrocaEntregaEm;
+		delete patch.proximaTrocaEntregaEm;
+		delete patch.proximaTrocaEntregaMs;
+		delete patch.proximaTrocaEntregaTexto;
+		delete patch.podeTrocarEntregaHoje;
+		delete patch.resetTrocaEntregaTrava;
+		delete patch.admBypassDeliveryLock;
 		if (patch.imagemUrl !== void 0) {
 			const nextLogo = typeof patch.imagemUrl === "string" ? patch.imagemUrl.trim() : "";
 			if (nextLogo) {
@@ -7721,33 +7725,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			}
 			patch.imagemUrl = nextLogo;
 		}
-		const admResettingDeliveryCooldown = caller.isAdm && body.resetTrocaEntregaTrava === true;
-		delete patch.resetTrocaEntregaTrava;
-		if (admResettingDeliveryCooldown) {
-			patch.ultimaTrocaEntregaEm = null;
-			patch.proximaTrocaEntregaEm = null;
-			patch.proximaTrocaEntregaTexto = null;
-			patch.podeTrocarEntregaHoje = true;
-		}
-		if ("usaEntregadorProprio" in patch) {
-			const nextCategoria = typeof patch.categoria === "string" && patch.categoria.trim() ? patch.categoria.trim() : found.data.categoria;
-			if (isAguaEGasCategory(nextCategoria)) patch.usaEntregadorProprio = true;
-			else {
-				const nextOwn = Boolean(patch.usaEntregadorProprio);
-				const currentOwn = Boolean(found.data.usaEntregadorProprio);
-				patch.usaEntregadorProprio = nextOwn;
-				if (nextOwn !== currentOwn && !caller.isAdm) {
-					const cooldown = getLojaDeliverySwitchCooldown(found.data, Date.now());
-					if (cooldown.locked) throw new Error(cooldown.requiresAdmRelease ? "Período de 36 horas encerrado. Para trocar o modo de entrega novamente, peça liberação ao ADM." : `Troca travada por 36 horas! Faltam ${cooldown.remainingLabel} (até ${cooldown.nextAllowedLabel}).`);
-					const switchedAtMs = Date.now();
-					const unlockAtMs = switchedAtMs + LOJA_DELIVERY_SWITCH_COOLDOWN_MS;
-					patch.ultimaTrocaEntregaEm = new Date(switchedAtMs).toISOString();
-					patch.proximaTrocaEntregaEm = new Date(unlockAtMs).toISOString();
-					patch.proximaTrocaEntregaTexto = formatDeliverySwitchUnlockLabel(unlockAtMs);
-					patch.podeTrocarEntregaHoje = false;
-				}
-			}
-		}
+		if ("usaEntregadorProprio" in patch) patch.usaEntregadorProprio = false;
 		const editingStoreCoverage = caller.isAdm && ("raioEntregadorKm" in patch || "coberturaEntregaKm" in patch);
 		if (editingStoreCoverage) {
 			if (!await verifyCaixaPinFirestore(body.pin)) throw new Error("PIN ADM de 4 dígitos incorreto ou não informado para salvar a cobertura desta loja.");
@@ -7849,7 +7827,6 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			patch.pausaMotivo = rawMotivo ? rawMotivo.slice(0, 180) : "Loja pausada manualmente";
 		} else if (body.abertaForaDoHorario !== void 0) patch.abertaForaDoHorario = Boolean(body.abertaForaDoHorario);
 		await putDoc("lojas", found.docId, patch);
-		if (admResettingDeliveryCooldown) await appendRegistro("TRAVA_ENTREGA_LOJA_ZERADA", `ADM zerou a trava de 36 horas de troca do modo de entrega da loja ${found.data.nome}.`);
 		if (editingStoreCoverage) {
 			const entDesc = patch.raioEntregadorKm === null ? "padrão global" : patch.raioEntregadorKm !== void 0 ? `${patch.raioEntregadorKm} km` : found.data.raioEntregadorKm ? `${found.data.raioEntregadorKm} km` : "padrão global";
 			const cobDesc = patch.coberturaEntregaKm === null ? "padrão global" : patch.coberturaEntregaKm !== void 0 ? `${patch.coberturaEntregaKm} km` : found.data.coberturaEntregaKm ? `${found.data.coberturaEntregaKm} km` : "padrão global";
@@ -7894,29 +7871,6 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			updatedAt: nowIso()
 		});
 		return { ok: true };
-	}
-	const lojaResetDeliveryLockMatch = pathname.match(/^\/api\/lojas\/(\d+)\/zerar-trava-entrega$/);
-	if (lojaResetDeliveryLockMatch && method === "POST") {
-		await requireAdmCaller("Apenas administradores podem zerar a trava de troca do modo de entrega.");
-		const found = await findDocById("lojas", Number(lojaResetDeliveryLockMatch[1]));
-		if (!found) throw new Error("Loja não encontrada.");
-		await putDoc("lojas", found.docId, {
-			ultimaTrocaEntregaEm: null,
-			proximaTrocaEntregaEm: null,
-			proximaTrocaEntregaTexto: null,
-			podeTrocarEntregaHoje: true
-		});
-		await appendRegistro("TRAVA_ENTREGA_LOJA_ZERADA", `ADM zerou a trava de 36 horas de troca do modo de entrega da loja ${found.data.nome}.`);
-		return {
-			ok: true,
-			loja: {
-				...found.data,
-				ultimaTrocaEntregaEm: null,
-				proximaTrocaEntregaEm: null,
-				proximaTrocaEntregaTexto: null,
-				podeTrocarEntregaHoje: true
-			}
-		};
 	}
 	if (pathname === "/api/lojas/pagar-todas" && method === "POST") {
 		await requireAdmCaller("Apenas administradores podem pagar repasses em lote.");
@@ -9368,9 +9322,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			itens: verifiedItens,
 			tipoEntrega
 		});
-		const isAguaGas = isAguaEGasCategory(loja?.categoria);
-		const isOwnDriver = Boolean(loja?.usaEntregadorProprio);
-		const freteProprio = getLojaFreteProprio(loja);
+		const isOwnDriver = false;
 		const basePricing = calculateOrderPricing({
 			subtotal: fromCents(subtotalCents),
 			distanciaKm,
@@ -9378,12 +9330,8 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			platformRules,
 			maxAllowedKm: getEffectiveLojaCoverageKm(loja, platformRules),
 			tipoEntrega,
-			entregadorOrigem: isOwnDriver ? "PROPRIO" : "APP",
+			entregadorOrigem: "APP",
 			mensalista: Boolean(loja?.planoMensalista),
-			isAguaEGas: isAguaGas,
-			isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja?.categoria),
-			valorInicialFrete: freteProprio.valor_inicial,
-			valorPorKmFrete: freteProprio.valor_por_km,
 			freteGratisAcima: loja?.freteGratisAcima ?? null
 		});
 		let descontoCupom = 0;
@@ -9426,13 +9374,9 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			platformRules,
 			maxAllowedKm: getEffectiveLojaCoverageKm(loja, platformRules),
 			tipoEntrega,
-			entregadorOrigem: isOwnDriver ? "PROPRIO" : "APP",
+			entregadorOrigem: "APP",
 			descontoCupom,
 			mensalista: Boolean(loja?.planoMensalista),
-			isAguaEGas: isAguaGas,
-			isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja?.categoria),
-			valorInicialFrete: freteProprio.valor_inicial,
-			valorPorKmFrete: freteProprio.valor_por_km,
 			freteGratisAcima: loja?.freteGratisAcima ?? null
 		});
 		const saldoDispCents = clienteFound ? readSaldoCentsFromClienteDoc(clienteFound.data) : 0;
@@ -9507,8 +9451,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 		const rawDistKm = isValidRouteCoord(loja.lat, loja.lng) && isValidRouteCoord(destLat, destLng) ? Math.max(.2, haversineKm(loja.lat, loja.lng, destLat, destLng) * 1.25) : 1.5;
 		const rules = parseDeliveryPricingRules(cfgs);
 		const platformRules = parseGfoodPlatformRules(cfgs);
-		const isOwnDriver = Boolean(loja.usaEntregadorProprio);
-		const freteProprio = getLojaFreteProprio(loja);
+		const isOwnDriver = false;
 		const maxAllowedKm = getEffectiveLojaCoverageKm(loja, platformRules);
 		const subtotalNum = Number((unitPrice * quantidade).toFixed(2));
 		const pricing = calculateOrderPricing({
@@ -9518,13 +9461,9 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			platformRules,
 			maxAllowedKm,
 			tipoEntrega: "ENTREGA",
-			entregadorOrigem: isOwnDriver ? "PROPRIO" : "APP",
+			entregadorOrigem: "APP",
 			descontoCupom: 0,
 			mensalista: Boolean(loja.planoMensalista),
-			isAguaEGas: isAguaEGasCategory(loja.categoria),
-			isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja.categoria),
-			valorInicialFrete: freteProprio.valor_inicial,
-			valorPorKmFrete: freteProprio.valor_por_km,
 			freteGratisAcima: null
 		});
 		const subtotalCents = Math.max(0, toCents(pricing.subtotal));
@@ -9559,8 +9498,8 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 		const ts = nowIso();
 		const admSenderName = String(body.admNome || auth.currentUser?.displayName || auth.currentUser?.email || "Administrador BTM Food").trim();
 		const lojaWithOwners = loja;
-		const valorLojaCents = isOwnDriver ? custoTotalCents : subtotalCents;
-		const valorEntregadorCents = isOwnDriver ? 0 : freteCents;
+		const valorLojaCents = subtotalCents;
+		const valorEntregadorCents = freteCents;
 		const custoTotalStr = fromCents(custoTotalCents).toFixed(2);
 		const custoTotalBr = custoTotalStr.replace(".", ",");
 		const brindeOrder = {
@@ -9594,7 +9533,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			tipoEntrega: "ENTREGA",
 			cupomCodigo: "",
 			descontoCupom: "0.00",
-			entregadorOrigem: isOwnDriver ? "PROPRIO" : "APP",
+			entregadorOrigem: "APP",
 			status: "NOVO",
 			pixConfirmado: true,
 			pixChaveUsada: "",
@@ -9682,8 +9621,6 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 		const pixCfg = getPlatformPixConfig(cfgs);
 		const rules = parseDeliveryPricingRules(cfgs);
 		const platformRules = parseGfoodPlatformRules(cfgs);
-		const isOwnDriver = Boolean(loja?.usaEntregadorProprio);
-		const freteProprio = getLojaFreteProprio(loja);
 		const lojaEffectiveCoverageKm = getEffectiveLojaCoverageKm(loja, platformRules);
 		const pricing = calculateOrderPricing({
 			subtotal: quote.subtotal,
@@ -9692,13 +9629,9 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			platformRules,
 			maxAllowedKm: lojaEffectiveCoverageKm,
 			tipoEntrega: quote.tipoEntrega,
-			entregadorOrigem: isOwnDriver ? "PROPRIO" : "APP",
+			entregadorOrigem: "APP",
 			descontoCupom: quote.descontoCupom,
 			mensalista: Boolean(loja?.planoMensalista),
-			isAguaEGas: isAguaEGasCategory(loja?.categoria),
-			isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja?.categoria),
-			valorInicialFrete: freteProprio.valor_inicial,
-			valorPorKmFrete: freteProprio.valor_por_km,
 			freteGratisAcima: loja?.freteGratisAcima ?? null
 		});
 		if (quote.tipoEntrega === "ENTREGA" && pricing.foraAreaEntrega) throw new Error(`Endereço fora da área de entrega desta loja (limite de ${lojaEffectiveCoverageKm} km). Escolha Retirada no local.`);
@@ -9756,7 +9689,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			tipoEntrega: quote.tipoEntrega,
 			cupomCodigo: quote.cupomValido ? quote.cupomCodigo : "",
 			descontoCupom: pricing.descontoCupom.toFixed(2),
-			entregadorOrigem: isOwnDriver ? "PROPRIO" : "APP",
+			entregadorOrigem: "APP",
 			status: formaPagamento === "DINHEIRO" && isRetiradaOrder ? "NOVO" : "AGUARDANDO_CONFIRMACAO",
 			pixConfirmado: formaPagamento === "DINHEIRO" && isRetiradaOrder,
 			pixChaveUsada: pixCfg.chavePix,
@@ -10167,25 +10100,21 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			}
 			if (pedido.status === "CANCELADO" && nextStatus !== "CANCELADO") throw new Error("Este pedido já foi cancelado e não pode ser reaberto.");
 			if (isLojaAction && isPedidoLockedByAppDriver(pedido)) throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
-			if (body.entregadorOrigem === "PROPRIO" && isPedidoLockedByAppDriver(pedido)) throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
+			if (body.entregadorOrigem === "PROPRIO") throw new Error("A entrega própria foi desativada. Todas as entregas são feitas pelos entregadores do app.");
 			if (isClientCancel && !canClienteCancelPedido(pedido)) throw new Error(pedido.coletadoLojaEm || pedido.entregadorOrigem === "PROPRIO" ? "Não é possível cancelar: o entregador já saiu para entrega." : pedido.status === "EM_ENTREGA" ? "Não é possível cancelar: o entregador já está indo buscar seu pedido na loja." : "Não é possível cancelar: a loja já aceitou este pedido.");
 			if ((pedido.status === "AGUARDANDO_CONFIRMACAO" || !isPedidoConfirmedPaid(pedido)) && nextStatus !== "CANCELADO" && nextStatus !== "AGUARDANDO_CONFIRMACAO") throw new Error("Pagamento ainda não confirmado pelo cliente. O pedido só pode ser aceito ou avançar após a aprovação do pagamento.");
-			const effectiveOrigemNext = body.entregadorOrigem === "APP" || body.entregadorOrigem === "PROPRIO" ? body.entregadorOrigem : pedido.entregadorOrigem;
-			const effectiveEntregadorNext = body.entregadorId !== void 0 ? body.entregadorId ? Number(body.entregadorId) : null : body.entregadorOrigem === "PROPRIO" ? null : pedido.entregadorId;
+			const effectiveOrigemNext = body.entregadorOrigem === "APP" ? "APP" : pedido.entregadorOrigem;
+			const effectiveEntregadorNext = body.entregadorId !== void 0 ? body.entregadorId ? Number(body.entregadorId) : null : pedido.entregadorId;
 			const patch = {
 				status: nextStatus,
 				disponivelEntregadorApp: (nextStatus === "PRONTO" || nextStatus === "AGUARDANDO_ENTREGADOR") && pedido.tipoEntrega === "ENTREGA" && effectiveOrigemNext !== "PROPRIO" && !effectiveEntregadorNext,
 				updatedAt: nowIso()
 			};
-			if (body.entregadorOrigem === "APP" || body.entregadorOrigem === "PROPRIO") patch.entregadorOrigem = body.entregadorOrigem;
+			if (body.entregadorOrigem === "APP") patch.entregadorOrigem = "APP";
 			if (body.entregadorId !== void 0) patch.entregadorId = body.entregadorId ? Number(body.entregadorId) : null;
-			if (body.entregadorOrigem === "PROPRIO" || nextStatus === "PRONTO" || nextStatus === "ACEITO" || nextStatus === "EM_ENTREGA" || nextStatus === "ENTREGUE" || nextStatus === "CANCELADO") {
+			if (nextStatus === "PRONTO" || nextStatus === "ACEITO" || nextStatus === "EM_ENTREGA" || nextStatus === "ENTREGUE" || nextStatus === "CANCELADO") {
 				patch.chamadaEntregadorId = null;
 				patch.chamadaIniciadaEm = null;
-			}
-			if (body.entregadorOrigem === "PROPRIO") {
-				patch.entregadorId = null;
-				if (nextStatus === "EM_ENTREGA" && !pedido.coletadoLojaEm) patch.coletadoLojaEm = nowIso();
 			}
 			if (nextStatus === "CANCELADO" && pedido.status !== "CANCELADO") {
 				const needsClientRefundCheck = !pedido.isBrindeBtm && (toCents(pedido.creditoUsado) > 0 || Boolean(pedido.gorjetaPaga) && toCents(pedido.gorjetaEntregador) > 0);
@@ -11777,7 +11706,7 @@ async function prefetchDeliveryOfflinePackage(params) {
 	const task = (async () => {
 		try {
 			const { prefetchDeliveryCorridorMapAndRoutes } = await __vitePreload(async () => {
-				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-DjpmYp3w.js").then((n) => n.p);
+				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-DgvNT2t9.js").then((n) => n.p);
 				return { prefetchDeliveryCorridorMapAndRoutes };
 			}, __vite__mapDeps([0,1,2]));
 			const result = await prefetchDeliveryCorridorMapAndRoutes({
@@ -19463,15 +19392,15 @@ function resolveDriverEmailByPhone(phone) {
 		return null;
 	}
 }
-var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-DPoxQCRA.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([5,1,6,7,8,9,10,11,12,2,13,4,14])));
-var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-SVPk1PjL.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([15,1,6,12,16,11,2,14,4,13,17,10])));
-var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-CnCqLPnO.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([18,1,6,10,11,12,9,2,14,4,13,0,8,17,19,20])));
-var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-CoY4itCd.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([21,1,6,2,7,8,14,4,13,0,17,11,12,10,16,20])));
-var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate-CgXB5x2g.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([22,1,6,2,23,16,11,12])));
-var EntregadorEmailGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorEmailGate-CbkhgrrM.js").then((m) => ({ default: m.EntregadorEmailGate })), __vite__mapDeps([24,1,6,11,12])));
-var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-tOJakcXr.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([23,1,6,16,11,12])));
-var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-B3HZUW3W.js").then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([25,1,6,2,11,12])));
-var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-xFzCsCN9.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([26,1,6,19,2,11,12])));
+var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-Sdmws_wf.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([5,1,6,7,8,9,10,11,12,2,13,4,14])));
+var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-BzJMPZ0o.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([15,1,6,12,16,11,2,14,4,13,17,10])));
+var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-ImtIHVYy.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([18,1,6,10,11,12,9,2,14,4,13,0,8,17,19,20])));
+var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-CRYuWona.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([21,1,6,2,7,8,14,4,13,0,17,11,12,10,16,20])));
+var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate-up8L6LXz.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([22,1,6,2,23,16,11,12])));
+var EntregadorEmailGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorEmailGate-DlUpmAfE.js").then((m) => ({ default: m.EntregadorEmailGate })), __vite__mapDeps([24,1,6,11,12])));
+var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-C2FBetaJ.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([23,1,6,16,11,12])));
+var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-D3ir6NZ7.js").then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([25,1,6,2,11,12])));
+var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-BemqUeKe.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([26,1,6,19,2,11,12])));
 var PORTAL_ENTRIES = [
 	{
 		id: "CLIENTE",
@@ -19493,7 +19422,7 @@ var PORTAL_ENTRIES = [
 		homeSubtitle: "Receber pedidos, montar cardápio e gerenciar sua loja",
 		loginTitle: "BTM Para seus Negócios",
 		loginBadge: "BTM PARA SEUS NEGÓCIOS",
-		loginDescription: "Receba novos pedidos em tempo real, configure seu cardápio e gerencie entregadores próprios ou do app.",
+		loginDescription: "Receba novos pedidos em tempo real, configure seu cardápio e acompanhe as entregas feitas pelos entregadores do app.",
 		loginButton: "Entrar no BTM Para seus Negócios",
 		headerLabel: "",
 		appIconUrl: BTMFOOD_ICON_LOJA_URL,
@@ -24873,7 +24802,7 @@ var BtmfoodWorkspace = () => {
 																				children: "Supermercado:"
 																			}),
 																			" ",
-																			"mantém o controle de peso automático (limite de 7 kg com entregador do app ou limite livre com entregador próprio)."
+																			"mantém o controle de peso automático (limite de 7 kg para entregas com entregador do app)."
 																		] }),
 																		signupForm.categoria === "Farmácia" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 																			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
@@ -24885,15 +24814,11 @@ var BtmfoodWorkspace = () => {
 																		] }),
 																		signupForm.categoria === "Água e Gás" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 																			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-																				className: "text-emerald-700",
-																				children: "Água e Gás (Entrega Própria):"
+																				className: "text-[#FF6A00]",
+																				children: "Água e Gás:"
 																			}),
 																			" ",
-																			"o app apenas repassa o pedido para a loja e ",
-																			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "não usa entregador do app" }),
-																			". A entrega é feita pelo entregador da própria loja, você define sua taxa de entrega (valor fixo R$ ou %) no painel da loja e o app cobra apenas ",
-																			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "4,5% de comissão" }),
-																			" sobre a venda."
+																			"todas as entregas são feitas pelos entregadores do app, com a taxa de entrega padrão calculada automaticamente no checkout."
 																		] })
 																	]
 																}),
@@ -26152,12 +26077,20 @@ var BtmfoodWorkspace = () => {
 						onUpdateLojaConfig: async (id, payload) => {
 							setBusy(true);
 							try {
-								await apiFetch(`/api/lojas/${id}`, {
+								const updated = await apiFetch(`/api/lojas/${id}`, {
 									method: "PATCH",
 									body: JSON.stringify(payload)
 								});
+								if (updated && typeof updated === "object" && Number(updated.id) === id) setData((prev) => prev ? {
+									...prev,
+									lojas: prev.lojas.map((l) => l.id === id ? {
+										...l,
+										...updated
+									} : l)
+								} : prev);
 								await refreshAll();
 								notify("ok", "Configuração da loja atualizada!");
+								return updated;
 							} finally {
 								setBusy(false);
 							}

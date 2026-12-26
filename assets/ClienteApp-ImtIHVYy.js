@@ -2,15 +2,15 @@ import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
 import { $t as CreditCard, An as Briefcase, B as RotateCcw, Cn as Check, D as Sun, E as Tag, Ft as Gift, G as QrCode, Hn as ArrowLeft, Ht as Eye, In as Banknote, Kn as require_react, L as Search, Lt as Flame, M as ShoppingBag, Mn as Bot, Nn as Bike, O as Store, Q as Package, R as Scale, Rt as Flag, S as Trash2, Tn as Camera, Ut as EyeOff, V as RefreshCw, X as Pencil, _n as CircleAlert, _t as Lock, b as TriangleAlert, bt as LocateFixed, d as Volume2, dt as Maximize2, en as CornerUpRight, et as Navigation, gn as CircleCheck, ht as Mail, i as Wrench, it as Minimize2, jn as Box, k as Star, kt as House, l as Wallet, nn as Copy, nt as Moon, on as CloudRain, pt as MapPin, q as Plus, r as X, rn as Compass, rt as Minus, tn as CornerUpLeft, u as VolumeX, un as Clock, xn as ChevronDown, xt as LoaderCircle, zn as ArrowUp } from "./vendor-icons-B-B6KGMu.js";
 import { t as ClienteAvatar } from "./ClienteAvatar-B_3KZdsG.js";
 import { t as QRCodeSVG } from "./esm-BikYdzeE.js";
-import { $ as fetchFreshClienteSaldoFromFirestore, B as dish_pizza_artesanal_1796686874431_default, E as ClientFoodCarousel, F as dish_churrasquinho_espetinho_1796949514421_default, H as dish_moqueca_capixaba_1796686872120_default, I as dish_coxinha_brasileira_1796949513791_default, It as ADMIN_EMAIL_LOCKED_MSG, J as useAuth, L as dish_bebidas_geladas_1796949512176_default, Lt as isProtectedAdminEmailAccount, R as dish_comida_japonesa_1796686877205_default, Rt as isProtectedAdminEmailSync, V as dish_torta_capixaba_1796686875542_default, at as EMPTY_MAINTENANCE_CONFIG, dt as getCachedStoreRouteDistance, et as isPortalScopedAuthEmail, f as AddressPinMap, ft as isValidRouteCoord, g as WeatherResponsibilityWarningBox, lt as resolveMaintenanceForLocation, p as CepAddressInput, st as isOrderInProgressStatus, ut as fetchStoreRouteDistances, v as PasswordInput, vt as isAiStudioEditMode, z as dish_acai_bowl_1796686875791_default } from "./vite-entry-2yETGqZY.js";
-import { $ as areSameCity, $t as isAguaEGasCategory, Bn as stripDocumentDigits, Bt as getMaxCardInstallmentsForAmount, Ct as formatOrderStatusLabel, Et as fromCents, Fn as parseGfoodPlatformRules, It as getEffectiveLojaCoverageKm, Mn as parseDeliveryPricingRules, On as parseCaixaAjusteFinanceiro, Qn as isValidNonZeroCoords, Qt as haversineKm, S as CARD_INSTALLMENT_RATES, Tt as formatWeightKg, Vn as toCents, Zn as isLegacyStorePlaceholderCoords, bn as maskCpf, bt as formatDateTime, dt as computeCardInstallmentDetails, en as isDeliveryAutoConfirmedByApp, f as BTMFOOD_LOGO_URL, gn as isValidCpf, hn as isSupermercadoCategory, ht as formatBRL, i as ALEGRE_ES_CENTER, it as calculateCustomerStoreFreight, jt as getDeliveryAutoConfirmRemainingMs, kt as getAvailableDriversForStore, mt as evaluateOrderWeightRules, on as isOrderRatedByCustomer, qt as getPlatformPixConfig, rn as isFarmaciaCategory, s as BLOCKED_DELIVERED_CANCEL_LOG, st as canClienteCancelPedido, tn as isDeliveryCategory, vn as isValidEmail } from "./btm-CSfxSWuV.js";
-import { o as auth } from "./firebase-Ck3_xIuj.js";
+import { $ as fetchFreshClienteSaldoFromFirestore, B as dish_pizza_artesanal_1796686874431_default, E as ClientFoodCarousel, F as dish_churrasquinho_espetinho_1796949514421_default, H as dish_moqueca_capixaba_1796686872120_default, I as dish_coxinha_brasileira_1796949513791_default, It as ADMIN_EMAIL_LOCKED_MSG, J as useAuth, L as dish_bebidas_geladas_1796949512176_default, Lt as isProtectedAdminEmailAccount, R as dish_comida_japonesa_1796686877205_default, Rt as isProtectedAdminEmailSync, V as dish_torta_capixaba_1796686875542_default, at as EMPTY_MAINTENANCE_CONFIG, dt as getCachedStoreRouteDistance, et as isPortalScopedAuthEmail, f as AddressPinMap, ft as isValidRouteCoord, g as WeatherResponsibilityWarningBox, lt as resolveMaintenanceForLocation, p as CepAddressInput, st as isOrderInProgressStatus, ut as fetchStoreRouteDistances, v as PasswordInput, vt as isAiStudioEditMode, z as dish_acai_bowl_1796686875791_default } from "./vite-entry-Brf_4xiY.js";
+import { An as parseGfoodPlatformRules, Cn as parseCaixaAjusteFinanceiro, Ct as fromCents, Dn as parseDeliveryPricingRules, Et as getAvailableDriversForStore, Fn as stripDocumentDigits, Ft as getMaxCardInstallmentsForAmount, Ht as getPlatformPixConfig, In as toCents, Kn as isLegacyStorePlaceholderCoords, Nt as getEffectiveLojaCoverageKm, Ot as getDeliveryAutoConfirmRemainingMs, Qt as isFarmaciaCategory, St as formatWeightKg, Xt as isDeliveryCategory, Yt as isDeliveryAutoConfirmedByApp, Z as areSameCity, at as canClienteCancelPedido, bt as formatOrderStatusLabel, d as BTMFOOD_LOGO_URL, dn as isValidCpf, ft as evaluateOrderWeightRules, hn as maskCpf, lt as computeCardInstallmentDetails, nt as calculateCustomerStoreFreight, o as BLOCKED_DELIVERED_CANCEL_LOG, pn as isValidEmail, pt as formatBRL, qn as isValidNonZeroCoords, qt as haversineKm, r as ALEGRE_ES_CENTER, tn as isOrderRatedByCustomer, un as isSupermercadoCategory, vt as formatDateTime, x as CARD_INSTALLMENT_RATES } from "./btm-D1s5ern6.js";
+import { o as auth } from "./firebase-BUy6QGqZ.js";
 import { t as require_jsx_runtime } from "./vendor-react-B3BQJ535.js";
-import { b as Zp, h as registerBtmMapProtocols, i as buildBtmMapStyle, l as formatManeuverDistance, m as prepareMapLibreWorker, s as fetchOrLoadCachedRoute, u as getSavedDriverMapTheme, v as saveDriverMapTheme, x as aA, y as Hk } from "./offline-map-packs-DjpmYp3w.js";
+import { b as Zp, h as registerBtmMapProtocols, i as buildBtmMapStyle, l as formatManeuverDistance, m as prepareMapLibreWorker, s as fetchOrLoadCachedRoute, u as getSavedDriverMapTheme, v as saveDriverMapTheme, x as aA, y as Hk } from "./offline-map-packs-DgvNT2t9.js";
 /* empty css                     */
 import { d as speakFemaleGpsInstruction, m as stopGpsVoiceSpeech, n as buildNavigationVoicePhrase, o as preloadFemaleGpsVoices } from "./gps-voice-navigation-CKJ8yZ15.js";
-import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-BmAzPIEr.js";
-import { t as SupportRobotChat } from "./SupportRobotChat-BAv8XYh4.js";
+import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-DmG48HrC.js";
+import { t as SupportRobotChat } from "./SupportRobotChat-CkYqe_b5.js";
 // src/assets/images/store_acai_hero_1795286544887.jpg
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var store_acai_hero_1795286544887_default = "/assets/store_acai_hero_1795286544887-COV5E9OK.jpg";
@@ -3112,7 +3112,7 @@ var ClienteApp = ({ data, busy, userEmail, userName, userPhotoUrl = "", maintena
 		currentLojaDistKm
 	]);
 	const availableDriversCount = serverQuote ? serverQuote.entregadoresDisponiveis : localAvailableDrivers.length;
-	const noDriversAvailable = Boolean(currentLoja && !currentLoja.usaEntregadorProprio && !isAguaEGasCategory(currentLoja.categoria) && availableDriversCount === 0);
+	const noDriversAvailable = Boolean(currentLoja && availableDriversCount === 0);
 	const localWeightEval = (0, import_react.useMemo)(() => evaluateOrderWeightRules({
 		loja: currentLoja,
 		itens: cartEntries.map((c) => ({
@@ -5883,8 +5883,8 @@ var ClienteApp = ({ data, busy, userEmail, userName, userPhotoUrl = "", maintena
 															className: "text-neutral-300",
 															children: "·"
 														}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-															className: `inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-extrabold ${currentLoja.usaEntregadorProprio ? "bg-emerald-50 border-emerald-200 text-emerald-700" : "bg-[#FFF0E6] border-[#FFD6BA] text-[#FF6A00]"}`,
-															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Scale, { className: "w-3 h-3" }), currentLoja.usaEntregadorProprio ? currentLoja.limitePesoKg ? `Entregador próprio · até ${formatWeightKg(currentLoja.limitePesoKg)}` : "Entregador próprio · sem trava de peso" : `Limite ${formatWeightKg(platformRules.limitePesoSupermercadoKg)} · Entregador BTMFood`]
+															className: "inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-extrabold bg-[#FFF0E6] border-[#FFD6BA] text-[#FF6A00]",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Scale, { className: "w-3 h-3" }), `Limite ${formatWeightKg(platformRules.limitePesoSupermercadoKg)} · Entregador BTMFood`]
 														})] })
 													]
 												})
@@ -6622,7 +6622,7 @@ var ClienteApp = ({ data, busy, userEmail, userName, userPhotoUrl = "", maintena
 											})]
 										}, entry.cartKey)),
 										isSupermercadoCategory(currentLoja?.categoria, platformRules.categoriasLimitePeso) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: `rounded-xl p-3 border text-xs space-y-1.5 ${pesoExcedido ? "bg-red-50 border-2 border-red-400 text-red-900" : currentLoja?.usaEntregadorProprio ? "bg-emerald-50 border-emerald-200 text-emerald-900" : "bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800"}`,
+											className: `rounded-xl p-3 border text-xs space-y-1.5 ${pesoExcedido ? "bg-red-50 border-2 border-red-400 text-red-900" : "bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800"}`,
 											children: [
 												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 													className: "flex items-center justify-between gap-2 font-extrabold",

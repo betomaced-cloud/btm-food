@@ -1,12 +1,12 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
 import { $ as PackageCheck, B as RotateCcw, Cn as Check, D as Sun, E as Tag, Et as Image$1, Fn as BellRing, Hn as ArrowLeft, In as Banknote, Kn as require_react, L as Search, M as ShoppingBag, N as ShieldCheck, Nn as Bike, O as Store, On as Building2, Qt as Crop, R as Scale, S as Trash2, Sn as ChefHat, St as Link2, T as Thermometer, Tn as Camera, Un as ArrowLeftRight, V as RefreshCw, X as Pencil, Xt as Delete, Y as Phone, _t as Lock, a as Wind, an as CloudSun, b as TriangleAlert, cn as CloudFog, ct as MessageCircle, gn as CircleCheck, gt as LogOut, hn as CirclePause, i as Wrench, in as Cloud, l as Wallet, ln as CloudDrizzle, mn as CirclePlay, n as ZoomIn, on as CloudRain, p as UtensilsCrossed, pn as CirclePlus, pt as MapPin, q as Plus, qt as Droplets, r as X, rt as Minus, s as WifiOff, sn as CloudLightning, t as ZoomOut, un as Clock, wt as KeyRound, xn as ChevronDown, xt as LoaderCircle, yn as ChevronRight } from "./vendor-icons-B-B6KGMu.js";
 import { d as require_react_dom } from "./vendor-maps-Dv6Bfzvf.js";
-import { n as isNativeCameraAvailable, t as captureNativePhoto } from "./native-camera-CelRrg0L.js";
-import { Et as closeLojaNowFirestore, Lt as isProtectedAdminEmailAccount, Ot as resolveLojaDocId, Rt as isProtectedAdminEmailSync, a as unlockLojaBellAudio, at as EMPTY_MAINTENANCE_CONFIG, f as AddressPinMap, g as WeatherResponsibilityWarningBox, h as OrderClimaProofCard, i as stopLojaOrderBellAlert, kt as syncLojaInactivityDeadlineKeepalive, lt as resolveMaintenanceForLocation, m as geocodeBrazilianAddressClient, p as CepAddressInput, r as requestLojaNotificationPermission, st as isOrderInProgressStatus, t as getLojaNotificationPermission, v as PasswordInput, w as useMobileFullscreenOverlay } from "./vite-entry-2yETGqZY.js";
+import { n as isNativeCameraAvailable, t as captureNativePhoto } from "./native-camera-BLBus9ZP.js";
+import { Et as closeLojaNowFirestore, Lt as isProtectedAdminEmailAccount, Ot as resolveLojaDocId, Rt as isProtectedAdminEmailSync, a as unlockLojaBellAudio, at as EMPTY_MAINTENANCE_CONFIG, f as AddressPinMap, g as WeatherResponsibilityWarningBox, h as OrderClimaProofCard, i as stopLojaOrderBellAlert, kt as syncLojaInactivityDeadlineKeepalive, lt as resolveMaintenanceForLocation, m as geocodeBrazilianAddressClient, p as CepAddressInput, r as requestLojaNotificationPermission, st as isOrderInProgressStatus, t as getLojaNotificationPermission, v as PasswordInput, w as useMobileFullscreenOverlay } from "./vite-entry-Brf_4xiY.js";
 import { t as require_jsx_runtime } from "./vendor-react-B3BQJ535.js";
-import { $t as isAguaEGasCategory, B as LOJA_PAUSA_MOTIVO_FORA_HORARIO, C as DEFAULT_LOJA_HORARIOS_SEMANA, Ct as formatOrderStatusLabel, Dn as parseAtendimentoSaldoMovs, Et as fromCents, F as LOJA_DIAS_SEMANA_LIST, Fn as parseGfoodPlatformRules, K as STORE_CATEGORY_PRESETS, L as LOJA_INACTIVITY_TIMEOUT_MS, Qn as isValidNonZeroCoords, R as LOJA_LOCKED_BY_DRIVER_ERROR, Rn as sanitizeLojaHorariosSemana, Rt as getLojaDeliverySwitchCooldown, St as formatLojaCountdownMMSS, T as DRIVER_CALL_TIMEOUT_MS, Tt as formatWeightKg, V as LOJA_PAUSA_MOTIVO_NAO_ATENDEU, Vn as toCents, Vt as getPedidoAdmFinalizacaoInfo, Yt as getTodayLojaScheduleLabel, Zt as hasConfiguredLojaSchedule, bt as formatDateTime, cn as isPedidoConfirmedPaid, d as BTMFOOD_ICON_LOJA_URL, ft as computePedidoStorePaymentSummary, hn as isSupermercadoCategory, ht as formatBRL, i as ALEGRE_ES_CENTER, kn as parseCaixaMovimentacoes, kt as getAvailableDriversForStore, lt as clampLojaInactivityMinutes, ot as calculateStoreWaitFee, r as AGUA_E_GAS_COMMISSION_PCT, rn as isFarmaciaCategory, tn as isDeliveryCategory, tt as buildLojaInactivityPauseReason, un as isPedidoLockedByAppDriver, vt as formatCentsBRL, wn as normalizeStoreSignupCategory, yn as isWithinLojaSchedule, yt as formatClimaDeclaracaoLabel, z as LOJA_ORDER_RING_TIMEOUT_MS, zt as getLojaFreteProprio } from "./btm-CSfxSWuV.js";
-import { o as auth } from "./firebase-Ck3_xIuj.js";
-import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-BmAzPIEr.js";
+import { $ as buildLojaInactivityPauseReason, An as parseGfoodPlatformRules, Ct as fromCents, Et as getAvailableDriversForStore, F as LOJA_INACTIVITY_TIMEOUT_MS, I as LOJA_LOCKED_BY_DRIVER_ERROR, In as toCents, It as getPedidoAdmFinalizacaoInfo, Jt as isAguaEGasCategory, Kt as hasConfiguredLojaSchedule, L as LOJA_ORDER_RING_TIMEOUT_MS, N as LOJA_DIAS_SEMANA_LIST, Nn as sanitizeLojaHorariosSemana, Qt as isFarmaciaCategory, R as LOJA_PAUSA_MOTIVO_FORA_HORARIO, S as DEFAULT_LOJA_HORARIOS_SEMANA, Sn as parseAtendimentoSaldoMovs, St as formatWeightKg, W as STORE_CATEGORY_PRESETS, Wt as getTodayLojaScheduleLabel, Xt as isDeliveryCategory, _t as formatClimaDeclaracaoLabel, an as isPedidoLockedByAppDriver, bt as formatOrderStatusLabel, gt as formatCentsBRL, it as calculateStoreWaitFee, mn as isWithinLojaSchedule, pt as formatBRL, qn as isValidNonZeroCoords, r as ALEGRE_ES_CENTER, rn as isPedidoConfirmedPaid, st as clampLojaInactivityMinutes, u as BTMFOOD_ICON_LOJA_URL, un as isSupermercadoCategory, ut as computePedidoStorePaymentSummary, vt as formatDateTime, w as DRIVER_CALL_TIMEOUT_MS, wn as parseCaixaMovimentacoes, yn as normalizeStoreSignupCategory, yt as formatLojaCountdownMMSS, z as LOJA_PAUSA_MOTIVO_NAO_ATENDEU } from "./btm-D1s5ern6.js";
+import { o as auth } from "./firebase-BUy6QGqZ.js";
+import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-DmG48HrC.js";
 // src/assets/images/loja_delivery_backdrop_1797469935563.jpg
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var import_react_dom = require_react_dom();
@@ -1951,7 +1951,6 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 	]);
 	const SECTION_PIN_LABELS = {
 		cardapio: "Cardápio",
-		entrega: "Entrega e Frete",
 		horario: "Horário da Loja",
 		perfil: "Perfil da Loja",
 		minhas_lojas: "Minhas Lojas",
@@ -2008,7 +2007,6 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 	const platformRules = (0, import_react.useMemo)(() => parseGfoodPlatformRules(data.configuracoes), [data.configuracoes]);
 	const [openStoreWeatherModal, setOpenStoreWeatherModal] = (0, import_react.useState)(false);
 	const [outOfHoursConfirmModal, setOutOfHoursConfirmModal] = (0, import_react.useState)(false);
-	const [pendingDeliverySwitchOwnDriver, setPendingDeliverySwitchOwnDriver] = (0, import_react.useState)(null);
 	const [horariosDraft, setHorariosDraft] = (0, import_react.useState)(() => ({ ...DEFAULT_LOJA_HORARIOS_SEMANA }));
 	const [horariosSaving, setHorariosSaving] = (0, import_react.useState)(false);
 	const [localPauseReason, setLocalPauseReason] = (0, import_react.useState)(null);
@@ -2065,8 +2063,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		categoriaOutro: "",
 		tempoEntrega: "30-45 min",
 		chavePix: "",
-		imagemUrl: "",
-		usaEntregadorProprio: false
+		imagemUrl: ""
 	});
 	const handleOpenAddBranchForm = () => {
 		setBranchError(null);
@@ -2225,7 +2222,6 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 				setBranchSaving(false);
 				return;
 			}
-			const isAguaGasCat = isAguaEGasCategory(categoria);
 			await onCreateBranchLoja({
 				nome,
 				cidade,
@@ -2237,7 +2233,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 				imagemUrl: branchForm.imagemUrl.trim() || void 0,
 				chavePix: branchForm.chavePix.trim() || void 0,
 				tempoEntrega: branchForm.tempoEntrega.trim() || "30-45 min",
-				usaEntregadorProprio: isAguaGasCat ? true : branchForm.usaEntregadorProprio,
+				usaEntregadorProprio: false,
 				lat: resolvedLat,
 				lng: resolvedLng
 			});
@@ -2251,8 +2247,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 				categoriaOutro: "",
 				tempoEntrega: "30-45 min",
 				chavePix: "",
-				imagemUrl: "",
-				usaEntregadorProprio: false
+				imagemUrl: ""
 			});
 			setBranchPinConfirmed(false);
 			setBranchPinSource(null);
@@ -2342,10 +2337,6 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 	};
 	const [configCategoria, setConfigCategoria] = (0, import_react.useState)("Delivery");
 	const [configCategoriaOutro, setConfigCategoriaOutro] = (0, import_react.useState)("");
-	const [configProprio, setConfigProprio] = (0, import_react.useState)(false);
-	const [configLimitePeso, setConfigLimitePeso] = (0, import_react.useState)("");
-	const [configValorInicial, setConfigValorInicial] = (0, import_react.useState)("3,00");
-	const [configValorPorKm, setConfigValorPorKm] = (0, import_react.useState)("1,50");
 	const [cardapioDraft, setCardapioDraft] = (0, import_react.useState)([]);
 	const [customMenuCategories, setCustomMenuCategories] = (0, import_react.useState)([]);
 	const [newItemForm, setNewItemForm] = (0, import_react.useState)({
@@ -2374,7 +2365,6 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 	const [cardapioSaving, setCardapioSaving] = (0, import_react.useState)(false);
 	const [showAppFeesDetails, setShowAppFeesDetails] = (0, import_react.useState)(false);
 	const [configFeedback, setConfigFeedback] = (0, import_react.useState)(null);
-	const [deliverySwitchNotice, setDeliverySwitchNotice] = (0, import_react.useState)(null);
 	const [logoDraft, setLogoDraft] = (0, import_react.useState)("");
 	const [logoSaving, setLogoSaving] = (0, import_react.useState)(false);
 	const [logoValidating, setLogoValidating] = (0, import_react.useState)(false);
@@ -2655,14 +2645,8 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 	(0, import_react.useEffect)(() => {
 		if (!loja) return;
 		const normalizedCat = normalizeStoreSignupCategory(loja.categoria);
-		const lojaAguaGas = isAguaEGasCategory(loja.categoria);
 		setConfigCategoria(normalizedCat);
 		setConfigCategoriaOutro(loja.categoriaOutro || "");
-		setConfigProprio(lojaAguaGas ? true : Boolean(loja.usaEntregadorProprio));
-		setConfigLimitePeso(loja.limitePesoKg !== null && loja.limitePesoKg !== void 0 ? String(loja.limitePesoKg) : "");
-		const freteCfg = getLojaFreteProprio(loja);
-		setConfigValorInicial(freteCfg.valor_inicial.toFixed(2).replace(".", ","));
-		setConfigValorPorKm(freteCfg.valor_por_km.toFixed(2).replace(".", ","));
 		setCardapioDraft(Array.isArray(loja.cardapio) ? loja.cardapio.map((item) => ({
 			...item,
 			modoMontagem: item.modoMontagem ?? "MONTADO",
@@ -2673,13 +2657,6 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		loja?.id,
 		loja?.categoria,
 		loja?.categoriaOutro,
-		loja?.usaEntregadorProprio,
-		loja?.limitePesoKg,
-		loja?.taxaEntrega,
-		loja?.taxaEntregaModo,
-		loja?.taxaEntregaValor,
-		loja?.valor_inicial,
-		loja?.valor_por_km,
 		loja?.cardapio
 	]);
 	(0, import_react.useEffect)(() => {
@@ -3113,7 +3090,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		}, 15e3);
 		return () => window.clearInterval(id);
 	}, []);
-	const availableDrivers = (0, import_react.useMemo)(() => {
+	(0, import_react.useMemo)(() => {
 		return loja ? getAvailableDriversForStore(loja, data.entregadores, [], platformRules) : [];
 	}, [
 		loja,
@@ -3389,7 +3366,16 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		};
 		checkSchedule();
 		const interval = window.setInterval(checkSchedule, 5e3);
-		return () => window.clearInterval(interval);
+		const onFocusOrVisible = () => {
+			if (document.visibilityState === "visible") setScheduleClockNowMs(Date.now());
+		};
+		window.addEventListener("focus", onFocusOrVisible);
+		document.addEventListener("visibilitychange", onFocusOrVisible);
+		return () => {
+			window.clearInterval(interval);
+			window.removeEventListener("focus", onFocusOrVisible);
+			document.removeEventListener("visibilitychange", onFocusOrVisible);
+		};
 	}, [
 		loja?.id,
 		loja?.ativa,
@@ -3686,135 +3672,34 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 	};
 	const maxSupermarketKg = platformRules.limitePesoSupermercadoKg;
 	const weightRestrictedCats = platformRules.categoriasLimitePeso;
-	const lojaIsAguaGas = isAguaEGasCategory(loja?.categoria);
-	isDeliveryCategory(loja?.categoria);
-	const lojaIsDeliveryOwnDriver = !lojaIsAguaGas && Boolean(loja?.usaEntregadorProprio);
-	const lojaUsesCustomOwnDelivery = lojaIsAguaGas || lojaIsDeliveryOwnDriver;
-	const configIsAguaGas = isAguaEGasCategory(configCategoria);
-	const configIsDelivery = isDeliveryCategory(configCategoria);
+	isAguaEGasCategory(loja?.categoria);
 	const configIsFarmacia = isFarmaciaCategory(configCategoria);
-	const configUsesCustomOwnDelivery = configIsAguaGas || configProprio;
 	const isDeliveryMenuEnabled = isDeliveryCategory(configCategoria || loja?.categoria);
-	const activeCommissionPct = lojaIsAguaGas ? AGUA_E_GAS_COMMISSION_PCT : platformRules.taxaLojaAppPct;
-	const deliverySwitchCooldown = (0, import_react.useMemo)(() => getLojaDeliverySwitchCooldown(loja, scheduleClockNowMs), [loja, scheduleClockNowMs]);
-	const podeTrocarEntregaAgora = !deliverySwitchCooldown.locked;
-	const proximaTrocaEntregaTexto = deliverySwitchCooldown.nextAllowedLabel || "daqui a 36 horas";
-	const executeToggleDeliveryMode = async (nextOwnDriver) => {
-		if (!loja || !onUpdateLojaConfig || lojaIsAguaGas) return;
-		if (Boolean(loja.usaEntregadorProprio) === nextOwnDriver) return;
-		setDeliverySwitchNotice(null);
-		const liveCooldown = getLojaDeliverySwitchCooldown(loja, Date.now());
-		if (liveCooldown.locked) {
-			const msg = liveCooldown.requiresAdmRelease ? "Período de 36 horas encerrado. Para trocar o modo de entrega novamente, peça liberação ao ADM." : `Troca travada por 36 horas! Faltam ${liveCooldown.remainingLabel} (até ${liveCooldown.nextAllowedLabel}).`;
-			setDeliverySwitchNotice(msg);
-			onNotify?.("err", msg);
-			return;
-		}
-		try {
-			await onUpdateLojaConfig(loja.id, { usaEntregadorProprio: nextOwnDriver });
-			setConfigProprio(nextOwnDriver);
-			setDeliverySwitchNotice(nextOwnDriver ? `Modo alterado para Entrega PRÓPRIA! Trava de 36 horas ativada (depois só com liberação do ADM).` : `Modo alterado para Entrega do APP! Trava de 36 horas ativada (depois só com liberação do ADM).`);
-		} catch (err) {
-			const errMsg = err instanceof Error ? err.message : `Você só poderá trocar o modo de entrega após 36 horas e liberação do ADM.`;
-			setDeliverySwitchNotice(errMsg);
-		}
-	};
-	const handleQuickToggleDeliveryMode = (nextOwnDriver) => {
-		if (!loja || !onUpdateLojaConfig || lojaIsAguaGas) return;
-		if (Boolean(loja.usaEntregadorProprio) === nextOwnDriver) return;
-		setDeliverySwitchNotice(null);
-		const liveCooldown = getLojaDeliverySwitchCooldown(loja, Date.now());
-		if (liveCooldown.locked) {
-			const msg = liveCooldown.requiresAdmRelease ? "Período de 36 horas encerrado. Para trocar o modo de entrega novamente, peça liberação ao ADM." : `Troca travada por 36 horas! Faltam ${liveCooldown.remainingLabel} (até ${liveCooldown.nextAllowedLabel}).`;
-			setDeliverySwitchNotice(msg);
-			onNotify?.("err", msg);
-			return;
-		}
-		setPendingDeliverySwitchOwnDriver(nextOwnDriver);
-	};
+	const activeCommissionPct = platformRules.taxaLojaAppPct;
 	const configSaveInFlightRef = (0, import_react.useRef)(false);
-	const handleSaveQuickOwnDeliveryFee = async (e) => {
-		e.preventDefault();
-		if (!loja || !onUpdateLojaConfig || configSaveInFlightRef.current) return;
-		const parsedInicial = parseDecimalBr(configValorInicial);
-		const parsedPorKm = parseDecimalBr(configValorPorKm);
-		if (!Number.isFinite(parsedInicial) || parsedInicial < 0 || parsedInicial > 500) {
-			setDeliverySwitchNotice("Informe um Frete inicial válido em R$ (entre R$ 0,00 e R$ 500,00).");
-			return;
-		}
-		if (!Number.isFinite(parsedPorKm) || parsedPorKm < 0 || parsedPorKm > 500) {
-			setDeliverySwitchNotice("Informe um Valor por Km válido em R$ (entre R$ 0,00 e R$ 500,00).");
-			return;
-		}
-		const valorInicial = Math.round(parsedInicial * 100) / 100;
-		const valorPorKm = Math.round(parsedPorKm * 100) / 100;
-		configSaveInFlightRef.current = true;
-		try {
-			await onUpdateLojaConfig(loja.id, {
-				valor_inicial: valorInicial,
-				valor_por_km: valorPorKm,
-				taxaEntregaModo: "FIXO",
-				taxaEntregaValor: valorInicial
-			});
-			setDeliverySwitchNotice("Frete de entrega própria atualizado com sucesso!");
-		} catch (err) {
-			const msg = err instanceof Error ? err.message : "Erro ao atualizar frete de entrega própria.";
-			setDeliverySwitchNotice(msg);
-			onNotify?.("err", msg);
-		} finally {
-			configSaveInFlightRef.current = false;
-		}
-	};
 	const handleSaveLojaPesoConfig = async (e) => {
 		e.preventDefault();
 		if (!loja || !onUpdateLojaConfig || configSaveInFlightRef.current) return;
 		setConfigFeedback(null);
-		const isRestricted = isSupermercadoCategory(configCategoria, weightRestrictedCats);
-		const isAguaGasNext = isAguaEGasCategory(configCategoria);
-		const isDeliveryNext = isDeliveryCategory(configCategoria);
-		const nextProprio = isAguaGasNext ? true : configProprio;
-		const liveCooldown = getLojaDeliverySwitchCooldown(loja, Date.now());
-		if (!isAguaGasNext && nextProprio !== Boolean(loja.usaEntregadorProprio) && liveCooldown.locked) {
-			const msg = `Troca bloqueada! Você só poderá trocar o modo de entrega novamente em ${liveCooldown.nextAllowedLabel} (faltam ${liveCooldown.remainingLabel}). Caso precise trocar antes, solicite ao Suporte.`;
-			setConfigFeedback(msg);
-			onNotify?.("err", msg);
-			return;
-		}
-		const parsedLimit = Number(configLimitePeso.replace(",", "."));
-		const nextLimite = isRestricted && nextProprio ? Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.round(parsedLimit * 100) / 100 : null : isRestricted && !nextProprio ? maxSupermarketKg : null;
-		const usesCustomFeeNext = isAguaGasNext || isDeliveryNext && nextProprio;
-		const parsedInicial = parseDecimalBr(configValorInicial);
-		const parsedPorKm = parseDecimalBr(configValorPorKm);
-		if (usesCustomFeeNext) {
-			if (!Number.isFinite(parsedInicial) || parsedInicial < 0 || parsedInicial > 500) {
-				setConfigFeedback("Informe um Frete inicial válido em R$ (entre R$ 0,00 e R$ 500,00).");
-				return;
-			}
-			if (!Number.isFinite(parsedPorKm) || parsedPorKm < 0 || parsedPorKm > 500) {
-				setConfigFeedback("Informe um Valor por Km válido em R$ (entre R$ 0,00 e R$ 500,00).");
-				return;
-			}
-		}
-		const valorInicial = Math.round(parsedInicial * 100) / 100;
-		const valorPorKm = Math.round(parsedPorKm * 100) / 100;
+		const nextLimite = isSupermercadoCategory(configCategoria, weightRestrictedCats) ? maxSupermarketKg : null;
 		configSaveInFlightRef.current = true;
 		try {
 			await onUpdateLojaConfig(loja.id, {
 				categoria: configCategoria.trim() || loja.categoria,
 				categoriaOutro: "",
-				usaEntregadorProprio: nextProprio,
-				limitePesoKg: nextLimite,
-				...usesCustomFeeNext ? {
-					valor_inicial: valorInicial,
-					valor_por_km: valorPorKm,
-					taxaEntregaModo: "FIXO",
-					taxaEntregaValor: valorInicial
-				} : {}
+				usaEntregadorProprio: false,
+				limitePesoKg: nextLimite
 			});
-			setConfigFeedback(isAguaGasNext ? "Configuração de Água e Gás (entrega própria e frete) salva!" : isDeliveryNext && nextProprio ? "Configuração de Entrega PRÓPRIA e frete salva!" : "Configuração da loja, categoria e peso salva!");
+			setConfigFeedback({
+				type: "ok",
+				text: "Configuração da loja e categoria salva com sucesso!"
+			});
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : "Erro ao salvar configuração da loja.";
-			setConfigFeedback(msg);
+			setConfigFeedback({
+				type: "err",
+				text: msg
+			});
 			onNotify?.("err", msg);
 		} finally {
 			configSaveInFlightRef.current = false;
@@ -4348,10 +4233,6 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 			title: `Cardápio (${cardapioDraft.length})`,
 			subtitle: "Adicione, edite preços e organize seus produtos"
 		},
-		entrega: {
-			title: "Entrega e Frete",
-			subtitle: loja.usaEntregadorProprio ? "Entrega PRÓPRIA ativa · Configure valor inicial e por km" : "Entrega do APP ativa · Alterne o modo de entrega"
-		},
 		taxas: {
 			title: "Financeiro",
 			subtitle: `A receber ${formatBRL(loja.saldoReceber)} · Extrato e repasses`
@@ -4373,7 +4254,6 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 	const lojaWithinScheduleNow = lojaScheduleConfigured ? isWithinLojaSchedule(loja.horariosSemana, new Date(scheduleClockNowMs)) : true;
 	const lojaTodayScheduleLabel = getTodayLojaScheduleLabel(loja.horariosSemana, new Date(scheduleClockNowMs));
 	const activePauseReason = !loja.ativa ? localPauseReason || loja.pausaMotivo || null : null;
-	const freteAtualHome = getLojaFreteProprio(loja);
 	const storeMaintenance = resolveMaintenanceForLocation(maintenanceConfig, {
 		city: loja.cidade,
 		state: loja.estado,
@@ -4630,132 +4510,100 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 										return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 											"data-inactivity-control": "true",
 											className: `rounded-2xl px-3.5 sm:px-4 py-3.5 border space-y-3 transition-colors ${isAlertZone ? "bg-red-50/70 border-2 border-red-500 text-red-900" : "bg-[#FFF9F4] border-[#FFD6BA] text-neutral-800"}`,
-											children: [
-												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "flex items-center justify-between gap-2",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-														className: "min-w-0",
-														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-															className: "text-xs sm:text-sm font-extrabold flex items-center gap-1.5 text-neutral-900",
-															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: `w-4 h-4 shrink-0 ${inactivityTimerPaused ? "text-amber-600" : isAlertZone ? "text-red-600" : "text-[#FF6A00]"}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-																className: "truncate",
-																children: ["Fechamento por inatividade", inactivityTimerPaused ? " (Pausado)" : ""]
-															})]
-														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-															className: "text-[11px] text-neutral-600 mt-0.5 leading-snug",
-															children: inactivityTimerPaused ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-																"Cronômetro ",
-																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-																	className: "text-amber-800",
-																	children: "pausado"
-																}),
-																" · Toque em Play para retomar a contagem"
-															] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-																"Fecha automaticamente em",
-																" ",
-																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-																	className: "font-mono-num text-neutral-900",
-																	children: formatLojaCountdownMMSS(inactivityRemainingMs)
-																}),
-																" ",
-																"sem atividade (limite: ",
-																inactivityDurationMin,
-																" min)"
-															] })
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "flex items-center justify-between gap-2",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "min-w-0",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+														className: "text-xs sm:text-sm font-extrabold flex items-center gap-1.5 text-neutral-900",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: `w-4 h-4 shrink-0 ${inactivityTimerPaused ? "text-amber-600" : isAlertZone ? "text-red-600" : "text-[#FF6A00]"}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+															className: "truncate",
+															children: ["Fechamento por inatividade", inactivityTimerPaused ? " (Pausado)" : ""]
 														})]
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-														className: "flex items-center gap-1.5 shrink-0",
-														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-															type: "button",
-															onClick: handleTogglePauseInactivityTimer,
-															"aria-label": inactivityTimerPaused ? "Retomar contagem de inatividade" : "Pausar contagem de inatividade",
-															title: inactivityTimerPaused ? "Play — Retomar contador" : "Pause — Pausar contador",
-															className: `h-10 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 border-2 transition-all active:scale-95 cursor-pointer shadow-2xs ${inactivityTimerPaused ? "bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white" : "bg-white hover:bg-amber-50 border-amber-400 text-amber-800"}`,
-															children: inactivityTimerPaused ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CirclePlay, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Play" })] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CirclePause, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Pause" })] })
-														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-															className: `px-3 py-1.5 rounded-xl font-mono-num tabular-nums text-lg sm:text-xl font-black shrink-0 ${inactivityTimerPaused ? "bg-amber-500 text-white shadow-xs" : isAlertZone ? "bg-red-600 text-white shadow-xs" : "bg-[#FF6A00] text-white shadow-xs shadow-[#FF6A00]/25"}`,
-															children: formatLojaCountdownMMSS(inactivityRemainingMs)
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+														className: "text-[11px] text-neutral-600 mt-0.5 leading-snug",
+														children: inactivityTimerPaused ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+															"Cronômetro ",
+															/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+																className: "text-amber-800",
+																children: "pausado"
+															}),
+															" · Toque em Play para retomar a contagem"
+														] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+															"Fecha automaticamente em",
+															" ",
+															/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+																className: "font-mono-num text-neutral-900",
+																children: formatLojaCountdownMMSS(inactivityRemainingMs)
+															}),
+															" ",
+															"sem atividade (limite: ",
+															inactivityDurationMin,
+															" min)"
+														] })
+													})]
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "flex items-center gap-1.5 shrink-0",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+														type: "button",
+														onClick: handleTogglePauseInactivityTimer,
+														"aria-label": inactivityTimerPaused ? "Retomar contagem de inatividade" : "Pausar contagem de inatividade",
+														title: inactivityTimerPaused ? "Play — Retomar contador" : "Pause — Pausar contador",
+														className: `h-10 px-3 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 border-2 transition-all active:scale-95 cursor-pointer shadow-2xs ${inactivityTimerPaused ? "bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white" : "bg-white hover:bg-amber-50 border-amber-400 text-amber-800"}`,
+														children: inactivityTimerPaused ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CirclePlay, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Play" })] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CirclePause, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Pause" })] })
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+														className: `px-3 py-1.5 rounded-xl font-mono-num tabular-nums text-lg sm:text-xl font-black shrink-0 ${inactivityTimerPaused ? "bg-amber-500 text-white shadow-xs" : isAlertZone ? "bg-red-600 text-white shadow-xs" : "bg-[#FF6A00] text-white shadow-xs shadow-[#FF6A00]/25"}`,
+														children: formatLojaCountdownMMSS(inactivityRemainingMs)
+													})]
+												})]
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "flex items-center gap-2.5",
+												children: [
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+														type: "button",
+														onClick: () => handleAdjustInactivityMinutes(-1),
+														disabled: inactivityDurationMin <= 1,
+														"aria-label": "Diminuir tempo de inatividade em 1 minuto",
+														title: "Diminuir 1 minuto",
+														className: "w-11 h-11 rounded-xl bg-white hover:bg-[#FFF0E6] active:scale-95 border-2 border-[#FF6A00]/60 text-[#FF6A00] flex items-center justify-center shrink-0 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs",
+														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Minus, { className: "w-5 h-5 stroke-[2.75]" })
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														role: "progressbar",
+														"aria-label": "Tempo restante de inatividade da loja",
+														"aria-valuemin": 0,
+														"aria-valuemax": inactivityDurationMin,
+														"aria-valuenow": Math.ceil(inactivityRemainingMs / 6e4),
+														className: "flex-1 min-w-0 space-y-1",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+															className: "h-4 w-full rounded-full bg-[#FFE2CC] overflow-hidden relative border border-[#FF6A00]/20",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																className: `h-full w-full rounded-full origin-left transition-transform duration-200 ease-linear ${inactivityTimerPaused ? "bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400" : isAlertZone ? "bg-gradient-to-r from-red-600 via-red-500 to-orange-500" : "bg-gradient-to-r from-[#FF4800] via-[#FF6A00] to-[#FF9238]"}`,
+																style: { transform: `scaleX(${progressRatio})` }
+															})
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "flex items-center justify-between text-[10px] font-semibold text-neutral-500 px-0.5",
+															children: [
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "−1 min" }),
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "font-mono-num tabular-nums text-[#D94E00] font-bold",
+																	children: inactivityTimerPaused ? "PAUSADO" : `${Math.round(progressRatio * 100)}% restante`
+																}),
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "+1 min" })
+															]
 														})]
-													})]
-												}),
-												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "flex items-center gap-2.5",
-													children: [
-														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-															type: "button",
-															onClick: () => handleAdjustInactivityMinutes(-1),
-															disabled: inactivityDurationMin <= 1,
-															"aria-label": "Diminuir tempo de inatividade em 1 minuto",
-															title: "Diminuir 1 minuto",
-															className: "w-11 h-11 rounded-xl bg-white hover:bg-[#FFF0E6] active:scale-95 border-2 border-[#FF6A00]/60 text-[#FF6A00] flex items-center justify-center shrink-0 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs",
-															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Minus, { className: "w-5 h-5 stroke-[2.75]" })
-														}),
-														/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-															role: "progressbar",
-															"aria-label": "Tempo restante de inatividade da loja",
-															"aria-valuemin": 0,
-															"aria-valuemax": inactivityDurationMin,
-															"aria-valuenow": Math.ceil(inactivityRemainingMs / 6e4),
-															className: "flex-1 min-w-0 space-y-1",
-															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-																className: "h-4 w-full rounded-full bg-[#FFE2CC] overflow-hidden relative border border-[#FF6A00]/20",
-																children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-																	className: `h-full w-full rounded-full origin-left transition-transform duration-200 ease-linear ${inactivityTimerPaused ? "bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400" : isAlertZone ? "bg-gradient-to-r from-red-600 via-red-500 to-orange-500" : "bg-gradient-to-r from-[#FF4800] via-[#FF6A00] to-[#FF9238]"}`,
-																	style: { transform: `scaleX(${progressRatio})` }
-																})
-															}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																className: "flex items-center justify-between text-[10px] font-semibold text-neutral-500 px-0.5",
-																children: [
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "−1 min" }),
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																		className: "font-mono-num tabular-nums text-[#D94E00] font-bold",
-																		children: inactivityTimerPaused ? "PAUSADO" : `${Math.round(progressRatio * 100)}% restante`
-																	}),
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "+1 min" })
-																]
-															})]
-														}),
-														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-															type: "button",
-															onClick: () => handleAdjustInactivityMinutes(1),
-															disabled: inactivityDurationMin >= 120,
-															"aria-label": "Aumentar tempo de inatividade em 1 minuto",
-															title: "Aumentar 1 minuto",
-															className: "w-11 h-11 rounded-xl bg-white hover:bg-[#FFF0E6] active:scale-95 border-2 border-[#FF6A00]/60 text-[#FF6A00] flex items-center justify-center shrink-0 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs",
-															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-5 h-5 stroke-[2.75]" })
-														})
-													]
-												}),
-												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "text-[11px] text-neutral-600 leading-snug space-y-1",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
-														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Dica:" }),
-														" se ficar sem mexer na tela por",
-														" ",
-														/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
-															className: "font-mono-num text-neutral-900",
-															children: [inactivityDurationMin, " min"]
-														}),
-														" ",
-														"(restam",
-														" ",
-														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-															className: "font-mono-num text-neutral-900",
-															children: formatLojaCountdownMMSS(inactivityRemainingMs)
-														}),
-														"), a loja fecha sozinha por inatividade. ",
-														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Mesmo com o app fechado ou minimizado" }),
-														", o cronômetro continua rodando para a loja não ficar aberta por esquecimento."
-													] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-														className: "text-red-700 font-semibold",
-														children: [
-															"Atenção: se chegar um pedido novo e não for confirmado em até ",
-															/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "5 minutos" }),
-															", a loja fecha automaticamente e você será avisado."
-														]
-													})]
-												})
-											]
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+														type: "button",
+														onClick: () => handleAdjustInactivityMinutes(1),
+														disabled: inactivityDurationMin >= 120,
+														"aria-label": "Aumentar tempo de inatividade em 1 minuto",
+														title: "Aumentar 1 minuto",
+														className: "w-11 h-11 rounded-xl bg-white hover:bg-[#FFF0E6] active:scale-95 border-2 border-[#FF6A00]/60 text-[#FF6A00] flex items-center justify-center shrink-0 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs",
+														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-5 h-5 stroke-[2.75]" })
+													})
+												]
+											})]
 										});
 									})() : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 										className: "text-xs text-neutral-600 text-center font-medium",
@@ -4904,40 +4752,6 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 														cardapioDraft.length === 1 ? "produto" : "produtos",
 														" · Adicionar e editar"
 													]
-												})]
-											})
-										]
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-										type: "button",
-										onClick: () => void requestProtectedSection("entrega"),
-										className: "group relative overflow-hidden bg-white/95 hover:bg-white border-2 border-[#FF6A00]/25 hover:border-[#FF6A00] rounded-3xl p-4 sm:p-5 text-left shadow-lg shadow-black/10 hover:shadow-xl hover:shadow-[#FF6A00]/25 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[148px] sm:min-h-[156px] cursor-pointer",
-										children: [
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-												"aria-hidden": "true",
-												className: "pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-[#FF6A00]/10 group-hover:bg-[#FF6A00]/16 transition-colors"
-											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "relative z-10 flex items-start justify-between gap-2",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-													className: "w-14 h-14 rounded-2xl bg-gradient-to-br from-[#FF6A00] via-[#F25C00] to-[#CC4100] text-white flex items-center justify-center shadow-md shadow-[#FF6A00]/35 ring-1 ring-black/5 group-hover:scale-105 transition-transform shrink-0",
-													children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Bike, { className: "w-7 h-7" })
-												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "flex items-center gap-1.5 shrink-0",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Lock, { className: "w-3.5 h-3.5 text-neutral-900/65" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-														className: "w-8 h-8 rounded-full bg-[#FFF3EA] group-hover:bg-[#FF6A00] text-[#FF6A00] group-hover:text-white flex items-center justify-center transition-colors",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronRight, { className: "w-5 h-5 group-hover:translate-x-0.5 transition-transform" })
-													})]
-												})]
-											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "relative z-10 min-w-0",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-													className: "text-[15px] sm:text-base font-black text-neutral-950 tracking-tight leading-tight",
-													children: "Entrega e Frete"
-												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-													className: "text-xs text-neutral-600 font-medium mt-1 leading-snug truncate",
-													children: lojaIsDeliveryOwnDriver ? `Própria · ${formatBRL(freteAtualHome.valor_inicial)} + ${formatBRL(freteAtualHome.valor_por_km)}/km` : lojaIsAguaGas ? "Entrega Própria · Água e Gás" : "Entrega do APP ativa"
 												})]
 											})
 										]
@@ -5164,203 +4978,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 						className: "h-10 px-4 rounded-xl bg-gradient-to-r from-[#FF6A00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white text-xs font-black tracking-wide inline-flex items-center gap-1.5 shrink-0 shadow-sm shadow-[#FF6A00]/25 cursor-pointer",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CirclePlay, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "ABRIR LOJA" })]
 					})]
-				}), activeSection === "entrega" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "space-y-4",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-white border border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xs",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-start gap-3",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "w-11 h-11 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Bike, { className: "w-5 h-5" })
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-									className: "text-base sm:text-lg font-extrabold text-neutral-900",
-									children: "Modo de Entrega da Loja"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-									className: "text-xs text-neutral-500 mt-0.5",
-									children: "Escolha se deseja usar entregadores do aplicativo ou entregador próprio da loja."
-								})] })]
-							}),
-							!lojaIsAguaGas && onUpdateLojaConfig ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "space-y-3",
-								children: !podeTrocarEntregaAgora ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] px-4 py-3 flex items-center justify-between gap-2 text-xs",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "font-bold text-neutral-700",
-										children: "Modo atual da loja:"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "px-3 py-1 rounded-lg bg-[#FF6A00] text-white font-extrabold",
-										children: loja.usaEntregadorProprio ? "Entrega PRÓPRIA" : "Entrega do APP"
-									})]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "rounded-2xl bg-white border-2 border-red-500 px-4 py-3 flex items-start gap-2.5 text-xs",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Lock, { className: "w-4 h-4 text-red-600 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-										className: "space-y-0.5",
-										children: deliverySwitchCooldown.requiresAdmRelease ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-											className: "font-extrabold text-red-700",
-											children: "Aguardando liberação do ADM"
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-											className: "text-neutral-700 font-semibold leading-snug",
-											children: [
-												"O período de ",
-												36,
-												" horas já encerrou. Para trocar o modo de entrega novamente, peça liberação ao ADM."
-											]
-										})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-											className: "font-extrabold text-red-700",
-											children: [
-												"Troca travada por ",
-												36,
-												" horas"
-											]
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-											className: "text-neutral-700 font-semibold leading-snug",
-											children: [
-												"O botão de troca está oculto durante a trava. Faltam",
-												" ",
-												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-													className: "text-red-700 font-mono-num",
-													children: deliverySwitchCooldown.remainingLabel
-												}),
-												" ",
-												"(até ",
-												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-													className: "text-neutral-900",
-													children: proximaTrocaEntregaTexto
-												}),
-												"). Após esse prazo, a troca só é liberada mediante pedido ao ADM."
-											]
-										})] })
-									})]
-								})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "grid grid-cols-2 p-1.5 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] gap-1.5",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										disabled: busy,
-										onClick: () => handleQuickToggleDeliveryMode(false),
-										className: `min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${!loja.usaEntregadorProprio ? "bg-[#FF6A00] text-white shadow-sm cursor-default" : "text-neutral-700 hover:bg-white/80 cursor-pointer"}`,
-										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Entrega do APP" })
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										disabled: busy,
-										onClick: () => handleQuickToggleDeliveryMode(true),
-										className: `min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${loja.usaEntregadorProprio ? "bg-[#FF6A00] text-white shadow-sm cursor-default" : "text-neutral-700 hover:bg-white/80 cursor-pointer"}`,
-										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Entrega PRÓPRIA" })
-									})]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "rounded-2xl bg-[#FFF8F3] border border-[#FFB885] px-4 py-3 flex items-start gap-2.5 text-xs",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-										className: "text-neutral-700 font-semibold leading-snug",
-										children: [
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-												className: "text-[#CC5200]",
-												children: "Aviso importante:"
-											}),
-											" ",
-											"se você trocar o modo de entrega, o botão de troca fica travado por",
-											" ",
-											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
-												className: "text-[#FF6A00]",
-												children: [36, " horas"]
-											}),
-											". Depois disso, só poderá trocar novamente com liberação do ADM.",
-											!loja.usaEntregadorProprio && availableDrivers.length > 0 ? ` (${availableDrivers.length} entregador(es) online no raio agora.)` : ""
-										]
-									})]
-								})] })
-							}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl px-4 py-3 text-xs font-bold text-[#FF6A00]",
-								children: lojaIsAguaGas ? "Água e Gás · Entrega Própria Obrigatória" : loja.usaEntregadorProprio ? "Entregador Próprio da Loja ativo" : "Entrega do APP ativa"
-							}),
-							deliverySwitchNotice && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "bg-amber-50 border border-amber-300 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs font-bold text-amber-950",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: deliverySwitchNotice }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-									type: "button",
-									onClick: () => setDeliverySwitchNotice(null),
-									className: "text-amber-800 hover:text-amber-950 font-extrabold px-2.5 py-1 rounded-lg bg-amber-100 shrink-0 cursor-pointer",
-									children: "OK"
-								})]
-							})
-						]
-					}), lojaIsDeliveryOwnDriver && (() => {
-						const freteAtual = getLojaFreteProprio(loja);
-						const previewInicial = parseDecimalBr(configValorInicial);
-						const previewKm = parseDecimalBr(configValorPorKm);
-						const preview4Km = Number.isFinite(previewInicial) && previewInicial >= 0 && Number.isFinite(previewKm) && previewKm >= 0 ? previewInicial + 4 * previewKm : null;
-						return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "bg-white border border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xs",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-								className: "flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#FFF0E6]",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "space-y-0.5",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-										className: "text-sm font-extrabold text-[#FF6A00]",
-										children: "Entrega PRÓPRIA ativa"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-										className: "text-xs font-bold text-neutral-700 font-mono-num tabular-nums",
-										children: [
-											"Frete: ",
-											formatBRL(freteAtual.valor_inicial),
-											" inicial +",
-											" ",
-											formatBRL(freteAtual.valor_por_km),
-											" por km"
-										]
-									})]
-								})
-							}), onUpdateLojaConfig && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
-								noValidate: true,
-								onSubmit: (e) => void handleSaveQuickOwnDeliveryFee(e),
-								className: "space-y-4",
-								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "grid grid-cols-1 sm:grid-cols-2 gap-3",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
-											className: "block text-xs font-bold text-neutral-700 mb-1.5",
-											children: "Frete inicial (R$)"
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-											type: "text",
-											name: "valor_inicial",
-											inputMode: "decimal",
-											placeholder: "Ex: 3,00",
-											value: configValorInicial,
-											onChange: (e) => setConfigValorInicial(e.target.value),
-											className: "w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFFDFB] text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-										})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
-											className: "block text-xs font-bold text-neutral-700 mb-1.5",
-											children: "Valor por Km (R$)"
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-											type: "text",
-											name: "valor_por_km",
-											inputMode: "decimal",
-											placeholder: "Ex: 1,50",
-											value: configValorPorKm,
-											onChange: (e) => setConfigValorPorKm(e.target.value),
-											className: "w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFFDFB] text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-										})] })]
-									}),
-									preview4Km !== null && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "bg-[#FFF5EE] border border-[#FFD6BA] rounded-2xl px-4 py-3 text-xs text-neutral-800 flex items-center justify-between gap-2",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "font-semibold",
-											children: "Simulação para cliente a 4 km:"
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-											className: "text-sm font-mono-num tabular-nums text-[#FF6A00]",
-											children: formatBRL(preview4Km)
-										})]
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "submit",
-										disabled: busy,
-										className: "w-full sm:w-auto min-h-[44px] px-6 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold shadow-sm shadow-[#FF6A00]/20 cursor-pointer disabled:opacity-50",
-										children: "Salvar Frete"
-									})
-								]
-							})]
-						});
-					})()]
-				}) : activeSection === "clima" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				}), activeSection === "clima" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "space-y-4",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xs",
@@ -5961,8 +5579,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 																const nextCat = e.target.value;
 																setBranchForm((f) => ({
 																	...f,
-																	categoria: nextCat,
-																	usaEntregadorProprio: isAguaEGasCategory(nextCat) ? true : f.usaEntregadorProprio
+																	categoria: nextCat
 																}));
 															},
 															className: "w-full h-11 px-3.5 rounded-xl bg-white border border-[#FFD6BA] focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 focus:outline-none text-xs sm:text-sm font-bold text-neutral-800",
@@ -6200,60 +5817,6 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 													})
 												})
 											]
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "space-y-3",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "flex items-center gap-2.5 pb-2 border-b border-[#FFE5D4]",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-													className: "w-6 h-6 rounded-full bg-[#FF6A00] text-white text-xs font-black flex items-center justify-center shrink-0",
-													children: "3"
-												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h4", {
-													className: "text-xs sm:text-sm font-extrabold text-neutral-900",
-													children: "Operação e Logística de Entrega"
-												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-													className: "text-[11px] text-neutral-500",
-													children: "Escolha como os pedidos desta nova loja serão entregues (pode ajustar depois)."
-												})] })]
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "grid grid-cols-1 sm:grid-cols-2 gap-3",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-													type: "button",
-													disabled: isAguaEGasCategory(branchForm.categoria),
-													onClick: () => setBranchForm((f) => ({
-														...f,
-														usaEntregadorProprio: false
-													})),
-													className: `text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer disabled:opacity-50 ${!branchForm.usaEntregadorProprio && !isAguaEGasCategory(branchForm.categoria) ? "bg-[#FFF5EE] border-[#FF6A00] shadow-xs" : "bg-white border-[#FFD6BA] hover:bg-[#FFF8F3]"}`,
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-														className: "flex items-center justify-between gap-2",
-														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-															className: "text-xs font-extrabold text-neutral-900 inline-flex items-center gap-1.5",
-															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Bike, { className: "w-4 h-4 text-[#FF6A00]" }), "Entregadores do App"]
-														}), !branchForm.usaEntregadorProprio && !isAguaEGasCategory(branchForm.categoria) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-4 h-4 text-[#FF6A00] shrink-0" })]
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-														className: "text-[11px] text-neutral-600 mt-1",
-														children: "Rede de entregadores parceiros disponíveis na cidade da loja."
-													})]
-												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-													type: "button",
-													onClick: () => setBranchForm((f) => ({
-														...f,
-														usaEntregadorProprio: true
-													})),
-													className: `text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${branchForm.usaEntregadorProprio || isAguaEGasCategory(branchForm.categoria) ? "bg-[#FFF5EE] border-[#FF6A00] shadow-xs" : "bg-white border-[#FFD6BA] hover:bg-[#FFF8F3]"}`,
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-														className: "flex items-center justify-between gap-2",
-														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-															className: "text-xs font-extrabold text-neutral-900 inline-flex items-center gap-1.5",
-															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Store, { className: "w-4 h-4 text-[#FF6A00]" }), "Entregador Próprio"]
-														}), (branchForm.usaEntregadorProprio || isAguaEGasCategory(branchForm.categoria)) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-4 h-4 text-[#FF6A00] shrink-0" })]
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-														className: "text-[11px] text-neutral-600 mt-1",
-														children: isAguaEGasCategory(branchForm.categoria) ? "Obrigatório para Água e Gás — entrega pela sua equipe." : "Você usa seus próprios entregadores e configura seu frete."
-													})]
-												})]
-											})]
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 											className: "flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#FFE5D4]",
@@ -6733,7 +6296,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 											]
 										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 											className: "text-xs text-neutral-500",
-											children: "Protege Cardápio, Entrega e Frete, Horário da Loja, Perfil da Loja e Minhas Lojas. As abas Pedidos e Clima Sincronizado permanecem sempre liberadas."
+											children: "Protege Cardápio, Horário da Loja, Perfil da Loja, Minhas Lojas e Financeiro. As abas Pedidos e Clima Sincronizado permanecem sempre liberadas."
 										})]
 									})]
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
@@ -6766,14 +6329,14 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Scale, { className: "w-5 h-5" })
 										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
 											className: "text-base font-extrabold text-neutral-900",
-											children: "Categoria, Limite de Peso & Tipo de Entregador"
+											children: "Categoria & Limite de Peso"
 										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 											className: "text-xs text-neutral-500",
-											children: "Regras automáticas aplicadas no carrinho e no servidor do BTMFood."
+											children: "Todas as entregas são feitas pelos entregadores do BTMFood."
 										})] })]
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: `text-xs font-extrabold px-3 py-1 rounded-xl ${configUsesCustomOwnDelivery ? "bg-emerald-100 text-emerald-800" : !isSupermercadoCategory(configCategoria, weightRestrictedCats) ? "bg-neutral-100 text-neutral-700" : configProprio ? "bg-emerald-100 text-emerald-800" : "bg-[#FFF0E6] text-[#FF6A00]"}`,
-										children: configIsAguaGas ? "Água e Gás · Entrega própria" : configIsDelivery && configProprio ? "Delivery · Entrega própria" : !isSupermercadoCategory(configCategoria, weightRestrictedCats) ? "Sem limite de peso" : configProprio ? configLimitePeso.trim() ? `Entregador próprio · Limite ${configLimitePeso} kg` : "Entregador próprio · Sem limite" : `Entregador BTMFood · Limite ${maxSupermarketKg} kg`
+										className: `text-xs font-extrabold px-3 py-1 rounded-xl ${!isSupermercadoCategory(configCategoria, weightRestrictedCats) ? "bg-neutral-100 text-neutral-700" : "bg-[#FFF0E6] text-[#FF6A00]"}`,
+										children: !isSupermercadoCategory(configCategoria, weightRestrictedCats) ? "Sem limite de peso" : `Entregador BTMFood · Limite ${maxSupermarketKg} kg`
 									})]
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -6783,143 +6346,21 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 										children: "Categoria do Estabelecimento"
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("select", {
 										value: configCategoria,
-										onChange: (e) => {
-											const nextCat = e.target.value;
-											setConfigCategoria(nextCat);
-											if (isAguaEGasCategory(nextCat)) setConfigProprio(true);
-										},
+										onChange: (e) => setConfigCategoria(e.target.value),
 										className: "w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm font-medium focus:outline-none focus:border-[#FF6A00]",
 										children: STORE_CATEGORY_PRESETS.map((cat) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
 											value: cat,
 											children: cat
 										}, cat))
-									})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+									})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
 										className: "block text-xs font-bold text-[#FF6A00] mb-1",
-										children: [
-											"Modelo de Entregador Padrão",
-											" ",
-											!configIsAguaGas ? `(trava de 36h após trocar)` : ""
-										]
-									}), configIsAguaGas ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-										className: "min-h-[44px] py-2 px-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-900 text-xs font-extrabold flex items-center justify-center text-center",
-										children: "Entrega Própria Obrigatória (Sem entregador do app)"
-									}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-										className: "space-y-2",
-										children: !podeTrocarEntregaAgora ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "rounded-xl bg-red-50 border border-red-300 px-3 py-2.5 space-y-1 text-[11px]",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "flex items-center justify-between gap-2",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-													className: "font-bold text-neutral-700",
-													children: "Modo ativo:"
-												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-													className: "font-extrabold text-neutral-900",
-													children: loja.usaEntregadorProprio ? "Entrega PRÓPRIA" : "Entrega do APP"
-												})]
-											}), deliverySwitchCooldown.requiresAdmRelease ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-												className: "font-bold text-red-700",
-												children: [
-													"Período de ",
-													36,
-													"h encerrado. Peça liberação ao ADM para trocar novamente."
-												]
-											}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-												className: "font-bold text-red-700",
-												children: [
-													"Troca travada por ",
-													36,
-													"h · Faltam",
-													" ",
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														className: "font-mono-num",
-														children: deliverySwitchCooldown.remainingLabel
-													}),
-													" ",
-													"(até ",
-													proximaTrocaEntregaTexto,
-													"). Após esse prazo, só com liberação do ADM."
-												]
-											})]
-										}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "grid grid-cols-2 gap-2",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-												type: "button",
-												onClick: () => setConfigProprio(false),
-												className: `min-h-[44px] py-1.5 px-2.5 rounded-xl border text-xs font-extrabold leading-tight text-center transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${!configProprio ? "bg-[#FF6A00] text-white border-[#FF6A00]" : "bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA]"}`,
-												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Entrega do APP" })
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-												type: "button",
-												onClick: () => setConfigProprio(true),
-												className: `min-h-[44px] py-1.5 px-2.5 rounded-xl border text-xs font-extrabold leading-tight text-center transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer ${configProprio ? "bg-emerald-600 text-white border-emerald-600" : "bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA]"}`,
-												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Entrega PRÓPRIA" })
-											})]
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-											className: "text-[11px] font-semibold text-neutral-600",
-											children: [
-												"Atenção: ao trocar o modo de entrega, o botão fica travado por ",
-												36,
-												" horas e depois só libera com autorização do ADM."
-											]
-										})] })
+										children: "Entregador Padrão"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "min-h-[44px] py-2 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-[#CC4E00] text-xs font-extrabold flex items-center justify-center text-center",
+										children: "Entregadores do App (BTMFood)"
 									})] })]
 								}),
-								configUsesCustomOwnDelivery ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "bg-emerald-50 border border-emerald-300 rounded-2xl p-4 space-y-3 text-xs text-emerald-950",
-									children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "space-y-1",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-												className: "font-extrabold text-emerald-900 text-sm",
-												children: configIsAguaGas ? "Água e Gás — Entrega Própria da Loja" : "Entrega Própria da Loja"
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-												className: "text-emerald-900/90 leading-relaxed",
-												children: "Configure o frete inicial e o valor por quilômetro rodado:"
-											})]
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "grid grid-cols-1 sm:grid-cols-2 gap-3",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
-												className: "block text-[11px] font-bold text-emerald-900 mb-1",
-												children: "Frete inicial (R$)"
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-												type: "text",
-												name: "valor_inicial",
-												inputMode: "decimal",
-												value: configValorInicial,
-												onChange: (e) => setConfigValorInicial(e.target.value),
-												placeholder: "Ex: 3,00",
-												className: "w-full h-10 px-3 rounded-xl border border-emerald-300 bg-white text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-emerald-600"
-											})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
-												className: "block text-[11px] font-bold text-emerald-900 mb-1",
-												children: "Valor por Km (R$)"
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-												type: "text",
-												name: "valor_por_km",
-												inputMode: "decimal",
-												value: configValorPorKm,
-												onChange: (e) => setConfigValorPorKm(e.target.value),
-												placeholder: "Ex: 1,50",
-												className: "w-full h-10 px-3 rounded-xl border border-emerald-300 bg-white text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-emerald-600"
-											})] })]
-										}),
-										(() => {
-											const pIni = parseDecimalBr(configValorInicial);
-											const pKm = parseDecimalBr(configValorPorKm);
-											if (Number.isFinite(pIni) && pIni >= 0 && Number.isFinite(pKm) && pKm >= 0) return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-												className: "text-[11px] text-emerald-800 font-semibold",
-												children: [
-													"Exemplo para cliente a 4 km:",
-													" ",
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-														className: "font-mono-num",
-														children: formatBRL(pIni + 4 * pKm)
-													})
-												]
-											});
-											return null;
-										})()
-									]
-								}) : !isSupermercadoCategory(configCategoria, weightRestrictedCats) ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								!isSupermercadoCategory(configCategoria, weightRestrictedCats) ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 									className: "bg-neutral-50 border border-neutral-200 rounded-2xl p-3.5 text-xs text-neutral-700",
 									children: configIsFarmacia ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Farmácia:" }),
@@ -6934,7 +6375,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Cardápio / Produtos" }),
 										"."
 									] })
-								}) : !configProprio ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "bg-[#FFF0E6] border-2 border-[#FF6A00]/40 rounded-2xl p-3.5 text-xs text-neutral-800 space-y-1",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 										className: "font-extrabold text-[#FF6A00]",
@@ -6949,54 +6390,10 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", { children: [maxSupermarketKg, " kg"] }),
 										", o checkout trava automaticamente e o cliente precisa retirar algum item para finalizar."
 									] })]
-								}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-4 space-y-3 text-xs text-emerald-950",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-										className: "font-extrabold text-emerald-800",
-										children: [
-											"Supermercado com entregador PRÓPRIO: o BTMFood não trava em",
-											" ",
-											maxSupermarketKg,
-											" kg — você define o seu limite!"
-										]
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "flex flex-wrap items-center gap-2",
-										children: [
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
-												className: "font-bold text-emerald-900",
-												children: "Limite máximo por pedido (kg):"
-											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-												type: "number",
-												min: "0",
-												step: "0.5",
-												placeholder: "Ex: 10, 15, 20 (vazio = sem limite)",
-												value: configLimitePeso,
-												onChange: (e) => setConfigLimitePeso(e.target.value),
-												className: "w-full sm:w-52 h-10 px-3 rounded-xl border border-emerald-300 bg-white text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-emerald-600"
-											}),
-											[
-												"10",
-												"15",
-												"20"
-											].map((kg) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-												type: "button",
-												onClick: () => setConfigLimitePeso(kg),
-												className: `h-9 px-3 rounded-xl border text-xs font-extrabold transition-colors ${configLimitePeso === kg ? "bg-emerald-600 text-white border-emerald-600" : "bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-100"}`,
-												children: [kg, " KG"]
-											}, kg)),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-												type: "button",
-												onClick: () => setConfigLimitePeso(""),
-												className: `h-9 px-3 rounded-xl border text-xs font-extrabold transition-colors ${configLimitePeso.trim() === "" ? "bg-emerald-700 text-white border-emerald-700" : "bg-white text-neutral-700 border-emerald-300 hover:bg-emerald-100"}`,
-												children: "Sem limite"
-											})
-										]
-									})]
 								}),
 								configFeedback && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold px-3.5 py-2.5 rounded-xl",
-									children: configFeedback
+									className: `text-xs font-bold px-3.5 py-2.5 rounded-xl border ${configFeedback.type === "err" ? "bg-red-50 border-red-200 text-red-700" : "bg-emerald-50 border-emerald-200 text-emerald-800"}`,
+									children: configFeedback.text
 								}),
 								onUpdateLojaConfig && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 									className: "flex justify-end",
@@ -7941,7 +7338,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 									className: "px-4 pb-4 pt-1 border-t border-[#FFF0E6] text-xs text-neutral-700 space-y-2",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 										className: "font-bold text-neutral-900",
-										children: lojaIsAguaGas ? `Comissão vigente (Água e Gás): ${pctLabel}% sobre a venda` : lojaIsDeliveryOwnDriver ? `Taxa de serviço vigente (Entrega Própria): ${pctLabel}% sobre o pedido` : `Taxa vigente do aplicativo: ${pctLabel}% sobre o pedido`
+										children: `Taxa vigente do aplicativo: ${pctLabel}% sobre o pedido`
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 										className: "text-neutral-600 leading-relaxed",
 										children: [
@@ -8050,7 +7447,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 									}),
 									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: "text-xs text-neutral-500",
-										children: "Modo de entrega definido previamente em Entrega e Frete"
+										children: "Entregas realizadas pelos entregadores do app BTMFood"
 									})
 								]
 							})]
@@ -8061,7 +7458,6 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 							className: "grid grid-cols-1 md:grid-cols-2 gap-4",
 							children: pedidosNovos.map((p) => {
 								const isRetirada = p.tipoEntrega === "RETIRADA";
-								const storeConfiguredOwnDriver = lojaUsesCustomOwnDelivery || Boolean(loja.usaEntregadorProprio);
 								const paySummary = computePedidoStorePaymentSummary(p);
 								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "bg-white border-2 border-[#FF6A00]/40 rounded-2xl p-5 space-y-4 shadow-xs",
@@ -8196,9 +7592,9 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 												type: "button",
 												disabled: Boolean(orderBusyById[p.id]),
-												onClick: () => void runOrderAction(p.id, "Aceitar pedido", () => onUpdatePedidoStatus(p.id, "ACEITO", storeConfiguredOwnDriver ? "PROPRIO" : "APP")),
+												onClick: () => void runOrderAction(p.id, "Aceitar pedido", () => onUpdatePedidoStatus(p.id, "ACEITO", "APP")),
 												className: "w-full sm:flex-1 h-11 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors shadow-sm disabled:opacity-50",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 shrink-0" }), orderBusyById[p.id] ? "Aceitando..." : storeConfiguredOwnDriver ? "ACEITAR PEDIDO (ENTREGA PRÓPRIA)" : "ACEITAR PEDIDO"]
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 shrink-0" }), orderBusyById[p.id] ? "Aceitando..." : "ACEITAR PEDIDO"]
 											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 												type: "button",
 												disabled: Boolean(orderBusyById[p.id]),
@@ -8238,7 +7634,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 							children: pedidosAceitos.map((p) => {
 								const ent = p.entregadorId ? entregadorById[p.entregadorId] : null;
 								const isRetirada = p.tipoEntrega === "RETIRADA";
-								const isProprio = lojaUsesCustomOwnDelivery || p.entregadorOrigem === "PROPRIO";
+								const isProprio = p.entregadorOrigem === "PROPRIO";
 								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "bg-white border border-[#FFD6BA] rounded-2xl p-5 space-y-4",
 									children: [
@@ -8266,7 +7662,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 													}),
 													isProprio && !isRetirada && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 														className: "text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md",
-														children: lojaIsAguaGas ? "ÁGUA E GÁS · ENTREGA PRÓPRIA" : lojaIsDeliveryOwnDriver ? "ENTREGA PRÓPRIA · FRETE P/ LOJA" : "ENTREGADOR PRÓPRIO DA LOJA"
+														children: "PEDIDO ANTIGO · ENTREGA PRÓPRIA"
 													}),
 													renderTipoEnderecoBadge(p)
 												]
@@ -8317,7 +7713,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 											children: [
 												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 													className: "font-extrabold text-emerald-800",
-													children: lojaIsAguaGas ? "Entrega Própria da Loja (Água e Gás)" : lojaIsDeliveryOwnDriver ? "Entrega Própria da Loja · Frete 100% seu" : "Entregador Próprio da Loja"
+													children: "Pedido histórico (entrega própria anterior)"
 												}),
 												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 													className: "flex items-start gap-1",
@@ -8489,7 +7885,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 									const paySummary = computePedidoStorePaymentSummary(p);
 									const isCashRetiradaPendingConfirm = p.status === "PRONTO" && isRetirada && paySummary.cashDueCents > 0;
 									const isPaidRetiradaPendingConfirm = p.status === "PRONTO" && isRetirada && paySummary.cashDueCents === 0;
-									const isProprio = !p.entregadorId && (p.entregadorOrigem === "PROPRIO" || lojaUsesCustomOwnDelivery && p.entregadorOrigem !== "APP");
+									const isProprio = !p.entregadorId && p.entregadorOrigem === "PROPRIO";
 									const optimisticCallTs = callingDriverMap[p.id];
 									const isAwaitingDriver = !isRetirada && !isProprio && !p.entregadorId && !p.chegouLojaEm && (p.status === "AGUARDANDO_ENTREGADOR" || p.status === "PRONTO" && Boolean(optimisticCallTs));
 									const effectiveStatus = isAwaitingDriver ? "AGUARDANDO_ENTREGADOR" : p.status;
@@ -8534,14 +7930,9 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 																className: "text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md",
 																children: "RETIRAR NA LOJA · TAXA R$ 0,00"
 															}),
-															isProprio && !isRetirada && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+															isProprio && !isRetirada && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 																className: "text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md",
-																children: [
-																	"ENTREGA PRÓPRIA · TAXA APP",
-																	" ",
-																	String(activeCommissionPct).replace(".", ","),
-																	"% · SEM CÓDIGO 4 DÍGITOS"
-																]
+																children: "PEDIDO ANTIGO · ENTREGA PRÓPRIA"
 															}),
 															p.isBrindeBtm && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 																className: "text-[10px] font-extrabold bg-[#FF6A00] text-white px-2 py-0.5 rounded-md",
@@ -9179,78 +8570,6 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 									onClick: () => void handleConfirmOpenOutOfHours(),
 									className: "h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-sm disabled:opacity-50 cursor-pointer",
 									children: "SIM"
-								})]
-							})
-						]
-					})]
-				})
-			}), document.body),
-			pendingDeliverySwitchOwnDriver !== null && loja && typeof document !== "undefined" && (0, import_react_dom.createPortal)(/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				role: "dialog",
-				"aria-modal": "true",
-				"aria-label": "Atenção antes de trocar",
-				className: "fixed inset-0 z-[1350] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4",
-				onClick: () => setPendingDeliverySwitchOwnDriver(null),
-				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "w-full max-w-md bg-white border-2 border-[#FF6A00] rounded-3xl shadow-2xl overflow-hidden",
-					onClick: (e) => e.stopPropagation(),
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "bg-[#FF6A00] px-5 py-4 flex items-center justify-between gap-2 text-white",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-2.5 min-w-0",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "w-5 h-5 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-								className: "text-sm sm:text-base font-extrabold leading-tight",
-								children: "Atenção antes de trocar"
-							})]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							type: "button",
-							onClick: () => setPendingDeliverySwitchOwnDriver(null),
-							"aria-label": "Fechar",
-							className: "w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0 cursor-pointer",
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-4 h-4" })
-						})]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "p-5 space-y-4",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-								className: "text-sm sm:text-base font-extrabold text-neutral-900 leading-snug",
-								children: [
-									"Se você trocar para",
-									" ",
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[#FF6A00]",
-										children: pendingDeliverySwitchOwnDriver ? "Entrega PRÓPRIA" : "Entrega do APP"
-									}),
-									", você só poderá trocar novamente daqui a",
-									" ",
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-										className: "text-[#FF6A00]",
-										children: [36, " horas"]
-									}),
-									"."
-								]
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-								className: "text-xs text-neutral-600 leading-relaxed",
-								children: "Deseja confirmar a troca do modo de entrega agora? Caso precise mudar antes das 36 horas, será necessário solicitar ao Suporte."
-							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "grid grid-cols-2 gap-3 pt-1",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-									type: "button",
-									onClick: () => setPendingDeliverySwitchOwnDriver(null),
-									className: "h-12 rounded-2xl bg-neutral-100 hover:bg-neutral-200 border border-neutral-300 text-neutral-800 text-sm font-black cursor-pointer",
-									children: "Cancelar"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-									type: "button",
-									disabled: busy,
-									onClick: () => {
-										const target = pendingDeliverySwitchOwnDriver;
-										setPendingDeliverySwitchOwnDriver(null);
-										executeToggleDeliveryMode(target);
-									},
-									className: "h-12 rounded-2xl bg-gradient-to-r from-[#FF6A00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white text-sm font-black shadow-sm disabled:opacity-50 cursor-pointer",
-									children: "Sim, trocar"
 								})]
 							})
 						]

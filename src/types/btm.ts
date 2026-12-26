@@ -96,20 +96,12 @@ export const DELIVERY_MENU_CATEGORY_PRESETS = [
 export const AGUA_E_GAS_COMMISSION_PCT = 4.9;
 export const DELIVERY_OWN_DRIVER_COMMISSION_PCT = 4.9;
 export const AGUA_E_GAS_DELIVERY_FEE_CONFIG_KEY = 'loja_agua_gas_entrega_cfg';
-export const LOJA_DELIVERY_MODE_SWITCH_CONFIG_KEY =
-  'loja_entrega_modo_troca_v1';
 
 export type LojaTaxaEntregaModo = 'FIXO' | 'PERCENTUAL';
 
 export interface LojaAguaGasEntregaConfig {
   modo: LojaTaxaEntregaModo;
   valor: number;
-}
-
-export interface LojaEntregaTrocaRecord {
-  ultimaTrocaEm: string;
-  dataDiaBrt: string;
-  modoAtual: 'APP' | 'PROPRIO';
 }
 
 export function getBrazilDateKey(date: Date = new Date()): string {
@@ -268,7 +260,7 @@ export const BTMFOOD_TERMO_LOJA: string[] = [
   'Concordo em pagar a taxa do BTMFood por pedido, conforme combinado. Sei que a taxa é descontada do meu repasse.',
   'Vou aceitar e preparar os pedidos dentro do tempo que eu prometi no app. Se eu demorar muito ou cancelar muito, posso ser suspenso.',
   'Concordo que o BTMFood use nome, logo, fotos e cardápio da minha loja só para divulgar no app.',
-  'Sou responsável pelos meus funcionários, entregas próprias (se tiver) e impostos da minha loja.',
+  'Sou responsável pelos meus funcionários, preparo dos pedidos e impostos da minha loja.',
   'Vou tratar cliente e entregador com respeito. Se houver reclamação grave, fraude ou comida estragada, minha conta pode ser suspensa.',
   'Entendo que meus dados serão usados só para fazer o app funcionar, conforme a Lei LGPD.',
 ];
@@ -456,11 +448,6 @@ export interface Loja {
   climaDeclarado?: ClimaDeclaracaoTipo;
   climaDeclaradoEm?: string | null;
   usaEntregadorProprio?: boolean;
-  ultimaTrocaEntregaEm?: string | null;
-  proximaTrocaEntregaEm?: string | null;
-  proximaTrocaEntregaMs?: number | null;
-  proximaTrocaEntregaTexto?: string | null;
-  podeTrocarEntregaHoje?: boolean;
   limitePesoKg?: number | null;
   planoMensalista?: boolean;
   documento: string;
@@ -542,121 +529,6 @@ export function buildLojaInactivityPauseReason(minutes: number): string {
   const safeMin = clampLojaInactivityMinutes(minutes);
   const unit = safeMin === 1 ? 'minuto' : 'minutos';
   return `Loja fechada por inatividade (${safeMin} ${unit} sem atividade na tela)`;
-}
-
-export const LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS = 36;
-export const LOJA_DELIVERY_SWITCH_COOLDOWN_MS =
-  LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS * 60 * 60 * 1000;
-
-export interface LojaDeliverySwitchCooldown {
-  locked: boolean;
-  requiresAdmRelease: boolean;
-  remainingMs: number;
-  remainingLabel: string;
-  nextAllowedIso: string | null;
-  nextAllowedLabel: string | null;
-}
-
-export function formatDeliverySwitchUnlockLabel(targetMs: number): string {
-  const dt = new Date(targetMs);
-  if (!Number.isFinite(dt.getTime())) return 'daqui a 36 horas';
-  try {
-    const day = dt.toLocaleDateString('pt-BR', {
-      day: '2-digit',
-      month: '2-digit',
-    });
-    const hour = dt.toLocaleTimeString('pt-BR', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-    return `${day} às ${hour}`;
-  } catch {
-    return dt.toISOString();
-  }
-}
-
-export function formatDeliverySwitchRemainingLabel(remainingMs: number): string {
-  const safeMin = Math.max(1, Math.ceil(remainingMs / 60_000));
-  const hours = Math.floor(safeMin / 60);
-  const mins = safeMin % 60;
-  if (hours <= 0) return `${mins}min`;
-  if (mins === 0) return `${hours}h`;
-  return `${hours}h ${String(mins).padStart(2, '0')}min`;
-}
-
-export function getLojaDeliverySwitchCooldown(
-  loja:
-    | Pick<
-        Loja,
-        'ultimaTrocaEntregaEm' | 'proximaTrocaEntregaEm' | 'proximaTrocaEntregaMs'
-      >
-    | null
-    | undefined,
-  nowMs: number = Date.now()
-): LojaDeliverySwitchCooldown {
-  if (!loja) {
-    return {
-      locked: false,
-      requiresAdmRelease: false,
-      remainingMs: 0,
-      remainingLabel: '',
-      nextAllowedIso: null,
-      nextAllowedLabel: null,
-    };
-  }
-  const proximaMsNum =
-    typeof loja.proximaTrocaEntregaMs === 'number' &&
-    Number.isFinite(loja.proximaTrocaEntregaMs) &&
-    loja.proximaTrocaEntregaMs > 0
-      ? loja.proximaTrocaEntregaMs
-      : Number.NaN;
-  const ultimaMs = loja.ultimaTrocaEntregaEm
-    ? Date.parse(loja.ultimaTrocaEntregaEm)
-    : Number.NaN;
-  const proximaStoredMs = loja.proximaTrocaEntregaEm
-    ? Date.parse(loja.proximaTrocaEntregaEm)
-    : Number.NaN;
-
-  let nextAllowedMs = Number.NaN;
-  if (Number.isFinite(proximaMsNum)) {
-    nextAllowedMs = proximaMsNum;
-  } else if (Number.isFinite(ultimaMs) && ultimaMs > 0) {
-    nextAllowedMs = ultimaMs + LOJA_DELIVERY_SWITCH_COOLDOWN_MS;
-  } else if (Number.isFinite(proximaStoredMs) && proximaStoredMs > 0) {
-    nextAllowedMs = proximaStoredMs;
-  }
-
-  if (!Number.isFinite(nextAllowedMs)) {
-    return {
-      locked: false,
-      requiresAdmRelease: false,
-      remainingMs: 0,
-      remainingLabel: '',
-      nextAllowedIso: null,
-      nextAllowedLabel: null,
-    };
-  }
-
-  if (nowMs >= nextAllowedMs) {
-    return {
-      locked: false,
-      requiresAdmRelease: false,
-      remainingMs: 0,
-      remainingLabel: '',
-      nextAllowedIso: null,
-      nextAllowedLabel: null,
-    };
-  }
-
-  const remainingMs = nextAllowedMs - nowMs;
-  return {
-    locked: true,
-    requiresAdmRelease: false,
-    remainingMs,
-    remainingLabel: formatDeliverySwitchRemainingLabel(remainingMs),
-    nextAllowedIso: new Date(nextAllowedMs).toISOString(),
-    nextAllowedLabel: formatDeliverySwitchUnlockLabel(nextAllowedMs),
-  };
 }
 
 function isValidHHMM(value: unknown): value is string {
@@ -1486,7 +1358,8 @@ export function evaluateOrderWeightRules(params: {
     loja?.categoria,
     restrictedCategories
   );
-  const usaEntregadorProprio = Boolean(loja?.usaEntregadorProprio);
+  // Toda entrega agora é feita exclusivamente pelos entregadores do app.
+  const usaEntregadorProprio = false;
 
   if (!isSupermercado) {
     return {
@@ -2498,44 +2371,6 @@ export function computeCardInstallmentDetails(
   };
 }
 
-export function getLojaFreteProprio(
-  loja:
-    | Pick<
-        Loja,
-        'valor_inicial' | 'valor_por_km' | 'taxaEntregaModo' | 'taxaEntregaValor' | 'taxaEntrega'
-      >
-    | null
-    | undefined
-): { valor_inicial: number; valor_por_km: number } {
-  if (!loja) {
-    return { valor_inicial: 0, valor_por_km: 0 };
-  }
-  const hasValorInicial =
-    loja.valor_inicial !== undefined &&
-    loja.valor_inicial !== null &&
-    Number.isFinite(Number(loja.valor_inicial));
-  const fallbackInicial =
-    loja.taxaEntregaModo !== 'PERCENTUAL' &&
-    loja.taxaEntregaValor !== undefined &&
-    loja.taxaEntregaValor !== null &&
-    Number.isFinite(Number(loja.taxaEntregaValor))
-      ? Number(loja.taxaEntregaValor)
-      : Number(loja.taxaEntrega) || 0;
-  const valorInicial = Math.max(
-    0,
-    roundMoney(hasValorInicial ? Number(loja.valor_inicial) : fallbackInicial)
-  );
-  const hasValorPorKm =
-    loja.valor_por_km !== undefined &&
-    loja.valor_por_km !== null &&
-    Number.isFinite(Number(loja.valor_por_km));
-  const valorPorKm = Math.max(
-    0,
-    roundMoney(hasValorPorKm ? Number(loja.valor_por_km) : 0)
-  );
-  return { valor_inicial: valorInicial, valor_por_km: valorPorKm };
-}
-
 export function calculateOrderPricing(params: {
   subtotal: number;
   distanciaKm: number;
@@ -2586,7 +2421,9 @@ export function calculateOrderPricing(params: {
   const qualifiesFreeShipping =
     !isPickup && freteGratisAcimaCents > 0 && subtotalCents >= freteGratisAcimaCents;
 
-  if (isAguaEGas || isDeliveryOwnDriver || entregadorOrigem === 'PROPRIO') {
+  // Mantém suporte apenas a leitura/cálculo de pedidos históricos antigos (entregadorOrigem === 'PROPRIO').
+  // Novos pedidos sempre entram como entregadorOrigem === 'APP'.
+  if (entregadorOrigem === 'PROPRIO' && !isAguaEGas && !isDeliveryOwnDriver) {
     const resolvedInicial =
       valorInicialFrete !== undefined && Number.isFinite(Number(valorInicialFrete))
         ? Math.max(0, Number(valorInicialFrete))
@@ -2874,9 +2711,6 @@ export function calculateCustomerStoreFreight(params: {
     };
   }
 
-  const isAguaGas = isAguaEGasCategory(loja.categoria);
-  const isOwnDriver = Boolean(loja.usaEntregadorProprio);
-  const freteProprio = getLojaFreteProprio(loja);
   const lojaCoverageKm = getEffectiveLojaCoverageKm(loja, platformRules);
   const pricing = calculateOrderPricing({
     subtotal: Math.max(0, Number(subtotal) || 0),
@@ -2885,12 +2719,8 @@ export function calculateCustomerStoreFreight(params: {
     platformRules,
     maxAllowedKm: lojaCoverageKm,
     tipoEntrega: 'ENTREGA',
-    entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
+    entregadorOrigem: 'APP',
     mensalista: Boolean(loja.planoMensalista),
-    isAguaEGas: isAguaGas,
-    isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja.categoria),
-    valorInicialFrete: freteProprio.valor_inicial,
-    valorPorKmFrete: freteProprio.valor_por_km,
   });
 
   const qualifiesForFreeShipping = Boolean(

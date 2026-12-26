@@ -1,7 +1,7 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
 import { A as Sparkles, At as History, B as RotateCcw, I as Send, Kn as require_react, Mn as Bot, Mt as Headphones, Q as Package, _ as UserCheck, b as TriangleAlert, gn as CircleCheck, ot as MessageSquareText, xt as LoaderCircle } from "./vendor-icons-B-B6KGMu.js";
-import { bt as formatDateTime } from "./btm-CSfxSWuV.js";
-import { C as parseSupportTicketMeta, S as getQuickTopicsForOrigin, b as SUPPORT_PRIORITY_LABELS, x as buildOrganizedTicketPayload, y as SUPPORT_CATEGORY_LABELS } from "./vite-entry-2yETGqZY.js";
+import { vt as formatDateTime } from "./btm-D1s5ern6.js";
+import { C as parseSupportTicketMeta, S as getQuickTopicsForOrigin, b as SUPPORT_PRIORITY_LABELS, x as buildOrganizedTicketPayload, y as SUPPORT_CATEGORY_LABELS } from "./vite-entry-Brf_4xiY.js";
 import { t as require_jsx_runtime } from "./vendor-react-B3BQJ535.js";
 // src/components/SupportRobotChat.tsx
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);

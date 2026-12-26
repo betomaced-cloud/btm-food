@@ -101,7 +101,6 @@ import {
   BTMFOOD_ICON_LOJA_URL,
   BootstrapData,
   Cliente,
-  AGUA_E_GAS_COMMISSION_PCT,
   DRIVER_CALL_TIMEOUT_MS,
   Entregador,
   EntregadorOrigem,
@@ -123,7 +122,6 @@ import {
   formatWeightKg,
   fromCents,
   getAvailableDriversForStore,
-  getLojaFreteProprio,
   getPedidoAdmFinalizacaoInfo,
   isAguaEGasCategory,
   isDeliveryCategory,
@@ -137,7 +135,6 @@ import {
   parseGfoodPlatformRules,
   DEFAULT_LOJA_HORARIOS_SEMANA,
   LOJA_DIAS_SEMANA_LIST,
-  LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS,
   LOJA_FORA_HORARIO_CONFIRM_MSG,
   LOJA_INACTIVITY_DEFAULT_MINUTES,
   LOJA_INACTIVITY_MAX_MINUTES,
@@ -150,7 +147,6 @@ import {
   buildLojaInactivityPauseReason,
   clampLojaInactivityMinutes,
   formatLojaCountdownMMSS,
-  getLojaDeliverySwitchCooldown,
   getTodayLojaScheduleLabel,
   hasConfiguredLojaSchedule,
   isWithinLojaSchedule,
@@ -471,7 +467,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     | 'pedidos'
     | 'horario'
     | 'cardapio'
-    | 'entrega'
     | 'taxas'
     | 'clima'
     | 'perfil'
@@ -540,7 +535,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const SECTION_PIN_LABELS: Partial<Record<LojaSectionKey, string>> = {
     cardapio: 'Cardápio',
-    entrega: 'Entrega e Frete',
     horario: 'Horário da Loja',
     perfil: 'Perfil da Loja',
     minhas_lojas: 'Minhas Lojas',
@@ -612,8 +606,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const [openStoreWeatherModal, setOpenStoreWeatherModal] = useState(false);
   const [outOfHoursConfirmModal, setOutOfHoursConfirmModal] = useState(false);
-  const [pendingDeliverySwitchOwnDriver, setPendingDeliverySwitchOwnDriver] =
-    useState<boolean | null>(null);
   const [horariosDraft, setHorariosDraft] = useState<LojaHorariosSemana>(() => ({
     ...DEFAULT_LOJA_HORARIOS_SEMANA,
   }));
@@ -706,7 +698,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     tempoEntrega: '30-45 min',
     chavePix: '',
     imagemUrl: '',
-    usaEntregadorProprio: false,
   });
 
   const handleOpenAddBranchForm = () => {
@@ -907,7 +898,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         return;
       }
 
-      const isAguaGasCat = isAguaEGasCategory(categoria);
       await onCreateBranchLoja({
         nome,
         cidade,
@@ -919,9 +909,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         imagemUrl: branchForm.imagemUrl.trim() || undefined,
         chavePix: branchForm.chavePix.trim() || undefined,
         tempoEntrega: branchForm.tempoEntrega.trim() || '30-45 min',
-        usaEntregadorProprio: isAguaGasCat
-          ? true
-          : branchForm.usaEntregadorProprio,
+        usaEntregadorProprio: false,
         lat: resolvedLat,
         lng: resolvedLng,
       });
@@ -937,7 +925,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         tempoEntrega: '30-45 min',
         chavePix: '',
         imagemUrl: '',
-        usaEntregadorProprio: false,
       });
       setBranchPinConfirmed(false);
       setBranchPinSource(null);
@@ -1059,10 +1046,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
   const [configCategoria, setConfigCategoria] = useState('Delivery');
   const [configCategoriaOutro, setConfigCategoriaOutro] = useState('');
-  const [configProprio, setConfigProprio] = useState(false);
-  const [configLimitePeso, setConfigLimitePeso] = useState('');
-  const [configValorInicial, setConfigValorInicial] = useState('3,00');
-  const [configValorPorKm, setConfigValorPorKm] = useState('1,50');
   const [cardapioDraft, setCardapioDraft] = useState<MenuItem[]>([]);
   const [customMenuCategories, setCustomMenuCategories] = useState<string[]>([]);
   const [newItemForm, setNewItemForm] = useState<{
@@ -1112,10 +1095,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [cardapioSaving, setCardapioSaving] = useState(false);
   const [showAppFeesDetails, setShowAppFeesDetails] = useState(false);
   const [configFeedback, setConfigFeedback] = useState<{
-    type: 'ok' | 'err';
-    text: string;
-  } | null>(null);
-  const [deliverySwitchNotice, setDeliverySwitchNotice] = useState<{
     type: 'ok' | 'err';
     text: string;
   } | null>(null);
@@ -1414,18 +1393,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   useEffect(() => {
     if (!loja) return;
     const normalizedCat = normalizeStoreSignupCategory(loja.categoria);
-    const lojaAguaGas = isAguaEGasCategory(loja.categoria);
     setConfigCategoria(normalizedCat);
     setConfigCategoriaOutro(loja.categoriaOutro || '');
-    setConfigProprio(lojaAguaGas ? true : Boolean(loja.usaEntregadorProprio));
-    setConfigLimitePeso(
-      loja.limitePesoKg !== null && loja.limitePesoKg !== undefined
-        ? String(loja.limitePesoKg)
-        : ''
-    );
-    const freteCfg = getLojaFreteProprio(loja);
-    setConfigValorInicial(freteCfg.valor_inicial.toFixed(2).replace('.', ','));
-    setConfigValorPorKm(freteCfg.valor_por_km.toFixed(2).replace('.', ','));
     setCardapioDraft(
       Array.isArray(loja.cardapio)
         ? loja.cardapio.map((item) => ({
@@ -1442,13 +1411,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     loja?.id,
     loja?.categoria,
     loja?.categoriaOutro,
-    loja?.usaEntregadorProprio,
-    loja?.limitePesoKg,
-    loja?.taxaEntrega,
-    loja?.taxaEntregaModo,
-    loja?.taxaEntregaValor,
-    loja?.valor_inicial,
-    loja?.valor_por_km,
     loja?.cardapio,
   ]);
 
@@ -2951,146 +2913,13 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const maxSupermarketKg = platformRules.limitePesoSupermercadoKg;
   const weightRestrictedCats = platformRules.categoriasLimitePeso;
   const lojaIsAguaGas = isAguaEGasCategory(loja?.categoria);
-  const lojaIsDelivery = isDeliveryCategory(loja?.categoria);
-  const lojaIsDeliveryOwnDriver =
-    !lojaIsAguaGas && Boolean(loja?.usaEntregadorProprio);
-  const lojaUsesCustomOwnDelivery = lojaIsAguaGas || lojaIsDeliveryOwnDriver;
-  const configIsAguaGas = isAguaEGasCategory(configCategoria);
-  const configIsDelivery = isDeliveryCategory(configCategoria);
   const configIsFarmacia = isFarmaciaCategory(configCategoria);
-  const configUsesCustomOwnDelivery = configIsAguaGas || configProprio;
   const isDeliveryMenuEnabled = isDeliveryCategory(
     configCategoria || loja?.categoria
   );
-  const activeCommissionPct = lojaIsAguaGas
-    ? AGUA_E_GAS_COMMISSION_PCT
-    : platformRules.taxaLojaAppPct;
-  const deliverySwitchCooldown = useMemo(
-    () => getLojaDeliverySwitchCooldown(loja, scheduleClockNowMs),
-    [loja, scheduleClockNowMs]
-  );
-  const podeTrocarEntregaAgora = !deliverySwitchCooldown.locked;
-  const proximaTrocaEntregaTexto =
-    deliverySwitchCooldown.nextAllowedLabel || 'daqui a 36 horas';
-
-  const executeToggleDeliveryMode = async (nextOwnDriver: boolean) => {
-    if (!loja || !onUpdateLojaConfig || lojaIsAguaGas) return;
-    const currentOwn = Boolean(loja.usaEntregadorProprio);
-    if (currentOwn === nextOwnDriver) return;
-    setDeliverySwitchNotice(null);
-    const nowBefore = Date.now();
-    setScheduleClockNowMs(nowBefore);
-    const liveCooldown = getLojaDeliverySwitchCooldown(loja, nowBefore);
-    if (liveCooldown.locked) {
-      const msg = `Troca travada por ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas! Liberado em ${liveCooldown.remainingLabel} (até ${liveCooldown.nextAllowedLabel}). Só o ADM pode liberar antes.`;
-      setDeliverySwitchNotice({ type: 'err', text: msg });
-      onNotify?.('err', msg);
-      return;
-    }
-    try {
-      const updatedLoja = await onUpdateLojaConfig(loja.id, {
-        usaEntregadorProprio: nextOwnDriver,
-      });
-      const nowAfter = Date.now();
-      setScheduleClockNowMs(nowAfter);
-      const savedCooldown = getLojaDeliverySwitchCooldown(
-        updatedLoja ?? null,
-        nowAfter
-      );
-      if (updatedLoja && !savedCooldown.locked) {
-        const errMsg =
-          'O modo foi alterado, mas a trava de 36 horas não foi confirmada pelo servidor. Atualize a tela e avise o ADM.';
-        setDeliverySwitchNotice({ type: 'err', text: errMsg });
-        onNotify?.('err', errMsg);
-        return;
-      }
-      setConfigProprio(nextOwnDriver);
-      if (savedCooldown.locked) {
-        const okMsg = nextOwnDriver
-          ? `Modo alterado para Entrega PRÓPRIA! Trava de ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas ativada · Liberado em ${savedCooldown.remainingLabel}. Só o ADM pode liberar antes.`
-          : `Modo alterado para Entrega do APP! Trava de ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas ativada · Liberado em ${savedCooldown.remainingLabel}. Só o ADM pode liberar antes.`;
-        setDeliverySwitchNotice({ type: 'ok', text: okMsg });
-      } else {
-        setDeliverySwitchNotice({
-          type: 'ok',
-          text: nextOwnDriver
-            ? 'Modo alterado para Entrega PRÓPRIA! Recarregando status da trava...'
-            : 'Modo alterado para Entrega do APP! Recarregando status da trava...',
-        });
-      }
-    } catch (err: unknown) {
-      const errMsg =
-        err instanceof Error
-          ? err.message
-          : `Não foi possível trocar o modo de entrega. A trava de ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas continua ativa.`;
-      setDeliverySwitchNotice({ type: 'err', text: errMsg });
-      onNotify?.('err', errMsg);
-    }
-  };
-
-  const handleQuickToggleDeliveryMode = (nextOwnDriver: boolean) => {
-    if (!loja || !onUpdateLojaConfig || lojaIsAguaGas) return;
-    const currentOwn = Boolean(loja.usaEntregadorProprio);
-    if (currentOwn === nextOwnDriver) return;
-    setDeliverySwitchNotice(null);
-    const nowClick = Date.now();
-    setScheduleClockNowMs(nowClick);
-    const liveCooldown = getLojaDeliverySwitchCooldown(loja, nowClick);
-    if (liveCooldown.locked) {
-      const msg = `Troca travada por ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas! Liberado em ${liveCooldown.remainingLabel} (até ${liveCooldown.nextAllowedLabel}). Só o ADM pode liberar antes.`;
-      setDeliverySwitchNotice({ type: 'err', text: msg });
-      onNotify?.('err', msg);
-      return;
-    }
-    setPendingDeliverySwitchOwnDriver(nextOwnDriver);
-  };
+  const activeCommissionPct = platformRules.taxaLojaAppPct;
 
   const configSaveInFlightRef = useRef(false);
-
-  const handleSaveQuickOwnDeliveryFee = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!loja || !onUpdateLojaConfig || configSaveInFlightRef.current) return;
-    const parsedInicial = parseDecimalBr(configValorInicial);
-    const parsedPorKm = parseDecimalBr(configValorPorKm);
-    if (!Number.isFinite(parsedInicial) || parsedInicial < 0 || parsedInicial > 500) {
-      setDeliverySwitchNotice({
-        type: 'err',
-        text: 'Informe um Frete inicial válido em R$ (entre R$ 0,00 e R$ 500,00).',
-      });
-      return;
-    }
-    if (!Number.isFinite(parsedPorKm) || parsedPorKm < 0 || parsedPorKm > 500) {
-      setDeliverySwitchNotice({
-        type: 'err',
-        text: 'Informe um Valor por Km válido em R$ (entre R$ 0,00 e R$ 500,00).',
-      });
-      return;
-    }
-    const valorInicial = Math.round(parsedInicial * 100) / 100;
-    const valorPorKm = Math.round(parsedPorKm * 100) / 100;
-    configSaveInFlightRef.current = true;
-    try {
-      await onUpdateLojaConfig(loja.id, {
-        valor_inicial: valorInicial,
-        valor_por_km: valorPorKm,
-        taxaEntregaModo: 'FIXO',
-        taxaEntregaValor: valorInicial,
-      });
-      setDeliverySwitchNotice({
-        type: 'ok',
-        text: 'Frete de entrega própria atualizado com sucesso!',
-      });
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Erro ao atualizar frete de entrega própria.';
-      setDeliverySwitchNotice({ type: 'err', text: msg });
-      onNotify?.('err', msg);
-    } finally {
-      configSaveInFlightRef.current = false;
-    }
-  };
 
   const handleSaveLojaPesoConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -3100,97 +2929,19 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       configCategoria,
       weightRestrictedCats
     );
-    const isAguaGasNext = isAguaEGasCategory(configCategoria);
-    const isDeliveryNext = isDeliveryCategory(configCategoria);
-    const nextProprio = isAguaGasNext ? true : configProprio;
-
-    const nowSave = Date.now();
-    setScheduleClockNowMs(nowSave);
-    const liveCooldown = getLojaDeliverySwitchCooldown(loja, nowSave);
-    if (
-      !isAguaGasNext &&
-      nextProprio !== Boolean(loja.usaEntregadorProprio) &&
-      liveCooldown.locked
-    ) {
-      const msg = `Troca travada! Liberado em ${liveCooldown.remainingLabel} (em ${liveCooldown.nextAllowedLabel}). Só o ADM pode liberar antes das ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas.`;
-      setConfigFeedback({ type: 'err', text: msg });
-      onNotify?.('err', msg);
-      return;
-    }
-
-    const parsedLimit = Number(configLimitePeso.replace(',', '.'));
-    const nextLimite =
-      isRestricted && nextProprio
-        ? Number.isFinite(parsedLimit) && parsedLimit > 0
-          ? Math.round(parsedLimit * 100) / 100
-          : null
-        : isRestricted && !nextProprio
-        ? maxSupermarketKg
-        : null;
-
-    const usesCustomFeeNext = isAguaGasNext || (isDeliveryNext && nextProprio);
-    const parsedInicial = parseDecimalBr(configValorInicial);
-    const parsedPorKm = parseDecimalBr(configValorPorKm);
-    if (usesCustomFeeNext) {
-      if (!Number.isFinite(parsedInicial) || parsedInicial < 0 || parsedInicial > 500) {
-        setConfigFeedback({
-          type: 'err',
-          text: 'Informe um Frete inicial válido em R$ (entre R$ 0,00 e R$ 500,00).',
-        });
-        return;
-      }
-      if (!Number.isFinite(parsedPorKm) || parsedPorKm < 0 || parsedPorKm > 500) {
-        setConfigFeedback({
-          type: 'err',
-          text: 'Informe um Valor por Km válido em R$ (entre R$ 0,00 e R$ 500,00).',
-        });
-        return;
-      }
-    }
-
-    const valorInicial = Math.round(parsedInicial * 100) / 100;
-    const valorPorKm = Math.round(parsedPorKm * 100) / 100;
+    const nextLimite = isRestricted ? maxSupermarketKg : null;
 
     configSaveInFlightRef.current = true;
     try {
-      const switchedDeliveryMode =
-        !isAguaGasNext && nextProprio !== Boolean(loja.usaEntregadorProprio);
-      const updatedLoja = await onUpdateLojaConfig(loja.id, {
+      await onUpdateLojaConfig(loja.id, {
         categoria: configCategoria.trim() || loja.categoria,
         categoriaOutro: '',
-        usaEntregadorProprio: nextProprio,
+        usaEntregadorProprio: false,
         limitePesoKg: nextLimite,
-        ...(usesCustomFeeNext
-          ? {
-              valor_inicial: valorInicial,
-              valor_por_km: valorPorKm,
-              taxaEntregaModo: 'FIXO',
-              taxaEntregaValor: valorInicial,
-            }
-          : {}),
       });
-      const nowAfter = Date.now();
-      setScheduleClockNowMs(nowAfter);
-      if (switchedDeliveryMode) {
-        const savedCooldown = getLojaDeliverySwitchCooldown(
-          updatedLoja ?? null,
-          nowAfter
-        );
-        if (updatedLoja && !savedCooldown.locked) {
-          setConfigFeedback({
-            type: 'err',
-            text: 'Configuração salva, mas a trava de 36 horas não foi confirmada pelo servidor. Atualize a tela e avise o ADM.',
-          });
-          return;
-        }
-      }
       setConfigFeedback({
         type: 'ok',
-        text: isAguaGasNext
-          ? 'Configuração de Água e Gás (entrega própria e frete) salva!'
-          : isDeliveryNext && nextProprio
-          ? 'Configuração de Entrega PRÓPRIA e frete salva!'
-          : 'Configuração da loja, categoria e peso salva!',
+        text: 'Configuração da loja e categoria salva com sucesso!',
       });
     } catch (err: unknown) {
       const msg =
@@ -3885,12 +3636,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
       title: `Cardápio (${cardapioDraft.length})`,
       subtitle: 'Adicione, edite preços e organize seus produtos',
     },
-    entrega: {
-      title: 'Entrega e Frete',
-      subtitle: loja.usaEntregadorProprio
-        ? 'Entrega PRÓPRIA ativa · Configure valor inicial e por km'
-        : 'Entrega do APP ativa · Alterne o modo de entrega',
-    },
     taxas: {
       title: 'Financeiro',
       subtitle: `A receber ${formatBRL(loja.saldoReceber)} · Extrato e repasses`,
@@ -3921,7 +3666,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
     ? localPauseReason || loja.pausaMotivo || null
     : null;
 
-  const freteAtualHome = getLojaFreteProprio(loja);
   const storeMaintenance = resolveMaintenanceForLocation(maintenanceConfig, {
     city: loja.cidade,
     state: loja.estado,
@@ -4504,42 +4248,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </div>
               </button>
 
-              {/* 3. Entrega e Frete (COM PIN) */}
-              <button
-                type="button"
-                onClick={() => void requestProtectedSection('entrega')}
-                className="group relative overflow-hidden bg-white/95 hover:bg-white border-2 border-[#FF6A00]/25 hover:border-[#FF6A00] rounded-3xl p-4 sm:p-5 text-left shadow-lg shadow-black/10 hover:shadow-xl hover:shadow-[#FF6A00]/25 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] flex flex-col justify-between gap-4 min-h-[148px] sm:min-h-[156px] cursor-pointer"
-              >
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-[#FF6A00]/10 group-hover:bg-[#FF6A00]/16 transition-colors"
-                />
-                <div className="relative z-10 flex items-start justify-between gap-2">
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#FF6A00] via-[#F25C00] to-[#CC4100] text-white flex items-center justify-center shadow-md shadow-[#FF6A00]/35 ring-1 ring-black/5 group-hover:scale-105 transition-transform shrink-0">
-                    <Bike className="w-7 h-7" />
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <Lock className="w-3.5 h-3.5 text-neutral-900/65" />
-                    <div className="w-8 h-8 rounded-full bg-[#FFF3EA] group-hover:bg-[#FF6A00] text-[#FF6A00] group-hover:text-white flex items-center justify-center transition-colors">
-                      <ChevronRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
-                    </div>
-                  </div>
-                </div>
-                <div className="relative z-10 min-w-0">
-                  <p className="text-[15px] sm:text-base font-black text-neutral-950 tracking-tight leading-tight">
-                    Entrega e Frete
-                  </p>
-                  <p className="text-xs text-neutral-600 font-medium mt-1 leading-snug truncate">
-                    {lojaIsDeliveryOwnDriver
-                      ? `Própria · ${formatBRL(freteAtualHome.valor_inicial)} + ${formatBRL(freteAtualHome.valor_por_km)}/km`
-                      : lojaIsAguaGas
-                      ? 'Entrega Própria · Água e Gás'
-                      : 'Entrega do APP ativa'}
-                  </p>
-                </div>
-              </button>
-
-              {/* 4. Clima Sincronizado (DESTRAVADO — SEM PIN) */}
+              {/* 3. Clima Sincronizado (DESTRAVADO — SEM PIN) */}
               <button
                 type="button"
                 onClick={() => navigateToSection('clima')}
@@ -4818,232 +4527,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 </button>
               </div>
             )}
-            {activeSection === 'entrega' ? (
-              <div className="space-y-4">
-                <div className="bg-white border border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xs">
-                  <div className="flex items-start gap-3">
-                    <div className="w-11 h-11 rounded-2xl bg-[#FFF0E6] border border-[#FFD6BA] text-[#FF6A00] flex items-center justify-center shrink-0">
-                      <Bike className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h2 className="text-base sm:text-lg font-extrabold text-neutral-900">
-                        Modo de Entrega da Loja
-                      </h2>
-                      <p className="text-xs text-neutral-500 mt-0.5">
-                        Escolha se deseja usar entregadores do aplicativo ou entregador próprio da loja.
-                      </p>
-                    </div>
-                  </div>
-
-                  {!lojaIsAguaGas && onUpdateLojaConfig ? (
-                    <div className="space-y-3">
-                      <div
-                        className={`grid grid-cols-2 p-1.5 rounded-2xl border gap-1.5 ${
-                          !podeTrocarEntregaAgora
-                            ? 'bg-neutral-100 border-neutral-300'
-                            : 'bg-[#FFF0E6] border-[#FFD6BA]'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          disabled={busy || !podeTrocarEntregaAgora}
-                          aria-disabled={busy || !podeTrocarEntregaAgora}
-                          onClick={() => handleQuickToggleDeliveryMode(false)}
-                          className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${
-                            !podeTrocarEntregaAgora
-                              ? !loja.usaEntregadorProprio
-                                ? 'bg-neutral-400 text-white opacity-60 cursor-not-allowed pointer-events-none'
-                                : 'bg-neutral-200 text-neutral-500 opacity-50 cursor-not-allowed pointer-events-none'
-                              : !loja.usaEntregadorProprio
-                              ? 'bg-[#FF6A00] text-white shadow-sm cursor-default'
-                              : 'text-neutral-700 hover:bg-white/80 cursor-pointer'
-                          }`}
-                        >
-                          {!podeTrocarEntregaAgora && <Lock className="w-3.5 h-3.5 shrink-0" />}
-                          <span>Entrega do APP</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy || !podeTrocarEntregaAgora}
-                          aria-disabled={busy || !podeTrocarEntregaAgora}
-                          onClick={() => handleQuickToggleDeliveryMode(true)}
-                          className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold transition-all whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${
-                            !podeTrocarEntregaAgora
-                              ? loja.usaEntregadorProprio
-                                ? 'bg-neutral-400 text-white opacity-60 cursor-not-allowed pointer-events-none'
-                                : 'bg-neutral-200 text-neutral-500 opacity-50 cursor-not-allowed pointer-events-none'
-                              : loja.usaEntregadorProprio
-                              ? 'bg-[#FF6A00] text-white shadow-sm cursor-default'
-                              : 'text-neutral-700 hover:bg-white/80 cursor-pointer'
-                          }`}
-                        >
-                          {!podeTrocarEntregaAgora && <Lock className="w-3.5 h-3.5 shrink-0" />}
-                          <span>Entrega PRÓPRIA</span>
-                        </button>
-                      </div>
-
-                      {!podeTrocarEntregaAgora ? (
-                        <div className="rounded-2xl bg-red-50 border-2 border-red-400 px-4 py-3 flex items-start gap-2.5 text-xs">
-                          <Lock className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                          <div className="space-y-1">
-                            <p className="font-extrabold text-red-700">
-                              Troca travada por {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas
-                            </p>
-                            <p className="text-red-900 font-extrabold text-sm font-mono-num">
-                              Liberado em {deliverySwitchCooldown.remainingLabel}
-                            </p>
-                            <p className="text-neutral-700 font-semibold leading-snug">
-                              Modo atual:{' '}
-                              <strong className="text-neutral-900">
-                                {loja.usaEntregadorProprio ? 'Entrega PRÓPRIA' : 'Entrega do APP'}
-                              </strong>
-                              . Liberação automática em{' '}
-                              <strong className="text-neutral-900">{proximaTrocaEntregaTexto}</strong>. Só o ADM consegue liberar antes das {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas.
-                            </p>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="rounded-2xl bg-[#FFF8F3] border border-[#FFB885] px-4 py-3 flex items-start gap-2.5 text-xs">
-                          <AlertTriangle className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
-                          <p className="text-neutral-700 font-semibold leading-snug">
-                            <strong className="text-[#CC5200]">Aviso importante:</strong>{' '}
-                            se você trocar o modo de entrega, os dois botões ficam travados por{' '}
-                            <strong className="text-[#FF6A00]">
-                              {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas
-                            </strong>
-                            . Passado esse prazo, libera sozinho. Só o ADM consegue liberar antes.
-                            {!loja.usaEntregadorProprio && availableDrivers.length > 0
-                              ? ` (${availableDrivers.length} entregador(es) online no raio agora.)`
-                              : ''}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl px-4 py-3 text-xs font-bold text-[#FF6A00]">
-                      {lojaIsAguaGas
-                        ? 'Água e Gás · Entrega Própria Obrigatória'
-                        : loja.usaEntregadorProprio
-                        ? 'Entregador Próprio da Loja ativo'
-                        : 'Entrega do APP ativa'}
-                    </div>
-                  )}
-
-                  {deliverySwitchNotice && (
-                    <div
-                      className={`rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs font-bold border ${
-                        deliverySwitchNotice.type === 'err'
-                          ? 'bg-red-50 border-red-300 text-red-900'
-                          : 'bg-emerald-50 border-emerald-300 text-emerald-950'
-                      }`}
-                    >
-                      <span>{deliverySwitchNotice.text}</span>
-                      <button
-                        type="button"
-                        onClick={() => setDeliverySwitchNotice(null)}
-                        className={`font-extrabold px-2.5 py-1 rounded-lg shrink-0 cursor-pointer ${
-                          deliverySwitchNotice.type === 'err'
-                            ? 'text-red-800 hover:text-red-950 bg-red-100'
-                            : 'text-emerald-800 hover:text-emerald-950 bg-emerald-100'
-                        }`}
-                      >
-                        OK
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {lojaIsDeliveryOwnDriver && (() => {
-                  const freteAtual = getLojaFreteProprio(loja);
-                  const previewInicial = parseDecimalBr(configValorInicial);
-                  const previewKm = parseDecimalBr(configValorPorKm);
-                  const preview4Km =
-                    Number.isFinite(previewInicial) &&
-                    previewInicial >= 0 &&
-                    Number.isFinite(previewKm) &&
-                    previewKm >= 0
-                      ? previewInicial + 4 * previewKm
-                      : null;
-                  return (
-                    <div className="bg-white border border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xs">
-                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#FFF0E6]">
-                        <div className="space-y-0.5">
-                          <p className="text-sm font-extrabold text-[#FF6A00]">
-                            Entrega PRÓPRIA ativa
-                          </p>
-                          <p className="text-xs font-bold text-neutral-700 font-mono-num tabular-nums">
-                            Frete: {formatBRL(freteAtual.valor_inicial)} inicial +{' '}
-                            {formatBRL(freteAtual.valor_por_km)} por km
-                          </p>
-                        </div>
-                      </div>
-
-                      {onUpdateLojaConfig && (
-                        <form
-                          noValidate
-                          onSubmit={(e) => void handleSaveQuickOwnDeliveryFee(e)}
-                          className="space-y-4"
-                        >
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                              <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                                Frete inicial (R$)
-                              </label>
-                              <input
-                                type="text"
-                                name="valor_inicial"
-                                inputMode="decimal"
-                                placeholder="Ex: 3,00"
-                                value={configValorInicial}
-                                onChange={(e) =>
-                                  setConfigValorInicial(e.target.value)
-                                }
-                                className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFFDFB] text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                                Valor por Km (R$)
-                              </label>
-                              <input
-                                type="text"
-                                name="valor_por_km"
-                                inputMode="decimal"
-                                placeholder="Ex: 1,50"
-                                value={configValorPorKm}
-                                onChange={(e) =>
-                                  setConfigValorPorKm(e.target.value)
-                                }
-                                className="w-full h-11 px-3.5 rounded-xl border border-[#FFD6BA] bg-[#FFFDFB] text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
-                              />
-                            </div>
-                          </div>
-
-                          {preview4Km !== null && (
-                            <div className="bg-[#FFF5EE] border border-[#FFD6BA] rounded-2xl px-4 py-3 text-xs text-neutral-800 flex items-center justify-between gap-2">
-                              <span className="font-semibold">
-                                Simulação para cliente a 4 km:
-                              </span>
-                              <strong className="text-sm font-mono-num tabular-nums text-[#FF6A00]">
-                                {formatBRL(preview4Km)}
-                              </strong>
-                            </div>
-                          )}
-
-                          <button
-                            type="submit"
-                            disabled={busy}
-                            className="w-full sm:w-auto min-h-[44px] px-6 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold shadow-sm shadow-[#FF6A00]/20 cursor-pointer disabled:opacity-50"
-                          >
-                            Salvar Frete
-                          </button>
-                        </form>
-                      )}
-                    </div>
-                  );
-                })()}
-              </div>
-            ) : activeSection === 'clima' ? (
+            {activeSection === 'clima' ? (
               <div className="space-y-4">
                 {/* 1. Previsão Real da Cidade da Loja (Open-Meteo ao vivo, atualiza a cada 30 min) */}
                 <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-5 shadow-2xs">
@@ -5706,9 +5190,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                   setBranchForm((f) => ({
                                     ...f,
                                     categoria: nextCat,
-                                    usaEntregadorProprio: isAguaEGasCategory(nextCat)
-                                      ? true
-                                      : f.usaEntregadorProprio,
                                   }));
                                 }}
                                 className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#FFD6BA] focus:border-[#FF6A00] focus:ring-2 focus:ring-[#FF6A00]/15 focus:outline-none text-xs sm:text-sm font-bold text-neutral-800"
@@ -5963,88 +5444,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                 setBranchPinCoords(coords);
                               }}
                             />
-                          </div>
-                        </div>
-
-                        {/* ETAPA 3: Operação e Entrega */}
-                        <div className="space-y-3">
-                          <div className="flex items-center gap-2.5 pb-2 border-b border-[#FFE5D4]">
-                            <span className="w-6 h-6 rounded-full bg-[#FF6A00] text-white text-xs font-black flex items-center justify-center shrink-0">
-                              3
-                            </span>
-                            <div>
-                              <h4 className="text-xs sm:text-sm font-extrabold text-neutral-900">
-                                Operação e Logística de Entrega
-                              </h4>
-                              <p className="text-[11px] text-neutral-500">
-                                Escolha como os pedidos desta nova loja serão entregues (pode ajustar depois).
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <button
-                              type="button"
-                              disabled={isAguaEGasCategory(branchForm.categoria)}
-                              onClick={() =>
-                                setBranchForm((f) => ({
-                                  ...f,
-                                  usaEntregadorProprio: false,
-                                }))
-                              }
-                              className={`text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer disabled:opacity-50 ${
-                                !branchForm.usaEntregadorProprio &&
-                                !isAguaEGasCategory(branchForm.categoria)
-                                  ? 'bg-[#FFF5EE] border-[#FF6A00] shadow-xs'
-                                  : 'bg-white border-[#FFD6BA] hover:bg-[#FFF8F3]'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-extrabold text-neutral-900 inline-flex items-center gap-1.5">
-                                  <Bike className="w-4 h-4 text-[#FF6A00]" />
-                                  Entregadores do App
-                                </span>
-                                {!branchForm.usaEntregadorProprio &&
-                                  !isAguaEGasCategory(branchForm.categoria) && (
-                                    <CheckCircle2 className="w-4 h-4 text-[#FF6A00] shrink-0" />
-                                  )}
-                              </div>
-                              <p className="text-[11px] text-neutral-600 mt-1">
-                                Rede de entregadores parceiros disponíveis na cidade da loja.
-                              </p>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setBranchForm((f) => ({
-                                  ...f,
-                                  usaEntregadorProprio: true,
-                                }))
-                              }
-                              className={`text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
-                                branchForm.usaEntregadorProprio ||
-                                isAguaEGasCategory(branchForm.categoria)
-                                  ? 'bg-[#FFF5EE] border-[#FF6A00] shadow-xs'
-                                  : 'bg-white border-[#FFD6BA] hover:bg-[#FFF8F3]'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-extrabold text-neutral-900 inline-flex items-center gap-1.5">
-                                  <Store className="w-4 h-4 text-[#FF6A00]" />
-                                  Entregador Próprio
-                                </span>
-                                {(branchForm.usaEntregadorProprio ||
-                                  isAguaEGasCategory(branchForm.categoria)) && (
-                                  <CheckCircle2 className="w-4 h-4 text-[#FF6A00] shrink-0" />
-                                )}
-                              </div>
-                              <p className="text-[11px] text-neutral-600 mt-1">
-                                {isAguaEGasCategory(branchForm.categoria)
-                                  ? 'Obrigatório para Água e Gás — entrega pela sua equipe.'
-                                  : 'Você usa seus próprios entregadores e configura seu frete.'}
-                              </p>
-                            </button>
                           </div>
                         </div>
 
@@ -6585,7 +5984,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               </form>
             </div>
 
-            {/* PIN de 4 dígitos da Loja (proteção de Cardápio, Entrega e Frete, Clima, Perfil e Minhas Lojas) */}
+            {/* PIN de 4 dígitos da Loja (proteção de Cardápio, Horário, Perfil, Minhas Lojas e Financeiro) */}
             <div className="bg-white border-2 border-[#FFD6BA] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#FFF0E6] pb-3">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -6597,7 +5996,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       PIN de Proteção da Loja ({loja.nome})
                     </h3>
                     <p className="text-xs text-neutral-500">
-                      Protege Cardápio, Entrega e Frete, Horário da Loja, Perfil da Loja e Minhas Lojas. As abas Pedidos e Clima Sincronizado permanecem sempre liberadas.
+                      Protege Cardápio, Horário da Loja, Perfil da Loja, Minhas Lojas e Financeiro. As abas Pedidos e Clima Sincronizado permanecem sempre liberadas.
                     </p>
                   </div>
                 </div>
@@ -6641,41 +6040,28 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   </div>
                   <div>
                     <h3 className="text-base font-extrabold text-neutral-900">
-                      Categoria, Limite de Peso &amp; Tipo de Entregador
+                      Categoria &amp; Limite de Peso
                     </h3>
                     <p className="text-xs text-neutral-500">
-                      Regras automáticas aplicadas no carrinho e no servidor do
-                      BTMFood.
+                      Todas as entregas são feitas pelos entregadores do BTMFood.
                     </p>
                   </div>
                 </div>
                 <span
                   className={`text-xs font-extrabold px-3 py-1 rounded-xl ${
-                    configUsesCustomOwnDelivery
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : !isSupermercadoCategory(
-                          configCategoria,
-                          weightRestrictedCats
-                        )
+                    !isSupermercadoCategory(
+                      configCategoria,
+                      weightRestrictedCats
+                    )
                       ? 'bg-neutral-100 text-neutral-700'
-                      : configProprio
-                      ? 'bg-emerald-100 text-emerald-800'
                       : 'bg-[#FFF0E6] text-[#FF6A00]'
                   }`}
                 >
-                  {configIsAguaGas
-                    ? 'Água e Gás · Entrega própria'
-                    : configIsDelivery && configProprio
-                    ? 'Delivery · Entrega própria'
-                    : !isSupermercadoCategory(
-                        configCategoria,
-                        weightRestrictedCats
-                      )
+                  {!isSupermercadoCategory(
+                    configCategoria,
+                    weightRestrictedCats
+                  )
                     ? 'Sem limite de peso'
-                    : configProprio
-                    ? configLimitePeso.trim()
-                      ? `Entregador próprio · Limite ${configLimitePeso} kg`
-                      : 'Entregador próprio · Sem limite'
                     : `Entregador BTMFood · Limite ${maxSupermarketKg} kg`}
                 </span>
               </div>
@@ -6687,13 +6073,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   </label>
                   <select
                     value={configCategoria}
-                    onChange={(e) => {
-                      const nextCat = e.target.value;
-                      setConfigCategoria(nextCat);
-                      if (isAguaEGasCategory(nextCat)) {
-                        setConfigProprio(true);
-                      }
-                    }}
+                    onChange={(e) => setConfigCategoria(e.target.value)}
                     className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-sm font-medium focus:outline-none focus:border-[#FF6A00]"
                   >
                     {STORE_CATEGORY_PRESETS.map((cat) => (
@@ -6706,150 +6086,15 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold text-[#FF6A00] mb-1">
-                    Modelo de Entregador Padrão{' '}
-                    {!configIsAguaGas
-                      ? `(trava de ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS}h após trocar)`
-                      : ''}
+                    Entregador Padrão
                   </label>
-                  {configIsAguaGas ? (
-                    <div className="min-h-[44px] py-2 px-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-900 text-xs font-extrabold flex items-center justify-center text-center">
-                      Entrega Própria Obrigatória (Sem entregador do app)
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          disabled={!podeTrocarEntregaAgora}
-                          aria-disabled={!podeTrocarEntregaAgora}
-                          onClick={() => {
-                            if (!podeTrocarEntregaAgora) return;
-                            setConfigProprio(false);
-                          }}
-                          className={`min-h-[44px] py-1.5 px-2.5 rounded-xl border text-xs font-extrabold leading-tight text-center transition-colors inline-flex items-center justify-center gap-1.5 ${
-                            !podeTrocarEntregaAgora
-                              ? !loja.usaEntregadorProprio
-                                ? 'bg-neutral-400 text-white border-neutral-400 opacity-60 cursor-not-allowed pointer-events-none'
-                                : 'bg-neutral-200 text-neutral-500 border-neutral-300 opacity-50 cursor-not-allowed pointer-events-none'
-                              : !configProprio
-                              ? 'bg-[#FF6A00] text-white border-[#FF6A00] cursor-pointer'
-                              : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA] cursor-pointer'
-                          }`}
-                        >
-                          {!podeTrocarEntregaAgora && <Lock className="w-3.5 h-3.5 shrink-0" />}
-                          <span>Entrega do APP</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!podeTrocarEntregaAgora}
-                          aria-disabled={!podeTrocarEntregaAgora}
-                          onClick={() => {
-                            if (!podeTrocarEntregaAgora) return;
-                            setConfigProprio(true);
-                          }}
-                          className={`min-h-[44px] py-1.5 px-2.5 rounded-xl border text-xs font-extrabold leading-tight text-center transition-colors inline-flex items-center justify-center gap-1.5 ${
-                            !podeTrocarEntregaAgora
-                              ? loja.usaEntregadorProprio
-                                ? 'bg-neutral-400 text-white border-neutral-400 opacity-60 cursor-not-allowed pointer-events-none'
-                                : 'bg-neutral-200 text-neutral-500 border-neutral-300 opacity-50 cursor-not-allowed pointer-events-none'
-                              : configProprio
-                              ? 'bg-emerald-600 text-white border-emerald-600 cursor-pointer'
-                              : 'bg-[#FFF8F3] text-neutral-700 border-[#FFD6BA] cursor-pointer'
-                          }`}
-                        >
-                          {!podeTrocarEntregaAgora && <Lock className="w-3.5 h-3.5 shrink-0" />}
-                          <span>Entrega PRÓPRIA</span>
-                        </button>
-                      </div>
-                      {!podeTrocarEntregaAgora ? (
-                        <div className="rounded-xl bg-red-50 border border-red-300 px-3 py-2.5 space-y-1 text-[11px]">
-                          <p className="font-extrabold text-red-700 font-mono-num">
-                            Liberado em {deliverySwitchCooldown.remainingLabel}
-                          </p>
-                          <p className="font-semibold text-neutral-700">
-                            Modo ativo:{' '}
-                            <strong className="text-neutral-900">
-                              {loja.usaEntregadorProprio ? 'Entrega PRÓPRIA' : 'Entrega do APP'}
-                            </strong>{' '}
-                            · Libera automaticamente em {proximaTrocaEntregaTexto}. Só o ADM pode liberar antes das {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS}h.
-                          </p>
-                        </div>
-                      ) : (
-                        <p className="text-[11px] font-semibold text-neutral-600">
-                          Atenção: ao trocar o modo de entrega, os dois botões ficam travados por {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas. Depois libera sozinho; só o ADM consegue liberar antes.
-                        </p>
-                      )}
-                    </div>
-                  )}
+                  <div className="min-h-[44px] py-2 px-3 rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] text-[#CC4E00] text-xs font-extrabold flex items-center justify-center text-center">
+                    Entregadores do App (BTMFood)
+                  </div>
                 </div>
               </div>
 
-              {configUsesCustomOwnDelivery ? (
-                <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-4 space-y-3 text-xs text-emerald-950">
-                  <div className="space-y-1">
-                    <p className="font-extrabold text-emerald-900 text-sm">
-                      {configIsAguaGas
-                        ? 'Água e Gás — Entrega Própria da Loja'
-                        : 'Entrega Própria da Loja'}
-                    </p>
-                    <p className="text-emerald-900/90 leading-relaxed">
-                      Configure o frete inicial e o valor por quilômetro rodado:
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-bold text-emerald-900 mb-1">
-                        Frete inicial (R$)
-                      </label>
-                      <input
-                        type="text"
-                        name="valor_inicial"
-                        inputMode="decimal"
-                        value={configValorInicial}
-                        onChange={(e) => setConfigValorInicial(e.target.value)}
-                        placeholder="Ex: 3,00"
-                        className="w-full h-10 px-3 rounded-xl border border-emerald-300 bg-white text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-emerald-600"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-emerald-900 mb-1">
-                        Valor por Km (R$)
-                      </label>
-                      <input
-                        type="text"
-                        name="valor_por_km"
-                        inputMode="decimal"
-                        value={configValorPorKm}
-                        onChange={(e) => setConfigValorPorKm(e.target.value)}
-                        placeholder="Ex: 1,50"
-                        className="w-full h-10 px-3 rounded-xl border border-emerald-300 bg-white text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-emerald-600"
-                      />
-                    </div>
-                  </div>
-                  {(() => {
-                    const pIni = parseDecimalBr(configValorInicial);
-                    const pKm = parseDecimalBr(configValorPorKm);
-                    if (
-                      Number.isFinite(pIni) &&
-                      pIni >= 0 &&
-                      Number.isFinite(pKm) &&
-                      pKm >= 0
-                    ) {
-                      return (
-                        <p className="text-[11px] text-emerald-800 font-semibold">
-                          Exemplo para cliente a 4 km:{' '}
-                          <strong className="font-mono-num">
-                            {formatBRL(pIni + 4 * pKm)}
-                          </strong>
-                        </p>
-                      );
-                    }
-                    return null;
-                  })()}
-                </div>
-              ) : !isSupermercadoCategory(
+              {!isSupermercadoCategory(
                 configCategoria,
                 weightRestrictedCats
               ) ? (
@@ -6870,7 +6115,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     </>
                   )}
                 </div>
-              ) : !configProprio ? (
+              ) : (
                 <div className="bg-[#FFF0E6] border-2 border-[#FF6A00]/40 rounded-2xl p-3.5 text-xs text-neutral-800 space-y-1">
                   <p className="font-extrabold text-[#FF6A00]">
                     Supermercado com entregador do BTMFood: Limite fixo de{' '}
@@ -6881,52 +6126,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     o checkout trava automaticamente e o cliente precisa retirar
                     algum item para finalizar.
                   </p>
-                </div>
-              ) : (
-                <div className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-4 space-y-3 text-xs text-emerald-950">
-                  <p className="font-extrabold text-emerald-800">
-                    Supermercado com entregador PRÓPRIO: o BTMFood não trava em{' '}
-                    {maxSupermarketKg} kg — você define o seu limite!
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="font-bold text-emerald-900">
-                      Limite máximo por pedido (kg):
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.5"
-                      placeholder="Ex: 10, 15, 20 (vazio = sem limite)"
-                      value={configLimitePeso}
-                      onChange={(e) => setConfigLimitePeso(e.target.value)}
-                      className="w-full sm:w-52 h-10 px-3 rounded-xl border border-emerald-300 bg-white text-sm font-mono-num text-neutral-900 focus:outline-none focus:border-emerald-600"
-                    />
-                    {['10', '15', '20'].map((kg) => (
-                      <button
-                        key={kg}
-                        type="button"
-                        onClick={() => setConfigLimitePeso(kg)}
-                        className={`h-9 px-3 rounded-xl border text-xs font-extrabold transition-colors ${
-                          configLimitePeso === kg
-                            ? 'bg-emerald-600 text-white border-emerald-600'
-                            : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-100'
-                        }`}
-                      >
-                        {kg} KG
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => setConfigLimitePeso('')}
-                      className={`h-9 px-3 rounded-xl border text-xs font-extrabold transition-colors ${
-                        configLimitePeso.trim() === ''
-                          ? 'bg-emerald-700 text-white border-emerald-700'
-                          : 'bg-white text-neutral-700 border-emerald-300 hover:bg-emerald-100'
-                      }`}
-                    >
-                      Sem limite
-                    </button>
-                  </div>
                 </div>
               )}
 
@@ -8126,11 +7325,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     {showAppFeesDetails && (
                       <div className="px-4 pb-4 pt-1 border-t border-[#FFF0E6] text-xs text-neutral-700 space-y-2">
                         <p className="font-bold text-neutral-900">
-                          {lojaIsAguaGas
-                            ? `Comissão vigente (Água e Gás): ${pctLabel}% sobre a venda`
-                            : lojaIsDeliveryOwnDriver
-                            ? `Taxa de serviço vigente (Entrega Própria): ${pctLabel}% sobre o pedido`
-                            : `Taxa vigente do aplicativo: ${pctLabel}% sobre o pedido`}
+                          {`Taxa vigente do aplicativo: ${pctLabel}% sobre o pedido`}
                         </p>
                         <p className="text-neutral-600 leading-relaxed">
                           Simulação em um pedido de R$ 100,00: taxa do app{' '}
@@ -8245,7 +7440,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     </button>
                   )}
                   <span className="text-xs text-neutral-500">
-                    Modo de entrega definido previamente em Entrega e Frete
+                    Entregas realizadas pelos entregadores do app BTMFood
                   </span>
                 </div>
               </div>
@@ -8258,8 +7453,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {pedidosNovos.map((p) => {
                     const isRetirada = p.tipoEntrega === 'RETIRADA';
-                    const storeConfiguredOwnDriver =
-                      lojaUsesCustomOwnDelivery || Boolean(loja.usaEntregadorProprio);
                     const paySummary = computePedidoStorePaymentSummary(p);
                     return (
                       <div
@@ -8428,7 +7621,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                     onUpdatePedidoStatus(
                                       p.id,
                                       'ACEITO',
-                                      storeConfiguredOwnDriver ? 'PROPRIO' : 'APP'
+                                      'APP'
                                     )
                                 )
                               }
@@ -8437,8 +7630,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               <Check className="w-4 h-4 shrink-0" />
                               {orderBusyById[p.id]
                                 ? 'Aceitando...'
-                                : storeConfiguredOwnDriver
-                                ? 'ACEITAR PEDIDO (ENTREGA PRÓPRIA)'
                                 : 'ACEITAR PEDIDO'}
                             </button>
 
@@ -8494,8 +7685,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       ? entregadorById[p.entregadorId]
                       : null;
                     const isRetirada = p.tipoEntrega === 'RETIRADA';
-                    const isProprio =
-                      lojaUsesCustomOwnDelivery || p.entregadorOrigem === 'PROPRIO';
+                    const isProprio = p.entregadorOrigem === 'PROPRIO';
                     return (
                       <div
                         key={p.id}
@@ -8519,11 +7709,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               )}
                               {isProprio && !isRetirada && (
                                 <span className="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md">
-                                  {lojaIsAguaGas
-                                    ? 'ÁGUA E GÁS · ENTREGA PRÓPRIA'
-                                    : lojaIsDeliveryOwnDriver
-                                    ? 'ENTREGA PRÓPRIA · FRETE P/ LOJA'
-                                    : 'ENTREGADOR PRÓPRIO DA LOJA'}
+                                  PEDIDO ANTIGO · ENTREGA PRÓPRIA
                                 </span>
                               )}
                               {renderTipoEnderecoBadge(p)}
@@ -8567,11 +7753,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         {isProprio && !isRetirada && (
                           <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-950 space-y-1">
                             <p className="font-extrabold text-emerald-800">
-                              {lojaIsAguaGas
-                                ? 'Entrega Própria da Loja (Água e Gás)'
-                                : lojaIsDeliveryOwnDriver
-                                ? 'Entrega Própria da Loja · Frete 100% seu'
-                                : 'Entregador Próprio da Loja'}
+                              Pedido histórico (entrega própria anterior)
                             </p>
                             <p className="flex items-start gap-1">
                               <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
@@ -8796,9 +7978,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   const isPaidRetiradaPendingConfirm =
                     p.status === 'PRONTO' && isRetirada && paySummary.cashDueCents === 0;
                   const isProprio =
-                    !p.entregadorId &&
-                    (p.entregadorOrigem === 'PROPRIO' ||
-                      (lojaUsesCustomOwnDelivery && p.entregadorOrigem !== 'APP'));
+                    !p.entregadorId && p.entregadorOrigem === 'PROPRIO';
                   const optimisticCallTs = callingDriverMap[p.id];
                   const isAwaitingDriver =
                     !isRetirada &&
@@ -8874,9 +8054,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             )}
                             {isProprio && !isRetirada && (
                               <span className="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md">
-                                ENTREGA PRÓPRIA · TAXA APP{' '}
-                                {String(activeCommissionPct).replace('.', ',')}% · SEM CÓDIGO 4
-                                DÍGITOS
+                                PEDIDO ANTIGO · ENTREGA PRÓPRIA
                               </span>
                             )}
                             {p.isBrindeBtm && (
@@ -9687,84 +8865,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                       className="h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-sm disabled:opacity-50 cursor-pointer"
                     >
                       SIM
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>,
-            document.body
-          )}
-
-        {/* Modal de Confirmação: Troca do Modo de Entrega (trava de 36 horas) */}
-        {pendingDeliverySwitchOwnDriver !== null &&
-          loja &&
-          typeof document !== 'undefined' &&
-          createPortal(
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Atenção antes de trocar"
-              className="fixed inset-0 z-[1350] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
-              onClick={() => setPendingDeliverySwitchOwnDriver(null)}
-            >
-              <div
-                className="w-full max-w-md bg-white border-2 border-[#FF6A00] rounded-3xl shadow-2xl overflow-hidden"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="bg-[#FF6A00] px-5 py-4 flex items-center justify-between gap-2 text-white">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <AlertTriangle className="w-5 h-5 shrink-0" />
-                    <h3 className="text-sm sm:text-base font-extrabold leading-tight">
-                      Atenção antes de trocar
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setPendingDeliverySwitchOwnDriver(null)}
-                    aria-label="Fechar"
-                    className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center shrink-0 cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="p-5 space-y-4">
-                  <p className="text-sm sm:text-base font-extrabold text-neutral-900 leading-snug">
-                    Se você trocar para{' '}
-                    <span className="text-[#FF6A00]">
-                      {pendingDeliverySwitchOwnDriver
-                        ? 'Entrega PRÓPRIA'
-                        : 'Entrega do APP'}
-                    </span>
-                    , você só poderá trocar novamente daqui a{' '}
-                    <span className="text-[#FF6A00]">
-                      {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas
-                    </span>
-                    .
-                  </p>
-                  <p className="text-xs text-neutral-600 leading-relaxed">
-                    Deseja confirmar a troca do modo de entrega agora? Os dois botões ficarão travados por {LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas e depois liberam sozinhos. Só o ADM consegue liberar antes.
-                  </p>
-
-                  <div className="grid grid-cols-2 gap-3 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setPendingDeliverySwitchOwnDriver(null)}
-                      className="h-12 rounded-2xl bg-neutral-100 hover:bg-neutral-200 border border-neutral-300 text-neutral-800 text-sm font-black cursor-pointer"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        const target = pendingDeliverySwitchOwnDriver;
-                        setPendingDeliverySwitchOwnDriver(null);
-                        void executeToggleDeliveryMode(target);
-                      }}
-                      className="h-12 rounded-2xl bg-gradient-to-r from-[#FF6A00] to-[#E64D00] hover:from-[#F25C00] hover:to-[#D94500] text-white text-sm font-black shadow-sm disabled:opacity-50 cursor-pointer"
-                    >
-                      Sim, trocar
                     </button>
                   </div>
                 </div>

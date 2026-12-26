@@ -226,7 +226,6 @@ import {
   recusarPedidoEntregador,
   registerPortalAccount,
   requestEntregadorSensitiveChange,
-  resetDeliveryModeSwitchRecord,
   resolverTrocaVeiculoSuporte,
   reverterChamadaEntregadorSeExpirada,
   saveConfiguracoes,
@@ -5176,7 +5175,7 @@ app.post('/api/lojas', requireAuth, requireVerifiedEmail, async (req: AuthReques
       senha: senhaTrimmed,
       createdByAdm: isAdm || isLojaOwnerAddingBranch,
       chavePix: typeof chavePix === 'string' ? chavePix.trim() : '',
-      usaEntregadorProprio: Boolean(usaEntregadorProprio),
+      usaEntregadorProprio: false,
       limitePesoKg:
         parsedLimite !== null && Number.isFinite(parsedLimite) && parsedLimite > 0
           ? parsedLimite
@@ -5327,9 +5326,7 @@ app.patch('/api/lojas/:id', requireAuth, requireVerifiedEmail, async (req: AuthR
       ...(typeof chavePix === 'string' ? { chavePix: chavePix.trim() } : {}),
       ...(typeof categoria === 'string' ? { categoria: categoria.trim() } : {}),
       ...(typeof categoriaOutro === 'string' ? { categoriaOutro: categoriaOutro.trim() } : {}),
-      ...(usaEntregadorProprio !== undefined
-        ? { usaEntregadorProprio: Boolean(usaEntregadorProprio) }
-        : {}),
+      usaEntregadorProprio: false,
       ...(parsedLimite !== undefined ? { limitePesoKg: parsedLimite } : {}),
       ...(isAdm && planoMensalista !== undefined
         ? { planoMensalista: Boolean(planoMensalista) }
@@ -5399,46 +5396,6 @@ app.post('/api/lojas/:id/aprovar-outro', requireAuth, requireVerifiedEmail, asyn
   } catch (error: unknown) {
     const message =
       error instanceof Error ? error.message : 'Erro ao aprovar loja.';
-    res.status(500).json({ error: message });
-  }
-});
-
-app.post('/api/lojas/:id/zerar-trava-entrega', requireAuth, requireVerifiedEmail, async (req: AuthRequest, res) => {
-  try {
-    if (!assertAdmPortalSession(req, res)) return;
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      res.status(400).json({ error: 'ID de loja inválido.' });
-      return;
-    }
-    const [existingLoja] = await db.select().from(lojas).where(eq(lojas.id, id)).limit(1);
-    if (!existingLoja) {
-      res.status(404).json({ error: 'Loja não encontrada.' });
-      return;
-    }
-    if (req.customSession?.isSocio) {
-      if (!assertSocioEntityCity(req, res, existingLoja.cidade, existingLoja.endereco)) {
-        return;
-      }
-    }
-    await resetDeliveryModeSwitchRecord(id);
-    await logRegistro(
-      'TRAVA_ENTREGA_LOJA_ZERADA',
-      `ADM (${getAdmActorName(req)}) zerou a trava de 36 horas de troca do modo de entrega da loja ${existingLoja.nome}.`
-    );
-    res.json({
-      ok: true,
-      loja: {
-        ...existingLoja,
-        ultimaTrocaEntregaEm: null,
-        proximaTrocaEntregaEm: null,
-        proximaTrocaEntregaTexto: null,
-        podeTrocarEntregaHoje: true,
-      },
-    });
-  } catch (error: unknown) {
-    const message =
-      error instanceof Error ? error.message : 'Erro ao zerar trava de troca de entrega.';
     res.status(500).json({ error: message });
   }
 });

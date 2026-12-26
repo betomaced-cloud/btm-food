@@ -1098,10 +1098,7 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
                       Entrega / Comissão
                     </p>
                     <p className="font-bold text-slate-900 mt-1">
-                      {selectedProfile.loja.usaEntregadorProprio
-                        ? 'Entregador Próprio'
-                        : 'Entregador BTMFood'}{' '}
-                      · {selectedProfile.loja.comissaoPct || '5'}%
+                      Entregador BTMFood · {selectedProfile.loja.comissaoPct || '5'}%
                     </p>
                   </div>
                 )}

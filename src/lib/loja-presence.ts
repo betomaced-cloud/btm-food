@@ -94,12 +94,14 @@ export function normalizeLojaOnlineStatus<T extends Loja>(
   nowDate: Date = new Date()
 ): T {
   const effectiveOpen = isLojaOnlineAndOpen(loja, nowDate);
-  if (loja.ativa === effectiveOpen) {
+  const needsForceAppDelivery = Boolean(loja.usaEntregadorProprio);
+  if (loja.ativa === effectiveOpen && !needsForceAppDelivery) {
     return loja;
   }
   const expiredByInactivity = isLojaExpiredByInactivity(loja, nowDate.getTime());
   return {
     ...loja,
+    usaEntregadorProprio: false,
     ativa: effectiveOpen,
     ...(expiredByInactivity && !loja.pausaMotivo
       ? {

@@ -96,7 +96,6 @@ import {
   getAvailableDriversForStore,
   getDeliveryAutoConfirmRemainingMs,
   getEffectiveLojaCoverageKm,
-  getLojaFreteProprio,
   getMaxCardInstallmentsForAmount,
   getPlatformPixConfig,
   haversineKm,
@@ -2754,10 +2753,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     : localAvailableDrivers.length;
 
   const noDriversAvailable = Boolean(
-    currentLoja &&
-      !currentLoja.usaEntregadorProprio &&
-      !isAguaEGasCategory(currentLoja.categoria) &&
-      availableDriversCount === 0
+    currentLoja && availableDriversCount === 0
   );
 
   const localWeightEval = useMemo(
@@ -6430,19 +6426,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         ) && (
                           <>
                             <span className="text-neutral-300">·</span>
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-extrabold ${
-                                currentLoja.usaEntregadorProprio
-                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                                  : 'bg-[#FFF0E6] border-[#FFD6BA] text-[#FF6A00]'
-                              }`}
-                            >
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-extrabold bg-[#FFF0E6] border-[#FFD6BA] text-[#FF6A00]">
                               <Scale className="w-3 h-3" />
-                              {currentLoja.usaEntregadorProprio
-                                ? currentLoja.limitePesoKg
-                                  ? `Entregador próprio · até ${formatWeightKg(currentLoja.limitePesoKg)}`
-                                  : 'Entregador próprio · sem trava de peso'
-                                : `Limite ${formatWeightKg(platformRules.limitePesoSupermercadoKg)} · Entregador BTMFood`}
+                              {`Limite ${formatWeightKg(platformRules.limitePesoSupermercadoKg)} · Entregador BTMFood`}
                             </span>
                           </>
                         )}
@@ -7409,8 +7395,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       className={`rounded-xl p-3 border text-xs space-y-1.5 ${
                         pesoExcedido
                           ? 'bg-red-50 border-2 border-red-400 text-red-900'
-                          : currentLoja?.usaEntregadorProprio
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                           : 'bg-[#FFF8F3] border-[#FFD6BA] text-neutral-800'
                       }`}
                     >

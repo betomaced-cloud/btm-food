@@ -167,7 +167,6 @@ var STORE_CATEGORY_PRESETS = [
 	"Farmácia",
 	"Água e Gás"
 ];
-var AGUA_E_GAS_COMMISSION_PCT = 4.9;
 var DELIVERY_OWN_DRIVER_COMMISSION_PCT = 4.9;
 var DRIVER_VEHICLE_OPTIONS = [{
 	id: "BICICLETA",
@@ -225,7 +224,7 @@ var BTMFOOD_TERMO_LOJA = [
 	"Concordo em pagar a taxa do BTMFood por pedido, conforme combinado. Sei que a taxa é descontada do meu repasse.",
 	"Vou aceitar e preparar os pedidos dentro do tempo que eu prometi no app. Se eu demorar muito ou cancelar muito, posso ser suspenso.",
 	"Concordo que o BTMFood use nome, logo, fotos e cardápio da minha loja só para divulgar no app.",
-	"Sou responsável pelos meus funcionários, entregas próprias (se tiver) e impostos da minha loja.",
+	"Sou responsável pelos meus funcionários, preparo dos pedidos e impostos da minha loja.",
 	"Vou tratar cliente e entregador com respeito. Se houver reclamação grave, fraude ou comida estragada, minha conta pode ser suspensa.",
 	"Entendo que meus dados serão usados só para fazer o app funcionar, conforme a Lei LGPD."
 ];
@@ -357,70 +356,6 @@ function clampLojaInactivityMinutes(raw) {
 function buildLojaInactivityPauseReason(minutes) {
 	const safeMin = clampLojaInactivityMinutes(minutes);
 	return `Loja fechada por inatividade (${safeMin} ${safeMin === 1 ? "minuto" : "minutos"} sem atividade na tela)`;
-}
-var LOJA_DELIVERY_SWITCH_COOLDOWN_MS = 1296e5;
-function formatDeliverySwitchUnlockLabel(targetMs) {
-	const dt = new Date(targetMs);
-	if (!Number.isFinite(dt.getTime())) return "daqui a 36 horas";
-	try {
-		return `${dt.toLocaleDateString("pt-BR", {
-			day: "2-digit",
-			month: "2-digit"
-		})} às ${dt.toLocaleTimeString("pt-BR", {
-			hour: "2-digit",
-			minute: "2-digit"
-		})}`;
-	} catch {
-		return dt.toISOString();
-	}
-}
-function formatDeliverySwitchRemainingLabel(remainingMs) {
-	const safeMin = Math.max(1, Math.ceil(remainingMs / 6e4));
-	const hours = Math.floor(safeMin / 60);
-	const mins = safeMin % 60;
-	if (hours <= 0) return `${mins}min`;
-	if (mins === 0) return `${hours}h`;
-	return `${hours}h ${String(mins).padStart(2, "0")}min`;
-}
-function getLojaDeliverySwitchCooldown(loja, nowMs = Date.now()) {
-	if (!loja) return {
-		locked: false,
-		requiresAdmRelease: false,
-		remainingMs: 0,
-		remainingLabel: "",
-		nextAllowedIso: null,
-		nextAllowedLabel: null
-	};
-	const ultimaMs = loja.ultimaTrocaEntregaEm ? Date.parse(loja.ultimaTrocaEntregaEm) : NaN;
-	const proximaStoredMs = loja.proximaTrocaEntregaEm ? Date.parse(loja.proximaTrocaEntregaEm) : NaN;
-	let nextAllowedMs = NaN;
-	if (Number.isFinite(ultimaMs) && ultimaMs > 0) nextAllowedMs = ultimaMs + LOJA_DELIVERY_SWITCH_COOLDOWN_MS;
-	else if (Number.isFinite(proximaStoredMs) && proximaStoredMs > 0) nextAllowedMs = proximaStoredMs;
-	if (!Number.isFinite(nextAllowedMs)) return {
-		locked: false,
-		requiresAdmRelease: false,
-		remainingMs: 0,
-		remainingLabel: "",
-		nextAllowedIso: null,
-		nextAllowedLabel: null
-	};
-	if (nowMs >= nextAllowedMs) return {
-		locked: true,
-		requiresAdmRelease: true,
-		remainingMs: 0,
-		remainingLabel: "",
-		nextAllowedIso: new Date(nextAllowedMs).toISOString(),
-		nextAllowedLabel: formatDeliverySwitchUnlockLabel(nextAllowedMs)
-	};
-	const remainingMs = nextAllowedMs - nowMs;
-	return {
-		locked: true,
-		requiresAdmRelease: false,
-		remainingMs,
-		remainingLabel: formatDeliverySwitchRemainingLabel(remainingMs),
-		nextAllowedIso: new Date(nextAllowedMs).toISOString(),
-		nextAllowedLabel: formatDeliverySwitchUnlockLabel(nextAllowedMs)
-	};
 }
 function isValidHHMM(value) {
 	if (typeof value !== "string") return false;
@@ -674,7 +609,7 @@ function evaluateOrderWeightRules(params) {
 	const pesoTotalGrams = itens.reduce((sum, it) => sum + toGrams(it.pesoKg ?? 0) * Math.max(0, Math.floor(Number(it.qtd) || 0)), 0);
 	const pesoTotalKg = fromGrams(pesoTotalGrams);
 	const isSupermercado = isSupermercadoCategory(loja?.categoria, restrictedCategories);
-	const usaEntregadorProprio = Boolean(loja?.usaEntregadorProprio);
+	const usaEntregadorProprio = false;
 	if (!isSupermercado) return {
 		isSupermercado: false,
 		usaEntregadorProprio,
@@ -686,7 +621,7 @@ function evaluateOrderWeightRules(params) {
 		pesoExcedido: false,
 		mensagem: "Sem limite de peso."
 	};
-	if (!usaEntregadorProprio) {
+	{
 		if (tipoEntrega === "RETIRADA") return {
 			isSupermercado: true,
 			usaEntregadorProprio: false,
@@ -712,34 +647,6 @@ function evaluateOrderWeightRules(params) {
 			mensagem: exceeded ? `Limite de ${formatWeightKg(limitKg)} excedido para entrega pelo BTMFood. Retire algum item do carrinho para continuar.` : `Supermercado com entregador do BTMFood: limite de ${formatWeightKg(limitKg)} por pedido.`
 		};
 	}
-	const rawCustom = Number(loja?.limitePesoKg ?? 0);
-	const customLimitKg = Number.isFinite(rawCustom) && rawCustom > 0 ? Math.round(rawCustom * 100) / 100 : null;
-	if (customLimitKg !== null) {
-		const maxGrams = toGrams(customLimitKg);
-		const exceeded = tipoEntrega !== "RETIRADA" && pesoTotalGrams > maxGrams;
-		return {
-			isSupermercado: true,
-			usaEntregadorProprio: true,
-			modoPeso: "PROPRIO_COM_LIMITE",
-			pesoTotalKg,
-			pesoTotalGrams,
-			limitePesoKg: customLimitKg,
-			travaBtmAtiva: false,
-			pesoExcedido: exceeded,
-			mensagem: exceeded ? `Peso total (${formatWeightKg(pesoTotalKg)}) acima do limite de ${formatWeightKg(customLimitKg)} definido pelo supermercado. Retire algum item.` : `Entregador próprio do supermercado (limite definido: ${formatWeightKg(customLimitKg)} — BTMFood não trava).`
-		};
-	}
-	return {
-		isSupermercado: true,
-		usaEntregadorProprio: true,
-		modoPeso: "PROPRIO_SEM_LIMITE",
-		pesoTotalKg,
-		pesoTotalGrams,
-		limitePesoKg: null,
-		travaBtmAtiva: false,
-		pesoExcedido: false,
-		mensagem: "Entregador próprio do supermercado — sem trava de peso pelo BTMFood."
-	};
 }
 var DEFAULT_GFOOD_STORE_FEE_TABLE = [
 	{
@@ -1216,20 +1123,6 @@ function computeCardInstallmentDetails(baseTotal, parcelas, minInstallmentAmount
 		juros
 	};
 }
-function getLojaFreteProprio(loja) {
-	if (!loja) return {
-		valor_inicial: 0,
-		valor_por_km: 0
-	};
-	const hasValorInicial = loja.valor_inicial !== void 0 && loja.valor_inicial !== null && Number.isFinite(Number(loja.valor_inicial));
-	const fallbackInicial = loja.taxaEntregaModo !== "PERCENTUAL" && loja.taxaEntregaValor !== void 0 && loja.taxaEntregaValor !== null && Number.isFinite(Number(loja.taxaEntregaValor)) ? Number(loja.taxaEntregaValor) : Number(loja.taxaEntrega) || 0;
-	const valorInicial = Math.max(0, roundMoney(hasValorInicial ? Number(loja.valor_inicial) : fallbackInicial));
-	const hasValorPorKm = loja.valor_por_km !== void 0 && loja.valor_por_km !== null && Number.isFinite(Number(loja.valor_por_km));
-	return {
-		valor_inicial: valorInicial,
-		valor_por_km: Math.max(0, roundMoney(hasValorPorKm ? Number(loja.valor_por_km) : 0))
-	};
-}
 function calculateOrderPricing(params) {
 	const { subtotal, distanciaKm, platformRules, maxAllowedKm = 15, tipoEntrega = "ENTREGA", entregadorOrigem = "APP", descontoCupom = 0, mensalista = false, isAguaEGas = false, isDeliveryOwnDriver = false, customDeliveryFeeMode = "FIXO", customDeliveryFeeValue = 0, valorInicialFrete, valorPorKmFrete = 0, freteGratisAcima = null } = params;
 	const subtotalCents = Math.max(0, toCents(subtotal));
@@ -1237,7 +1130,7 @@ function calculateOrderPricing(params) {
 	const isPickup = tipoEntrega === "RETIRADA";
 	const freteGratisAcimaCents = freteGratisAcima !== null && freteGratisAcima !== void 0 && Number.isFinite(Number(freteGratisAcima)) && Number(freteGratisAcima) > 0 ? toCents(freteGratisAcima) : 0;
 	const qualifiesFreeShipping = !isPickup && freteGratisAcimaCents > 0 && subtotalCents >= freteGratisAcimaCents;
-	if (isAguaEGas || isDeliveryOwnDriver || entregadorOrigem === "PROPRIO") {
+	if (entregadorOrigem === "PROPRIO" && !isAguaEGas && !isDeliveryOwnDriver) {
 		const freteTotalReais = roundMoney((valorInicialFrete !== void 0 && Number.isFinite(Number(valorInicialFrete)) ? Math.max(0, Number(valorInicialFrete)) : customDeliveryFeeMode !== "PERCENTUAL" && Number.isFinite(Number(customDeliveryFeeValue)) ? Math.max(0, Number(customDeliveryFeeValue)) : 0) + safeDist * (Number.isFinite(Number(valorPorKmFrete)) ? Math.max(0, Number(valorPorKmFrete)) : 0));
 		const taxaEntregaCents = isPickup || qualifiesFreeShipping ? 0 : Math.max(0, toCents(freteTotalReais));
 		const grossTotalCents = subtotalCents + taxaEntregaCents;
@@ -1378,9 +1271,6 @@ function calculateCustomerStoreFreight(params) {
 		labelCurta: "Retirada: Grátis",
 		labelLinha: "Retirada: Grátis"
 	};
-	const isAguaGas = isAguaEGasCategory(loja.categoria);
-	const isOwnDriver = Boolean(loja.usaEntregadorProprio);
-	const freteProprio = getLojaFreteProprio(loja);
 	const lojaCoverageKm = getEffectiveLojaCoverageKm(loja, platformRules);
 	const pricing = calculateOrderPricing({
 		subtotal: Math.max(0, Number(subtotal) || 0),
@@ -1389,12 +1279,8 @@ function calculateCustomerStoreFreight(params) {
 		platformRules,
 		maxAllowedKm: lojaCoverageKm,
 		tipoEntrega: "ENTREGA",
-		entregadorOrigem: isOwnDriver ? "PROPRIO" : "APP",
-		mensalista: Boolean(loja.planoMensalista),
-		isAguaEGas: isAguaGas,
-		isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja.categoria),
-		valorInicialFrete: freteProprio.valor_inicial,
-		valorPorKmFrete: freteProprio.valor_por_km
+		entregadorOrigem: "APP",
+		mensalista: Boolean(loja.planoMensalista)
 	});
 	const qualifiesForFreeShipping = Boolean(rawFreteGratisAcima && subtotal >= rawFreteGratisAcima);
 	const valorFrete = qualifiesForFreeShipping ? 0 : Math.max(0, roundMoney(pricing.taxaEntregaCliente));
@@ -2597,4 +2483,4 @@ function computeCaixaFinancialSnapshot(params) {
 		refundedPedidoIds
 	};
 }
-export { areSameCity as $, parseTimestampToMs as $n, isAguaEGasCategory as $t, DRIVER_VEHICLE_OPTIONS as A, parseCaixaResetAtIso as An, getCaixaProfitAdjustmentCents as At, LOJA_PAUSA_MOTIVO_FORA_HORARIO as B, stripDocumentDigits as Bn, getMaxCardInstallmentsForAmount as Bt, DEFAULT_LOJA_HORARIOS_SEMANA as C, normalizeOptionalCoverageKm as Cn, formatOrderStatusLabel as Ct, DRIVER_GPS_STORE_BLOCKED_MSG as D, parseAtendimentoSaldoMovs as Dn, generatePixBrCode as Dt, DRIVER_GPS_CUSTOMER_BLOCKED_MSG as E, orderBatchDeliveriesByProximity as En, fromCents as Et, LOJA_DIAS_SEMANA_LIST as F, parseGfoodPlatformRules as Fn, getEffectiveDriverMaxKm as Ft, SOCIO_PERMISSION_TABS as G, validateStrongPassword as Gn, getPedidoRefundEligibility as Gt, LOJA_WAIT_OVER_15_MIN_WARNING as H, validateAdultBirthDate as Hn, getPedidoCaixaInflowCents as Ht, LOJA_FORA_HORARIO_CONFIRM_MSG as I, parseGiftCardsBtm as In, getEffectiveLojaCoverageKm as It, TERMS_CONFIG_KEY_CLIENTE as J, getEffectiveDriverStatus as Jn, getProximityDispatchQueue as Jt, STORE_CATEGORY_PRESETS as K, DRIVER_ONLINE_HEARTBEAT_TTL_MS as Kn, getPedidoSettledPartyDeltas as Kt, LOJA_INACTIVITY_TIMEOUT_MS as L, resolveTermsClauses as Ln, getEffectiveLojaDispatchRadiusKm as Lt, GIFT_CARDS_CONFIG_KEY as M, parseDeliveryPricingRules as Mn, getDevolucaoNetProfitImpactCents as Mt, LEGACY_ATENDIMENTOS_TABS as N, parseDispatchTimeoutRules as Nn, getDriverActiveBatchOrders as Nt, DRIVER_RETRY_ALONE_MS as O, parseCaixaAjusteFinanceiro as On, generateRandomBtmPixKey as Ot, LOJA_DELIVERY_SWITCH_COOLDOWN_MS as P, parseDriverVehicleChangeRequests as Pn, getDriverVehicleDisplayLabel as Pt, applySignedDeltaToReceberDevedor as Q, isValidNonZeroCoords as Qn, haversineKm as Qt, LOJA_LOCKED_BY_DRIVER_ERROR as R, sanitizeLojaHorariosSemana as Rn, getLojaDeliverySwitchCooldown as Rt, CARD_INSTALLMENT_RATES as S, normalizeDriverVehicleType as Sn, formatLojaCountdownMMSS as St, DRIVER_CALL_TIMEOUT_MS as T, normalizeVehicleCoverageKm as Tn, formatWeightKg as Tt, MARKETING_PROMOCOES_TABS as U, validateMercadoPagoPublicKeyInput as Un, getPedidoCashDueCents as Ut, LOJA_PAUSA_MOTIVO_NAO_ATENDEU as V, toCents as Vn, getPedidoAdmFinalizacaoInfo as Vt, ORDER_MP_PAYMENTS_CONFIG_KEY as W, validateMercadoPagoTokenInput as Wn, getPedidoEffectiveTotalCents as Wt, TERMS_CONFIG_KEY_LOJA as X, isDriverHeartbeatFresh as Xn, getVehicleMaxKm as Xt, TERMS_CONFIG_KEY_ENTREGADOR as Y, hasRealDriverGpsCoords as Yn, getTodayLojaScheduleLabel as Yt, WALLET_TOPUPS_CONFIG_KEY as Z, isLegacyStorePlaceholderCoords as Zn, hasConfiguredLojaSchedule as Zt, BTMFOOD_TERMO_LOJA as _, isValidCpfOrCnpj as _n, formatCaixaMovimentacaoTipoLabel as _t, ATENDIMENTO_SALDO_MOVS_CONFIG_KEY as a, isMercadoPagoTestToken as an, calculateOrderPricing as at, CAIXA_PIN_CONFIG_KEY as b, maskCpf as bn, formatDateTime as bt, BTMFOOD_ICON_ADM_URL as c, isPedidoConfirmedPaid as cn, canDriverAcceptBatchOrder as ct, BTMFOOD_ICON_LOJA_URL as d, isPedidoRevenueRealized as dn, computeCardInstallmentDetails as dt, isDeliveryAutoConfirmedByApp as en, auditOrderFinancialSplit as et, BTMFOOD_LOGO_URL as f, isSafeExternalUrl as fn, computePedidoStorePaymentSummary as ft, BTMFOOD_TERMO_ENTREGADOR as g, isValidCpf as gn, formatCaixaFormaFromPedido as gt, BTMFOOD_TERMO_CLIENTE as h, isSupermercadoCategory as hn, formatBRL as ht, ALEGRE_ES_CENTER as i, isMercadoPagoProdToken as in, calculateCustomerStoreFreight as it, DRIVER_VEHICLE_REQUESTS_CONFIG_KEY as j, parseCaixaResetAtMs as jn, getDeliveryAutoConfirmRemainingMs as jt, DRIVER_SIGNUP_VEHICLE_OPTIONS as k, parseCaixaMovimentacoes as kn, getAvailableDriversForStore as kt, BTMFOOD_ICON_CLIENTE_URL as l, isPedidoDriverCashPending as ln, clampLojaInactivityMinutes as lt, BTMFOOD_PROMO_PIZZA_URL as m, isSecondaryBatchPedido as mn, evaluateOrderWeightRules as mt, ADULT_AGE_ERROR as n, isEmailLikePixKey as nn, calculateAgeFromBirthDate as nt, AVISO_RESPONSABILIDADE_CLIMA as o, isOrderRatedByCustomer as on, calculateStoreWaitFee as ot, BTMFOOD_PROMO_COMBO_URL as p, isSameDay as pn, didPedidoReceiveOnlinePayment as pt, STORE_WAIT_FEE_MAX_CENTS as q, formatGpsElapsed as qn, getPlatformPixConfig as qt, AGUA_E_GAS_COMMISSION_PCT as r, isFarmaciaCategory as rn, calculateBatchAdditionalOrderPayout as rt, BLOCKED_DELIVERED_CANCEL_LOG as s, isOwnerBypassEmail as sn, canClienteCancelPedido as st, ADM_SIDEBAR_TABS as t, isDeliveryCategory as tn, buildLojaInactivityPauseReason as tt, BTMFOOD_ICON_ENTREGADOR_URL as u, isPedidoLockedByAppDriver as un, computeCaixaFinancialSnapshot as ut, CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY as v, isValidEmail as vn, formatCentsBRL as vt, DEFAULT_TRANSITO_MENSAGENS as w, normalizeStoreSignupCategory as wn, formatTermsClausesForEditor as wt, CAIXA_RESET_AT_CONFIG_KEY as x, maskCpfOrCnpj as xn, formatDeliverySwitchUnlockLabel as xt, CAIXA_MOVIMENTACOES_CONFIG_KEY as y, isWithinLojaSchedule as yn, formatClimaDeclaracaoLabel as yt, LOJA_ORDER_RING_TIMEOUT_MS as z, setMoneyValuesHidden as zn, getLojaFreteProprio as zt };
+export { buildLojaInactivityPauseReason as $, isMercadoPagoProdToken as $t, DRIVER_VEHICLE_REQUESTS_CONFIG_KEY as A, parseGfoodPlatformRules as An, getDriverActiveBatchOrders as At, LOJA_WAIT_OVER_15_MIN_WARNING as B, validateStrongPassword as Bn, getPedidoRefundEligibility as Bt, DEFAULT_TRANSITO_MENSAGENS as C, parseCaixaAjusteFinanceiro as Cn, fromCents as Ct, DRIVER_RETRY_ALONE_MS as D, parseDeliveryPricingRules as Dn, getCaixaProfitAdjustmentCents as Dt, DRIVER_GPS_STORE_BLOCKED_MSG as E, parseCaixaResetAtMs as En, getAvailableDriversForStore as Et, LOJA_INACTIVITY_TIMEOUT_MS as F, stripDocumentDigits as Fn, getMaxCardInstallmentsForAmount as Ft, STORE_WAIT_FEE_MAX_CENTS as G, isDriverHeartbeatFresh as Gn, getVehicleMaxKm as Gt, ORDER_MP_PAYMENTS_CONFIG_KEY as H, formatGpsElapsed as Hn, getPlatformPixConfig as Ht, LOJA_LOCKED_BY_DRIVER_ERROR as I, toCents as In, getPedidoAdmFinalizacaoInfo as It, TERMS_CONFIG_KEY_LOJA as J, parseTimestampToMs as Jn, isAguaEGasCategory as Jt, TERMS_CONFIG_KEY_CLIENTE as K, isLegacyStorePlaceholderCoords as Kn, hasConfiguredLojaSchedule as Kt, LOJA_ORDER_RING_TIMEOUT_MS as L, validateAdultBirthDate as Ln, getPedidoCaixaInflowCents as Lt, LEGACY_ATENDIMENTOS_TABS as M, resolveTermsClauses as Mn, getEffectiveDriverMaxKm as Mt, LOJA_DIAS_SEMANA_LIST as N, sanitizeLojaHorariosSemana as Nn, getEffectiveLojaCoverageKm as Nt, DRIVER_SIGNUP_VEHICLE_OPTIONS as O, parseDispatchTimeoutRules as On, getDeliveryAutoConfirmRemainingMs as Ot, LOJA_FORA_HORARIO_CONFIRM_MSG as P, setMoneyValuesHidden as Pn, getEffectiveLojaDispatchRadiusKm as Pt, auditOrderFinancialSplit as Q, isFarmaciaCategory as Qt, LOJA_PAUSA_MOTIVO_FORA_HORARIO as R, validateMercadoPagoPublicKeyInput as Rn, getPedidoCashDueCents as Rt, DEFAULT_LOJA_HORARIOS_SEMANA as S, parseAtendimentoSaldoMovs as Sn, formatWeightKg as St, DRIVER_GPS_CUSTOMER_BLOCKED_MSG as T, parseCaixaResetAtIso as Tn, generateRandomBtmPixKey as Tt, SOCIO_PERMISSION_TABS as U, getEffectiveDriverStatus as Un, getProximityDispatchQueue as Ut, MARKETING_PROMOCOES_TABS as V, DRIVER_ONLINE_HEARTBEAT_TTL_MS as Vn, getPedidoSettledPartyDeltas as Vt, STORE_CATEGORY_PRESETS as W, hasRealDriverGpsCoords as Wn, getTodayLojaScheduleLabel as Wt, applySignedDeltaToReceberDevedor as X, isDeliveryCategory as Xt, WALLET_TOPUPS_CONFIG_KEY as Y, isDeliveryAutoConfirmedByApp as Yt, areSameCity as Z, isEmailLikePixKey as Zt, CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY as _, normalizeDriverVehicleType as _n, formatClimaDeclaracaoLabel as _t, AVISO_RESPONSABILIDADE_CLIMA as a, isPedidoLockedByAppDriver as an, canClienteCancelPedido as at, CAIXA_RESET_AT_CONFIG_KEY as b, normalizeVehicleCoverageKm as bn, formatOrderStatusLabel as bt, BTMFOOD_ICON_CLIENTE_URL as c, isSameDay as cn, computeCaixaFinancialSnapshot as ct, BTMFOOD_LOGO_URL as d, isValidCpf as dn, didPedidoReceiveOnlinePayment as dt, isMercadoPagoTestToken as en, calculateAgeFromBirthDate as et, BTMFOOD_PROMO_COMBO_URL as f, isValidCpfOrCnpj as fn, evaluateOrderWeightRules as ft, BTMFOOD_TERMO_LOJA as g, maskCpfOrCnpj as gn, formatCentsBRL as gt, BTMFOOD_TERMO_ENTREGADOR as h, maskCpf as hn, formatCaixaMovimentacaoTipoLabel as ht, ATENDIMENTO_SALDO_MOVS_CONFIG_KEY as i, isPedidoDriverCashPending as in, calculateStoreWaitFee as it, GIFT_CARDS_CONFIG_KEY as j, parseGiftCardsBtm as jn, getDriverVehicleDisplayLabel as jt, DRIVER_VEHICLE_OPTIONS as k, parseDriverVehicleChangeRequests as kn, getDevolucaoNetProfitImpactCents as kt, BTMFOOD_ICON_ENTREGADOR_URL as l, isSecondaryBatchPedido as ln, computeCardInstallmentDetails as lt, BTMFOOD_TERMO_CLIENTE as m, isWithinLojaSchedule as mn, formatCaixaFormaFromPedido as mt, ADULT_AGE_ERROR as n, isOwnerBypassEmail as nn, calculateCustomerStoreFreight as nt, BLOCKED_DELIVERED_CANCEL_LOG as o, isPedidoRevenueRealized as on, canDriverAcceptBatchOrder as ot, BTMFOOD_PROMO_PIZZA_URL as p, isValidEmail as pn, formatBRL as pt, TERMS_CONFIG_KEY_ENTREGADOR as q, isValidNonZeroCoords as qn, haversineKm as qt, ALEGRE_ES_CENTER as r, isPedidoConfirmedPaid as rn, calculateOrderPricing as rt, BTMFOOD_ICON_ADM_URL as s, isSafeExternalUrl as sn, clampLojaInactivityMinutes as st, ADM_SIDEBAR_TABS as t, isOrderRatedByCustomer as tn, calculateBatchAdditionalOrderPayout as tt, BTMFOOD_ICON_LOJA_URL as u, isSupermercadoCategory as un, computePedidoStorePaymentSummary as ut, CAIXA_MOVIMENTACOES_CONFIG_KEY as v, normalizeOptionalCoverageKm as vn, formatDateTime as vt, DRIVER_CALL_TIMEOUT_MS as w, parseCaixaMovimentacoes as wn, generatePixBrCode as wt, CARD_INSTALLMENT_RATES as x, orderBatchDeliveriesByProximity as xn, formatTermsClausesForEditor as xt, CAIXA_PIN_CONFIG_KEY as y, normalizeStoreSignupCategory as yn, formatLojaCountdownMMSS as yt, LOJA_PAUSA_MOTIVO_NAO_ATENDEU as z, validateMercadoPagoTokenInput as zn, getPedidoEffectiveTotalCents as zt };

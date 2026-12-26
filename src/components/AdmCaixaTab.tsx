@@ -3169,11 +3169,11 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   </tr>
                   <tr className="hover:bg-orange-50/20">
                     <td className="py-2.5 px-3 font-extrabold text-slate-900">
-                      Entrega Própria / Retirada
+                      Retirada / Histórico antigo
                     </td>
-                    <td className="py-2.5 px-3 font-bold text-slate-800">Frete 100% Loja</td>
+                    <td className="py-2.5 px-3 font-bold text-slate-800">Sem frete App</td>
                     <td className="py-2.5 px-3 text-slate-700 font-mono-num text-[11px]">
-                      Taxa App incide sobre Subtotal · Frete Próprio 100% da Loja
+                      Taxa App incide sobre Subtotal · Pedidos novos sempre via entregador do App
                     </td>
                     <td className="py-2.5 px-3 text-slate-600 text-[11px]">
                       Repasse Entregador App = R$ 0,00; loja recebe líquido corretamente.

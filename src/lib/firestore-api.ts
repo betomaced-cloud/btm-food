@@ -115,19 +115,14 @@ import {
   parseCaixaResetAtMs,
   areSameCity,
   calculateOrderPricing,
-  getLojaFreteProprio,
   evaluateOrderWeightRules,
   fromCents,
   generatePixBrCode,
   generateRandomBtmPixKey,
   getAvailableDriversForStore,
   isEmailLikePixKey,
-  LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS,
-  LOJA_DELIVERY_SWITCH_COOLDOWN_MS,
-  formatDeliverySwitchUnlockLabel,
   getDriverVehicleDisplayLabel,
   getEffectiveLojaCoverageKm,
-  getLojaDeliverySwitchCooldown,
   sanitizeLojaHorariosSemana,
   getPlatformPixConfig,
   getProximityDispatchQueue,
@@ -5578,7 +5573,7 @@ export async function executeFirestoreApi<T = unknown>(
       totalPago: '0.00',
       ativa: false,
       onlineHeartbeatMs: null,
-      usaEntregadorProprio: Boolean(body.usaEntregadorProprio),
+      usaEntregadorProprio: false,
       limitePesoKg: body.limitePesoKg ? Number(body.limitePesoKg) : null,
       planoMensalista: Boolean(body.planoMensalista),
       documento: String(body.documento ?? '').trim(),
@@ -5674,7 +5669,7 @@ export async function executeFirestoreApi<T = unknown>(
     delete patch.createdAt;
     delete patch.ownerPinHash;
     delete patch.ownerPinSalt;
-    // Campos financeiros, de aprovação, cobertura e trava de 36h só podem ser modificados pelo ADM
+    // Campos financeiros, de aprovação e cobertura só podem ser modificados pelo ADM
     if (!caller.isAdm) {
       delete patch.email;
       delete patch.saldoReceber;
@@ -5689,13 +5684,6 @@ export async function executeFirestoreApi<T = unknown>(
       delete patch.emailVerificado;
       delete patch.raioEntregadorKm;
       delete patch.coberturaEntregaKm;
-      delete patch.ultimaTrocaEntregaEm;
-      delete patch.proximaTrocaEntregaEm;
-      delete patch.proximaTrocaEntregaMs;
-      delete patch.proximaTrocaEntregaTexto;
-      delete patch.podeTrocarEntregaHoje;
-      delete patch.resetTrocaEntregaTrava;
-      delete patch.admBypassDeliveryLock;
     } else if ('bloqueadaAdm' in patch || 'bloqueado' in patch) {
       const nextBlocked = Boolean(
         'bloqueadaAdm' in patch ? patch.bloqueadaAdm : patch.bloqueado
@@ -5706,6 +5694,13 @@ export async function executeFirestoreApi<T = unknown>(
         patch.ativa = false;
       }
     }
+    delete patch.ultimaTrocaEntregaEm;
+    delete patch.proximaTrocaEntregaEm;
+    delete patch.proximaTrocaEntregaMs;
+    delete patch.proximaTrocaEntregaTexto;
+    delete patch.podeTrocarEntregaHoje;
+    delete patch.resetTrocaEntregaTrava;
+    delete patch.admBypassDeliveryLock;
     if (patch.imagemUrl !== undefined) {
       const nextLogo = typeof patch.imagemUrl === 'string' ? patch.imagemUrl.trim() : '';
       if (nextLogo) {
@@ -5722,47 +5717,9 @@ export async function executeFirestoreApi<T = unknown>(
       }
       patch.imagemUrl = nextLogo;
     }
-    const admResettingDeliveryCooldown =
-      caller.isAdm && body.resetTrocaEntregaTrava === true;
-    const admBypassDeliveryLock =
-      caller.isAdm && body.admBypassDeliveryLock === true;
-    delete patch.resetTrocaEntregaTrava;
-    delete patch.admBypassDeliveryLock;
-    if (admResettingDeliveryCooldown) {
-      patch.ultimaTrocaEntregaEm = null;
-      patch.proximaTrocaEntregaEm = null;
-      patch.proximaTrocaEntregaMs = null;
-      patch.proximaTrocaEntregaTexto = null;
-      patch.podeTrocarEntregaHoje = true;
-    }
+    // Entrega própria foi desativada: todas as lojas usam entregadores do app.
     if ('usaEntregadorProprio' in patch) {
-      const nextCategoria =
-        typeof patch.categoria === 'string' && patch.categoria.trim()
-          ? patch.categoria.trim()
-          : found.data.categoria;
-      if (isAguaEGasCategory(nextCategoria)) {
-        patch.usaEntregadorProprio = true;
-      } else {
-        const nextOwn = Boolean(patch.usaEntregadorProprio);
-        const currentOwn = Boolean(found.data.usaEntregadorProprio);
-        patch.usaEntregadorProprio = nextOwn;
-        if (nextOwn !== currentOwn && !admBypassDeliveryLock) {
-          const nowMs = Date.now();
-          const cooldown = getLojaDeliverySwitchCooldown(found.data, nowMs);
-          if (cooldown.locked) {
-            throw new Error(
-              `Troca travada! Liberado em ${cooldown.remainingLabel} (em ${cooldown.nextAllowedLabel}). Só o ADM pode liberar antes das ${LOJA_DELIVERY_SWITCH_COOLDOWN_HOURS} horas.`
-            );
-          }
-          const switchedAtMs = nowMs;
-          const unlockAtMs = switchedAtMs + LOJA_DELIVERY_SWITCH_COOLDOWN_MS;
-          patch.ultimaTrocaEntregaEm = new Date(switchedAtMs).toISOString();
-          patch.proximaTrocaEntregaEm = new Date(unlockAtMs).toISOString();
-          patch.proximaTrocaEntregaMs = unlockAtMs;
-          patch.proximaTrocaEntregaTexto = formatDeliverySwitchUnlockLabel(unlockAtMs);
-          patch.podeTrocarEntregaHoje = false;
-        }
-      }
+      patch.usaEntregadorProprio = false;
     }
     const editingStoreCoverage =
       caller.isAdm &&
@@ -5941,12 +5898,6 @@ export async function executeFirestoreApi<T = unknown>(
       patch.abertaForaDoHorario = Boolean(body.abertaForaDoHorario);
     }
     await putDoc('lojas', found.docId, patch);
-    if (admResettingDeliveryCooldown) {
-      await appendRegistro(
-        'TRAVA_ENTREGA_LOJA_ZERADA',
-        `ADM zerou a trava de 36 horas de troca do modo de entrega da loja ${found.data.nome}.`
-      );
-    }
     if (editingStoreCoverage) {
       const entDesc =
         patch.raioEntregadorKm === null
@@ -6012,40 +5963,6 @@ export async function executeFirestoreApi<T = unknown>(
       });
     }
     return { ok: true } as T;
-  }
-
-  const lojaResetDeliveryLockMatch = pathname.match(
-    /^\/api\/lojas\/(\d+)\/zerar-trava-entrega$/
-  );
-  if (lojaResetDeliveryLockMatch && method === 'POST') {
-    await requireAdmCaller(
-      'Apenas administradores podem zerar a trava de troca do modo de entrega.'
-    );
-    const id = Number(lojaResetDeliveryLockMatch[1]);
-    const found = await findDocById<Loja>('lojas', id);
-    if (!found) throw new Error('Loja não encontrada.');
-    await putDoc('lojas', found.docId, {
-      ultimaTrocaEntregaEm: null,
-      proximaTrocaEntregaEm: null,
-      proximaTrocaEntregaMs: null,
-      proximaTrocaEntregaTexto: null,
-      podeTrocarEntregaHoje: true,
-    });
-    await appendRegistro(
-      'TRAVA_ENTREGA_LOJA_ZERADA',
-      `ADM zerou a trava de 36 horas de troca do modo de entrega da loja ${found.data.nome}.`
-    );
-    return {
-      ok: true,
-      loja: {
-        ...found.data,
-        ultimaTrocaEntregaEm: null,
-        proximaTrocaEntregaEm: null,
-        proximaTrocaEntregaMs: null,
-        proximaTrocaEntregaTexto: null,
-        podeTrocarEntregaHoje: true,
-      },
-    } as T;
   }
 
   if (pathname === '/api/lojas/pagar-todas' && method === 'POST') {
@@ -8086,9 +8003,7 @@ export async function executeFirestoreApi<T = unknown>(
       tipoEntrega,
     });
 
-    const isAguaGas = isAguaEGasCategory(loja?.categoria);
-    const isOwnDriver = Boolean(loja?.usaEntregadorProprio);
-    const freteProprio = getLojaFreteProprio(loja);
+    const isOwnDriver = false;
     const basePricing = calculateOrderPricing({
       subtotal: fromCents(subtotalCents),
       distanciaKm,
@@ -8096,12 +8011,8 @@ export async function executeFirestoreApi<T = unknown>(
       platformRules,
       maxAllowedKm: getEffectiveLojaCoverageKm(loja, platformRules),
       tipoEntrega,
-      entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
+      entregadorOrigem: 'APP',
       mensalista: Boolean(loja?.planoMensalista),
-      isAguaEGas: isAguaGas,
-      isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja?.categoria),
-      valorInicialFrete: freteProprio.valor_inicial,
-      valorPorKmFrete: freteProprio.valor_por_km,
       freteGratisAcima: loja?.freteGratisAcima ?? null,
     });
 
@@ -8187,13 +8098,9 @@ export async function executeFirestoreApi<T = unknown>(
       platformRules,
       maxAllowedKm: getEffectiveLojaCoverageKm(loja, platformRules),
       tipoEntrega,
-      entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
+      entregadorOrigem: 'APP',
       descontoCupom,
       mensalista: Boolean(loja?.planoMensalista),
-      isAguaEGas: isAguaGas,
-      isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja?.categoria),
-      valorInicialFrete: freteProprio.valor_inicial,
-      valorPorKmFrete: freteProprio.valor_por_km,
       freteGratisAcima: loja?.freteGratisAcima ?? null,
     });
 
@@ -8345,8 +8252,7 @@ export async function executeFirestoreApi<T = unknown>(
 
     const rules = parseDeliveryPricingRules(cfgs);
     const platformRules = parseGfoodPlatformRules(cfgs);
-    const isOwnDriver = Boolean(loja.usaEntregadorProprio);
-    const freteProprio = getLojaFreteProprio(loja);
+    const isOwnDriver = false;
     const maxAllowedKm = getEffectiveLojaCoverageKm(loja, platformRules);
     const subtotalNum = Number((unitPrice * quantidade).toFixed(2));
 
@@ -8357,13 +8263,9 @@ export async function executeFirestoreApi<T = unknown>(
       platformRules,
       maxAllowedKm,
       tipoEntrega: 'ENTREGA',
-      entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
+      entregadorOrigem: 'APP',
       descontoCupom: 0,
       mensalista: Boolean(loja.planoMensalista),
-      isAguaEGas: isAguaEGasCategory(loja.categoria),
-      isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja.categoria),
-      valorInicialFrete: freteProprio.valor_inicial,
-      valorPorKmFrete: freteProprio.valor_por_km,
       freteGratisAcima: null,
     });
 
@@ -8615,8 +8517,7 @@ export async function executeFirestoreApi<T = unknown>(
     const pixCfg = getPlatformPixConfig(cfgs);
     const rules = parseDeliveryPricingRules(cfgs);
     const platformRules = parseGfoodPlatformRules(cfgs);
-    const isOwnDriver = Boolean(loja?.usaEntregadorProprio);
-    const freteProprio = getLojaFreteProprio(loja);
+    const isOwnDriver = false;
     const lojaEffectiveCoverageKm = getEffectiveLojaCoverageKm(loja, platformRules);
     const pricing = calculateOrderPricing({
       subtotal: quote.subtotal,
@@ -8625,13 +8526,9 @@ export async function executeFirestoreApi<T = unknown>(
       platformRules,
       maxAllowedKm: lojaEffectiveCoverageKm,
       tipoEntrega: quote.tipoEntrega,
-      entregadorOrigem: isOwnDriver ? 'PROPRIO' : 'APP',
+      entregadorOrigem: 'APP',
       descontoCupom: quote.descontoCupom,
       mensalista: Boolean(loja?.planoMensalista),
-      isAguaEGas: isAguaEGasCategory(loja?.categoria),
-      isDeliveryOwnDriver: isOwnDriver && isDeliveryCategory(loja?.categoria),
-      valorInicialFrete: freteProprio.valor_inicial,
-      valorPorKmFrete: freteProprio.valor_por_km,
       freteGratisAcima: loja?.freteGratisAcima ?? null,
     });
     if (quote.tipoEntrega === 'ENTREGA' && pricing.foraAreaEntrega) {
@@ -9449,9 +9346,11 @@ export async function executeFirestoreApi<T = unknown>(
         throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
       }
 
-      // Bloqueia tentativa de trocar para PROPRIO e limpar entregadorId quando entregador do app já assumiu
-      if (body.entregadorOrigem === 'PROPRIO' && isPedidoLockedByAppDriver(pedido)) {
-        throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
+      // Entrega própria foi desativada: bloqueia qualquer tentativa de mudar pedido para PROPRIO.
+      if (body.entregadorOrigem === 'PROPRIO') {
+        throw new Error(
+          'A entrega própria foi desativada. Todas as entregas são feitas pelos entregadores do app.'
+        );
       }
 
       if (isClientCancel && !canClienteCancelPedido(pedido)) {
@@ -9476,16 +9375,12 @@ export async function executeFirestoreApi<T = unknown>(
       }
 
       const effectiveOrigemNext =
-        body.entregadorOrigem === 'APP' || body.entregadorOrigem === 'PROPRIO'
-          ? body.entregadorOrigem
-          : pedido.entregadorOrigem;
+        body.entregadorOrigem === 'APP' ? 'APP' : pedido.entregadorOrigem;
       const effectiveEntregadorNext =
         body.entregadorId !== undefined
           ? body.entregadorId
             ? Number(body.entregadorId)
             : null
-          : body.entregadorOrigem === 'PROPRIO'
-          ? null
           : pedido.entregadorId;
       const patch: Record<string, unknown> = {
         status: nextStatus,
@@ -9496,15 +9391,13 @@ export async function executeFirestoreApi<T = unknown>(
           !effectiveEntregadorNext,
         updatedAt: nowIso(),
       };
-      if (body.entregadorOrigem === 'APP' || body.entregadorOrigem === 'PROPRIO') {
-        patch.entregadorOrigem = body.entregadorOrigem;
+      if (body.entregadorOrigem === 'APP') {
+        patch.entregadorOrigem = 'APP';
       }
       if (body.entregadorId !== undefined) {
         patch.entregadorId = body.entregadorId ? Number(body.entregadorId) : null;
       }
-      // Se mudou para PROPRIO ou saiu de AGUARDANDO_ENTREGADOR, limpa a chamada pendente de entregador
       if (
-        body.entregadorOrigem === 'PROPRIO' ||
         nextStatus === 'PRONTO' ||
         nextStatus === 'ACEITO' ||
         nextStatus === 'EM_ENTREGA' ||
@@ -9513,12 +9406,6 @@ export async function executeFirestoreApi<T = unknown>(
       ) {
         patch.chamadaEntregadorId = null;
         patch.chamadaIniciadaEm = null;
-      }
-      if (body.entregadorOrigem === 'PROPRIO') {
-        patch.entregadorId = null;
-        if (nextStatus === 'EM_ENTREGA' && !pedido.coletadoLojaEm) {
-          patch.coletadoLojaEm = nowIso();
-        }
       }
       if (nextStatus === 'CANCELADO' && pedido.status !== 'CANCELADO') {
         const needsClientRefundCheck =

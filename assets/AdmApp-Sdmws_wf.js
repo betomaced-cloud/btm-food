@@ -1,15 +1,15 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/vendor-firebase-wIoBt0Tk.js","assets/rolldown-runtime-BtDSRbSq.js","assets/firebase-Ck3_xIuj.js","assets/preload-helper-BhofnfyO.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/vendor-firebase-wIoBt0Tk.js","assets/rolldown-runtime-BtDSRbSq.js","assets/firebase-BUy6QGqZ.js","assets/preload-helper-BhofnfyO.js"])))=>i.map(i=>d[i]);
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
 import { $t as CreditCard, A as Sparkles, An as Briefcase, B as RotateCcw, Bn as ArrowUpRight, Bt as FileSpreadsheet, C as Ticket, Cn as Check, Ct as LayoutDashboard, Dn as CalendarClock, E as Tag, En as Calendar, Et as Image, F as Settings, Fn as BellRing, Ft as Gift, G as QrCode, Gn as ArrowDownLeft, H as Receipt, Hn as ArrowLeft, Ht as Eye, I as Send, It as Funnel, Jt as Download, K as Printer, Kn as require_react, L as Search, Ln as Ban, N as ShieldCheck, Nn as Bike, O as Store, On as Building2, Ot as IdCard, P as ShieldAlert, Pn as Bell, Pt as Globe, Rn as Award, S as Trash2, St as Link2, Tn as Camera, Tt as Images, U as Radio, Ut as EyeOff, V as RefreshCw, Vn as ArrowRight, Vt as FileCheck2, W as Radar, Wn as ArrowDown, Wt as ExternalLink, X as Pencil, Y as Phone, Yt as DollarSign, Z as PenLine, Zt as Crosshair, _ as UserCheck, _n as CircleAlert, _t as Lock, b as TriangleAlert, c as WandSparkles, ct as MessageCircle, d as Volume2, dn as ClipboardList, et as Navigation, f as Utensils, ft as Map$1, gn as CircleCheck, h as User, hn as CirclePause, ht as Mail, i as Wrench, j as SlidersHorizontal, jt as Headset, k as Star, kt as House, l as Wallet, lt as Menu, m as Users, mn as CirclePlay, n as ZoomIn, nn as Copy, pt as MapPin, q as Plus, r as X, tt as Motorbike, un as Clock, ut as Megaphone, v as Upload, vt as LockOpen, w as TicketPercent, wt as KeyRound, x as TrendingUp, xt as LoaderCircle, y as Truck, yn as ChevronRight, z as Save, zn as ArrowUp, zt as FileText } from "./vendor-icons-B-B6KGMu.js";
-import { A as DEFAULT_CAROUSEL_ADS, Ct as compareByLastAccess, D as BUILTIN_CAROUSEL_IMAGES, Dt as isLojaOnlineAndOpen, M as resolveCarouselAdsFromConfigs, N as saveCarouselAdsCache, O as CAROUSEL_ADS_CONFIG_KEY, P as toFoodCarouselSlides, St as checkRegisteredAccountForPasswordReset, Tt as matchesLastAccessFilter, Y as writePersistentBootstrapCache, _ as BirthDateAgeFields, at as EMPTY_MAINTENANCE_CONFIG, bt as ACCOUNT_NOT_FOUND_FOR_RESET_MSG, ct as normalizePlainText, f as AddressPinMap, i as stopLojaOrderBellAlert, j as compressCarouselImageFile, m as geocodeBrazilianAddressClient, n as playLojaRestaurantBellTest, o as downloadTermsPdf, ot as buildActiveRegionGroups, p as CepAddressInput, tt as saveMaintenanceConfigFirestore, v as PasswordInput, wt as getLastAccessInfo, xt as PASSWORD_RESET_LINK_SENT_MSG, yt as subscribeOnlineDriversFirestore } from "./vite-entry-2yETGqZY.js";
+import { A as DEFAULT_CAROUSEL_ADS, Ct as compareByLastAccess, D as BUILTIN_CAROUSEL_IMAGES, Dt as isLojaOnlineAndOpen, M as resolveCarouselAdsFromConfigs, N as saveCarouselAdsCache, O as CAROUSEL_ADS_CONFIG_KEY, P as toFoodCarouselSlides, St as checkRegisteredAccountForPasswordReset, Tt as matchesLastAccessFilter, Y as writePersistentBootstrapCache, _ as BirthDateAgeFields, at as EMPTY_MAINTENANCE_CONFIG, bt as ACCOUNT_NOT_FOUND_FOR_RESET_MSG, ct as normalizePlainText, f as AddressPinMap, i as stopLojaOrderBellAlert, j as compressCarouselImageFile, m as geocodeBrazilianAddressClient, n as playLojaRestaurantBellTest, o as downloadTermsPdf, ot as buildActiveRegionGroups, p as CepAddressInput, tt as saveMaintenanceConfigFirestore, v as PasswordInput, wt as getLastAccessInfo, xt as PASSWORD_RESET_LINK_SENT_MSG, yt as subscribeOnlineDriversFirestore } from "./vite-entry-Brf_4xiY.js";
 import { o as stopDriverAlert, t as playDriverAlertTest } from "./driverAlertAudio-BE4UwDDS.js";
 import { t as QRCodeSVG } from "./esm-BikYdzeE.js";
 import { t as ClienteAvatar } from "./ClienteAvatar-B_3KZdsG.js";
-import { $n as parseTimestampToMs, A as DRIVER_VEHICLE_OPTIONS, An as parseCaixaResetAtIso, At as getCaixaProfitAdjustmentCents, Cn as normalizeOptionalCoverageKm, Ct as formatOrderStatusLabel, Dn as parseAtendimentoSaldoMovs, Et as fromCents, Fn as parseGfoodPlatformRules, Ft as getEffectiveDriverMaxKm, G as SOCIO_PERMISSION_TABS, Gn as validateStrongPassword, Gt as getPedidoRefundEligibility, Hn as validateAdultBirthDate, Ht as getPedidoCaixaInflowCents, In as parseGiftCardsBtm, It as getEffectiveLojaCoverageKm, J as TERMS_CONFIG_KEY_CLIENTE, Jn as getEffectiveDriverStatus, K as STORE_CATEGORY_PRESETS, Lt as getEffectiveLojaDispatchRadiusKm, Mt as getDevolucaoNetProfitImpactCents, N as LEGACY_ATENDIMENTOS_TABS, On as parseCaixaAjusteFinanceiro, Ot as generateRandomBtmPixKey, Pn as parseDriverVehicleChangeRequests, Pt as getDriverVehicleDisplayLabel, Qn as isValidNonZeroCoords, Qt as haversineKm, Rt as getLojaDeliverySwitchCooldown, Sn as normalizeDriverVehicleType, Tn as normalizeVehicleCoverageKm, U as MARKETING_PROMOCOES_TABS, Un as validateMercadoPagoPublicKeyInput, Ut as getPedidoCashDueCents, Vn as toCents, Vt as getPedidoAdmFinalizacaoInfo, Wn as validateMercadoPagoTokenInput, Wt as getPedidoEffectiveTotalCents, X as TERMS_CONFIG_KEY_LOJA, Xn as isDriverHeartbeatFresh, Xt as getVehicleMaxKm, Y as TERMS_CONFIG_KEY_ENTREGADOR, Yn as hasRealDriverGpsCoords, Zn as isLegacyStorePlaceholderCoords, _ as BTMFOOD_TERMO_LOJA, _t as formatCaixaMovimentacaoTipoLabel, bn as maskCpf, bt as formatDateTime, cn as isPedidoConfirmedPaid, dn as isPedidoRevenueRealized, et as auditOrderFinancialSplit, g as BTMFOOD_TERMO_ENTREGADOR, gt as formatCaixaFormaFromPedido, h as BTMFOOD_TERMO_CLIENTE, ht as formatBRL, i as ALEGRE_ES_CENTER, jn as parseCaixaResetAtMs, kn as parseCaixaMovimentacoes, ln as isPedidoDriverCashPending, nn as isEmailLikePixKey, pn as isSameDay, pt as didPedidoReceiveOnlinePayment, qn as formatGpsElapsed, qt as getPlatformPixConfig, t as ADM_SIDEBAR_TABS, ut as computeCaixaFinancialSnapshot, v as CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY, w as DEFAULT_TRANSITO_MENSAGENS, wt as formatTermsClausesForEditor, xn as maskCpfOrCnpj } from "./btm-CSfxSWuV.js";
+import { An as parseGfoodPlatformRules, Bn as validateStrongPassword, Bt as getPedidoRefundEligibility, C as DEFAULT_TRANSITO_MENSAGENS, Cn as parseCaixaAjusteFinanceiro, Ct as fromCents, Dt as getCaixaProfitAdjustmentCents, En as parseCaixaResetAtMs, Gn as isDriverHeartbeatFresh, Gt as getVehicleMaxKm, Hn as formatGpsElapsed, Ht as getPlatformPixConfig, In as toCents, It as getPedidoAdmFinalizacaoInfo, J as TERMS_CONFIG_KEY_LOJA, Jn as parseTimestampToMs, K as TERMS_CONFIG_KEY_CLIENTE, Kn as isLegacyStorePlaceholderCoords, Ln as validateAdultBirthDate, Lt as getPedidoCaixaInflowCents, M as LEGACY_ATENDIMENTOS_TABS, Mt as getEffectiveDriverMaxKm, Nt as getEffectiveLojaCoverageKm, Pt as getEffectiveLojaDispatchRadiusKm, Q as auditOrderFinancialSplit, Rn as validateMercadoPagoPublicKeyInput, Rt as getPedidoCashDueCents, Sn as parseAtendimentoSaldoMovs, Tn as parseCaixaResetAtIso, Tt as generateRandomBtmPixKey, U as SOCIO_PERMISSION_TABS, Un as getEffectiveDriverStatus, V as MARKETING_PROMOCOES_TABS, W as STORE_CATEGORY_PRESETS, Wn as hasRealDriverGpsCoords, Zt as isEmailLikePixKey, _ as CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY, _n as normalizeDriverVehicleType, bn as normalizeVehicleCoverageKm, bt as formatOrderStatusLabel, cn as isSameDay, ct as computeCaixaFinancialSnapshot, dt as didPedidoReceiveOnlinePayment, g as BTMFOOD_TERMO_LOJA, gn as maskCpfOrCnpj, h as BTMFOOD_TERMO_ENTREGADOR, hn as maskCpf, ht as formatCaixaMovimentacaoTipoLabel, in as isPedidoDriverCashPending, jn as parseGiftCardsBtm, jt as getDriverVehicleDisplayLabel, k as DRIVER_VEHICLE_OPTIONS, kn as parseDriverVehicleChangeRequests, kt as getDevolucaoNetProfitImpactCents, m as BTMFOOD_TERMO_CLIENTE, mt as formatCaixaFormaFromPedido, on as isPedidoRevenueRealized, pt as formatBRL, q as TERMS_CONFIG_KEY_ENTREGADOR, qn as isValidNonZeroCoords, qt as haversineKm, r as ALEGRE_ES_CENTER, rn as isPedidoConfirmedPaid, t as ADM_SIDEBAR_TABS, vn as normalizeOptionalCoverageKm, vt as formatDateTime, wn as parseCaixaMovimentacoes, xt as formatTermsClausesForEditor, zn as validateMercadoPagoTokenInput, zt as getPedidoEffectiveTotalCents } from "./btm-D1s5ern6.js";
 import { t as require_jsx_runtime } from "./vendor-react-B3BQJ535.js";
 import { t as __vitePreload } from "./preload-helper-BhofnfyO.js";
 import { H as sendPasswordResetEmail } from "./vendor-firebase-wIoBt0Tk.js";
-import { o as auth } from "./firebase-Ck3_xIuj.js";
+import { o as auth } from "./firebase-BUy6QGqZ.js";
 import { a as useAdvancedMarkerRef, i as RenderingType, n as InfoWindow, o as useMap, r as Map$2, t as AdvancedMarker, u as useMapsLibrary } from "./vendor-maps-Dv6Bfzvf.js";
 // src/assets/images/adm_mobile_bg_1798078834800.jpg
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
@@ -469,7 +469,7 @@ var AdmCadastrosTab = ({ data, lockedCity, presenceNowMs, canDeleteClientePhoto 
 		try {
 			const oldPhotoUrl = target.photoUrl.trim();
 			if (/^https:\/\/firebasestorage\.googleapis\.com\//i.test(oldPhotoUrl) || /^https:\/\/storage\.googleapis\.com\//i.test(oldPhotoUrl) || /^https:\/\/[^/]*\.firebasestorage\.app\//i.test(oldPhotoUrl) || /^gs:\/\//i.test(oldPhotoUrl)) try {
-				const [{ getStorage, ref, deleteObject }, { app }] = await Promise.all([__vitePreload(() => import("./vendor-firebase-wIoBt0Tk.js").then((n) => n.t), __vite__mapDeps([0,1])), __vitePreload(() => import("./firebase-Ck3_xIuj.js").then((n) => n.l), __vite__mapDeps([2,1,0,3]))]);
+				const [{ getStorage, ref, deleteObject }, { app }] = await Promise.all([__vitePreload(() => import("./vendor-firebase-wIoBt0Tk.js").then((n) => n.t), __vite__mapDeps([0,1])), __vitePreload(() => import("./firebase-BUy6QGqZ.js").then((n) => n.l), __vite__mapDeps([2,1,0,3]))]);
 				await deleteObject(ref(getStorage(app), oldPhotoUrl));
 			} catch (storageErr) {
 				const code = typeof storageErr === "object" && storageErr !== null && "code" in storageErr ? String(storageErr.code ?? "") : "";
@@ -878,9 +878,7 @@ var AdmCadastrosTab = ({ data, lockedCity, presenceNowMs, canDeleteClientePhoto 
 										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 											className: "font-bold text-slate-900 mt-1",
 											children: [
-												selectedProfile.loja.usaEntregadorProprio ? "Entregador Próprio" : "Entregador BTMFood",
-												" ",
-												"· ",
+												"Entregador BTMFood · ",
 												selectedProfile.loja.comissaoPct || "5",
 												"%"
 											]
@@ -9037,15 +9035,15 @@ var AdmCaixaTab = ({ data, admNome, isWorking, isMainAdmin, apiFetch, runAdmCall
 											children: [
 												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
 													className: "py-2.5 px-3 font-extrabold text-slate-900",
-													children: "Entrega Própria / Retirada"
+													children: "Retirada / Histórico antigo"
 												}),
 												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
 													className: "py-2.5 px-3 font-bold text-slate-800",
-													children: "Frete 100% Loja"
+													children: "Sem frete App"
 												}),
 												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
 													className: "py-2.5 px-3 text-slate-700 font-mono-num text-[11px]",
-													children: "Taxa App incide sobre Subtotal · Frete Próprio 100% da Loja"
+													children: "Taxa App incide sobre Subtotal · Pedidos novos sempre via entregador do App"
 												}),
 												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
 													className: "py-2.5 px-3 text-slate-600 text-[11px]",
@@ -19390,7 +19388,7 @@ var AdmApp = ({ data, busy, admNome, customSession, apiFetch, menuSignal, autoMo
 									estado: newLoja.estado.trim().toUpperCase(),
 									chavePix: newLoja.chavePix.trim(),
 									comissaoPct: Number(newLoja.comissaoPct) || 5,
-									usaEntregadorProprio: newLoja.categoria === "Água e Gás" ? true : newLoja.usaEntregadorProprio,
+									usaEntregadorProprio: false,
 									planoMensalista: newLoja.planoMensalista,
 									...resolvedCoords ? {
 										lat: resolvedCoords.lat,
@@ -19456,11 +19454,7 @@ var AdmApp = ({ data, busy, admNome, customSession, apiFetch, menuSignal, autoMo
 											const nextCat = e.target.value;
 											setNewLoja((f) => ({
 												...f,
-												categoria: nextCat,
-												...nextCat === "Água e Gás" ? {
-													usaEntregadorProprio: true,
-													comissaoPct: "4.9"
-												} : {}
+												categoria: nextCat
 											}));
 										},
 										className: "w-full h-9 px-2.5 rounded-lg border border-slate-200 text-xs bg-white",
@@ -19635,21 +19629,9 @@ var AdmApp = ({ data, busy, admNome, customSession, apiFetch, menuSignal, autoMo
 									onChange: (coords) => setNewLojaPinCoords(coords)
 								})
 							}),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 								className: "flex flex-wrap gap-4 pt-1 text-xs font-bold text-slate-700",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-									className: "inline-flex items-center gap-2 cursor-pointer",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-										type: "checkbox",
-										checked: newLoja.categoria === "Água e Gás" ? true : newLoja.usaEntregadorProprio,
-										disabled: newLoja.categoria === "Água e Gás",
-										onChange: (e) => setNewLoja((f) => ({
-											...f,
-											usaEntregadorProprio: e.target.checked
-										})),
-										className: "accent-[#FF6A00]"
-									}), newLoja.categoria === "Água e Gás" ? "Entrega própria obrigatória (Água e Gás · comissão 4,5%)" : "Usa entregador próprio"]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
 									className: "inline-flex items-center gap-2 cursor-pointer",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 										type: "checkbox",
@@ -19660,7 +19642,7 @@ var AdmApp = ({ data, busy, admNome, customSession, apiFetch, menuSignal, autoMo
 										})),
 										className: "accent-[#FF6A00]"
 									}), "Plano Mensalista"]
-								})]
+								})
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "submit",
@@ -19715,25 +19697,6 @@ var AdmApp = ({ data, busy, admNome, customSession, apiFetch, menuSignal, autoMo
 										className: "w-full h-10 px-3.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-left text-xs font-bold text-slate-800 flex items-center gap-2 cursor-pointer",
 										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyRound, { className: "w-4 h-4 text-[#FF6A00]" }), "Gerar senha provisória para o lojista"]
 									}),
-									(() => {
-										const deliveryCooldown = getLojaDeliverySwitchCooldown(activeGearLoja);
-										return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-											type: "button",
-											disabled: isWorking,
-											onClick: () => void runAdmCall(() => apiFetch(`/api/lojas/${activeGearLoja.id}/zerar-trava-entrega`, { method: "POST" }), `Troca de entrega liberada para a loja ${activeGearLoja.nome}! A loja já pode alterar o modo de entrega novamente.`),
-											className: `w-full min-h-[42px] py-2 px-3.5 rounded-lg border text-left text-xs font-bold flex items-center justify-between gap-2 cursor-pointer ${deliveryCooldown.locked ? "border-[#FF6A00] bg-[#FFF5EE] hover:bg-[#FFE8D6] text-[#CC4E00]" : "border-slate-200 hover:bg-slate-50 text-slate-800"}`,
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-												className: "flex items-center gap-2 min-w-0",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LockOpen, { className: "w-4 h-4 text-[#FF6A00] shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-													className: "truncate",
-													children: "Liberar troca de entrega"
-												})]
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: `text-[10px] font-extrabold px-2 py-0.5 rounded-md shrink-0 font-mono-num ${deliveryCooldown.locked ? "bg-[#FF6A00] text-white" : "bg-emerald-100 text-emerald-700"}`,
-												children: deliveryCooldown.locked ? deliveryCooldown.requiresAdmRelease ? "Aguardando liberação" : `Faltam ${deliveryCooldown.remainingLabel}` : "Liberada"
-											})]
-										});
-									})(),
 									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 										type: "button",
 										onClick: () => {

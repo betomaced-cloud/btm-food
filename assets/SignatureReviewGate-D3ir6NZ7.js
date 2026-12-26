@@ -1,7 +1,7 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
 import { Jt as Download, Kn as require_react, V as RefreshCw, b as TriangleAlert, gn as CircleCheck, gt as LogOut, un as Clock, v as Upload, zt as FileText } from "./vendor-icons-B-B6KGMu.js";
-import { Pt as getDriverVehicleDisplayLabel } from "./btm-CSfxSWuV.js";
-import { o as downloadTermsPdf, s as readValidatedUploadFile } from "./vite-entry-2yETGqZY.js";
+import { jt as getDriverVehicleDisplayLabel } from "./btm-D1s5ern6.js";
+import { o as downloadTermsPdf, s as readValidatedUploadFile } from "./vite-entry-Brf_4xiY.js";
 import { t as require_jsx_runtime } from "./vendor-react-B3BQJ535.js";
 // src/components/SignatureReviewGate.tsx
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);

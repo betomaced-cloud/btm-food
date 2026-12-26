@@ -347,7 +347,7 @@ const PORTAL_ENTRIES: (PortalEntryMeta & {
     loginTitle: 'BTM Para seus Negócios',
     loginBadge: 'BTM PARA SEUS NEGÓCIOS',
     loginDescription:
-      'Receba novos pedidos em tempo real, configure seu cardápio e gerencie entregadores próprios ou do app.',
+      'Receba novos pedidos em tempo real, configure seu cardápio e acompanhe as entregas feitas pelos entregadores do app.',
     loginButton: 'Entrar no BTM Para seus Negócios',
     headerLabel: '',
     appIconUrl: BTMFOOD_ICON_LOJA_URL,
@@ -7670,7 +7670,7 @@ const BtmfoodWorkspace: React.FC = () => {
                             {signupForm.categoria === 'Supermercado' && (
                               <>
                                 <strong className="text-[#FF6A00]">Supermercado:</strong>{' '}
-                                mantém o controle de peso automático (limite de 7 kg com entregador do app ou limite livre com entregador próprio).
+                                mantém o controle de peso automático (limite de 7 kg para entregas com entregador do app).
                               </>
                             )}
                             {signupForm.categoria === 'Farmácia' && (
@@ -7681,8 +7681,8 @@ const BtmfoodWorkspace: React.FC = () => {
                             )}
                             {signupForm.categoria === 'Água e Gás' && (
                               <>
-                                <strong className="text-emerald-700">Água e Gás (Entrega Própria):</strong>{' '}
-                                o app apenas repassa o pedido para a loja e <strong>não usa entregador do app</strong>. A entrega é feita pelo entregador da própria loja, você define sua taxa de entrega (valor fixo R$ ou %) no painel da loja e o app cobra apenas <strong>4,5% de comissão</strong> sobre a venda.
+                                <strong className="text-[#FF6A00]">Água e Gás:</strong>{' '}
+                                todas as entregas são feitas pelos entregadores do app, com a taxa de entrega padrão calculada automaticamente no checkout.
                               </>
                             )}
                           </div>

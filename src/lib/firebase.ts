@@ -179,7 +179,29 @@ export function handleFirestoreError(
 ): never {
   const errInfo = buildFirestoreErrorInfo(error, operationType, path);
   console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const rawMsg = String(errInfo.error || '').toLowerCase();
+  if (
+    rawMsg.includes('permission') ||
+    rawMsg.includes('insufficient') ||
+    rawMsg.includes('permission_denied')
+  ) {
+    throw new Error(
+      'Sem permissão para salvar estes dados agora. Saia da conta e entre novamente ou fale com o administrador.'
+    );
+  }
+  if (rawMsg.includes('quota')) {
+    throw new Error(
+      'Limite temporário de uso do servidor atingido. Tente novamente mais tarde.'
+    );
+  }
+  if (rawMsg.includes('unavailable') || rawMsg.includes('offline') || rawMsg.includes('network')) {
+    throw new Error(
+      'Sem conexão com o servidor no momento. Verifique sua internet e tente novamente.'
+    );
+  }
+  throw new Error(
+    'Não foi possível salvar agora. Verifique sua conexão e tente novamente.'
+  );
 }
 
 async function probeFirestoreRestReachability(): Promise<
