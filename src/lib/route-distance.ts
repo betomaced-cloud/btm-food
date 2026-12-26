@@ -3,6 +3,11 @@
 // e em modo estático puro utiliza roteamento rodoviário OSRM com cache, deduplicação e trava de erros.
 
 import { isBackendApiUnavailable } from './runtime-mode.ts';
+import {
+  decodePolyline6,
+  encodePolyline6,
+  simplifyPolylineForStorage,
+} from './paved-route-selector.ts';
 
 export interface RouteLatLng {
   lat: number;
@@ -404,4 +409,168 @@ export function getCachedStoreRouteDistance(
   if (!hit) return null;
   if (Date.now() - hit.calculatedAt > CLIENT_CACHE_TTL_MS) return null;
   return hit;
+}
+
+export interface ExactDeliveryRoute {
+  distanceKm: number;
+  durationMin: number | null;
+  polyline6: string;
+  coordinates: [number, number][];
+  source: 'osrm_direct';
+  calculatedAt: number;
+}
+
+const exactRouteClientCache = new Map<string, ExactDeliveryRoute>();
+
+/**
+ * Busca a rota rodoviária EXATA padrão (OSRM driving, sem desviar por asfalto e sem Valhalla)
+ * retornando distância + duração + polilinha compacta (`polyline6`).
+ * Usada tanto no cálculo do frete quanto ao aceitar o pedido (perna motoboy -> loja),
+ * garantindo que frete e desenho no mapa sejam sempre a mesma rota.
+ */
+export async function fetchExactDeliveryRoute(
+  origin: RouteLatLng,
+  destination: RouteLatLng,
+  signal?: AbortSignal
+): Promise<ExactDeliveryRoute | null> {
+  if (
+    !isValidRouteCoord(origin.lat, origin.lng) ||
+    !isValidRouteCoord(destination.lat, destination.lng)
+  ) {
+    return null;
+  }
+
+  const now = Date.now();
+  if (
+    Math.abs(origin.lat - destination.lat) < 0.00012 &&
+    Math.abs(origin.lng - destination.lng) < 0.00012
+  ) {
+    const pts: [number, number][] = [
+      [origin.lng, origin.lat],
+      [destination.lng, destination.lat],
+    ];
+    return {
+      distanceKm: 0.1,
+      durationMin: 1,
+      polyline6: encodePolyline6(pts),
+      coordinates: pts,
+      source: 'osrm_direct',
+      calculatedAt: now,
+    };
+  }
+
+  const key = `exact:${buildRouteCacheKey(origin, destination)}`;
+  const cached = exactRouteClientCache.get(key);
+  if (cached && now - cached.calculatedAt < CLIENT_CACHE_TTL_MS) {
+    return cached;
+  }
+
+  // 1) Tenta o proxy server-side /api/rotas/rota
+  if (!isBackendApiUnavailable()) {
+    try {
+      const resp = await fetch('/api/rotas/rota', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          origin: { lat: origin.lat, lng: origin.lng },
+          destination: { lat: destination.lat, lng: destination.lng },
+        }),
+        signal,
+      });
+      const ct = resp.headers.get('content-type') || '';
+      if (resp.ok && ct.includes('application/json')) {
+        const json = (await resp.json()) as {
+          distanceKm?: unknown;
+          durationMin?: unknown;
+          polyline6?: unknown;
+        };
+        const dist = Number(json.distanceKm);
+        const poly = typeof json.polyline6 === 'string' ? json.polyline6 : '';
+        const coords = poly ? decodePolyline6(poly) : [];
+        if (Number.isFinite(dist) && dist >= 0 && coords.length >= 2) {
+          const entry: ExactDeliveryRoute = {
+            distanceKm: Math.round(Math.max(0, dist) * 100) / 100,
+            durationMin:
+              typeof json.durationMin === 'number' && Number.isFinite(json.durationMin)
+                ? json.durationMin
+                : null,
+            polyline6: poly,
+            coordinates: coords,
+            source: 'osrm_direct',
+            calculatedAt: Date.now(),
+          };
+          exactRouteClientCache.set(key, entry);
+          return entry;
+        }
+      }
+    } catch {
+      // cai para consulta direta OSRM (mesmo motor e mesmos parâmetros)
+    }
+  }
+
+  // 2) Fallback direto: OSRM driving padrão (mesma rota do servidor)
+  if (signal?.aborted) return null;
+  try {
+    const controller = new AbortController();
+    const timer =
+      typeof window !== 'undefined'
+        ? window.setTimeout(() => controller.abort(), 8000)
+        : setTimeout(() => controller.abort(), 8000);
+    if (signal) {
+      signal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+    const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng.toFixed(
+      6
+    )},${origin.lat.toFixed(6)};${destination.lng.toFixed(
+      6
+    )},${destination.lat.toFixed(6)}?overview=full&geometries=geojson&steps=false`;
+    const resp = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    if (typeof window !== 'undefined') window.clearTimeout(timer as number);
+    else clearTimeout(timer);
+
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as {
+      code?: string;
+      routes?: Array<{
+        distance?: number;
+        duration?: number;
+        geometry?: { coordinates?: [number, number][] };
+      }>;
+    };
+    const chosen = data.routes?.[0];
+    const rawCoords = chosen?.geometry?.coordinates;
+    const meters = Number(chosen?.distance);
+    if (
+      data.code !== 'Ok' ||
+      !chosen ||
+      !Array.isArray(rawCoords) ||
+      rawCoords.length < 2 ||
+      !Number.isFinite(meters) ||
+      meters < 0
+    ) {
+      return null;
+    }
+
+    const compact = simplifyPolylineForStorage(rawCoords, 600);
+    const secs = Number(chosen.duration);
+    const entry: ExactDeliveryRoute = {
+      distanceKm: roundKm(meters),
+      durationMin:
+        Number.isFinite(secs) && secs >= 0 ? Math.max(1, Math.round(secs / 60)) : null,
+      polyline6: encodePolyline6(compact),
+      coordinates: compact,
+      source: 'osrm_direct',
+      calculatedAt: Date.now(),
+    };
+    exactRouteClientCache.set(key, entry);
+    return entry;
+  } catch {
+    return null;
+  }
 }

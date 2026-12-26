@@ -1159,6 +1159,14 @@ export interface Pedido {
   destinoLat: number;
   destinoLng: number;
   distanciaKm: number;
+  rotaFretePolyline?: string;
+  rotaFreteDistanciaKm?: number;
+  rotaFreteDuracaoMin?: number | null;
+  rotaFreteOrigem?: string;
+  rotaColetaPolyline?: string;
+  rotaColetaDistanciaKm?: number | null;
+  rotaColetaDuracaoMin?: number | null;
+  rotaColetaOrigem?: string;
   recusadoPorIds: number[];
   itens: OrderItem[];
   subtotal: string;
@@ -1318,6 +1326,9 @@ export interface ClientPricingQuote {
   creditoAplicado: number;
   valorPagarFinal: number;
   distanciaKm: number;
+  rotaFretePolyline?: string;
+  rotaFreteDuracaoMin?: number | null;
+  rotaFreteOrigem?: string;
   kmExtras: number;
   foraAreaEntrega?: boolean;
   bloqueadoClimaEstradaChao?: boolean;

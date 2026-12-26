@@ -9297,14 +9297,17 @@ const BtmfoodWorkspace: React.FC = () => {
                 }}
                 onToggleLoja={handleToggleLoja}
                 onUpdateLojaConfig={async (id, payload) => {
-                  await runAction(
-                    () =>
-                      apiFetch(`/api/lojas/${id}`, {
-                        method: 'PATCH',
-                        body: JSON.stringify(payload),
-                      }),
-                    'Configuração da loja atualizada!'
-                  );
+                  setBusy(true);
+                  try {
+                    await apiFetch(`/api/lojas/${id}`, {
+                      method: 'PATCH',
+                      body: JSON.stringify(payload),
+                    });
+                    await refreshAll();
+                    notify('ok', 'Configuração da loja atualizada!');
+                  } finally {
+                    setBusy(false);
+                  }
                 }}
                 onVerifyEmailCode={handleVerifyEntityCode}
                 onResendEmailCode={handleResendEntityCode}
@@ -9612,6 +9615,15 @@ const BtmfoodWorkspace: React.FC = () => {
                   }
                   setBusy(true);
                   try {
+                    const acceptSnapshot = latestDataRef.current;
+                    const acceptDriverRec = acceptSnapshot?.entregadores.find(
+                      (e) => e.id === entregadorId
+                    );
+                    const acceptDriverCoords =
+                      lastLocalGpsRef.current ??
+                      (acceptDriverRec?.lat != null && acceptDriverRec?.lng != null
+                        ? { lat: acceptDriverRec.lat, lng: acceptDriverRec.lng }
+                        : null);
                     const updated = await apiFetch<Pedido>(
                       `/api/pedidos/${pedidoId}/status`,
                       {
@@ -9620,6 +9632,12 @@ const BtmfoodWorkspace: React.FC = () => {
                           status: 'EM_ENTREGA',
                           entregadorId,
                           origem: 'ENTREGADOR',
+                          ...(acceptDriverCoords
+                            ? {
+                                driverLat: acceptDriverCoords.lat,
+                                driverLng: acceptDriverCoords.lng,
+                              }
+                            : {}),
                         }),
                       }
                     );

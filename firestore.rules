@@ -532,6 +532,14 @@ service cloud.firestore {
         isOptStrLen(data, 'brindeEnviadoPor', 160) &&
         isOptStrLen(data, 'brindeFotoEntrega', 300000) &&
         isOptStrLen(data, 'brindeFotoEntregaEm', 64) &&
+        isOptStrLen(data, 'rotaFretePolyline', 60000) &&
+        isOptNumber(data, 'rotaFreteDistanciaKm') &&
+        isOptNumber(data, 'rotaFreteDuracaoMin') &&
+        isOptStrLen(data, 'rotaFreteOrigem', 40) &&
+        isOptStrLen(data, 'rotaColetaPolyline', 60000) &&
+        isOptNumber(data, 'rotaColetaDistanciaKm') &&
+        isOptNumber(data, 'rotaColetaDuracaoMin') &&
+        isOptStrLen(data, 'rotaColetaOrigem', 40) &&
         isOptListMax(data, 'itens', 100) &&
         isOptListMax(data, 'recusadoPorIds', 200) &&
         (data.status != 'AGUARDANDO_ENTREGADOR' || isOpenForAppDriver(data)) &&
@@ -590,6 +598,10 @@ service cloud.firestore {
         'cupomCodigo',
         'descontoCupom',
         'itens',
+        'rotaFretePolyline',
+        'rotaFreteDistanciaKm',
+        'rotaFreteDuracaoMin',
+        'rotaFreteOrigem',
         'createdAt'
       ]);
     }
@@ -1358,6 +1370,10 @@ service cloud.firestore {
                 'rotaBonusEntregador',
                 'rotaTrechoKm',
                 'rotaEconomiaApp',
+                'rotaColetaPolyline',
+                'rotaColetaDistanciaKm',
+                'rotaColetaDuracaoMin',
+                'rotaColetaOrigem',
                 'valorEntregador',
                 'valorApp',
                 'updatedAt'

@@ -52,6 +52,12 @@ import {
 } from '../lib/offline-map-packs.ts';
 import { isValidNonZeroCoords } from '../lib/geo-validation.ts';
 import { canDriverSeeCustomerName } from '../lib/delivery-pin.ts';
+import { getOfflineDeliveryPackage } from '../lib/offline-delivery-package.ts';
+import {
+  computePolylineLengthKm,
+  computeRemainingPolylineKm,
+  decodePolyline6,
+} from '../lib/paved-route-selector.ts';
 import {
   GPS_VOICE_CONFIG_EVENT,
   type GpsVoicePackConfig,
@@ -1301,7 +1307,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     toStoreKm: number | null;
     toCustomerKm: number | null;
     etaMin: number | null;
-    source: 'valhalla' | 'osrm' | 'cache' | 'fallback';
+    source: 'saved' | 'valhalla' | 'osrm' | 'cache' | 'fallback';
   }>({
     toStoreKm: null,
     toCustomerKm: null,
@@ -2066,6 +2072,9 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const storeKey = quantizeCoord(storePos);
   const customerKey = quantizeCoord(customerPos);
 
+  const savedFreightPolyline = pedido?.rotaFretePolyline ?? '';
+  const savedPickupPolyline = pedido?.rotaColetaPolyline ?? '';
+
   useEffect(() => {
     if (!pedido || !customerPos) {
       setActiveRouteCoords([]);
@@ -2075,42 +2084,181 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     }
 
     let cancelled = false;
+    const offlinePkg = getOfflineDeliveryPackage(pedido.id);
+    const freightPolyStr = savedFreightPolyline || offlinePkg?.rotaFretePolyline || '';
+    const pickupPolyStr = savedPickupPolyline || offlinePkg?.rotaColetaPolyline || '';
+
+    const savedFreightCoords = freightPolyStr ? decodePolyline6(freightPolyStr) : [];
+    const savedPickupCoords = pickupPolyStr ? decodePolyline6(pickupPolyStr) : [];
+    const hasSavedFreight = savedFreightCoords.length >= 2;
+    const hasSavedPickup = savedPickupCoords.length >= 2;
+
+    const freightTotalKm =
+      typeof pedido.rotaFreteDistanciaKm === 'number' &&
+      Number.isFinite(pedido.rotaFreteDistanciaKm) &&
+      pedido.rotaFreteDistanciaKm > 0
+        ? pedido.rotaFreteDistanciaKm
+        : typeof pedido.distanciaKm === 'number' &&
+          Number.isFinite(pedido.distanciaKm) &&
+          pedido.distanciaKm > 0
+        ? pedido.distanciaKm
+        : hasSavedFreight
+        ? computePolylineLengthKm(savedFreightCoords)
+        : 0;
+    const freightTotalMin =
+      typeof pedido.rotaFreteDuracaoMin === 'number' &&
+      Number.isFinite(pedido.rotaFreteDuracaoMin) &&
+      pedido.rotaFreteDuracaoMin > 0
+        ? pedido.rotaFreteDuracaoMin
+        : typeof offlinePkg?.rotaFreteDuracaoMin === 'number' &&
+          Number.isFinite(offlinePkg.rotaFreteDuracaoMin) &&
+          offlinePkg.rotaFreteDuracaoMin > 0
+        ? offlinePkg.rotaFreteDuracaoMin
+        : null;
+
+    const pickupTotalKm =
+      typeof pedido.rotaColetaDistanciaKm === 'number' &&
+      Number.isFinite(pedido.rotaColetaDistanciaKm) &&
+      pedido.rotaColetaDistanciaKm > 0
+        ? pedido.rotaColetaDistanciaKm
+        : typeof offlinePkg?.rotaColetaDistanciaKm === 'number' &&
+          Number.isFinite(offlinePkg.rotaColetaDistanciaKm) &&
+          offlinePkg.rotaColetaDistanciaKm > 0
+        ? offlinePkg.rotaColetaDistanciaKm
+        : hasSavedPickup
+        ? computePolylineLengthKm(savedPickupCoords)
+        : 0;
+    const pickupTotalMin =
+      typeof pedido.rotaColetaDuracaoMin === 'number' &&
+      Number.isFinite(pedido.rotaColetaDuracaoMin) &&
+      pedido.rotaColetaDuracaoMin > 0
+        ? pedido.rotaColetaDuracaoMin
+        : typeof offlinePkg?.rotaColetaDuracaoMin === 'number' &&
+          Number.isFinite(offlinePkg.rotaColetaDuracaoMin) &&
+          offlinePkg.rotaColetaDuracaoMin > 0
+        ? offlinePkg.rotaColetaDuracaoMin
+        : null;
+
+    const buildSavedSteps = (
+      coords: [number, number][],
+      distanceKm: number,
+      label: string
+    ): RouteNavigationStep[] => [
+      {
+        instruction: label,
+        roadName: '',
+        maneuverType: 'depart',
+        modifier: 'straight',
+        distanceMeters: Math.round(Math.max(0, distanceKm) * 1000),
+        location: coords[0],
+      },
+      {
+        instruction: 'Você chegou ao destino',
+        roadName: '',
+        maneuverType: 'arrive',
+        modifier: 'straight',
+        distanceMeters: 0,
+        location: coords[coords.length - 1],
+      },
+    ];
+
+    const calcRemainingFromSaved = (
+      coords: [number, number][],
+      totalKm: number,
+      totalMin: number | null,
+      nearStartThresholdKm: number
+    ) => {
+      const startPt = coords[0];
+      const distFromStart = haversineKm(
+        driverPos.lat,
+        driverPos.lng,
+        startPt[1],
+        startPt[0]
+      );
+      const remainingKm =
+        distFromStart <= nearStartThresholdKm && totalKm > 0
+          ? totalKm
+          : Math.min(
+              totalKm > 0 ? totalKm : Infinity,
+              computeRemainingPolylineKm(coords, driverPos)
+            );
+      const safeKm = Number.isFinite(remainingKm) ? remainingKm : totalKm;
+      const etaMin =
+        totalMin !== null && totalKm > 0
+          ? Math.max(1, Math.round(totalMin * Math.min(1, safeKm / totalKm)))
+          : Math.max(1, Math.round(safeKm * 2.8));
+      return { remainingKm: safeKm, etaMin };
+    };
 
     const loadRoutes = async () => {
       if (goingToStore && storePos) {
-        const [legStore, legCustomer] = await Promise.all([
-          fetchOrLoadCachedRoute({
-            cacheKey: `pedido_${pedido.id}_to_store`,
-            origin: driverPos,
-            destination: storePos,
-            isOnline,
-          }),
-          fetchOrLoadCachedRoute({
-            cacheKey: `pedido_${pedido.id}_store_to_customer`,
-            origin: storePos,
-            destination: customerPos,
-            isOnline,
-          }),
-        ]);
-        if (cancelled) return;
-        setActiveRouteCoords(legStore.coordinates);
-        setNextRouteCoords(legCustomer.coordinates);
-        setActiveRouteSteps(legStore.steps);
-        setRouteMetrics({
-          toStoreKm: legStore.distanceKm,
-          toCustomerKm: legCustomer.distanceKm,
-          etaMin: legStore.durationMin,
-          source: legStore.source,
-        });
-      } else {
-        const legCustomer = await fetchOrLoadCachedRoute({
-          cacheKey: `pedido_${pedido.id}_to_customer`,
-          origin: driverPos,
-          destination: customerPos,
-          isOnline,
-        });
+        // Se ambas as pernas estão salvas no pedido, desenha direto sem recalcular em nenhum roteador
+        const pickupTask = hasSavedPickup
+          ? Promise.resolve(null)
+          : fetchOrLoadCachedRoute({
+              cacheKey: `pedido_${pedido.id}_to_store`,
+              origin: driverPos,
+              destination: storePos,
+              isOnline,
+              avoidDirtRoads: false,
+            });
+        const freightTask = hasSavedFreight
+          ? Promise.resolve(null)
+          : fetchOrLoadCachedRoute({
+              cacheKey: `pedido_${pedido.id}_store_to_customer`,
+              origin: storePos,
+              destination: customerPos,
+              isOnline,
+              avoidDirtRoads: false,
+            });
+
+        const [legStore, legCustomer] = await Promise.all([pickupTask, freightTask]);
         if (cancelled) return;
 
+        if (hasSavedPickup) {
+          const { remainingKm, etaMin } = calcRemainingFromSaved(
+            savedPickupCoords,
+            pickupTotalKm,
+            pickupTotalMin,
+            0.15
+          );
+          setActiveRouteCoords(savedPickupCoords);
+          setActiveRouteSteps(
+            buildSavedSteps(
+              savedPickupCoords,
+              remainingKm,
+              'Siga a rota até a loja'
+            )
+          );
+          setNextRouteCoords(
+            hasSavedFreight ? savedFreightCoords : legCustomer?.coordinates ?? []
+          );
+          setRouteMetrics({
+            toStoreKm: remainingKm,
+            toCustomerKm:
+              freightTotalKm > 0
+                ? freightTotalKm
+                : legCustomer?.distanceKm ?? null,
+            etaMin,
+            source: 'saved',
+          });
+        } else if (legStore) {
+          setActiveRouteCoords(legStore.coordinates);
+          setActiveRouteSteps(legStore.steps);
+          setNextRouteCoords(
+            hasSavedFreight ? savedFreightCoords : legCustomer?.coordinates ?? []
+          );
+          setRouteMetrics({
+            toStoreKm: legStore.distanceKm,
+            toCustomerKm:
+              freightTotalKm > 0
+                ? freightTotalKm
+                : legCustomer?.distanceKm ?? null,
+            etaMin: legStore.durationMin,
+            source: legStore.source,
+          });
+        }
+      } else {
         // Em rota múltipla (2 ou 3 pedidos), traça também o preview pontilhado até as próximas paradas
         const upcomingChain: [number, number][] = [];
         const currentStops = batchStopsRef.current;
@@ -2130,6 +2278,42 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           }
         }
 
+        if (hasSavedFreight) {
+          if (cancelled) return;
+          const { remainingKm, etaMin } = calcRemainingFromSaved(
+            savedFreightCoords,
+            freightTotalKm,
+            freightTotalMin,
+            0.25
+          );
+          setActiveRouteCoords(savedFreightCoords);
+          setNextRouteCoords(upcomingChain);
+          setActiveRouteSteps(
+            buildSavedSteps(
+              savedFreightCoords,
+              remainingKm,
+              'Siga a rota salva até o cliente'
+            )
+          );
+          setRouteMetrics({
+            toStoreKm: null,
+            toCustomerKm: remainingKm,
+            etaMin,
+            source: 'saved',
+          });
+          return;
+        }
+
+        // Pedido legado sem rota salva: usa o mesmo motor direto OSRM do frete
+        const legCustomer = await fetchOrLoadCachedRoute({
+          cacheKey: `pedido_${pedido.id}_to_customer`,
+          origin: driverPos,
+          destination: customerPos,
+          isOnline,
+          avoidDirtRoads: false,
+        });
+        if (cancelled) return;
+
         setActiveRouteCoords(legCustomer.coordinates);
         setNextRouteCoords(upcomingChain);
         setActiveRouteSteps(legCustomer.steps);
@@ -2148,6 +2332,8 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     };
   }, [
     pedido?.id,
+    savedFreightPolyline,
+    savedPickupPolyline,
     goingToStore,
     driverKey,
     storeKey,
@@ -2197,6 +2383,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           origin: driverPos,
           destination: { lat: customDest.lat, lng: customDest.lng },
           isOnline,
+          avoidDirtRoads: true,
         });
         if (cancelled) return;
         setCustomRouteCoords(res.coordinates);
@@ -2376,6 +2563,24 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   }, [routeMetrics.toStoreKm, driverPos, storePos]);
 
   const distAteClienteKm = useMemo(() => {
+    const freightKm =
+      pedido &&
+      typeof pedido.distanciaKm === 'number' &&
+      Number.isFinite(pedido.distanciaKm) &&
+      pedido.distanciaKm > 0
+        ? pedido.distanciaKm
+        : null;
+    if (goingToStore && freightKm !== null) {
+      return freightKm;
+    }
+    if (
+      !goingToStore &&
+      freightKm !== null &&
+      storePos &&
+      haversineKm(driverPos.lat, driverPos.lng, storePos.lat, storePos.lng) <= 0.25
+    ) {
+      return freightKm;
+    }
     if (routeMetrics.toCustomerKm !== null) return routeMetrics.toCustomerKm;
     if (!customerPos) return null;
     if (goingToStore && storePos) {
@@ -2392,7 +2597,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
       customerPos.lat,
       customerPos.lng
     );
-  }, [routeMetrics.toCustomerKm, goingToStore, storePos, driverPos, customerPos]);
+  }, [pedido, routeMetrics.toCustomerKm, goingToStore, storePos, driverPos, customerPos]);
 
   const activeDistKm = customDest
     ? customRouteMetrics?.distanceKm ??

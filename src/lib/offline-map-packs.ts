@@ -1414,9 +1414,12 @@ export async function fetchOrLoadCachedRoute(params: {
   origin: { lat: number; lng: number };
   destination: { lat: number; lng: number };
   isOnline: boolean;
+  avoidDirtRoads?: boolean;
 }): Promise<CachedRouteResult> {
-  const { cacheKey, origin, destination, isOnline } = params;
-  const pavedCacheKey = `${cacheKey}_paved_v2`;
+  const { cacheKey, origin, destination, isOnline, avoidDirtRoads = true } = params;
+  const routeCacheKey = avoidDirtRoads
+    ? `${cacheKey}_paved_v2`
+    : `${cacheKey}_direct_v1`;
   const directKm = haversineKm(
     origin.lat,
     origin.lng,
@@ -1424,10 +1427,13 @@ export async function fetchOrLoadCachedRoute(params: {
     destination.lng
   );
 
-  // 1) Tenta Valhalla primeiro: penaliza fortemente estradas de chão (surface unpaved/dirt/gravel/ground/sand),
-  //    highway=track/path e tracktype ruim no cálculo real da rota, permitindo trecho de chão só se não houver
-  //    alternativa pavimentada ou no trechinho final do destino.
-  if (isOnline && (typeof navigator === 'undefined' || navigator.onLine)) {
+  // 1) Na navegação livre (avoidDirtRoads=true), tenta Valhalla primeiro penalizando estradas de chão.
+  //    Para pedidos aceitos (avoidDirtRoads=false), segue a rota padrão do frete sem desviar por asfalto.
+  if (
+    avoidDirtRoads &&
+    isOnline &&
+    (typeof navigator === 'undefined' || navigator.onLine)
+  ) {
     try {
       const controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), 5500);
@@ -1523,7 +1529,7 @@ export async function fetchOrLoadCachedRoute(params: {
           });
 
           void idbPut<StoredRouteRecord>(STORE_ROUTES, {
-            key: pavedCacheKey,
+            key: routeCacheKey,
             coordinates: coords,
             distanceKm,
             durationMin,
@@ -1546,7 +1552,7 @@ export async function fetchOrLoadCachedRoute(params: {
       // Valhalla indisponível ou timeout — cai para OSRM com seleção pavimentada
     }
 
-    // 2) Fallback online: OSRM real pelas ruas com alternativas e filtro anti-estrada-de-chão
+    // 2) OSRM pelas ruas: na navegação livre usa alternativas pavimentadas; no pedido aceito usa a rota direta padrão do frete
     try {
       const controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), 6000);
@@ -1554,7 +1560,9 @@ export async function fetchOrLoadCachedRoute(params: {
         6
       )},${origin.lat.toFixed(6)};${destination.lng.toFixed(
         6
-      )},${destination.lat.toFixed(6)}?overview=full&geometries=geojson&steps=true&alternatives=3`;
+      )},${destination.lat.toFixed(6)}?overview=full&geometries=geojson&steps=true${
+        avoidDirtRoads ? '&alternatives=3' : ''
+      }`;
       const res = await fetch(url, { signal: controller.signal });
       window.clearTimeout(timeout);
       if (res.ok) {
@@ -1583,9 +1591,11 @@ export async function fetchOrLoadCachedRoute(params: {
             }>;
           }>;
         };
-        const routeSelection = selectBestPavedOsrmRoute(json.routes ?? [], {
-          avoidDirtRoads: true,
-        });
+        const routeSelection = avoidDirtRoads
+          ? selectBestPavedOsrmRoute(json.routes ?? [], {
+              avoidDirtRoads: true,
+            })
+          : null;
         const first = routeSelection?.selectedRoute ?? json.routes?.[0];
         const coords = first?.geometry?.coordinates;
         if (Array.isArray(coords) && coords.length >= 2) {
@@ -1646,7 +1656,7 @@ export async function fetchOrLoadCachedRoute(params: {
             });
 
           void idbPut<StoredRouteRecord>(STORE_ROUTES, {
-            key: pavedCacheKey,
+            key: routeCacheKey,
             coordinates: coords,
             distanceKm,
             durationMin,
@@ -1670,10 +1680,11 @@ export async function fetchOrLoadCachedRoute(params: {
     }
   }
 
-  // Offline ou roteadores indisponíveis: tenta a rota pavimentada salva em IndexedDB (ou cache legado)
-  const cached =
-    (await idbGet<StoredRouteRecord>(STORE_ROUTES, pavedCacheKey)) ??
-    (await idbGet<StoredRouteRecord>(STORE_ROUTES, cacheKey));
+  // Offline ou roteadores indisponíveis: lê somente o cache compatível com o modo (direto x pavimentado)
+  const cached = avoidDirtRoads
+    ? (await idbGet<StoredRouteRecord>(STORE_ROUTES, routeCacheKey)) ??
+      (await idbGet<StoredRouteRecord>(STORE_ROUTES, cacheKey))
+    : await idbGet<StoredRouteRecord>(STORE_ROUTES, routeCacheKey);
   if (cached && Array.isArray(cached.coordinates) && cached.coordinates.length >= 2) {
     const trimmed = [...cached.coordinates];
     trimmed[0] = [origin.lng, origin.lat];
@@ -1717,9 +1728,11 @@ export async function prefetchDeliveryCorridorMapAndRoutes(params: {
   store: { lat: number; lng: number };
   customer: { lat: number; lng: number };
   driver?: { lat: number; lng: number } | null;
+  hasSavedFreight?: boolean;
+  hasSavedPickup?: boolean;
 }): Promise<{ tilesReady: number; routeCached: boolean }> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return { tilesReady: 0, routeCached: false };
+    return { tilesReady: 0, routeCached: Boolean(params.hasSavedFreight) };
   }
 
   const validCoord = (c?: { lat: number; lng: number } | null): c is { lat: number; lng: number } =>
@@ -1738,48 +1751,56 @@ export async function prefetchDeliveryCorridorMapAndRoutes(params: {
   if (validCoord(params.driver)) points.push(params.driver);
 
   if (points.length === 0) {
-    return { tilesReady: 0, routeCached: false };
+    return { tilesReady: 0, routeCached: Boolean(params.hasSavedFreight) };
   }
 
-  // 1. Pré-carrega e salva as rotas OSRM no IndexedDB com as mesmas chaves do EntregadorRunMap
-  let routeCached = false;
+  // 1. Se o pedido já traz a polilinha salva do frete/coleta, não recalcula outra rota.
+  //    Para pedidos legados sem polilinha salva, pré-carrega a mesma rota direta OSRM.
+  let routeCached = Boolean(params.hasSavedFreight && params.hasSavedPickup);
   try {
     const routeJobs: Promise<CachedRouteResult>[] = [];
-    if (validCoord(params.store) && validCoord(params.customer)) {
+    if (!params.hasSavedFreight && validCoord(params.store) && validCoord(params.customer)) {
       routeJobs.push(
         fetchOrLoadCachedRoute({
           cacheKey: `pedido_${params.pedidoId}_store_to_customer`,
           origin: params.store,
           destination: params.customer,
           isOnline: true,
+          avoidDirtRoads: false,
         }),
         fetchOrLoadCachedRoute({
           cacheKey: `pedido_${params.pedidoId}_to_customer`,
           origin: params.store,
           destination: params.customer,
           isOnline: true,
+          avoidDirtRoads: false,
         })
       );
     }
-    if (validCoord(params.driver) && validCoord(params.store)) {
+    if (!params.hasSavedPickup && validCoord(params.driver) && validCoord(params.store)) {
       routeJobs.push(
         fetchOrLoadCachedRoute({
           cacheKey: `pedido_${params.pedidoId}_to_store`,
           origin: params.driver,
           destination: params.store,
           isOnline: true,
+          avoidDirtRoads: false,
         })
       );
     }
     if (routeJobs.length > 0) {
       const results = await Promise.allSettled(routeJobs);
-      routeCached = results.some(
-        (r) =>
-          r.status === 'fulfilled' &&
-          (r.value.source === 'valhalla' ||
-            r.value.source === 'osrm' ||
-            r.value.source === 'cache')
-      );
+      routeCached =
+        routeCached ||
+        results.some(
+          (r) =>
+            r.status === 'fulfilled' &&
+            (r.value.source === 'valhalla' ||
+              r.value.source === 'osrm' ||
+              r.value.source === 'cache')
+        );
+    } else if (params.hasSavedFreight || params.hasSavedPickup) {
+      routeCached = true;
     }
   } catch {
     // continua com tiles mesmo se OSRM demorar

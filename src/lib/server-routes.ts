@@ -2,7 +2,10 @@
 // Utiliza a Google Maps Platform Routes API (computeRouteMatrix) via proxy server-side (evita CORS CF1 e APIs legadas):
 // https://developers.google.com/maps/documentation/routes/compute_route_matrix?utm_campaign=gmp_mcp_codeassist_v1_aistudio
 
-import { selectBestPavedOsrmRoute } from './paved-route-selector.ts';
+import {
+  encodePolyline6,
+  simplifyPolylineForStorage,
+} from './paved-route-selector.ts';
 
 export interface RouteCoord {
   lat: number;
@@ -18,9 +21,16 @@ export interface RouteDestinationInput {
 export interface RouteDistanceResult {
   distanceKm: number;
   durationMin: number | null;
-  source: 'google_routes' | 'osrm';
+  source: 'google_routes' | 'osrm' | 'osrm_direct';
   avoidedDirtRoad?: boolean;
   hasDirtRoadWarning?: boolean;
+}
+
+export interface ExactRouteResult {
+  distanceKm: number;
+  durationMin: number | null;
+  polyline6: string;
+  source: 'osrm_direct';
 }
 
 export interface RouteMatrixResponse {
@@ -276,68 +286,6 @@ async function queryOsrmTableBatch(
   }
 }
 
-async function queryOsrmPavedSingleRoute(
-  origin: RouteCoord,
-  destination: RouteCoord
-): Promise<RouteDistanceResult | null> {
-  const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng.toFixed(
-    6
-  )},${origin.lat.toFixed(6)};${destination.lng.toFixed(6)},${destination.lat.toFixed(
-    6
-  )}?overview=false&steps=true&alternatives=3`;
-
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    const response = await fetch(url, {
-      headers: {
-        'User-Agent': 'BTMFoodDelivery/1.0 (paved-route-distance)',
-        Accept: 'application/json',
-      },
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (!response.ok) return null;
-
-    const data = (await response.json()) as {
-      code?: string;
-      routes?: Array<{
-        distance?: number;
-        duration?: number;
-        legs?: Array<{
-          steps?: Array<{
-            name?: string;
-            ref?: string;
-            distance?: number;
-            duration?: number;
-          }>;
-        }>;
-      }>;
-    };
-    if (data.code !== 'Ok' || !Array.isArray(data.routes) || data.routes.length === 0) {
-      return null;
-    }
-
-    const picked = selectBestPavedOsrmRoute(data.routes, { avoidDirtRoads: true });
-    const chosen = picked?.selectedRoute ?? data.routes[0];
-    const meters = Number(chosen?.distance);
-    if (!Number.isFinite(meters) || meters < 0) return null;
-    const secs = Number(chosen?.duration);
-    const durationMin =
-      Number.isFinite(secs) && secs >= 0 ? Math.max(1, Math.round(secs / 60)) : null;
-
-    return {
-      distanceKm: roundDistanceKm(meters),
-      durationMin,
-      source: 'osrm',
-      avoidedDirtRoad: Boolean(picked?.avoidedDirtRoad),
-      hasDirtRoadWarning: Boolean(picked?.hasDirtRoadWarning),
-    };
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Calcula a distância REAL por rota rodoviária de 1 origem (cliente) para N destinos (lojas).
  * Cada loja é calculada separadamente com a própria latitude/longitude cadastrada.
@@ -456,6 +404,121 @@ export async function computeRouteDistancesMatrixServer(
   return { results, errors, quotaExceeded };
 }
 
+const exactRouteCache = new Map<string, { value: ExactRouteResult; expiresAt: number }>();
+
+function setBoundedExactRouteCache(
+  key: string,
+  entry: { value: ExactRouteResult; expiresAt: number }
+): void {
+  if (exactRouteCache.has(key)) {
+    exactRouteCache.delete(key);
+  } else if (exactRouteCache.size >= MAX_ROUTE_CACHE_ENTRIES) {
+    const oldestKey = exactRouteCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      exactRouteCache.delete(oldestKey);
+    }
+  }
+  exactRouteCache.set(key, entry);
+}
+
+/**
+ * Calcula a rota rodoviária EXATA padrão (sem desviar por asfalto e sem Valhalla)
+ * e retorna a distância, duração e polilinha compacta para ser salva junto com o pedido.
+ * Assim, o frete cobrado e o traçado desenhado no mapa são sempre a mesma rota.
+ */
+export async function computeExactDeliveryRouteServer(
+  origin: RouteCoord,
+  destination: RouteCoord
+): Promise<ExactRouteResult | null> {
+  if (
+    !isValidServerRouteCoord(origin.lat, origin.lng) ||
+    !isValidServerRouteCoord(destination.lat, destination.lng)
+  ) {
+    return null;
+  }
+
+  if (
+    Math.abs(origin.lat - destination.lat) < 0.00012 &&
+    Math.abs(origin.lng - destination.lng) < 0.00012
+  ) {
+    return {
+      distanceKm: 0.1,
+      durationMin: 1,
+      polyline6: encodePolyline6([
+        [origin.lng, origin.lat],
+        [destination.lng, destination.lat],
+      ]),
+      source: 'osrm_direct',
+    };
+  }
+
+  const cacheKey = `exact:${makePairCacheKey(origin, destination)}`;
+  const cached = exactRouteCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
+  const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng.toFixed(
+    6
+  )},${origin.lat.toFixed(6)};${destination.lng.toFixed(6)},${destination.lat.toFixed(
+    6
+  )}?overview=full&geometries=geojson&steps=false`;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const response = await fetch(url, {
+      headers: {
+        'User-Agent': 'BTMFoodDelivery/1.0 (exact-delivery-route)',
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!response.ok) return null;
+
+    const data = (await response.json()) as {
+      code?: string;
+      routes?: Array<{
+        distance?: number;
+        duration?: number;
+        geometry?: { coordinates?: [number, number][] };
+      }>;
+    };
+    const chosen = data.routes?.[0];
+    const coords = chosen?.geometry?.coordinates;
+    const meters = Number(chosen?.distance);
+    if (
+      data.code !== 'Ok' ||
+      !chosen ||
+      !Array.isArray(coords) ||
+      coords.length < 2 ||
+      !Number.isFinite(meters) ||
+      meters < 0
+    ) {
+      return null;
+    }
+
+    const secs = Number(chosen.duration);
+    const durationMin =
+      Number.isFinite(secs) && secs >= 0 ? Math.max(1, Math.round(secs / 60)) : null;
+    const compact = simplifyPolylineForStorage(coords, 600);
+    const result: ExactRouteResult = {
+      distanceKm: roundDistanceKm(meters),
+      durationMin,
+      polyline6: encodePolyline6(compact),
+      source: 'osrm_direct',
+    };
+    setBoundedExactRouteCache(cacheKey, {
+      value: result,
+      expiresAt: Date.now() + ROUTE_CACHE_TTL_MS,
+    });
+    return result;
+  } catch {
+    return null;
+  }
+}
+
 export async function computeSingleRouteDistanceKmServer(
   origin: RouteCoord,
   destination: RouteCoord
@@ -470,25 +533,32 @@ export async function computeSingleRouteDistanceKmServer(
     return {
       distanceKm: 0.1,
       durationMin: 1,
-      source: getGoogleMapsApiKey() ? 'google_routes' : 'osrm',
+      source: 'osrm_direct',
       avoidedDirtRoad: false,
       hasDirtRoadWarning: false,
     };
   }
   const cacheKey = makePairCacheKey(origin, destination);
   const cached = pairRouteCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
+  if (cached && cached.expiresAt > Date.now() && cached.value.source === 'osrm_direct') {
     return cached.value;
   }
 
-  // Para cálculo individual de entrega em km, prioriza rota pavimentada evitando estrada de chão
-  const pavedOsrm = await queryOsrmPavedSingleRoute(origin, destination);
-  if (pavedOsrm) {
+  // Usa sempre a mesma rota direta padrão OSRM que o mapa desenha no pedido aceito
+  const exact = await computeExactDeliveryRouteServer(origin, destination);
+  if (exact) {
+    const out: RouteDistanceResult = {
+      distanceKm: exact.distanceKm,
+      durationMin: exact.durationMin,
+      source: 'osrm_direct',
+      avoidedDirtRoad: false,
+      hasDirtRoadWarning: false,
+    };
     setBoundedPairRouteCache(cacheKey, {
-      value: pavedOsrm,
+      value: out,
       expiresAt: Date.now() + ROUTE_CACHE_TTL_MS,
     });
-    return pavedOsrm;
+    return out;
   }
 
   const matrix = await computeRouteDistancesMatrixServer(origin, [

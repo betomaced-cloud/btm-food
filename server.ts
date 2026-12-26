@@ -67,6 +67,7 @@ import {
 } from './src/lib/weather.ts';
 import { geocodeBrazilianAddressServer } from './src/lib/server-geocoder.ts';
 import {
+  computeExactDeliveryRouteServer,
   computeRouteDistancesMatrixServer,
   isValidServerRouteCoord,
 } from './src/lib/server-routes.ts';
@@ -878,6 +879,44 @@ app.post('/api/rotas/distancias', async (req, res) => {
       error instanceof Error
         ? error.message
         : 'Não foi possível calcular as rotas rodoviárias.';
+    res.status(500).json({ error: message });
+  }
+});
+
+// Rota exata (desenho + distância) para frete e navegação do pedido aceito seguirem o mesmo caminho
+app.post('/api/rotas/rota', async (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({ error: 'Origem não autorizada.' });
+    return;
+  }
+  if (!checkPublicRateLimit(req, res, 'rotas', 120)) return;
+  try {
+    const rawOrigin = req.body?.origin;
+    const rawDestination = req.body?.destination;
+    if (
+      !rawOrigin ||
+      !isValidServerRouteCoord(rawOrigin.lat, rawOrigin.lng) ||
+      !rawDestination ||
+      !isValidServerRouteCoord(rawDestination.lat, rawDestination.lng)
+    ) {
+      res.status(400).json({ error: 'Coordenadas de origem/destino inválidas.' });
+      return;
+    }
+
+    const exact = await computeExactDeliveryRouteServer(
+      { lat: Number(rawOrigin.lat), lng: Number(rawOrigin.lng) },
+      { lat: Number(rawDestination.lat), lng: Number(rawDestination.lng) }
+    );
+    if (!exact) {
+      res.status(404).json({ error: 'Não foi possível calcular a rota rodoviária.' });
+      return;
+    }
+    res.json(exact);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Não foi possível calcular a rota rodoviária.';
     res.status(500).json({ error: message });
   }
 });

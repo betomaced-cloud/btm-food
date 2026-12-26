@@ -30,6 +30,14 @@ export interface OfflineDeliveryPackage {
   mapTilesCached: number;
   routeCached: boolean;
   mapReady: boolean;
+  rotaFretePolyline?: string;
+  rotaFreteDistanciaKm?: number;
+  rotaFreteDuracaoMin?: number | null;
+  rotaFreteOrigem?: string;
+  rotaColetaPolyline?: string;
+  rotaColetaDistanciaKm?: number | null;
+  rotaColetaDuracaoMin?: number | null;
+  rotaColetaOrigem?: string;
 }
 
 const inFlightPrefetches = new Map<number, Promise<OfflineDeliveryPackage | null>>();
@@ -163,8 +171,35 @@ export async function prefetchDeliveryOfflinePackage(params: {
     temCodigoEntrega: Boolean(pinHash || pedido.temCodigoEntrega),
     savedAt: new Date().toISOString(),
     mapTilesCached: existing?.mapTilesCached ?? 0,
-    routeCached: existing?.routeCached ?? false,
+    routeCached:
+      Boolean(pedido.rotaFretePolyline || existing?.rotaFretePolyline) ||
+      Boolean(existing?.routeCached),
     mapReady: existing?.mapReady ?? false,
+    ...(pedido.rotaFretePolyline || existing?.rotaFretePolyline
+      ? { rotaFretePolyline: pedido.rotaFretePolyline || existing?.rotaFretePolyline }
+      : {}),
+    ...(typeof pedido.rotaFreteDistanciaKm === 'number' || typeof pedido.distanciaKm === 'number'
+      ? {
+          rotaFreteDistanciaKm:
+            typeof pedido.rotaFreteDistanciaKm === 'number' && pedido.rotaFreteDistanciaKm > 0
+              ? pedido.rotaFreteDistanciaKm
+              : pedido.distanciaKm,
+        }
+      : {}),
+    ...(typeof pedido.rotaFreteDuracaoMin === 'number'
+      ? { rotaFreteDuracaoMin: pedido.rotaFreteDuracaoMin }
+      : {}),
+    ...(pedido.rotaFreteOrigem ? { rotaFreteOrigem: pedido.rotaFreteOrigem } : {}),
+    ...(pedido.rotaColetaPolyline || existing?.rotaColetaPolyline
+      ? { rotaColetaPolyline: pedido.rotaColetaPolyline || existing?.rotaColetaPolyline }
+      : {}),
+    ...(typeof pedido.rotaColetaDistanciaKm === 'number'
+      ? { rotaColetaDistanciaKm: pedido.rotaColetaDistanciaKm }
+      : {}),
+    ...(typeof pedido.rotaColetaDuracaoMin === 'number'
+      ? { rotaColetaDuracaoMin: pedido.rotaColetaDuracaoMin }
+      : {}),
+    ...(pedido.rotaColetaOrigem ? { rotaColetaOrigem: pedido.rotaColetaOrigem } : {}),
   };
 
   // Persist order + customer address + hidden PIN hash synchronously right away
@@ -191,6 +226,8 @@ export async function prefetchDeliveryOfflinePackage(params: {
         store: { lat: basePkg.lojaLat, lng: basePkg.lojaLng },
         customer: { lat: basePkg.destinoLat, lng: basePkg.destinoLng },
         driver: driverCoords ?? null,
+        hasSavedFreight: Boolean(basePkg.rotaFretePolyline),
+        hasSavedPickup: Boolean(basePkg.rotaColetaPolyline),
       });
 
       const updatedPkg: OfflineDeliveryPackage = {

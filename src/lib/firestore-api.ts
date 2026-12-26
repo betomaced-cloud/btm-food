@@ -64,6 +64,7 @@ import {
   verifyDeliveryPinHash,
 } from './delivery-pin.ts';
 import {
+  fetchExactDeliveryRoute,
   fetchSingleRouteDistanceKm,
   isValidRouteCoord,
 } from './route-distance.ts';
@@ -779,7 +780,7 @@ export async function tryLinkStoreByOwnerContact(params: {
         createdAt: nowIso(),
       });
     } catch {
-      // não impede o usuário de falar no WhatsApp
+      // não impede o retorno do aviso ao lojista para aprovação interna
     }
 
     const docEmail = String(matchedDoc.raw.email ?? '').trim();
@@ -8032,6 +8033,9 @@ export async function executeFirestoreApi<T = unknown>(
     const destLng = Number(body.destinoLng ?? clienteFound?.data.lng ?? loja?.lng ?? ALEGRE_ES_CENTER.lng);
 
     let distanciaKm = 0;
+    let rotaFretePolyline = '';
+    let rotaFreteDuracaoMin: number | null = null;
+    let rotaFreteOrigem = '';
     if (tipoEntrega === 'ENTREGA' && loja) {
       if (!isValidRouteCoord(loja.lat, loja.lng)) {
         throw new Error('Esta loja ainda não possui localização válida cadastrada no mapa.');
@@ -8039,16 +8043,30 @@ export async function executeFirestoreApi<T = unknown>(
       if (!isValidRouteCoord(destLat, destLng)) {
         throw new Error('Endereço de entrega sem coordenadas válidas para calcular a rota.');
       }
-      const routeInfo = await fetchSingleRouteDistanceKm(
-        { lat: destLat, lng: destLng },
-        { lat: Number(loja.lat), lng: Number(loja.lng) }
+      // Calcula a rota EXATA no sentido Loja -> Cliente (mesmo sentido percorrido na entrega)
+      const exactRoute = await fetchExactDeliveryRoute(
+        { lat: Number(loja.lat), lng: Number(loja.lng) },
+        { lat: destLat, lng: destLng }
       );
-      if (!routeInfo) {
-        throw new Error(
-          'Não foi possível calcular a rota rodoviária até esta loja no momento. Tente novamente.'
+      if (exactRoute) {
+        distanciaKm = exactRoute.distanceKm;
+        rotaFretePolyline = exactRoute.polyline6;
+        rotaFreteDuracaoMin = exactRoute.durationMin;
+        rotaFreteOrigem = exactRoute.source;
+      } else {
+        const routeInfo = await fetchSingleRouteDistanceKm(
+          { lat: Number(loja.lat), lng: Number(loja.lng) },
+          { lat: destLat, lng: destLng }
         );
+        if (!routeInfo) {
+          throw new Error(
+            'Não foi possível calcular a rota rodoviária até esta loja no momento. Tente novamente.'
+          );
+        }
+        distanciaKm = routeInfo.distanceKm;
+        rotaFreteDuracaoMin = routeInfo.durationMin;
+        rotaFreteOrigem = routeInfo.source;
       }
-      distanciaKm = routeInfo.distanceKm;
     }
 
     const rules = parseDeliveryPricingRules(cfgs);
@@ -8199,6 +8217,9 @@ export async function executeFirestoreApi<T = unknown>(
       creditoAplicado: fromCents(creditoAplicadoCents),
       valorPagarFinal,
       distanciaKm: finalPricing.distanciaKm,
+      rotaFretePolyline: rotaFretePolyline || undefined,
+      rotaFreteDuracaoMin,
+      rotaFreteOrigem: rotaFreteOrigem || undefined,
       kmExtras: finalPricing.kmExtras,
       foraAreaEntrega: finalPricing.foraAreaEntrega,
       entregadoresDisponiveis: availableDrivers.length,
@@ -8700,6 +8721,12 @@ export async function executeFirestoreApi<T = unknown>(
       destinoLat: Number(body.destinoLat ?? loja?.lat ?? ALEGRE_ES_CENTER.lat),
       destinoLng: Number(body.destinoLng ?? loja?.lng ?? ALEGRE_ES_CENTER.lng),
       distanciaKm: pricing.distanciaKm,
+      ...(quote.rotaFretePolyline ? { rotaFretePolyline: quote.rotaFretePolyline } : {}),
+      rotaFreteDistanciaKm: pricing.distanciaKm,
+      ...(typeof quote.rotaFreteDuracaoMin === 'number'
+        ? { rotaFreteDuracaoMin: quote.rotaFreteDuracaoMin }
+        : {}),
+      ...(quote.rotaFreteOrigem ? { rotaFreteOrigem: quote.rotaFreteOrigem } : {}),
       recusadoPorIds: [],
       itens: verifiedOrderItens,
       subtotal: pricing.subtotal.toFixed(2),
@@ -9851,6 +9878,30 @@ export async function executeFirestoreApi<T = unknown>(
           patch.rotaTotalPedidos = Math.max(1, Number(pedido.rotaTotalPedidos ?? 1));
           patch.rotaBonusEntregador = pedido.rotaBonusEntregador ?? '0.00';
           patch.rotaEconomiaApp = pedido.rotaEconomiaApp ?? '0.00';
+        }
+
+        // Calcula e salva a rota exata da perna motoboy -> loja (sem desviar por asfalto)
+        const reqDriverLat = Number(body.driverLat ?? ent.data.lat);
+        const reqDriverLng = Number(body.driverLng ?? ent.data.lng);
+        const storeLatAccept = Number(lojaAccept?.data?.lat);
+        const storeLngAccept = Number(lojaAccept?.data?.lng);
+        if (
+          !pedido.rotaColetaPolyline &&
+          isValidRouteCoord(reqDriverLat, reqDriverLng) &&
+          isValidRouteCoord(storeLatAccept, storeLngAccept)
+        ) {
+          const pickupRoute = await fetchExactDeliveryRoute(
+            { lat: reqDriverLat, lng: reqDriverLng },
+            { lat: storeLatAccept, lng: storeLngAccept }
+          ).catch(() => null);
+          if (pickupRoute && pickupRoute.polyline6) {
+            patch.rotaColetaPolyline = pickupRoute.polyline6;
+            patch.rotaColetaDistanciaKm = pickupRoute.distanceKm;
+            if (typeof pickupRoute.durationMin === 'number') {
+              patch.rotaColetaDuracaoMin = pickupRoute.durationMin;
+            }
+            patch.rotaColetaOrigem = pickupRoute.source;
+          }
         }
 
         const pedidoRef = doc(db, 'pedidos', found.docId);

@@ -413,7 +413,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const [linkFeedback, setLinkFeedback] = useState<{
     type: 'ok' | 'warn' | 'err';
     text: string;
-    extraWhatsapp?: string;
   } | null>(null);
   const [retryingLoad, setRetryingLoad] = useState(false);
 
@@ -3168,24 +3167,36 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   const persistCardapioList = async (
     nextList: MenuItem[],
     successMsg: string
-  ) => {
-    setCardapioDraft(nextList);
+  ): Promise<boolean> => {
+    const prevList = cardapioDraft;
     if (!loja || !onUpdateLojaConfig) {
-      setCardapioFeedback({ type: 'ok', text: successMsg });
-      return;
+      setCardapioFeedback({
+        type: 'err',
+        text: 'Não foi possível salvar no servidor agora. Tente novamente.',
+      });
+      onNotify?.(
+        'err',
+        'Não foi possível salvar no servidor agora. Tente novamente.'
+      );
+      return false;
     }
+    setCardapioFeedback(null);
     setCardapioSaving(true);
     try {
       await onUpdateLojaConfig(loja.id, { cardapio: nextList });
+      setCardapioDraft(nextList);
       setCardapioFeedback({ type: 'ok', text: successMsg });
       onNotify?.('ok', successMsg);
+      return true;
     } catch (err: unknown) {
+      setCardapioDraft(prevList);
       const msg =
         err instanceof Error
           ? err.message
-          : 'Não foi possível salvar o cardápio. Tente novamente.';
+          : 'Não foi possível salvar o produto. Tente novamente.';
       setCardapioFeedback({ type: 'err', text: msg });
       onNotify?.('err', msg);
+      return false;
     } finally {
       setCardapioSaving(false);
     }
@@ -3234,21 +3245,23 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           : [],
     };
     const nextList = [...cardapioDraft, item];
-    setNewItemForm((prev) => ({
-      nome: '',
-      descricao: '',
-      preco: '',
-      categoriaCardapio: prev.categoriaCardapio,
-      categoriaCardapioOutro: '',
-      pesoKg: '0.5',
-      imagemUrl: '',
-      modoMontagem: 'MONTADO',
-      opcoesMontagem: [],
-    }));
-    await persistCardapioList(
+    const saved = await persistCardapioList(
       nextList,
       `"${nome}" adicionado e publicado no cardápio!`
     );
+    if (saved) {
+      setNewItemForm((prev) => ({
+        nome: '',
+        descricao: '',
+        preco: '',
+        categoriaCardapio: prev.categoriaCardapio,
+        categoriaCardapioOutro: '',
+        pesoKg: '0.5',
+        imagemUrl: '',
+        modoMontagem: 'MONTADO',
+        opcoesMontagem: [],
+      }));
+    }
   };
 
   const handleStartEditCardapioItem = (item: MenuItem) => {
@@ -3331,9 +3344,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           }
         : it
     );
-    setEditingItemId(null);
-    setEditItemForm(null);
-    await persistCardapioList(nextList, `"${nome}" atualizado no cardápio!`);
+    const saved = await persistCardapioList(
+      nextList,
+      `"${nome}" atualizado no cardápio!`
+    );
+    if (saved) {
+      setEditingItemId(null);
+      setEditItemForm(null);
+    }
   };
 
   const handleTogglePauseCardapioItem = async (item: MenuItem) => {
@@ -3413,29 +3431,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
   };
 
   if (!loja) {
-    const supportPhoneCfg = data.configuracoes.find((c) => {
-      const k = String(c.chave || '').trim().toLowerCase();
-      return (
-        k === 'suporte_whatsapp' ||
-        k === 'whatsapp_suporte' ||
-        k === 'btm_whatsapp' ||
-        k === 'telefone_suporte' ||
-        k === 'contato_whatsapp'
-      );
-    });
-    const supportDigits = String(supportPhoneCfg?.valor || '').replace(/\D+/g, '');
-    const buildWhatsappUrl = (customText?: string) => {
-      const msg =
-        customText ||
-        `Olá BTMFood! Entrei no app da loja com a conta ${userEmail || '(sem e-mail)'} e preciso de ajuda para acessar/vincular minha loja.`;
-      const target = supportDigits
-        ? supportDigits.startsWith('55')
-          ? supportDigits
-          : `55${supportDigits}`
-        : '';
-      return `https://wa.me/${target}?text=${encodeURIComponent(msg)}`;
-    };
-
     const handleRetryLoadStore = async () => {
       setRetryingLoad(true);
       try {
@@ -3472,18 +3467,16 @@ export const LojaApp: React.FC<LojaAppProps> = ({
             await onRefresh();
           }
         } else if (res.status === 'needs_support') {
-          const waMsg = `Olá BTMFood! Já tenho a loja "${res.lojaNome}" (#${res.lojaId}) e preciso vincular à conta ${userEmail || linkEmail}. Telefone: ${linkPhone || 'não informado'}.`;
           setLinkFeedback({
             type: 'warn',
             text: `Encontramos a loja "${res.lojaNome}"${
               res.maskedEmail ? ` (e-mail cadastrado: ${res.maskedEmail})` : ''
-            }. Já avisamos a BTM para confirmar o vínculo por segurança. Você também pode chamar no WhatsApp agora para agilizar.`,
-            extraWhatsapp: buildWhatsappUrl(waMsg),
+            }. Seu pedido de vínculo foi enviado para a BTM aprovar dentro do sistema.`,
           });
         } else if (res.status === 'not_found') {
           setLinkFeedback({
             type: 'err',
-            text: 'Não encontramos uma loja com esse telefone ou e-mail. Confira os dados, crie sua loja ou fale com a BTM no WhatsApp.',
+            text: 'Não encontramos uma loja com esse telefone ou e-mail. Confira os dados, crie sua loja ou abra um chamado de suporte pelo app.',
           });
         } else {
           setLinkFeedback({
@@ -3569,15 +3562,14 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   />
                   Tentar de novo
                 </button>
-                <a
-                  href={buildWhatsappUrl()}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full h-11 rounded-2xl bg-[#25D366] hover:bg-[#1FB858] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                <button
+                  type="button"
+                  onClick={() => onOpenSupport(userEmail || 'Lojista')}
+                  className="w-full h-11 rounded-2xl bg-[#FFF3E8] hover:bg-[#FFE6D1] border border-[#FFD0AD] text-[#CC5200] text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <MessageCircle className="w-4 h-4" />
-                  Falar com a BTM no WhatsApp
-                </a>
+                  Abrir chamado de suporte pelo app
+                </button>
                 {onSignOut && (
                   <button
                     type="button"
@@ -3640,7 +3632,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     </p>
                     <div className="space-y-1">
                       <label className="text-[11px] font-bold text-neutral-700">
-                        Telefone / WhatsApp da loja
+                        Telefone da loja
                       </label>
                       <input
                         type="tel"
@@ -3698,17 +3690,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         }`}
                       >
                         <p className="leading-relaxed">{linkFeedback.text}</p>
-                        {linkFeedback.extraWhatsapp && (
-                          <a
-                            href={linkFeedback.extraWhatsapp}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="w-full h-9 rounded-lg bg-[#25D366] hover:bg-[#1FB858] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
-                          >
-                            <MessageCircle className="w-3.5 h-3.5" />
-                            Confirmar no WhatsApp da BTM
-                          </a>
-                        )}
                       </div>
                     )}
                   </form>
@@ -3725,21 +3706,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   </button>
                 )}
 
-                <a
-                  href={buildWhatsappUrl()}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full h-11 px-4 rounded-2xl bg-[#25D366] hover:bg-[#1FB858] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                >
-                  <MessageCircle className="w-4 h-4 shrink-0" />
-                  Falar com a BTM no WhatsApp
-                </a>
-
                 <button
                   type="button"
                   onClick={() => onOpenSupport(userEmail || 'Lojista')}
-                  className="w-full py-2 text-[11px] font-bold text-[#CC5200] hover:underline cursor-pointer"
+                  className="w-full h-11 px-4 rounded-2xl bg-[#FFF3E8] hover:bg-[#FFE6D1] border border-[#FFD0AD] text-[#CC5200] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
+                  <MessageCircle className="w-4 h-4 shrink-0" />
                   Abrir chamado de suporte pelo app
                 </button>
               </div>

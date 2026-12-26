@@ -315,6 +315,94 @@ export function decodePolyline6(encoded: string): [number, number][] {
   return coordinates;
 }
 
+/**
+ * Codifica coordenadas [lng, lat] em polilinha com precisão 1e6 (compacta para salvar no Firestore).
+ */
+export function encodePolyline6(coordinates: [number, number][]): string {
+  if (!Array.isArray(coordinates) || coordinates.length < 2) return '';
+
+  const encodeValue = (value: number): string => {
+    let v = value < 0 ? ~(value << 1) : value << 1;
+    let out = '';
+    while (v >= 0x20) {
+      out += String.fromCharCode((0x20 | (v & 0x1f)) + 63);
+      v >>= 5;
+    }
+    out += String.fromCharCode(v + 63);
+    return out;
+  };
+
+  let prevLat = 0;
+  let prevLng = 0;
+  let result = '';
+
+  for (const pt of coordinates) {
+    if (!Array.isArray(pt) || pt.length < 2) continue;
+    const lng = Number(pt[0]);
+    const lat = Number(pt[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+
+    const iLat = Math.round(lat * 1e6);
+    const iLng = Math.round(lng * 1e6);
+    result += encodeValue(iLat - prevLat);
+    result += encodeValue(iLng - prevLng);
+    prevLat = iLat;
+    prevLng = iLng;
+  }
+
+  return result;
+}
+
+/**
+ * Limita a quantidade de pontos preservando origem e destino exatos para manter
+ * o desenho da rota leve dentro do documento do pedido no Firestore.
+ */
+export function simplifyPolylineForStorage(
+  coordinates: [number, number][],
+  maxPoints = 600
+): [number, number][] {
+  if (!Array.isArray(coordinates) || coordinates.length === 0) return [];
+  const valid = coordinates.filter(
+    (pt): pt is [number, number] =>
+      Array.isArray(pt) &&
+      pt.length >= 2 &&
+      Number.isFinite(Number(pt[0])) &&
+      Number.isFinite(Number(pt[1]))
+  );
+  if (valid.length <= maxPoints || maxPoints < 2) {
+    return valid;
+  }
+
+  const out: [number, number][] = [valid[0]];
+  const step = (valid.length - 1) / (maxPoints - 1);
+  for (let i = 1; i < maxPoints - 1; i += 1) {
+    out.push(valid[Math.round(i * step)]);
+  }
+  out.push(valid[valid.length - 1]);
+  return out;
+}
+
+/**
+ * Calcula o comprimento total (km) de uma polilinha [lng, lat][].
+ */
+export function computePolylineLengthKm(coordinates: [number, number][]): number {
+  if (!Array.isArray(coordinates) || coordinates.length < 2) return 0;
+  let totalKm = 0;
+  for (let i = 0; i < coordinates.length - 1; i += 1) {
+    const [lngA, latA] = coordinates[i];
+    const [lngB, latB] = coordinates[i + 1];
+    if (
+      Number.isFinite(latA) &&
+      Number.isFinite(lngA) &&
+      Number.isFinite(latB) &&
+      Number.isFinite(lngB)
+    ) {
+      totalKm += haversineKm(latA, lngA, latB, lngB);
+    }
+  }
+  return Math.round(totalKm * 100) / 100;
+}
+
 function assessValhallaTripSurface(trip: ValhallaTripLike): {
   totalMeters: number;
   dirtMeters: number;
