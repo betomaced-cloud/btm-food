@@ -49,6 +49,7 @@ import {
   Sparkles,
   Store,
   Tag,
+  TicketPercent,
   Trash2,
   Unlock,
   UserCheck,
@@ -342,6 +343,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   );
   const [marketingHubOpen, setMarketingHubOpen] = useState(false);
   const [brindesOpen, setBrindesOpen] = useState(false);
+  const [cupomAvisosSection, setCupomAvisosSection] = useState<'BOTH' | 'CUPONS' | 'AVISOS'>('BOTH');
   const [ajustesUnlocked, setAjustesUnlocked] = useState(false);
   const [ajustesPwdModalOpen, setAjustesPwdModalOpen] = useState(false);
   const [ajustesPendingMobileOpen, setAjustesPendingMobileOpen] = useState(false);
@@ -2071,6 +2073,10 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   ? 'Enviar Brinde'
                   : marketingHubOpen
                   ? 'Marketing e Promoções'
+                  : activeTab === 'Cupom e Avisos' && cupomAvisosSection === 'CUPONS'
+                  ? 'Cupons'
+                  : activeTab === 'Cupom e Avisos' && cupomAvisosSection === 'AVISOS'
+                  ? 'Avisos'
                   : activeTab}
               </span>
             </div>
@@ -2109,26 +2115,191 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             </header>
 
             <div className="flex-1 flex items-center justify-center pb-8 sm:pb-12">
-              <div className="w-full max-w-5xl grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-                {allowedMarketingTabs.map((tab) => (
+              <div className="w-full max-w-4xl grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-5">
+                {allowedMarketingTabs.includes('Cupom e Avisos') && (
+                  <>
+                    {/* 1. Cupons */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCupomAvisosSection('CUPONS');
+                        setActiveTab('Cupom e Avisos');
+                        setMarketingHubOpen(false);
+                        window.scrollTo({ top: 0 });
+                      }}
+                      className="group w-full min-h-[136px] sm:min-h-[156px] p-4 sm:p-5 rounded-2xl bg-white/15 hover:bg-white/24 backdrop-blur-md border border-white/30 hover:border-white/60 shadow-[0_8px_28px_rgba(0,0,0,0.28)] flex flex-col items-center justify-center gap-3 text-center text-white cursor-pointer transition-all duration-150 hover:scale-[1.03] hover:-translate-y-0.5 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black/40"
+                    >
+                      <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-emerald-400 via-emerald-500 to-teal-600 ring-2 ring-white/45 shadow-[0_8px_22px_rgba(16,185,129,0.5)] flex items-center justify-center text-white transition-transform duration-150 group-hover:scale-105 shrink-0">
+                        <TicketPercent className="w-7 h-7 sm:w-8 sm:h-8 stroke-[2.2]" />
+                      </span>
+                      <span className="text-[13px] sm:text-sm font-bold leading-snug text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)] [text-wrap:balance]">
+                        Cupons
+                      </span>
+                    </button>
+
+                    {/* 2. Avisos */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCupomAvisosSection('AVISOS');
+                        setActiveTab('Cupom e Avisos');
+                        setMarketingHubOpen(false);
+                        window.scrollTo({ top: 0 });
+                      }}
+                      className="group w-full min-h-[136px] sm:min-h-[156px] p-4 sm:p-5 rounded-2xl bg-white/15 hover:bg-white/24 backdrop-blur-md border border-white/30 hover:border-white/60 shadow-[0_8px_28px_rgba(0,0,0,0.28)] flex flex-col items-center justify-center gap-3 text-center text-white cursor-pointer transition-all duration-150 hover:scale-[1.03] hover:-translate-y-0.5 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black/40"
+                    >
+                      <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-600 ring-2 ring-white/45 shadow-[0_8px_22px_rgba(59,130,246,0.5)] flex items-center justify-center text-white transition-transform duration-150 group-hover:scale-105 shrink-0">
+                        <Megaphone className="w-7 h-7 sm:w-8 sm:h-8 stroke-[2.2]" />
+                      </span>
+                      <span className="text-[13px] sm:text-sm font-bold leading-snug text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)] [text-wrap:balance]">
+                        Avisos
+                      </span>
+                    </button>
+                  </>
+                )}
+
+                {/* 3. Cupom Especial (ticket dourado com estrela) */}
+                {allowedMarketingTabs.includes('Cupom Especial') && (
                   <button
-                    key={tab}
                     type="button"
                     onClick={() => {
-                      setActiveTab(tab);
+                      setActiveTab('Cupom Especial');
                       setMarketingHubOpen(false);
                       window.scrollTo({ top: 0 });
                     }}
-                    className="group w-full min-h-[118px] sm:min-h-[132px] p-4 rounded-2xl bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/30 hover:border-white/60 shadow-[0_8px_28px_rgba(0,0,0,0.28)] flex flex-col items-center justify-center gap-2.5 text-center text-white cursor-pointer transition-all duration-150 hover:scale-[1.03] hover:-translate-y-0.5 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black/40"
+                    className="group w-full min-h-[136px] sm:min-h-[156px] p-4 sm:p-5 rounded-2xl bg-white/15 hover:bg-white/24 backdrop-blur-md border border-white/30 hover:border-white/60 shadow-[0_8px_28px_rgba(0,0,0,0.28)] flex flex-col items-center justify-center gap-3 text-center text-white cursor-pointer transition-all duration-150 hover:scale-[1.03] hover:-translate-y-0.5 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black/40"
                   >
-                    <span className="w-11 h-11 rounded-xl bg-white/18 group-hover:bg-[#FF6A00]/90 flex items-center justify-center text-white transition-colors duration-150 shrink-0 [&>svg]:w-5 [&>svg]:h-5">
-                      {TAB_ICON_MAP[tab]}
+                    <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-yellow-300 via-amber-400 to-orange-500 ring-2 ring-white/50 shadow-[0_8px_22px_rgba(245,158,11,0.55)] flex items-center justify-center text-white transition-transform duration-150 group-hover:scale-105 shrink-0">
+                      <svg
+                        viewBox="0 0 32 32"
+                        className="w-8 h-8 sm:w-9 sm:h-9"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M5 10.5A2.5 2.5 0 0 1 7.5 8h17A2.5 2.5 0 0 1 27 10.5v2.8a2.7 2.7 0 0 0 0 5.4v2.8a2.5 2.5 0 0 1-2.5 2.5h-17A2.5 2.5 0 0 1 5 21.5v-2.8a2.7 2.7 0 0 0 0-5.4v-2.8Z"
+                          fill="#FEF08A"
+                          stroke="#92400E"
+                          strokeWidth="1.8"
+                          strokeLinejoin="round"
+                        />
+                        <path
+                          d="m16 11.4 1.35 2.74 3.02.44-2.18 2.13.52 3.01L16 18.3l-2.71 1.42.52-3.01-2.18-2.13 3.02-.44L16 11.4Z"
+                          fill="#D97706"
+                          stroke="#92400E"
+                          strokeWidth="1.1"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
                     </span>
-                    <span className="text-[13px] sm:text-sm font-bold leading-snug text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)] [text-wrap:balance]">
-                      {tab}
+                    <span className="text-[13px] sm:text-sm font-bold leading-snug text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)] [text-wrap:balance]">
+                      Cupom Especial
                     </span>
                   </button>
-                ))}
+                )}
+
+                {/* 4. Carrossel Publicidade (imagens deslizando) */}
+                {allowedMarketingTabs.includes('Carrossel Publicidade') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('Carrossel Publicidade');
+                      setMarketingHubOpen(false);
+                      window.scrollTo({ top: 0 });
+                    }}
+                    className="group w-full min-h-[136px] sm:min-h-[156px] p-4 sm:p-5 rounded-2xl bg-white/15 hover:bg-white/24 backdrop-blur-md border border-white/30 hover:border-white/60 shadow-[0_8px_28px_rgba(0,0,0,0.28)] flex flex-col items-center justify-center gap-3 text-center text-white cursor-pointer transition-all duration-150 hover:scale-[1.03] hover:-translate-y-0.5 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black/40"
+                  >
+                    <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-fuchsia-400 via-purple-500 to-violet-700 ring-2 ring-white/45 shadow-[0_8px_22px_rgba(168,85,247,0.5)] flex items-center justify-center text-white transition-transform duration-150 group-hover:scale-105 shrink-0">
+                      <svg
+                        viewBox="0 0 32 32"
+                        className="w-8 h-8 sm:w-9 sm:h-9"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <rect
+                          x="3.5"
+                          y="10"
+                          width="5"
+                          height="12"
+                          rx="1.8"
+                          fill="white"
+                          fillOpacity="0.45"
+                        />
+                        <rect
+                          x="23.5"
+                          y="10"
+                          width="5"
+                          height="12"
+                          rx="1.8"
+                          fill="white"
+                          fillOpacity="0.45"
+                        />
+                        <rect
+                          x="9.5"
+                          y="7.5"
+                          width="13"
+                          height="17"
+                          rx="2.6"
+                          fill="white"
+                        />
+                        <circle cx="13.5" cy="12" r="1.6" fill="#A855F7" />
+                        <path
+                          d="M11 21.2 14.3 17l2.6 2.8 1.9-2.2 2.2 3.6H11Z"
+                          fill="#7C3AED"
+                        />
+                      </svg>
+                    </span>
+                    <span className="text-[13px] sm:text-sm font-bold leading-snug text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)] [text-wrap:balance]">
+                      Carrossel Publicidade
+                    </span>
+                  </button>
+                )}
+
+                {/* 5. Cartões Presente BTM (cartão com laço de presente) */}
+                {allowedMarketingTabs.includes('Cartões Presente BTM') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('Cartões Presente BTM');
+                      setMarketingHubOpen(false);
+                      window.scrollTo({ top: 0 });
+                    }}
+                    className="group w-full min-h-[136px] sm:min-h-[156px] p-4 sm:p-5 rounded-2xl bg-white/15 hover:bg-white/24 backdrop-blur-md border border-white/30 hover:border-white/60 shadow-[0_8px_28px_rgba(0,0,0,0.28)] flex flex-col items-center justify-center gap-3 text-center text-white cursor-pointer transition-all duration-150 hover:scale-[1.03] hover:-translate-y-0.5 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black/40"
+                  >
+                    <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-pink-400 via-rose-500 to-red-500 ring-2 ring-white/45 shadow-[0_8px_22px_rgba(244,63,94,0.5)] flex items-center justify-center text-white transition-transform duration-150 group-hover:scale-105 shrink-0">
+                      <svg
+                        viewBox="0 0 32 32"
+                        className="w-8 h-8 sm:w-9 sm:h-9"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <rect
+                          x="4"
+                          y="10"
+                          width="24"
+                          height="15"
+                          rx="3"
+                          fill="white"
+                        />
+                        <rect x="4" y="15.8" width="24" height="3.2" fill="#F43F5E" />
+                        <rect x="14.2" y="10" width="3.6" height="15" fill="#F43F5E" />
+                        <path
+                          d="M16 10.6c-2.6-3.6-6.2-3.4-5.4-.5.4 1.3 2.7 1.3 5.4.5Zm0 0c2.6-3.6 6.2-3.4 5.4-.5-.4 1.3-2.7 1.3-5.4.5Z"
+                          fill="#FFE4E6"
+                          stroke="#BE123C"
+                          strokeWidth="1.4"
+                          strokeLinejoin="round"
+                        />
+                        <circle cx="16" cy="10.4" r="1.7" fill="#BE123C" />
+                      </svg>
+                    </span>
+                    <span className="text-[13px] sm:text-sm font-bold leading-snug text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)] [text-wrap:balance]">
+                      Cartões Presente BTM
+                    </span>
+                  </button>
+                )}
+
+                {/* 6. Enviar Brinde (caixa de presente — exclusivo Admin principal) */}
                 {isMainAdmin && (
                   <button
                     type="button"
@@ -2137,12 +2308,12 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                       setMarketingHubOpen(false);
                       window.scrollTo({ top: 0 });
                     }}
-                    className="group last:odd:col-span-2 last:odd:w-[calc(50%-0.375rem)] last:odd:justify-self-center sm:last:odd:col-span-1 sm:last:odd:w-full min-h-[118px] sm:min-h-[132px] p-4 rounded-2xl bg-[#FF6A00]/32 hover:bg-[#FF6A00]/48 backdrop-blur-md border border-orange-200/55 hover:border-white/75 shadow-[0_8px_28px_rgba(0,0,0,0.3)] flex flex-col items-center justify-center gap-2.5 text-center text-white cursor-pointer transition-all duration-150 hover:scale-[1.03] hover:-translate-y-0.5 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black/40"
+                    className="group w-full min-h-[136px] sm:min-h-[156px] p-4 sm:p-5 rounded-2xl bg-white/15 hover:bg-white/24 backdrop-blur-md border border-white/30 hover:border-white/60 shadow-[0_8px_28px_rgba(0,0,0,0.28)] flex flex-col items-center justify-center gap-3 text-center text-white cursor-pointer transition-all duration-150 hover:scale-[1.03] hover:-translate-y-0.5 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black/40"
                   >
-                    <span className="w-11 h-11 rounded-xl bg-[#FF6A00] group-hover:bg-white group-hover:text-[#FF6A00] flex items-center justify-center text-white transition-colors duration-150 shrink-0 shadow-sm">
-                      <Gift className="w-5 h-5" />
+                    <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-orange-300 via-[#FF6A00] to-red-600 ring-2 ring-white/50 shadow-[0_8px_22px_rgba(255,106,0,0.58)] flex items-center justify-center text-white transition-transform duration-150 group-hover:scale-105 shrink-0">
+                      <Gift className="w-7 h-7 sm:w-8 sm:h-8 stroke-[2.2]" />
                     </span>
-                    <span className="text-[13px] sm:text-sm font-bold leading-snug text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)] [text-wrap:balance]">
+                    <span className="text-[13px] sm:text-sm font-bold leading-snug text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)] [text-wrap:balance]">
                       Enviar Brinde
                     </span>
                   </button>
@@ -2596,14 +2767,29 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         {!marketingHubOpen && !brindesOpen && activeTab === 'Cupom e Avisos' && (
           <div className="space-y-5">
             <div>
-              <h1 className="text-lg font-extrabold text-slate-900">Cupom e Avisos</h1>
+              <h1 className="text-lg font-extrabold text-slate-900">
+                {cupomAvisosSection === 'CUPONS'
+                  ? 'Cupons'
+                  : cupomAvisosSection === 'AVISOS'
+                  ? 'Avisos'
+                  : 'Cupom e Avisos'}
+              </h1>
               <p className="text-xs text-slate-500">
-                Crie cupons segmentados e dispare avisos nos sininhos dos apps.
+                {cupomAvisosSection === 'CUPONS'
+                  ? 'Crie e gerencie cupons segmentados por cidade ou loja.'
+                  : cupomAvisosSection === 'AVISOS'
+                  ? 'Dispare avisos nos sininhos dos apps e mensagens de educação no trânsito.'
+                  : 'Crie cupons segmentados e dispare avisos nos sininhos dos apps.'}
               </p>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div
+              className={`grid grid-cols-1 gap-5 ${
+                cupomAvisosSection === 'BOTH' ? 'lg:grid-cols-2' : 'max-w-3xl'
+              }`}
+            >
               {/* Gerar Cupom */}
+              {cupomAvisosSection !== 'AVISOS' && (
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -2843,8 +3029,10 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   Criar Cupom
                 </button>
               </form>
+              )}
 
               {/* Disparar Notificação nos sininhos */}
+              {cupomAvisosSection !== 'CUPONS' && (
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -3028,6 +3216,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   Disparar Aviso nos Sininho
                 </button>
               </form>
+              )}
             </div>
 
             <datalist id="btmfood-known-cities">
@@ -3037,6 +3226,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             </datalist>
 
             {/* Existing Coupons List (Preserving BTM21) */}
+            {cupomAvisosSection !== 'AVISOS' && (
             <div className="bg-white border border-[#FFD6BA] rounded-xl overflow-hidden shadow-xs">
               <div className="px-4 py-3 bg-[#FF6A00] text-white flex items-center justify-between">
                 <h3 className="text-xs font-extrabold uppercase text-white">
@@ -3139,9 +3329,10 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                 })}
               </div>
             </div>
+            )}
 
             {/* Faixa de Educação no Trânsito — App Entregador */}
-            {isMainAdmin && (
+            {cupomAvisosSection !== 'CUPONS' && isMainAdmin && (
               <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
                   <div className="flex items-center gap-2.5 min-w-0">
