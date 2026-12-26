@@ -1,8 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import admMobileBg from '../assets/images/adm_mobile_bg_1798078834800.jpg';
+import admPainelHeroImg from '../assets/images/adm_painel_hero.webp';
+import admCardLojasImg from '../assets/images/adm_card_lojas.webp';
+import admCardEntregadoresImg from '../assets/images/adm_card_entregadores.webp';
+import admCardClientesImg from '../assets/images/adm_card_clientes.webp';
+import admCardPedidosImg from '../assets/images/adm_card_pedidos.webp';
+import admCardPendenciasImg from '../assets/images/adm_card_pendencias.webp';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   Award,
   Bell,
   BellRing,
@@ -127,14 +134,16 @@ import {
   validateStrongPassword,
 } from '../types/btm.ts';
 import { CustomPortalSessionInfo } from '../context/AuthContext.tsx';
-import { AdmPeakChart, AdmPeakPoint } from './adm/AdmPeakChart.tsx';
 import { AdmSpecialCouponsTab } from './adm/AdmSpecialCouponsTab.tsx';
 import { AdmCarouselAdsTab } from './adm/AdmCarouselAdsTab.tsx';
 import { BirthDateAgeFields, PasswordInput } from './PortalChrome.tsx';
 import { AdmEditableTermsSection } from './AdmEditableTermsSection.tsx';
 import { AdmLiveMap } from './AdmLiveMap.tsx';
 import { AdmCaixaTab } from './AdmCaixaTab.tsx';
-import { AdmAtendimentosTab } from './AdmAtendimentosTab.tsx';
+import {
+  AdmAtendimentosTab,
+  type AtendimentosSection,
+} from './AdmAtendimentosTab.tsx';
 import { AdmAjustesTab } from './AdmAjustesTab.tsx';
 import {
   EMPTY_MAINTENANCE_CONFIG,
@@ -224,34 +233,6 @@ function inferCityFromText(text: string | null | undefined): string {
 function getPedidoCidade(p: Pedido, loja?: Loja): string {
   if (loja?.cidade?.trim()) return loja.cidade.trim();
   return inferCityFromText(p.enderecoEntrega) || '-';
-}
-
-function buildDailySeries(
-  days: number,
-  getItemsForDayKey: (dayKey: string) => number
-): AdmPeakPoint[] {
-  const result: AdmPeakPoint[] = [];
-  const today = new Date();
-  for (let i = days - 1; i >= 0; i -= 1) {
-    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-      d.getDate()
-    ).padStart(2, '0')}`;
-    const label = `${String(d.getDate()).padStart(2, '0')}/${String(
-      d.getMonth() + 1
-    ).padStart(2, '0')}`;
-    result.push({ label, value: getItemsForDayKey(key) });
-  }
-  return result;
-}
-
-function toLocalDayKey(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-    d.getDate()
-  ).padStart(2, '0')}`;
 }
 
 export const AdmApp: React.FC<AdmAppProps> = ({
@@ -988,83 +969,21 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   // ========================
   // TAB 1: MEU PAINEL STATE
   // ========================
-  const [ordersChartRange, setOrdersChartRange] = useState<'DIA' | 'SEMANA' | 'MES'>('DIA');
+  const [atendimentosInitialSection, setAtendimentosInitialSection] =
+    useState<AtendimentosSection>('LOJAS');
   const [emailVerifyTab, setEmailVerifyTab] = useState<'PENDENTES' | 'CONFIRMADOS'>(
     'PENDENTES'
   );
 
-  const lojasNewSeries = useMemo(
+  const ordersTodayCount = useMemo(
     () =>
-      buildDailySeries(14, (day) =>
-        data.lojas.filter((l) => toLocalDayKey(l.createdAt) === day).length
-      ),
-    [data.lojas]
+      data.pedidos.filter(
+        (p) => isSameDay(p.createdAt) && p.status !== 'CANCELADO'
+      ).length,
+    [data.pedidos]
   );
 
-  const driversNewSeries = useMemo(
-    () =>
-      buildDailySeries(14, (day) =>
-        data.entregadores.filter((e) => toLocalDayKey(e.createdAt) === day).length
-      ),
-    [data.entregadores]
-  );
-
-  const ordersSeries = useMemo<AdmPeakPoint[]>(() => {
-    if (ordersChartRange === 'DIA') {
-      return buildDailySeries(14, (day) =>
-        data.pedidos.filter((p) => toLocalDayKey(p.createdAt) === day).length
-      );
-    }
-    if (ordersChartRange === 'SEMANA') {
-      const weeks: AdmPeakPoint[] = [];
-      const now = new Date();
-      for (let w = 7; w >= 0; w -= 1) {
-        const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() - w * 7);
-        const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 6);
-        const startMs = start.getTime();
-        const endMs = end.getTime() + 86400000 - 1;
-        const count = data.pedidos.filter((p) => {
-          const t = new Date(p.createdAt).getTime();
-          return t >= startMs && t <= endMs;
-        }).length;
-        const lbl = `${String(start.getDate()).padStart(2, '0')}/${String(
-          start.getMonth() + 1
-        ).padStart(2, '0')}`;
-        weeks.push({ label: lbl, value: count });
-      }
-      return weeks;
-    }
-    // MES - last 6 months
-    const months: AdmPeakPoint[] = [];
-    const now = new Date();
-    const monthNames = [
-      'Jan',
-      'Fev',
-      'Mar',
-      'Abr',
-      'Mai',
-      'Jun',
-      'Jul',
-      'Ago',
-      'Set',
-      'Out',
-      'Nov',
-      'Dez',
-    ];
-    for (let m = 5; m >= 0; m -= 1) {
-      const ref = new Date(now.getFullYear(), now.getMonth() - m, 1);
-      const count = data.pedidos.filter((p) => {
-        const pd = new Date(p.createdAt);
-        return pd.getFullYear() === ref.getFullYear() && pd.getMonth() === ref.getMonth();
-      }).length;
-      months.push({
-        label: `${monthNames[ref.getMonth()]}/${String(ref.getFullYear()).slice(2)}`,
-        value: count,
-      });
-    }
-    return months;
-  }, [data.pedidos, ordersChartRange]);
-
+  // Memos usados exclusivamente pela aba Caixa (não exibidos em Meu Painel)
   const caixaMovsForPanel = useMemo(
     () => parseCaixaMovimentacoes(data.configuracoes),
     [data.configuracoes]
@@ -1111,53 +1030,39 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     return map;
   }, [data.pedidos]);
 
-  const profitSeries = useMemo(
-    () =>
-      buildDailySeries(14, (day) => {
-        const dayOrders = validPaidPedidosPanel.filter(
-          (p) => toLocalDayKey(p.createdAt) === day
-        );
-        const cents = dayOrders.reduce(
-          (acc, p) => acc + Math.max(0, toCents(p.valorApp)),
-          0
-        );
-        let dayAdjCents = 0;
-        for (const m of caixaMovsForPanel) {
-          if (toLocalDayKey(m.dataHora) !== day) continue;
-          dayAdjCents += getCaixaProfitAdjustmentCents(m);
-          if (m.direcao === 'DEVOLUCAO') {
-            const linkedP = m.pedidoId ? pedidosByIdPanel.get(Number(m.pedidoId)) : undefined;
-            dayAdjCents -= getDevolucaoUnrecoveredLossCents(m, linkedP);
-          }
-        }
-        return Math.max(0, (cents + dayAdjCents) / 100);
-      }),
-    [validPaidPedidosPanel, caixaMovsForPanel, pedidosByIdPanel]
+  const activeLojasCount = useMemo(
+    () => data.lojas.filter((l) => l.ativa).length,
+    [data.lojas]
   );
 
-  const ordersTodayCount = useMemo(
-    () =>
-      data.pedidos.filter(
-        (p) => isSameDay(p.createdAt) && p.status !== 'CANCELADO'
-      ).length,
-    [data.pedidos]
+  const activeClientesCount = useMemo(
+    () => data.clientes.filter((c) => !c.bloqueado).length,
+    [data.clientes]
   );
 
-  const totalProfitReais = useMemo(() => {
-    const grossAppCents = validPaidPedidosPanel.reduce(
-      (acc, p) => acc + Math.max(0, toCents(p.valorApp)),
-      0
-    );
-    let totalAdjCents = 0;
-    for (const m of caixaMovsForPanel) {
-      totalAdjCents += getCaixaProfitAdjustmentCents(m);
-      if (m.direcao === 'DEVOLUCAO') {
-        const linkedP = m.pedidoId ? pedidosByIdPanel.get(Number(m.pedidoId)) : undefined;
-        totalAdjCents -= getDevolucaoUnrecoveredLossCents(m, linkedP);
-      }
-    }
-    return (grossAppCents + totalAdjCents) / 100;
-  }, [validPaidPedidosPanel, caixaMovsForPanel, pedidosByIdPanel]);
+  const painelGreeting = useMemo(() => {
+    const hour = new Date().getHours();
+    const salute =
+      hour >= 5 && hour < 12
+        ? 'Bom dia'
+        : hour >= 12 && hour < 18
+        ? 'Boa tarde'
+        : 'Boa noite';
+    const firstName = String(admNome || '')
+      .trim()
+      .split(/\s+/)[0];
+    return firstName ? `${salute}, ${firstName}!` : `${salute}!`;
+  }, [admNome]);
+
+  const openAtendimentosAt = useCallback(
+    (section: AtendimentosSection) => {
+      if (!allowedTabs.includes('Atendimentos')) return;
+      setAtendimentosInitialSection(section);
+      setAtendimentosResetTick((t) => t + 1);
+      setActiveTab('Atendimentos');
+    },
+    [allowedTabs]
+  );
 
   const emailVerificationEntries = useMemo(() => {
     const list: Array<{
@@ -2000,157 +1905,174 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         )}
         {/* ======================== TAB 1: MEU PAINEL ======================== */}
         {activeTab === 'Meu Painel' && (
-          <div className="space-y-5">
-            <div>
-              <h1 className="text-lg font-extrabold text-slate-900">Meu Painel</h1>
-              <p className="text-xs text-slate-600">
-                Visão geral de crescimento, pedidos e confirmações de cadastro.
-              </p>
-            </div>
-
-            {pendingCadastrosCount > 0 && allowedTabs.includes('Cadastros') && (
-              <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-                <div className="flex items-start gap-2.5 text-amber-950 text-xs">
-                  <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-extrabold">
-                      {pendingCadastrosCount} cadastro(s) de loja ou entregador na fila aguardando sua conferência
-                    </p>
-                    <p className="text-[11px] text-amber-900 mt-0.5">
-                      Os cadastros não são aprovados automaticamente. Confira fotos, endereço e documentos assinados na aba Cadastros.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('Cadastros')}
-                  className="h-9 px-4 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold shrink-0 cursor-pointer shadow-xs"
-                >
-                  Abrir fila de Cadastros
-                </button>
+          <div className="space-y-5 sm:space-y-6">
+            {/* Banner Principal Laranja com Imagem de Administração de Delivery */}
+            <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#FF6A00] via-[#EA580C] to-[#9A3412] shadow-md min-h-[190px] sm:min-h-[235px] lg:min-h-[260px] flex items-end sm:items-center">
+              <img
+                src={admPainelHeroImg}
+                alt="Administração de delivery BTM Food com pedidos, loja e entregador"
+                loading="eager"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover object-center"
+              />
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-gradient-to-r from-[#2B1002]/92 via-[#7C2D12]/72 to-[#FF6A00]/22"
+              />
+              <div className="relative z-10 w-full px-5 py-6 sm:px-8 sm:py-8 lg:px-10 max-w-2xl space-y-2">
+                <p className="text-xs sm:text-sm font-semibold text-orange-100">
+                  {painelGreeting}
+                </p>
+                <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-white [text-wrap:balance]">
+                  Meu Painel
+                </h1>
+                <p className="text-xs sm:text-sm text-orange-50/95 leading-relaxed max-w-xl">
+                  Acompanhe lojas, entregadores, clientes, pedidos de hoje e cadastros pendentes em um só lugar.
+                </p>
               </div>
-            )}
+            </section>
 
-            {/* 4 Peak Line Charts (iFood Orange) */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <AdmPeakChart
-                title="Lojas novas"
-                subtitle="últimos 14 dias"
-                totalLabel={String(data.lojas.length)}
-                data={lojasNewSeries}
-                variant="orange"
-              />
+            {/* 5 Cards Grandes com Imagens Próprias e Números Reais */}
+            <section
+              aria-label="Resumo operacional"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4"
+            >
+              {(
+                [
+                  {
+                    id: 'lojas',
+                    title: 'Lojas',
+                    value: data.lojas.length,
+                    subtitle: `${activeLojasCount} ${activeLojasCount === 1 ? 'ativa agora' : 'ativas agora'}`,
+                    image: admCardLojasImg,
+                    alt: 'Balcão de restaurante com pedidos prontos para entrega',
+                    actionLabel: 'Abrir Lojas',
+                    colSpan: 'lg:col-span-2',
+                    enabled: allowedTabs.includes('Atendimentos'),
+                    onClick: () => openAtendimentosAt('LOJAS'),
+                  },
+                  {
+                    id: 'entregadores',
+                    title: 'Entregadores',
+                    value: data.entregadores.length,
+                    subtitle: `${overviewOnlineDriversCount} online agora`,
+                    image: admCardEntregadoresImg,
+                    alt: 'Entregador com mochila térmica laranja ao lado da moto',
+                    actionLabel: 'Abrir Entregadores',
+                    colSpan: 'lg:col-span-2',
+                    enabled: allowedTabs.includes('Atendimentos'),
+                    onClick: () => openAtendimentosAt('ENTREGADORES'),
+                  },
+                  {
+                    id: 'clientes',
+                    title: 'Clientes',
+                    value: data.clientes.length,
+                    subtitle: `${activeClientesCount} ${activeClientesCount === 1 ? 'ativo' : 'ativos'}`,
+                    image: admCardClientesImg,
+                    alt: 'Clientes reunidos à mesa aproveitando refeições entregues',
+                    actionLabel: 'Abrir Clientes',
+                    colSpan: 'lg:col-span-2',
+                    enabled: allowedTabs.includes('Atendimentos'),
+                    onClick: () => openAtendimentosAt('CLIENTES'),
+                  },
+                  {
+                    id: 'pedidos',
+                    title: 'Pedidos de hoje',
+                    value: ordersTodayCount,
+                    subtitle:
+                      ordersTodayCount === 0
+                        ? 'nenhum pedido hoje'
+                        : ordersTodayCount === 1
+                        ? 'pedido registrado hoje'
+                        : 'pedidos registrados hoje',
+                    image: admCardPedidosImg,
+                    alt: 'Sacolas e embalagens de delivery organizadas no balcão',
+                    actionLabel: 'Abrir Pedidos',
+                    colSpan: 'lg:col-span-3',
+                    enabled: allowedTabs.includes('Atendimentos'),
+                    onClick: () => openAtendimentosAt('PEDIDOS'),
+                  },
+                  {
+                    id: 'pendencias',
+                    title: 'Pendências',
+                    value: pendingCadastrosCount,
+                    subtitle:
+                      pendingCadastrosCount === 0
+                        ? 'nenhum cadastro aguardando'
+                        : 'aguardando aprovação',
+                    image: admCardPendenciasImg,
+                    alt: 'Mesa de análise com pasta laranja para aprovação de cadastros',
+                    actionLabel: 'Abrir Cadastros',
+                    colSpan: 'sm:col-span-2 lg:col-span-3',
+                    enabled: allowedTabs.includes('Cadastros'),
+                    onClick: () => {
+                      if (allowedTabs.includes('Cadastros')) {
+                        setActiveTab('Cadastros');
+                      }
+                    },
+                  },
+                ] as const
+              ).map((card) => (
+                <button
+                  key={card.id}
+                  type="button"
+                  disabled={!card.enabled}
+                  onClick={card.onClick}
+                  className={`${card.colSpan} group relative flex flex-col text-left bg-white rounded-2xl overflow-hidden border ${
+                    card.id === 'pendencias' && card.value > 0
+                      ? 'border-amber-300'
+                      : 'border-orange-100'
+                  } shadow-sm transition-all duration-200 ${
+                    card.enabled
+                      ? 'cursor-pointer hover:shadow-md hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6A00] focus-visible:ring-offset-2'
+                      : 'opacity-80 cursor-default'
+                  }`}
+                >
+                  <div className="relative w-full h-44 sm:h-48 overflow-hidden bg-gradient-to-br from-[#FF6A00]/20 via-orange-100 to-orange-50 shrink-0">
+                    <img
+                      src={card.image}
+                      alt={card.alt}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent"
+                    />
+                    <span className="absolute bottom-3 left-4 right-4 text-base sm:text-lg font-extrabold text-white drop-shadow-xs">
+                      {card.title}
+                    </span>
+                  </div>
 
-              <AdmPeakChart
-                title="Entregadores novos"
-                subtitle="últimos 14 dias"
-                totalLabel={String(data.entregadores.length)}
-                data={driversNewSeries}
-                variant="orange"
-              />
-
-              <AdmPeakChart
-                title="Pedidos"
-                subtitle={
-                  ordersChartRange === 'DIA'
-                    ? 'por dia'
-                    : ordersChartRange === 'SEMANA'
-                    ? 'por semana'
-                    : 'por mês'
-                }
-                totalLabel={String(data.pedidos.length)}
-                data={ordersSeries}
-                variant="orange"
-                headerRight={
-                  <div className="inline-flex rounded-lg border border-white/30 bg-[#D95300] p-0.5 text-[11px] font-bold">
-                    {(
-                      [
-                        { id: 'DIA', label: 'Dia' },
-                        { id: 'SEMANA', label: 'Semana' },
-                        { id: 'MES', label: 'Mês' },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setOrdersChartRange(opt.id)}
-                        className={`px-2 py-1 rounded-md transition-colors ${
-                          ordersChartRange === opt.id
-                            ? 'bg-[#B34300] text-white ring-1 ring-white/75'
-                            : 'text-white/90 hover:bg-white/10'
+                  <div className="flex-1 w-full p-4 sm:p-5 flex items-end justify-between gap-3">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-3xl sm:text-4xl font-extrabold font-mono-num tabular-nums text-slate-900 leading-none">
+                        {card.value}
+                      </p>
+                      <p
+                        className={`text-xs sm:text-sm font-medium leading-snug pt-1 ${
+                          card.id === 'pendencias' && card.value > 0
+                            ? 'text-amber-700 font-semibold'
+                            : 'text-slate-600'
                         }`}
                       >
-                        {opt.label}
-                      </button>
-                    ))}
+                        {card.subtitle}
+                      </p>
+                    </div>
+
+                    {card.enabled && (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[#EA580C] whitespace-nowrap shrink-0 group-hover:translate-x-0.5 transition-transform">
+                        {card.actionLabel}
+                        <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      </span>
+                    )}
                   </div>
-                }
-              />
-
-              <AdmPeakChart
-                title="Lucro do App"
-                subtitle="últimos 14 dias"
-                totalLabel={formatBRL(totalProfitReais)}
-                data={profitSeries}
-                valueFormatter={(v) => formatBRL(v)}
-                variant="orange"
-              />
-            </div>
-
-            {/* 4 Big Orange KPI Boxes Below */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-              <div className="bg-gradient-to-br from-[#FF6A00] to-[#EA580C] border border-[#E55F00] text-white rounded-xl p-3.5 sm:p-5 shadow-xs">
-                <div className="flex items-center justify-between gap-1 text-white/90">
-                  <span className="text-[11px] sm:text-xs font-bold leading-tight">Total de Lojas</span>
-                  <Store className="w-4 h-4 text-white shrink-0" />
-                </div>
-                <p className="text-2xl sm:text-3xl font-extrabold font-mono-num tabular-nums text-white mt-1.5 sm:mt-2">
-                  {data.lojas.length}
-                </p>
-                <p className="text-[10px] sm:text-[11px] text-white/85 mt-1">
-                  {data.lojas.filter((l) => l.ativa).length} ativas no app
-                </p>
-              </div>
-
-              <div className="bg-gradient-to-br from-[#FF6A00] to-[#EA580C] border border-[#E55F00] text-white rounded-xl p-3.5 sm:p-5 shadow-xs">
-                <div className="flex items-center justify-between gap-1 text-white/90">
-                  <span className="text-[11px] sm:text-xs font-bold leading-tight">Total de Entregadores</span>
-                  <Motorbike className="w-4 h-4 text-white shrink-0" />
-                </div>
-                <p className="text-2xl sm:text-3xl font-extrabold font-mono-num tabular-nums text-white mt-1.5 sm:mt-2">
-                  {data.entregadores.length}
-                </p>
-                <p className="text-[10px] sm:text-[11px] text-white/85 mt-1">
-                  {overviewOnlineDriversCount} online agora
-                </p>
-              </div>
-
-              <div className="bg-gradient-to-br from-[#FF6A00] to-[#EA580C] border border-[#E55F00] text-white rounded-xl p-3.5 sm:p-5 shadow-xs">
-                <div className="flex items-center justify-between gap-1 text-white/90">
-                  <span className="text-[11px] sm:text-xs font-bold leading-tight">Total de Clientes</span>
-                  <Users className="w-4 h-4 text-white shrink-0" />
-                </div>
-                <p className="text-2xl sm:text-3xl font-extrabold font-mono-num tabular-nums text-white mt-1.5 sm:mt-2">
-                  {data.clientes.length}
-                </p>
-                <p className="text-[10px] sm:text-[11px] text-white/85 mt-1">
-                  {data.clientes.filter((c) => !c.bloqueado).length} ativos
-                </p>
-              </div>
-
-              <div className="bg-gradient-to-br from-[#FF6A00] to-[#EA580C] border border-[#E55F00] text-white rounded-xl p-3.5 sm:p-5 shadow-xs">
-                <div className="flex items-center justify-between gap-1 text-white/90">
-                  <span className="text-[11px] sm:text-xs font-bold leading-tight">Total de Pedidos Hoje</span>
-                  <ClipboardList className="w-4 h-4 text-white shrink-0" />
-                </div>
-                <p className="text-2xl sm:text-3xl font-extrabold font-mono-num tabular-nums text-white mt-1.5 sm:mt-2">
-                  {ordersTodayCount}
-                </p>
-                <p className="text-[10px] sm:text-[11px] text-white/85 mt-1">
-                  {data.pedidos.length} pedidos acumulados
-                </p>
-              </div>
-            </div>
+                </button>
+              ))}
+            </section>
 
             {/* Email Confirmation Box */}
             <div className="bg-white border border-[#FFD6BA] rounded-xl overflow-hidden shadow-xs">
@@ -2282,6 +2204,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         {/* ===================== TAB 2: ATENDIMENTOS ===================== */}
         {activeTab === 'Atendimentos' && (
           <AdmAtendimentosTab
+            key={`${atendimentosInitialSection}-${atendimentosResetTick}`}
+            initialSection={atendimentosInitialSection}
             data={data}
             admNome={admNome}
             isMainAdmin={isMainAdmin}
