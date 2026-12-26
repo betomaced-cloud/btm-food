@@ -134,6 +134,7 @@ import {
 } from '../lib/offline-delivery-package.ts';
 import { OrderChatBox } from './OrderChatBox.tsx';
 import { EntregadorRunMap } from './EntregadorRunMap.tsx';
+import entregadorBgMotos from '../assets/images/entregador_bg_motos_1798308038916.jpg';
 import { OfflineRegionMapModal } from './OfflineRegionMapModal.tsx';
 import {
   getEffectiveDriverStatus,
@@ -1779,9 +1780,22 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
   }
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-gradient-to-b from-[#FFF1E5] via-[#FFF7F0] to-[#FFECDD] pb-16">
+    <div className="relative min-h-[calc(100vh-4rem)] bg-[#FFFBF7] pb-16">
+      {/* Fundo suave marca d'água com motos de entrega laranja nas bordas e base */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none select-none absolute inset-0 overflow-hidden"
+      >
+        <img
+          src={entregadorBgMotos}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover object-bottom opacity-45"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#FFFBF7]/80 via-[#FFFBF7]/65 to-[#FFFBF7]/15" />
+      </div>
       {driverMaintenance.inMaintenance && activeBatchOrders.length > 0 && (
-        <div className="w-full bg-amber-50 border-b border-amber-300 px-3.5 py-2.5">
+        <div className="relative w-full bg-amber-50 border-b border-amber-300 px-3.5 py-2.5">
           <div className="max-w-4xl mx-auto flex items-start gap-2.5 text-amber-950">
             <Wrench className="w-4 h-4 text-[#FF6A00] shrink-0 mt-0.5" />
             <div className="min-w-0 text-xs leading-snug">
@@ -1816,7 +1830,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
       {/* Aviso de permissão de notificação para chamar pedidos com a tela apagada */}
       {driverNotifPermission !== 'granted' &&
         driverNotifPermission !== 'unsupported' && (
-          <div className="w-full bg-amber-50 border-b border-amber-200 px-3.5 py-2.5">
+          <div className="relative w-full bg-amber-50 border-b border-amber-200 px-3.5 py-2.5">
             <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 <BellRing className="w-4 h-4 text-[#FF6A00] shrink-0" />
@@ -1841,7 +1855,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
         )}
 
       {/* Cabeçalho do Entregador — vibrante, compacto e profissional para celular */}
-      <div className="bg-gradient-to-br from-[#FF7D1F] via-[#FF6A00] to-[#D94D00] text-white pt-3.5 pb-5 px-4 sm:px-6 rounded-b-[28px] shadow-lg shadow-[#FF6A00]/25 border-b border-[#FF9447]/35">
+      <div className="relative bg-gradient-to-br from-[#FF7D1F] via-[#FF6A00] to-[#D94D00] text-white pt-3.5 pb-5 px-4 sm:px-6 rounded-b-[28px] shadow-lg shadow-[#FF6A00]/25 border-b border-[#FF9447]/35">
         <div className="max-w-4xl mx-auto space-y-3">
           <div className="flex items-start sm:items-center justify-between gap-3">
             <div className="flex items-center min-w-0 flex-1">
@@ -1998,7 +2012,7 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
         </div>
       </div>
 
-      <div className="max-w-4xl mx-auto px-3 sm:px-6 pt-4 sm:pt-5 space-y-5 sm:space-y-6 w-full overflow-x-clip">
+      <div className="relative max-w-4xl mx-auto px-3 sm:px-6 pt-4 sm:pt-5 space-y-5 sm:space-y-6 w-full overflow-x-clip">
         {mode === 'painel' && activeEntregador && activeRun && runMinimizedToHome && (
           <div className="sticky top-16 z-30">
             <button
