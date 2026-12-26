@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ClienteAvatar } from './ClienteAvatar';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   AlertCircle,
@@ -5711,6 +5712,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                               mensagens={data.pedidoMensagens}
                               remetenteTipo="CLIENTE"
                               remetenteNome={activeCliente?.nome || userName || 'Cliente'}
+                              clienteFotoUrl={activeCliente?.fotoUrl}
                               onSendMessage={async (payload) => {
                                 await apiFetch(`/api/pedidos/${payload.pedidoId}/mensagens`, {
                                   method: 'POST',
@@ -6643,17 +6645,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
             {activeCliente && (
               <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl px-3 py-2.5 flex items-center gap-2.5">
-                {isSafeClientPhotoSrc(activeCliente.fotoUrl) ? (
-                  <img
-                    src={activeCliente.fotoUrl}
-                    alt={activeCliente.nome || 'Foto do cliente'}
-                    className="w-10 h-10 rounded-full object-cover border border-[#FF6A00] shrink-0"
-                  />
-                ) : (
-                  <div className="w-10 h-10 rounded-full bg-[#FFF0E6] border border-[#FF6A00] text-[#FF6A00] text-xs font-extrabold flex items-center justify-center shrink-0">
-                    {getClientInitials(activeCliente.nome)}
-                  </div>
-                )}
+                <ClienteAvatar
+                  src={activeCliente.fotoUrl}
+                  name={activeCliente.nome}
+                  alt={activeCliente.nome || 'Foto do cliente'}
+                  size="md"
+                  shape="circle"
+                  ring="orange"
+                />
                 <div className="min-w-0 flex-1 space-y-1">
                   <p className="text-xs sm:text-sm font-extrabold text-neutral-900 truncate">
                     Cliente: {activeCliente.nome}
@@ -9076,17 +9075,15 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     }
                     className="relative w-24 h-24 rounded-full overflow-hidden border-2 border-[#FF6A00] bg-[#FFF0E6] shadow-sm flex items-center justify-center cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#FF6A00]/40 disabled:opacity-60"
                   >
-                    {isSafeClientPhotoSrc(profilePhotoPreview) ? (
-                      <img
-                        src={profilePhotoPreview}
-                        alt={profileForm.nome || userName || 'Foto de perfil'}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span className="text-2xl font-extrabold text-[#FF6A00] tracking-tight select-none">
-                        {getClientInitials(profileForm.nome || userName)}
-                      </span>
-                    )}
+                    <ClienteAvatar
+                      src={profilePhotoPreview}
+                      name={profileForm.nome || userName}
+                      alt={profileForm.nome || userName || 'Foto de perfil'}
+                      size="xl"
+                      shape="circle"
+                      ring="none"
+                      className="w-full h-full"
+                    />
                     {profilePhotoBusy && (
                       <span className="absolute inset-0 bg-black/40 flex items-center justify-center">
                         <Loader2 className="w-6 h-6 text-white animate-spin" />

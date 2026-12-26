@@ -2846,6 +2846,11 @@ export const EntregadorApp: React.FC<EntregadorAppProps> = ({
                       mensagens={data.pedidoMensagens ?? []}
                       remetenteTipo="ENTREGADOR"
                       remetenteNome={activeEntregador.nome}
+                      clienteFotoUrl={
+                        canDriverSeeCustomerName(activeRun)
+                          ? data.clientes.find((c) => c.id === activeRun.clienteId)?.fotoUrl
+                          : null
+                      }
                       onSendMessage={handleSendOrderChatMessage}
                       climaRegistro={activeRun.climaRegistro}
                       defaultExpanded={Boolean(activeRun.coletadoLojaEm)}

@@ -5148,6 +5148,9 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
                 <AdmOrderConversationsPanel
                   pedido={selectedPedido}
+                  clienteFotoUrl={
+                    data.clientes.find((c) => c.id === selectedPedido.clienteId)?.fotoUrl
+                  }
                   mensagens={data.pedidoMensagens ?? []}
                   registros={data.registros}
                   admNome={admNome}

@@ -7,6 +7,7 @@ import {
   formatDateTime,
   getPedidoAdmFinalizacaoInfo,
 } from '../types/btm.ts';
+import { ClienteAvatar } from './ClienteAvatar.tsx';
 
 export function extractPedidoIdFromText(text?: string | null): number | null {
   if (!text) return null;
@@ -82,6 +83,7 @@ interface AdmOrderConversationsPanelProps {
     mensagem: string;
   }) => Promise<void>;
   showAdmFinalizacaoBanner?: boolean;
+  clienteFotoUrl?: string | null;
 }
 
 export const AdmOrderConversationsPanel: React.FC<AdmOrderConversationsPanelProps> = ({
@@ -91,6 +93,7 @@ export const AdmOrderConversationsPanel: React.FC<AdmOrderConversationsPanelProp
   admNome = 'ADM',
   onSendMessage,
   showAdmFinalizacaoBanner = true,
+  clienteFotoUrl,
 }) => {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -205,6 +208,15 @@ export const AdmOrderConversationsPanel: React.FC<AdmOrderConversationsPanelProp
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    {msg.remetenteTipo === 'CLIENTE' && (
+                      <ClienteAvatar
+                        src={clienteFotoUrl}
+                        name={msg.remetenteNome || pedido.clienteNome || 'Cliente'}
+                        size="xs"
+                        shape="circle"
+                        ring="orange"
+                      />
+                    )}
                     <span
                       className={`px-2 py-0.5 rounded-md border text-[10px] font-extrabold uppercase tracking-wide ${
                         ROLE_BADGE_CLASS[msg.remetenteTipo] ||

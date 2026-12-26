@@ -6,6 +6,7 @@ import {
   formatDateTime,
 } from '../types/btm.ts';
 import { OrderClimaProofCard } from './WeatherAccountabilityBanner.tsx';
+import { ClienteAvatar } from './ClienteAvatar.tsx';
 
 interface OrderChatBoxProps {
   pedidoId: number;
@@ -26,6 +27,7 @@ interface OrderChatBoxProps {
   placeholder?: string;
   quickMessages?: string[];
   hideCustomerName?: boolean;
+  clienteFotoUrl?: string | null;
 }
 
 export const OrderChatBox: React.FC<OrderChatBoxProps> = ({
@@ -42,6 +44,7 @@ export const OrderChatBox: React.FC<OrderChatBoxProps> = ({
   placeholder,
   quickMessages,
   hideCustomerName = false,
+  clienteFotoUrl,
 }) => {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [draft, setDraft] = useState('');
@@ -146,14 +149,25 @@ export const OrderChatBox: React.FC<OrderChatBoxProps> = ({
                         : 'bg-[#FFF0E6] text-neutral-800 mr-3 sm:mr-6'
                     }`}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] opacity-85 mb-0.5">
-                      <span className="font-extrabold break-words">
-                        {hideCustomerName && msg.remetenteTipo === 'CLIENTE'
-                          ? 'Cliente'
-                          : msg.remetenteNome}{' '}
-                        ({msg.remetenteTipo})
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] opacity-95 mb-1">
+                      <span className="inline-flex items-center gap-1.5 font-extrabold break-words min-w-0">
+                        {msg.remetenteTipo === 'CLIENTE' && (
+                          <ClienteAvatar
+                            src={hideCustomerName ? null : clienteFotoUrl}
+                            name={hideCustomerName ? 'Cliente' : msg.remetenteNome}
+                            size="xs"
+                            shape="circle"
+                            ring={isMine ? 'white' : 'none'}
+                          />
+                        )}
+                        <span className="truncate">
+                          {hideCustomerName && msg.remetenteTipo === 'CLIENTE'
+                            ? 'Cliente'
+                            : msg.remetenteNome}{' '}
+                          ({msg.remetenteTipo})
+                        </span>
                       </span>
-                      <span className="font-mono-num shrink-0">
+                      <span className="font-mono-num shrink-0 opacity-85">
                         {formatDateTime(msg.createdAt)}
                       </span>
                     </div>

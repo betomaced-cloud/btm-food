@@ -8006,6 +8006,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           mensagens={data.pedidoMensagens ?? []}
                           remetenteTipo="LOJA"
                           remetenteNome={loja.nome}
+                          clienteFotoUrl={
+                            data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl
+                          }
                           onSendMessage={handleSendChatMessage}
                           climaRegistro={p.climaRegistro}
                         />
@@ -8135,6 +8138,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           mensagens={data.pedidoMensagens ?? []}
                           remetenteTipo="LOJA"
                           remetenteNome={loja.nome}
+                          clienteFotoUrl={
+                            data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl
+                          }
                           onSendMessage={handleSendChatMessage}
                           climaRegistro={p.climaRegistro}
                         />
@@ -8988,6 +8994,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         mensagens={data.pedidoMensagens ?? []}
                         remetenteTipo="LOJA"
                         remetenteNome={loja.nome}
+                        clienteFotoUrl={
+                          data.clientes.find((c) => c.id === p.clienteId)?.fotoUrl
+                        }
                         onSendMessage={handleSendChatMessage}
                         climaRegistro={p.climaRegistro}
                       />

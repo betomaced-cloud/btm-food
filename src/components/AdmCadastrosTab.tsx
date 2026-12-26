@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ClienteAvatar } from './ClienteAvatar';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -570,6 +571,18 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
   };
 
   const renderAvatar = (item: UnifiedCadastroItem, size: 'sm' | 'lg' = 'sm') => {
+    if (item.kind === 'CLIENTE') {
+      return (
+        <ClienteAvatar
+          src={item.photoUrl}
+          name={item.nome}
+          size={size === 'lg' ? 'lg' : 'md'}
+          shape="rounded"
+          ring="orange"
+          className={size === 'lg' ? 'w-16 h-16 sm:w-16 sm:h-16' : ''}
+        />
+      );
+    }
     const dim = size === 'lg' ? 'w-16 h-16 rounded-2xl' : 'w-11 h-11 rounded-xl';
     if (item.photoUrl) {
       return (

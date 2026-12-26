@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ClienteAvatar } from './ClienteAvatar';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -928,11 +929,12 @@ export function AdmAtendimentosTab({
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-            <AvatarFrame
+            <ClienteAvatar
               src={cliente.fotoUrl}
               name={cliente.nome}
               size="lg"
-              onOrange
+              shape="rounded"
+              ring="white"
             />
             <div className="min-w-0 flex-1 space-y-1">
               <h1 className="text-xl sm:text-2xl font-extrabold text-white leading-tight truncate">
@@ -2427,12 +2429,21 @@ export function AdmAtendimentosTab({
               type="button"
               onClick={() => cliente && openClienteDetail(cliente.id)}
               disabled={!cliente}
-              className="bg-white/15 hover:bg-white/25 disabled:opacity-80 rounded-xl p-3 text-left transition-colors cursor-pointer"
+              className="bg-white/15 hover:bg-white/25 disabled:opacity-80 rounded-xl p-3 text-left transition-colors cursor-pointer flex items-center gap-2.5"
             >
-              <p className="text-[11px] text-white/80 font-bold">Cliente</p>
-              <p className="text-sm font-extrabold text-white truncate">
-                {pedido.clienteNome}
-              </p>
+              <ClienteAvatar
+                src={cliente?.fotoUrl}
+                name={pedido.clienteNome}
+                size="sm"
+                shape="circle"
+                ring="white"
+              />
+              <div className="min-w-0">
+                <p className="text-[11px] text-white/80 font-bold">Cliente</p>
+                <p className="text-sm font-extrabold text-white truncate">
+                  {pedido.clienteNome}
+                </p>
+              </div>
             </button>
             <button
               type="button"
@@ -2535,6 +2546,7 @@ export function AdmAtendimentosTab({
         {/* Registro de Conversas entre Cliente, Entregador, Loja e ADM */}
         <AdmOrderConversationsPanel
           pedido={pedido}
+          clienteFotoUrl={cliente?.fotoUrl}
           mensagens={data.pedidoMensagens ?? []}
           registros={data.registros}
           admNome={admNome}
@@ -3024,7 +3036,13 @@ export function AdmAtendimentosTab({
                           onClick={() => openClienteDetail(cli.id)}
                           className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                         >
-                          <AvatarFrame src={cli.fotoUrl} name={cli.nome} size="md" />
+                          <ClienteAvatar
+                            src={cli.fotoUrl}
+                            name={cli.nome}
+                            size="md"
+                            shape="rounded"
+                            ring="orange"
+                          />
                           <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-sm font-extrabold text-slate-900 truncate">
