@@ -2326,6 +2326,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
           <AdmCadastrosTab
             data={data}
             lockedCity={lockedCity}
+            presenceNowMs={presenceNowMs}
             apiFetch={apiFetch}
             onRefreshBootstrap={onRefresh}
             onNotify={onNotify}

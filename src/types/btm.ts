@@ -464,6 +464,7 @@ export interface Loja {
   raioEntregadorKm?: number | null;
   /** Raio máximo específico (km) de cobertura/radar de entrega desta loja. Null/undefined usa padrão global ADM. */
   coberturaEntregaKm?: number | null;
+  ultimoAcesso?: string | null;
   createdAt: string;
 }
 
@@ -887,6 +888,7 @@ export interface Entregador {
   saldoReceber: string;
   saldoDevedor?: string;
   totalPago: string;
+  ultimoAcesso?: string | null;
   createdAt: string;
 }
 
@@ -940,6 +942,7 @@ export interface Cliente {
   lng: number;
   saldoCreditos: string;
   saldoBTM?: number;
+  ultimoAcesso?: string | null;
   createdAt: string;
 }
 

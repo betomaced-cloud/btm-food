@@ -32,6 +32,7 @@ import {
   persistExpiredLojasToFirestore,
 } from './loja-presence.ts';
 import { isRegisteredAdmInFirestore } from './firestore-adm.ts';
+import { LAST_ACCESS_MIN_WRITE_INTERVAL_MS } from './last-access.ts';
 
 type BootstrapCollectionKey =
   | 'lojas'
@@ -328,6 +329,120 @@ export async function syncAuthEmailToUserDocuments(
     updated: collectionsUpdated.length > 0,
     collectionsUpdated,
   };
+}
+
+const lastAccessWriteCache = new Map<string, number>();
+
+function stripLastAccess<T extends { ultimoAcesso?: string | null }>(rec: T): T {
+  if (!('ultimoAcesso' in rec)) return rec;
+  const copy = { ...rec };
+  delete copy.ultimoAcesso;
+  return copy;
+}
+
+/**
+ * Registra `ultimoAcesso` (ISO string) no(s) documento(s) do usuário em `clientes`,
+ * `lojas` e `entregadores` ao logar e periodicamente enquanto o app estiver aberto.
+ * Atualiza SOMENTE `ultimoAcesso` e `updatedAt` — nunca toca em senha, cargo, CPF,
+ * e-mail, saldo ou bloqueio.
+ */
+export async function touchUserLastAccess(
+  fbUser: { uid: string; email?: string | null } | null | undefined,
+  hints?: { portal?: PortalScope | string | null; targetId?: number | null },
+  options?: { force?: boolean }
+): Promise<boolean> {
+  const uid = String(fbUser?.uid ?? '').trim();
+  const portal = String(hints?.portal ?? '').trim().toUpperCase();
+  if (!uid || (portal !== 'CLIENTE' && portal !== 'LOJA' && portal !== 'ENTREGADOR')) {
+    return false;
+  }
+
+  const targetIdNum =
+    hints?.targetId !== null && hints?.targetId !== undefined
+      ? Number(hints.targetId)
+      : NaN;
+  const cleanTargetId =
+    Number.isInteger(targetIdNum) && targetIdNum > 0 ? targetIdNum : null;
+
+  const colName: 'clientes' | 'lojas' | 'entregadores' =
+    portal === 'LOJA'
+      ? 'lojas'
+      : portal === 'ENTREGADOR'
+      ? 'entregadores'
+      : 'clientes';
+
+  const cacheKey = `${uid}:${colName}:${cleanTargetId ?? 'auto'}`;
+  const lastMs = lastAccessWriteCache.get(cacheKey) ?? 0;
+  const nowMs = Date.now();
+  if (!options?.force && nowMs - lastMs < LAST_ACCESS_MIN_WRITE_INTERVAL_MS) {
+    return false;
+  }
+
+  const candidateIds = new Set<string>();
+  if (cleanTargetId) {
+    candidateIds.add(String(cleanTargetId));
+  } else {
+    try {
+      const userSnap = await getDoc(doc(db, 'users', uid));
+      if (userSnap.exists()) {
+        const uData = userSnap.data() as Record<string, unknown>;
+        const portals =
+          uData.portals && typeof uData.portals === 'object'
+            ? (uData.portals as Record<string, unknown>)
+            : {};
+        const hintedId = Number(portals[portal] ?? (uData.portal === portal ? uData.targetId : NaN));
+        if (Number.isInteger(hintedId) && hintedId > 0) {
+          candidateIds.add(String(hintedId));
+        }
+      }
+    } catch {
+      // Segue para busca por uid/authUid
+    }
+  }
+
+  if (candidateIds.size === 0) {
+    for (const field of ['uid', 'authUid'] as const) {
+      try {
+        const qSnap = await getDocs(
+          query(collection(db, colName), where(field, '==', uid), limit(5))
+        );
+        for (const d of qSnap.docs) {
+          if (d.id === SENTINEL_DOC_ID) continue;
+          const raw = d.data() as Record<string, unknown>;
+          if (raw._initialized === true) continue;
+          candidateIds.add(d.id);
+        }
+      } catch {
+        // Ignora erro de consulta individual
+      }
+    }
+  }
+
+  if (candidateIds.size === 0) {
+    return false;
+  }
+
+  const isoNow = new Date(nowMs).toISOString();
+  let updatedAny = false;
+
+  await Promise.all(
+    Array.from(candidateIds).map(async (docId) => {
+      try {
+        await updateDoc(doc(db, colName, docId), {
+          ultimoAcesso: isoNow,
+          updatedAt: serverTimestamp(),
+        });
+        updatedAny = true;
+      } catch {
+        // Nunca bloquear a sessão se a regra recusar ou doc não existir
+      }
+    })
+  );
+
+  if (updatedAny) {
+    lastAccessWriteCache.set(cacheKey, nowMs);
+  }
+  return updatedAny;
 }
 
 function mergeDedupDocs(
@@ -901,14 +1016,16 @@ export async function loadPublicCatalogFromFirestore(): Promise<BootstrapData> {
     return {
       ...empty,
       lojas: rawLojas.map((l) =>
-        normalizeLojaOnlineStatus({
-          ...l,
-          saldoReceber: '0.00',
-          saldoDevedor: '0.00',
-          totalPago: '0.00',
-          chavePix: '',
-          documento: '',
-        })
+        stripLastAccess(
+          normalizeLojaOnlineStatus({
+            ...l,
+            saldoReceber: '0.00',
+            saldoDevedor: '0.00',
+            totalPago: '0.00',
+            chavePix: '',
+            documento: '',
+          })
+        )
       ),
       configuracoes: rawConfigs.filter(
         (c) => !isSensitiveConfigKeyForNonAdm(String(c.chave || '').trim())
@@ -1010,12 +1127,14 @@ export function sanitizeBootstrapForPortal(
   );
 
   if (identity.portal === 'CLIENTE') {
-    const ownedClientes = data.clientes.filter((c) =>
-      recordMatchesIdentity(
-        c as unknown as { id?: number; email?: string; authEmail?: string; uid?: string; authUid?: string },
-        identity
+    const ownedClientes = data.clientes
+      .filter((c) =>
+        recordMatchesIdentity(
+          c as unknown as { id?: number; email?: string; authEmail?: string; uid?: string; authUid?: string },
+          identity
+        )
       )
-    );
+      .map((c) => stripLastAccess(c));
     const ownedCliIds = new Set<number>(ownedClientes.map((c) => Number(c.id)));
     if (identity.targetId) ownedCliIds.add(Number(identity.targetId));
 
@@ -1030,33 +1149,37 @@ export function sanitizeBootstrapForPortal(
       }));
     const scopedPedidoIds = new Set<number>(scopedPedidos.map((p) => Number(p.id)));
 
-    const publicLojas = data.lojas.map((l) => ({
-      ...l,
-      saldoReceber: '0.00',
-      saldoDevedor: '0.00',
-      totalPago: '0.00',
-      pix: '',
-      chavePix: '',
-      documento: '',
-      cnpj: '',
-      cpf: '',
-      comissaoPct: '',
-    }));
+    const publicLojas = data.lojas.map((l) =>
+      stripLastAccess({
+        ...l,
+        saldoReceber: '0.00',
+        saldoDevedor: '0.00',
+        totalPago: '0.00',
+        pix: '',
+        chavePix: '',
+        documento: '',
+        cnpj: '',
+        cpf: '',
+        comissaoPct: '',
+      })
+    );
 
-    const publicEntregadores = data.entregadores.map((e) => ({
-      ...e,
-      cpf: '',
-      telefone: '',
-      email: '',
-      pix: '',
-      cnh: '',
-      crlv: '',
-      fotoRosto: '',
-      dispositivosConfiaveis: [],
-      saldoReceber: '0.00',
-      saldoDevedor: '0.00',
-      totalPago: '0.00',
-    }));
+    const publicEntregadores = data.entregadores.map((e) =>
+      stripLastAccess({
+        ...e,
+        cpf: '',
+        telefone: '',
+        email: '',
+        pix: '',
+        cnh: '',
+        crlv: '',
+        fotoRosto: '',
+        dispositivosConfiaveis: [],
+        saldoReceber: '0.00',
+        saldoDevedor: '0.00',
+        totalPago: '0.00',
+      })
+    );
 
     const scopedCupons = data.cupons.filter(
       (c) => c.clienteId == null || ownedCliIds.has(Number(c.clienteId))
@@ -1101,8 +1224,8 @@ export function sanitizeBootstrapForPortal(
     if (identity.targetId) ownedLojaIds.add(Number(identity.targetId));
 
     const scopedLojas = data.lojas.map((l) => {
-      if (ownedLojaIds.has(Number(l.id))) return l;
-      return {
+      if (ownedLojaIds.has(Number(l.id))) return stripLastAccess(l);
+      return stripLastAccess({
         ...l,
         saldoReceber: '0.00',
         saldoDevedor: '0.00',
@@ -1114,7 +1237,7 @@ export function sanitizeBootstrapForPortal(
         cpf: '',
         email: '',
         telefone: '',
-      };
+      });
     });
 
     const scopedPedidos = data.pedidos.filter((p) => ownedLojaIds.has(Number(p.lojaId)));
@@ -1126,24 +1249,28 @@ export function sanitizeBootstrapForPortal(
 
     const scopedClientes = data.clientes
       .filter((c) => relatedClientIds.has(Number(c.id)))
-      .map((c) => ({
-        ...c,
-        cpf: '',
-        saldoCreditos: '0.00',
-      }));
+      .map((c) =>
+        stripLastAccess({
+          ...c,
+          cpf: '',
+          saldoCreditos: '0.00',
+        })
+      );
 
-    const scopedEntregadores = data.entregadores.map((e) => ({
-      ...e,
-      cpf: '',
-      pix: '',
-      cnh: '',
-      crlv: '',
-      fotoRosto: '',
-      dispositivosConfiaveis: [],
-      saldoReceber: '0.00',
-      saldoDevedor: '0.00',
-      totalPago: '0.00',
-    }));
+    const scopedEntregadores = data.entregadores.map((e) =>
+      stripLastAccess({
+        ...e,
+        cpf: '',
+        pix: '',
+        cnh: '',
+        crlv: '',
+        fotoRosto: '',
+        dispositivosConfiaveis: [],
+        saldoReceber: '0.00',
+        saldoDevedor: '0.00',
+        totalPago: '0.00',
+      })
+    );
 
     const scopedCupons = data.cupons.filter(
       (c) => c.lojaId == null || ownedLojaIds.has(Number(c.lojaId))
@@ -1187,7 +1314,9 @@ export function sanitizeBootstrapForPortal(
   }
   if (identity.targetId) ownedEntIds.add(Number(identity.targetId));
 
-  const scopedEntregadores = data.entregadores.filter((e) => ownedEntIds.has(Number(e.id)));
+  const scopedEntregadores = data.entregadores
+    .filter((e) => ownedEntIds.has(Number(e.id)))
+    .map((e) => stripLastAccess(e));
 
   const scopedPedidos = data.pedidos
     .filter((p) => {
@@ -1228,32 +1357,34 @@ export function sanitizeBootstrapForPortal(
     }
   }
 
-  const scopedLojas = data.lojas.map((l) => ({
-    ...l,
-    saldoReceber: '0.00',
-    saldoDevedor: '0.00',
-    totalPago: '0.00',
-    pix: '',
-    chavePix: '',
-    documento: '',
-    cnpj: '',
-    cpf: '',
-    comissaoPct: '',
-    cardapio: [],
-  }));
+  const scopedLojas = data.lojas.map((l) =>
+    stripLastAccess({
+      ...l,
+      saldoReceber: '0.00',
+      saldoDevedor: '0.00',
+      totalPago: '0.00',
+      pix: '',
+      chavePix: '',
+      documento: '',
+      cnpj: '',
+      cpf: '',
+      comissaoPct: '',
+      cardapio: [],
+    })
+  );
 
   const scopedClientes = data.clientes
     .filter((c) => relatedClientIds.has(Number(c.id)))
     .map((c) => {
       const canSee = revealedClientIds.has(Number(c.id));
-      return {
+      return stripLastAccess({
         ...c,
         nome: canSee ? c.nome : '',
         telefone: canSee ? c.telefone : '',
         email: canSee ? c.email : '',
         cpf: '',
         saldoCreditos: '0.00',
-      };
+      });
     });
 
   const scopedMensagens = data.pedidoMensagens
@@ -1549,6 +1680,7 @@ export function subscribeRealtimeOrderSync(
 
   if (handlers.onLojas) {
     const onLojas = handlers.onLojas;
+    const isAdmRealtime = handlers.isAdm === true || handlers.portalHint === 'ADM';
     const q = query(collection(db, 'lojas'), limit(250));
     unsubs.push(
       onSnapshot(
@@ -1559,7 +1691,12 @@ export function subscribeRealtimeOrderSync(
             snap.docs
           ) as unknown as BootstrapData['lojas'];
           persistExpiredLojasToFirestore(rawLojas);
-          onLojas(rawLojas.map((l) => normalizeLojaOnlineStatus(l)));
+          onLojas(
+            rawLojas.map((l) => {
+              const normalized = normalizeLojaOnlineStatus(l);
+              return isAdmRealtime ? normalized : stripLastAccess(normalized);
+            })
+          );
         },
         (err) => {
           console.warn(
@@ -1575,14 +1712,18 @@ export function subscribeRealtimeOrderSync(
 
   if (handlers.onEntregadores) {
     const onEntregadores = handlers.onEntregadores;
+    const isAdmRealtime = handlers.isAdm === true || handlers.portalHint === 'ADM';
     const q = query(collection(db, 'entregadores'), limit(250));
     unsubs.push(
       onSnapshot(
         q,
         (snap) => {
           if (disposed) return;
+          const list = mapCollectionDocs(
+            snap.docs
+          ) as unknown as BootstrapData['entregadores'];
           onEntregadores(
-            mapCollectionDocs(snap.docs) as unknown as BootstrapData['entregadores']
+            isAdmRealtime ? list : list.map((e) => stripLastAccess(e))
           );
         },
         (err) => {
@@ -1613,8 +1754,11 @@ export function subscribeRealtimeOrderSync(
           q,
           (snap) => {
             if (disposed) return;
+            const list = mapCollectionDocs(
+              snap.docs
+            ) as unknown as BootstrapData['clientes'];
             onClientes(
-              mapCollectionDocs(snap.docs) as unknown as BootstrapData['clientes']
+              isAdmRealtime ? list : list.map((c) => stripLastAccess(c))
             );
           },
           (err) => {

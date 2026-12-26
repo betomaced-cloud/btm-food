@@ -70,6 +70,17 @@ import {
   AdmOrderConversationsPanel,
   extractPedidoIdFromText,
 } from './AdmOrderConversationsPanel.tsx';
+import {
+  compareByLastAccess,
+  getLastAccessInfo,
+  matchesLastAccessFilter,
+  type LastAccessFilterMode,
+  type LastAccessSortMode,
+} from '../lib/last-access.ts';
+import {
+  AdmLastAccessControls,
+  AdmLastAccessLine,
+} from './AdmLastAccessLine.tsx';
 
 export type AtendimentosSection = 'LOJAS' | 'CLIENTES' | 'ENTREGADORES' | 'PEDIDOS';
 
@@ -276,6 +287,10 @@ export function AdmAtendimentosTab({
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('TODOS');
   const [orderLojaFilter, setOrderLojaFilter] = useState<string>('ALL');
 
+  // Último acesso / inatividade filter & sort (shared across Lojas, Clientes, Entregadores)
+  const [accessSortMode, setAccessSortMode] = useState<LastAccessSortMode>('PADRAO');
+  const [accessFilterMode, setAccessFilterMode] = useState<LastAccessFilterMode>('TODOS');
+
   // Detail sub-tabs
   const [clienteTab, setClienteTab] = useState<'PEDIDOS' | 'EXTRATO' | 'ENDERECOS'>('PEDIDOS');
   const [lojaTab, setLojaTab] = useState<'PEDIDOS' | 'EXTRATO' | 'CARDAPIO'>('PEDIDOS');
@@ -437,37 +452,76 @@ export function AdmAtendimentosTab({
   );
 
   const filteredLojas = useMemo(() => {
-    return data.lojas
+    const list = data.lojas
       .filter((l) => cityMatches(l.cidade || l.endereco))
       .filter((l) => {
+        if (accessFilterMode !== 'TODOS') {
+          if (!matchesLastAccessFilter(getLastAccessInfo(l.ultimoAcesso, presenceNowMs), accessFilterMode)) {
+            return false;
+          }
+        }
         if (!qNorm && !qDigits) return true;
         const hay = normStr(`${l.nome} ${l.categoria} ${l.cidade ?? ''} ${l.endereco} ${l.email}`);
         const numHay = digitsOnly(`${l.telefone ?? ''} ${l.documento ?? ''} ${l.id}`);
         return (qNorm && hay.includes(qNorm)) || (qDigits.length >= 2 && numHay.includes(qDigits));
       });
-  }, [data.lojas, cityMatches, qNorm, qDigits]);
+    if (accessSortMode === 'PADRAO') return list;
+    return [...list].sort((a, b) =>
+      compareByLastAccess(
+        getLastAccessInfo(a.ultimoAcesso, presenceNowMs),
+        getLastAccessInfo(b.ultimoAcesso, presenceNowMs),
+        accessSortMode
+      )
+    );
+  }, [data.lojas, cityMatches, accessFilterMode, accessSortMode, presenceNowMs, qNorm, qDigits]);
 
   const filteredClientes = useMemo(() => {
-    return data.clientes
+    const list = data.clientes
       .filter((c) => cityMatches(c.cidade || c.enderecoPadrao))
       .filter((c) => {
+        if (accessFilterMode !== 'TODOS') {
+          if (!matchesLastAccessFilter(getLastAccessInfo(c.ultimoAcesso, presenceNowMs), accessFilterMode)) {
+            return false;
+          }
+        }
         if (!qNorm && !qDigits) return true;
         const hay = normStr(`${c.nome} ${c.email} ${c.cidade ?? ''} ${c.enderecoPadrao}`);
         const numHay = digitsOnly(`${c.telefone ?? ''} ${c.cpf ?? ''} ${c.id}`);
         return (qNorm && hay.includes(qNorm)) || (qDigits.length >= 2 && numHay.includes(qDigits));
       });
-  }, [data.clientes, cityMatches, qNorm, qDigits]);
+    if (accessSortMode === 'PADRAO') return list;
+    return [...list].sort((a, b) =>
+      compareByLastAccess(
+        getLastAccessInfo(a.ultimoAcesso, presenceNowMs),
+        getLastAccessInfo(b.ultimoAcesso, presenceNowMs),
+        accessSortMode
+      )
+    );
+  }, [data.clientes, cityMatches, accessFilterMode, accessSortMode, presenceNowMs, qNorm, qDigits]);
 
   const filteredEntregadores = useMemo(() => {
-    return data.entregadores
+    const list = data.entregadores
       .filter((e) => cityMatches(e.cidade || e.endereco))
       .filter((e) => {
+        if (accessFilterMode !== 'TODOS') {
+          if (!matchesLastAccessFilter(getLastAccessInfo(e.ultimoAcesso, presenceNowMs), accessFilterMode)) {
+            return false;
+          }
+        }
         if (!qNorm && !qDigits) return true;
         const hay = normStr(`${e.nome} ${e.email} ${e.veiculo} ${e.cidade ?? ''}`);
         const numHay = digitsOnly(`${e.telefone ?? ''} ${e.cpf ?? ''} ${e.id}`);
         return (qNorm && hay.includes(qNorm)) || (qDigits.length >= 2 && numHay.includes(qDigits));
       });
-  }, [data.entregadores, cityMatches, qNorm, qDigits]);
+    if (accessSortMode === 'PADRAO') return list;
+    return [...list].sort((a, b) =>
+      compareByLastAccess(
+        getLastAccessInfo(a.ultimoAcesso, presenceNowMs),
+        getLastAccessInfo(b.ultimoAcesso, presenceNowMs),
+        accessSortMode
+      )
+    );
+  }, [data.entregadores, cityMatches, accessFilterMode, accessSortMode, presenceNowMs, qNorm, qDigits]);
 
   const filteredPedidos = useMemo(() => {
     return [...data.pedidos]
@@ -898,6 +952,11 @@ export function AdmAtendimentosTab({
               <p className="text-xs text-white/90 break-words">
                 {cliente.enderecoPadrao || 'Sem endereço padrão cadastrado'}
               </p>
+              <AdmLastAccessLine
+                ultimoAcesso={cliente.ultimoAcesso}
+                nowMs={presenceNowMs}
+                variant="onOrange"
+              />
             </div>
           </div>
 
@@ -1361,6 +1420,11 @@ export function AdmAtendimentosTab({
                 {loja.endereco}
                 {loja.cidade ? ` · ${loja.cidade}${loja.estado ? `/${loja.estado}` : ''}` : ''}
               </p>
+              <AdmLastAccessLine
+                ultimoAcesso={loja.ultimoAcesso}
+                nowMs={presenceNowMs}
+                variant="onOrange"
+              />
             </div>
           </div>
 
@@ -1867,6 +1931,11 @@ export function AdmAtendimentosTab({
                 {ent.cidade ? `${ent.cidade}${ent.estado ? `/${ent.estado}` : ''} · ` : ''}
                 Pix: <span className="font-mono-num">{ent.pix || 'Não cadastrado'}</span>
               </p>
+              <AdmLastAccessLine
+                ultimoAcesso={ent.ultimoAcesso}
+                nowMs={presenceNowMs}
+                variant="onOrange"
+              />
             </div>
           </div>
 
@@ -2806,6 +2875,13 @@ export function AdmAtendimentosTab({
                 </div>
               </div>
 
+              <AdmLastAccessControls
+                sortMode={accessSortMode}
+                onSortChange={setAccessSortMode}
+                filterMode={accessFilterMode}
+                onFilterChange={setAccessFilterMode}
+              />
+
               <div className="bg-white border border-orange-100 rounded-2xl overflow-hidden shadow-xs divide-y divide-orange-100">
                 {filteredLojas.length === 0 ? (
                   <div className="p-8 text-center text-xs text-slate-500">
@@ -2859,6 +2935,11 @@ export function AdmAtendimentosTab({
                               </strong>{' '}
                               · Taxa {Number(l.comissaoPct || admPlatformRules.taxaLojaAppPct)}%
                             </p>
+                            <AdmLastAccessLine
+                              ultimoAcesso={l.ultimoAcesso}
+                              nowMs={presenceNowMs}
+                              variant="inline"
+                            />
                           </div>
                         </button>
 
@@ -2912,6 +2993,13 @@ export function AdmAtendimentosTab({
                 </span>
               </div>
 
+              <AdmLastAccessControls
+                sortMode={accessSortMode}
+                onSortChange={setAccessSortMode}
+                filterMode={accessFilterMode}
+                onFilterChange={setAccessFilterMode}
+              />
+
               <div className="bg-white border border-orange-100 rounded-2xl overflow-hidden shadow-xs divide-y divide-orange-100">
                 {filteredClientes.length === 0 ? (
                   <div className="p-8 text-center text-xs text-slate-500">
@@ -2958,6 +3046,11 @@ export function AdmAtendimentosTab({
                               </strong>{' '}
                               · {ordersCount} pedido(s)
                             </p>
+                            <AdmLastAccessLine
+                              ultimoAcesso={cli.ultimoAcesso}
+                              nowMs={presenceNowMs}
+                              variant="inline"
+                            />
                           </div>
                         </button>
 
@@ -3029,6 +3122,13 @@ export function AdmAtendimentosTab({
                   </button>
                 </div>
               </div>
+
+              <AdmLastAccessControls
+                sortMode={accessSortMode}
+                onSortChange={setAccessSortMode}
+                filterMode={accessFilterMode}
+                onFilterChange={setAccessFilterMode}
+              />
 
               {pendingVehicleRequests.length > 0 && (
                 <div className="bg-amber-50 border border-amber-300 rounded-2xl overflow-hidden shadow-xs">
@@ -3143,6 +3243,11 @@ export function AdmAtendimentosTab({
                               </strong>{' '}
                               · Recebido: {formatBRL(ent.totalPago)}
                             </p>
+                            <AdmLastAccessLine
+                              ultimoAcesso={ent.ultimoAcesso}
+                              nowMs={presenceNowMs}
+                              variant="inline"
+                            />
                           </div>
                         </button>
 

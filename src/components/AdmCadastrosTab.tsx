@@ -41,6 +41,17 @@ import {
   type SignatureReviewStatus,
   type Socio,
 } from '../types/btm.ts';
+import {
+  compareByLastAccess,
+  getLastAccessInfo,
+  matchesLastAccessFilter,
+  type LastAccessFilterMode,
+  type LastAccessSortMode,
+} from '../lib/last-access.ts';
+import {
+  AdmLastAccessControls,
+  AdmLastAccessLine,
+} from './AdmLastAccessLine.tsx';
 
 type CadastroProfileKind = 'CLIENTE' | 'LOJA' | 'ENTREGADOR' | 'FUNCIONARIO';
 type CadastroFilterKind = 'TODOS' | CadastroProfileKind;
@@ -61,6 +72,7 @@ interface UnifiedCadastroItem {
   endereco: string;
   photoUrl?: string;
   createdAt: string;
+  ultimoAcesso?: string | null;
   approvalStatus?: SignatureReviewStatus;
   blocked?: boolean;
   active?: boolean;
@@ -75,6 +87,7 @@ interface UnifiedCadastroItem {
 interface AdmCadastrosTabProps {
   data: BootstrapData;
   lockedCity: string;
+  presenceNowMs: number;
   apiFetch: <T>(url: string, options?: RequestInit) => Promise<T>;
   onRefreshBootstrap: () => Promise<void>;
   onNotify: (type: 'ok' | 'err', text: string) => void;
@@ -137,6 +150,7 @@ function isCityAllowed(lockedCity: string, candidateCity?: string): boolean {
 export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
   data,
   lockedCity,
+  presenceNowMs,
   apiFetch,
   onRefreshBootstrap,
   onNotify,
@@ -148,6 +162,8 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
   const [queueTab, setQueueTab] = useState<'EM_ANALISE' | 'PENDENCIA_ASSINATURA'>('EM_ANALISE');
   const [searchQuery, setSearchQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<CadastroFilterKind>('TODOS');
+  const [accessSortMode, setAccessSortMode] = useState<LastAccessSortMode>('PADRAO');
+  const [accessFilterMode, setAccessFilterMode] = useState<LastAccessFilterMode>('TODOS');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [motivoInput, setMotivoInput] = useState('');
   const [decisionBusy, setDecisionBusy] = useState(false);
@@ -206,6 +222,7 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
         endereco: c.enderecoPadrao || '',
         photoUrl: c.fotoUrl || undefined,
         createdAt: c.createdAt || '',
+        ultimoAcesso: c.ultimoAcesso ?? null,
         blocked: Boolean(c.bloqueado),
         active: !c.bloqueado,
         cliente: c,
@@ -236,6 +253,7 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
         endereco: l.endereco || rev?.endereco || '',
         photoUrl: l.imagemUrl || rev?.logoDataUrl || undefined,
         createdAt: l.createdAt || rev?.submittedAt || '',
+        ultimoAcesso: l.ultimoAcesso ?? null,
         approvalStatus,
         blocked: Boolean(l.bloqueadaAdm || (l as { bloqueado?: boolean }).bloqueado),
         active: Boolean(l.ativa),
@@ -267,6 +285,7 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
         endereco: e.endereco || rev?.endereco || '',
         photoUrl: e.fotoRosto || rev?.fotoRosto || undefined,
         createdAt: e.createdAt || rev?.submittedAt || '',
+        ultimoAcesso: e.ultimoAcesso ?? null,
         approvalStatus,
         blocked: Boolean(e.bloqueado),
         active: e.status === 'ONLINE' || e.status === 'EM_ROTA',
@@ -374,8 +393,13 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
     const qDigits = onlyDigits(qRaw);
     const qNorm = normText(qRaw);
 
-    return allProfiles.filter((item) => {
+    const filtered = allProfiles.filter((item) => {
       if (kindFilter !== 'TODOS' && item.kind !== kindFilter) return false;
+      if (accessFilterMode !== 'TODOS') {
+        if (item.kind === 'FUNCIONARIO') return false;
+        const info = getLastAccessInfo(item.ultimoAcesso, presenceNowMs);
+        if (!matchesLastAccessFilter(info, accessFilterMode)) return false;
+      }
       if (!qRaw) return true;
 
       if (qDigits.length >= 2) {
@@ -402,7 +426,22 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
       );
       return haystack.includes(qNorm);
     });
-  }, [allProfiles, kindFilter, searchQuery]);
+
+    if (accessSortMode === 'PADRAO') return filtered;
+
+    return [...filtered].sort((a, b) => {
+      const aIsTrackable = a.kind !== 'FUNCIONARIO';
+      const bIsTrackable = b.kind !== 'FUNCIONARIO';
+      if (aIsTrackable && !bIsTrackable) return -1;
+      if (!aIsTrackable && bIsTrackable) return 1;
+      if (!aIsTrackable && !bIsTrackable) return 0;
+      return compareByLastAccess(
+        getLastAccessInfo(a.ultimoAcesso, presenceNowMs),
+        getLastAccessInfo(b.ultimoAcesso, presenceNowMs),
+        accessSortMode
+      );
+    });
+  }, [allProfiles, kindFilter, accessFilterMode, accessSortMode, presenceNowMs, searchQuery]);
 
   const selectedProfile = useMemo(
     () => allProfiles.find((p) => p.key === selectedKey) ?? null,
@@ -731,6 +770,14 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
               )}
             </div>
 
+            {item.kind !== 'FUNCIONARIO' && (
+              <AdmLastAccessLine
+                ultimoAcesso={item.ultimoAcesso}
+                nowMs={presenceNowMs}
+                variant="inline"
+              />
+            )}
+
             {item.approvalStatus === 'PENDENCIA_ASSINATURA' &&
               item.review?.motivoPendencia && (
                 <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1 mt-1 line-clamp-2">
@@ -849,6 +896,13 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
             {/* Grade de Dados Principais */}
             <div className="p-4 sm:p-6">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                {selectedProfile.kind !== 'FUNCIONARIO' && (
+                  <AdmLastAccessLine
+                    ultimoAcesso={selectedProfile.ultimoAcesso}
+                    nowMs={presenceNowMs}
+                    variant="card"
+                  />
+                )}
                 <div className="bg-[#FFF9F4] rounded-2xl p-3.5 border border-[#FFE5D0]">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-[#C24A00]/80">
                     CPF / CNPJ
@@ -1521,6 +1575,27 @@ export const AdmCadastrosTab: React.FC<AdmCadastrosTabProps> = ({
                       </button>
                     );
                   })}
+                </div>
+
+                <div className="pt-0.5 flex flex-wrap items-center justify-between gap-2">
+                  <AdmLastAccessControls
+                    sortMode={accessSortMode}
+                    onSortChange={setAccessSortMode}
+                    filterMode={accessFilterMode}
+                    onFilterChange={setAccessFilterMode}
+                  />
+                  {(accessFilterMode !== 'TODOS' || accessSortMode !== 'PADRAO') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccessFilterMode('TODOS');
+                        setAccessSortMode('PADRAO');
+                      }}
+                      className="text-[11px] font-extrabold text-[#FF6A00] hover:underline cursor-pointer"
+                    >
+                      Limpar filtro de acesso
+                    </button>
+                  )}
                 </div>
               </div>
 

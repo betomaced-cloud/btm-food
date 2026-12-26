@@ -37,7 +37,9 @@ import {
 import {
   ensureUserPortalLink,
   syncAuthEmailToUserDocuments,
+  touchUserLastAccess,
 } from '../lib/firestore-bootstrap.ts';
+import { LAST_ACCESS_HEARTBEAT_INTERVAL_MS } from '../lib/last-access.ts';
 import {
   checkAccountLockoutWithRemote,
   clearAccountLockout,
@@ -774,6 +776,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         portal: session.portal,
         targetId: session.targetId,
       });
+      if (
+        session.portal === 'CLIENTE' ||
+        session.portal === 'LOJA' ||
+        session.portal === 'ENTREGADOR'
+      ) {
+        void touchUserLastAccess(
+          fbUser,
+          { portal: session.portal, targetId: session.targetId },
+          { force: true }
+        );
+      }
       if (session.portal === 'LOJA') {
         setActiveSingleSessionToken(null);
       }
@@ -3078,6 +3091,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const isAuthenticated = Boolean(customSession);
   const isEmailConfirmed = Boolean(customSession);
+
+  const sessionUid = user?.uid ?? '';
+  const sessionPortal = customSession?.portal ?? null;
+  const sessionTargetId = customSession?.targetId ?? null;
+
+  // Atualiza ultimoAcesso a cada poucos minutos enquanto o app de Cliente, Loja ou Entregador estiver aberto
+  useEffect(() => {
+    if (
+      !sessionUid ||
+      (sessionPortal !== 'CLIENTE' &&
+        sessionPortal !== 'LOJA' &&
+        sessionPortal !== 'ENTREGADOR')
+    ) {
+      return;
+    }
+
+    const ping = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
+      const fbUser = auth.currentUser;
+      if (!fbUser || fbUser.uid !== sessionUid) return;
+      void touchUserLastAccess(fbUser, {
+        portal: sessionPortal,
+        targetId: sessionTargetId,
+      });
+    };
+
+    const intervalId = window.setInterval(ping, LAST_ACCESS_HEARTBEAT_INTERVAL_MS);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        ping();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [sessionUid, sessionPortal, sessionTargetId]);
 
   return (
     <AuthContext.Provider
