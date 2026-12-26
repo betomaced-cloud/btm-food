@@ -1282,9 +1282,10 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const [voiceConfig, setVoiceConfig] = useState<GpsVoicePackConfig>(() =>
     readGpsVoiceConfig()
   );
+  const initialIsNavigating = Boolean(pedido);
   const [cleanMapMode, setCleanMapMode] = useState(false);
-  const [is3D, setIs3D] = useState(true);
-  const [followMode, setFollowMode] = useState(true);
+  const [is3D, setIs3D] = useState(initialIsNavigating);
+  const [followMode, setFollowMode] = useState(initialIsNavigating);
   const [headingDeg, setHeadingDeg] = useState<number>(0);
   const [activeRouteCoords, setActiveRouteCoords] = useState<
     [number, number][]
@@ -1350,8 +1351,9 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
   const customPinMarkerRef = useRef<maplibregl.Marker | null>(null);
   const prevPosRef = useRef<{ lat: number; lng: number } | null>(null);
   const headingRef = useRef<number>(0);
-  const followModeRef = useRef<boolean>(true);
-  const is3DRef = useRef<boolean>(true);
+  const followModeRef = useRef<boolean>(initialIsNavigating);
+  const is3DRef = useRef<boolean>(initialIsNavigating);
+  const skipNextIs3DEaseRef = useRef<boolean>(false);
   const themeRef = useRef<DriverMapTheme>(theme);
   const activeCoordsRef = useRef<[number, number][]>([]);
   const nextCoordsRef = useRef<[number, number][]>([]);
@@ -1620,7 +1622,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
         center: [driverPos.lng, driverPos.lat],
         zoom: 16.4,
         pitch: is3DRef.current ? 58 : 0,
-        bearing: headingRef.current,
+        bearing: is3DRef.current ? headingRef.current : 0,
         maxPitch: 75,
         minZoom: 5,
         maxZoom: 20,
@@ -1655,6 +1657,13 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
           activeCoordsRef.current,
           nextCoordsRef.current
         );
+        if (map.getLayer('buildings-3d')) {
+          map.setLayoutProperty(
+            'buildings-3d',
+            'visibility',
+            is3DRef.current ? 'visible' : 'none'
+          );
+        }
       };
 
       map.on('load', syncLayers);
@@ -1875,15 +1884,75 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     map.setStyle(buildBtmMapStyle(theme));
   }, [theme]);
 
-  // Alterna inclinação 3D / 2D
+  // Alterna inclinação 3D / 2D e visibilidade dos prédios 3D (2D mais leve no celular)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+    if (map.getLayer('buildings-3d')) {
+      map.setLayoutProperty(
+        'buildings-3d',
+        'visibility',
+        is3D ? 'visible' : 'none'
+      );
+    }
+    if (skipNextIs3DEaseRef.current) {
+      skipNextIs3DEaseRef.current = false;
+      return;
+    }
     map.easeTo({
       pitch: is3D ? 58 : 0,
+      ...(is3D ? {} : { bearing: 0 }),
       duration: 450,
     });
   }, [is3D]);
+
+  // Transição automática 2D <-> 3D: entra em 3D seguindo a moto ao iniciar corrida ou rota pesquisada, e volta para 2D ao finalizar/cancelar
+  const isNavigating = Boolean(pedido || (customDest && customNavActive));
+  const prevIsNavigatingRef = useRef<boolean>(isNavigating);
+  useEffect(() => {
+    const wasNavigating = prevIsNavigatingRef.current;
+    prevIsNavigatingRef.current = isNavigating;
+    if (wasNavigating === isNavigating) return;
+
+    const map = mapRef.current;
+    if (isNavigating) {
+      const needsStateFlip = !is3DRef.current;
+      is3DRef.current = true;
+      followModeRef.current = true;
+      if (map) {
+        if (needsStateFlip) skipNextIs3DEaseRef.current = true;
+        if (map.getLayer('buildings-3d')) {
+          map.setLayoutProperty('buildings-3d', 'visibility', 'visible');
+        }
+        map.easeTo({
+          center: [driverPosRef.current.lng, driverPosRef.current.lat],
+          bearing: headingRef.current,
+          pitch: 58,
+          zoom: 17,
+          duration: 550,
+        });
+      }
+      setIs3D(true);
+      setFollowMode(true);
+    } else {
+      const needsStateFlip = is3DRef.current;
+      is3DRef.current = false;
+      followModeRef.current = false;
+      if (map) {
+        if (needsStateFlip) skipNextIs3DEaseRef.current = true;
+        if (map.getLayer('buildings-3d')) {
+          map.setLayoutProperty('buildings-3d', 'visibility', 'none');
+        }
+        map.easeTo({
+          pitch: 0,
+          bearing: 0,
+          duration: 450,
+        });
+      }
+      setIs3D(false);
+      setFollowMode(false);
+    }
+  }, [isNavigating]);
 
   // Atualiza posição e rotação da Motinha Laranja + câmera seguindo automaticamente (igual 99)
   useEffect(() => {
@@ -2195,35 +2264,49 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
     setCustomRouteMetrics(null);
     setSearchDismissSignal((c) => c + 1);
     setSearchActive(false);
-    setFollowMode(true);
-    followModeRef.current = true;
-    const map = mapRef.current;
-    if (map) {
-      map.easeTo({
-        center: [driverPos.lng, driverPos.lat],
-        bearing: headingRef.current,
-        pitch: is3DRef.current ? 58 : 0,
-        zoom: 17,
-        duration: 500,
-      });
+    if (!pedido) {
+      const needsStateFlip = is3DRef.current;
+      is3DRef.current = false;
+      followModeRef.current = false;
+      const map = mapRef.current;
+      if (map) {
+        if (needsStateFlip) skipNextIs3DEaseRef.current = true;
+        if (map.getLayer('buildings-3d')) {
+          map.setLayoutProperty('buildings-3d', 'visibility', 'none');
+        }
+        map.easeTo({
+          pitch: 0,
+          bearing: 0,
+          duration: 450,
+        });
+      }
+      setIs3D(false);
+      setFollowMode(false);
     }
   };
 
   const handleStartCustomNavigation = () => {
     if (!customDest) return;
-    setCustomNavActive(true);
-    setFollowMode(true);
+    const needsStateFlip = !is3DRef.current;
+    is3DRef.current = true;
     followModeRef.current = true;
     const map = mapRef.current;
     if (map) {
+      if (needsStateFlip) skipNextIs3DEaseRef.current = true;
+      if (map.getLayer('buildings-3d')) {
+        map.setLayoutProperty('buildings-3d', 'visibility', 'visible');
+      }
       map.easeTo({
-        center: [driverPos.lng, driverPos.lat],
+        center: [driverPosRef.current.lng, driverPosRef.current.lat],
         bearing: headingRef.current,
-        pitch: is3DRef.current ? 58 : 0,
+        pitch: 58,
         zoom: 17,
         duration: 550,
       });
     }
+    setIs3D(true);
+    setFollowMode(true);
+    setCustomNavActive(true);
   };
 
   // Sincroniza geometria das rotas nas camadas MapLibre
@@ -2938,7 +3021,7 @@ export const EntregadorRunMap: React.FC<EntregadorRunMapProps> = ({
               {isFullscreen ? (
                 <>
                   <Minimize2 className="w-4 h-4 shrink-0" />
-                  Sair
+                  Fechar
                 </>
               ) : (
                 <>
