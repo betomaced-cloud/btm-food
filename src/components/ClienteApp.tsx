@@ -125,7 +125,11 @@ import {
   isProtectedAdminEmailAccount,
   isProtectedAdminEmailSync,
 } from '../lib/firestore-adm.ts';
-import { tokenizeCardWithMercadoPago } from '../lib/mercadopago-client.ts';
+import {
+  ensureMercadoPagoSecurityLoaded,
+  getMercadoPagoDeviceSessionId,
+  tokenizeCardWithMercadoPago,
+} from '../lib/mercadopago-client.ts';
 import type { PortalMenuSignal } from '../App.tsx';
 import { ClienteTrackingMap } from './ClienteTrackingMap.tsx';
 import { ClientePickupGpsMap } from './ClientePickupGpsMap.tsx';
@@ -3231,6 +3235,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     if (orderPaymentModal || addBalanceOpen) {
       void loadMpPublicConfig();
     }
+    if (orderPaymentModal) {
+      void ensureMercadoPagoSecurityLoaded();
+    }
   }, [orderPaymentModal?.pedidoId, addBalanceOpen, loadMpPublicConfig]);
 
   const handleCopyPixCode = async (text: string) => {
@@ -3610,6 +3617,14 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
               ? orderPaymentModal.parcelas
               : 1,
           payerCpf: cpfUsado,
+          payerName: String(orderCardForm.nome || activeCliente.nome || '').trim(),
+          payerEmail: String(activeCliente.email || '').trim(),
+          payerPhone: String(activeCliente.telefone || '').trim(),
+          payerAddress: String(activeCliente.enderecoPadrao || '').trim(),
+          payerCity: String(activeCliente.cidade || '').trim(),
+          payerState: String(activeCliente.estado || '').trim(),
+          deviceSessionId:
+            tokenized.deviceSessionId || getMercadoPagoDeviceSessionId() || undefined,
         }),
       });
 
@@ -3622,8 +3637,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         res.pedido.status === 'NAO_DEVOLVIDO';
       const isApproved =
         !isOrderCancelledOrClosed &&
-        (res.payment?.status === 'APROVADO' ||
-          Boolean(res.pedido.pixConfirmado) ||
+        res.payment?.status === 'APROVADO' &&
+        (Boolean(res.pedido.pixConfirmado) ||
           res.pedido.status !== 'AGUARDANDO_CONFIRMACAO');
 
       if (isApproved) {
@@ -4522,6 +4537,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   };
 
   const resetAddBalanceModal = useCallback(() => {
+    setTopUpMethod('PIX');
     setTopUpStep('SELECT');
     setPendingTopUpPix(null);
     setTopUpError(null);
@@ -4706,6 +4722,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             issuerId: tokenized.issuerId,
             installments: 1,
             payerCpf: cpfDigits,
+            deviceSessionId:
+              tokenized.deviceSessionId || getMercadoPagoDeviceSessionId() || undefined,
           }),
         }
       );
@@ -7898,7 +7916,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   </div>
 
                   {orderPaymentModal.error && (
-                    <div className="rounded-xl bg-red-50 border-2 border-red-300 px-3.5 py-2.5 text-xs text-red-800 space-y-1">
+                    <div className="rounded-xl bg-red-50 border-2 border-red-300 px-3.5 py-2.5 text-xs text-red-800 space-y-2">
                       <p className="font-extrabold flex items-center gap-1.5 text-red-700">
                         <AlertTriangle className="w-4 h-4 shrink-0" />
                         {orderPaymentModal.error
@@ -7910,6 +7928,19 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       <p className="font-semibold leading-snug">
                         {orderPaymentModal.error}
                       </p>
+                      {orderPaymentModal.tab === 'CARTAO' && (
+                        <button
+                          type="button"
+                          disabled={orderPaymentModal.loading}
+                          onClick={() =>
+                            void generateOrderPix(orderPaymentModal.pedidoId)
+                          }
+                          className="w-full h-9 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[11px] font-extrabold uppercase tracking-wide inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                          Pagar este pedido com PIX agora
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -8093,7 +8124,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2 text-xs text-amber-900">
                             <p className="font-extrabold flex items-center gap-1.5">
                               <Clock className="w-4 h-4 shrink-0 animate-pulse" />
-                              Pagamento em análise...
+                              Pagamento em análise no Mercado Pago...
+                            </p>
+                            <p className="text-[11px] leading-snug">
+                              Seu pedido ainda não foi aprovado nem enviado à loja. Aguarde a confirmação automática ou escolha pagar com PIX.
                             </p>
                             <button
                               type="button"
@@ -8389,11 +8423,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             <div className="p-4 sm:p-5 space-y-4 apk-modal-scroll">
               {topUpStep === 'SELECT' && (
                 <>
-                  {/* FORMA 1 — PAGAR COM PIX OU CARTÃO */}
+                  {/* FORMA 1 — PAGAR COM PIX */}
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-extrabold uppercase tracking-wide text-[#FF6A00]">
-                        Pagar com PIX ou Cartão
+                      <p className="text-xs font-extrabold uppercase tracking-wide text-[#FF6A00] inline-flex items-center gap-1.5">
+                        <QrCode className="w-3.5 h-3.5 shrink-0" />
+                        Pagar com PIX
                       </p>
                       <span className="text-[11px] font-bold text-neutral-500">
                         Saldo atual:{' '}
@@ -8464,45 +8499,6 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       </div>
                     )}
 
-                    <div>
-                      <p className="text-[11px] font-bold text-neutral-600 mb-1.5">
-                        Escolha como pagar:
-                      </p>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {(
-                          [
-                            { id: 'PIX', label: 'PIX' },
-                            { id: 'CREDITO', label: 'Cartão de Crédito' },
-                            { id: 'DEBITO', label: 'Cartão de Débito' },
-                          ] as const
-                        ).map((opt) => {
-                          const active = topUpMethod === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => {
-                                setTopUpMethod(opt.id);
-                                setTopUpError(null);
-                              }}
-                              className={`min-h-11 px-2 py-1.5 rounded-xl border text-[11px] font-extrabold leading-tight flex flex-col items-center justify-center gap-1 transition-colors ${
-                                active
-                                  ? 'bg-[#FF6A00] text-white border-[#FF6A00] shadow-xs'
-                                  : 'bg-white text-neutral-700 border-[#FFD6BA] hover:bg-[#FFF8F2]'
-                              }`}
-                            >
-                              {opt.id === 'PIX' ? (
-                                <QrCode className="w-4 h-4 shrink-0" />
-                              ) : (
-                                <CreditCard className="w-4 h-4 shrink-0" />
-                              )}
-                              <span className="text-center">{opt.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
                     {topUpError && (
                       <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-bold text-red-700">
                         {topUpError}
@@ -8519,14 +8515,17 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       type="button"
                       disabled={addBalanceBusy || parsedTopUpAmount < 1}
                       onClick={() => void handleStartPaidTopUp()}
-                      className="w-full min-h-12 px-4 py-2.5 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold uppercase tracking-wide shadow-md shadow-[#FF6A00]/20 disabled:opacity-50"
+                      className="w-full min-h-13 px-4 py-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-extrabold uppercase tracking-wide shadow-md shadow-[#FF6A00]/20 disabled:opacity-50 inline-flex items-center justify-center gap-2 transition-colors"
                     >
-                      {addBalanceBusy
-                        ? 'Preparando pagamento...'
-                        : `PAGAR ${formatBRL(parsedTopUpAmount)} E ADICIONAR SALDO`}
+                      <QrCode className="w-5 h-5 shrink-0" />
+                      <span>
+                        {addBalanceBusy
+                          ? 'Preparando PIX...'
+                          : `PAGAR ${formatBRL(parsedTopUpAmount)} COM PIX`}
+                      </span>
                     </button>
                     <p className="text-[11px] text-neutral-500 text-center">
-                      O saldo só entra na sua conta após o pagamento ser aprovado.
+                      O saldo só entra na sua conta após o pagamento PIX ser aprovado.
                     </p>
                   </div>
 

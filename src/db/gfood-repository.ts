@@ -55,6 +55,8 @@ import {
   refundMercadoPagoPayment,
   resolveFormaPagamentoFromMercadoPago,
   translateMercadoPagoRejection,
+  type MercadoPagoAddressInput,
+  type MercadoPagoPaymentItemInput,
 } from '../lib/mercadopago.ts';
 import {
   sanitizeFileName,
@@ -7094,6 +7096,110 @@ export async function createDirectMercadoPagoPixForClient(input: {
   };
 }
 
+export async function createDirectMercadoPagoCardForClient(input: {
+  amount: number;
+  description: string;
+  externalReference: string;
+  cardToken: string;
+  paymentMethodId: string;
+  issuerId?: string;
+  installments?: number;
+  payerEmail: string;
+  payerFirstName?: string;
+  payerLastName?: string;
+  payerCpf?: string;
+  payerPhone?: string;
+  payerAddress?: MercadoPagoAddressInput;
+  shippingAddress?: MercadoPagoAddressInput;
+  items?: MercadoPagoPaymentItemInput[];
+  deviceSessionId?: string;
+  notificationUrl?: string;
+}): Promise<{
+  mpPaymentId: string;
+  status: string;
+  statusDetail: string;
+  paymentTypeId: string;
+  paymentMethodId: string;
+  resolvedFormaPagamento: 'PIX' | 'CARTAO';
+  cardLast4: string;
+  installments: number;
+  approved: boolean;
+  rejected: boolean;
+  rejectionMessage: string;
+  mode: MercadoPagoMode;
+}> {
+  const mpCreds = await resolveActiveMercadoPagoCredentials();
+  const amount = Math.round(Number(input.amount) * 100) / 100;
+  if (!Number.isFinite(amount) || amount < 0.5 || amount > 50000) {
+    throw new ValidationError('Valor inválido para pagamento com cartão no Mercado Pago.');
+  }
+  const externalRef = String(input.externalReference ?? '').trim().slice(0, 120);
+  if (!externalRef) {
+    throw new ValidationError('Referência externa do pagamento com cartão ausente.');
+  }
+  const cardToken = String(input.cardToken ?? '').trim();
+  if (!/^[a-zA-Z0-9_-]{16,128}$/.test(cardToken)) {
+    throw new ValidationError('Token do cartão inválido. Preencha os dados do cartão novamente.');
+  }
+  const paymentMethodId = String(input.paymentMethodId ?? '').trim().toLowerCase();
+  if (!/^[a-z0-9_]{2,32}$/.test(paymentMethodId)) {
+    throw new ValidationError('Bandeira do cartão inválida.');
+  }
+  const rawEmail = String(input.payerEmail ?? '').trim().toLowerCase();
+  const safeEmail =
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)
+      ? rawEmail
+      : mpCreds.mode === 'REAL'
+      ? 'cliente.cartao@btmfood.com.br'
+      : 'test_user_btmfood@testuser.com';
+
+  let mpCard;
+  try {
+    mpCard = await createMercadoPagoCardPayment({
+      accessToken: mpCreds.activeToken,
+      amount,
+      description: String(input.description ?? 'Pagamento Cartão BTMFood').trim().slice(0, 120),
+      externalReference: externalRef,
+      cardToken,
+      paymentMethodId,
+      issuerId: input.issuerId,
+      installments: input.installments,
+      payerEmail: safeEmail,
+      payerFirstName: input.payerFirstName,
+      payerLastName: input.payerLastName,
+      payerCpf: input.payerCpf,
+      payerPhone: input.payerPhone,
+      payerAddress: input.payerAddress,
+      shippingAddress: input.shippingAddress,
+      items: input.items,
+      deviceSessionId: input.deviceSessionId,
+      notificationUrl: input.notificationUrl,
+    });
+  } catch (err: unknown) {
+    throw new ValidationError(
+      err instanceof Error ? err.message : 'Pagamento recusado no Mercado Pago.'
+    );
+  }
+
+  const resolvedFormaPagamento: 'PIX' | 'CARTAO' =
+    resolveFormaPagamentoFromMercadoPago(mpCard.paymentTypeId, mpCard.paymentMethodId) ?? 'CARTAO';
+
+  return {
+    mpPaymentId: mpCard.mpPaymentId,
+    status: mpCard.status,
+    statusDetail: mpCard.statusDetail,
+    paymentTypeId: mpCard.paymentTypeId,
+    paymentMethodId: mpCard.paymentMethodId,
+    resolvedFormaPagamento,
+    cardLast4: mpCard.cardLast4,
+    installments: mpCard.installments,
+    approved: mpCard.approved,
+    rejected: mpCard.rejected,
+    rejectionMessage: mpCard.rejectionMessage,
+    mode: mpCreds.mode,
+  };
+}
+
 const MP_CONFIRMED_REFUNDS_CONFIG_KEY = 'mp_confirmed_refunds_json';
 
 export interface ConfirmedMpRefundRecord {
@@ -7638,6 +7744,7 @@ export async function createWalletTopUp(input: {
   issuerId?: string;
   installments?: number;
   payerCpf?: string;
+  deviceSessionId?: string;
 }): Promise<{
   payment: WalletTopUpPayment;
   novoSaldo?: string;
@@ -7703,6 +7810,25 @@ export async function createWalletTopUp(input: {
         payerFirstName: firstName,
         payerLastName: lastName,
         payerCpf: input.payerCpf || cli.cpf || undefined,
+        payerPhone: cli.telefone || undefined,
+        payerAddress: cli.enderecoPadrao
+          ? {
+              fullAddress: cli.enderecoPadrao,
+              cityName: cli.cidade || undefined,
+              stateName: cli.estado || undefined,
+            }
+          : undefined,
+        items: [
+          {
+            id: paymentId,
+            title: 'Recarga Saldo BTMFood',
+            description: 'Crédito na carteira BTMFood',
+            categoryId: 'services',
+            quantity: 1,
+            unitPrice: valor,
+          },
+        ],
+        deviceSessionId: input.deviceSessionId,
         notificationUrl: input.notificationUrl,
       });
     } catch (err: unknown) {
@@ -8260,6 +8386,13 @@ export async function payOrderWithMercadoPagoCard(input: {
   issuerId?: string;
   installments?: number;
   payerCpf?: string;
+  payerName?: string;
+  payerEmail?: string;
+  payerPhone?: string;
+  payerAddress?: string;
+  payerCity?: string;
+  payerState?: string;
+  deviceSessionId?: string;
   notificationUrl?: string;
 }): Promise<{
   pedido: typeof pedidos.$inferSelect;
@@ -8289,15 +8422,50 @@ export async function payOrderWithMercadoPagoCard(input: {
   const [cli] = pedido.clienteId
     ? await db.select().from(clientes).where(eq(clientes.id, pedido.clienteId)).limit(1)
     : [];
-  const nomeParts = String(cli?.nome || pedido.clienteNome || 'Cliente BTMFood')
-    .trim()
-    .split(/\s+/);
+  const resolvedName = String(
+    cli?.nome || pedido.clienteNome || input.payerName || 'Cliente BTMFood'
+  ).trim();
+  const nomeParts = resolvedName.split(/\s+/);
   const firstName = nomeParts[0] || 'Cliente';
   const lastName = nomeParts.slice(1).join(' ') || 'BTMFood';
-  const rawEmail = String(cli?.email || '').trim().toLowerCase();
-  const payerEmail = isValidEmail(rawEmail)
-    ? rawEmail
+  const rawEmailDb = String(cli?.email || '').trim().toLowerCase();
+  const rawEmailInput = String(input.payerEmail || '').trim().toLowerCase();
+  const payerEmail = isValidEmail(rawEmailDb)
+    ? rawEmailDb
+    : isValidEmail(rawEmailInput)
+    ? rawEmailInput
     : `cliente${pedido.clienteId || pedido.id}@btmfood.com.br`;
+
+  const payerPhone = String(cli?.telefone || input.payerPhone || '').trim() || undefined;
+  const resolvedCity = String(cli?.cidade || input.payerCity || '').trim() || undefined;
+  const resolvedState = String(cli?.estado || input.payerState || '').trim() || undefined;
+  const resolvedPayerAddr = String(
+    cli?.enderecoPadrao || pedido.enderecoEntrega || input.payerAddress || ''
+  ).trim();
+  const resolvedShippingAddr = String(
+    pedido.enderecoEntrega || cli?.enderecoPadrao || input.payerAddress || ''
+  ).trim();
+  const orderItems = Array.isArray(pedido.itens)
+    ? pedido.itens
+        .map((item, idx) => {
+          const title = String(item?.nome ?? '').trim();
+          const qty = Math.max(1, Math.round(Number(item?.qtd) || 1));
+          const unitPrice = Math.round(Number(item?.preco) * 100) / 100;
+          if (!title || !Number.isFinite(unitPrice) || unitPrice < 0.01) return null;
+          const desc = item?.montagemEscolha
+            ? `${title} (${String(item.montagemEscolha).trim()})`
+            : title;
+          return {
+            id: `pedido_${pedido.id}_item_${idx + 1}`,
+            title,
+            description: desc,
+            categoryId: 'food',
+            quantity: qty,
+            unitPrice,
+          };
+        })
+        .filter((it): it is NonNullable<typeof it> => it !== null)
+    : [];
 
   const installments = Math.max(
     1,
@@ -8327,6 +8495,23 @@ export async function payOrderWithMercadoPagoCard(input: {
       payerFirstName: firstName,
       payerLastName: lastName,
       payerCpf: input.payerCpf || cli?.cpf || undefined,
+      payerPhone,
+      payerAddress: resolvedPayerAddr
+        ? {
+            fullAddress: resolvedPayerAddr,
+            cityName: resolvedCity,
+            stateName: resolvedState,
+          }
+        : undefined,
+      shippingAddress: resolvedShippingAddr
+        ? {
+            fullAddress: resolvedShippingAddr,
+            cityName: resolvedCity,
+            stateName: resolvedState,
+          }
+        : undefined,
+      items: orderItems,
+      deviceSessionId: input.deviceSessionId,
       notificationUrl: input.notificationUrl,
     });
   } catch (err: unknown) {

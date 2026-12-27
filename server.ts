@@ -122,6 +122,7 @@ import {
   corrigirClienteEstradaDeChaoPorLoja,
   createAdmMercadoPagoTestPix,
   createCupom,
+  createDirectMercadoPagoCardForClient,
   createDirectMercadoPagoPixForClient,
   createFeedback,
   createNotificacao,
@@ -1164,7 +1165,7 @@ const applyEmailOtpCors: express.RequestHandler = (req, res, next) => {
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, X-Requested-With, X-Btm-Portal'
+      'Content-Type, Authorization, X-Requested-With, X-Btm-Portal, X-Meli-Session-Id'
     );
   }
   if (req.method === 'OPTIONS') {
@@ -6751,6 +6752,110 @@ app.post('/api/mercadopago/pix/create', async (req: AuthRequest, res) => {
   }
 });
 
+// Criação REAL de pagamento com CARTÃO no Mercado Pago para pedidos (token fica estritamente no servidor)
+app.post('/api/mercadopago/card/create', async (req: AuthRequest, res) => {
+  try {
+    const caller = await authenticateMercadoPagoCaller(req, res, { requireMainAdm: false });
+    if (!caller) return;
+    const amount = Number(req.body?.amount);
+    const description = String(req.body?.description ?? 'Pagamento Cartão BTMFood');
+    const externalReference = String(req.body?.externalReference ?? '');
+    const cardToken = String(req.body?.cardToken ?? '');
+    const paymentMethodId = String(req.body?.paymentMethodId ?? '');
+    const issuerId = typeof req.body?.issuerId === 'string' ? req.body.issuerId.trim().slice(0, 20) : undefined;
+    const installments = req.body?.installments ? Number(req.body.installments) : 1;
+    const payerEmail =
+      typeof req.body?.payerEmail === 'string' && req.body.payerEmail.trim()
+        ? req.body.payerEmail.trim().slice(0, 160)
+        : caller.email;
+    const rawHeaderDeviceId = req.headers['x-meli-session-id'];
+    const headerDeviceId = Array.isArray(rawHeaderDeviceId)
+      ? rawHeaderDeviceId[0]
+      : typeof rawHeaderDeviceId === 'string'
+      ? rawHeaderDeviceId
+      : '';
+    const deviceSessionId =
+      typeof req.body?.deviceSessionId === 'string' && req.body.deviceSessionId.trim()
+        ? req.body.deviceSessionId.trim().slice(0, 256)
+        : headerDeviceId.trim().slice(0, 256) || undefined;
+
+    const sanitizeAddress = (raw: unknown) => {
+      if (!raw || typeof raw !== 'object') return undefined;
+      const r = raw as Record<string, unknown>;
+      const fullAddress =
+        typeof r.fullAddress === 'string' ? r.fullAddress.trim().slice(0, 250) : undefined;
+      const zipCode = typeof r.zipCode === 'string' ? r.zipCode.trim().slice(0, 12) : undefined;
+      const streetName =
+        typeof r.streetName === 'string' ? r.streetName.trim().slice(0, 250) : undefined;
+      const streetNumber =
+        typeof r.streetNumber === 'string' ? r.streetNumber.trim().slice(0, 12) : undefined;
+      const cityName = typeof r.cityName === 'string' ? r.cityName.trim().slice(0, 100) : undefined;
+      const stateName = typeof r.stateName === 'string' ? r.stateName.trim().slice(0, 60) : undefined;
+      if (!fullAddress && !zipCode && !streetName && !streetNumber && !cityName && !stateName) {
+        return undefined;
+      }
+      return { fullAddress, zipCode, streetName, streetNumber, cityName, stateName };
+    };
+
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+    const items = rawItems
+      .slice(0, 50)
+      .map((item: unknown, idx: number) => {
+        if (!item || typeof item !== 'object') return null;
+        const r = item as Record<string, unknown>;
+        const title = String(r.title ?? '').trim().slice(0, 250);
+        const quantity = Math.max(1, Math.min(999, Math.round(Number(r.quantity) || 1)));
+        const unitPrice = Math.round(Number(r.unitPrice) * 100) / 100;
+        if (!title || !Number.isFinite(unitPrice) || unitPrice < 0.01) return null;
+        return {
+          id: String(r.id ?? `item_${idx + 1}`).trim().slice(0, 64),
+          title,
+          description: String(r.description ?? title).trim().slice(0, 250),
+          categoryId: String(r.categoryId ?? 'food').trim().slice(0, 64),
+          quantity,
+          unitPrice,
+        };
+      })
+      .filter((it: unknown): it is NonNullable<typeof it> => it !== null);
+
+    const result = await createDirectMercadoPagoCardForClient({
+      amount,
+      description,
+      externalReference,
+      cardToken,
+      paymentMethodId,
+      issuerId,
+      installments,
+      payerEmail,
+      payerFirstName:
+        typeof req.body?.payerFirstName === 'string'
+          ? req.body.payerFirstName.trim().slice(0, 60)
+          : undefined,
+      payerLastName:
+        typeof req.body?.payerLastName === 'string'
+          ? req.body.payerLastName.trim().slice(0, 60)
+          : undefined,
+      payerCpf:
+        typeof req.body?.payerCpf === 'string' ? req.body.payerCpf.slice(0, 20) : undefined,
+      payerPhone:
+        typeof req.body?.payerPhone === 'string'
+          ? req.body.payerPhone.trim().slice(0, 30)
+          : undefined,
+      payerAddress: sanitizeAddress(req.body?.payerAddress),
+      shippingAddress: sanitizeAddress(req.body?.shippingAddress),
+      items,
+      deviceSessionId,
+      notificationUrl: resolvePublicWebhookUrl(req),
+    });
+    res.status(201).json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Pagamento recusado no Mercado Pago.';
+    res.status(status).json({ error: message });
+  }
+});
+
 app.post('/api/adm/mercadopago/sync-payments-status', async (req: AuthRequest, res) => {
   try {
     const caller = await authenticateMercadoPagoCaller(req, res, { requireMainAdm: true });
@@ -6910,6 +7015,10 @@ app.post('/api/carteira/recargas', requireAuth, requireVerifiedEmail, async (req
       issuerId: typeof req.body?.issuerId === 'string' ? req.body.issuerId : undefined,
       installments: req.body?.installments ? Number(req.body.installments) : 1,
       payerCpf: typeof req.body?.payerCpf === 'string' ? req.body.payerCpf : undefined,
+      deviceSessionId:
+        typeof req.body?.deviceSessionId === 'string'
+          ? req.body.deviceSessionId.trim().slice(0, 256)
+          : undefined,
     });
     res.status(201).json(result);
   } catch (error: unknown) {
@@ -7434,7 +7543,35 @@ app.post('/api/pedidos/:id/pagamento/cartao', requireAuth, requireVerifiedEmail,
       paymentMethodId: String(req.body?.paymentMethodId ?? ''),
       issuerId: typeof req.body?.issuerId === 'string' ? req.body.issuerId : undefined,
       installments: req.body?.installments ? Number(req.body.installments) : 1,
-      payerCpf: typeof req.body?.payerCpf === 'string' ? req.body.payerCpf : undefined,
+      payerCpf: typeof req.body?.payerCpf === 'string' ? req.body.payerCpf.slice(0, 20) : undefined,
+      payerName:
+        typeof req.body?.payerName === 'string' ? req.body.payerName.trim().slice(0, 120) : undefined,
+      payerEmail:
+        typeof req.body?.payerEmail === 'string'
+          ? req.body.payerEmail.trim().slice(0, 160)
+          : undefined,
+      payerPhone:
+        typeof req.body?.payerPhone === 'string'
+          ? req.body.payerPhone.trim().slice(0, 30)
+          : undefined,
+      payerAddress:
+        typeof req.body?.payerAddress === 'string'
+          ? req.body.payerAddress.trim().slice(0, 250)
+          : undefined,
+      payerCity:
+        typeof req.body?.payerCity === 'string'
+          ? req.body.payerCity.trim().slice(0, 100)
+          : undefined,
+      payerState:
+        typeof req.body?.payerState === 'string'
+          ? req.body.payerState.trim().slice(0, 60)
+          : undefined,
+      deviceSessionId:
+        typeof req.body?.deviceSessionId === 'string'
+          ? req.body.deviceSessionId.trim().slice(0, 256)
+          : typeof req.headers['x-meli-session-id'] === 'string'
+          ? req.headers['x-meli-session-id'].trim().slice(0, 256)
+          : undefined,
       notificationUrl: resolvePublicWebhookUrl(req),
     });
     await ensurePedidoCaixaEntradaDb(id).catch(() => {});

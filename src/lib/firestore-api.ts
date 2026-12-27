@@ -10173,7 +10173,7 @@ export async function executeFirestoreApi<T = unknown>(
       if (!/^[a-zA-Z0-9_-]{16,128}$/.test(cardTokenClean)) {
         throw new Error('Token do cartão inválido. Preencha os dados do cartão novamente.');
       }
-      const rawCardMethod = String(body.paymentMethodId ?? 'visa').trim().toLowerCase();
+      const rawCardMethod = String(body.paymentMethodId ?? '').trim().toLowerCase();
       if (!/^[a-z0-9_]{2,32}$/.test(rawCardMethod)) {
         throw new Error('Bandeira/método do cartão inválido.');
       }
@@ -10187,15 +10187,21 @@ export async function executeFirestoreApi<T = unknown>(
         const existingPay = existingPaid.find((p) => p.pedidoId === pedido.id) ?? null;
         return { pedido, payment: existingPay } as T;
       }
-      const [mpStored, cfgsForCard] = await Promise.all([
-        getStoredMpConfig().catch(() => ({} as Partial<StoredMpConfig>)),
+
+      const [cfgsForCard, cliFound] = await Promise.all([
         getConfiguracoesFirestore(),
+        pedido.clienteId
+          ? findDocById<Cliente>('clientes', Number(pedido.clienteId)).catch(() => null)
+          : Promise.resolve(null),
       ]);
       const cardRules = parseGfoodPlatformRules(cfgsForCard);
       const valorBase = Math.max(
         0,
         fromCents(toCents(pedido.valorTotal) - toCents(pedido.creditoUsado))
       );
+      if (valorBase <= 0) {
+        throw new Error('Este pedido já não possui saldo restante para cobrança no cartão.');
+      }
       const requestedInstallments = Math.max(
         1,
         Math.min(12, Math.floor(Number(body.installments ?? pedido.parcelasCartao ?? 1) || 1))
@@ -10209,7 +10215,159 @@ export async function executeFirestoreApi<T = unknown>(
         installmentDetails.parcelas > 1
           ? installmentDetails.totalComJuros
           : valorBase;
-      const approvedAt = nowIso();
+
+      const resolvedName = String(
+        cliFound?.data.nome ?? pedido.clienteNome ?? body.payerName ?? 'Cliente BTMFood'
+      ).trim();
+      const nomeParts = resolvedName.split(/\s+/);
+      const payerFirstName = nomeParts[0] || 'Cliente';
+      const payerLastName = nomeParts.slice(1).join(' ') || 'BTMFood';
+      const payerEmail = String(
+        cliFound?.data.email ?? body.payerEmail ?? auth.currentUser?.email ?? ''
+      ).trim();
+      const payerCpf = String(body.payerCpf ?? cliFound?.data.cpf ?? '').replace(/\D/g, '');
+      const payerPhone = String(cliFound?.data.telefone ?? body.payerPhone ?? '').trim();
+      const resolvedCity = String(cliFound?.data.cidade ?? body.payerCity ?? '').trim();
+      const resolvedState = String(cliFound?.data.estado ?? body.payerState ?? '').trim();
+      const resolvedPayerAddr = String(
+        cliFound?.data.enderecoPadrao ?? pedido.enderecoEntrega ?? body.payerAddress ?? ''
+      ).trim();
+      const resolvedShippingAddr = String(
+        pedido.enderecoEntrega ?? cliFound?.data.enderecoPadrao ?? body.payerAddress ?? ''
+      ).trim();
+      const deviceSessionId = String(body.deviceSessionId ?? '').trim().slice(0, 256);
+
+      const orderItems = Array.isArray(pedido.itens)
+        ? pedido.itens
+            .map((item, idx) => {
+              const title = String(item?.nome ?? '').trim();
+              const quantity = Math.max(1, Math.round(Number(item?.qtd) || 1));
+              const unitPrice = Math.round(Number(item?.preco) * 100) / 100;
+              if (!title || !Number.isFinite(unitPrice) || unitPrice < 0.01) return null;
+              const description = item?.montagemEscolha
+                ? `${title} (${String(item.montagemEscolha).trim()})`
+                : title;
+              return {
+                id: `pedido_${pedido.id}_item_${idx + 1}`,
+                title,
+                description,
+                categoryId: 'food',
+                quantity,
+                unitPrice,
+              };
+            })
+            .filter((it): it is NonNullable<typeof it> => it !== null)
+        : [];
+
+      const mpCard = await callServerMercadoPagoApi<{
+        mpPaymentId: string;
+        status: string;
+        statusDetail: string;
+        paymentTypeId: string;
+        paymentMethodId: string;
+        resolvedFormaPagamento?: 'PIX' | 'CARTAO' | null;
+        cardLast4: string;
+        installments: number;
+        approved: boolean;
+        rejected: boolean;
+        rejectionMessage: string;
+        mode: MercadoPagoMode;
+      }>(
+        '/api/mercadopago/card/create',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            amount: valorCobrado,
+            description: `Pedido BTMFood #${pedido.id}`,
+            externalReference: `pedido_${pedido.id}`,
+            cardToken: cardTokenClean,
+            paymentMethodId: rawCardMethod,
+            issuerId: typeof body.issuerId === 'string' ? body.issuerId : undefined,
+            installments: installmentDetails.parcelas,
+            payerEmail,
+            payerFirstName,
+            payerLastName,
+            payerCpf: payerCpf || undefined,
+            payerPhone: payerPhone || undefined,
+            payerAddress: resolvedPayerAddr
+              ? {
+                  fullAddress: resolvedPayerAddr,
+                  cityName: resolvedCity || undefined,
+                  stateName: resolvedState || undefined,
+                }
+              : undefined,
+            shippingAddress: resolvedShippingAddr
+              ? {
+                  fullAddress: resolvedShippingAddr,
+                  cityName: resolvedCity || undefined,
+                  stateName: resolvedState || undefined,
+                }
+              : undefined,
+            items: orderItems,
+            deviceSessionId: deviceSessionId || undefined,
+          }),
+        },
+        'CLIENTE'
+      );
+
+      const mpPaymentIdClean = String(mpCard.mpPaymentId ?? '').trim();
+      if (!/^\d{1,30}$/.test(mpPaymentIdClean)) {
+        throw new Error(
+          'O servidor do Mercado Pago não retornou uma confirmação válida de pagamento com cartão.'
+        );
+      }
+
+      const mpStatusNorm = String(mpCard.status ?? '').trim().toLowerCase();
+      const isApproved = mpCard.approved === true && mpStatusNorm === 'approved';
+      const isRejected =
+        mpCard.rejected === true || mpStatusNorm === 'rejected' || mpStatusNorm === 'cancelled';
+      const mappedStatus: OrderMercadoPagoPayment['status'] = isApproved
+        ? 'APROVADO'
+        : isRejected
+        ? 'RECUSADO'
+        : 'PENDENTE';
+      const confirmedFormaPagamento: 'PIX' | 'CARTAO' =
+        mpCard.resolvedFormaPagamento === 'PIX' ? 'PIX' : 'CARTAO';
+      const confirmedParcelas =
+        confirmedFormaPagamento === 'PIX'
+          ? 1
+          : Math.max(1, Number(mpCard.installments || installmentDetails.parcelas) || 1);
+      const nowTs = nowIso();
+
+      const payment: OrderMercadoPagoPayment = {
+        pedidoId: pedido.id,
+        mpPaymentId: mpPaymentIdClean,
+        metodo: confirmedFormaPagamento,
+        modo: mpCard.mode,
+        status: mappedStatus,
+        mpStatus: mpStatusNorm || 'pending',
+        mpStatusDetail: String(mpCard.statusDetail ?? ''),
+        rejectionMessage: isRejected
+          ? mpCard.rejectionMessage ||
+            'Pagamento recusado pela operadora do cartão. Tente outro cartão ou pague com PIX.'
+          : undefined,
+        valor: valorCobrado,
+        cardLast4: String(mpCard.cardLast4 ?? '').replace(/\D/g, '').slice(-4),
+        paymentMethodId: String(mpCard.paymentMethodId || rawCardMethod).trim().toLowerCase(),
+        installments: confirmedParcelas,
+        criadoEm: nowTs,
+        atualizadoEm: nowTs,
+        aprovadoEm: isApproved ? nowTs : null,
+      };
+
+      const existing = await readJsonConfigArray<OrderMercadoPagoPayment>(
+        ORDER_MP_PAYMENTS_CONFIG_KEY
+      );
+      await saveJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY, [
+        payment,
+        ...existing.filter((p) => p.pedidoId !== pedido.id),
+      ].slice(0, 150));
+
+      // Nunca aprovar pedido localmente: somente após confirmação `approved` do Mercado Pago.
+      if (!isApproved) {
+        return { pedido, payment } as T;
+      }
+
       const pedidoRef = doc(db, 'pedidos', found.docId);
       const txResult = await runTransaction(db, async (tx) => {
         const pSnap = await tx.get(pedidoRef);
@@ -10220,62 +10378,35 @@ export async function executeFirestoreApi<T = unknown>(
         if (fresh.pixConfirmado || fresh.status !== 'AGUARDANDO_CONFIRMACAO') {
           return { transitioned: false, pedido: fresh };
         }
-        const cardMpPaymentId = `CARD-${pedido.id}-${Date.now()}`;
         const updatedPedido: Pedido = {
           ...fresh,
-          formaPagamento: 'CARTAO',
-          parcelasCartao: installmentDetails.parcelas,
+          formaPagamento: confirmedFormaPagamento,
+          parcelasCartao: confirmedParcelas,
           status: 'NOVO',
           pixConfirmado: true,
-          mpPaymentId: cardMpPaymentId,
-          pagoEm: approvedAt,
-          updatedAt: approvedAt,
+          mpPaymentId: mpPaymentIdClean,
+          pagoEm: nowTs,
+          updatedAt: nowTs,
         };
         tx.set(
           pedidoRef,
           {
-            formaPagamento: 'CARTAO',
-            parcelasCartao: installmentDetails.parcelas,
+            formaPagamento: confirmedFormaPagamento,
+            parcelasCartao: confirmedParcelas,
             status: 'NOVO',
             pixConfirmado: true,
-            mpPaymentId: cardMpPaymentId,
-            pagoEm: approvedAt,
-            updatedAt: approvedAt,
+            mpPaymentId: mpPaymentIdClean,
+            pagoEm: nowTs,
+            updatedAt: nowTs,
           },
           { merge: true }
         );
         return { transitioned: true, pedido: updatedPedido };
       });
-      if (!txResult.transitioned) {
-        const existingPaid = await readJsonConfigArray<OrderMercadoPagoPayment>(
-          ORDER_MP_PAYMENTS_CONFIG_KEY
-        );
-        const existingPay = existingPaid.find((p) => p.pedidoId === pedido.id) ?? null;
-        return { pedido: txResult.pedido, payment: existingPay } as T;
+
+      if (txResult.transitioned && callerCard.isAdm) {
+        await ensurePedidoCaixaEntradaFirestore(txResult.pedido).catch(() => false);
       }
-      const payment: OrderMercadoPagoPayment = {
-        pedidoId: pedido.id,
-        mpPaymentId: `CARD-${pedido.id}-${Date.now()}`,
-        metodo: 'CARTAO',
-        modo: mpStored.mode === 'REAL' ? 'REAL' : 'TESTE',
-        status: 'APROVADO',
-        mpStatus: 'approved',
-        valor: valorCobrado,
-        cardLast4: String(body.last4 ?? '0000').replace(/\D/g, '').slice(-4) || '0000',
-        paymentMethodId: rawCardMethod,
-        installments: installmentDetails.parcelas,
-        criadoEm: approvedAt,
-        atualizadoEm: approvedAt,
-        aprovadoEm: approvedAt,
-      };
-      await ensurePedidoCaixaEntradaFirestore(txResult.pedido).catch(() => false);
-      const existing = await readJsonConfigArray<OrderMercadoPagoPayment>(
-        ORDER_MP_PAYMENTS_CONFIG_KEY
-      );
-      await saveJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY, [
-        payment,
-        ...existing.filter((p) => p.pedidoId !== pedido.id),
-      ].slice(0, 150));
       return { pedido: txResult.pedido, payment } as T;
     }
 
@@ -10419,11 +10550,29 @@ export async function executeFirestoreApi<T = unknown>(
             mpCheck.status === 'refunded' ||
             mpCheck.status === 'charged_back'
           ) {
+            const detailCode = String(mpCheck.statusDetail ?? '').trim().toLowerCase();
+            const rejectionMsg =
+              mpCheck.status === 'rejected'
+                ? detailCode === 'cc_rejected_insufficient_amount'
+                  ? 'Pagamento recusado: saldo ou limite insuficiente no cartão.'
+                  : detailCode === 'cc_rejected_bad_filled_security_code'
+                  ? 'Pagamento recusado: código de segurança (CVV) inválido.'
+                  : detailCode === 'cc_rejected_bad_filled_date'
+                  ? 'Pagamento recusado: data de validade do cartão inválida.'
+                  : detailCode === 'cc_rejected_bad_filled_card_number'
+                  ? 'Pagamento recusado: número do cartão inválido.'
+                  : detailCode === 'cc_rejected_call_for_authorize'
+                  ? 'Pagamento recusado: autorize a compra junto ao banco do cartão e tente novamente.'
+                  : detailCode === 'cc_rejected_high_risk'
+                  ? 'Pagamento recusado por segurança pelo Mercado Pago. Tente outro cartão ou PIX.'
+                  : 'Pagamento recusado pela operadora do cartão. Tente outro cartão ou pague com PIX.'
+                : undefined;
             payment = {
               ...payment,
               status: mpCheck.status === 'rejected' ? 'RECUSADO' : 'CANCELADO',
               mpStatus: mpCheck.status,
               mpStatusDetail: mpCheck.statusDetail,
+              rejectionMessage: rejectionMsg,
               atualizadoEm: nowIso(),
             };
             await saveJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY, [

@@ -27,10 +27,78 @@ declare global {
       publicKey: string,
       options?: { locale?: string }
     ) => MpSdkInstance;
+    MP_DEVICE_SESSION_ID?: string;
   }
 }
 
 let sdkLoadPromise: Promise<void> | null = null;
+let securityLoadPromise: Promise<string> | null = null;
+
+export function getMercadoPagoDeviceSessionId(): string {
+  if (typeof window === 'undefined') return '';
+  const raw = String(window.MP_DEVICE_SESSION_ID ?? '').trim();
+  return /^[a-zA-Z0-9._:-]{8,256}$/.test(raw) ? raw : '';
+}
+
+export function ensureMercadoPagoSecurityLoaded(): Promise<string> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.resolve('');
+  }
+  const existingId = getMercadoPagoDeviceSessionId();
+  if (existingId) {
+    return Promise.resolve(existingId);
+  }
+  if (securityLoadPromise) {
+    return securityLoadPromise;
+  }
+
+  securityLoadPromise = new Promise<string>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      const id = getMercadoPagoDeviceSessionId();
+      if (!id) {
+        // Permite tentar novamente se o script ainda estiver inicializando
+        securityLoadPromise = null;
+      }
+      resolve(id);
+    };
+
+    const waitForGlobal = () => {
+      const started = Date.now();
+      const poll = () => {
+        const id = getMercadoPagoDeviceSessionId();
+        if (id || Date.now() - started >= 1500) {
+          finish();
+          return;
+        }
+        window.setTimeout(poll, 100);
+      };
+      poll();
+    };
+
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src*="mercadopago.com/v2/security.js"]'
+    );
+    if (existingScript) {
+      waitForGlobal();
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://www.mercadopago.com/v2/security.js';
+    script.setAttribute('view', 'checkout');
+    script.async = true;
+    script.dataset.mpSecurity = 'v2';
+    script.onload = () => waitForGlobal();
+    script.onerror = () => finish();
+    document.head.appendChild(script);
+    window.setTimeout(finish, 2000);
+  });
+
+  return securityLoadPromise;
+}
 
 function ensureMercadoPagoSdkLoaded(): Promise<void> {
   if (typeof window === 'undefined') {
@@ -105,6 +173,7 @@ export async function tokenizeCardWithMercadoPago(input: {
   paymentMethodId: string;
   issuerId?: string;
   last4: string;
+  deviceSessionId: string;
 }> {
   const publicKey = String(input.publicKey || '').trim();
   if (!publicKey) {
@@ -141,7 +210,10 @@ export async function tokenizeCardWithMercadoPago(input: {
     throw new Error('CPF válido obrigatório para pagar com cartão.');
   }
 
-  await ensureMercadoPagoSdkLoaded();
+  const [, deviceSessionId] = await Promise.all([
+    ensureMercadoPagoSdkLoaded(),
+    ensureMercadoPagoSecurityLoaded().catch(() => ''),
+  ]);
   if (!window.MercadoPago) {
     throw new Error('Pagamento com cartão indisponível no momento.');
   }
@@ -202,5 +274,6 @@ export async function tokenizeCardWithMercadoPago(input: {
     paymentMethodId,
     issuerId,
     last4: String(tokenRes?.last_four_digits || cardNumber.slice(-4)),
+    deviceSessionId: deviceSessionId || getMercadoPagoDeviceSessionId(),
   };
 }

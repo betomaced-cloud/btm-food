@@ -385,6 +385,24 @@ export async function createMercadoPagoPixPayment(
   };
 }
 
+export interface MercadoPagoAddressInput {
+  fullAddress?: string;
+  zipCode?: string;
+  streetName?: string;
+  streetNumber?: string;
+  cityName?: string;
+  stateName?: string;
+}
+
+export interface MercadoPagoPaymentItemInput {
+  id?: string;
+  title: string;
+  description?: string;
+  categoryId?: string;
+  quantity: number;
+  unitPrice: number;
+}
+
 export interface MercadoPagoCardCreateInput {
   accessToken: string;
   amount: number;
@@ -398,6 +416,11 @@ export interface MercadoPagoCardCreateInput {
   payerFirstName?: string;
   payerLastName?: string;
   payerCpf?: string;
+  payerPhone?: string;
+  payerAddress?: MercadoPagoAddressInput;
+  shippingAddress?: MercadoPagoAddressInput;
+  items?: MercadoPagoPaymentItemInput[];
+  deviceSessionId?: string;
   notificationUrl?: string;
 }
 
@@ -412,6 +435,168 @@ export interface MercadoPagoCardCreateResult {
   approved: boolean;
   rejected: boolean;
   rejectionMessage: string;
+}
+
+function parseBrazilianPhoneForMp(
+  rawPhone?: string | null
+): { area_code: string; number: string } | undefined {
+  let digits = String(rawPhone ?? '').replace(/\D/g, '');
+  if ((digits.length === 12 || digits.length === 13) && digits.startsWith('55')) {
+    digits = digits.slice(2);
+  }
+  if (digits.length === 10 || digits.length === 11) {
+    return {
+      area_code: digits.slice(0, 2),
+      number: digits.slice(2),
+    };
+  }
+  return undefined;
+}
+
+function parseAddressForMp(
+  input?: MercadoPagoAddressInput
+): {
+  zip_code?: string;
+  street_name?: string;
+  street_number?: string;
+  city_name?: string;
+  state_name?: string;
+} | undefined {
+  if (!input) return undefined;
+  const full = String(input.fullAddress ?? '').trim();
+  let zipCode = String(input.zipCode ?? '').replace(/\D/g, '').slice(0, 8);
+  let streetName = String(input.streetName ?? '').trim();
+  let streetNumber = String(input.streetNumber ?? '').replace(/\D/g, '').slice(0, 10);
+  const cityName = String(input.cityName ?? '').trim().slice(0, 100);
+  const stateName = String(input.stateName ?? '').trim().slice(0, 60);
+
+  if (full) {
+    if (!zipCode) {
+      const cepMatch = full.match(/\b(\d{5})-?(\d{3})\b/);
+      if (cepMatch) {
+        zipCode = `${cepMatch[1]}${cepMatch[2]}`;
+      }
+    }
+    const withoutCep = full.replace(/\b\d{5}-?\d{3}\b/g, '').trim();
+    if (!streetNumber) {
+      const numMatch = withoutCep.match(/(?:,\s*|n[º°o.]?\s*)(\d{1,6})(?:\b|$)/i);
+      if (numMatch && Number(numMatch[1]) > 0) {
+        streetNumber = numMatch[1];
+      }
+    }
+    if (!streetName) {
+      const firstPart = withoutCep.split(',')[0]?.trim() || withoutCep;
+      streetName = firstPart.slice(0, 250);
+    }
+  }
+
+  const out: {
+    zip_code?: string;
+    street_name?: string;
+    street_number?: string;
+    city_name?: string;
+    state_name?: string;
+  } = {};
+  if (zipCode.length === 8) out.zip_code = zipCode;
+  if (streetName) out.street_name = streetName.slice(0, 250);
+  if (streetNumber) out.street_number = streetNumber;
+  if (cityName) out.city_name = cityName;
+  if (stateName) out.state_name = stateName;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function normalizeItemsForMp(
+  items?: MercadoPagoPaymentItemInput[]
+): Array<{
+  id: string;
+  title: string;
+  description: string;
+  category_id: string;
+  quantity: number;
+  unit_price: number;
+}> {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const normalized: Array<{
+    id: string;
+    title: string;
+    description: string;
+    category_id: string;
+    quantity: number;
+    unit_price: number;
+  }> = [];
+
+  for (let idx = 0; idx < Math.min(items.length, 50); idx += 1) {
+    const item = items[idx];
+    if (!item) continue;
+    const title = String(item.title ?? '').trim().slice(0, 250);
+    const qty = Math.round(Number(item.quantity));
+    const unitPrice = Math.round(Number(item.unitPrice) * 100) / 100;
+    if (!title || !Number.isFinite(qty) || qty < 1 || !Number.isFinite(unitPrice) || unitPrice < 0.01) {
+      continue;
+    }
+    const description = String(item.description ?? title).trim().slice(0, 250) || title;
+    const id = String(item.id ?? `item_${idx + 1}`).trim().slice(0, 64) || `item_${idx + 1}`;
+    const categoryId = String(item.categoryId ?? 'food').trim().slice(0, 64) || 'food';
+    normalized.push({
+      id,
+      title,
+      description,
+      category_id: categoryId,
+      quantity: Math.min(999, qty),
+      unit_price: unitPrice,
+    });
+  }
+  return normalized;
+}
+
+export function buildMercadoPagoCardAdditionalInfo(input: {
+  payerFirstName?: string;
+  payerLastName?: string;
+  payerPhone?: string;
+  payerAddress?: MercadoPagoAddressInput;
+  shippingAddress?: MercadoPagoAddressInput;
+  items?: MercadoPagoPaymentItemInput[];
+}): Record<string, unknown> | undefined {
+  const additionalInfo: Record<string, unknown> = {};
+
+  const payerInfo: Record<string, unknown> = {};
+  if (input.payerFirstName?.trim()) {
+    payerInfo.first_name = input.payerFirstName.trim().slice(0, 60);
+  }
+  if (input.payerLastName?.trim()) {
+    payerInfo.last_name = input.payerLastName.trim().slice(0, 60);
+  }
+  const phone = parseBrazilianPhoneForMp(input.payerPhone);
+  if (phone) {
+    payerInfo.phone = phone;
+  }
+  const parsedPayerAddr = parseAddressForMp(input.payerAddress);
+  if (parsedPayerAddr) {
+    const payerAddr: Record<string, unknown> = {};
+    if (parsedPayerAddr.zip_code) payerAddr.zip_code = parsedPayerAddr.zip_code;
+    if (parsedPayerAddr.street_name) payerAddr.street_name = parsedPayerAddr.street_name;
+    if (parsedPayerAddr.street_number) payerAddr.street_number = parsedPayerAddr.street_number;
+    if (Object.keys(payerAddr).length > 0) {
+      payerInfo.address = payerAddr;
+    }
+  }
+  if (Object.keys(payerInfo).length > 0) {
+    additionalInfo.payer = payerInfo;
+  }
+
+  const parsedShippingAddr = parseAddressForMp(input.shippingAddress);
+  if (parsedShippingAddr) {
+    additionalInfo.shipments = {
+      receiver_address: parsedShippingAddr,
+    };
+  }
+
+  const normalizedItems = normalizeItemsForMp(input.items);
+  if (normalizedItems.length > 0) {
+    additionalInfo.items = normalizedItems;
+  }
+
+  return Object.keys(additionalInfo).length > 0 ? additionalInfo : undefined;
 }
 
 export function translateMercadoPagoRejection(statusDetail: string | null | undefined): string {
@@ -497,6 +682,18 @@ export async function createMercadoPagoCardPayment(
     payer,
   };
 
+  const additionalInfo = buildMercadoPagoCardAdditionalInfo({
+    payerFirstName: input.payerFirstName,
+    payerLastName: input.payerLastName,
+    payerPhone: input.payerPhone,
+    payerAddress: input.payerAddress,
+    shippingAddress: input.shippingAddress,
+    items: input.items,
+  });
+  if (additionalInfo) {
+    body.additional_info = additionalInfo;
+  }
+
   const cleanIssuer = String(input.issuerId ?? '').trim();
   if (/^\d{1,12}$/.test(cleanIssuer)) {
     body.issuer_id = Number(cleanIssuer);
@@ -506,13 +703,19 @@ export async function createMercadoPagoCardPayment(
     body.notification_url = input.notificationUrl;
   }
 
+  const requestHeaders: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
+    'X-Idempotency-Key': crypto.randomUUID(),
+  };
+  const cleanDeviceSessionId = String(input.deviceSessionId ?? '').trim().slice(0, 256);
+  if (/^[a-zA-Z0-9._:-]{8,256}$/.test(cleanDeviceSessionId)) {
+    requestHeaders['X-meli-session-id'] = cleanDeviceSessionId;
+  }
+
   const response = await fetch(`${MP_API_BASE}/v1/payments`, {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      'X-Idempotency-Key': crypto.randomUUID(),
-    },
+    headers: requestHeaders,
     body: JSON.stringify(body),
   });
 
