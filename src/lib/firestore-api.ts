@@ -1700,6 +1700,35 @@ async function getStoredMpConfig(): Promise<Partial<StoredMpConfig>> {
   }
 }
 
+function resolveMercadoPagoApiUrls(path: string): string[] {
+  const envOrigin = String(import.meta.env.VITE_BTM_BACKEND_ORIGIN ?? '')
+    .trim()
+    .replace(/\/+$/, '');
+  const currentHost =
+    typeof window !== 'undefined' ? (window.location.hostname || '').toLowerCase() : '';
+  const currentOrigin =
+    typeof window !== 'undefined' ? (window.location.origin || '').replace(/\/+$/, '') : '';
+  const isStaticHost =
+    currentHost === 'btmfood.com.br' ||
+    currentHost === 'www.btmfood.com.br' ||
+    currentHost.endsWith('.github.io') ||
+    (typeof window !== 'undefined' && window.location.protocol === 'capacitor:');
+
+  if (isStaticHost) {
+    if (envOrigin) {
+      return [`${envOrigin}${path}`];
+    }
+    throw new Error(
+      'Este endereço (btmfood.com.br) é hospedagem estática e não tem backend configurado (VITE_BTM_BACKEND_ORIGIN ausente no deploy). Configure o endereço do servidor publicado no deploy ou acesse diretamente o endereço do servidor.'
+    );
+  }
+
+  if (envOrigin && envOrigin.toLowerCase() !== currentOrigin.toLowerCase()) {
+    return [path, `${envOrigin}${path}`];
+  }
+  return [path];
+}
+
 async function callServerMercadoPagoApi<T>(
   path: string,
   init: RequestInit = {},
@@ -1719,22 +1748,51 @@ async function callServerMercadoPagoApi<T>(
   if (portalHeader) {
     headers['x-btm-portal'] = portalHeader;
   }
-  const res = await fetch(path, {
-    ...init,
-    credentials: 'include',
-    headers: {
-      ...headers,
-      ...((init.headers as Record<string, string> | undefined) ?? {}),
-    },
-  });
-  const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!res.ok) {
-    const errMsg =
-      (data && typeof data.error === 'string' && data.error.trim()) ||
-      `Erro HTTP ${res.status} ao comunicar com o servidor do Mercado Pago.`;
-    throw new Error(errMsg);
+
+  const candidateUrls = resolveMercadoPagoApiUrls(path);
+  let lastErrorMsg = 'Erro ao comunicar com o servidor do Mercado Pago.';
+
+  for (let i = 0; i < candidateUrls.length; i += 1) {
+    const targetUrl = candidateUrls[i];
+    const isCrossOrigin =
+      targetUrl.startsWith('http://') || targetUrl.startsWith('https://');
+    const res = await fetch(targetUrl, {
+      ...init,
+      credentials: isCrossOrigin ? 'omit' : 'include',
+      headers: {
+        ...headers,
+        ...((init.headers as Record<string, string> | undefined) ?? {}),
+      },
+    });
+    const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+    const isJson = contentType.includes('application/json');
+    const data = isJson
+      ? ((await res.json().catch(() => null)) as Record<string, unknown> | null)
+      : null;
+
+    if (res.ok && data !== null) {
+      return data as T;
+    }
+
+    const canRetryNext =
+      i + 1 < candidateUrls.length &&
+      (res.status === 405 || res.status === 404 || !isJson);
+    if (canRetryNext) {
+      continue;
+    }
+
+    if (res.status === 405) {
+      lastErrorMsg =
+        'O servidor recusou a requisição (HTTP 405). Verifique se o app está apontando para o servidor backend publicado (VITE_BTM_BACKEND_ORIGIN) e não para hospedagem estática.';
+    } else if (data && typeof data.error === 'string' && data.error.trim()) {
+      lastErrorMsg = data.error.trim();
+    } else {
+      lastErrorMsg = `Erro HTTP ${res.status} ao comunicar com o servidor do Mercado Pago.`;
+    }
+    throw new Error(lastErrorMsg);
   }
-  return data as T;
+
+  throw new Error(lastErrorMsg);
 }
 
 export async function getMercadoPagoPublicConfigFirestore(): Promise<MercadoPagoPublicConfig> {

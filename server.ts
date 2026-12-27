@@ -1125,11 +1125,16 @@ function isTrustedOtpOrigin(origin: string, req: express.Request): boolean {
     }
   }
 
-  // Permite origens HTTPS oficiais do BTMFood / AI Studio / Cloud Run / Firebase Hosting
+  // Permite origens HTTPS oficiais do BTMFood / AI Studio / Cloud Run / Firebase Hosting / GitHub Pages / Capacitor
+  if (parsed.protocol === 'capacitor:' && originHostname === 'localhost') {
+    return true;
+  }
   if (parsed.protocol === 'https:') {
     if (
+      originHostname === 'localhost' ||
       originHostname === 'btmfood.com.br' ||
       originHostname.endsWith('.btmfood.com.br') ||
+      originHostname.endsWith('.github.io') ||
       originHostname.endsWith('.run.app') ||
       originHostname.endsWith('.ai.studio') ||
       originHostname.endsWith('.web.app') ||
@@ -1154,7 +1159,7 @@ const applyEmailOtpCors: express.RequestHandler = (req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
       'Content-Type, Authorization, X-Requested-With, X-Btm-Portal'
@@ -6591,6 +6596,10 @@ async function authenticateMercadoPagoCaller(
   }
 }
 
+// CORS explícito para chamadas do painel/app (incluindo btmfood.com.br -> backend Cloud Run)
+app.use('/api/adm/mercadopago', applyEmailOtpCors);
+app.use('/api/mercadopago', applyEmailOtpCors);
+
 app.get('/api/adm/mercadopago/config', async (req: AuthRequest, res) => {
   try {
     const caller = await authenticateMercadoPagoCaller(req, res, { requireMainAdm: true });
@@ -6602,7 +6611,7 @@ app.get('/api/adm/mercadopago/config', async (req: AuthRequest, res) => {
   }
 });
 
-app.post('/api/adm/mercadopago/config', async (req: AuthRequest, res) => {
+const handleSaveMercadoPagoConfigRoute: express.RequestHandler = async (req: AuthRequest, res) => {
   try {
     const caller = await authenticateMercadoPagoCaller(req, res, { requireMainAdm: true });
     if (!caller) return;
@@ -6630,7 +6639,11 @@ app.post('/api/adm/mercadopago/config', async (req: AuthRequest, res) => {
       error instanceof Error ? error.message : 'Erro ao salvar configuração do Mercado Pago.';
     res.status(status).json({ error: message });
   }
-});
+};
+
+app.post('/api/adm/mercadopago/config', handleSaveMercadoPagoConfigRoute);
+app.put('/api/adm/mercadopago/config', handleSaveMercadoPagoConfigRoute);
+app.patch('/api/adm/mercadopago/config', handleSaveMercadoPagoConfigRoute);
 
 app.post('/api/adm/mercadopago/test-pix', async (req: AuthRequest, res) => {
   try {
