@@ -2961,7 +2961,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       const cfg = (await loadMpPublicConfig()) ?? mpPublicConfig;
       if (!cfg?.publicKey) {
         throw new Error(
-          'Cadastro de cartão temporariamente indisponível. Tente novamente em instantes.'
+          cfg?.configError
+            ? `Não foi possível conectar ao servidor de pagamento do Mercado Pago (${cfg.configError}). Tente novamente em instantes.`
+            : 'Chave pública do Mercado Pago não configurada para o ambiente atual. Verifique no painel ADM ou tente novamente em instantes.'
         );
       }
 
@@ -3731,7 +3733,9 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       const cfg = (await loadMpPublicConfig()) ?? mpPublicConfig;
       if (!cfg?.publicKey) {
         throw new Error(
-          'Pagamento com cartão temporariamente indisponível. Tente novamente ou pague com PIX.'
+          cfg?.configError
+            ? `Não foi possível carregar a chave de pagamento do Mercado Pago no servidor (${cfg.configError}). Tente novamente ou pague com PIX.`
+            : 'Chave pública (Public Key) do Mercado Pago não configurada para o modo atual. Tente novamente ou pague com PIX.'
         );
       }
 

@@ -252,9 +252,30 @@ export function translateMercadoPagoApiError(statusCode: number, payload: unknow
   return `O Mercado Pago recusou a criação do PIX: ${rawMsg}`;
 }
 
-export async function getMercadoPagoAccountName(accessToken: string): Promise<string> {
+export interface MercadoPagoCollectorProfile {
+  userId: string;
+  email: string;
+  accountName: string;
+  isTestUser: boolean;
+}
+
+const collectorProfileCache = new Map<
+  string,
+  { expiresAt: number; profile: MercadoPagoCollectorProfile | null }
+>();
+
+export async function getMercadoPagoCollectorProfile(
+  accessToken: string
+): Promise<MercadoPagoCollectorProfile | null> {
   const token = String(accessToken || '').trim();
-  if (!token) return '';
+  if (!token) return null;
+
+  const cacheKey = crypto.createHash('sha256').update(token).digest('hex');
+  const cached = collectorProfileCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.profile;
+  }
+
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4000);
@@ -266,9 +287,15 @@ export async function getMercadoPagoAccountName(accessToken: string): Promise<st
       },
       signal: controller.signal,
     }).finally(() => clearTimeout(timer));
-    if (!res.ok) return '';
+    if (!res.ok) {
+      collectorProfileCache.set(cacheKey, {
+        expiresAt: Date.now() + 60_000,
+        profile: null,
+      });
+      return null;
+    }
     const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!data) return '';
+    if (!data) return null;
     const fullName = [data.first_name, data.last_name]
       .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
       .join(' ')
@@ -278,10 +305,29 @@ export async function getMercadoPagoAccountName(accessToken: string): Promise<st
         ? String((data.company as Record<string, unknown>).brand_name).trim()
         : '';
     const nickname = typeof data.nickname === 'string' ? data.nickname.trim() : '';
-    return company || fullName || nickname || '';
+    const email = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
+    const tags = Array.isArray(data.tags)
+      ? data.tags.map((t) => String(t).trim().toLowerCase())
+      : [];
+    const profile: MercadoPagoCollectorProfile = {
+      userId: String(data.id ?? '').trim(),
+      email,
+      accountName: company || fullName || nickname || '',
+      isTestUser: tags.includes('test_user') || email.endsWith('@testuser.com'),
+    };
+    collectorProfileCache.set(cacheKey, {
+      expiresAt: Date.now() + 10 * 60_000,
+      profile,
+    });
+    return profile;
   } catch {
-    return '';
+    return null;
   }
+}
+
+export async function getMercadoPagoAccountName(accessToken: string): Promise<string> {
+  const profile = await getMercadoPagoCollectorProfile(accessToken);
+  return profile?.accountName || '';
 }
 
 export async function createMercadoPagoPixPayment(
@@ -423,6 +469,7 @@ export interface MercadoPagoCardCreateInput {
   items?: MercadoPagoPaymentItemInput[];
   deviceSessionId?: string;
   notificationUrl?: string;
+  mode?: 'TESTE' | 'REAL';
 }
 
 export interface MercadoPagoCardCreateResult {
@@ -612,13 +659,19 @@ export function translateMercadoPagoRejection(statusDetail: string | null | unde
     case 'cc_rejected_bad_filled_card_number':
       return 'Pagamento recusado: número do cartão inválido.';
     case 'cc_rejected_bad_filled_other':
-      return 'Pagamento recusado: verifique os dados preenchidos do cartão.';
+      return 'Pagamento recusado: verifique os dados preenchidos do cartão (número, validade, CVV e CPF).';
     case 'cc_rejected_call_for_authorize':
       return 'Pagamento recusado: autorize a compra junto ao banco do cartão e tente novamente.';
     case 'cc_rejected_card_disabled':
       return 'Pagamento recusado: cartão desabilitado para compras online.';
+    case 'cc_rejected_card_error':
+      return 'Pagamento recusado: não foi possível processar este cartão. Tente novamente ou use outro cartão.';
+    case 'cc_rejected_card_type_not_allowed':
+      return 'Pagamento recusado: este tipo de cartão não é aceito para esta cobrança.';
     case 'cc_rejected_duplicated_payment':
-      return 'Pagamento recusado: pagamento duplicado recente. Aguarde ou use outro cartão.';
+      return 'Pagamento recusado: pagamento duplicado recente. Aguarde alguns instantes ou use outro cartão.';
+    case 'cc_rejected_expired_card':
+      return 'Pagamento recusado: cartão vencido.';
     case 'cc_rejected_high_risk':
       return 'Pagamento recusado por segurança pelo Mercado Pago. Tente outro cartão ou PIX.';
     case 'cc_rejected_max_attempts':
@@ -627,9 +680,87 @@ export function translateMercadoPagoRejection(statusDetail: string | null | unde
       return 'Pagamento recusado pelo emissor do cartão. Tente outro cartão ou PIX.';
     case 'cc_rejected_invalid_installments':
       return 'Pagamento recusado: número de parcelas não permitido para este cartão.';
+    case 'cc_rejected_3ds_mandatory':
+    case 'cc_rejected_3ds_challenge':
+      return 'Pagamento recusado: o banco exige validação de segurança (3DS) que não foi concluída. Tente outro cartão ou PIX.';
+    case 'cc_rejected_other_reason':
+      return 'Pagamento recusado pelo emissor do cartão (motivo não detalhado pelo banco). Tente outro cartão ou PIX.';
     default:
-      return 'Pagamento recusado pela operadora do cartão. Verifique os dados ou tente outro método.';
+      return code
+        ? `Pagamento recusado pela operadora do cartão (${code}). Verifique os dados ou tente outro método.`
+        : 'Pagamento recusado pela operadora do cartão. Verifique os dados ou tente outro método.';
   }
+}
+
+export function translateMercadoPagoCardApiError(
+  statusCode: number,
+  payload: unknown,
+  mode?: 'TESTE' | 'REAL'
+): string {
+  const rawMsg = extractMpErrorMessage(
+    payload,
+    `Mercado Pago retornou erro HTTP ${statusCode}.`
+  );
+  const low = rawMsg.toLowerCase();
+  const envLabel = mode === 'REAL' ? 'PRODUÇÃO' : 'TESTE';
+
+  if (
+    statusCode === 401 ||
+    statusCode === 403 ||
+    low.includes('unauthorized') ||
+    low.includes('invalid_token') ||
+    low.includes('invalid access token') ||
+    low.includes('bad_credentials')
+  ) {
+    if (low.includes('live credentials') || low.includes('unauthorized use of live')) {
+      return `Credenciais incompatíveis no Mercado Pago (${rawMsg}): há mistura entre credenciais de teste e de produção. Confira Public Key e Access Token de ${envLabel} no ADM.`;
+    }
+    return `Access Token do Mercado Pago inválido, expirado ou sem permissão em modo ${envLabel} (${rawMsg}). Confira as credenciais em ADM > Configurações > Mercado Pago.`;
+  }
+
+  if (
+    low.includes('diff_param_bins') ||
+    low.includes('invalid card token') ||
+    low.includes('card_token_id') ||
+    low.includes('token not found') ||
+    low.includes('cannot infer payment method') ||
+    low.includes('[2006]') ||
+    low.includes('[3003]') ||
+    low.includes('[4023]')
+  ) {
+    return `O Mercado Pago recusou o token do cartão (${rawMsg}). Isso ocorre quando a Public Key e o Access Token de ${envLabel} são de aplicativos/contas diferentes ou o token expirou. Confira as credenciais ou tente preencher o cartão novamente.`;
+  }
+
+  if (
+    low.includes('cannot pay to yourself') ||
+    low.includes('same_user') ||
+    low.includes('[2067]') ||
+    (low.includes('payer') && low.includes('collector'))
+  ) {
+    return `O Mercado Pago não permite pagar usando o mesmo e-mail da conta recebedora (${rawMsg}). Use outro e-mail de cliente ou teste novamente.`;
+  }
+
+  if (low.includes('payer.email') || (low.includes('email') && low.includes('invalid'))) {
+    return `O Mercado Pago recusou o e-mail do pagador informado (${rawMsg}). Verifique o e-mail cadastrado do cliente.`;
+  }
+
+  if (low.includes('identification') || low.includes('cpf') || low.includes('[324]')) {
+    return `O Mercado Pago recusou o CPF informado (${rawMsg}). Verifique se o CPF do titular está correto.`;
+  }
+
+  if (low.includes('installments') || low.includes('invalid_installments')) {
+    return `O Mercado Pago não aceitou o número de parcelas selecionado (${rawMsg}). Tente pagar em 1x.`;
+  }
+
+  if (low.includes('payment_method_id') || low.includes('issuer_id')) {
+    return `Bandeira ou emissor do cartão não aceito pelo Mercado Pago (${rawMsg}). Confira o número do cartão ou tente outro.`;
+  }
+
+  if (low.includes('transaction_amount')) {
+    return `O Mercado Pago recusou o valor informado para o cartão (${rawMsg}).`;
+  }
+
+  return `O Mercado Pago recusou o pagamento com cartão (HTTP ${statusCode}): ${rawMsg}`;
 }
 
 export async function createMercadoPagoCardPayment(
@@ -726,22 +857,45 @@ export async function createMercadoPagoCardPayment(
   });
 
   const data = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+  const payerEmailDomain = String(input.payerEmail ?? '').includes('@')
+    ? String(input.payerEmail).split('@')[1]
+    : '';
 
   if (!response.ok || !data) {
-    const rawMsg = extractMpErrorMessage(
-      data,
-      `Mercado Pago retornou erro HTTP ${response.status}.`
-    );
-    if (response.status === 401 || response.status === 403) {
-      throw new Error(
-        `Access Token do Mercado Pago inválido ou sem permissão (${rawMsg}). Confira o token no painel ADM > Configurações.`
-      );
-    }
-    throw new Error(`Pagamento recusado no Mercado Pago: ${rawMsg}`);
+    const mpCauses = Array.isArray(data?.cause)
+      ? data.cause.slice(0, 5).map((c) => {
+          if (!c || typeof c !== 'object') return String(c);
+          const rec = c as Record<string, unknown>;
+          return {
+            code: rec.code ?? null,
+            description: typeof rec.description === 'string' ? rec.description : null,
+          };
+        })
+      : [];
+    console.error('[BTMFood:MP:card/create] Mercado Pago API error', {
+      mode: input.mode ?? 'UNKNOWN',
+      httpStatus: response.status,
+      mpError: typeof data?.error === 'string' ? data.error : null,
+      mpMessage: typeof data?.message === 'string' ? data.message : null,
+      mpCauses,
+      paymentMethodId,
+      installments,
+      hasIssuerId: Boolean(body.issuer_id),
+      hasCpf: cpfDigits.length === 11,
+      hasDeviceSessionId: Boolean(requestHeaders['X-meli-session-id']),
+      payerEmailDomain,
+      externalReference: input.externalReference,
+    });
+    throw new Error(translateMercadoPagoCardApiError(response.status, data, input.mode));
   }
 
   const mpId = String(data.id ?? '').trim();
   if (!isValidMercadoPagoPaymentId(mpId)) {
+    console.error('[BTMFood:MP:card/create] Invalid MP payment id returned', {
+      mode: input.mode ?? 'UNKNOWN',
+      httpStatus: response.status,
+      externalReference: input.externalReference,
+    });
     throw new Error('Mercado Pago não retornou um ID de pagamento válido.');
   }
 
@@ -752,6 +906,21 @@ export async function createMercadoPagoCardPayment(
     typeof cardObj.last_four_digits === 'string' ? cardObj.last_four_digits.trim() : '';
   const approved = status === 'approved';
   const rejected = status === 'rejected' || status === 'cancelled';
+
+  if (!approved) {
+    console.warn('[BTMFood:MP:card/create] Card payment not approved', {
+      mode: input.mode ?? 'UNKNOWN',
+      httpStatus: response.status,
+      mpPaymentId: mpId,
+      status,
+      statusDetail,
+      paymentMethodId: String(data.payment_method_id ?? paymentMethodId),
+      installments: Number(data.installments ?? installments) || installments,
+      hasDeviceSessionId: Boolean(requestHeaders['X-meli-session-id']),
+      payerEmailDomain,
+      externalReference: input.externalReference,
+    });
+  }
 
   return {
     mpPaymentId: mpId,

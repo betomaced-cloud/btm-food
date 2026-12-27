@@ -51,6 +51,7 @@ import {
   createMercadoPagoPixPayment,
   deleteMercadoPagoCustomerCard,
   findOrCreateMercadoPagoCustomer,
+  getMercadoPagoCollectorProfile,
   getMercadoPagoPayment,
   isValidMercadoPagoPaymentId,
   listMercadoPagoCustomerCards,
@@ -7351,6 +7352,32 @@ export async function deleteSavedMercadoPagoCardForClient(input: {
   return { ok: true, mode: mpCreds.mode, cards: nextCards };
 }
 
+async function resolveSafeMercadoPagoCardPayerEmail(input: {
+  rawEmail?: string | null;
+  mode: MercadoPagoMode;
+  accessToken: string;
+}): Promise<string> {
+  const clean = String(input.rawEmail ?? '').trim().toLowerCase();
+  const isSyntaxValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean);
+  const isSyntheticPortalEmail = clean.endsWith('@portal.btmfood.app');
+
+  if (input.mode === 'TESTE') {
+    const collector = await getMercadoPagoCollectorProfile(input.accessToken).catch(() => null);
+    const collectorEmail = String(collector?.email ?? '').trim().toLowerCase();
+    const isSameAsCollector = Boolean(collectorEmail && clean && clean === collectorEmail);
+    const isTestUserDomain = clean.endsWith('@testuser.com');
+    if (!isSyntaxValid || isSyntheticPortalEmail || isSameAsCollector || isTestUserDomain) {
+      return 'comprador.teste.btmfood@gmail.com';
+    }
+    return clean;
+  }
+
+  if (!isSyntaxValid || isSyntheticPortalEmail) {
+    return 'cliente.cartao@btmfood.com.br';
+  }
+  return clean;
+}
+
 export async function createDirectMercadoPagoCardForClient(input: {
   amount: number;
   description: string;
@@ -7427,13 +7454,11 @@ export async function createDirectMercadoPagoCardForClient(input: {
   if (!/^[a-z0-9_]{2,32}$/.test(paymentMethodId)) {
     throw new ValidationError('Bandeira do cartão inválida.');
   }
-  const rawEmail = String(input.payerEmail ?? '').trim().toLowerCase();
-  const safeEmail =
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)
-      ? rawEmail
-      : mpCreds.mode === 'REAL'
-      ? 'cliente.cartao@btmfood.com.br'
-      : 'test_user_btmfood@testuser.com';
+  const safeEmail = await resolveSafeMercadoPagoCardPayerEmail({
+    rawEmail: input.payerEmail,
+    mode: mpCreds.mode,
+    accessToken: mpCreds.activeToken,
+  });
 
   let mpCard;
   try {
@@ -7457,6 +7482,7 @@ export async function createDirectMercadoPagoCardForClient(input: {
       items: input.items,
       deviceSessionId: input.deviceSessionId,
       notificationUrl: input.notificationUrl,
+      mode: mpCreds.mode,
     });
   } catch (err: unknown) {
     throw new ValidationError(
@@ -8113,6 +8139,7 @@ export async function createWalletTopUp(input: {
         ],
         deviceSessionId: input.deviceSessionId,
         notificationUrl: input.notificationUrl,
+        mode: mpConfig.mode,
       });
     } catch (err: unknown) {
       throw new ValidationError(
@@ -8787,6 +8814,12 @@ export async function payOrderWithMercadoPagoCard(input: {
     }
   }
 
+  const safeOrderPayerEmail = await resolveSafeMercadoPagoCardPayerEmail({
+    rawEmail: payerEmail,
+    mode: mpConfig.mode,
+    accessToken: mpConfig.activeToken,
+  });
+
   let mpCard;
   try {
     mpCard = await createMercadoPagoCardPayment({
@@ -8798,7 +8831,7 @@ export async function payOrderWithMercadoPagoCard(input: {
       paymentMethodId: resolvedCardPaymentMethodId,
       issuerId: resolvedCardIssuerId,
       installments: installmentDetails.parcelas,
-      payerEmail,
+      payerEmail: safeOrderPayerEmail,
       payerFirstName: firstName,
       payerLastName: lastName,
       payerCpf: input.payerCpf || cli?.cpf || undefined,
@@ -8821,6 +8854,7 @@ export async function payOrderWithMercadoPagoCard(input: {
       items: orderItems,
       deviceSessionId: input.deviceSessionId,
       notificationUrl: input.notificationUrl,
+      mode: mpConfig.mode,
     });
   } catch (err: unknown) {
     throw new ValidationError(

@@ -1866,8 +1866,21 @@ export async function getMercadoPagoPublicConfigFirestore(): Promise<MercadoPago
       '/api/mercadopago/public-config',
       { method: 'GET' }
     );
-  } catch {
-    return { mode: 'TESTE', publicKey: '', pixReady: false, cardReady: false };
+  } catch (err: unknown) {
+    const rawMsg =
+      err instanceof Error
+        ? err.message
+        : typeof err === 'string'
+        ? err
+        : 'Falha ao consultar a configuração pública de cartão no servidor.';
+    console.error('[BTMFood:mpPublicConfig] Falha ao carregar /api/mercadopago/public-config', err);
+    return {
+      mode: 'TESTE',
+      publicKey: '',
+      pixReady: false,
+      cardReady: false,
+      configError: rawMsg,
+    };
   }
 }
 

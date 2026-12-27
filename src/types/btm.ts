@@ -3693,6 +3693,7 @@ export interface MercadoPagoPublicConfig {
   publicKey: string;
   pixReady: boolean;
   cardReady: boolean;
+  configError?: string;
 }
 
 export interface SavedMercadoPagoCard {

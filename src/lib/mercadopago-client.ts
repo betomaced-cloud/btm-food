@@ -167,6 +167,68 @@ function guessPaymentMethodIdFromBin(
   return isDebit ? 'debvisa' : 'visa';
 }
 
+function extractMpSdkErrorDetail(err: unknown): string {
+  const codeMap: Record<string, string> = {
+    '205': 'informe o número do cartão',
+    '208': 'informe o mês de validade do cartão',
+    '209': 'informe o ano de validade do cartão',
+    '212': 'tipo de documento inválido',
+    '213': 'subtipo de documento inválido',
+    '214': 'informe o CPF do titular',
+    '220': 'banco emissor não informado',
+    '221': 'informe o nome impresso no cartão',
+    '224': 'informe o código de segurança (CVV)',
+    E301: 'número do cartão inválido',
+    E302: 'código de segurança (CVV) inválido',
+    E203: 'código de segurança (CVV) inválido',
+    '316': 'nome do titular inválido',
+    '322': 'tipo de documento inválido',
+    '323': 'CPF inválido',
+    '324': 'CPF inválido',
+    '325': 'mês de validade inválido',
+    '326': 'ano de validade inválido',
+  };
+
+  const formatEntry = (entry: unknown): string => {
+    if (!entry || typeof entry !== 'object') {
+      return typeof entry === 'string' ? entry.trim() : '';
+    }
+    const rec = entry as Record<string, unknown>;
+    const code = rec.code !== undefined && rec.code !== null ? String(rec.code).trim() : '';
+    const msg = String(rec.description ?? rec.message ?? '').trim();
+    if (code && codeMap[code]) {
+      return `${codeMap[code]} (código ${code})`;
+    }
+    if (code && msg) return `[${code}] ${msg}`;
+    return msg || (code ? `código ${code}` : '');
+  };
+
+  if (Array.isArray(err)) {
+    const parts = err.map(formatEntry).filter(Boolean);
+    if (parts.length > 0) return parts.join('; ');
+  }
+
+  if (err && typeof err === 'object') {
+    const rec = err as Record<string, unknown>;
+    if (Array.isArray(rec.cause) && rec.cause.length > 0) {
+      const causeParts = rec.cause.map(formatEntry).filter(Boolean);
+      if (causeParts.length > 0) return causeParts.join('; ');
+    }
+    const direct = formatEntry(rec);
+    if (direct) {
+      if (direct.toLowerCase().includes('public_key') || direct.includes('401')) {
+        return `Public Key do Mercado Pago inválida ou recusada (${direct})`;
+      }
+      return direct;
+    }
+  }
+
+  if (typeof err === 'string' && err.trim()) {
+    return err.trim();
+  }
+  return '';
+}
+
 export async function tokenizeCardWithMercadoPago(input: {
   publicKey: string;
   cardNumber: string;
@@ -260,14 +322,12 @@ export async function tokenizeCardWithMercadoPago(input: {
       identificationNumber: cpfDigits,
     });
   } catch (err: unknown) {
-    const detail =
-      err && typeof err === 'object' && 'message' in err
-        ? String((err as { message?: unknown }).message || '')
-        : '';
+    console.error('[BTMFood:MP:SDK] Falha ao tokenizar cartão no Mercado Pago', err);
+    const detail = extractMpSdkErrorDetail(err);
     throw new Error(
       detail
-        ? `Dados do cartão recusados na validação (${detail}). Confira número, validade, CVV e CPF.`
-        : 'Não foi possível validar o cartão. Confira número, validade, CVV e CPF.'
+        ? `Dados do cartão recusados pelo Mercado Pago: ${detail}.`
+        : 'Não foi possível validar o cartão no Mercado Pago. Confira número, validade, CVV e CPF.'
     );
   }
 
@@ -325,13 +385,11 @@ export async function tokenizeSavedCardWithMercadoPago(input: {
       securityCode,
     });
   } catch (err: unknown) {
-    const detail =
-      err && typeof err === 'object' && 'message' in err
-        ? String((err as { message?: unknown }).message || '')
-        : '';
+    console.error('[BTMFood:MP:SDK] Falha ao tokenizar cartão salvo no Mercado Pago', err);
+    const detail = extractMpSdkErrorDetail(err);
     throw new Error(
       detail
-        ? `Não foi possível confirmar o CVV do cartão salvo (${detail}). Confira o CVV e tente novamente.`
+        ? `O Mercado Pago recusou a validação do cartão salvo: ${detail}.`
         : 'Não foi possível confirmar o CVV do cartão salvo. Confira os dígitos e tente novamente.'
     );
   }

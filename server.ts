@@ -6524,6 +6524,11 @@ function resolvePublicWebhookUrl(req: express.Request): string {
   return '';
 }
 
+// CORS explícito para chamadas do painel/app (incluindo btmfood.com.br -> backend Cloud Run)
+// Registrado ANTES de todas as rotas /api/mercadopago/* (incluindo /public-config) para garantir Access-Control-Allow-Origin no GET
+app.use('/api/adm/mercadopago', applyEmailOtpCors);
+app.use('/api/mercadopago', applyEmailOtpCors);
+
 // Public config segura para o navegador (apenas Public Key ativa e status — nunca Access Token!)
 app.get('/api/mercadopago/public-config', async (_req, res) => {
   try {
@@ -6601,10 +6606,6 @@ async function authenticateMercadoPagoCaller(
     return null;
   }
 }
-
-// CORS explícito para chamadas do painel/app (incluindo btmfood.com.br -> backend Cloud Run)
-app.use('/api/adm/mercadopago', applyEmailOtpCors);
-app.use('/api/mercadopago', applyEmailOtpCors);
 
 app.get('/api/adm/mercadopago/config', async (req: AuthRequest, res) => {
   try {
