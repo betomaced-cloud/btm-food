@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   CreditCard,
   DollarSign,
@@ -121,6 +122,40 @@ function formatPctLabel(value: number): string {
   return Number.isInteger(value)
     ? String(value)
     : value.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+}
+
+function formatRefundWaitTime(refIso: string | null | undefined, nowMs: number): string {
+  const refMs = refIso ? Date.parse(refIso) : Number.NaN;
+  if (!Number.isFinite(refMs)) return '—';
+  const totalMin = Math.max(0, Math.floor((nowMs - refMs) / 60000));
+  if (totalMin < 1) return 'agora mesmo';
+  if (totalMin < 60) return `${totalMin} min`;
+  const totalHours = Math.floor(totalMin / 60);
+  const remMin = totalMin % 60;
+  if (totalHours < 24) {
+    return remMin > 0 ? `${totalHours}h ${remMin}min` : `${totalHours}h`;
+  }
+  const days = Math.floor(totalHours / 24);
+  const remHours = totalHours % 24;
+  return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+}
+
+function resolveRefundReasonLabel(p: Pedido): string {
+  const raw = p as unknown as Record<string, unknown>;
+  const motivoCancel = String(raw.motivoCancelamento ?? '').trim();
+  if (motivoCancel) return motivoCancel;
+  if (p.motivoTravamento === 'LOJA_NAO_ACEITOU_10MIN') {
+    return 'Loja não aceitou o pedido pago em 10 min';
+  }
+  if (p.motivoTravamento === 'SEM_ENTREGADOR_15MIN') {
+    return 'Sem entregador disponível há mais de 15 min';
+  }
+  if (p.motivoTravamento) return String(p.motivoTravamento);
+  if (p.status === 'DEVOLVIDO') return 'Pedido devolvido à loja';
+  if (p.status === 'NAO_DEVOLVIDO') return 'Pedido não devolvido / extraviado';
+  if (p.devolucaoStatus === 'AGUARDANDO_DEVOLUCAO') return 'Aguardando devolução à loja';
+  if (p.status === 'CANCELADO') return 'Pedido pago cancelado aguardando reembolso';
+  return formatOrderStatusLabel(p.status, p);
 }
 
 function isInPeriod(iso: string | null | undefined, period: PeriodFilter, nowMs: number): boolean {
@@ -394,8 +429,11 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const [resetZerarClientes, setResetZerarClientes] = useState(false);
 
   const [caixaNowMs, setCaixaNowMs] = useState<number>(() => Date.now());
+  const [mpRefundingPedidoId, setMpRefundingPedidoId] = useState<number | null>(null);
+  const [mpConfirmRefundId, setMpConfirmRefundId] = useState<number | null>(null);
+  const [mpRefundErrorByPedido, setMpRefundErrorByPedido] = useState<Record<number, string>>({});
   useEffect(() => {
-    const id = window.setInterval(() => setCaixaNowMs(Date.now()), 60_000);
+    const id = window.setInterval(() => setCaixaNowMs(Date.now()), 15_000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -917,34 +955,102 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   // Devoluções list (NUNCA pede devolução para pedidos sem pagamento concluído)
   const pedidosDevolucao = useMemo(() => {
     const q = normStr(devolucaoSearch);
-    return activeCaixaPedidos.filter((p) => {
-      const alreadyRefunded = refundedPedidoIds.has(p.id);
-      const elig = getPedidoRefundEligibility(p, alreadyRefunded);
-      const isPending = !alreadyRefunded && elig.isPendingRefund;
-      if (devolucaoFilter === 'PENDENTES' && !isPending) return false;
-      if (devolucaoFilter === 'DEVOLVIDOS' && !alreadyRefunded) return false;
-      if (devolucaoFilter === 'TODOS' && !alreadyRefunded && !elig.canRefund) {
-        // Oculta pedidos não pagos da lista de devolução para evitar devolução por engano
-        return false;
-      }
-      if (q) {
-        const lojaNome = lojasById.get(p.lojaId)?.nome ?? '';
-        const hay = normStr(`#${p.id} ${p.clienteNome} ${lojaNome} ${p.status}`);
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+    return activeCaixaPedidos
+      .filter((p) => {
+        const alreadyRefunded =
+          refundedPedidoIds.has(p.id) ||
+          p.status === 'REEMBOLSADO' ||
+          Boolean(p.reembolsoId);
+        const elig = getPedidoRefundEligibility(p, alreadyRefunded);
+        const isPending = !alreadyRefunded && elig.isPendingRefund;
+        if (devolucaoFilter === 'PENDENTES' && !isPending) return false;
+        if (devolucaoFilter === 'DEVOLVIDOS' && !alreadyRefunded) return false;
+        if (devolucaoFilter === 'TODOS' && !alreadyRefunded && !elig.canRefund) {
+          // Oculta pedidos não pagos da lista de devolução para evitar devolução por engano
+          return false;
+        }
+        if (q) {
+          const lojaNome = lojasById.get(p.lojaId)?.nome ?? '';
+          const motivo = resolveRefundReasonLabel(p);
+          const hay = normStr(`#${p.id} ${p.clienteNome} ${lojaNome} ${p.status} ${motivo}`);
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => Date.parse(a.updatedAt || a.createdAt) - Date.parse(b.updatedAt || b.createdAt));
   }, [activeCaixaPedidos, devolucaoFilter, devolucaoSearch, refundedPedidoIds, lojasById]);
 
-  const pendingDevolucoesCount = useMemo(
-    () =>
-      activeCaixaPedidos.filter((p) => {
-        const alreadyRefunded = refundedPedidoIds.has(p.id);
-        if (alreadyRefunded) return false;
-        return getPedidoRefundEligibility(p, false).isPendingRefund;
-      }).length,
-    [activeCaixaPedidos, refundedPedidoIds]
-  );
+  const { pendingDevolucoesCount, pendingDevolucoesTotalCents } = useMemo(() => {
+    let count = 0;
+    let totalCents = 0;
+    for (const p of activeCaixaPedidos) {
+      const alreadyRefunded =
+        refundedPedidoIds.has(p.id) ||
+        p.status === 'REEMBOLSADO' ||
+        Boolean(p.reembolsoId);
+      if (alreadyRefunded) continue;
+      const elig = getPedidoRefundEligibility(p, false);
+      if (!elig.isPendingRefund) continue;
+      count += 1;
+      totalCents += Math.max(0, elig.refundableCents);
+    }
+    return { pendingDevolucoesCount: count, pendingDevolucoesTotalCents: totalCents };
+  }, [activeCaixaPedidos, refundedPedidoIds]);
+
+  const pendingDevolucoesCardCents =
+    pendingDevolucoesTotalCents > 0
+      ? pendingDevolucoesTotalCents
+      : metrics.reservadoDevolucoesPendentesCents;
+  const hasPendingDevolucoes =
+    pendingDevolucoesCardCents > 0 || pendingDevolucoesCount > 0;
+
+  const handleRealMpRefundNow = async (pedido: Pedido) => {
+    if (!isMainAdmin) return;
+    setMpRefundingPedidoId(pedido.id);
+    setMpRefundErrorByPedido((prev) => ({ ...prev, [pedido.id]: '' }));
+    try {
+      const res = await runAdmCall(
+        () =>
+          apiFetch<{
+            pedido: Pedido;
+            refundId: string;
+            refundedAmount: string;
+            isSimulation: boolean;
+          }>(`/api/adm/pedidos/${pedido.id}/cancelar-reembolsar`, {
+            method: 'POST',
+            body: JSON.stringify({
+              admNome,
+              motivo: resolveRefundReasonLabel(pedido),
+            }),
+          }),
+        ''
+      );
+      if (res) {
+        setMpConfirmRefundId(null);
+        onNotify(
+          'ok',
+          `Reembolso do pedido #${pedido.id} confirmado (${formatBRL(res.refundedAmount)}) · ID: ${res.refundId}${
+            res.isSimulation ? ' [SIMULAÇÃO]' : ''
+          }`
+        );
+      } else {
+        setMpRefundErrorByPedido((prev) => ({
+          ...prev,
+          [pedido.id]:
+            'Não foi possível confirmar o reembolso no Mercado Pago. Confira o aviso no topo e tente novamente.',
+        }));
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Erro ao solicitar reembolso real no Mercado Pago.';
+      setMpRefundErrorByPedido((prev) => ({ ...prev, [pedido.id]: msg }));
+      onNotify('err', msg);
+    } finally {
+      setMpRefundingPedidoId(null);
+    }
+  };
 
   // Unified Extrato (Entradas de pedidos deduplicadas + Movimentações do Caixa)
   const extratoRows = useMemo<UnifiedExtratoRow[]>(() => {
@@ -2806,13 +2912,23 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                     </strong>
                   </span>
                 )}
-                {metrics.reservadoDevolucoesPendentesCents > 0 && (
-                  <span className="px-2.5 py-1 rounded-lg bg-white/15 font-bold">
-                    Devoluções pendentes:{' '}
-                    <strong className="font-mono-num tabular-nums">
-                      {formatBRL(metrics.reservadoDevolucoesPendentesCents / 100)}
-                    </strong>
-                  </span>
+                {hasPendingDevolucoes && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDevolucaoFilter('PENDENTES');
+                      setSubTab('DEVOLUCOES');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-extrabold inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Devoluções pendentes:{' '}
+                      <strong className="font-mono-num tabular-nums">
+                        {formatBRL(pendingDevolucoesCardCents / 100)}
+                      </strong>
+                    </span>
+                  </button>
                 )}
                 {metrics.aReceberEntregadorCents > 0 && (
                   <span className="px-2.5 py-1 rounded-lg bg-white/15 font-bold">
@@ -2947,17 +3063,45 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
 
             <button
               type="button"
-              onClick={() => setSubTab('DEVOLUCOES')}
-              className="text-left bg-white hover:bg-red-50/40 border border-slate-200 hover:border-red-300 rounded-xl p-4 shadow-xs transition-colors cursor-pointer"
+              onClick={() => {
+                setDevolucaoFilter('PENDENTES');
+                setSubTab('DEVOLUCOES');
+              }}
+              className={`text-left rounded-xl p-4 transition-all cursor-pointer ${
+                hasPendingDevolucoes
+                  ? 'bg-red-50 hover:bg-red-100/90 border-2 border-red-500 shadow-md ring-2 ring-red-200/70'
+                  : 'bg-white hover:bg-[#FFF9F4] border border-slate-200 hover:border-[#FF6A00] shadow-xs'
+              }`}
             >
-              <p className="text-[11px] font-bold uppercase text-slate-500">
-                Devoluções / Reembolsos
+              <div className="flex items-center justify-between gap-1.5">
+                <p
+                  className={`text-[11px] font-extrabold uppercase ${
+                    hasPendingDevolucoes ? 'text-red-700' : 'text-slate-500'
+                  }`}
+                >
+                  Devoluções Pendentes
+                </p>
+                {hasPendingDevolucoes && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-black leading-none shrink-0">
+                    {pendingDevolucoesCount}
+                  </span>
+                )}
+              </div>
+              <p
+                className={`text-xl font-extrabold font-mono-num tabular-nums mt-1 ${
+                  hasPendingDevolucoes ? 'text-red-700' : 'text-slate-900'
+                }`}
+              >
+                {formatBRL(pendingDevolucoesCardCents / 100)}
               </p>
-              <p className="text-xl font-extrabold font-mono-num tabular-nums text-red-600 mt-1">
-                {formatBRL(metrics.totalDevolucoesCents / 100)}
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1">
-                {pendingDevolucoesCount} pendente(s)
+              <p
+                className={`text-[11px] font-bold mt-1 ${
+                  hasPendingDevolucoes ? 'text-red-700' : 'text-[#FF6A00]'
+                }`}
+              >
+                {hasPendingDevolucoes
+                  ? `${pendingDevolucoesCount} aguardando reembolso · Abrir lista →`
+                  : 'Nenhuma pendência · Abrir lista →'}
               </p>
             </button>
           </div>
@@ -4093,10 +4237,9 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 <tr className="bg-[#FF6A00] text-white text-[11px] font-bold uppercase">
                   <th className="py-2.5 px-3">Pedido</th>
                   <th className="py-2.5 px-3">Cliente</th>
-                  <th className="py-2.5 px-3">Loja</th>
-                  <th className="py-2.5 px-3">Status</th>
-                  <th className="py-2.5 px-3 text-right">Valor Pago</th>
-                  <th className="py-2.5 px-3">Data</th>
+                  <th className="py-2.5 px-3">Motivo</th>
+                  <th className="py-2.5 px-3 text-right">Valor</th>
+                  <th className="py-2.5 px-3">Tempo Esperando</th>
                   <th className="py-2.5 px-3 text-right">Ação</th>
                 </tr>
               </thead>
@@ -4106,42 +4249,108 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                   const mov = movimentacoes.find(
                     (m) => m.tipo === 'DEVOLUCAO_CLIENTE' && m.pedidoId === p.id
                   );
-                  const isRefunded = Boolean(mov);
+                  const isMpRefunded =
+                    p.status === 'REEMBOLSADO' || Boolean(p.reembolsoId);
+                  const isRefunded = Boolean(mov) || isMpRefunded;
                   const elig = getPedidoRefundEligibility(p, isRefunded);
                   const isInvalidUnpaidRefund = Boolean(mov) && !elig.wasPaid;
+                  const rawP = p as unknown as Record<string, unknown>;
+                  const waitRefIso = String(
+                    rawP.canceladoEm ||
+                      p.devolucaoResolvidaEm ||
+                      p.devolucaoIniciadaEm ||
+                      p.travadoDesde ||
+                      p.updatedAt ||
+                      p.createdAt ||
+                      ''
+                  );
+                  const motivoLabel = resolveRefundReasonLabel(p);
+                  const isBusyMp = mpRefundingPedidoId === p.id || isWorking;
+                  const isConfirmingMp = mpConfirmRefundId === p.id;
+                  const mpErr = mpRefundErrorByPedido[p.id] || '';
+                  const valorReembolsarCents = isRefunded
+                    ? toCents(p.reembolsoValor || mov?.valor || p.valorTotal)
+                    : elig.refundableCents;
+
                   return (
-                    <tr key={p.id} className="hover:bg-orange-50/30">
-                      <td className="py-2.5 px-3 font-mono-num font-extrabold text-slate-900">
-                        #{p.id}
+                    <tr
+                      key={p.id}
+                      className={
+                        !isRefunded && elig.isPendingRefund
+                          ? 'bg-red-50/35 hover:bg-red-50/70'
+                          : 'hover:bg-orange-50/30'
+                      }
+                    >
+                      <td className="py-3 px-3 align-top">
+                        <p className="font-mono-num font-extrabold text-slate-900">#{p.id}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {loja?.nome || `Loja #${p.lojaId}`}
+                        </p>
+                        {p.mpPaymentId && (
+                          <p className="text-[10px] font-mono-num text-slate-400">
+                            MP #{p.mpPaymentId}
+                          </p>
+                        )}
                       </td>
-                      <td className="py-2.5 px-3 font-bold text-slate-800">{p.clienteNome}</td>
-                      <td className="py-2.5 px-3 text-slate-600">
-                        {loja?.nome || `Loja #${p.lojaId}`}
+                      <td className="py-3 px-3 align-top">
+                        <p className="font-bold text-slate-900">{p.clienteNome}</p>
+                        <p className="text-[11px] text-slate-500">{p.formaPagamento}</p>
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td className="py-3 px-3 align-top max-w-[260px]">
                         {isInvalidUnpaidRefund ? (
                           <span className="text-red-700 font-extrabold">
                             Devolução indevida (não pago)
                           </span>
                         ) : isRefunded ? (
-                          <span className="text-emerald-700 font-extrabold">
-                            Devolvido{mov ? ` (${mov.formaPagamento})` : ''}
-                          </span>
+                          <div className="space-y-0.5">
+                            <span className="text-emerald-700 font-extrabold block">
+                              {isMpRefunded
+                                ? `Reembolsado via Mercado Pago`
+                                : `Devolvido${mov ? ` (${mov.formaPagamento})` : ''}`}
+                            </span>
+                            {p.reembolsoId && (
+                              <span className="text-[10px] font-mono-num text-slate-500 block">
+                                ID: {p.reembolsoId}
+                              </span>
+                            )}
+                          </div>
                         ) : (
-                          <span className="text-slate-700 font-bold">
-                            {formatOrderStatusLabel(p.status, p)}
-                          </span>
+                          <div className="space-y-0.5">
+                            <p className="font-bold text-red-800">{motivoLabel}</p>
+                            <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                              {formatOrderStatusLabel(p.status, p)}
+                            </span>
+                          </div>
+                        )}
+                        {mpErr && (
+                          <p className="mt-1.5 rounded bg-red-100 border border-red-300 px-2 py-1 text-[11px] font-bold text-red-900">
+                            {mpErr}
+                          </p>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono-num tabular-nums font-extrabold text-slate-900">
-                        {isRefunded && mov
-                          ? formatBRL(mov.valor)
-                          : formatBRL(elig.refundableCents / 100)}
+                      <td className="py-3 px-3 align-top text-right font-mono-num tabular-nums font-extrabold text-slate-900 whitespace-nowrap">
+                        <span className={!isRefunded && elig.isPendingRefund ? 'text-red-700' : ''}>
+                          {formatBRL(valorReembolsarCents / 100)}
+                        </span>
                       </td>
-                      <td className="py-2.5 px-3 font-mono-num text-[11px] text-slate-500 whitespace-nowrap">
-                        {mov ? formatDateTime(mov.dataHora) : formatDateTime(p.createdAt)}
+                      <td className="py-3 px-3 align-top whitespace-nowrap">
+                        {isRefunded ? (
+                          <span className="font-mono-num text-[11px] text-slate-500">
+                            {formatDateTime(p.reembolsadoEm || mov?.dataHora || p.updatedAt)}
+                          </span>
+                        ) : (
+                          <div className="space-y-0.5">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-100 text-red-800 font-extrabold text-[11px]">
+                              <Clock className="w-3 h-3 shrink-0" />
+                              {formatRefundWaitTime(waitRefIso, caixaNowMs)}
+                            </span>
+                            <p className="font-mono-num text-[10px] text-slate-400">
+                              Desde {formatDateTime(waitRefIso)}
+                            </p>
+                          </div>
+                        )}
                       </td>
-                      <td className="py-2.5 px-3 text-right">
+                      <td className="py-3 px-3 align-top text-right">
                         {isInvalidUnpaidRefund && mov ? (
                           <button
                             type="button"
@@ -4157,21 +4366,59 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                         ) : isRefunded ? (
                           <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-700">
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            Concluído
+                            Reembolsado
                           </span>
                         ) : !elig.canRefund ? (
                           <span className="text-[11px] font-bold text-slate-400">
                             Pagamento não concluído
                           </span>
                         ) : (
-                          <button
-                            type="button"
-                            disabled={isWorking}
-                            onClick={() => openRefundModal(p)}
-                            className="h-8 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold whitespace-nowrap cursor-pointer disabled:opacity-40"
-                          >
-                            Devolver para Cliente
-                          </button>
+                          <div className="inline-flex flex-col items-end gap-1.5">
+                            {!isConfirmingMp ? (
+                              <button
+                                type="button"
+                                disabled={isBusyMp}
+                                onClick={() => {
+                                  setMpRefundErrorByPedido((prev) => ({ ...prev, [p.id]: '' }));
+                                  setMpConfirmRefundId(p.id);
+                                }}
+                                className="h-8 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-40 shadow-xs"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                Reembolsar agora
+                              </button>
+                            ) : (
+                              <div className="flex items-center gap-1.5 bg-red-100 border border-red-400 rounded-lg px-2 py-1">
+                                <span className="text-[11px] font-black text-red-900 whitespace-nowrap">
+                                  Confirmar {formatBRL(valorReembolsarCents / 100)}?
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={isBusyMp}
+                                  onClick={() => void handleRealMpRefundNow(p)}
+                                  className="h-7 px-2.5 rounded-md bg-red-700 hover:bg-red-800 text-white text-[11px] font-black whitespace-nowrap cursor-pointer disabled:opacity-50"
+                                >
+                                  {mpRefundingPedidoId === p.id ? 'Reembolsando...' : 'Sim'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusyMp}
+                                  onClick={() => setMpConfirmRefundId(null)}
+                                  className="h-7 px-2 rounded-md bg-white border border-slate-300 text-slate-700 text-[11px] font-bold cursor-pointer"
+                                >
+                                  Não
+                                </button>
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              disabled={isBusyMp}
+                              onClick={() => openRefundModal(p)}
+                              className="text-[10px] font-bold text-slate-500 hover:text-slate-800 underline cursor-pointer disabled:opacity-40"
+                            >
+                              Baixa manual (Caixa)
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -4179,8 +4426,8 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 })}
                 {pedidosDevolucao.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-500">
-                      Nenhum pedido pago elegível encontrado nesta aba de devoluções.
+                    <td colSpan={6} className="py-8 text-center text-slate-500">
+                      Nenhuma devolução pendente no momento.
                     </td>
                   </tr>
                 )}

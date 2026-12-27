@@ -3433,11 +3433,12 @@ export async function executeFirestoreApi<T = unknown>(
         );
       }
       confirmedRefundId = String(mpRefund.refundId);
+      const extraCreditRefund = ped.status === 'CANCELADO' ? 0 : credCents / 100;
       refundedAmount =
         Number.isFinite(Number(mpRefund.amount)) && Number(mpRefund.amount) > 0
-          ? Number(mpRefund.amount) + credCents / 100
-          : totalCents / 100;
-    } else if (credCents > 0) {
+          ? Number(mpRefund.amount) + extraCreditRefund
+          : (ped.status === 'CANCELADO' ? externalCents : totalCents) / 100;
+    } else if (credCents > 0 && ped.status !== 'CANCELADO') {
       confirmedRefundId = `SALDO_BTM_${ped.id}_${Date.now()}`;
       refundedAmount = credCents / 100;
     } else {
@@ -3484,8 +3485,8 @@ export async function executeFirestoreApi<T = unknown>(
       throw new Error('Este pedido já foi marcado como reembolsado em outra requisição.');
     }
 
-    // Estorna Saldo BTM usado (se houver e não for simulação)
-    if (!isSimulation && credCents > 0 && ped.clienteId) {
+    // Estorna Saldo BTM usado (se houver, não for simulação e não tiver sido estornado em cancelamento prévio)
+    if (!isSimulation && credCents > 0 && ped.status !== 'CANCELADO' && ped.clienteId) {
       const cliFound = await resolveClienteDocForSaldo(ped.clienteId).catch(() => null);
       if (cliFound) {
         const cliRef = doc(db, 'clientes', cliFound.docId);
