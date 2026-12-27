@@ -6703,19 +6703,19 @@ export async function getMercadoPagoRuntimeConfig(): Promise<{
     !publicKeysDuplicated;
 
   const testTokenError = tokensDuplicated
-    ? testPrefixErr || 'O mesmo token está salvo nos dois campos. Limpe ou cole um token TEST- válido.'
+    ? testPrefixErr || 'O mesmo token está salvo nos dois campos. Limpe ou cole um Access Token distinto para TESTE.'
     : testPrefixErr || '';
   const prodTokenError = tokensDuplicated
-    ? prodPrefixErr || 'O mesmo token está salvo nos dois campos. Limpe ou cole um token APP_USR- válido.'
+    ? prodPrefixErr || 'O mesmo token está salvo nos dois campos. Limpe ou cole um Access Token distinto para PRODUÇÃO.'
     : prodPrefixErr || '';
   const testPublicKeyError = publicKeysDuplicated
-    ? testPubErr || 'A mesma Public Key está salva nos dois campos. Use TEST- em TESTE e APP_USR- em PRODUÇÃO.'
+    ? testPubErr || 'A mesma Public Key está salva nos dois campos. Use credenciais distintas para TESTE e PRODUÇÃO.'
     : testPubErr || '';
   const prodPublicKeyError = publicKeysDuplicated
-    ? prodPubErr || 'A mesma Public Key está salva nos dois campos. Use TEST- em TESTE e APP_USR- em PRODUÇÃO.'
+    ? prodPubErr || 'A mesma Public Key está salva nos dois campos. Use credenciais distintas para TESTE e PRODUÇÃO.'
     : prodPubErr || '';
 
-  // Isolamento estrito: só libera credencial válida para o respectivo modo (nunca cruza TESTE <-> PRODUÇÃO)
+  // Isolamento estrito: quem decide qual credencial usar é o modo selecionado (TESTE ou REAL)
   const testToken = testTokenValid ? rawTestToken : '';
   const prodToken = prodTokenValid ? rawProdToken : '';
   const testPublicKey = testPublicKeyValid ? rawTestPublicKey : '';
@@ -6924,8 +6924,8 @@ async function resolveActiveMercadoPagoCredentials(): Promise<{
     }
     throw new ValidationError(
       isProdMode
-        ? 'Configure um Access Token PRODUÇÃO válido (começando com APP_USR-) em ADM > Configurações > Mercado Pago.'
-        : 'Configure um Access Token TESTE válido (começando com TEST-) em ADM > Configurações > Mercado Pago.'
+        ? 'Configure um Access Token de PRODUÇÃO válido em ADM > Configurações > Mercado Pago.'
+        : 'Configure um Access Token de TESTE válido em ADM > Configurações > Mercado Pago.'
     );
   }
   return {
@@ -6954,7 +6954,7 @@ export async function createAdmMercadoPagoTestPix(input: {
 
   let mpResult;
   try {
-    // Usa estritamente o token do modo ativo agora (APP_USR- em MODO REAL, TEST- em MODO TESTE)
+    // Usa estritamente o token salvo no slot do modo ativo agora (REAL ou TESTE)
     mpResult = await createMercadoPagoPixPayment({
       accessToken: activeToken,
       amount,

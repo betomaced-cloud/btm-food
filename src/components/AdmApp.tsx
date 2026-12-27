@@ -720,7 +720,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             ? 'Public Key de PRODUÇÃO removida.'
             : opts?.mode
             ? `Mercado Pago alterado para ${
-                opts.mode === 'TESTE' ? 'MODO TESTE (usando só credenciais TEST-)' : 'MODO REAL (usando só credenciais APP_USR-)'
+                opts.mode === 'TESTE'
+                  ? 'MODO TESTE (usando as credenciais de TESTE)'
+                  : 'MODO REAL (usando as credenciais de PRODUÇÃO)'
               }!`
             : 'Configuração do Mercado Pago salva com segurança!'
         );
@@ -5018,8 +5020,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                             Ambiente selecionado:{' '}
                             <strong>
                               {(mpConfig?.mode ?? 'TESTE') === 'TESTE'
-                                ? 'MODO TESTE (usa SOMENTE token TEST-)'
-                                : 'MODO REAL (usa SOMENTE token APP_USR-)'}
+                                ? 'MODO TESTE (usa as credenciais salvas em TESTE)'
+                                : 'MODO REAL (usa as credenciais salvas em PRODUÇÃO)'}
                             </strong>
                           </span>
                           <span
@@ -5124,7 +5126,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                                 htmlFor="mp-access-token-teste"
                                 className="text-xs font-extrabold text-slate-900"
                               >
-                                2. Access Token TESTE (TEST-)
+                                2. Access Token TESTE (APP_USR- ou TEST-)
                               </label>
                               {(mpConfig?.hasTestToken || accessTokenTeste) && (
                                 <button
@@ -5153,8 +5155,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                                 onChange={(e) => setAccessTokenTeste(e.target.value)}
                                 placeholder={
                                   mpConfig?.testTokenValid
-                                    ? 'Cole um novo token TEST-... para substituir'
-                                    : 'TEST-0000000000000000-...'
+                                    ? 'Cole um novo token de teste (APP_USR-... ou TEST-...) para substituir'
+                                    : 'APP_USR-0000000000000000-... (ou TEST-...)'
                                 }
                                 autoComplete="off"
                                 autoCorrect="off"
@@ -5218,8 +5220,8 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                               onChange={(e) => setPublicKeyTeste(e.target.value)}
                               placeholder={
                                 mpConfig?.testPublicKeyValid
-                                  ? 'Cole uma nova Public Key TEST-... para substituir'
-                                  : 'TEST-xxxxxxxx-xxxx-xxxx-...'
+                                  ? 'Cole uma nova Public Key de teste (APP_USR-... ou TEST-...) para substituir'
+                                  : 'APP_USR-xxxxxxxx-xxxx-xxxx-... (ou TEST-...)'
                               }
                               autoComplete="off"
                               autoCorrect="off"
@@ -5325,7 +5327,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                           <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs font-bold text-amber-900">
                             Nenhum Access Token ativo salvo no servidor para o modo{' '}
                             <span className="uppercase">{mpConfig?.activeEnvironmentLabel || 'ATUAL'}</span>.
-                            Cole seu Access Token {mpConfig?.mode === 'REAL' ? 'de PRODUÇÃO (APP_USR-...)' : 'de TESTE (TEST-...)'} acima e clique em{' '}
+                            Cole seu Access Token {mpConfig?.mode === 'REAL' ? 'de PRODUÇÃO' : 'de TESTE'} acima e clique em{' '}
                             <span className="underline">Salvar Mercado Pago</span> antes de testar o PIX.
                           </div>
                         )}

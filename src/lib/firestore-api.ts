@@ -1672,8 +1672,8 @@ function buildMpSummary(raw: Partial<StoredMpConfig> | null | undefined): Mercad
   const prodPublicKey = String(raw?.prodPublicKey ?? '').trim();
   const hasTestPublicKey = Boolean(testPublicKey);
   const hasProdPublicKey = Boolean(prodPublicKey);
-  const testPublicKeyValid = hasTestPublicKey && testPublicKey.startsWith('TEST-');
-  const prodPublicKeyValid = hasProdPublicKey && prodPublicKey.startsWith('APP_USR-');
+  const testPublicKeyValid = hasTestPublicKey && isMercadoPagoTestToken(testPublicKey);
+  const prodPublicKeyValid = hasProdPublicKey && isMercadoPagoProdToken(prodPublicKey);
   const tokensDuplicated = Boolean(
     raw?.testTokenHash && raw?.prodTokenHash && raw.testTokenHash === raw.prodTokenHash
   );

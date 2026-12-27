@@ -3749,18 +3749,22 @@ export interface MercadoPagoTestPixResult {
   tokenMasked: string;
 }
 
+function hasMercadoPagoCredentialPrefix(clean: string): boolean {
+  return clean.startsWith('APP_USR-') || clean.startsWith('TEST-');
+}
+
 export function isMercadoPagoTestToken(token: string | null | undefined): boolean {
   const clean = String(token ?? '').trim();
-  return clean.startsWith('TEST-') && clean.length >= 16;
+  return hasMercadoPagoCredentialPrefix(clean) && clean.length >= 16;
 }
 
 export function isMercadoPagoProdToken(token: string | null | undefined): boolean {
   const clean = String(token ?? '').trim();
-  return clean.startsWith('APP_USR-') && clean.length >= 16;
+  return hasMercadoPagoCredentialPrefix(clean) && clean.length >= 16;
 }
 
 function isLikelyCompleteMpAccessToken(clean: string): boolean {
-  // Access Tokens reais do Mercado Pago (TEST- e APP_USR-) têm ~68-80 caracteres e 5 partes separadas por hífen
+  // Access Tokens reais e de teste do Mercado Pago (APP_USR- e TEST-) têm ~68-80 caracteres e 5 partes separadas por hífen
   return !/\s/.test(clean) && clean.length >= 45 && clean.split('-').length >= 5;
 }
 
@@ -3770,26 +3774,12 @@ export function validateMercadoPagoTokenInput(
 ): string | null {
   const clean = String(rawToken ?? '').trim();
   if (!clean) return null;
-  if (slot === 'TESTE') {
-    if (clean.startsWith('APP_USR-')) {
-      return 'Esse é token de produção, cola no campo de produção';
-    }
-    if (!clean.startsWith('TEST-')) {
-      return 'O campo TESTE só aceita token que começa com TEST-.';
-    }
-    if (!isLikelyCompleteMpAccessToken(clean)) {
-      return 'Access Token TESTE incompleto ou inválido. Um Access Token completo do Mercado Pago tem cerca de 70 caracteres (ex.: TEST-123456...-010203-abc...-123456). Confira em Credenciais de teste.';
-    }
-    return null;
-  }
-  if (clean.startsWith('TEST-')) {
-    return 'Esse é token de teste, cola no campo de teste';
-  }
-  if (!clean.startsWith('APP_USR-')) {
-    return 'O campo PRODUÇÃO só aceita token que começa com APP_USR-.';
+  const label = slot === 'REAL' ? 'PRODUÇÃO' : 'TESTE';
+  if (!hasMercadoPagoCredentialPrefix(clean)) {
+    return `Access Token de ${label} inválido. Cole a credencial completa do Mercado Pago começando com APP_USR- ou TEST-.`;
   }
   if (!isLikelyCompleteMpAccessToken(clean)) {
-    return 'Access Token PRODUÇÃO incompleto ou inválido. Um Access Token completo do Mercado Pago tem cerca de 72 caracteres (ex.: APP_USR-123456...-010203-abc...-123456). Confira em Credenciais de produção.';
+    return `Access Token de ${label} incompleto ou inválido. Um Access Token completo do Mercado Pago tem cerca de 70 caracteres (ex.: APP_USR-123456...-010203-abc...-123456).`;
   }
   return null;
 }
@@ -3800,26 +3790,12 @@ export function validateMercadoPagoPublicKeyInput(
 ): string | null {
   const clean = String(rawKey ?? '').trim();
   if (!clean) return null;
-  if (slot === 'TESTE') {
-    if (clean.startsWith('APP_USR-')) {
-      return 'Essa é Public Key de produção, cola no campo de produção';
-    }
-    if (!clean.startsWith('TEST-')) {
-      return 'A Public Key TESTE só aceita chave que começa com TEST-.';
-    }
-    if (clean.length < 16) {
-      return 'Public Key TESTE incompleta. Cole a chave completa começando com TEST-.';
-    }
-    return null;
+  const label = slot === 'REAL' ? 'PRODUÇÃO' : 'TESTE';
+  if (!hasMercadoPagoCredentialPrefix(clean)) {
+    return `Public Key de ${label} inválida. Cole a chave completa do Mercado Pago começando com APP_USR- ou TEST-.`;
   }
-  if (clean.startsWith('TEST-')) {
-    return 'Essa é Public Key de teste, cola no campo de teste';
-  }
-  if (!clean.startsWith('APP_USR-')) {
-    return 'A Public Key PRODUÇÃO só aceita chave que começa com APP_USR-.';
-  }
-  if (clean.length < 16) {
-    return 'Public Key PRODUÇÃO incompleta. Cole a chave completa começando com APP_USR-.';
+  if (/\s/.test(clean) || clean.length < 16) {
+    return `Public Key de ${label} incompleta. Cole a chave completa do Mercado Pago.`;
   }
   return null;
 }
