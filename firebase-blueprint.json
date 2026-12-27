@@ -261,6 +261,9 @@
         "reembolsoChaveIdempotencia": { "type": "string", "maxLength": 160 },
         "reembolsadoEm": { "type": "string", "maxLength": 64 },
         "reembolsadoPor": { "type": "string", "maxLength": 160 },
+        "canceladoPor": { "type": "string", "maxLength": 64 },
+        "canceladoEm": { "type": "string", "maxLength": 64 },
+        "motivoCancelamento": { "type": "string", "maxLength": 500 },
         "isSimulacaoTeste": { "type": "boolean" },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }

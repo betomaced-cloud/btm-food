@@ -7094,13 +7094,210 @@ export async function createDirectMercadoPagoPixForClient(input: {
   };
 }
 
+const MP_CONFIRMED_REFUNDS_CONFIG_KEY = 'mp_confirmed_refunds_json';
+
+export interface ConfirmedMpRefundRecord {
+  mpPaymentId: string;
+  pedidoId: number | null;
+  refundId: string;
+  amount: number;
+  mpStatus: string;
+  refundedAt: string;
+  source: string;
+}
+
+async function listConfirmedMpRefunds(): Promise<ConfirmedMpRefundRecord[]> {
+  try {
+    return await loadJsonConfigArray<ConfirmedMpRefundRecord>(
+      db,
+      MP_CONFIRMED_REFUNDS_CONFIG_KEY
+    );
+  } catch {
+    return [];
+  }
+}
+
+async function recordConfirmedMpRefund(
+  entry: ConfirmedMpRefundRecord
+): Promise<void> {
+  try {
+    const existing = await loadJsonConfigArray<ConfirmedMpRefundRecord>(
+      db,
+      MP_CONFIRMED_REFUNDS_CONFIG_KEY
+    );
+    const filtered = existing.filter(
+      (item) =>
+        item.mpPaymentId !== entry.mpPaymentId &&
+        !(entry.pedidoId && item.pedidoId === entry.pedidoId)
+    );
+    await saveJsonConfigArray(
+      db,
+      MP_CONFIRMED_REFUNDS_CONFIG_KEY,
+      'Reembolsos confirmados pelo Mercado Pago',
+      [entry, ...filtered].slice(0, 500)
+    );
+  } catch {
+    // Melhor esforço — nunca impede o retorno do reembolso
+  }
+}
+
+let cachedFirestoreDatabaseId: string | null = null;
+async function getConfiguredFirestoreDatabaseId(): Promise<string> {
+  if (cachedFirestoreDatabaseId !== null) return cachedFirestoreDatabaseId;
+  try {
+    const fs = await import('node:fs');
+    const raw = JSON.parse(
+      fs.readFileSync(new URL('../../firebase-applet-config.json', import.meta.url), 'utf8')
+    ) as { firestoreDatabaseId?: string };
+    cachedFirestoreDatabaseId = String(raw?.firestoreDatabaseId || '(default)').trim() || '(default)';
+  } catch {
+    cachedFirestoreDatabaseId = '(default)';
+  }
+  return cachedFirestoreDatabaseId;
+}
+
+/**
+ * Sincronização best-effort no Firestore via Firebase Admin SDK para manter o app
+ * atualizado mesmo quando o reembolso chega pelo webhook do Mercado Pago sem nenhum navegador aberto.
+ * Se o ambiente não tiver IAM de Admin SDK configurado, retorna `{ updated: false }` sem lançar erro.
+ */
+async function syncFirestorePedidoRefundedServer(input: {
+  mpPaymentId: string;
+  pedidoId?: number | null;
+  refundId: string;
+  amount: number;
+  refundedAt: string;
+  actorLabel: string;
+  motivo?: string;
+}): Promise<{ updated: boolean; pedidoId: number | null }> {
+  try {
+    const { getApps } = await import('firebase-admin/app');
+    const { getFirestore } = await import('firebase-admin/firestore');
+    const app = getApps()[0];
+    if (!app) return { updated: false, pedidoId: input.pedidoId ?? null };
+    const dbId = await getConfiguredFirestoreDatabaseId();
+    const fsDb = dbId && dbId !== '(default)' ? getFirestore(app, dbId) : getFirestore(app);
+
+    let targetRef: FirebaseFirestore.DocumentReference | null = null;
+    let targetData: Record<string, unknown> | null = null;
+
+    if (input.pedidoId && Number.isInteger(input.pedidoId) && input.pedidoId > 0) {
+      const directRef = fsDb.collection('pedidos').doc(String(input.pedidoId));
+      const directSnap = await directRef.get();
+      if (directSnap.exists) {
+        targetRef = directRef;
+        targetData = (directSnap.data() ?? {}) as Record<string, unknown>;
+      } else {
+        const byIdSnap = await fsDb
+          .collection('pedidos')
+          .where('id', '==', input.pedidoId)
+          .limit(1)
+          .get();
+        if (!byIdSnap.empty) {
+          targetRef = byIdSnap.docs[0].ref;
+          targetData = (byIdSnap.docs[0].data() ?? {}) as Record<string, unknown>;
+        }
+      }
+    }
+
+    if (!targetRef && input.mpPaymentId) {
+      const byMpSnap = await fsDb
+        .collection('pedidos')
+        .where('mpPaymentId', '==', input.mpPaymentId)
+        .limit(1)
+        .get();
+      if (!byMpSnap.empty) {
+        targetRef = byMpSnap.docs[0].ref;
+        targetData = (byMpSnap.docs[0].data() ?? {}) as Record<string, unknown>;
+      }
+    }
+
+    if (!targetRef || !targetData) {
+      return { updated: false, pedidoId: input.pedidoId ?? null };
+    }
+
+    const resolvedPedidoId =
+      typeof targetData.id === 'number' && Number.isFinite(targetData.id)
+        ? targetData.id
+        : input.pedidoId ?? null;
+
+    if (targetData.status === 'REEMBOLSADO' && targetData.reembolsoId) {
+      return { updated: false, pedidoId: resolvedPedidoId };
+    }
+
+    const nowIso = new Date().toISOString();
+    const refundedVal =
+      Number.isFinite(input.amount) && input.amount > 0
+        ? input.amount.toFixed(2)
+        : String(targetData.valorTotal ?? '0.00');
+
+    await targetRef.set(
+      {
+        status: 'REEMBOLSADO',
+        mpPaymentId: input.mpPaymentId || String(targetData.mpPaymentId ?? '') || null,
+        pedidoTravado: false,
+        pedidoTravadoResolvidoEm: nowIso,
+        pedidoTravadoResolucao: 'REEMBOLSADO_MP',
+        disponivelEntregadorApp: false,
+        chamadaEntregadorId: null,
+        chamadaIniciadaEm: null,
+        reembolsoId: input.refundId || `MP_REFUNDED_${input.mpPaymentId}`,
+        reembolsoValor: refundedVal,
+        reembolsadoEm: input.refundedAt || nowIso,
+        reembolsadoPor: input.actorLabel.slice(0, 140),
+        canceladoPor: String(targetData.canceladoPor ?? 'ADM') || 'ADM',
+        canceladoEm: String(targetData.canceladoEm ?? '') || input.refundedAt || nowIso,
+        motivoCancelamento:
+          String(targetData.motivoCancelamento ?? '').trim() ||
+          input.motivo ||
+          'Reembolso confirmado pelo Mercado Pago',
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+
+    const clienteId =
+      typeof targetData.clienteId === 'number' && targetData.clienteId > 0
+        ? targetData.clienteId
+        : null;
+    if (clienteId && resolvedPedidoId) {
+      const notifId = Date.now() * 100 + Math.floor(Math.random() * 90 + 10);
+      await fsDb
+        .collection('notificacoes')
+        .doc(String(notifId))
+        .set({
+          id: notifId,
+          portal: 'CLIENTE',
+          targetId: clienteId,
+          titulo: `Pedido #${resolvedPedidoId} cancelado e reembolsado`,
+          mensagem: `Pedido cancelado e valor reembolsado para a mesma forma de pagamento (R$ ${refundedVal.replace(
+            '.',
+            ','
+          )}).`,
+          lida: false,
+          createdAt: nowIso,
+        })
+        .catch(() => {});
+    }
+
+    return { updated: true, pedidoId: resolvedPedidoId };
+  } catch {
+    return { updated: false, pedidoId: input.pedidoId ?? null };
+  }
+}
+
 export async function checkDirectMercadoPagoPixStatus(
-  mpPaymentId: string
+  mpPaymentId: string,
+  preferredMode?: MercadoPagoMode
 ): Promise<{
   mpPaymentId: string;
   status: string;
   statusDetail: string;
   approved: boolean;
+  isRefunded: boolean;
+  transactionAmountRefunded: number;
+  refundId: string;
+  refundDate: string | null;
   externalReference: string;
   transactionAmount: number;
   dateApproved: string | null;
@@ -7113,16 +7310,58 @@ export async function checkDirectMercadoPagoPixStatus(
   if (!isValidMercadoPagoPaymentId(cleanId)) {
     throw new ValidationError('ID de pagamento do Mercado Pago inválido.');
   }
-  const mpCreds = await resolveActiveMercadoPagoCredentials();
-  const statusRes = await getMercadoPagoPayment({
-    accessToken: mpCreds.activeToken,
-    mpPaymentId: cleanId,
-  });
+  const cfg = await getMercadoPagoRuntimeConfig();
+  const orderedCandidates: Array<{ mode: MercadoPagoMode; token: string }> = [];
+  if (preferredMode === 'REAL' && cfg.prodToken) {
+    orderedCandidates.push({ mode: 'REAL', token: cfg.prodToken });
+  } else if (preferredMode === 'TESTE' && cfg.testToken) {
+    orderedCandidates.push({ mode: 'TESTE', token: cfg.testToken });
+  }
+  if (cfg.activeToken && !orderedCandidates.some((c) => c.token === cfg.activeToken)) {
+    orderedCandidates.push({ mode: cfg.mode, token: cfg.activeToken });
+  }
+  if (cfg.prodToken && !orderedCandidates.some((c) => c.token === cfg.prodToken)) {
+    orderedCandidates.push({ mode: 'REAL', token: cfg.prodToken });
+  }
+  if (cfg.testToken && !orderedCandidates.some((c) => c.token === cfg.testToken)) {
+    orderedCandidates.push({ mode: 'TESTE', token: cfg.testToken });
+  }
+
+  if (orderedCandidates.length === 0) {
+    throw new ValidationError('Access Token do Mercado Pago não configurado.');
+  }
+
+  let statusRes = null;
+  let usedMode: MercadoPagoMode = orderedCandidates[0].mode;
+  let lastError: unknown = null;
+  for (const candidate of orderedCandidates) {
+    try {
+      statusRes = await getMercadoPagoPayment({
+        accessToken: candidate.token,
+        mpPaymentId: cleanId,
+      });
+      usedMode = candidate.mode;
+      break;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  if (!statusRes) {
+    throw lastError instanceof Error
+      ? lastError
+      : new ValidationError('Falha ao consultar pagamento no Mercado Pago.');
+  }
+
   return {
     mpPaymentId: statusRes.mpPaymentId,
     status: statusRes.status,
     statusDetail: statusRes.statusDetail,
     approved: statusRes.status === 'approved',
+    isRefunded: statusRes.isRefunded,
+    transactionAmountRefunded: statusRes.transactionAmountRefunded,
+    refundId: statusRes.refundId,
+    refundDate: statusRes.refundDate,
     externalReference: statusRes.externalReference,
     transactionAmount: statusRes.transactionAmount,
     dateApproved: statusRes.dateApproved,
@@ -7132,7 +7371,7 @@ export async function checkDirectMercadoPagoPixStatus(
       statusRes.paymentTypeId,
       statusRes.paymentMethodId
     ),
-    mode: mpCreds.mode,
+    mode: usedMode,
   };
 }
 
@@ -7150,6 +7389,7 @@ export async function refundDirectMercadoPagoPaymentForAdm(input: {
   amount: number;
   dateCreated: string | null;
   mode: MercadoPagoMode;
+  alreadyRefunded: boolean;
 }> {
   const cleanId = String(input.mpPaymentId ?? '').trim();
   if (!isValidMercadoPagoPaymentId(cleanId)) {
@@ -7190,6 +7430,41 @@ export async function refundDirectMercadoPagoPaymentForAdm(input: {
     amount: input.amount,
   });
 
+  const nowIso = new Date().toISOString();
+  const refundedAt = refund.dateCreated || nowIso;
+
+  await recordConfirmedMpRefund({
+    mpPaymentId: refund.mpPaymentId,
+    pedidoId: input.pedidoId ?? null,
+    refundId: refund.refundId,
+    amount: refund.amount,
+    mpStatus: 'refunded',
+    refundedAt,
+    source: refund.alreadyRefunded ? 'ALREADY_REFUNDED_SYNC' : 'ADM_REFUND_API',
+  });
+
+  // Se o pedido existir no PostgreSQL, sincroniza para REEMBOLSADO imediatamente
+  if (input.pedidoId && Number.isInteger(input.pedidoId) && input.pedidoId > 0) {
+    await db
+      .update(pedidos)
+      .set({
+        status: 'REEMBOLSADO',
+        updatedAt: new Date(),
+      })
+      .where(eq(pedidos.id, input.pedidoId))
+      .catch(() => {});
+  }
+
+  // Sincronização best-effort no Firestore pelo servidor (garante consistência mesmo se a aba fechar)
+  await syncFirestorePedidoRefundedServer({
+    mpPaymentId: refund.mpPaymentId,
+    pedidoId: input.pedidoId ?? null,
+    refundId: refund.refundId,
+    amount: refund.amount,
+    refundedAt,
+    actorLabel: input.admNome || 'ADM',
+  });
+
   return {
     refundId: refund.refundId,
     mpPaymentId: refund.mpPaymentId,
@@ -7197,7 +7472,160 @@ export async function refundDirectMercadoPagoPaymentForAdm(input: {
     amount: refund.amount,
     dateCreated: refund.dateCreated,
     mode: resolvedMode,
+    alreadyRefunded: Boolean(refund.alreadyRefunded),
   };
+}
+
+export async function syncMercadoPagoPaymentsStatusForAdm(
+  items: Array<{ pedidoId: number; mpPaymentId: string; modo?: MercadoPagoMode }>
+): Promise<{
+  results: Array<{
+    pedidoId: number;
+    mpPaymentId: string;
+    status: string;
+    statusDetail: string;
+    approved: boolean;
+    isRefunded: boolean;
+    refundId: string;
+    amountRefunded: number;
+    refundDate: string | null;
+    resolvedFormaPagamento: 'PIX' | 'CARTAO' | null;
+    error?: string;
+  }>;
+}> {
+  const unique: Array<{ pedidoId: number; mpPaymentId: string; modo?: MercadoPagoMode }> = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    const pedidoId = Number(item?.pedidoId);
+    const mpPaymentId = String(item?.mpPaymentId ?? '').trim();
+    if (!Number.isInteger(pedidoId) || pedidoId <= 0) continue;
+    if (!isValidMercadoPagoPaymentId(mpPaymentId)) continue;
+    const key = `${pedidoId}:${mpPaymentId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push({
+      pedidoId,
+      mpPaymentId,
+      modo: item.modo === 'REAL' || item.modo === 'TESTE' ? item.modo : undefined,
+    });
+    if (unique.length >= 30) break;
+  }
+
+  const cachedRefunds = await listConfirmedMpRefunds();
+  const results: Array<{
+    pedidoId: number;
+    mpPaymentId: string;
+    status: string;
+    statusDetail: string;
+    approved: boolean;
+    isRefunded: boolean;
+    refundId: string;
+    amountRefunded: number;
+    refundDate: string | null;
+    resolvedFormaPagamento: 'PIX' | 'CARTAO' | null;
+    error?: string;
+  }> = [];
+
+  for (const item of unique) {
+    const cached = cachedRefunds.find(
+      (r) => r.mpPaymentId === item.mpPaymentId || (r.pedidoId && r.pedidoId === item.pedidoId)
+    );
+    if (cached) {
+      results.push({
+        pedidoId: item.pedidoId,
+        mpPaymentId: item.mpPaymentId,
+        status: cached.mpStatus || 'refunded',
+        statusDetail: 'refunded',
+        approved: false,
+        isRefunded: true,
+        refundId: cached.refundId || `MP_REFUNDED_${item.mpPaymentId}`,
+        amountRefunded: cached.amount,
+        refundDate: cached.refundedAt,
+        resolvedFormaPagamento: null,
+      });
+      continue;
+    }
+
+    try {
+      const check = await checkDirectMercadoPagoPixStatus(item.mpPaymentId, item.modo);
+      if (check.isRefunded) {
+        const nowIso = new Date().toISOString();
+        const amountRefunded =
+          check.transactionAmountRefunded > 0
+            ? check.transactionAmountRefunded
+            : check.transactionAmount;
+        const refundId = check.refundId || `MP_REFUNDED_${check.mpPaymentId}`;
+        const refundDate = check.refundDate || nowIso;
+
+        await recordConfirmedMpRefund({
+          mpPaymentId: check.mpPaymentId,
+          pedidoId: item.pedidoId,
+          refundId,
+          amount: amountRefunded,
+          mpStatus: check.status,
+          refundedAt: refundDate,
+          source: 'ADM_STATUS_SYNC',
+        });
+
+        await db
+          .update(pedidos)
+          .set({ status: 'REEMBOLSADO', updatedAt: new Date() })
+          .where(eq(pedidos.id, item.pedidoId))
+          .catch(() => {});
+
+        await syncFirestorePedidoRefundedServer({
+          mpPaymentId: check.mpPaymentId,
+          pedidoId: item.pedidoId,
+          refundId,
+          amount: amountRefunded,
+          refundedAt: refundDate,
+          actorLabel: 'Mercado Pago (Sincronização automática)',
+        });
+
+        results.push({
+          pedidoId: item.pedidoId,
+          mpPaymentId: check.mpPaymentId,
+          status: check.status,
+          statusDetail: check.statusDetail,
+          approved: false,
+          isRefunded: true,
+          refundId,
+          amountRefunded,
+          refundDate,
+          resolvedFormaPagamento: check.resolvedFormaPagamento,
+        });
+      } else {
+        results.push({
+          pedidoId: item.pedidoId,
+          mpPaymentId: check.mpPaymentId,
+          status: check.status,
+          statusDetail: check.statusDetail,
+          approved: check.approved,
+          isRefunded: false,
+          refundId: '',
+          amountRefunded: 0,
+          refundDate: null,
+          resolvedFormaPagamento: check.resolvedFormaPagamento,
+        });
+      }
+    } catch (err: unknown) {
+      results.push({
+        pedidoId: item.pedidoId,
+        mpPaymentId: item.mpPaymentId,
+        status: 'unknown',
+        statusDetail: '',
+        approved: false,
+        isRefunded: false,
+        refundId: '',
+        amountRefunded: 0,
+        refundDate: null,
+        resolvedFormaPagamento: null,
+        error: err instanceof Error ? err.message : 'Erro ao consultar Mercado Pago.',
+      });
+    }
+  }
+
+  return { results };
 }
 
 export async function createWalletTopUp(input: {
@@ -8083,7 +8511,47 @@ export async function syncOrderMercadoPagoPaymentStatus(input: {
     return { pedido: res.pedido, payment: updatedPayment, approvedNow: res.approvedNow };
   }
 
-  if (mp.status === 'rejected' || mp.status === 'cancelled' || mp.status === 'refunded') {
+  if (mp.isRefunded) {
+    const nowIso = new Date().toISOString();
+    const refundedAmount =
+      mp.transactionAmountRefunded > 0 ? mp.transactionAmountRefunded : mp.transactionAmount;
+    const refundId = mp.refundId || `MP_REFUNDED_${latest.mpPaymentId}`;
+    const refundedAt = mp.refundDate || nowIso;
+    const updatedPayment: OrderMercadoPagoPayment = {
+      ...latest,
+      status: 'CANCELADO',
+      mpStatus: mp.status,
+      mpStatusDetail: mp.statusDetail || 'refunded',
+      rejectionMessage: 'Pagamento reembolsado no Mercado Pago.',
+      atualizadoEm: nowIso,
+    };
+    await upsertOrderMpPaymentRecord(updatedPayment);
+    const [updatedPedido] = await db
+      .update(pedidos)
+      .set({ status: 'REEMBOLSADO', updatedAt: new Date() })
+      .where(eq(pedidos.id, pedido.id))
+      .returning();
+    await recordConfirmedMpRefund({
+      mpPaymentId: latest.mpPaymentId,
+      pedidoId: pedido.id,
+      refundId,
+      amount: refundedAmount,
+      mpStatus: mp.status,
+      refundedAt,
+      source: 'ORDER_STATUS_SYNC',
+    });
+    await syncFirestorePedidoRefundedServer({
+      mpPaymentId: latest.mpPaymentId,
+      pedidoId: pedido.id,
+      refundId,
+      amount: refundedAmount,
+      refundedAt,
+      actorLabel: 'Mercado Pago (Sincronização)',
+    });
+    return { pedido: updatedPedido ?? pedido, payment: updatedPayment, approvedNow: false };
+  }
+
+  if (mp.status === 'rejected' || mp.status === 'cancelled') {
     const nextStatus = mp.status === 'rejected' ? 'RECUSADO' : 'CANCELADO';
     const updatedPayment: OrderMercadoPagoPayment = {
       ...latest,
@@ -8141,11 +8609,13 @@ export async function handleMercadoPagoWebhookPayment(
   const orderTarget = orderList.find((p) => p.mpPaymentId === mpPaymentId);
   let topUpTarget = topUpList.find((p) => p.mpPaymentId === mpPaymentId);
 
-  const tokensToTry = orderTarget
-    ? [orderTarget.modo === 'REAL' ? cfg.prodToken : cfg.testToken].filter(Boolean)
-    : topUpTarget
-    ? [topUpTarget.modo === 'REAL' ? cfg.prodToken : cfg.testToken].filter(Boolean)
-    : [cfg.activeToken].filter(Boolean);
+  const tokensToTry = [
+    orderTarget ? (orderTarget.modo === 'REAL' ? cfg.prodToken : cfg.testToken) : '',
+    topUpTarget ? (topUpTarget.modo === 'REAL' ? cfg.prodToken : cfg.testToken) : '',
+    cfg.activeToken,
+    cfg.prodToken,
+    cfg.testToken,
+  ].filter(Boolean);
   const uniqueTokens = Array.from(new Set(tokensToTry));
 
   let mp = null;
@@ -8156,7 +8626,7 @@ export async function handleMercadoPagoWebhookPayment(
       usedMode = token === cfg.prodToken ? 'REAL' : 'TESTE';
       break;
     } catch {
-      // ignora erro de consulta
+      // ignora erro de consulta e tenta próximo token configurado
     }
   }
 
@@ -8164,10 +8634,108 @@ export async function handleMercadoPagoWebhookPayment(
     return { matched: false, creditedNow: false };
   }
 
-  // 1. Confirmação de PEDIDO (external_reference: pedido_<id> ou encontrado em orderList)
+  // 1. Confirmação ou REEMBOLSO de PEDIDO (external_reference: pedido_<id> ou encontrado em orderList)
   const extRef = String(mp.externalReference || '').trim();
   const refPedidoMatch = extRef.match(/^pedido_(\d+)$/);
   const matchedPedidoId = orderTarget?.pedidoId ?? (refPedidoMatch ? Number(refPedidoMatch[1]) : null);
+
+  // 1a. Tratamento oficial de WEBHOOK DE REEMBOLSO do Mercado Pago (funciona tanto para PostgreSQL quanto para pedidos no Firestore!)
+  if (mp.isRefunded) {
+    const nowIso = new Date().toISOString();
+    const refundedAmount =
+      mp.transactionAmountRefunded > 0 ? mp.transactionAmountRefunded : mp.transactionAmount;
+    const refundId = mp.refundId || `MP_REFUNDED_${mpPaymentId}`;
+    const refundedAt = mp.refundDate || nowIso;
+
+    const metodo: 'PIX' | 'CARTAO' =
+      resolveFormaPagamentoFromMercadoPago(mp.paymentTypeId, mp.paymentMethodId) ??
+      orderTarget?.metodo ??
+      'PIX';
+
+    // Sempre registra o reembolso confirmado no banco do servidor para sincronização imediata com o painel ADM
+    await recordConfirmedMpRefund({
+      mpPaymentId,
+      pedidoId: matchedPedidoId,
+      refundId,
+      amount: refundedAmount,
+      mpStatus: mp.status,
+      refundedAt,
+      source: 'WEBHOOK_MP',
+    });
+
+    if (matchedPedidoId && Number.isInteger(matchedPedidoId) && matchedPedidoId > 0) {
+      const baseRecord: OrderMercadoPagoPayment = orderTarget ?? {
+        pedidoId: matchedPedidoId,
+        mpPaymentId,
+        metodo,
+        modo: usedMode,
+        status: 'APROVADO',
+        mpStatus: mp.status,
+        valor: mp.transactionAmount,
+        criadoEm: nowIso,
+        atualizadoEm: nowIso,
+      };
+      await upsertOrderMpPaymentRecord({
+        ...baseRecord,
+        status: 'CANCELADO',
+        mpStatus: mp.status,
+        mpStatusDetail: mp.statusDetail || 'refunded',
+        rejectionMessage: 'Pagamento reembolsado pelo Mercado Pago.',
+        atualizadoEm: nowIso,
+      }).catch(() => {});
+
+      const [pedidoRow] = await db
+        .select()
+        .from(pedidos)
+        .where(eq(pedidos.id, matchedPedidoId))
+        .limit(1);
+      if (pedidoRow && pedidoRow.status !== 'REEMBOLSADO') {
+        await db
+          .update(pedidos)
+          .set({
+            status: 'REEMBOLSADO',
+            updatedAt: new Date(),
+          })
+          .where(eq(pedidos.id, matchedPedidoId))
+          .catch(() => {});
+        if (pedidoRow.clienteId) {
+          await createNotificacao({
+            portal: 'CLIENTE',
+            targetId: pedidoRow.clienteId,
+            titulo: `Pedido #${matchedPedidoId} cancelado e reembolsado`,
+            mensagem: `Pedido cancelado e valor reembolsado para a mesma forma de pagamento (R$ ${refundedAmount
+              .toFixed(2)
+              .replace('.', ',')}).`,
+          }).catch(() => {});
+        }
+      }
+    }
+
+    // Sincroniza diretamente no Firestore (inclusive quando o pedido só existe no Firestore)
+    const fsSync = await syncFirestorePedidoRefundedServer({
+      mpPaymentId,
+      pedidoId: matchedPedidoId,
+      refundId,
+      amount: refundedAmount,
+      refundedAt,
+      actorLabel: 'Mercado Pago (Webhook)',
+      motivo: 'Reembolso confirmado via webhook do Mercado Pago',
+    });
+
+    if (fsSync.pedidoId && !matchedPedidoId) {
+      await recordConfirmedMpRefund({
+        mpPaymentId,
+        pedidoId: fsSync.pedidoId,
+        refundId,
+        amount: refundedAmount,
+        mpStatus: mp.status,
+        refundedAt,
+        source: 'WEBHOOK_MP',
+      });
+    }
+
+    return { matched: true, creditedNow: false, status: mp.status };
+  }
 
   if (matchedPedidoId && Number.isInteger(matchedPedidoId) && matchedPedidoId > 0) {
     const [pedidoRow] = await db
@@ -8215,7 +8783,7 @@ export async function handleMercadoPagoWebhookPayment(
       return { matched: true, creditedNow: res.approvedNow, status: mp.status };
     }
 
-    if (mp.status === 'rejected' || mp.status === 'cancelled' || mp.status === 'refunded') {
+    if (mp.status === 'rejected' || mp.status === 'cancelled') {
       const nowIso = new Date().toISOString();
       const baseRecord: OrderMercadoPagoPayment = orderTarget ?? {
         pedidoId: matchedPedidoId,

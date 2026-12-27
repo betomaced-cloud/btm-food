@@ -110,6 +110,7 @@ import {
   checkClienteCpfExists,
   checkDirectMercadoPagoPixStatus,
   refundDirectMercadoPagoPaymentForAdm,
+  syncMercadoPagoPaymentsStatusForAdm,
   completeFirstAdmSetup,
   confirmarChegadaEntregadorNaLoja,
   confirmarDevolucaoComCodigoLoja,
@@ -6750,12 +6751,42 @@ app.post('/api/mercadopago/pix/create', async (req: AuthRequest, res) => {
   }
 });
 
+app.post('/api/adm/mercadopago/sync-payments-status', async (req: AuthRequest, res) => {
+  try {
+    const caller = await authenticateMercadoPagoCaller(req, res, { requireMainAdm: true });
+    if (!caller) return;
+    const rawPayments = Array.isArray(req.body?.payments) ? req.body.payments : [];
+    const payments = rawPayments.slice(0, 30).map((item: unknown) => {
+      const rec = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+      return {
+        pedidoId: Number(rec.pedidoId),
+        mpPaymentId: String(rec.mpPaymentId ?? '').trim(),
+        modo:
+          rec.modo === 'REAL' || rec.modo === 'TESTE'
+            ? (rec.modo as 'REAL' | 'TESTE')
+            : undefined,
+      };
+    });
+    const result = await syncMercadoPagoPaymentsStatusForAdm(payments);
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Erro ao sincronizar status de reembolsos no Mercado Pago.';
+    res.status(status).json({ error: message });
+  }
+});
+
 app.get('/api/mercadopago/pix/:mpPaymentId/status', async (req: AuthRequest, res) => {
   try {
     const caller = await authenticateMercadoPagoCaller(req, res, { requireMainAdm: false });
     if (!caller) return;
     const mpPaymentId = String(req.params.mpPaymentId ?? '').trim();
-    const result = await checkDirectMercadoPagoPixStatus(mpPaymentId);
+    const modoQuery = String(req.query?.modo ?? '').trim().toUpperCase();
+    const modo = modoQuery === 'REAL' || modoQuery === 'TESTE' ? modoQuery : undefined;
+    const result = await checkDirectMercadoPagoPixStatus(mpPaymentId, modo);
     res.json(result);
   } catch (error: unknown) {
     const status = error instanceof ValidationError ? 400 : 500;
@@ -6811,6 +6842,12 @@ app.post('/api/mercadopago/webhook', async (req, res) => {
       (typeof req.query['data.id'] === 'string' && req.query['data.id']) ||
       (typeof req.query.id === 'string' && req.query.id) ||
       '';
+    const bodyPaymentId =
+      req.body?.payment_id !== undefined && req.body?.payment_id !== null
+        ? String(req.body.payment_id)
+        : req.body?.data?.payment_id !== undefined && req.body?.data?.payment_id !== null
+        ? String(req.body.data.payment_id)
+        : '';
     const bodyId =
       req.body?.data?.id !== undefined && req.body?.data?.id !== null
         ? String(req.body.data.id)
@@ -6818,9 +6855,22 @@ app.post('/api/mercadopago/webhook', async (req, res) => {
         ? String(req.body.id)
         : '';
     const resourceStr = typeof req.body?.resource === 'string' ? req.body.resource : '';
-    const resourceMatch = resourceStr.match(/(\d{5,30})$/);
-    const mpPaymentId = (bodyId || queryId || (resourceMatch ? resourceMatch[1] : '')).trim();
-    if (!verifyMercadoPagoWebhookSignature(req, mpPaymentId || queryId)) {
+    const resourcePaymentMatch = resourceStr.match(/\/v1\/payments\/(\d{1,30})/i);
+    const resourceFallbackMatch = resourceStr.match(/(\d{5,30})$/);
+    const extractedFromResource = resourcePaymentMatch
+      ? resourcePaymentMatch[1]
+      : resourceFallbackMatch
+      ? resourceFallbackMatch[1]
+      : '';
+    const signatureDataId = (queryId || bodyId || bodyPaymentId || extractedFromResource).trim();
+    const mpPaymentId = (
+      bodyPaymentId ||
+      resourcePaymentMatch?.[1] ||
+      bodyId ||
+      queryId ||
+      extractedFromResource
+    ).trim();
+    if (!verifyMercadoPagoWebhookSignature(req, signatureDataId || mpPaymentId)) {
       res.status(401).json({ error: 'Assinatura de webhook inválida.' });
       return;
     }

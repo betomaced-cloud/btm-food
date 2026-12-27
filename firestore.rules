@@ -600,6 +600,36 @@ service cloud.firestore {
       );
     }
 
+    // Validação dedicada para atualizações do ADM em pedidos (ex: reembolso / status REEMBOLSADO / rede de segurança),
+    // garantindo que campos legados de documentos antigos nunca bloqueiem a gravação do reembolso confirmado.
+    function isValidPedidoAdminUpdate(data) {
+      return (isAdmin() && isSentinel(data)) || (
+        data.keys().hasAll(['id', 'lojaId', 'status']) &&
+        data.keys().size() <= 200 &&
+        (data.id is int || data.id is float) &&
+        (data.lojaId is int || data.lojaId is float) &&
+        isValidPedidoStatus(data.status) &&
+        isOptStrLen(data, 'mpPaymentId', 120) &&
+        isOptTsOrStr(data, 'pagoEm', 64) &&
+        isOptTsOrStr(data, 'prontoEm', 64) &&
+        isOptBool(data, 'pedidoTravado') &&
+        isOptStrLen(data, 'motivoTravamento', 160) &&
+        isOptTsOrStr(data, 'travadoDesde', 64) &&
+        isOptTsOrStr(data, 'pedidoTravadoResolvidoEm', 64) &&
+        isOptStrLen(data, 'pedidoTravadoResolucao', 80) &&
+        isOptStrLen(data, 'reembolsoId', 120) &&
+        isOptStrOrNum(data, 'reembolsoValor', 32) &&
+        isOptStrLen(data, 'reembolsoChaveIdempotencia', 200) &&
+        isOptTsOrStr(data, 'reembolsadoEm', 64) &&
+        isOptStrLen(data, 'reembolsadoPor', 160) &&
+        isOptStrLen(data, 'canceladoPor', 64) &&
+        isOptTsOrStr(data, 'canceladoEm', 64) &&
+        isOptStrLen(data, 'motivoCancelamento', 500) &&
+        isOptBool(data, 'disponivelEntregadorApp') &&
+        isOptBool(data, 'isSimulacaoTeste')
+      );
+    }
+
     // Pedido role helpers
     function isPedidoOwningLoja(data) {
       return isSignedIn() && (
@@ -1295,8 +1325,9 @@ service cloud.firestore {
         )
       );
 
-      allow update: if isValidId(pedidoId) && isSignedIn() && isValidPedido(incoming()) && (
-        isAdmin() ||
+      allow update: if isValidId(pedidoId) && isSignedIn() && (
+        (isAdmin() && isValidPedidoAdminUpdate(incoming())) ||
+        (isValidPedido(incoming()) && (
         (
           // 1. Owning Store workflow updates
           isPedidoOwningLoja(existing()) &&
@@ -1580,6 +1611,7 @@ service cloud.firestore {
             )
           )
         )
+        ))
       );
 
       allow delete: if isValidId(pedidoId) && isAdmin();

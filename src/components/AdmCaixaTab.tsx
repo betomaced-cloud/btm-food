@@ -432,6 +432,8 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const [mpRefundingPedidoId, setMpRefundingPedidoId] = useState<number | null>(null);
   const [mpConfirmRefundId, setMpConfirmRefundId] = useState<number | null>(null);
   const [mpRefundErrorByPedido, setMpRefundErrorByPedido] = useState<Record<number, string>>({});
+  const [syncingMpRefunds, setSyncingMpRefunds] = useState(false);
+  const lastAutoMpSyncRef = useRef<number>(0);
   useEffect(() => {
     const id = window.setInterval(() => setCaixaNowMs(Date.now()), 15_000);
     return () => window.clearInterval(id);
@@ -1004,6 +1006,59 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
   const hasPendingDevolucoes =
     pendingDevolucoesCardCents > 0 || pendingDevolucoesCount > 0;
 
+  const handleSyncMpRefunds = async (silent: boolean) => {
+    if (!isMainAdmin || syncingMpRefunds) return;
+    setSyncingMpRefunds(true);
+    try {
+      const res = await apiFetch<{
+        checkedCount: number;
+        syncedCount: number;
+        syncedPedidoIds: number[];
+        errors: string[];
+      }>('/api/adm/pedidos/sync-mp-reembolsos', {
+        method: 'POST',
+      });
+      if (res && res.syncedCount > 0) {
+        await runAdmCall(async () => res, '');
+        onNotify(
+          'ok',
+          `Sincronizado com o Mercado Pago: ${res.syncedCount} pedido(s) (${res.syncedPedidoIds
+            .map((id) => `#${id}`)
+            .join(', ')}) atualizado(s) para Reembolsado.`
+        );
+      } else if (!silent) {
+        onNotify(
+          'ok',
+          res && res.checkedCount > 0
+            ? `Sincronização concluída (${res.checkedCount} pagamento(s) verificado(s) no Mercado Pago). Nenhum reembolso pendente de baixa.`
+            : 'Nenhum pagamento online pendente para sincronizar com o Mercado Pago.'
+        );
+      }
+    } catch (err: unknown) {
+      if (!silent) {
+        onNotify(
+          'err',
+          err instanceof Error
+            ? err.message
+            : 'Erro ao sincronizar reembolsos com o Mercado Pago.'
+        );
+      }
+    } finally {
+      setSyncingMpRefunds(false);
+    }
+  };
+
+  // Sincroniza automaticamente devoluções pendentes com o Mercado Pago ao abrir o Caixa/Devoluções
+  useEffect(() => {
+    if (!isMainAdmin) return;
+    if (!hasPendingDevolucoes && subTab !== 'DEVOLUCOES') return;
+    const now = Date.now();
+    if (now - lastAutoMpSyncRef.current < 60_000) return;
+    lastAutoMpSyncRef.current = now;
+    void handleSyncMpRefunds(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMainAdmin, hasPendingDevolucoes, subTab]);
+
   const handleRealMpRefundNow = async (pedido: Pedido) => {
     if (!isMainAdmin) return;
     setMpRefundingPedidoId(pedido.id);
@@ -1016,6 +1071,7 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             refundId: string;
             refundedAmount: string;
             isSimulation: boolean;
+            alreadyRefunded?: boolean;
           }>(`/api/adm/pedidos/${pedido.id}/cancelar-reembolsar`, {
             method: 'POST',
             body: JSON.stringify({
@@ -1029,9 +1085,11 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
         setMpConfirmRefundId(null);
         onNotify(
           'ok',
-          `Reembolso do pedido #${pedido.id} confirmado (${formatBRL(res.refundedAmount)}) · ID: ${res.refundId}${
-            res.isSimulation ? ' [SIMULAÇÃO]' : ''
-          }`
+          res.alreadyRefunded
+            ? `Pedido #${pedido.id} já estava reembolsado no Mercado Pago (${formatBRL(res.refundedAmount)}) — status sincronizado para Reembolsado · ID: ${res.refundId}`
+            : `Reembolso do pedido #${pedido.id} confirmado (${formatBRL(res.refundedAmount)}) · ID: ${res.refundId}${
+                res.isSimulation ? ' [SIMULAÇÃO]' : ''
+              }`
         );
       } else {
         setMpRefundErrorByPedido((prev) => ({
@@ -4219,15 +4277,28 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
               ))}
             </div>
 
-            <div className="relative flex-1 min-w-0 w-full sm:min-w-[220px] max-w-sm">
-              <Search className="w-4 h-4 text-[#FF6A00] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={devolucaoSearch}
-                onChange={(e) => setDevolucaoSearch(e.target.value)}
-                placeholder="Buscar pedido #, cliente ou loja..."
-                className="w-full h-9 pl-9 pr-3 rounded-lg border border-orange-200 text-xs focus:outline-none focus:border-[#FF6A00]"
-              />
+            <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
+              {isMainAdmin && (
+                <button
+                  type="button"
+                  disabled={syncingMpRefunds || isWorking}
+                  onClick={() => void handleSyncMpRefunds(false)}
+                  className="h-9 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncingMpRefunds ? 'animate-spin' : ''}`} />
+                  {syncingMpRefunds ? 'Sincronizando MP...' : 'Sincronizar Mercado Pago'}
+                </button>
+              )}
+              <div className="relative flex-1 min-w-0 w-full sm:min-w-[220px] max-w-sm">
+                <Search className="w-4 h-4 text-[#FF6A00] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={devolucaoSearch}
+                  onChange={(e) => setDevolucaoSearch(e.target.value)}
+                  placeholder="Buscar pedido #, cliente ou loja..."
+                  className="w-full h-9 pl-9 pr-3 rounded-lg border border-orange-200 text-xs focus:outline-none focus:border-[#FF6A00]"
+                />
+              </div>
             </div>
           </div>
 

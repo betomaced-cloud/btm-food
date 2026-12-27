@@ -152,6 +152,8 @@ export const AdmStuckOrdersSafetyNet: React.FC<AdmStuckOrdersSafetyNetProps> = (
       .slice(0, 3);
   }, [data.pedidos]);
 
+  const lastMpRefundSyncRef = useRef<number>(0);
+
   // Persiste flag pedidoTravado no Firestore automaticamente quando detectado pelo ADM
   useEffect(() => {
     if (!enableSideEffects || !isMainAdmin) return;
@@ -164,6 +166,42 @@ export const AdmStuckOrdersSafetyNet: React.FC<AdmStuckOrdersSafetyNetProps> = (
       .then(() => onRefresh())
       .catch(() => {});
   }, [enableSideEffects, isMainAdmin, stuckOrders, apiFetch, onRefresh]);
+
+  // Sincroniza automaticamente com o Mercado Pago pedidos pagos travados ou com devolução pendente
+  useEffect(() => {
+    if (!enableSideEffects || !isMainAdmin) return;
+    const hasPendingOnlineToCheck =
+      stuckOrders.length > 0 ||
+      data.pedidos.some(
+        (p) =>
+          p.status !== 'REEMBOLSADO' &&
+          (p.status === 'CANCELADO' || p.status === 'DEVOLVIDO' || p.status === 'NAO_DEVOLVIDO') &&
+          Boolean(p.pixConfirmado) &&
+          String(p.formaPagamento ?? '').toUpperCase() !== 'DINHEIRO'
+      );
+    if (!hasPendingOnlineToCheck) return;
+    const now = Date.now();
+    if (now - lastMpRefundSyncRef.current < 60_000) return;
+    lastMpRefundSyncRef.current = now;
+    void apiFetch<{ syncedCount?: number; syncedPedidoIds?: number[] }>(
+      '/api/adm/pedidos/sync-mp-reembolsos',
+      { method: 'POST' }
+    )
+      .then((res) => {
+        if (res && Number(res.syncedCount) > 0) {
+          onNotify(
+            'ok',
+            `Sincronizado com o Mercado Pago: ${res.syncedCount} pedido(s) (${(
+              res.syncedPedidoIds ?? []
+            )
+              .map((id) => `#${id}`)
+              .join(', ')}) atualizado(s) para Reembolsado.`
+          );
+          return onRefresh();
+        }
+      })
+      .catch(() => {});
+  }, [enableSideEffects, isMainAdmin, stuckOrders.length, data.pedidos, apiFetch, onRefresh, onNotify]);
 
   // Dispara som + notificação do navegador quando surgir novo pedido pago travado
   useEffect(() => {
@@ -241,6 +279,7 @@ export const AdmStuckOrdersSafetyNet: React.FC<AdmStuckOrdersSafetyNetProps> = (
         refundId: string;
         refundedAmount: string;
         isSimulation: boolean;
+        alreadyRefunded?: boolean;
       }>(`/api/adm/pedidos/${pedidoId}/cancelar-reembolsar`, {
         method: 'POST',
         body: JSON.stringify({
@@ -251,9 +290,11 @@ export const AdmStuckOrdersSafetyNet: React.FC<AdmStuckOrdersSafetyNetProps> = (
       setConfirmRefundId(null);
       onNotify(
         'ok',
-        `Pedido #${pedidoId} cancelado e reembolsado (${formatBRL(res.refundedAmount)}) · ID: ${
-          res.refundId
-        }${res.isSimulation ? ' [SIMULAÇÃO]' : ''}`
+        res.alreadyRefunded
+          ? `Pedido #${pedidoId} já estava reembolsado no Mercado Pago (${formatBRL(res.refundedAmount)}) — status sincronizado · ID: ${res.refundId}`
+          : `Pedido #${pedidoId} cancelado e reembolsado (${formatBRL(res.refundedAmount)}) · ID: ${
+              res.refundId
+            }${res.isSimulation ? ' [SIMULAÇÃO]' : ''}`
       );
       await onRefresh();
     } catch (err: unknown) {

@@ -32,6 +32,10 @@ export interface MercadoPagoPaymentStatusResult {
   statusDetail: string;
   externalReference: string;
   transactionAmount: number;
+  transactionAmountRefunded: number;
+  isRefunded: boolean;
+  refundId: string;
+  refundDate: string | null;
   dateApproved: string | null;
   paymentTypeId: string;
   paymentMethodId: string;
@@ -584,12 +588,89 @@ export async function getMercadoPagoPayment(input: {
     throw new Error(rawMsg);
   }
 
+  const status = String(data.status ?? 'pending').toLowerCase();
+  const statusDetail = String(data.status_detail ?? '').trim().toLowerCase();
+  const transactionAmount = Number(data.transaction_amount ?? 0);
+  let transactionAmountRefunded = Number(data.transaction_amount_refunded ?? 0);
+  if (!Number.isFinite(transactionAmountRefunded) || transactionAmountRefunded < 0) {
+    transactionAmountRefunded = 0;
+  }
+
+  let refundId = '';
+  let refundDate: string | null = null;
+  const rawRefunds = Array.isArray(data.refunds) ? data.refunds : [];
+  for (const item of rawRefunds) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    const rStatus = String(r.status ?? 'approved').trim().toLowerCase();
+    if (rStatus === 'rejected' || rStatus === 'cancelled') continue;
+    const rId = String(r.id ?? '').trim();
+    if (rId) {
+      refundId = rId;
+      refundDate = typeof r.date_created === 'string' ? r.date_created : refundDate;
+      const rAmount = Number(r.amount ?? 0);
+      if (Number.isFinite(rAmount) && rAmount > 0 && transactionAmountRefunded <= 0) {
+        transactionAmountRefunded = rAmount;
+      }
+      break;
+    }
+  }
+
+  const isRefunded =
+    status === 'refunded' ||
+    status === 'charged_back' ||
+    statusDetail === 'refunded' ||
+    statusDetail === 'partially_refunded' ||
+    transactionAmountRefunded > 0 ||
+    Boolean(refundId);
+
+  // Quando o pagamento está reembolsado mas o objeto principal não trouxe a lista `refunds`,
+  // consulta o endpoint oficial `/v1/payments/{id}/refunds` para obter o ID exato do reembolso.
+  if (isRefunded && !refundId) {
+    try {
+      const refundsRes = await fetch(`${MP_API_BASE}/v1/payments/${mpPaymentId}/refunds`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+      if (refundsRes.ok) {
+        const list = (await refundsRes.json().catch(() => null)) as unknown;
+        if (Array.isArray(list)) {
+          for (const item of list) {
+            if (!item || typeof item !== 'object') continue;
+            const r = item as Record<string, unknown>;
+            const rStatus = String(r.status ?? 'approved').trim().toLowerCase();
+            if (rStatus === 'rejected' || rStatus === 'cancelled') continue;
+            const rId = String(r.id ?? '').trim();
+            if (rId) {
+              refundId = rId;
+              refundDate = typeof r.date_created === 'string' ? r.date_created : refundDate;
+              const rAmount = Number(r.amount ?? 0);
+              if (Number.isFinite(rAmount) && rAmount > 0 && transactionAmountRefunded <= 0) {
+                transactionAmountRefunded = rAmount;
+              }
+              break;
+            }
+          }
+        }
+      }
+    } catch {
+      // Melhor esforço — mantém isRefunded=true mesmo sem o ID detalhado
+    }
+  }
+
   return {
     mpPaymentId: String(data.id ?? mpPaymentId),
-    status: String(data.status ?? 'pending').toLowerCase(),
-    statusDetail: String(data.status_detail ?? ''),
+    status,
+    statusDetail,
     externalReference: String(data.external_reference ?? ''),
-    transactionAmount: Number(data.transaction_amount ?? 0),
+    transactionAmount,
+    transactionAmountRefunded,
+    isRefunded,
+    refundId,
+    refundDate,
     dateApproved: typeof data.date_approved === 'string' ? data.date_approved : null,
     paymentTypeId: String(data.payment_type_id ?? '').trim().toLowerCase(),
     paymentMethodId: String(data.payment_method_id ?? '').trim().toLowerCase(),
@@ -609,6 +690,25 @@ export interface MercadoPagoRefundResult {
   status: string;
   amount: number;
   dateCreated: string | null;
+  alreadyRefunded?: boolean;
+}
+
+export function isMercadoPagoAlreadyRefundedMessage(rawMessage: string): boolean {
+  const low = String(rawMessage ?? '').toLowerCase();
+  return (
+    low.includes('already refunded') ||
+    low.includes('already_refunded') ||
+    low.includes('fully refunded') ||
+    low.includes('payment_already_refunded') ||
+    low.includes('already been refunded') ||
+    low.includes('exceeds the available amount') ||
+    low.includes('amount_exceeds_available') ||
+    low.includes('total_refunded') ||
+    low.includes('status refunded') ||
+    low.includes('cannot refund a refunded') ||
+    low.includes('ja foi reembolsad') ||
+    low.includes('já foi reembolsad')
+  );
 }
 
 export async function refundMercadoPagoPayment(
@@ -666,6 +766,41 @@ export async function refundMercadoPagoPayment(
         `Pagamento #${mpPaymentId} não encontrado no Mercado Pago no modo atual (${rawMsg}).`
       );
     }
+
+    // Se o Mercado Pago retornar 400/409/422 (ou mensagem indicando que já foi reembolsado),
+    // consulta o estado oficial do pagamento direto no Mercado Pago para sincronizar em vez de falhar.
+    if (
+      response.status === 400 ||
+      response.status === 409 ||
+      response.status === 422 ||
+      isMercadoPagoAlreadyRefundedMessage(rawMsg)
+    ) {
+      try {
+        const current = await getMercadoPagoPayment({
+          accessToken: token,
+          mpPaymentId,
+        });
+        if (current.isRefunded) {
+          const syncedAmount =
+            current.transactionAmountRefunded > 0
+              ? current.transactionAmountRefunded
+              : current.transactionAmount > 0
+              ? current.transactionAmount
+              : Number(input.amount ?? 0);
+          return {
+            refundId: current.refundId || `MP_REFUNDED_${mpPaymentId}`,
+            mpPaymentId: current.mpPaymentId,
+            status: 'approved',
+            amount: syncedAmount,
+            dateCreated: current.refundDate,
+            alreadyRefunded: true,
+          };
+        }
+      } catch {
+        // Se a consulta de confirmação falhar, propaga o erro original abaixo
+      }
+    }
+
     throw new Error(`Reembolso recusado pelo Mercado Pago: ${rawMsg}`);
   }
 
@@ -684,6 +819,7 @@ export async function refundMercadoPagoPayment(
     status,
     amount: Number(data.amount ?? input.amount ?? 0),
     dateCreated: typeof data.date_created === 'string' ? data.date_created : null,
+    alreadyRefunded: false,
   };
 }
 
