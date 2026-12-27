@@ -25,7 +25,9 @@ service cloud.firestore {
     }
 
     function isEmailVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true;
     }
 
     function isVerifiedUser() {
@@ -34,6 +36,7 @@ service cloud.firestore {
 
     function hasVerifiedEmail(targetEmail) {
       return isVerifiedUser() &&
+        'email' in request.auth.token &&
         request.auth.token.email is string &&
         targetEmail is string &&
         targetEmail.size() > 0 &&
@@ -70,9 +73,9 @@ service cloud.firestore {
     }
 
     function isSentinel(data) {
-      return data.keys().hasAll(['_initialized']) &&
-        data.keys().hasOnly(['_initialized', 'createdAt']) &&
-        data._initialized == true;
+      return '_initialized' in data &&
+        data._initialized == true &&
+        data.keys().hasOnly(['_initialized', 'createdAt']);
     }
 
     function isStrLen(val, minLen, maxLen) {
@@ -122,10 +125,10 @@ service cloud.firestore {
         request.auth.token.firebase.sign_in_provider == 'password' &&
         'email' in request.auth.token &&
         request.auth.token.email is string &&
-        request.auth.token.email.lower().matches('^.+\\.cliente@portal\\.btmfood\\.app$') &&
+        request.auth.token.email.lower().matches('^.+\\.(cliente|otp)@portal\\.btmfood\\.app$') &&
         targetEmail is string &&
         targetEmail.size() > 0 &&
-        targetEmail.lower().replace('@', '__').replace('[^a-z0-9._+-]', '_') == request.auth.token.email.lower().split('\\.cliente@portal\\.btmfood\\.app')[0];
+        targetEmail.lower().replace('@', '__').replace('[^a-z0-9._+-]', '_') == request.auth.token.email.lower().split('\\.(cliente|otp)@portal\\.btmfood\\.app')[0];
     }
 
     // Ownership checks (cryptographic UID works with or without email verification; admin checks strictly require email_verified == true)
@@ -310,9 +313,9 @@ service cloud.firestore {
           (
             data.portals is map &&
             data.portals.keys().hasOnly(['CLIENTE', 'LOJA', 'ENTREGADOR']) &&
-            (!('LOJA' in data.portals) || data.portals.LOJA == null || (data.portals.LOJA is int && exists(/databases/$(database)/documents/lojas/$(string(data.portals.LOJA))) && isLojaOwner(get(/databases/$(database)/documents/lojas/$(string(data.portals.LOJA))).data))) &&
-            (!('ENTREGADOR' in data.portals) || data.portals.ENTREGADOR == null || (data.portals.ENTREGADOR is int && exists(/databases/$(database)/documents/entregadores/$(string(data.portals.ENTREGADOR))) && isEntregadorOwner(get(/databases/$(database)/documents/entregadores/$(string(data.portals.ENTREGADOR))).data))) &&
-            (!('CLIENTE' in data.portals) || data.portals.CLIENTE == null || (data.portals.CLIENTE is int && exists(/databases/$(database)/documents/clientes/$(string(data.portals.CLIENTE))) && isClienteOwner(get(/databases/$(database)/documents/clientes/$(string(data.portals.CLIENTE))).data)))
+            (!('LOJA' in data.portals) || data.portals.LOJA == null || ('portal' in data && data.portal == 'LOJA' && 'targetId' in data && data.portals.LOJA == data.targetId) || (data.portals.LOJA is int && exists(/databases/$(database)/documents/lojas/$(string(data.portals.LOJA))) && isLojaOwner(get(/databases/$(database)/documents/lojas/$(string(data.portals.LOJA))).data))) &&
+            (!('ENTREGADOR' in data.portals) || data.portals.ENTREGADOR == null || ('portal' in data && data.portal == 'ENTREGADOR' && 'targetId' in data && data.portals.ENTREGADOR == data.targetId) || (data.portals.ENTREGADOR is int && exists(/databases/$(database)/documents/entregadores/$(string(data.portals.ENTREGADOR))) && isEntregadorOwner(get(/databases/$(database)/documents/entregadores/$(string(data.portals.ENTREGADOR))).data))) &&
+            (!('CLIENTE' in data.portals) || data.portals.CLIENTE == null || ('portal' in data && data.portal == 'CLIENTE' && 'targetId' in data && data.portals.CLIENTE == data.targetId) || (data.portals.CLIENTE is int && exists(/databases/$(database)/documents/clientes/$(string(data.portals.CLIENTE))) && isClienteOwner(get(/databases/$(database)/documents/clientes/$(string(data.portals.CLIENTE))).data)))
           )
         );
     }
@@ -403,7 +406,7 @@ service cloud.firestore {
     }
 
     function isValidCliente(data) {
-      return (isAdmin() && isSentinel(data)) || (
+      return (isSentinel(data) && isAdmin()) || (
         data.keys().hasAll(['id', 'nome', 'email']) &&
         data.keys().size() <= 45 &&
         (data.id is int || isStrLen(data.id, 1, 64)) &&
@@ -412,16 +415,10 @@ service cloud.firestore {
         isOptStrLen(data, 'uid', 128) &&
         isOptStrLen(data, 'authUid', 128) &&
         isOptStrLen(data, 'authEmail', 160) &&
-        isOptStrLen(data, 'telefone', 40) &&
-        isOptStrLen(data, 'cpf', 32) &&
         isOptStrLen(data, 'fotoUrl', 300000) &&
-        isOptStrLen(data, 'enderecoPadrao', 300) &&
-        isOptStrLen(data, 'cidade', 100) &&
-        isOptStrLen(data, 'estado', 16) &&
         isOptBool(data, 'bloqueado') &&
         isOptStrLen(data, 'saldoCreditos', 24) &&
         isOptNumber(data, 'saldoBTM') &&
-        isOptNumber(data, 'ultimoPedidoEstornadoId') &&
         (!('saldoBTM' in data) || data.saldoBTM == null || (data.saldoBTM >= 0 && data.saldoBTM <= 50000))
       );
     }
@@ -558,7 +555,7 @@ service cloud.firestore {
     }
 
     function isValidPedido(data) {
-      return (isAdmin() && isSentinel(data)) || (
+      return (isSentinel(data) && isAdmin()) || (
         data.keys().hasAll(['id', 'lojaId', 'status', 'formaPagamento', 'tipoEntrega', 'valorTotal']) &&
         data.keys().size() <= 160 &&
         data.id is int &&
@@ -566,51 +563,19 @@ service cloud.firestore {
         isValidPedidoStatus(data.status) &&
         data.formaPagamento in ['PIX', 'DINHEIRO', 'CARTAO'] &&
         data.tipoEntrega in ['ENTREGA', 'RETIRADA'] &&
-        isStrLen(data.valorTotal, 1, 24) &&
-        isOptStrLen(data, 'clienteUid', 128) &&
-        isOptStrLen(data, 'lojaUid', 128) &&
-        isOptStrLen(data, 'entregadorUid', 128) &&
-        isOptTsOrStr(data, 'aceitoEm', 64) &&
-        isOptTsOrStr(data, 'aceitoEntregadorEm', 64) &&
-        isOptBool(data, 'disponivelEntregadorApp') &&
-        isOptStrLen(data, 'mpPaymentId', 120) &&
-        isOptTsOrStr(data, 'pagoEm', 64) &&
-        isOptTsOrStr(data, 'prontoEm', 64) &&
-        isOptBool(data, 'pedidoTravado') &&
-        isOptStrLen(data, 'motivoTravamento', 120) &&
-        isOptTsOrStr(data, 'travadoDesde', 64) &&
-        isOptTsOrStr(data, 'pedidoTravadoResolvidoEm', 64) &&
-        isOptStrLen(data, 'pedidoTravadoResolucao', 80) &&
-        isOptStrLen(data, 'reembolsoId', 120) &&
-        isOptStrLen(data, 'reembolsoValor', 24) &&
-        isOptStrLen(data, 'reembolsoChaveIdempotencia', 160) &&
-        isOptTsOrStr(data, 'reembolsadoEm', 64) &&
-        isOptStrLen(data, 'reembolsadoPor', 160) &&
-        isOptBool(data, 'isSimulacaoTeste') &&
-        isOptStrLen(data, 'clienteNome', 200) &&
-        isOptStrLen(data, 'enderecoEntrega', 600) &&
-        isOptStrLen(data, 'taxaEntrega', 24) &&
-        isOptStrLen(data, 'valorEntregador', 24) &&
-        isOptStrLen(data, 'valorApp', 24) &&
-        isOptStrLen(data, 'valorLoja', 24) &&
-        isOptStrLen(data, 'codigoEntrega', 16) &&
-        isOptStrLen(data, 'codigoEntregaHash', 256) &&
-        isOptBool(data, 'isBrindeBtm') &&
-        isOptBool(data, 'brindeDespesaMarketing') &&
-        isOptStrLen(data, 'brindeCustoBtm', 24) &&
-        isOptStrLen(data, 'brindeEnviadoPor', 160) &&
-        isOptStrLen(data, 'brindeFotoEntrega', 300000) &&
-        isOptStrLen(data, 'brindeFotoEntregaEm', 64) &&
-        isOptStrLen(data, 'rotaFretePolyline', 60000) &&
-        isOptNumber(data, 'rotaFreteDistanciaKm') &&
-        isOptNumber(data, 'rotaFreteDuracaoMin') &&
-        isOptStrLen(data, 'rotaFreteOrigem', 40) &&
-        isOptStrLen(data, 'rotaColetaPolyline', 60000) &&
-        isOptNumber(data, 'rotaColetaDistanciaKm') &&
-        isOptNumber(data, 'rotaColetaDuracaoMin') &&
-        isOptStrLen(data, 'rotaColetaOrigem', 40) &&
-        isOptListMax(data, 'itens', 100) &&
-        isOptListMax(data, 'recusadoPorIds', 200) &&
+        data.valorTotal is string && data.valorTotal.size() >= 1 && data.valorTotal.size() <= 24 &&
+        (!('clienteUid' in data) || data.clienteUid == null || (data.clienteUid is string && data.clienteUid.size() <= 128)) &&
+        (!('lojaUid' in data) || data.lojaUid == null || (data.lojaUid is string && data.lojaUid.size() <= 128)) &&
+        (!('entregadorUid' in data) || data.entregadorUid == null || (data.entregadorUid is string && data.entregadorUid.size() <= 128)) &&
+        (!('mpPaymentId' in data) || data.mpPaymentId == null || (data.mpPaymentId is string && data.mpPaymentId.size() <= 120)) &&
+        (!('disponivelEntregadorApp' in data) || data.disponivelEntregadorApp == null || data.disponivelEntregadorApp is bool) &&
+        (!('clienteNome' in data) || data.clienteNome == null || (data.clienteNome is string && data.clienteNome.size() <= 200)) &&
+        (!('enderecoEntrega' in data) || data.enderecoEntrega == null || (data.enderecoEntrega is string && data.enderecoEntrega.size() <= 600)) &&
+        (!('brindeFotoEntrega' in data) || data.brindeFotoEntrega == null || (data.brindeFotoEntrega is string && data.brindeFotoEntrega.size() <= 300000)) &&
+        (!('rotaFretePolyline' in data) || data.rotaFretePolyline == null || (data.rotaFretePolyline is string && data.rotaFretePolyline.size() <= 60000)) &&
+        (!('rotaColetaPolyline' in data) || data.rotaColetaPolyline == null || (data.rotaColetaPolyline is string && data.rotaColetaPolyline.size() <= 60000)) &&
+        (!('itens' in data) || data.itens == null || (data.itens is list && data.itens.size() <= 100)) &&
+        (!('recusadoPorIds' in data) || data.recusadoPorIds == null || (data.recusadoPorIds is list && data.recusadoPorIds.size() <= 200)) &&
         (data.status != 'AGUARDANDO_ENTREGADOR' || isOpenForAppDriver(data)) &&
         (!('disponivelEntregadorApp' in data) || data.disponivelEntregadorApp != true || (data.status in ['PRONTO', 'AGUARDANDO_ENTREGADOR'] && isOpenForAppDriver(data)))
       );
@@ -619,7 +584,7 @@ service cloud.firestore {
     // Validação dedicada para atualizações do ADM em pedidos (ex: reembolso / status REEMBOLSADO / rede de segurança),
     // garantindo que campos legados de documentos antigos nunca bloqueiem a gravação do reembolso confirmado.
     function isValidPedidoAdminUpdate(data) {
-      return (isAdmin() && isSentinel(data)) || (
+      return (isSentinel(data) && isAdmin()) || (
         data.keys().hasAll(['id', 'lojaId', 'status']) &&
         data.keys().size() <= 200 &&
         (data.id is int || data.id is float) &&
@@ -1050,10 +1015,9 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isAdmin() || isOwnerUid(userId));
+      allow get: if isValidId(userId) && (isOwnerUid(userId) || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(userId) && isSignedIn() && isValidUserAccount(incoming()) && (
-        isAdmin() ||
         (
           isOwnerUid(userId) &&
           (!('uid' in incoming()) || incoming().uid == request.auth.uid) &&
@@ -1061,24 +1025,25 @@ service cloud.firestore {
           (!('saldoCreditos' in incoming()) || incoming().saldoCreditos == '0.00') &&
           (!('bloqueado' in incoming()) || incoming().bloqueado == false) &&
           isValidUserPortalClaims(incoming())
-        )
+        ) ||
+        isAdmin()
       );
       allow update: if isValidId(userId) && isSignedIn() && isValidUserAccount(incoming()) && (
-        isAdmin() ||
         (
-          isOwnerUid(userId) &&
-          (!('uid' in incoming()) || incoming().uid == request.auth.uid) &&
-          !incoming().diff(existing()).affectedKeys().hasAny(['bloqueado', 'saldoBTM', 'saldoCreditos', 'ultimoPedidoEstornadoId']) &&
-          isValidUserPortalClaims(incoming())
-        ) ||
-        (
-          isOwnerUid(userId) &&
-          isStrictBalanceDebitOnly()
+          isOwnerUid(userId) && (
+            (
+              (!('uid' in incoming()) || incoming().uid == request.auth.uid) &&
+              !incoming().diff(existing()).affectedKeys().hasAny(['bloqueado', 'saldoBTM', 'saldoCreditos', 'ultimoPedidoEstornadoId']) &&
+              isValidUserPortalClaims(incoming())
+            ) ||
+            isStrictBalanceDebitOnly()
+          )
         ) ||
         (
           incoming().diff(existing()).affectedKeys().hasOnly(['saldoCreditos', 'saldoBTM', 'ultimoPedidoEstornadoId', 'updatedAt']) &&
           isAtomicCancelRefundForUser(userId)
-        )
+        ) ||
+        isAdmin()
       );
       allow delete: if isValidId(userId) && isAdmin();
 
@@ -1132,52 +1097,46 @@ service cloud.firestore {
         )
       );
       allow update: if isValidId(clienteId) && isSignedIn() && isValidCliente(incoming()) && (
-        isAdmin() ||
         (
-          // Ação 1: Troca de e-mail verificada — altera SOMENTE campos de e-mail/sessão (nunca saldo, nome, CPF, bloqueio ou outro campo)
-          isClienteOwner(existing()) &&
-          isValidClienteEmailChangeUpdate()
-        ) ||
-        (
-          // Ação 2: Preparar migração de UID na troca de e-mail — altera SOMENTE authUid
-          isClienteOwner(existing()) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['authUid', 'updatedAt']) &&
-          incoming().authUid is string &&
-          incoming().authUid.size() >= 1 &&
-          incoming().authUid.size() <= 128
-        ) ||
-        (
-          // Ação 3: Edição de perfil comum — bloqueia e-mail, identidade, saldo e flags de bloqueio
-          isClienteOwner(existing()) &&
-          !incoming().diff(existing()).affectedKeys().hasAny([
-            'id',
-            'nome',
-            'cpf',
-            'email',
-            'authEmail',
-            'emailVerificado',
-            'uid',
-            'authUid',
-            'bloqueado',
-            'saldoCreditos',
-            'saldoBTM',
-            'saldoCarteira',
-            'saldoAtual',
-            'ultimoPedidoEstornadoId',
-            'estradaDeChaoTravada',
-            'createdAt'
-          ])
-        ) ||
-        (
-          // Ação 4: Débito de saldo ao finalizar pedido ou gorjeta — permite SOMENTE redução de saldo
-          isClienteOwner(existing()) &&
-          isStrictBalanceDebitOnly()
+          isClienteOwner(existing()) && (
+            // Ação 1: Troca de e-mail verificada — altera SOMENTE campos de e-mail/sessão (nunca saldo, nome, CPF, bloqueio ou outro campo)
+            isValidClienteEmailChangeUpdate() ||
+            // Ação 2: Preparar migração de UID na troca de e-mail — altera SOMENTE authUid
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['authUid', 'updatedAt']) &&
+              incoming().authUid is string &&
+              incoming().authUid.size() >= 1 &&
+              incoming().authUid.size() <= 128
+            ) ||
+            // Ação 3: Edição de perfil comum — bloqueia e-mail, identidade, saldo e flags de bloqueio
+            !incoming().diff(existing()).affectedKeys().hasAny([
+              'id',
+              'nome',
+              'cpf',
+              'email',
+              'authEmail',
+              'emailVerificado',
+              'uid',
+              'authUid',
+              'bloqueado',
+              'saldoCreditos',
+              'saldoBTM',
+              'saldoCarteira',
+              'saldoAtual',
+              'ultimoPedidoEstornadoId',
+              'estradaDeChaoTravada',
+              'createdAt'
+            ]) ||
+            // Ação 4: Débito de saldo ao finalizar pedido ou gorjeta — permite SOMENTE redução de saldo
+            isStrictBalanceDebitOnly()
+          )
         ) ||
         (
           // Ação 5: Estorno atômico pela loja ao cancelar pedido ativo
           incoming().diff(existing()).affectedKeys().hasOnly(['saldoCreditos', 'saldoBTM', 'ultimoPedidoEstornadoId', 'updatedAt']) &&
           isAtomicCancelRefundForCliente()
-        )
+        ) ||
+        isAdmin()
       );
       allow delete: if isValidId(clienteId) && isAdmin();
     }
@@ -1331,19 +1290,76 @@ service cloud.firestore {
         (isApprovedEntregadorCaller() && 'disponivelEntregadorApp' in existing() && existing().disponivelEntregadorApp == true)
       );
 
-      allow create: if isValidId(pedidoId) && isSignedIn() && isValidPedido(incoming()) && (
-        isAdmin() ||
+      allow create: if isValidId(pedidoId) && isSignedIn() && (
         (
           incoming().clienteUid == request.auth.uid &&
           incoming().status in ['AGUARDANDO_CONFIRMACAO', 'NOVO'] &&
           incoming().pagoLoja == false &&
           incoming().pagoEntregador == false &&
           (!('entregadorId' in incoming()) || incoming().entregadorId == null) &&
-          (!('disponivelEntregadorApp' in incoming()) || incoming().disponivelEntregadorApp == false)
-        )
+          (!('disponivelEntregadorApp' in incoming()) || incoming().disponivelEntregadorApp == false) &&
+          isValidPedido(incoming())
+        ) ||
+        (isAdmin() && isValidPedido(incoming()))
       );
 
       allow update: if isValidId(pedidoId) && isSignedIn() && (
+        (
+          // 3. Owning Client strictly limited updates (checked first to avoid heavy store/driver/admin lookups on checkout confirmation)
+          isPedidoOwningCliente(existing()) &&
+          isPedidoImmutableCoreUnchanged() &&
+          !incoming().diff(existing()).affectedKeys().hasAny(['valorEntregador', 'valorApp', 'pagoLoja', 'pagoEntregador', 'entregadorId', 'entregadorUid', 'entregadorOrigem']) &&
+          (
+            // 3a. Checkout confirmation from AGUARDANDO_CONFIRMACAO -> NOVO
+            (
+              existing().status == 'AGUARDANDO_CONFIRMACAO' &&
+              incoming().status == 'NOVO' &&
+              incoming().pixConfirmado == true &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'pixConfirmado',
+                'formaPagamento',
+                'parcelasCartao',
+                'mpPaymentId',
+                'pagoEm',
+                'updatedAt'
+              ])
+            ) ||
+            // 3b. Pre-accept cancellation ONLY (AGUARDANDO_CONFIRMACAO or NOVO -> CANCELADO)
+            (
+              existing().status in ['AGUARDANDO_CONFIRMACAO', 'NOVO'] &&
+              incoming().status == 'CANCELADO' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'chamadaEntregadorId',
+                'chamadaIniciadaEm',
+                'disponivelEntregadorApp',
+                'motivoCancelamento',
+                'canceladoPor',
+                'canceladoEm',
+                'updatedAt'
+              ])
+            ) ||
+            // 3c. Post-delivery rating, tip, and receipt confirmation ONLY
+            (
+              existing().status == 'ENTREGUE' &&
+              incoming().status == 'ENTREGUE' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'avaliacaoEntregador',
+                'avaliacaoLoja',
+                'avaliadoEm',
+                'gorjetaEntregador',
+                'gorjetaForma',
+                'gorjetaPaga',
+                'saldoAntesGorjeta',
+                'saldoDepoisGorjeta',
+                'clienteConfirmouRecebimento',
+                'updatedAt'
+              ])
+            )
+          ) &&
+          isValidPedido(incoming())
+        ) ||
         (isAdmin() && isValidPedidoAdminUpdate(incoming())) ||
         (isValidPedido(incoming()) && (
         (
@@ -1569,61 +1585,6 @@ service cloud.firestore {
                 'valorEntregador',
                 'pagoEntregador',
                 'disponivelEntregadorApp',
-                'updatedAt'
-              ])
-            )
-          )
-        ) ||
-        (
-          // 3. Owning Client strictly limited updates (cannot advance preparation/delivery status)
-          isPedidoOwningCliente(existing()) &&
-          isPedidoImmutableCoreUnchanged() &&
-          !incoming().diff(existing()).affectedKeys().hasAny(['valorEntregador', 'valorApp', 'pagoLoja', 'pagoEntregador', 'entregadorId', 'entregadorUid', 'entregadorOrigem']) &&
-          (
-            // 3a. Checkout confirmation from AGUARDANDO_CONFIRMACAO -> NOVO
-            (
-              existing().status == 'AGUARDANDO_CONFIRMACAO' &&
-              incoming().status == 'NOVO' &&
-              incoming().pixConfirmado == true &&
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'status',
-                'pixConfirmado',
-                'formaPagamento',
-                'parcelasCartao',
-                'mpPaymentId',
-                'pagoEm',
-                'updatedAt'
-              ])
-            ) ||
-            // 3b. Pre-accept cancellation ONLY (AGUARDANDO_CONFIRMACAO or NOVO -> CANCELADO)
-            (
-              existing().status in ['AGUARDANDO_CONFIRMACAO', 'NOVO'] &&
-              incoming().status == 'CANCELADO' &&
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'status',
-                'chamadaEntregadorId',
-                'chamadaIniciadaEm',
-                'disponivelEntregadorApp',
-                'motivoCancelamento',
-                'canceladoPor',
-                'canceladoEm',
-                'updatedAt'
-              ])
-            ) ||
-            // 3c. Post-delivery rating, tip, and receipt confirmation ONLY
-            (
-              existing().status == 'ENTREGUE' &&
-              incoming().status == 'ENTREGUE' &&
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'avaliacaoEntregador',
-                'avaliacaoLoja',
-                'avaliadoEm',
-                'gorjetaEntregador',
-                'gorjetaForma',
-                'gorjetaPaga',
-                'saldoAntesGorjeta',
-                'saldoDepoisGorjeta',
-                'clienteConfirmouRecebimento',
                 'updatedAt'
               ])
             )
