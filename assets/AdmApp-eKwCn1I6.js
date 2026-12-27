@@ -1,16 +1,16 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/vendor-firebase-wIoBt0Tk.js","assets/rolldown-runtime-BtDSRbSq.js","assets/firebase-BUy6QGqZ.js","assets/preload-helper-BhofnfyO.js"])))=>i.map(i=>d[i]);
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
-import { $t as CreditCard, A as Sparkles, An as Briefcase, B as RotateCcw, Bn as ArrowUpRight, Bt as FileSpreadsheet, C as Ticket, Cn as Check, Ct as LayoutDashboard, Dn as CalendarClock, E as Tag, En as Calendar, Et as Image, F as Settings, Fn as BellRing, Ft as Gift, G as QrCode, Gn as ArrowDownLeft, H as Receipt, Hn as ArrowLeft, Ht as Eye, I as Send, It as Funnel, Jt as Download, K as Printer, Kn as require_react, L as Search, Ln as Ban, N as ShieldCheck, Nn as Bike, O as Store, On as Building2, Ot as IdCard, P as ShieldAlert, Pn as Bell, Pt as Globe, Rn as Award, S as Trash2, St as Link2, Tn as Camera, Tt as Images, U as Radio, Ut as EyeOff, V as RefreshCw, Vn as ArrowRight, Vt as FileCheck2, W as Radar, Wn as ArrowDown, Wt as ExternalLink, X as Pencil, Y as Phone, Yt as DollarSign, Z as PenLine, Zt as Crosshair, _ as UserCheck, _n as CircleAlert, _t as Lock, b as TriangleAlert, c as WandSparkles, ct as MessageCircle, d as Volume2, dn as ClipboardList, et as Navigation, f as Utensils, ft as Map$1, gn as CircleCheck, h as User, hn as CirclePause, ht as Mail, i as Wrench, j as SlidersHorizontal, jt as Headset, k as Star, kt as House, l as Wallet, lt as Menu, m as Users, mn as CirclePlay, n as ZoomIn, nn as Copy, pt as MapPin, q as Plus, r as X, tt as Motorbike, un as Clock, ut as Megaphone, v as Upload, vt as LockOpen, w as TicketPercent, wt as KeyRound, x as TrendingUp, xt as LoaderCircle, y as Truck, yn as ChevronRight, z as Save, zn as ArrowUp, zt as FileText } from "./vendor-icons-B-B6KGMu.js";
-import { A as DEFAULT_CAROUSEL_ADS, Ct as compareByLastAccess, D as BUILTIN_CAROUSEL_IMAGES, Dt as isLojaOnlineAndOpen, M as resolveCarouselAdsFromConfigs, N as saveCarouselAdsCache, O as CAROUSEL_ADS_CONFIG_KEY, P as toFoodCarouselSlides, St as checkRegisteredAccountForPasswordReset, Tt as matchesLastAccessFilter, Y as writePersistentBootstrapCache, _ as BirthDateAgeFields, at as EMPTY_MAINTENANCE_CONFIG, bt as ACCOUNT_NOT_FOUND_FOR_RESET_MSG, ct as normalizePlainText, f as AddressPinMap, i as stopLojaOrderBellAlert, j as compressCarouselImageFile, m as geocodeBrazilianAddressClient, n as playLojaRestaurantBellTest, o as downloadTermsPdf, ot as buildActiveRegionGroups, p as CepAddressInput, tt as saveMaintenanceConfigFirestore, v as PasswordInput, wt as getLastAccessInfo, xt as PASSWORD_RESET_LINK_SENT_MSG, yt as subscribeOnlineDriversFirestore } from "./vite-entry-BQrohZet.js";
+import { A as Sparkles, B as RotateCcw, Bn as ArrowUp, Bt as FileText, C as Ticket, Ct as LayoutDashboard, Dn as Calendar, E as Tag, En as Camera, Et as Image, F as Settings, Fn as Bell, Ft as Gift, G as QrCode, Gn as ArrowDown, Gt as ExternalLink, H as Receipt, Hn as ArrowRight, Ht as FileCheck2, I as Send, In as BellRing, It as Funnel, K as Printer, Kn as ArrowDownLeft, L as Search, Lt as FlaskConical, N as ShieldCheck, O as Store, On as CalendarClock, Ot as IdCard, P as ShieldAlert, Pn as Bike, Pt as Globe, Qt as Crosshair, Rn as Ban, S as Trash2, St as Link2, Tt as Images, U as Radio, Un as ArrowLeft, Ut as Eye, V as RefreshCw, Vn as ArrowUpRight, Vt as FileSpreadsheet, W as Radar, Wt as EyeOff, X as Pencil, Xt as DollarSign, Y as Phone, Yt as Download, Z as PenLine, _ as UserCheck, _n as CircleCheck, _t as Lock, b as TriangleAlert, bn as ChevronRight, c as WandSparkles, ct as MessageCircle, d as Volume2, dn as Clock, en as CreditCard, et as Navigation, f as Utensils, fn as ClipboardList, ft as Map$1, gn as CirclePause, h as User, hn as CirclePlay, ht as Mail, i as Wrench, j as SlidersHorizontal, jn as Briefcase, jt as Headset, k as Star, kn as Building2, kt as House, l as Wallet, lt as Menu, m as Users, n as ZoomIn, pt as MapPin, q as Plus, qn as require_react, r as X, rn as Copy, tt as Motorbike, ut as Megaphone, v as Upload, vn as CircleAlert, vt as LockOpen, w as TicketPercent, wn as Check, wt as KeyRound, x as TrendingUp, xt as LoaderCircle, y as Truck, z as Save, zn as Award } from "./vendor-icons-C22ODnrE.js";
+import { A as DEFAULT_CAROUSEL_ADS, Ct as compareByLastAccess, D as BUILTIN_CAROUSEL_IMAGES, Dt as isLojaOnlineAndOpen, M as resolveCarouselAdsFromConfigs, N as saveCarouselAdsCache, O as CAROUSEL_ADS_CONFIG_KEY, P as toFoodCarouselSlides, St as checkRegisteredAccountForPasswordReset, Tt as matchesLastAccessFilter, Y as writePersistentBootstrapCache, _ as BirthDateAgeFields, at as EMPTY_MAINTENANCE_CONFIG, bt as ACCOUNT_NOT_FOUND_FOR_RESET_MSG, ct as normalizePlainText, f as AddressPinMap, i as stopLojaOrderBellAlert, j as compressCarouselImageFile, m as geocodeBrazilianAddressClient, n as playLojaRestaurantBellTest, o as downloadTermsPdf, ot as buildActiveRegionGroups, p as CepAddressInput, tt as saveMaintenanceConfigFirestore, v as PasswordInput, wt as getLastAccessInfo, xt as PASSWORD_RESET_LINK_SENT_MSG, yt as subscribeOnlineDriversFirestore } from "./vite-entry-Dy2CB015.js";
 import { o as stopDriverAlert, t as playDriverAlertTest } from "./driverAlertAudio-BE4UwDDS.js";
-import { t as QRCodeSVG } from "./esm-BikYdzeE.js";
-import { t as ClienteAvatar } from "./ClienteAvatar-B_3KZdsG.js";
-import { At as getDriverVehicleDisplayLabel, Bn as getEffectiveDriverStatus, C as DEFAULT_TRANSITO_MENSAGENS, Cn as parseCaixaResetAtMs, Ct as fromCents, Dn as parseGfoodPlatformRules, En as parseDriverVehicleChangeRequests, Et as getCaixaProfitAdjustmentCents, Fn as validateMercadoPagoPublicKeyInput, Ft as getPedidoAdmFinalizacaoInfo, Gn as parseTimestampToMs, Hn as isDriverHeartbeatFresh, In as validateMercadoPagoTokenInput, It as getPedidoCaixaInflowCents, J as TERMS_CONFIG_KEY_LOJA, K as TERMS_CONFIG_KEY_CLIENTE, Kt as haversineKm, Ln as validateStrongPassword, Lt as getPedidoCashDueCents, M as LEGACY_ATENDIMENTOS_TABS, Mt as getEffectiveLojaCoverageKm, Nn as toCents, Nt as getEffectiveLojaDispatchRadiusKm, On as parseGiftCardsBtm, Ot as getDevolucaoNetProfitImpactCents, Pn as validateAdultBirthDate, Q as auditOrderFinancialSplit, Rt as getPedidoEffectiveTotalCents, Sn as parseCaixaResetAtIso, U as SOCIO_PERMISSION_TABS, Un as isLegacyStorePlaceholderCoords, V as MARKETING_PROMOCOES_TABS, Vn as hasRealDriverGpsCoords, Vt as getPlatformPixConfig, W as STORE_CATEGORY_PRESETS, Wn as isValidNonZeroCoords, Wt as getVehicleMaxKm, Xt as isEmailLikePixKey, _ as CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY, _n as normalizeVehicleCoverageKm, an as isSameDay, bn as parseCaixaAjusteFinanceiro, bt as formatOrderStatusLabel, ct as computeCaixaFinancialSnapshot, dt as didPedidoReceiveOnlinePayment, en as isPedidoConfirmedPaid, fn as maskCpf, g as BTMFOOD_TERMO_LOJA, h as BTMFOOD_TERMO_ENTREGADOR, hn as normalizeOptionalCoverageKm, ht as formatCaixaMovimentacaoTipoLabel, jt as getEffectiveDriverMaxKm, k as DRIVER_VEHICLE_OPTIONS, m as BTMFOOD_TERMO_CLIENTE, mn as normalizeDriverVehicleType, mt as formatCaixaFormaFromPedido, pn as maskCpfOrCnpj, pt as formatBRL, q as TERMS_CONFIG_KEY_ENTREGADOR, r as ALEGRE_ES_CENTER, rn as isPedidoRevenueRealized, t as ADM_SIDEBAR_TABS, tn as isPedidoDriverCashPending, vt as formatDateTime, wt as generateRandomBtmPixKey, xn as parseCaixaMovimentacoes, xt as formatTermsClausesForEditor, yn as parseAtendimentoSaldoMovs, zn as formatGpsElapsed, zt as getPedidoRefundEligibility } from "./btm-Dd4n1kKs.js";
-import { t as require_jsx_runtime } from "./vendor-react-B3BQJ535.js";
+import { t as QRCodeSVG } from "./esm-biKBF_Y2.js";
+import { t as ClienteAvatar } from "./ClienteAvatar-iWqhr0A4.js";
+import { An as parseGiftCardsBtm, At as getDevolucaoNetProfitImpactCents, Bt as getPedidoEffectiveTotalCents, C as DEFAULT_TRANSITO_MENSAGENS, Cn as parseCaixaMovimentacoes, Ct as formatTermsClausesForEditor, Et as generateRandomBtmPixKey, Fn as toCents, Ft as getEffectiveLojaDispatchRadiusKm, Gn as isLegacyStorePlaceholderCoords, Hn as getEffectiveDriverStatus, In as validateAdultBirthDate, J as TERMS_CONFIG_KEY_LOJA, Jt as haversineKm, K as TERMS_CONFIG_KEY_CLIENTE, Kn as isValidNonZeroCoords, Kt as getVehicleMaxKm, Ln as validateMercadoPagoPublicKeyInput, Lt as getPedidoAdmFinalizacaoInfo, M as LEGACY_ATENDIMENTOS_TABS, Mt as getDriverVehicleDisplayLabel, Nt as getEffectiveDriverMaxKm, On as parseDriverVehicleChangeRequests, Ot as getCaixaProfitAdjustmentCents, Pt as getEffectiveLojaCoverageKm, Q as auditOrderFinancialSplit, Qt as isEmailLikePixKey, Rn as validateMercadoPagoTokenInput, Rt as getPedidoCaixaInflowCents, Sn as parseCaixaAjusteFinanceiro, St as formatStuckDuration, Tn as parseCaixaResetAtMs, Tt as fromCents, U as SOCIO_PERMISSION_TABS, Un as hasRealDriverGpsCoords, Ut as getPlatformPixConfig, V as MARKETING_PROMOCOES_TABS, Vn as formatGpsElapsed, Vt as getPedidoRefundEligibility, W as STORE_CATEGORY_PRESETS, Wn as isDriverHeartbeatFresh, _ as CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY, _n as normalizeOptionalCoverageKm, an as isPedidoRevenueRealized, ct as computeCaixaFinancialSnapshot, dt as didPedidoReceiveOnlinePayment, g as BTMFOOD_TERMO_LOJA, gn as normalizeDriverVehicleType, gt as formatCaixaMovimentacaoTipoLabel, h as BTMFOOD_TERMO_ENTREGADOR, hn as maskCpfOrCnpj, ht as formatCaixaFormaFromPedido, k as DRIVER_VEHICLE_OPTIONS, kn as parseGfoodPlatformRules, m as BTMFOOD_TERMO_CLIENTE, mn as maskCpf, mt as formatBRL, nn as isPedidoConfirmedPaid, pt as evaluatePedidoTravado, q as TERMS_CONFIG_KEY_ENTREGADOR, qn as parseTimestampToMs, r as ALEGRE_ES_CENTER, rn as isPedidoDriverCashPending, sn as isSameDay, t as ADM_SIDEBAR_TABS, wn as parseCaixaResetAtIso, xn as parseAtendimentoSaldoMovs, xt as formatOrderStatusLabel, yn as normalizeVehicleCoverageKm, yt as formatDateTime, zn as validateStrongPassword, zt as getPedidoCashDueCents } from "./btm-C1X9M5Ey.js";
+import { t as require_jsx_runtime } from "./vendor-react-I4KUfcD_.js";
 import { t as __vitePreload } from "./preload-helper-BhofnfyO.js";
 import { H as sendPasswordResetEmail } from "./vendor-firebase-wIoBt0Tk.js";
 import { o as auth } from "./firebase-BUy6QGqZ.js";
-import { a as useAdvancedMarkerRef, i as RenderingType, n as InfoWindow, o as useMap, r as Map$2, t as AdvancedMarker, u as useMapsLibrary } from "./vendor-maps-Dv6Bfzvf.js";
+import { a as useAdvancedMarkerRef, i as RenderingType, n as InfoWindow, o as useMap, r as Map$2, t as AdvancedMarker, u as useMapsLibrary } from "./vendor-maps-DfgP3RPp.js";
 // src/assets/images/adm_mobile_bg_1798078834800.jpg
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var adm_mobile_bg_1798078834800_default = "/assets/adm_mobile_bg_1798078834800-CsekJzNw.jpg";
@@ -159,7 +159,7 @@ var MOTIVO_SUGESTOES = [
 	"Assinatura no termo não confere com o documento enviado. Assine novamente e reenvie.",
 	"Falta enviar CNH e/ou CRLV legíveis e atualizados para o veículo cadastrado."
 ];
-function onlyDigits$1(v) {
+function onlyDigits$2(v) {
 	return String(v ?? "").replace(/\D/g, "");
 }
 function normText$2(v) {
@@ -248,7 +248,7 @@ var AdmCadastrosTab = ({ data, lockedCity, presenceNowMs, canDeleteClientePhoto 
 				id: c.id,
 				nome: c.nome || `Cliente #${c.id}`,
 				documento: c.cpf || "",
-				documentoDigits: onlyDigits$1(c.cpf),
+				documentoDigits: onlyDigits$2(c.cpf),
 				email: c.email || "",
 				telefone: c.telefone || "",
 				cidade: c.cidade || "",
@@ -274,7 +274,7 @@ var AdmCadastrosTab = ({ data, lockedCity, presenceNowMs, canDeleteClientePhoto 
 				nome: l.nome || `Loja #${l.id}`,
 				subtitulo: l.proprietarioNome || rev?.proprietarioNome || void 0,
 				documento: l.documento || rev?.documento || "",
-				documentoDigits: onlyDigits$1(l.documento || rev?.documento),
+				documentoDigits: onlyDigits$2(l.documento || rev?.documento),
 				email: l.email || rev?.email || "",
 				telefone: l.telefone || rev?.telefone || "",
 				cidade: l.cidade || rev?.cidade || "",
@@ -301,7 +301,7 @@ var AdmCadastrosTab = ({ data, lockedCity, presenceNowMs, canDeleteClientePhoto 
 				id: e.id,
 				nome: e.nome || `Entregador #${e.id}`,
 				documento: e.cpf || rev?.documento || "",
-				documentoDigits: onlyDigits$1(e.cpf || rev?.documento),
+				documentoDigits: onlyDigits$2(e.cpf || rev?.documento),
 				email: e.email || rev?.email || "",
 				telefone: e.telefone || rev?.telefone || "",
 				cidade: e.cidade || rev?.cidade || "",
@@ -325,7 +325,7 @@ var AdmCadastrosTab = ({ data, lockedCity, presenceNowMs, canDeleteClientePhoto 
 			nome: col.nome || `Colaborador #${col.id}`,
 			subtitulo: col.cargo || void 0,
 			documento: col.cpf || "",
-			documentoDigits: onlyDigits$1(col.cpf),
+			documentoDigits: onlyDigits$2(col.cpf),
 			email: col.email || "",
 			telefone: col.telefone || "",
 			cidade: "",
@@ -345,7 +345,7 @@ var AdmCadastrosTab = ({ data, lockedCity, presenceNowMs, canDeleteClientePhoto 
 				nome: soc.nome || `Sócio #${soc.id}`,
 				subtitulo: soc.cidadeTravada ? `Cidade: ${soc.cidadeTravada}` : "Sócio BTMFood",
 				documento: soc.cpfCnpj || "",
-				documentoDigits: onlyDigits$1(soc.cpfCnpj),
+				documentoDigits: onlyDigits$2(soc.cpfCnpj),
 				email: soc.email || "",
 				telefone: soc.telefone || "",
 				cidade: soc.cidadeTravada || "",
@@ -378,7 +378,7 @@ var AdmCadastrosTab = ({ data, lockedCity, presenceNowMs, canDeleteClientePhoto 
 	}, [allProfiles]);
 	const filteredProfiles = (0, import_react.useMemo)(() => {
 		const qRaw = searchQuery.trim();
-		const qDigits = onlyDigits$1(qRaw);
+		const qDigits = onlyDigits$2(qRaw);
 		const qNorm = normText$2(qRaw);
 		const filtered = allProfiles.filter((item) => {
 			if (kindFilter !== "TODOS" && item.kind !== kindFilter) return false;
@@ -390,7 +390,7 @@ var AdmCadastrosTab = ({ data, lockedCity, presenceNowMs, canDeleteClientePhoto 
 			if (!qRaw) return true;
 			if (qDigits.length >= 2) {
 				if (item.documentoDigits.includes(qDigits)) return true;
-				if (onlyDigits$1(item.telefone).includes(qDigits)) return true;
+				if (onlyDigits$2(item.telefone).includes(qDigits)) return true;
 				if (String(item.id) === qDigits) return true;
 			}
 			return normText$2([
@@ -1531,7 +1531,7 @@ var AdmCadastrosTab = ({ data, lockedCity, presenceNowMs, canDeleteClientePhoto 
 	});
 };
 // src/components/adm/AdmBrindesTab.tsx
-function onlyDigits(v) {
+function onlyDigits$1(v) {
 	return String(v ?? "").replace(/\D/g, "");
 }
 function normText$1(v) {
@@ -1637,11 +1637,11 @@ var AdmBrindesTab = ({ data, admNome, apiFetch, onRefreshBootstrap, onNotify }) 
 	const matchedClientes = (0, import_react.useMemo)(() => {
 		const q = clientSearch.trim();
 		const qNorm = normText$1(q);
-		const qDigits = onlyDigits(q);
+		const qDigits = onlyDigits$1(q);
 		return data.clientes.filter((c) => {
 			if (!q) return true;
-			if (qDigits.length >= 2 && onlyDigits(c.cpf).includes(qDigits)) return true;
-			if (qDigits.length >= 2 && onlyDigits(c.telefone).includes(qDigits)) return true;
+			if (qDigits.length >= 2 && onlyDigits$1(c.cpf).includes(qDigits)) return true;
+			if (qDigits.length >= 2 && onlyDigits$1(c.telefone).includes(qDigits)) return true;
 			return normText$1(c.nome).includes(qNorm);
 		}).slice(0, 20);
 	}, [data.clientes, clientSearch]);
@@ -2448,6 +2448,579 @@ var AdmBrindesTab = ({ data, admNome, apiFetch, onRefreshBootstrap, onNotify }) 
 				})
 			})
 		]
+	});
+};
+// src/components/adm/AdmStuckOrdersSafetyNet.tsx
+function onlyDigits(v) {
+	return String(v ?? "").replace(/\D/g, "");
+}
+function buildWhatsAppHref(phone, pedidoId, clienteNome) {
+	const digits = onlyDigits(phone);
+	if (digits.length < 10) return null;
+	return `https://wa.me/${digits.startsWith("55") ? digits : `55${digits}`}?text=${encodeURIComponent(`Olá ${clienteNome || ""}, aqui é do suporte BTMFood sobre seu pedido pago #${pedidoId}. Estamos resolvendo a sua entrega agora.`)}`;
+}
+var AdmStuckOrdersSafetyNet = ({ data, isMainAdmin, admNome, lockedCity = "", apiFetch, onRefresh, onNotify, enableSideEffects = true }) => {
+	const [nowMs, setNowMs] = (0, import_react.useState)(() => Date.now());
+	const [selectedDriverByOrder, setSelectedDriverByOrder] = (0, import_react.useState)({});
+	const [confirmRefundId, setConfirmRefundId] = (0, import_react.useState)(null);
+	const [actionBusyId, setActionBusyId] = (0, import_react.useState)(null);
+	const [errorByOrder, setErrorByOrder] = (0, import_react.useState)({});
+	const [simulating, setSimulating] = (0, import_react.useState)(false);
+	const [showSimMenu, setShowSimMenu] = (0, import_react.useState)(false);
+	const [soundMuted, setSoundMuted] = (0, import_react.useState)(false);
+	const alertedOrderIdsRef = (0, import_react.useRef)(/* @__PURE__ */ new Set());
+	const lastSyncMsRef = (0, import_react.useRef)(0);
+	(0, import_react.useEffect)(() => {
+		const id = window.setInterval(() => setNowMs(Date.now()), 15e3);
+		return () => window.clearInterval(id);
+	}, []);
+	const lojasById = (0, import_react.useMemo)(() => {
+		const map = /* @__PURE__ */ new Map();
+		for (const l of data.lojas) map.set(l.id, {
+			nome: l.nome,
+			cidade: l.cidade || ""
+		});
+		return map;
+	}, [data.lojas]);
+	const clientesById = (0, import_react.useMemo)(() => {
+		const map = /* @__PURE__ */ new Map();
+		for (const c of data.clientes) map.set(c.id, {
+			nome: c.nome,
+			telefone: c.telefone || ""
+		});
+		return map;
+	}, [data.clientes]);
+	const eligibleDrivers = (0, import_react.useMemo)(() => {
+		return data.entregadores.filter((e) => e.statusAprovacao === "APROVADO" && e.ativo && !e.bloqueado && e.status !== "RESERVA").sort((a, b) => {
+			const aScore = a.disponivel && a.status === "LIVRE" ? 0 : 1;
+			const bScore = b.disponivel && b.status === "LIVRE" ? 0 : 1;
+			if (aScore !== bScore) return aScore - bScore;
+			return a.nome.localeCompare(b.nome, "pt-BR");
+		});
+	}, [data.entregadores]);
+	const stuckOrders = (0, import_react.useMemo)(() => {
+		const normLocked = lockedCity.trim().toLowerCase();
+		const list = [];
+		for (const p of data.pedidos) {
+			const evalInfo = evaluatePedidoTravado(p, nowMs);
+			if (!evalInfo.isTravado) continue;
+			const lojaInfo = lojasById.get(p.lojaId);
+			const lojaCidade = lojaInfo?.cidade || "";
+			if (normLocked && lojaCidade.toLowerCase() && !lojaCidade.toLowerCase().includes(normLocked)) continue;
+			const cliInfo = p.clienteId ? clientesById.get(p.clienteId) : void 0;
+			list.push({
+				pedido: p,
+				evalInfo,
+				clienteTelefone: cliInfo?.telefone || "",
+				lojaNome: lojaInfo?.nome || `Loja #${p.lojaId}`,
+				lojaCidade
+			});
+		}
+		return list.sort((a, b) => b.evalInfo.minutosParado - a.evalInfo.minutosParado);
+	}, [
+		data.pedidos,
+		nowMs,
+		lojasById,
+		clientesById,
+		lockedCity
+	]);
+	const recentRefundedOrders = (0, import_react.useMemo)(() => {
+		return data.pedidos.filter((p) => p.status === "REEMBOLSADO").sort((a, b) => Date.parse(b.reembolsadoEm || b.updatedAt) - Date.parse(a.reembolsadoEm || a.updatedAt)).slice(0, 3);
+	}, [data.pedidos]);
+	(0, import_react.useEffect)(() => {
+		if (!enableSideEffects || !isMainAdmin) return;
+		if (!stuckOrders.some((entry) => entry.evalInfo.precisaPersistirFlag)) return;
+		const now = Date.now();
+		if (now - lastSyncMsRef.current < 2e4) return;
+		lastSyncMsRef.current = now;
+		apiFetch("/api/adm/pedidos-travados/sync", { method: "POST" }).then(() => onRefresh()).catch(() => {});
+	}, [
+		enableSideEffects,
+		isMainAdmin,
+		stuckOrders,
+		apiFetch,
+		onRefresh
+	]);
+	(0, import_react.useEffect)(() => {
+		if (!enableSideEffects) return;
+		const newlyDetected = stuckOrders.filter((entry) => !alertedOrderIdsRef.current.has(entry.pedido.id));
+		if (newlyDetected.length === 0) return;
+		for (const entry of newlyDetected) alertedOrderIdsRef.current.add(entry.pedido.id);
+		if (!soundMuted) try {
+			playDriverAlertTest();
+		} catch {}
+		if (typeof window !== "undefined" && "Notification" in window) {
+			const first = newlyDetected[0];
+			const bodyText = `Pedido #${first.pedido.id} (${first.pedido.clienteNome}) · ${first.evalInfo.motivoLabel} · ${formatBRL(first.pedido.valorTotal)}`;
+			if (Notification.permission === "granted") try {
+				new Notification(`🚨 ${stuckOrders.length} pedido(s) pago(s) travado(s) no BTMFood`, { body: bodyText });
+			} catch {}
+		}
+	}, [stuckOrders, soundMuted]);
+	const handleAssignDriver = async (pedidoId) => {
+		if (!isMainAdmin) return;
+		const driverId = Number(selectedDriverByOrder[pedidoId] || 0);
+		if (!driverId) {
+			setErrorByOrder((prev) => ({
+				...prev,
+				[pedidoId]: "Selecione um entregador aprovado antes de atribuir."
+			}));
+			return;
+		}
+		setActionBusyId(pedidoId);
+		setErrorByOrder((prev) => ({
+			...prev,
+			[pedidoId]: ""
+		}));
+		try {
+			await apiFetch(`/api/adm/pedidos/${pedidoId}/atribuir-entregador`, {
+				method: "POST",
+				body: JSON.stringify({ entregadorId: driverId })
+			});
+			onNotify("ok", `Entregador atribuído manualmente ao pedido #${pedidoId}.`);
+			await onRefresh();
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : "Erro ao atribuir entregador.";
+			setErrorByOrder((prev) => ({
+				...prev,
+				[pedidoId]: msg
+			}));
+			onNotify("err", msg);
+		} finally {
+			setActionBusyId(null);
+		}
+	};
+	const handleCancelAndRefund = async (pedidoId) => {
+		if (!isMainAdmin) return;
+		setActionBusyId(pedidoId);
+		setErrorByOrder((prev) => ({
+			...prev,
+			[pedidoId]: ""
+		}));
+		try {
+			const res = await apiFetch(`/api/adm/pedidos/${pedidoId}/cancelar-reembolsar`, {
+				method: "POST",
+				body: JSON.stringify({
+					admNome,
+					motivo: "Cancelado e reembolsado pelo ADM (pedido pago travado)"
+				})
+			});
+			setConfirmRefundId(null);
+			onNotify("ok", `Pedido #${pedidoId} cancelado e reembolsado (${formatBRL(res.refundedAmount)}) · ID: ${res.refundId}${res.isSimulation ? " [SIMULAÇÃO]" : ""}`);
+			await onRefresh();
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : "Falha ao reembolsar no Mercado Pago. Alerta mantido.";
+			setErrorByOrder((prev) => ({
+				...prev,
+				[pedidoId]: msg
+			}));
+			onNotify("err", msg);
+		} finally {
+			setActionBusyId(null);
+		}
+	};
+	const handleMarkResolved = async (pedidoId) => {
+		if (!isMainAdmin) return;
+		setActionBusyId(pedidoId);
+		setErrorByOrder((prev) => ({
+			...prev,
+			[pedidoId]: ""
+		}));
+		try {
+			await apiFetch(`/api/adm/pedidos/${pedidoId}/marcar-resolvido`, { method: "POST" });
+			onNotify("ok", `Alerta do pedido #${pedidoId} marcado como resolvido.`);
+			await onRefresh();
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : "Erro ao marcar como resolvido.";
+			setErrorByOrder((prev) => ({
+				...prev,
+				[pedidoId]: msg
+			}));
+			onNotify("err", msg);
+		} finally {
+			setActionBusyId(null);
+		}
+	};
+	const handleSimulateStuckOrder = async (tipo) => {
+		if (!isMainAdmin) return;
+		setSimulating(true);
+		try {
+			const res = await apiFetch("/api/adm/pedidos-travados/simular", {
+				method: "POST",
+				body: JSON.stringify({ tipo })
+			});
+			setShowSimMenu(false);
+			onNotify("ok", `Simulação #${res.pedido.id} criada (${tipo === "LOJA_NAO_ACEITOU_10MIN" ? "Loja >10min" : "Sem entregador >15min"}) sem dinheiro real.`);
+			await onRefresh();
+		} catch (err) {
+			onNotify("err", err instanceof Error ? err.message : "Erro ao criar simulação de pedido travado.");
+		} finally {
+			setSimulating(false);
+		}
+	};
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+		className: "relative z-10 space-y-2.5",
+		children: stuckOrders.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			role: "alert",
+			className: "rounded-2xl border-2 border-red-600 bg-red-50 shadow-lg overflow-hidden",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "bg-red-600 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2.5",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-2.5 min-w-0",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0 animate-pulse",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldAlert, { className: "w-5 h-5 text-white" })
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "min-w-0",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-2 flex-wrap",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+									className: "text-sm sm:text-base font-black tracking-tight",
+									children: "REDE DE SEGURANÇA: PEDIDOS PAGOS TRAVADOS"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "px-2 py-0.5 rounded-full bg-white text-red-700 text-xs font-black",
+									children: [
+										stuckOrders.length,
+										" travado",
+										stuckOrders.length > 1 ? "s" : ""
+									]
+								})]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-[11px] sm:text-xs text-red-100 font-medium",
+								children: "Pedidos pagos parados há mais de 10 min na loja ou 15 min sem entregador. Resolva ou reembolse sem excluir o pedido."
+							})]
+						})]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-2 flex-wrap",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => setSoundMuted((v) => !v),
+							className: "h-8 px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer",
+							title: soundMuted ? "Reativar som de alerta" : "Silenciar som de alerta",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Volume2, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: soundMuted ? "Som mudo" : "Alerta sonoro" })]
+						}), isMainAdmin && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => setShowSimMenu((v) => !v),
+							className: "h-8 px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FlaskConical, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Simular teste" })]
+						})]
+					})]
+				}),
+				showSimMenu && isMainAdmin && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "px-4 py-2.5 bg-red-100/80 border-b border-red-200 flex flex-wrap items-center justify-between gap-2 text-xs",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						className: "font-bold text-red-900",
+						children: "Criar simulação de pedido pago travado (sem dinheiro real):"
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-2 flex-wrap",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							disabled: simulating,
+							onClick: () => void handleSimulateStuckOrder("LOJA_NAO_ACEITOU_10MIN"),
+							className: "h-8 px-3 rounded-lg bg-red-700 hover:bg-red-800 text-white font-extrabold text-[11px] cursor-pointer disabled:opacity-50",
+							children: simulating ? "Criando..." : "Simular: Loja não aceitou (>10 min)"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							disabled: simulating,
+							onClick: () => void handleSimulateStuckOrder("SEM_ENTREGADOR_15MIN"),
+							className: "h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-[11px] cursor-pointer disabled:opacity-50",
+							children: simulating ? "Criando..." : "Simular: Sem entregador (>15 min)"
+						})]
+					})]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "p-3 sm:p-4 space-y-3",
+					children: stuckOrders.map(({ pedido: p, evalInfo, clienteTelefone, lojaNome, lojaCidade }) => {
+						const isBusy = actionBusyId === p.id;
+						const waHref = buildWhatsAppHref(clienteTelefone, p.id, p.clienteNome);
+						const errMsg = errorByOrder[p.id] || "";
+						const isConfirmingRefund = confirmRefundId === p.id;
+						return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "rounded-xl bg-white border-2 border-red-300 p-3.5 shadow-xs space-y-3",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex flex-wrap items-start justify-between gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "space-y-1 min-w-0",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-2 flex-wrap",
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+													className: "font-mono font-black text-base text-red-700",
+													children: ["Pedido #", p.id]
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+													className: "px-2 py-0.5 rounded-md bg-red-600 text-white text-[11px] font-black inline-flex items-center gap-1",
+													children: [
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: "w-3 h-3" }),
+														"Parado há ",
+														formatStuckDuration(evalInfo.minutosParado)
+													]
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold",
+													children: formatOrderStatusLabel(p.status, p)
+												}),
+												p.isSimulacaoTeste && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "px-2 py-0.5 rounded-md bg-purple-100 text-purple-900 border border-purple-300 text-[10px] font-black uppercase",
+													children: "Simulação Teste (sem dinheiro real)"
+												})
+											]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+											className: "text-xs font-extrabold text-red-800 flex items-center gap-1.5",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "w-3.5 h-3.5 shrink-0 text-red-600" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: evalInfo.motivoLabel })]
+										})]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "text-right shrink-0",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: "text-base font-black text-slate-900 font-mono",
+											children: formatBRL(p.valorTotal)
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+											className: "text-[11px] font-bold text-slate-600",
+											children: [
+												p.formaPagamento,
+												" · Pago ",
+												p.mpPaymentId ? `· MP #${p.mpPaymentId}` : ""
+											]
+										})]
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs bg-red-50/60 border border-red-200 rounded-lg p-2.5",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-start gap-2 min-w-0",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(User, { className: "w-4 h-4 text-red-600 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "min-w-0",
+												children: [
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+														className: "text-[10px] font-bold uppercase text-slate-500",
+														children: "Cliente"
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+														className: "font-extrabold text-slate-900 truncate",
+														children: p.clienteNome
+													}),
+													clienteTelefone ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex items-center gap-2 mt-1 flex-wrap",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+															href: `tel:${onlyDigits(clienteTelefone)}`,
+															className: "inline-flex items-center gap-1 text-[11px] font-bold text-slate-800 hover:underline",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Phone, { className: "w-3 h-3 text-slate-600" }), clienteTelefone]
+														}), waHref && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
+															href: waHref,
+															target: "_blank",
+															rel: "noopener noreferrer",
+															className: "inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MessageCircle, { className: "w-3 h-3" }), "WhatsApp"]
+														})]
+													}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+														className: "text-[11px] text-slate-500",
+														children: "Telefone não cadastrado"
+													})
+												]
+											})]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-start gap-2 min-w-0",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Store, { className: "w-4 h-4 text-red-600 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "min-w-0",
+												children: [
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+														className: "text-[10px] font-bold uppercase text-slate-500",
+														children: "Loja"
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+														className: "font-extrabold text-slate-900 truncate",
+														children: lojaNome
+													}),
+													lojaCidade && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+														className: "text-[11px] text-slate-600 truncate",
+														children: lojaCidade
+													})
+												]
+											})]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "min-w-0",
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+													className: "text-[10px] font-bold uppercase text-slate-500",
+													children: "Detalhes"
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+													className: "text-[11px] text-slate-700 truncate",
+													title: p.enderecoEntrega,
+													children: p.enderecoEntrega
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+													className: "text-[10px] text-slate-500 mt-0.5",
+													children: ["Pago/criado: ", formatDateTime(p.pagoEm || p.createdAt)]
+												})
+											]
+										})
+									]
+								}),
+								errMsg && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "rounded-lg bg-red-100 border border-red-400 px-3 py-2 text-xs font-bold text-red-900",
+									children: ["Erro: ", errMsg]
+								}),
+								isMainAdmin ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "pt-1 border-t border-red-100 space-y-2",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex flex-wrap items-center gap-2",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", {
+												"aria-label": `Selecionar entregador para pedido #${p.id}`,
+												value: selectedDriverByOrder[p.id] ?? "",
+												onChange: (e) => setSelectedDriverByOrder((prev) => ({
+													...prev,
+													[p.id]: e.target.value
+												})),
+												disabled: isBusy,
+												className: "h-9 flex-1 min-w-[190px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-900",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+													value: "",
+													children: "Selecionar entregador aprovado..."
+												}), eligibleDrivers.map((ent) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("option", {
+													value: String(ent.id),
+													children: [
+														ent.nome,
+														" (",
+														ent.status === "LIVRE" && ent.disponivel ? "Livre" : ent.status,
+														ent.cidade ? ` · ${ent.cidade}` : "",
+														")"
+													]
+												}, ent.id))]
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+												type: "button",
+												disabled: isBusy,
+												onClick: () => void handleAssignDriver(p.id),
+												className: "h-9 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Motorbike, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Atribuir entregador manualmente" })]
+											}),
+											!isConfirmingRefund ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+												type: "button",
+												disabled: isBusy,
+												onClick: () => setConfirmRefundId(p.id),
+												className: "h-9 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Cancelar e reembolsar" })]
+											}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "flex items-center gap-1.5 bg-red-100 border border-red-400 rounded-lg px-2 py-1",
+												children: [
+													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+														className: "text-[11px] font-black text-red-900",
+														children: [
+															"Confirmar reembolso ",
+															formatBRL(p.valorTotal),
+															"?"
+														]
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+														type: "button",
+														disabled: isBusy,
+														onClick: () => void handleCancelAndRefund(p.id),
+														className: "h-7 px-2.5 rounded-md bg-red-700 hover:bg-red-800 text-white text-[11px] font-black cursor-pointer disabled:opacity-50",
+														children: isBusy ? "Reembolsando..." : "Sim, reembolsar"
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+														type: "button",
+														disabled: isBusy,
+														onClick: () => setConfirmRefundId(null),
+														className: "h-7 px-2 rounded-md bg-white border border-slate-300 text-slate-700 text-[11px] font-bold cursor-pointer",
+														children: "Voltar"
+													})
+												]
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+												type: "button",
+												disabled: isBusy,
+												onClick: () => void handleMarkResolved(p.id),
+												className: "h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Marcar como resolvido" })]
+											})
+										]
+									})
+								}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "text-[11px] font-bold text-red-700",
+									children: "Somente o ADM principal pode atribuir entregador manualmente, reembolsar ou resolver este alerta."
+								})
+							]
+						}, `stuck-${p.id}`);
+					})
+				})
+			]
+		}) : isMainAdmin && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "rounded-xl border border-emerald-200 bg-white px-3.5 py-2 shadow-2xs flex flex-wrap items-center justify-between gap-2 text-xs",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex items-center gap-2 min-w-0",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-4 h-4 text-emerald-600 shrink-0" }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "font-extrabold text-slate-800",
+							children: "Rede de Segurança ativa:"
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "text-emerald-700 font-bold",
+							children: "0 pedidos pagos travados"
+						}),
+						recentRefundedOrders.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: "hidden sm:inline text-slate-500 font-medium",
+							children: [
+								"· Último reembolso: #",
+								recentRefundedOrders[0].id,
+								" (",
+								formatBRL(recentRefundedOrders[0].reembolsoValor || recentRefundedOrders[0].valorTotal),
+								")"
+							]
+						})
+					]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex items-center gap-1.5 flex-wrap",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: () => setShowSimMenu((v) => !v),
+						className: "h-7 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FlaskConical, { className: "w-3.5 h-3.5 text-[#FF6A00]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Simular pedido travado (teste)" })]
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						onClick: () => {
+							setNowMs(Date.now());
+							onRefresh();
+						},
+						className: "h-7 w-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 inline-flex items-center justify-center cursor-pointer",
+						title: "Verificar agora",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: "w-3.5 h-3.5" })
+					})]
+				}),
+				showSimMenu && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "w-full pt-2 mt-1 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						className: "text-[11px] text-slate-600 font-semibold",
+						children: "Cria um pedido pago fictício atrasado para testar o alerta, atribuição e reembolso sem dinheiro real:"
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center gap-2 flex-wrap",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							disabled: simulating,
+							onClick: () => void handleSimulateStuckOrder("LOJA_NAO_ACEITOU_10MIN"),
+							className: "h-8 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(BellRing, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: simulating ? "Criando..." : "Simular: Loja não aceitou (>10 min)" })]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							disabled: simulating,
+							onClick: () => void handleSimulateStuckOrder("SEM_ENTREGADOR_15MIN"),
+							className: "h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Motorbike, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: simulating ? "Criando..." : "Simular: Sem entregador (>15 min)" })]
+						})]
+					})]
+				})
+			]
+		})
 	});
 };
 // src/components/adm/AdmSpecialCouponsTab.tsx
@@ -16269,6 +16842,16 @@ var AdmApp = ({ data, busy, admNome, customSession, apiFetch, menuSignal, autoMo
 								className: "bg-[#FFF4EC]/92 backdrop-blur-md border border-[#FF6A00]/40 rounded-xl px-3.5 py-2.5 flex items-center gap-2 text-xs text-slate-900 shadow-sm",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Lock, { className: "w-4 h-4 text-[#FF6A00] shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", { children: ["Cidade travada: ", lockedCity.toUpperCase()] }) })]
 							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AdmStuckOrdersSafetyNet, {
+								data,
+								isMainAdmin,
+								admNome,
+								lockedCity,
+								apiFetch,
+								onRefresh,
+								onNotify,
+								enableSideEffects: false
+							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("nav", {
 								"aria-label": "Abas do ADM",
 								className: "grid grid-cols-2 gap-3",
@@ -16411,6 +16994,19 @@ var AdmApp = ({ data, busy, admNome, customSession, apiFetch, menuSignal, autoMo
 									})]
 								})
 							]
+						})
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: marketingHubOpen && allowedMarketingTabs.length > 0 ? "px-4 pt-3 sm:px-6" : "",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AdmStuckOrdersSafetyNet, {
+							data,
+							isMainAdmin,
+							admNome,
+							lockedCity,
+							apiFetch,
+							onRefresh,
+							onNotify,
+							enableSideEffects: true
 						})
 					}),
 					isSocio && lockedCity && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {

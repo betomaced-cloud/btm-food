@@ -52,6 +52,7 @@ import {
   getMercadoPagoPayment,
   isValidMercadoPagoPaymentId,
   maskMercadoPagoToken,
+  refundMercadoPagoPayment,
   resolveFormaPagamentoFromMercadoPago,
   translateMercadoPagoRejection,
 } from '../lib/mercadopago.ts';
@@ -7132,6 +7133,70 @@ export async function checkDirectMercadoPagoPixStatus(
       statusRes.paymentMethodId
     ),
     mode: mpCreds.mode,
+  };
+}
+
+export async function refundDirectMercadoPagoPaymentForAdm(input: {
+  mpPaymentId: string;
+  idempotencyKey: string;
+  amount?: number;
+  modo?: MercadoPagoMode;
+  pedidoId?: number;
+  admNome?: string;
+}): Promise<{
+  refundId: string;
+  mpPaymentId: string;
+  status: string;
+  amount: number;
+  dateCreated: string | null;
+  mode: MercadoPagoMode;
+}> {
+  const cleanId = String(input.mpPaymentId ?? '').trim();
+  if (!isValidMercadoPagoPaymentId(cleanId)) {
+    throw new ValidationError(
+      'ID de pagamento do Mercado Pago inválido para reembolso.'
+    );
+  }
+  const cleanIdem = String(input.idempotencyKey ?? '').trim().slice(0, 128);
+  if (cleanIdem.length < 8) {
+    throw new ValidationError(
+      'Chave de idempotência obrigatória para garantir reembolso único.'
+    );
+  }
+
+  let token = '';
+  let resolvedMode: MercadoPagoMode = 'TESTE';
+  if (input.modo === 'REAL' || input.modo === 'TESTE') {
+    const cfg = await getMercadoPagoRuntimeConfig();
+    resolvedMode = input.modo;
+    token = input.modo === 'REAL' ? cfg.prodToken : cfg.testToken;
+    if (!token) {
+      throw new ValidationError(
+        input.modo === 'REAL'
+          ? 'Access Token PRODUÇÃO do Mercado Pago não configurado para processar este reembolso.'
+          : 'Access Token TESTE do Mercado Pago não configurado para processar este reembolso.'
+      );
+    }
+  } else {
+    const mpCreds = await resolveActiveMercadoPagoCredentials();
+    resolvedMode = mpCreds.mode;
+    token = mpCreds.activeToken;
+  }
+
+  const refund = await refundMercadoPagoPayment({
+    accessToken: token,
+    mpPaymentId: cleanId,
+    idempotencyKey: cleanIdem,
+    amount: input.amount,
+  });
+
+  return {
+    refundId: refund.refundId,
+    mpPaymentId: refund.mpPaymentId,
+    status: refund.status,
+    amount: refund.amount,
+    dateCreated: refund.dateCreated,
+    mode: resolvedMode,
   };
 }
 

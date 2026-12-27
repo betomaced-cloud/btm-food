@@ -1,8 +1,8 @@
 import "./rolldown-runtime-BtDSRbSq.js";
-import { Hn as ArrowLeft, Kn as require_react, Mn as Bot, r as X } from "./vendor-icons-B-B6KGMu.js";
-import { vt as isAiStudioEditMode } from "./vite-entry-BQrohZet.js";
-import { t as SupportRobotChat } from "./SupportRobotChat-CcIb1Acd.js";
-import { t as require_jsx_runtime } from "./vendor-react-B3BQJ535.js";
+import { Nn as Bot, Un as ArrowLeft, qn as require_react, r as X } from "./vendor-icons-C22ODnrE.js";
+import { vt as isAiStudioEditMode } from "./vite-entry-Dy2CB015.js";
+import { t as SupportRobotChat } from "./SupportRobotChat-trVyh5Zl.js";
+import { t as require_jsx_runtime } from "./vendor-react-I4KUfcD_.js";
 require_react();
 var import_jsx_runtime = require_jsx_runtime();
 var SupportModal = ({ open, onClose, origem, defaultNome, userContext, myTickets = [], onSubmit }) => {

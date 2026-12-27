@@ -1,16 +1,16 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
-import { $t as CreditCard, An as Briefcase, B as RotateCcw, Cn as Check, D as Sun, E as Tag, Ft as Gift, G as QrCode, Hn as ArrowLeft, Ht as Eye, In as Banknote, Kn as require_react, L as Search, Lt as Flame, M as ShoppingBag, Mn as Bot, Nn as Bike, O as Store, Q as Package, R as Scale, Rt as Flag, S as Trash2, Tn as Camera, Ut as EyeOff, V as RefreshCw, X as Pencil, _n as CircleAlert, _t as Lock, b as TriangleAlert, bt as LocateFixed, d as Volume2, dt as Maximize2, en as CornerUpRight, et as Navigation, gn as CircleCheck, ht as Mail, i as Wrench, it as Minimize2, jn as Box, k as Star, kt as House, l as Wallet, nn as Copy, nt as Moon, on as CloudRain, pt as MapPin, q as Plus, r as X, rn as Compass, rt as Minus, tn as CornerUpLeft, u as VolumeX, un as Clock, xn as ChevronDown, xt as LoaderCircle, zn as ArrowUp } from "./vendor-icons-B-B6KGMu.js";
-import { t as ClienteAvatar } from "./ClienteAvatar-B_3KZdsG.js";
-import { t as QRCodeSVG } from "./esm-BikYdzeE.js";
-import { $ as fetchFreshClienteSaldoFromFirestore, B as dish_pizza_artesanal_1796686874431_default, E as ClientFoodCarousel, F as dish_churrasquinho_espetinho_1796949514421_default, H as dish_moqueca_capixaba_1796686872120_default, I as dish_coxinha_brasileira_1796949513791_default, It as ADMIN_EMAIL_LOCKED_MSG, J as useAuth, L as dish_bebidas_geladas_1796949512176_default, Lt as isProtectedAdminEmailAccount, R as dish_comida_japonesa_1796686877205_default, Rt as isProtectedAdminEmailSync, V as dish_torta_capixaba_1796686875542_default, at as EMPTY_MAINTENANCE_CONFIG, dt as getCachedStoreRouteDistance, et as isPortalScopedAuthEmail, f as AddressPinMap, ft as isValidRouteCoord, g as WeatherResponsibilityWarningBox, lt as resolveMaintenanceForLocation, p as CepAddressInput, st as isOrderInProgressStatus, ut as fetchStoreRouteDistances, v as PasswordInput, vt as isAiStudioEditMode, z as dish_acai_bowl_1796686875791_default } from "./vite-entry-BQrohZet.js";
-import { Ct as fromCents, Dn as parseGfoodPlatformRules, Dt as getDeliveryAutoConfirmRemainingMs, Jt as isDeliveryAutoConfirmedByApp, Kt as haversineKm, Mn as stripDocumentDigits, Mt as getEffectiveLojaCoverageKm, Nn as toCents, Pt as getMaxCardInstallmentsForAmount, Qt as isOrderRatedByCustomer, St as formatWeightKg, Tt as getAvailableDriversForStore, Un as isLegacyStorePlaceholderCoords, Vt as getPlatformPixConfig, Wn as isValidNonZeroCoords, Yt as isDeliveryCategory, Z as areSameCity, Zt as isFarmaciaCategory, at as canClienteCancelPedido, bn as parseCaixaAjusteFinanceiro, bt as formatOrderStatusLabel, cn as isValidCpf, d as BTMFOOD_LOGO_URL, fn as maskCpf, ft as evaluateOrderWeightRules, lt as computeCardInstallmentDetails, nt as calculateCustomerStoreFreight, o as BLOCKED_DELIVERED_CANCEL_LOG, pt as formatBRL, r as ALEGRE_ES_CENTER, sn as isSupermercadoCategory, un as isValidEmail, vt as formatDateTime, wn as parseDeliveryPricingRules, x as CARD_INSTALLMENT_RATES } from "./btm-Dd4n1kKs.js";
+import { B as RotateCcw, Bn as ArrowUp, D as Sun, E as Tag, En as Camera, Ft as Gift, G as QrCode, L as Search, Ln as Banknote, M as ShoppingBag, Mn as Box, Nn as Bot, O as Store, Pn as Bike, Q as Package, R as Scale, Rt as Flame, S as Trash2, Sn as ChevronDown, Un as ArrowLeft, Ut as Eye, V as RefreshCw, Wt as EyeOff, X as Pencil, _n as CircleCheck, _t as Lock, b as TriangleAlert, bt as LocateFixed, d as Volume2, dn as Clock, dt as Maximize2, en as CreditCard, et as Navigation, ht as Mail, i as Wrench, in as Compass, it as Minimize2, jn as Briefcase, k as Star, kt as House, l as Wallet, nn as CornerUpLeft, nt as Moon, pt as MapPin, q as Plus, qn as require_react, r as X, rn as Copy, rt as Minus, sn as CloudRain, tn as CornerUpRight, u as VolumeX, vn as CircleAlert, wn as Check, xt as LoaderCircle, zt as Flag } from "./vendor-icons-C22ODnrE.js";
+import { t as ClienteAvatar } from "./ClienteAvatar-iWqhr0A4.js";
+import { t as QRCodeSVG } from "./esm-biKBF_Y2.js";
+import { $ as fetchFreshClienteSaldoFromFirestore, B as dish_pizza_artesanal_1796686874431_default, E as ClientFoodCarousel, F as dish_churrasquinho_espetinho_1796949514421_default, H as dish_moqueca_capixaba_1796686872120_default, I as dish_coxinha_brasileira_1796949513791_default, It as ADMIN_EMAIL_LOCKED_MSG, J as useAuth, L as dish_bebidas_geladas_1796949512176_default, Lt as isProtectedAdminEmailAccount, R as dish_comida_japonesa_1796686877205_default, Rt as isProtectedAdminEmailSync, V as dish_torta_capixaba_1796686875542_default, at as EMPTY_MAINTENANCE_CONFIG, dt as getCachedStoreRouteDistance, et as isPortalScopedAuthEmail, f as AddressPinMap, ft as isValidRouteCoord, g as WeatherResponsibilityWarningBox, lt as resolveMaintenanceForLocation, p as CepAddressInput, st as isOrderInProgressStatus, ut as fetchStoreRouteDistances, v as PasswordInput, vt as isAiStudioEditMode, z as dish_acai_bowl_1796686875791_default } from "./vite-entry-Dy2CB015.js";
+import { $t as isFarmaciaCategory, Dt as getAvailableDriversForStore, En as parseDeliveryPricingRules, Fn as toCents, Gn as isLegacyStorePlaceholderCoords, It as getMaxCardInstallmentsForAmount, Jt as haversineKm, Kn as isValidNonZeroCoords, Pn as stripDocumentDigits, Pt as getEffectiveLojaCoverageKm, Sn as parseCaixaAjusteFinanceiro, Tt as fromCents, Ut as getPlatformPixConfig, Xt as isDeliveryAutoConfirmedByApp, Z as areSameCity, Zt as isDeliveryCategory, at as canClienteCancelPedido, d as BTMFOOD_LOGO_URL, en as isOrderRatedByCustomer, fn as isValidEmail, ft as evaluateOrderWeightRules, kn as parseGfoodPlatformRules, kt as getDeliveryAutoConfirmRemainingMs, ln as isSupermercadoCategory, lt as computeCardInstallmentDetails, mn as maskCpf, mt as formatBRL, nt as calculateCustomerStoreFreight, o as BLOCKED_DELIVERED_CANCEL_LOG, pt as evaluatePedidoTravado, r as ALEGRE_ES_CENTER, un as isValidCpf, wt as formatWeightKg, x as CARD_INSTALLMENT_RATES, xt as formatOrderStatusLabel, yt as formatDateTime } from "./btm-C1X9M5Ey.js";
 import { o as auth } from "./firebase-BUy6QGqZ.js";
-import { t as require_jsx_runtime } from "./vendor-react-B3BQJ535.js";
-import { b as Zp, h as registerBtmMapProtocols, i as buildBtmMapStyle, l as formatManeuverDistance, m as prepareMapLibreWorker, s as fetchOrLoadCachedRoute, u as getSavedDriverMapTheme, v as saveDriverMapTheme, x as aA, y as Hk } from "./offline-map-packs-D8cHgnsq.js";
+import { t as require_jsx_runtime } from "./vendor-react-I4KUfcD_.js";
+import { b as Zp, h as registerBtmMapProtocols, i as buildBtmMapStyle, l as formatManeuverDistance, m as prepareMapLibreWorker, s as fetchOrLoadCachedRoute, u as getSavedDriverMapTheme, v as saveDriverMapTheme, x as aA, y as Hk } from "./offline-map-packs-CQvdGgnt.js";
 /* empty css                     */
 import { d as speakFemaleGpsInstruction, m as stopGpsVoiceSpeech, n as buildNavigationVoicePhrase, o as preloadFemaleGpsVoices } from "./gps-voice-navigation-CKJ8yZ15.js";
-import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-DRveWQAv.js";
-import { t as SupportRobotChat } from "./SupportRobotChat-CcIb1Acd.js";
+import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-DDe-Vw1g.js";
+import { t as SupportRobotChat } from "./SupportRobotChat-trVyh5Zl.js";
 // src/assets/images/store_acai_hero_1795286544887.jpg
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var store_acai_hero_1795286544887_default = "/assets/store_acai_hero_1795286544887-COV5E9OK.jpg";
@@ -4921,7 +4921,7 @@ var ClienteApp = ({ data, busy, userEmail, userName, userPhotoUrl = "", maintena
 							})]
 						}),
 						(() => {
-							const isHistoryStatus = (status) => status === "ENTREGUE" || status === "CANCELADO" || status === "DEVOLVIDO" || status === "NAO_DEVOLVIDO";
+							const isHistoryStatus = (status) => status === "ENTREGUE" || status === "CANCELADO" || status === "REEMBOLSADO" || status === "DEVOLVIDO" || status === "NAO_DEVOLVIDO";
 							const activeClientOrders = clientOrders.filter((p) => !isHistoryStatus(p.status));
 							const historyClientOrders = clientOrders.filter((p) => isHistoryStatus(p.status));
 							if (clientOrders.length === 0) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -4965,6 +4965,17 @@ var ClienteApp = ({ data, busy, userEmail, userName, userPhotoUrl = "", maintena
 													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 														className: `text-xs font-bold px-2.5 py-1 rounded-lg ${p.status === "AGUARDANDO_CONFIRMACAO" || isRetiradaAguardandoLoja || p.status === "EM_ENTREGA" && p.entregadorOrigem !== "PROPRIO" && !p.coletadoLojaEm ? "bg-amber-50 text-amber-800 border border-amber-200" : isRetiradaPedido && p.status === "PRONTO" ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-[#FFF0E6] text-[#FF6A00]"}`,
 														children: formatOrderStatusLabel(p.status, p)
+													})]
+												}),
+												evaluatePedidoTravado(p).isTravado && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													role: "status",
+													className: "bg-amber-50 border-2 border-amber-400 rounded-xl px-3.5 py-3 text-xs text-amber-950 space-y-1",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+														className: "font-extrabold text-amber-900",
+														children: "Seu pedido está pago e estamos resolvendo a entrega"
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+														className: "text-[11px] text-amber-800 leading-relaxed",
+														children: "Nossa equipe já foi avisada automaticamente para destravar sua entrega ou providenciar o reembolso integral."
 													})]
 												}),
 												p.isBrindeBtm && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -5344,7 +5355,7 @@ var ClienteApp = ({ data, busy, userEmail, userName, userPhotoUrl = "", maintena
 															className: "text-xs sm:text-sm font-bold text-neutral-900 truncate min-w-0",
 															children: orderNameSummary
 														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-															className: `text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 ${p.status === "ENTREGUE" ? "bg-emerald-50 text-emerald-700" : p.status === "DEVOLVIDO" ? "bg-amber-50 text-amber-800 border border-amber-200" : p.status === "NAO_DEVOLVIDO" || p.status === "CANCELADO" ? "bg-red-50 text-red-700 border border-red-200" : "bg-[#FFF0E6] text-[#FF6A00]"}`,
+															className: `text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 ${p.status === "ENTREGUE" ? "bg-emerald-50 text-emerald-700" : p.status === "REEMBOLSADO" ? "bg-emerald-50 text-emerald-800 border border-emerald-300" : p.status === "DEVOLVIDO" ? "bg-amber-50 text-amber-800 border border-amber-200" : p.status === "NAO_DEVOLVIDO" || p.status === "CANCELADO" ? "bg-red-50 text-red-700 border border-red-200" : "bg-[#FFF0E6] text-[#FF6A00]"}`,
 															children: formatOrderStatusLabel(p.status, p)
 														})]
 													}),
@@ -5369,6 +5380,23 @@ var ClienteApp = ({ data, busy, userEmail, userName, userPhotoUrl = "", maintena
 														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 															className: "font-mono-num font-bold text-xs text-neutral-700 shrink-0",
 															children: p.isBrindeBtm ? "🎁 Brinde BTM · R$ 0,00" : formatBRL(p.valorTotal)
+														})]
+													}),
+													p.status === "REEMBOLSADO" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "rounded-lg bg-emerald-50 border border-emerald-300 px-3 py-2 text-[11px] text-emerald-950 space-y-0.5",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+															className: "font-extrabold text-emerald-900",
+															children: "Pedido cancelado e valor reembolsado para a mesma forma de pagamento"
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+															className: "font-bold text-emerald-800",
+															children: [
+																"Valor reembolsado:",
+																" ",
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "font-mono-num",
+																	children: formatBRL(p.reembolsoValor || p.valorTotal)
+																})
+															]
 														})]
 													}),
 													isDelivered && !isConfirmedOrAuto && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {

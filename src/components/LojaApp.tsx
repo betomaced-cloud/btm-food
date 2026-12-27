@@ -1460,6 +1460,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         Number(p.lojaId) === targetLojaId &&
         p.status !== 'AGUARDANDO_CONFIRMACAO' &&
         (p.status === 'CANCELADO' ||
+          p.status === 'REEMBOLSADO' ||
           p.status === 'DEVOLVIDO' ||
           p.status === 'NAO_DEVOLVIDO' ||
           isPedidoConfirmedPaid(p))
@@ -2677,6 +2678,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           !p.coletadoLojaEm &&
           p.status !== 'ENTREGUE' &&
           p.status !== 'CANCELADO' &&
+          p.status !== 'REEMBOLSADO' &&
           p.status !== 'DEVOLVIDO' &&
           p.status !== 'NAO_DEVOLVIDO'
       ),
@@ -2689,6 +2691,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         (p) =>
           p.status !== 'ENTREGUE' &&
           p.status !== 'CANCELADO' &&
+          p.status !== 'REEMBOLSADO' &&
           p.status !== 'DEVOLVIDO' &&
           p.status !== 'NAO_DEVOLVIDO'
       ),
@@ -2730,7 +2733,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           found.status === 'AGUARDANDO_ENTREGADOR' ||
           found.status === 'EM_ENTREGA' ||
           found.status === 'ENTREGUE' ||
-          found.status === 'CANCELADO'
+          found.status === 'CANCELADO' ||
+          found.status === 'REEMBOLSADO'
         ) {
           delete next[pid];
           changed = true;
@@ -2836,6 +2840,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
         if (
           p.status === 'ENTREGUE' ||
           p.status === 'CANCELADO' ||
+          p.status === 'REEMBOLSADO' ||
           p.status === 'DEVOLVIDO' ||
           p.status === 'NAO_DEVOLVIDO'
         ) {
@@ -7064,6 +7069,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               const validPedidos = lojaPedidos.filter(
                 (p) =>
                   p.status !== 'CANCELADO' &&
+                  p.status !== 'REEMBOLSADO' &&
                   p.status !== 'DEVOLVIDO' &&
                   p.status !== 'NAO_DEVOLVIDO' &&
                   isPedidoConfirmedPaid(p)
@@ -7538,19 +7544,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                 ? 'Aceitando...'
                                 : 'ACEITAR PEDIDO (RETIRADA - SEM TAXA)'}
                             </button>
-
-                            <button
-                              type="button"
-                              disabled={Boolean(orderBusyById[p.id])}
-                              onClick={() =>
-                                void runOrderAction(p.id, 'Rejeitar pedido', () =>
-                                  onUpdatePedidoStatus(p.id, 'CANCELADO')
-                                )
-                              }
-                              className="w-full sm:w-auto h-11 px-4 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-                            >
-                              Rejeitar Pedido
-                            </button>
                           </div>
                         ) : (
                           <div className="flex flex-col sm:flex-row sm:items-center gap-2">
@@ -7575,19 +7568,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               {orderBusyById[p.id]
                                 ? 'Aceitando...'
                                 : 'ACEITAR PEDIDO'}
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={Boolean(orderBusyById[p.id])}
-                              onClick={() =>
-                                void runOrderAction(p.id, 'Rejeitar pedido', () =>
-                                  onUpdatePedidoStatus(p.id, 'CANCELADO')
-                                )
-                              }
-                              className="w-full sm:w-auto h-11 px-4 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-                            >
-                              Rejeitar Pedido
                             </button>
                           </div>
                         )}
@@ -7800,27 +7780,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                 )}
                               </button>
                             )}
-                            <button
-                              type="button"
-                              disabled={Boolean(orderBusyById[p.id])}
-                              onClick={() =>
-                                void runOrderAction(p.id, 'Cancelar pedido', () =>
-                                  onUpdatePedidoStatus(p.id, 'CANCELADO')
-                                )
-                              }
-                              className="w-full sm:w-auto h-11 px-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
-                            >
-                              Cancelar
-                            </button>
-                            <button
-                              type="button"
-                              disabled={Boolean(orderBusyById[p.id])}
-                              onClick={() => setDeleteConfirmPedido(p)}
-                              className="w-full sm:w-auto h-11 px-4 rounded-xl bg-[#FFF0E6] border border-[#FF6A00]/30 text-[#FF6A00] hover:bg-[#FFE3D1] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
-                            >
-                              <Trash2 className="w-4 h-4 shrink-0" />
-                              Excluir
-                            </button>
                           </div>
                         ) : (
                           <div
@@ -8350,36 +8309,6 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                 : 'Entregador indo buscar na loja'}
                             </span>
                           )}
-
-                          {(p.status === 'PRONTO' ||
-                            p.status === 'AGUARDANDO_ENTREGADOR' ||
-                            (p.status === 'EM_ENTREGA' && isProprio)) &&
-                            !isPedidoLockedByAppDriver(p) && (
-                            <button
-                              type="button"
-                              disabled={Boolean(orderBusyById[p.id])}
-                              onClick={() =>
-                                void runOrderAction(p.id, 'Cancelar pedido', () =>
-                                  onUpdatePedidoStatus(p.id, 'CANCELADO')
-                                )
-                              }
-                              className="h-9 px-3 rounded-lg bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold disabled:opacity-50"
-                            >
-                              Cancelar
-                            </button>
-                          )}
-
-                          {!isPedidoLockedByAppDriver(p) && (
-                            <button
-                              type="button"
-                              disabled={Boolean(orderBusyById[p.id])}
-                              onClick={() => setDeleteConfirmPedido(p)}
-                              className="h-9 px-3 rounded-lg bg-[#FFF0E6] border border-[#FF6A00]/30 text-[#FF6A00] hover:bg-[#FFE3D1] text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              Excluir
-                            </button>
-                          )}
                       </div>
 
                       {renderOrderActionError(p.id)}
@@ -8388,6 +8317,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         !p.coletadoLojaEm &&
                         p.status !== 'ENTREGUE' &&
                         p.status !== 'CANCELADO' &&
+                        p.status !== 'REEMBOLSADO' &&
                         calculateStoreWaitFee(p.chegouLojaEm, dispatchNowMs).overFreeLimit && (
                           <div className="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs font-extrabold text-amber-900 flex items-center gap-2">
                             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />

@@ -1,12 +1,12 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
-import { $ as PackageCheck, B as RotateCcw, Cn as Check, D as Sun, E as Tag, Et as Image$1, Fn as BellRing, Hn as ArrowLeft, In as Banknote, Kn as require_react, L as Search, M as ShoppingBag, N as ShieldCheck, Nn as Bike, O as Store, On as Building2, Qt as Crop, R as Scale, S as Trash2, Sn as ChefHat, St as Link2, T as Thermometer, Tn as Camera, Un as ArrowLeftRight, V as RefreshCw, X as Pencil, Xt as Delete, Y as Phone, _t as Lock, a as Wind, an as CloudSun, b as TriangleAlert, cn as CloudFog, ct as MessageCircle, gn as CircleCheck, gt as LogOut, hn as CirclePause, i as Wrench, in as Cloud, l as Wallet, ln as CloudDrizzle, mn as CirclePlay, n as ZoomIn, on as CloudRain, p as UtensilsCrossed, pn as CirclePlus, pt as MapPin, q as Plus, qt as Droplets, r as X, rt as Minus, s as WifiOff, sn as CloudLightning, t as ZoomOut, un as Clock, wt as KeyRound, xn as ChevronDown, xt as LoaderCircle, yn as ChevronRight } from "./vendor-icons-B-B6KGMu.js";
-import { d as require_react_dom } from "./vendor-maps-Dv6Bfzvf.js";
-import { n as isNativeCameraAvailable, t as captureNativePhoto } from "./native-camera-ZUVVk81H.js";
-import { Et as closeLojaNowFirestore, Lt as isProtectedAdminEmailAccount, Ot as resolveLojaDocId, Rt as isProtectedAdminEmailSync, a as unlockLojaBellAudio, at as EMPTY_MAINTENANCE_CONFIG, f as AddressPinMap, g as WeatherResponsibilityWarningBox, h as OrderClimaProofCard, i as stopLojaOrderBellAlert, kt as syncLojaInactivityDeadlineKeepalive, lt as resolveMaintenanceForLocation, m as geocodeBrazilianAddressClient, p as CepAddressInput, r as requestLojaNotificationPermission, st as isOrderInProgressStatus, t as getLojaNotificationPermission, v as PasswordInput, w as useMobileFullscreenOverlay } from "./vite-entry-BQrohZet.js";
-import { t as require_jsx_runtime } from "./vendor-react-B3BQJ535.js";
-import { $ as buildLojaInactivityPauseReason, An as sanitizeLojaHorariosSemana, Ct as fromCents, Dn as parseGfoodPlatformRules, F as LOJA_INACTIVITY_TIMEOUT_MS, Ft as getPedidoAdmFinalizacaoInfo, Gt as hasConfiguredLojaSchedule, I as LOJA_LOCKED_BY_DRIVER_ERROR, L as LOJA_ORDER_RING_TIMEOUT_MS, N as LOJA_DIAS_SEMANA_LIST, Nn as toCents, R as LOJA_PAUSA_MOTIVO_FORA_HORARIO, S as DEFAULT_LOJA_HORARIOS_SEMANA, St as formatWeightKg, Tt as getAvailableDriversForStore, Ut as getTodayLojaScheduleLabel, W as STORE_CATEGORY_PRESETS, Wn as isValidNonZeroCoords, Yt as isDeliveryCategory, Zt as isFarmaciaCategory, _t as formatClimaDeclaracaoLabel, bt as formatOrderStatusLabel, dn as isWithinLojaSchedule, en as isPedidoConfirmedPaid, gn as normalizeStoreSignupCategory, gt as formatCentsBRL, it as calculateStoreWaitFee, nn as isPedidoLockedByAppDriver, pt as formatBRL, qt as isAguaEGasCategory, r as ALEGRE_ES_CENTER, sn as isSupermercadoCategory, st as clampLojaInactivityMinutes, u as BTMFOOD_ICON_LOJA_URL, ut as computePedidoStorePaymentSummary, vt as formatDateTime, w as DRIVER_CALL_TIMEOUT_MS, xn as parseCaixaMovimentacoes, yn as parseAtendimentoSaldoMovs, yt as formatLojaCountdownMMSS, z as LOJA_PAUSA_MOTIVO_NAO_ATENDEU } from "./btm-Dd4n1kKs.js";
+import { $ as PackageCheck, $t as Crop, B as RotateCcw, Cn as ChefHat, D as Sun, E as Tag, En as Camera, Et as Image$1, In as BellRing, Jt as Droplets, L as Search, Ln as Banknote, M as ShoppingBag, N as ShieldCheck, O as Store, Pn as Bike, R as Scale, S as Trash2, Sn as ChevronDown, St as Link2, T as Thermometer, Un as ArrowLeft, V as RefreshCw, Wn as ArrowLeftRight, X as Pencil, Y as Phone, Zt as Delete, _n as CircleCheck, _t as Lock, a as Wind, an as Cloud, b as TriangleAlert, bn as ChevronRight, cn as CloudLightning, ct as MessageCircle, dn as Clock, gn as CirclePause, gt as LogOut, hn as CirclePlay, i as Wrench, kn as Building2, l as Wallet, ln as CloudFog, mn as CirclePlus, n as ZoomIn, on as CloudSun, p as UtensilsCrossed, pt as MapPin, q as Plus, qn as require_react, r as X, rt as Minus, s as WifiOff, sn as CloudRain, t as ZoomOut, un as CloudDrizzle, wn as Check, wt as KeyRound, xt as LoaderCircle } from "./vendor-icons-C22ODnrE.js";
+import { d as require_react_dom } from "./vendor-maps-DfgP3RPp.js";
+import { n as isNativeCameraAvailable, t as captureNativePhoto } from "./native-camera-DWn7FP-v.js";
+import { Et as closeLojaNowFirestore, Lt as isProtectedAdminEmailAccount, Ot as resolveLojaDocId, Rt as isProtectedAdminEmailSync, a as unlockLojaBellAudio, at as EMPTY_MAINTENANCE_CONFIG, f as AddressPinMap, g as WeatherResponsibilityWarningBox, h as OrderClimaProofCard, i as stopLojaOrderBellAlert, kt as syncLojaInactivityDeadlineKeepalive, lt as resolveMaintenanceForLocation, m as geocodeBrazilianAddressClient, p as CepAddressInput, r as requestLojaNotificationPermission, st as isOrderInProgressStatus, t as getLojaNotificationPermission, v as PasswordInput, w as useMobileFullscreenOverlay } from "./vite-entry-Dy2CB015.js";
+import { t as require_jsx_runtime } from "./vendor-react-I4KUfcD_.js";
+import { $ as buildLojaInactivityPauseReason, $t as isFarmaciaCategory, Cn as parseCaixaMovimentacoes, Dt as getAvailableDriversForStore, F as LOJA_INACTIVITY_TIMEOUT_MS, Fn as toCents, Gt as getTodayLojaScheduleLabel, I as LOJA_LOCKED_BY_DRIVER_ERROR, Kn as isValidNonZeroCoords, L as LOJA_ORDER_RING_TIMEOUT_MS, Lt as getPedidoAdmFinalizacaoInfo, Mn as sanitizeLojaHorariosSemana, N as LOJA_DIAS_SEMANA_LIST, R as LOJA_PAUSA_MOTIVO_FORA_HORARIO, S as DEFAULT_LOJA_HORARIOS_SEMANA, Tt as fromCents, W as STORE_CATEGORY_PRESETS, Yt as isAguaEGasCategory, Zt as isDeliveryCategory, _t as formatCentsBRL, bt as formatLojaCountdownMMSS, in as isPedidoLockedByAppDriver, it as calculateStoreWaitFee, kn as parseGfoodPlatformRules, ln as isSupermercadoCategory, mt as formatBRL, nn as isPedidoConfirmedPaid, pn as isWithinLojaSchedule, qt as hasConfiguredLojaSchedule, r as ALEGRE_ES_CENTER, st as clampLojaInactivityMinutes, u as BTMFOOD_ICON_LOJA_URL, ut as computePedidoStorePaymentSummary, vn as normalizeStoreSignupCategory, vt as formatClimaDeclaracaoLabel, w as DRIVER_CALL_TIMEOUT_MS, wt as formatWeightKg, xn as parseAtendimentoSaldoMovs, xt as formatOrderStatusLabel, yt as formatDateTime, z as LOJA_PAUSA_MOTIVO_NAO_ATENDEU } from "./btm-C1X9M5Ey.js";
 import { o as auth } from "./firebase-BUy6QGqZ.js";
-import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-DRveWQAv.js";
+import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-DDe-Vw1g.js";
 // src/assets/images/loja_delivery_backdrop_1797469935563.jpg
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var import_react_dom = require_react_dom();
@@ -2681,7 +2681,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 	const lojaPedidos = (0, import_react.useMemo)(() => {
 		if (!loja) return [];
 		const targetLojaId = Number(loja.id);
-		return data.pedidos.filter((p) => Number(p.lojaId) === targetLojaId && p.status !== "AGUARDANDO_CONFIRMACAO" && (p.status === "CANCELADO" || p.status === "DEVOLVIDO" || p.status === "NAO_DEVOLVIDO" || isPedidoConfirmedPaid(p)));
+		return data.pedidos.filter((p) => Number(p.lojaId) === targetLojaId && p.status !== "AGUARDANDO_CONFIRMACAO" && (p.status === "CANCELADO" || p.status === "REEMBOLSADO" || p.status === "DEVOLVIDO" || p.status === "NAO_DEVOLVIDO" || isPedidoConfirmedPaid(p)));
 	}, [data.pedidos, loja]);
 	const entregadorById = (0, import_react.useMemo)(() => {
 		const map = {};
@@ -3499,8 +3499,8 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 		});
 	};
 	const hasAwaitingDriverOrders = (0, import_react.useMemo)(() => lojaPedidos.some((p) => p.status === "AGUARDANDO_ENTREGADOR" || Boolean(callingDriverMap[p.id])), [lojaPedidos, callingDriverMap]);
-	const hasDriverWaitingAtStoreOrders = (0, import_react.useMemo)(() => lojaPedidos.some((p) => Boolean(p.chegouLojaEm) && !p.coletadoLojaEm && p.status !== "ENTREGUE" && p.status !== "CANCELADO" && p.status !== "DEVOLVIDO" && p.status !== "NAO_DEVOLVIDO"), [lojaPedidos]);
-	const hasActiveOrders = (0, import_react.useMemo)(() => lojaPedidos.some((p) => p.status !== "ENTREGUE" && p.status !== "CANCELADO" && p.status !== "DEVOLVIDO" && p.status !== "NAO_DEVOLVIDO"), [lojaPedidos]);
+	const hasDriverWaitingAtStoreOrders = (0, import_react.useMemo)(() => lojaPedidos.some((p) => Boolean(p.chegouLojaEm) && !p.coletadoLojaEm && p.status !== "ENTREGUE" && p.status !== "CANCELADO" && p.status !== "REEMBOLSADO" && p.status !== "DEVOLVIDO" && p.status !== "NAO_DEVOLVIDO"), [lojaPedidos]);
+	const hasActiveOrders = (0, import_react.useMemo)(() => lojaPedidos.some((p) => p.status !== "ENTREGUE" && p.status !== "CANCELADO" && p.status !== "REEMBOLSADO" && p.status !== "DEVOLVIDO" && p.status !== "NAO_DEVOLVIDO"), [lojaPedidos]);
 	(0, import_react.useEffect)(() => {
 		if (!hasAwaitingDriverOrders && !hasDriverWaitingAtStoreOrders) return;
 		setDispatchNowMs(Date.now());
@@ -3526,7 +3526,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 			for (const k of keys) {
 				const pid = Number(k);
 				const found = lojaPedidos.find((p) => Number(p.id) === pid);
-				if (!found || found.status === "AGUARDANDO_ENTREGADOR" || found.status === "EM_ENTREGA" || found.status === "ENTREGUE" || found.status === "CANCELADO") {
+				if (!found || found.status === "AGUARDANDO_ENTREGADOR" || found.status === "EM_ENTREGA" || found.status === "ENTREGUE" || found.status === "CANCELADO" || found.status === "REEMBOLSADO") {
 					delete next[pid];
 					changed = true;
 				}
@@ -3604,7 +3604,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 			const now = Date.now();
 			if (now - lastStaleSyncRef.current < 6e4) return;
 			if (lojaPedidos.some((p) => {
-				if (p.status === "ENTREGUE" || p.status === "CANCELADO" || p.status === "DEVOLVIDO" || p.status === "NAO_DEVOLVIDO") return false;
+				if (p.status === "ENTREGUE" || p.status === "CANCELADO" || p.status === "REEMBOLSADO" || p.status === "DEVOLVIDO" || p.status === "NAO_DEVOLVIDO") return false;
 				const refIso = p.updatedAt || p.createdAt;
 				const refMs = Date.parse(refIso || "");
 				return Number.isFinite(refMs) && now - refMs >= STALE_ORDER_MS;
@@ -7121,7 +7121,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 				}) : activeSection === "taxas" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 					className: "space-y-6",
 					children: (() => {
-						const validPedidos = lojaPedidos.filter((p) => p.status !== "CANCELADO" && p.status !== "DEVOLVIDO" && p.status !== "NAO_DEVOLVIDO" && isPedidoConfirmedPaid(p));
+						const validPedidos = lojaPedidos.filter((p) => p.status !== "CANCELADO" && p.status !== "REEMBOLSADO" && p.status !== "DEVOLVIDO" && p.status !== "NAO_DEVOLVIDO" && isPedidoConfirmedPaid(p));
 						const totalValorCents = validPedidos.reduce((acc, p) => acc + Math.max(0, toCents(p.valorLoja) + toCents(p.taxaLoja)), 0);
 						const totalTaxaAppCents = validPedidos.reduce((acc, p) => acc + toCents(p.taxaLoja), 0);
 						const saldoAReceberCaixaCents = Math.max(0, toCents(loja?.saldoReceber));
@@ -7536,36 +7536,24 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 											})]
 										}),
 										renderOrderActionError(p.id),
-										isRetirada ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										isRetirada ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 											className: "flex flex-col sm:flex-row sm:items-center gap-2",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 												type: "button",
 												disabled: Boolean(orderBusyById[p.id]),
 												onClick: () => void runOrderAction(p.id, "Aceitar pedido", () => onUpdatePedidoStatus(p.id, "ACEITO", "APP")),
 												className: "w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50",
 												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 shrink-0" }), orderBusyById[p.id] ? "Aceitando..." : "ACEITAR PEDIDO (RETIRADA - SEM TAXA)"]
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-												type: "button",
-												disabled: Boolean(orderBusyById[p.id]),
-												onClick: () => void runOrderAction(p.id, "Rejeitar pedido", () => onUpdatePedidoStatus(p.id, "CANCELADO")),
-												className: "w-full sm:w-auto h-11 px-4 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50",
-												children: "Rejeitar Pedido"
-											})]
-										}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											})
+										}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 											className: "flex flex-col sm:flex-row sm:items-center gap-2",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 												type: "button",
 												disabled: Boolean(orderBusyById[p.id]),
 												onClick: () => void runOrderAction(p.id, "Aceitar pedido", () => onUpdatePedidoStatus(p.id, "ACEITO", "APP")),
 												className: "w-full sm:flex-1 h-11 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors shadow-sm disabled:opacity-50",
 												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 shrink-0" }), orderBusyById[p.id] ? "Aceitando..." : "ACEITAR PEDIDO"]
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-												type: "button",
-												disabled: Boolean(orderBusyById[p.id]),
-												onClick: () => void runOrderAction(p.id, "Rejeitar pedido", () => onUpdatePedidoStatus(p.id, "CANCELADO")),
-												className: "w-full sm:w-auto h-11 px-4 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50",
-												children: "Rejeitar Pedido"
-											})]
+											})
 										}),
 										renderClimaProofAndUnlock(p),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)(OrderChatBox, {
@@ -7721,37 +7709,21 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 											climaRegistro: p.climaRegistro
 										}),
 										renderOrderActionError(p.id),
-										!isPedidoLockedByAppDriver(p) ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										!isPedidoLockedByAppDriver(p) ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 											className: "flex flex-col sm:flex-row sm:items-center flex-wrap gap-2",
-											children: [
-												isProprio && !isRetirada ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-													type: "button",
-													disabled: Boolean(orderBusyById[p.id]),
-													onClick: () => void runOrderAction(p.id, "Enviar para entrega", () => onUpdatePedidoStatus(p.id, "EM_ENTREGA", "PROPRIO")),
-													className: "w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Bike, { className: "w-4 h-4 text-white shrink-0" }), orderBusyById[p.id] ? "Atualizando..." : "Saiu para entrega (Meu Entregador)"]
-												}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-													type: "button",
-													disabled: Boolean(orderBusyById[p.id]) || !isRetirada && Boolean(callingDriverMap[p.id]),
-													onClick: () => isRetirada ? void runOrderAction(p.id, "Marcar pronto", () => onUpdatePedidoStatus(p.id, "PRONTO")) : void handleChamarEntregadorClick(p),
-													className: `w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50 ${!isRetirada && Boolean(callingDriverMap[p.id]) ? "bg-neutral-200 border border-neutral-300 text-neutral-500 cursor-not-allowed" : "bg-[#FF6A00] hover:bg-[#E55F00] text-white"}`,
-													children: !isRetirada && Boolean(callingDriverMap[p.id]) ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: "w-4 h-4 shrink-0" }), "Aguardando Entregador..."] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(PackageCheck, { className: "w-4 h-4 text-white shrink-0" }), isRetirada ? "MARCAR PRONTO P/ RETIRADA" : "Chamar Entregador"] })
-												}),
-												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-													type: "button",
-													disabled: Boolean(orderBusyById[p.id]),
-													onClick: () => void runOrderAction(p.id, "Cancelar pedido", () => onUpdatePedidoStatus(p.id, "CANCELADO")),
-													className: "w-full sm:w-auto h-11 px-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50",
-													children: "Cancelar"
-												}),
-												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-													type: "button",
-													disabled: Boolean(orderBusyById[p.id]),
-													onClick: () => setDeleteConfirmPedido(p),
-													className: "w-full sm:w-auto h-11 px-4 rounded-xl bg-[#FFF0E6] border border-[#FF6A00]/30 text-[#FF6A00] hover:bg-[#FFE3D1] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-4 h-4 shrink-0" }), "Excluir"]
-												})
-											]
+											children: isProprio && !isRetirada ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+												type: "button",
+												disabled: Boolean(orderBusyById[p.id]),
+												onClick: () => void runOrderAction(p.id, "Enviar para entrega", () => onUpdatePedidoStatus(p.id, "EM_ENTREGA", "PROPRIO")),
+												className: "w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Bike, { className: "w-4 h-4 text-white shrink-0" }), orderBusyById[p.id] ? "Atualizando..." : "Saiu para entrega (Meu Entregador)"]
+											}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												disabled: Boolean(orderBusyById[p.id]) || !isRetirada && Boolean(callingDriverMap[p.id]),
+												onClick: () => isRetirada ? void runOrderAction(p.id, "Marcar pronto", () => onUpdatePedidoStatus(p.id, "PRONTO")) : void handleChamarEntregadorClick(p),
+												className: `w-full sm:flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-tight transition-colors disabled:opacity-50 ${!isRetirada && Boolean(callingDriverMap[p.id]) ? "bg-neutral-200 border border-neutral-300 text-neutral-500 cursor-not-allowed" : "bg-[#FF6A00] hover:bg-[#E55F00] text-white"}`,
+												children: !isRetirada && Boolean(callingDriverMap[p.id]) ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: "w-4 h-4 shrink-0" }), "Aguardando Entregador..."] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(PackageCheck, { className: "w-4 h-4 text-white shrink-0" }), isRetirada ? "MARCAR PRONTO P/ RETIRADA" : "Chamar Entregador"] })
+											})
 										}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 											className: `rounded-xl px-3 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 border ${p.coletadoLojaEm ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-amber-50 border-amber-300 text-amber-900"}`,
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Bike, { className: "w-4 h-4 shrink-0" }), p.coletadoLojaEm ? "Com o entregador — saiu para entrega" : p.chegouLojaEm ? "Entregador chegou na loja — aguardando retirada" : "Entregador indo buscar na loja"]
@@ -8140,25 +8112,11 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 													isPedidoLockedByAppDriver(p) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 														className: `h-9 px-3 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 border ${p.coletadoLojaEm ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-amber-50 border-amber-300 text-amber-900"}`,
 														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Bike, { className: "w-3.5 h-3.5 shrink-0" }), p.coletadoLojaEm ? "Saiu para entrega (com entregador)" : p.chegouLojaEm ? "Entregador chegou na loja" : "Entregador indo buscar na loja"]
-													}),
-													(p.status === "PRONTO" || p.status === "AGUARDANDO_ENTREGADOR" || p.status === "EM_ENTREGA" && isProprio) && !isPedidoLockedByAppDriver(p) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														disabled: Boolean(orderBusyById[p.id]),
-														onClick: () => void runOrderAction(p.id, "Cancelar pedido", () => onUpdatePedidoStatus(p.id, "CANCELADO")),
-														className: "h-9 px-3 rounded-lg bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-extrabold disabled:opacity-50",
-														children: "Cancelar"
-													}),
-													!isPedidoLockedByAppDriver(p) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-														type: "button",
-														disabled: Boolean(orderBusyById[p.id]),
-														onClick: () => setDeleteConfirmPedido(p),
-														className: "h-9 px-3 rounded-lg bg-[#FFF0E6] border border-[#FF6A00]/30 text-[#FF6A00] hover:bg-[#FFE3D1] text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50",
-														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-3.5 h-3.5" }), "Excluir"]
 													})
 												]
 											}),
 											renderOrderActionError(p.id),
-											Boolean(p.chegouLojaEm) && !p.coletadoLojaEm && p.status !== "ENTREGUE" && p.status !== "CANCELADO" && calculateStoreWaitFee(p.chegouLojaEm, dispatchNowMs).overFreeLimit && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											Boolean(p.chegouLojaEm) && !p.coletadoLojaEm && p.status !== "ENTREGUE" && p.status !== "CANCELADO" && p.status !== "REEMBOLSADO" && calculateStoreWaitFee(p.chegouLojaEm, dispatchNowMs).overFreeLimit && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 												className: "bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs font-extrabold text-amber-900 flex items-center gap-2",
 												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "w-4 h-4 text-amber-600 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Entregador aguardando há mais de 15 min, taxa de espera será aplicada no final" })]
 											}),

@@ -1,13 +1,13 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-D8cHgnsq.js","assets/rolldown-runtime-BtDSRbSq.js","assets/btm-Dd4n1kKs.js","assets/vendor-face-Dh1Hcabk.js","assets/vendor-firebase-wIoBt0Tk.js","assets/AdmApp-BkCTV37A.js","assets/vendor-icons-B-B6KGMu.js","assets/driverAlertAudio-BE4UwDDS.js","assets/gps-voice-navigation-CKJ8yZ15.js","assets/esm-BikYdzeE.js","assets/ClienteAvatar-B_3KZdsG.js","assets/vendor-react-B3BQJ535.js","assets/vendor-maps-Dv6Bfzvf.js","assets/preload-helper-BhofnfyO.js","assets/firebase-BUy6QGqZ.js","assets/LojaApp-BFPNvZ7y.js","assets/native-camera-ZUVVk81H.js","assets/EmailVerificationModal-DRveWQAv.js","assets/ClienteApp-D6EkNIGE.js","assets/SupportRobotChat-CcIb1Acd.js","assets/maplibre-gl-DhVz5OEO.css","assets/EntregadorApp-DYfA9f1Q.js","assets/EntregadorFaceGate-DeGSeU-7.js","assets/FaceCameraCapture-CQHqHc1Q.js","assets/EntregadorEmailGate-NjL5AkbR.js","assets/SignatureReviewGate-B7OWNaRy.js","assets/SupportModal-CB6OyooY.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-CQvdGgnt.js","assets/rolldown-runtime-BtDSRbSq.js","assets/btm-C1X9M5Ey.js","assets/vendor-face-Dh1Hcabk.js","assets/vendor-firebase-wIoBt0Tk.js","assets/AdmApp-eKwCn1I6.js","assets/vendor-icons-C22ODnrE.js","assets/driverAlertAudio-BE4UwDDS.js","assets/gps-voice-navigation-CKJ8yZ15.js","assets/esm-biKBF_Y2.js","assets/ClienteAvatar-iWqhr0A4.js","assets/vendor-react-I4KUfcD_.js","assets/vendor-maps-DfgP3RPp.js","assets/preload-helper-BhofnfyO.js","assets/firebase-BUy6QGqZ.js","assets/LojaApp-D8dWCsaE.js","assets/native-camera-DWn7FP-v.js","assets/EmailVerificationModal-DDe-Vw1g.js","assets/ClienteApp-BO8pKeKe.js","assets/SupportRobotChat-trVyh5Zl.js","assets/maplibre-gl-DhVz5OEO.css","assets/EntregadorApp-BO3BiSUH.js","assets/EntregadorFaceGate-3wOhSHlH.js","assets/FaceCameraCapture-D1wWMNus.js","assets/EntregadorEmailGate-BLStgUT7.js","assets/SignatureReviewGate-D6oS22bv.js","assets/SupportModal--UF6Ws6e.js"])))=>i.map(i=>d[i]);
 import { i as __toESM, n as __exportAll } from "./rolldown-runtime-BtDSRbSq.js";
-import { n as require_client, t as require_jsx_runtime } from "./vendor-react-B3BQJ535.js";
-import { $t as CreditCard, Cn as Check, Ct as LayoutDashboard, D as Sun, F as Settings, Fn as BellRing, Gt as EllipsisVertical, Hn as ArrowLeft, Ht as Eye, I as Send, Jt as Download, Kn as require_react, L as Search, M as ShoppingBag, Mn as Bot, Mt as Headphones, N as ShieldCheck, Nn as Bike, O as Store, P as ShieldAlert, Pn as Bell, Ut as EyeOff, V as RefreshCw, Zt as Crosshair, _n as CircleAlert, _t as Lock, at as MessageSquare, b as TriangleAlert, bn as ChevronLeft, bt as LocateFixed, ct as MessageCircle, dn as ClipboardList, et as Navigation, fn as CircleQuestionMark, ft as Map$1, gn as CircleCheck, gt as LogOut, h as User, ht as Mail, i as Wrench, k as Star, kt as House, mt as MapPinOff, on as CloudRain, p as UtensilsCrossed, pt as MapPin, r as X, st as MessageSquareHeart, un as Clock, v as Upload, vn as ChevronUp, wn as CheckCheck, wt as KeyRound, xn as ChevronDown, xt as LoaderCircle, yn as ChevronRight, zt as FileText } from "./vendor-icons-B-B6KGMu.js";
+import { n as require_client, t as require_jsx_runtime } from "./vendor-react-I4KUfcD_.js";
+import { Bt as FileText, Ct as LayoutDashboard, D as Sun, F as Settings, Fn as Bell, I as Send, In as BellRing, Kt as EllipsisVertical, L as Search, M as ShoppingBag, Mt as Headphones, N as ShieldCheck, Nn as Bot, O as Store, P as ShieldAlert, Pn as Bike, Qt as Crosshair, Sn as ChevronDown, Tn as CheckCheck, Un as ArrowLeft, Ut as Eye, V as RefreshCw, Wt as EyeOff, Yt as Download, _n as CircleCheck, _t as Lock, at as MessageSquare, b as TriangleAlert, bn as ChevronRight, bt as LocateFixed, ct as MessageCircle, dn as Clock, en as CreditCard, et as Navigation, fn as ClipboardList, ft as Map$1, gt as LogOut, h as User, ht as Mail, i as Wrench, k as Star, kt as House, mt as MapPinOff, p as UtensilsCrossed, pn as CircleQuestionMark, pt as MapPin, qn as require_react, r as X, sn as CloudRain, st as MessageSquareHeart, v as Upload, vn as CircleAlert, wn as Check, wt as KeyRound, xn as ChevronLeft, xt as LoaderCircle, yn as ChevronUp } from "./vendor-icons-C22ODnrE.js";
 import { t as __vitePreload } from "./preload-helper-BhofnfyO.js";
-import { c as APIProvider, d as require_react_dom, i as RenderingType, l as useApiLoadingStatus, o as useMap, r as Map$2, s as APILoadingStatus, t as AdvancedMarker } from "./vendor-maps-Dv6Bfzvf.js";
+import { c as APIProvider, d as require_react_dom, i as RenderingType, l as useApiLoadingStatus, o as useMap, r as Map$2, s as APILoadingStatus, t as AdvancedMarker } from "./vendor-maps-DfgP3RPp.js";
 import { A as confirmPasswordReset, B as reauthenticateWithCredential, C as serverTimestamp, E as applyActionCode, F as getRedirectResult, G as signInWithPopup, H as sendPasswordResetEmail, J as updatePassword, K as signInWithRedirect, M as fetchSignInMethodsForEmail, N as getAdditionalUserInfo, T as GoogleAuthProvider, U as signInWithCredential, V as sendEmailVerification, W as signInWithEmailAndPassword, X as verifyPasswordResetCode, Y as updateProfile, _ as writeBatch, a as getDoc, c as limit, d as orderBy, f as query, g as where, h as updateDoc, i as deleteDoc, j as createUserWithEmailAndPassword, m as setDoc, p as runTransaction, q as signOut, r as addDoc, s as getDocs, u as onSnapshot, v as collection, w as EmailAuthProvider, y as doc, z as onAuthStateChanged } from "./vendor-firebase-wIoBt0Tk.js";
 import { a as app, c as db, d as handleFirestoreError, i as OperationType, n as FIREBASE_DATABASE_ID, o as auth, r as FIREBASE_PROJECT_ID, s as buildFirestoreErrorInfo, t as FIREBASE_API_KEY, u as getFirebaseMessagingSafe } from "./firebase-BUy6QGqZ.js";
-import { $ as buildLojaInactivityPauseReason, $t as isOwnerBypassEmail, A as DRIVER_VEHICLE_REQUESTS_CONFIG_KEY, An as sanitizeLojaHorariosSemana, At as getDriverVehicleDisplayLabel, Bn as getEffectiveDriverStatus, Bt as getPedidoSettledPartyDeltas, Cn as parseCaixaResetAtMs, Ct as fromCents, Dn as parseGfoodPlatformRules, E as DRIVER_GPS_STORE_BLOCKED_MSG, En as parseDriverVehicleChangeRequests, G as STORE_WAIT_FEE_MAX_CENTS, Gt as hasConfiguredLojaSchedule, H as ORDER_MP_PAYMENTS_CONFIG_KEY, Hn as isDriverHeartbeatFresh, Ht as getProximityDispatchQueue, I as LOJA_LOCKED_BY_DRIVER_ERROR, It as getPedidoCaixaInflowCents, J as TERMS_CONFIG_KEY_LOJA, K as TERMS_CONFIG_KEY_CLIENTE, Kt as haversineKm, Ln as validateStrongPassword, Lt as getPedidoCashDueCents, Mn as stripDocumentDigits, Mt as getEffectiveLojaCoverageKm, Nn as toCents, O as DRIVER_SIGNUP_VEHICLE_OPTIONS, On as parseGiftCardsBtm, Pn as validateAdultBirthDate, Rt as getPedidoEffectiveTotalCents, T as DRIVER_GPS_CUSTOMER_BLOCKED_MSG, Tt as getAvailableDriversForStore, Vt as getPlatformPixConfig, W as STORE_CATEGORY_PRESETS, Wn as isValidNonZeroCoords, X as applySignedDeltaToReceberDevedor, Xt as isEmailLikePixKey, Y as WALLET_TOPUPS_CONFIG_KEY, Z as areSameCity, _n as normalizeVehicleCoverageKm, _t as formatClimaDeclaracaoLabel, a as AVISO_RESPONSABILIDADE_CLIMA, at as canClienteCancelPedido, b as CAIXA_RESET_AT_CONFIG_KEY, bn as parseCaixaAjusteFinanceiro, c as BTMFOOD_ICON_CLIENTE_URL, cn as isValidCpf, ct as computeCaixaFinancialSnapshot, d as BTMFOOD_LOGO_URL, dn as isWithinLojaSchedule, dt as didPedidoReceiveOnlinePayment, en as isPedidoConfirmedPaid, et as calculateAgeFromBirthDate, fn as maskCpf, ft as evaluateOrderWeightRules, g as BTMFOOD_TERMO_LOJA, h as BTMFOOD_TERMO_ENTREGADOR, hn as normalizeOptionalCoverageKm, i as ATENDIMENTO_SALDO_MOVS_CONFIG_KEY, it as calculateStoreWaitFee, j as GIFT_CARDS_CONFIG_KEY, jn as setMoneyValuesHidden, kn as resolveTermsClauses, kt as getDriverActiveBatchOrders, l as BTMFOOD_ICON_ENTREGADOR_URL, ln as isValidCpfOrCnpj, lt as computeCardInstallmentDetails, m as BTMFOOD_TERMO_CLIENTE, mn as normalizeDriverVehicleType, mt as formatCaixaFormaFromPedido, nn as isPedidoLockedByAppDriver, o as BLOCKED_DELIVERED_CANCEL_LOG, on as isSecondaryBatchPedido, ot as canDriverAcceptBatchOrder, pn as maskCpfOrCnpj, pt as formatBRL, q as TERMS_CONFIG_KEY_ENTREGADOR, r as ALEGRE_ES_CENTER, rt as calculateOrderPricing, s as BTMFOOD_ICON_ADM_URL, st as clampLojaInactivityMinutes, tn as isPedidoDriverCashPending, tt as calculateBatchAdditionalOrderPayout, u as BTMFOOD_ICON_LOJA_URL, un as isValidEmail, v as CAIXA_MOVIMENTACOES_CONFIG_KEY, vn as orderBatchDeliveriesByProximity, vt as formatDateTime, wn as parseDeliveryPricingRules, wt as generateRandomBtmPixKey, xn as parseCaixaMovimentacoes, yn as parseAtendimentoSaldoMovs, zt as getPedidoRefundEligibility } from "./btm-Dd4n1kKs.js";
-import { t as ClienteAvatar } from "./ClienteAvatar-B_3KZdsG.js";
+import { $ as buildLojaInactivityPauseReason, A as DRIVER_VEHICLE_REQUESTS_CONFIG_KEY, An as parseGiftCardsBtm, Bt as getPedidoEffectiveTotalCents, Cn as parseCaixaMovimentacoes, Dt as getAvailableDriversForStore, E as DRIVER_GPS_STORE_BLOCKED_MSG, En as parseDeliveryPricingRules, Et as generateRandomBtmPixKey, Fn as toCents, G as STORE_WAIT_FEE_MAX_CENTS, H as ORDER_MP_PAYMENTS_CONFIG_KEY, Hn as getEffectiveDriverStatus, Ht as getPedidoSettledPartyDeltas, I as LOJA_LOCKED_BY_DRIVER_ERROR, In as validateAdultBirthDate, J as TERMS_CONFIG_KEY_LOJA, Jt as haversineKm, K as TERMS_CONFIG_KEY_CLIENTE, Kn as isValidNonZeroCoords, Mn as sanitizeLojaHorariosSemana, Mt as getDriverVehicleDisplayLabel, Nn as setMoneyValuesHidden, O as DRIVER_SIGNUP_VEHICLE_OPTIONS, On as parseDriverVehicleChangeRequests, Pn as stripDocumentDigits, Pt as getEffectiveLojaCoverageKm, Qt as isEmailLikePixKey, Rt as getPedidoCaixaInflowCents, Sn as parseCaixaAjusteFinanceiro, T as DRIVER_GPS_CUSTOMER_BLOCKED_MSG, Tn as parseCaixaResetAtMs, Tt as fromCents, Ut as getPlatformPixConfig, Vt as getPedidoRefundEligibility, W as STORE_CATEGORY_PRESETS, Wn as isDriverHeartbeatFresh, Wt as getProximityDispatchQueue, X as applySignedDeltaToReceberDevedor, Y as WALLET_TOPUPS_CONFIG_KEY, Z as areSameCity, _n as normalizeOptionalCoverageKm, a as AVISO_RESPONSABILIDADE_CLIMA, at as canClienteCancelPedido, b as CAIXA_RESET_AT_CONFIG_KEY, bn as orderBatchDeliveriesByProximity, c as BTMFOOD_ICON_CLIENTE_URL, cn as isSecondaryBatchPedido, ct as computeCaixaFinancialSnapshot, d as BTMFOOD_LOGO_URL, dn as isValidCpfOrCnpj, dt as didPedidoReceiveOnlinePayment, et as calculateAgeFromBirthDate, fn as isValidEmail, ft as evaluateOrderWeightRules, g as BTMFOOD_TERMO_LOJA, gn as normalizeDriverVehicleType, h as BTMFOOD_TERMO_ENTREGADOR, hn as maskCpfOrCnpj, ht as formatCaixaFormaFromPedido, i as ATENDIMENTO_SALDO_MOVS_CONFIG_KEY, in as isPedidoLockedByAppDriver, it as calculateStoreWaitFee, j as GIFT_CARDS_CONFIG_KEY, jn as resolveTermsClauses, jt as getDriverActiveBatchOrders, kn as parseGfoodPlatformRules, l as BTMFOOD_ICON_ENTREGADOR_URL, lt as computeCardInstallmentDetails, m as BTMFOOD_TERMO_CLIENTE, mn as maskCpf, mt as formatBRL, nn as isPedidoConfirmedPaid, o as BLOCKED_DELIVERED_CANCEL_LOG, ot as canDriverAcceptBatchOrder, pn as isWithinLojaSchedule, pt as evaluatePedidoTravado, q as TERMS_CONFIG_KEY_ENTREGADOR, qt as hasConfiguredLojaSchedule, r as ALEGRE_ES_CENTER, rn as isPedidoDriverCashPending, rt as calculateOrderPricing, s as BTMFOOD_ICON_ADM_URL, st as clampLojaInactivityMinutes, tn as isOwnerBypassEmail, tt as calculateBatchAdditionalOrderPayout, u as BTMFOOD_ICON_LOJA_URL, un as isValidCpf, v as CAIXA_MOVIMENTACOES_CONFIG_KEY, vt as formatClimaDeclaracaoLabel, xn as parseAtendimentoSaldoMovs, yn as normalizeVehicleCoverageKm, yt as formatDateTime, zn as validateStrongPassword, zt as getPedidoCashDueCents } from "./btm-C1X9M5Ey.js";
+import { t as ClienteAvatar } from "./ClienteAvatar-iWqhr0A4.js";
 // \0vite/modulepreload-polyfill.js
 (function polyfill() {
 	const relList = document.createElement("link").relList;
@@ -550,7 +550,7 @@ var SystemBarsPluginWeb = class extends WebPlugin {
 };
 registerPlugin("SystemBars", { web: () => new SystemBarsPluginWeb() });
 // node_modules/@capacitor/splash-screen/dist/esm/index.js
-var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-8L0JfaUB.js").then((m) => new m.SplashScreenWeb()), []) });
+var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-C16z4zlE.js").then((m) => new m.SplashScreenWeb()), []) });
 // node_modules/@capacitor/status-bar/dist/esm/definitions.js
 var Style;
 (function(Style) {
@@ -679,9 +679,9 @@ async function sendFirebaseEmailVerificationLink(fbUser) {
 	}
 }
 // node_modules/@capacitor/app/dist/esm/index.js
-var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-VJNMFT7S.js").then((m) => new m.AppWeb()), []) });
+var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-BIonTdil.js").then((m) => new m.AppWeb()), []) });
 // node_modules/@capacitor/browser/dist/esm/index.js
-var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-CAu7eKUD.js").then((m) => new m.BrowserWeb()), []) });
+var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-C2zRNTmC.js").then((m) => new m.BrowserWeb()), []) });
 var NATIVE_AUTH_CALLBACK_URL = `com.btmfood.cliente://auth-callback`;
 var PUBLIC_BRIDGE_ORIGIN = "https://btmfood.com.br";
 var BRIDGE_QUERY_FLAG = "native_google_auth";
@@ -6004,6 +6004,333 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 		await requireAdmCaller("Apenas administradores podem consultar o teste Pix.");
 		return await callServerMercadoPagoApi(`/api/adm/mercadopago/test-pix/${encodeURIComponent(testPixStatusMatch[1])}/status`, { method: "GET" }, "ADM");
 	}
+	if (pathname === "/api/adm/pedidos-travados/sync" && method === "POST") {
+		await requireAdmCaller("Apenas o ADM pode sincronizar alertas de pedidos travados.");
+		const allPedidos = await getAllDocs("pedidos");
+		const nowMs = Date.now();
+		const now = nowIso();
+		const flaggedIds = [];
+		let totalTravados = 0;
+		for (const item of allPedidos) {
+			const p = item.data;
+			const evalRes = evaluatePedidoTravado(p, nowMs);
+			if (!evalRes.isTravado) continue;
+			totalTravados += 1;
+			if (!evalRes.precisaPersistirFlag || !evalRes.motivoCode) continue;
+			await putDoc("pedidos", item.docId, {
+				pedidoTravado: true,
+				motivoTravamento: evalRes.motivoCode,
+				travadoDesde: evalRes.travadoDesdeIso || now,
+				updatedAt: now
+			});
+			flaggedIds.push(p.id);
+			await appendRegistro("PEDIDO_PAGO_TRAVADO", `Alerta de segurança: Pedido pago #${p.id} (cliente ${p.clienteNome || "N/A"}) marcado como travado (${evalRes.motivoLabel}).`).catch(() => {});
+			const notifId = await nextId("notificacoes");
+			await putDoc("notificacoes", String(notifId), {
+				id: notifId,
+				portal: "ADM",
+				referenciaId: null,
+				titulo: `🚨 Pedido pago travado #${p.id}`,
+				mensagem: `${evalRes.motivoLabel}. Cliente: ${p.clienteNome || "N/A"} · Valor: R$ ${p.valorTotal}.`,
+				tipo: "ALERTA",
+				lida: false,
+				createdAt: now
+			}).catch(() => {});
+		}
+		return {
+			flaggedIds,
+			totalTravados
+		};
+	}
+	if (pathname === "/api/adm/pedidos-travados/simular" && method === "POST") {
+		await requireAdmCaller("Apenas o ADM pode criar uma simulação de pedido pago travado.");
+		const tipo = String(body.tipo ?? "SEM_ENTREGADOR_15MIN").toUpperCase() === "LOJA_NAO_ACEITOU_10MIN" ? "LOJA_NAO_ACEITOU_10MIN" : "SEM_ENTREGADOR_15MIN";
+		const [allLojas, allClientes] = await Promise.all([getAllDocs("lojas"), getAllDocs("clientes")]);
+		const loja = allLojas[0]?.data;
+		const cliente = allClientes[0]?.data;
+		const id = await nextId("pedidos");
+		const nowMs = Date.now();
+		const backdatedMs = nowMs - (tipo === "LOJA_NAO_ACEITOU_10MIN" ? 12 : 17) * 60 * 1e3;
+		const backdatedIso = new Date(backdatedMs).toISOString();
+		const now = nowIso();
+		const simPaymentId = `SIM_TEST_${id}_${nowMs}`;
+		const simPedido = {
+			id,
+			lojaId: loja?.id ?? 1,
+			lojaUid: loja?.authUid || "",
+			clienteId: cliente?.id ?? null,
+			clienteUid: cliente?.authUid || "",
+			entregadorId: null,
+			entregadorUid: "",
+			disponivelEntregadorApp: false,
+			clienteNome: cliente?.nome ? `${cliente.nome} (SIMULAÇÃO TESTE)` : "Cliente Simulação Teste",
+			enderecoEntrega: cliente?.endereco || loja?.endereco || "Endereço de Simulação Teste, Centro",
+			destinoLat: Number(cliente?.lat ?? loja?.lat ?? ALEGRE_ES_CENTER.lat),
+			destinoLng: Number(cliente?.lng ?? loja?.lng ?? ALEGRE_ES_CENTER.lng),
+			distanciaKm: 1.5,
+			itens: [{
+				produtoId: 0,
+				nome: "[SIMULAÇÃO SEM DINHEIRO REAL] Pedido Teste Travado",
+				quantidade: 1,
+				precoUnitario: "15.00"
+			}],
+			subtotal: "15.00",
+			taxaEntrega: "5.00",
+			valorTotal: "20.00",
+			valorEntregador: "4.50",
+			valorApp: "2.00",
+			valorLoja: "13.50",
+			formaPagamento: "PIX",
+			tipoEntrega: "ENTREGA",
+			entregadorOrigem: "APP",
+			status: tipo === "LOJA_NAO_ACEITOU_10MIN" ? "NOVO" : "PRONTO",
+			pixConfirmado: true,
+			mpPaymentId: simPaymentId,
+			pagoEm: backdatedIso,
+			prontoEm: tipo === "SEM_ENTREGADOR_15MIN" ? backdatedIso : null,
+			pedidoTravado: true,
+			motivoTravamento: tipo,
+			travadoDesde: backdatedIso,
+			isSimulacaoTeste: true,
+			pagoLoja: false,
+			pagoEntregador: false,
+			creditoUsado: "0.00",
+			descontoCupom: "0.00",
+			cupomCodigo: "",
+			observacao: "Pedido de simulação criado pelo ADM para testar a Rede de Segurança sem dinheiro real.",
+			createdAt: backdatedIso,
+			updatedAt: now
+		};
+		await putDoc("pedidos", String(id), simPedido);
+		await appendRegistro("SIMULACAO_PEDIDO_TRAVADO", `Simulação de pedido pago travado #${id} criada pelo ADM (${tipo}) sem movimentação financeira real.`).catch(() => {});
+		return { pedido: simPedido };
+	}
+	const admAssignDriverMatch = pathname.match(/^\/api\/adm\/pedidos\/(\d+)\/atribuir-entregador$/);
+	if (admAssignDriverMatch && method === "POST") {
+		await requireAdmCaller("Apenas o ADM pode atribuir entregador manualmente.");
+		const targetPedidoId = Number(admAssignDriverMatch[1]);
+		const targetEntregadorId = Number(body.entregadorId ?? 0);
+		if (!Number.isInteger(targetEntregadorId) || targetEntregadorId <= 0) throw new Error("Selecione um entregador válido para atribuir.");
+		const [foundPed, foundEnt] = await Promise.all([findDocById("pedidos", targetPedidoId), findDocById("entregadores", targetEntregadorId)]);
+		if (!foundPed) throw new Error("Pedido não encontrado.");
+		if (!foundEnt) throw new Error("Entregador não encontrado.");
+		const ped = foundPed.data;
+		const ent = foundEnt.data;
+		if (ped.status === "ENTREGUE" || ped.status === "CANCELADO" || ped.status === "REEMBOLSADO" || ped.status === "DEVOLVIDO" || ped.status === "NAO_DEVOLVIDO") throw new Error(`Pedido #${ped.id} já está finalizado (${ped.status}) e não pode ser atribuído.`);
+		if (!isPedidoConfirmedPaid(ped)) throw new Error("Este pedido não possui pagamento confirmado.");
+		if (ent.statusAprovacao !== "APROVADO" || ent.bloqueado || !ent.ativo || ent.status === "RESERVA") throw new Error(`Entregador ${ent.nome} não está aprovado/ativo para receber corridas no momento.`);
+		const now = nowIso();
+		const patch = {
+			status: "EM_ENTREGA",
+			entregadorId: ent.id,
+			entregadorUid: ent.authUid || "",
+			entregadorOrigem: "APP",
+			aceitoEm: now,
+			aceitoEntregadorEm: now,
+			chamadaEntregadorId: null,
+			chamadaIniciadaEm: null,
+			disponivelEntregadorApp: false,
+			pedidoTravado: false,
+			pedidoTravadoResolvidoEm: now,
+			pedidoTravadoResolucao: "ATRIBUIDO_MANUALMENTE",
+			updatedAt: now
+		};
+		await putDoc("pedidos", foundPed.docId, patch);
+		await putDoc("entregadores", foundEnt.docId, {
+			status: "EM_ROTA",
+			disponivel: false,
+			updatedAt: now
+		}).catch(() => {});
+		await appendRegistro("PEDIDO_TRAVADO_ATRIBUIDO_ADM", `ADM atribuiu manualmente o entregador #${ent.id} (${ent.nome}) ao pedido #${ped.id}.`).catch(() => {});
+		const driverNotifId = await nextId("notificacoes");
+		await putDoc("notificacoes", String(driverNotifId), {
+			id: driverNotifId,
+			portal: "ENTREGADOR",
+			referenciaId: ent.id,
+			titulo: `Entrega #${ped.id} atribuída pelo ADM`,
+			mensagem: `O ADM atribuiu o pedido #${ped.id} (${ped.clienteNome}) para você. Verifique sua rota ativa.`,
+			tipo: "ALERTA",
+			lida: false,
+			createdAt: now
+		}).catch(() => {});
+		if (ped.clienteId) {
+			const cliNotifId = await nextId("notificacoes");
+			await putDoc("notificacoes", String(cliNotifId), {
+				id: cliNotifId,
+				portal: "CLIENTE",
+				referenciaId: ped.clienteId,
+				titulo: `Entregador designado para o pedido #${ped.id}`,
+				mensagem: `${ent.nome} foi designado para realizar sua entrega.`,
+				tipo: "INFO",
+				lida: false,
+				createdAt: now
+			}).catch(() => {});
+		}
+		return {
+			pedido: {
+				...ped,
+				...patch
+			},
+			entregador: ent
+		};
+	}
+	const admCancelRefundMatch = pathname.match(/^\/api\/adm\/pedidos\/(\d+)\/cancelar-reembolsar$/);
+	if (admCancelRefundMatch && method === "POST") {
+		await requireAdmCaller("Apenas o ADM pode cancelar e reembolsar um pedido.");
+		const targetPedidoId = Number(admCancelRefundMatch[1]);
+		const motivo = String(body.motivo ?? "").trim().slice(0, 240);
+		const admNomeActor = String(body.admNome ?? "ADM").trim().slice(0, 120) || "ADM";
+		const foundPed = await findDocById("pedidos", targetPedidoId);
+		if (!foundPed) throw new Error("Pedido não encontrado.");
+		const ped = foundPed.data;
+		if (ped.status === "REEMBOLSADO" || ped.reembolsoId) throw new Error(`Este pedido #${ped.id} já foi reembolsado (ID: ${ped.reembolsoId || "registrado"}). Reembolso duplicado bloqueado.`);
+		if (ped.status === "ENTREGUE") throw new Error("Pedido já entregue não pode ser cancelado e reembolsado por esta ação.");
+		const totalCents = getPedidoEffectiveTotalCents(ped);
+		const credCents = Math.min(totalCents, Math.max(0, toCents(ped.creditoUsado)));
+		const externalCents = Math.max(0, totalCents - credCents);
+		const isCash = String(ped.formaPagamento ?? "").toUpperCase() === "DINHEIRO";
+		const storedPayments = await readJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY).catch(() => []);
+		const paymentRec = storedPayments.find((p) => p.pedidoId === ped.id) ?? null;
+		const resolvedMpPaymentId = String(ped.mpPaymentId || paymentRec?.mpPaymentId || "").trim();
+		const isSimulation = Boolean(ped.isSimulacaoTeste) || resolvedMpPaymentId.startsWith("SIM_TEST_");
+		const idempotencyKey = String(ped.reembolsoChaveIdempotencia || "").trim() || `btm-refund-pedido-${ped.id}-${resolvedMpPaymentId || "saldo"}`;
+		let confirmedRefundId = "";
+		let refundedAmount = totalCents / 100;
+		if (isSimulation) {
+			confirmedRefundId = `SIM_REFUND_${ped.id}_${Date.now()}`;
+			refundedAmount = totalCents / 100;
+		} else if (!isCash && externalCents > 0) {
+			if (!/^\d{1,30}$/.test(resolvedMpPaymentId)) throw new Error("Não foi encontrado o ID real do pagamento no Mercado Pago (paymentId) para este pedido. O status não foi alterado.");
+			const mpRefund = await callServerMercadoPagoApi("/api/adm/mercadopago/refund", {
+				method: "POST",
+				body: JSON.stringify({
+					mpPaymentId: resolvedMpPaymentId,
+					idempotencyKey,
+					pedidoId: ped.id,
+					modo: paymentRec?.modo === "REAL" || paymentRec?.modo === "TESTE" ? paymentRec.modo : void 0
+				})
+			}, "ADM");
+			if (!mpRefund?.refundId) throw new Error("O Mercado Pago não confirmou o reembolso. O alerta foi mantido e o status do pedido não foi alterado.");
+			confirmedRefundId = String(mpRefund.refundId);
+			refundedAmount = Number.isFinite(Number(mpRefund.amount)) && Number(mpRefund.amount) > 0 ? Number(mpRefund.amount) + credCents / 100 : totalCents / 100;
+		} else if (credCents > 0) {
+			confirmedRefundId = `SALDO_BTM_${ped.id}_${Date.now()}`;
+			refundedAmount = credCents / 100;
+		} else throw new Error("Este pedido não possui pagamento online ou Saldo BTM confirmado para reembolso automático.");
+		const now = nowIso();
+		const refundPatch = {
+			status: "REEMBOLSADO",
+			mpPaymentId: resolvedMpPaymentId || ped.mpPaymentId || null,
+			pedidoTravado: false,
+			pedidoTravadoResolvidoEm: now,
+			pedidoTravadoResolucao: isSimulation ? "REEMBOLSADO_SIMULACAO" : "REEMBOLSADO_MP",
+			disponivelEntregadorApp: false,
+			chamadaEntregadorId: null,
+			chamadaIniciadaEm: null,
+			reembolsoId: confirmedRefundId,
+			reembolsoValor: refundedAmount.toFixed(2),
+			reembolsoChaveIdempotencia: idempotencyKey,
+			reembolsadoEm: now,
+			reembolsadoPor: admNomeActor,
+			canceladoPor: "ADM",
+			canceladoEm: now,
+			motivoCancelamento: motivo || "Pedido cancelado e reembolsado pelo ADM (rede de segurança)",
+			updatedAt: now
+		};
+		const pedidoRef = doc(db, "pedidos", foundPed.docId);
+		const txRes = await runTransaction(db, async (tx) => {
+			const snap = await tx.get(pedidoRef);
+			const fresh = snap.exists() ? snap.data() : ped;
+			if (fresh.status === "REEMBOLSADO" || fresh.reembolsoId) return {
+				alreadyRefunded: true,
+				pedido: fresh
+			};
+			tx.set(pedidoRef, refundPatch, { merge: true });
+			return {
+				alreadyRefunded: false,
+				pedido: {
+					...fresh,
+					...refundPatch
+				}
+			};
+		});
+		if (txRes.alreadyRefunded) throw new Error("Este pedido já foi marcado como reembolsado em outra requisição.");
+		if (!isSimulation && credCents > 0 && ped.clienteId) {
+			const cliFound = await resolveClienteDocForSaldo(ped.clienteId).catch(() => null);
+			if (cliFound) {
+				const cliRef = doc(db, "clientes", cliFound.docId);
+				await runTransaction(db, async (tx) => {
+					const cSnap = await tx.get(cliRef);
+					if (!cSnap.exists()) return;
+					const cData = cSnap.data();
+					const nextSaldo = fromCents(Math.max(0, toCents(cData.saldo) + credCents));
+					tx.set(cliRef, {
+						saldo: nextSaldo.toFixed(2),
+						updatedAt: now
+					}, { merge: true });
+				}).catch(() => {});
+			}
+		}
+		if (ped.entregadorId) {
+			const [entFound, otherOrders] = await Promise.all([findDocById("entregadores", ped.entregadorId), listPedidosScoped("entregadorId", ped.entregadorId, 50)]);
+			const stillBusy = otherOrders.some((o) => o.data.id !== ped.id && o.data.status === "EM_ENTREGA");
+			if (entFound && !stillBusy && entFound.data.status === "EM_ROTA") await putDoc("entregadores", entFound.docId, {
+				status: "LIVRE",
+				disponivel: true,
+				updatedAt: now
+			}).catch(() => {});
+		}
+		if (paymentRec) {
+			const updatedRec = {
+				...paymentRec,
+				status: "CANCELADO",
+				mpStatus: "refunded",
+				atualizadoEm: now
+			};
+			await saveJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY, [updatedRec, ...storedPayments.filter((p) => p.pedidoId !== ped.id)].slice(0, 150)).catch(() => {});
+		}
+		if (!isSimulation) await removePedidoCaixaEntradaFirestore(ped.id).catch(() => {});
+		await appendRegistro("PEDIDO_CANCELADO_REEMBOLSADO_ADM", `Pedido #${ped.id} cancelado e reembolsado por ${admNomeActor}. Valor: R$ ${refundedAmount.toFixed(2)}, Reembolso ID: ${confirmedRefundId}, Chave idempotência: ${idempotencyKey}${isSimulation ? " [SIMULAÇÃO TESTE]" : ""}.`).catch(() => {});
+		if (ped.clienteId) {
+			const cliNotifId = await nextId("notificacoes");
+			await putDoc("notificacoes", String(cliNotifId), {
+				id: cliNotifId,
+				portal: "CLIENTE",
+				referenciaId: ped.clienteId,
+				titulo: `Pedido #${ped.id} cancelado e reembolsado`,
+				mensagem: `Pedido cancelado e valor reembolsado para a mesma forma de pagamento (R$ ${refundedAmount.toFixed(2).replace(".", ",")}).`,
+				tipo: "INFO",
+				lida: false,
+				createdAt: now
+			}).catch(() => {});
+		}
+		return {
+			pedido: txRes.pedido,
+			refundId: confirmedRefundId,
+			refundedAmount: refundedAmount.toFixed(2),
+			isSimulation
+		};
+	}
+	const admMarkResolvedMatch = pathname.match(/^\/api\/adm\/pedidos\/(\d+)\/marcar-resolvido$/);
+	if (admMarkResolvedMatch && method === "POST") {
+		await requireAdmCaller("Apenas o ADM pode marcar pedido travado como resolvido.");
+		const foundPed = await findDocById("pedidos", Number(admMarkResolvedMatch[1]));
+		if (!foundPed) throw new Error("Pedido não encontrado.");
+		const ped = foundPed.data;
+		const now = nowIso();
+		const patch = {
+			pedidoTravado: false,
+			pedidoTravadoResolvidoEm: now,
+			pedidoTravadoResolucao: "RESOLVIDO_ADM",
+			updatedAt: now
+		};
+		await putDoc("pedidos", foundPed.docId, patch);
+		await appendRegistro("PEDIDO_TRAVADO_RESOLVIDO_ADM", `ADM marcou alerta de pedido travado #${ped.id} como resolvido.`).catch(() => {});
+		return { pedido: {
+			...ped,
+			...patch
+		} };
+	}
 	if (pathname === "/api/adm/finance/settle" && method === "POST") {
 		await requireAdmCaller("Apenas administradores podem liquidar repasses financeiros.");
 		const admPassword = String(body.admPassword ?? "");
@@ -9931,9 +10258,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			const found = await findDocById("pedidos", pedidoId);
 			if (found) {
 				const callerDel = await resolveCallerAuthContext();
-				const isOwningStore = callerDel.ownedLojaIds.has(Number(found.data.lojaId));
-				if (!callerDel.authenticated || !callerDel.isAdm && !isOwningStore) throw new Error("Acesso negado: apenas o ADM ou a loja titular pode excluir este pedido.");
-				if (!callerDel.isAdm && isPedidoLockedByAppDriver(found.data)) throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
+				if (!callerDel.authenticated || !callerDel.isAdm) throw new Error("A loja não pode excluir pedidos pagos ou aceitos. Somente o ADM pode gerenciar este pedido.");
 				await removeDoc("pedidos", found.docId);
 				await removePedidoCaixaEntradaFirestore(found.data.id).catch(() => {});
 			}
@@ -10044,12 +10369,15 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 					transitioned: false,
 					pedido: fresh
 				};
+				const cardMpPaymentId = `CARD-${pedido.id}-${Date.now()}`;
 				const updatedPedido = {
 					...fresh,
 					formaPagamento: "CARTAO",
 					parcelasCartao: installmentDetails.parcelas,
 					status: "NOVO",
 					pixConfirmado: true,
+					mpPaymentId: cardMpPaymentId,
+					pagoEm: approvedAt,
 					updatedAt: approvedAt
 				};
 				tx.set(pedidoRef, {
@@ -10057,6 +10385,8 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 					parcelasCartao: installmentDetails.parcelas,
 					status: "NOVO",
 					pixConfirmado: true,
+					mpPaymentId: cardMpPaymentId,
+					pagoEm: approvedAt,
 					updatedAt: approvedAt
 				}, { merge: true });
 				return {
@@ -10131,6 +10461,8 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 							pixConfirmado: true,
 							formaPagamento: confirmedFormaPagamento,
 							parcelasCartao: confirmedParcelas,
+							mpPaymentId: String(mpCheck.mpPaymentId || payment.mpPaymentId || "").trim() || null,
+							pagoEm: approvedAt,
 							updatedAt: approvedAt
 						};
 						tx.set(pedidoRef, {
@@ -10138,6 +10470,8 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 							pixConfirmado: true,
 							formaPagamento: confirmedFormaPagamento,
 							parcelasCartao: confirmedParcelas,
+							mpPaymentId: String(mpCheck.mpPaymentId || payment.mpPaymentId || "").trim() || null,
+							pagoEm: approvedAt,
 							updatedAt: approvedAt
 						}, { merge: true });
 						return {
@@ -10252,7 +10586,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			}
 			const isClientCancel = nextStatus === "CANCELADO" && (origemNorm === "CLIENTE" || !callerStatus.isAdm && !isOwningStore && isOwningClient);
 			const isLojaAction = origemNorm === "LOJA" || !callerStatus.isAdm && isOwningStore && !isAssignedDriver && !isAcceptingOwnDriver;
-			if ((pedido.status === "ENTREGUE" || pedido.status === "DEVOLVIDO" || pedido.status === "NAO_DEVOLVIDO") && nextStatus !== pedido.status) {
+			if ((pedido.status === "ENTREGUE" || pedido.status === "REEMBOLSADO" || pedido.status === "DEVOLVIDO" || pedido.status === "NAO_DEVOLVIDO") && nextStatus !== pedido.status) {
 				if (nextStatus === "CANCELADO" && pedido.status === "ENTREGUE") {
 					await appendRegistro("CANCELAMENTO_BLOQUEADO", `${BLOCKED_DELIVERED_CANCEL_LOG} (Pedido #${pedido.id}, origem: ${origemNorm || "DESCONHECIDA"}).`).catch(() => {});
 					console.warn(BLOCKED_DELIVERED_CANCEL_LOG, {
@@ -10264,6 +10598,8 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 				throw new Error(`Este pedido já foi finalizado (${pedido.status}) e não pode ter o status alterado.`);
 			}
 			if (pedido.status === "CANCELADO" && nextStatus !== "CANCELADO") throw new Error("Este pedido já foi cancelado e não pode ser reaberto.");
+			if (!callerStatus.isAdm && nextStatus === "REEMBOLSADO") throw new Error("Apenas o ADM pode cancelar e reembolsar um pedido.");
+			if (isLojaAction && !callerStatus.isAdm && nextStatus === "CANCELADO" && (isPedidoConfirmedPaid(pedido) || pedido.status !== "AGUARDANDO_CONFIRMACAO")) throw new Error("A loja não pode cancelar um pedido já pago ou aceito. Caso haja problema, acione o suporte ADM.");
 			if (isLojaAction && isPedidoLockedByAppDriver(pedido)) throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
 			if (body.entregadorOrigem === "PROPRIO") throw new Error("A entrega própria foi desativada. Todas as entregas são feitas pelos entregadores do app.");
 			if (isClientCancel && !canClienteCancelPedido(pedido)) throw new Error(pedido.coletadoLojaEm || pedido.entregadorOrigem === "PROPRIO" ? "Não é possível cancelar: o entregador já saiu para entrega." : pedido.status === "EM_ENTREGA" ? "Não é possível cancelar: o entregador já está indo buscar seu pedido na loja." : "Não é possível cancelar: a loja já aceitou este pedido.");
@@ -10275,6 +10611,7 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 				disponivelEntregadorApp: (nextStatus === "PRONTO" || nextStatus === "AGUARDANDO_ENTREGADOR") && pedido.tipoEntrega === "ENTREGA" && effectiveOrigemNext !== "PROPRIO" && !effectiveEntregadorNext,
 				updatedAt: nowIso()
 			};
+			if ((nextStatus === "PRONTO" || nextStatus === "AGUARDANDO_ENTREGADOR") && !pedido.prontoEm) patch.prontoEm = nowIso();
 			if (body.entregadorOrigem === "APP") patch.entregadorOrigem = "APP";
 			if (body.entregadorId !== void 0) patch.entregadorId = body.entregadorId ? Number(body.entregadorId) : null;
 			if (nextStatus === "PRONTO" || nextStatus === "ACEITO" || nextStatus === "EM_ENTREGA" || nextStatus === "ENTREGUE" || nextStatus === "CANCELADO") {
@@ -11874,7 +12211,7 @@ async function prefetchDeliveryOfflinePackage(params) {
 	const task = (async () => {
 		try {
 			const { prefetchDeliveryCorridorMapAndRoutes } = await __vitePreload(async () => {
-				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-D8cHgnsq.js").then((n) => n.p);
+				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-CQvdGgnt.js").then((n) => n.p);
 				return { prefetchDeliveryCorridorMapAndRoutes };
 			}, __vite__mapDeps([0,1,2]));
 			const result = await prefetchDeliveryCorridorMapAndRoutes({
@@ -19560,15 +19897,15 @@ function resolveDriverEmailByPhone(phone) {
 		return null;
 	}
 }
-var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-BkCTV37A.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([5,1,6,7,8,9,10,11,12,2,13,4,14])));
-var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-BFPNvZ7y.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([15,1,6,12,16,11,2,14,4,13,17,10])));
-var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-D6EkNIGE.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([18,1,6,10,11,12,9,2,14,4,13,0,8,17,19,20])));
-var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-DYfA9f1Q.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([21,1,6,2,7,8,14,4,13,0,17,11,12,10,16,20])));
-var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate-DeGSeU-7.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([22,1,6,2,23,16,11,12])));
-var EntregadorEmailGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorEmailGate-NjL5AkbR.js").then((m) => ({ default: m.EntregadorEmailGate })), __vite__mapDeps([24,1,6,11,12])));
-var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-CQHqHc1Q.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([23,1,6,16,11,12])));
-var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-B7OWNaRy.js").then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([25,1,6,2,11,12])));
-var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-CB6OyooY.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([26,1,6,19,2,11,12])));
+var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-eKwCn1I6.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([5,1,6,7,8,9,10,11,12,2,13,4,14])));
+var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-D8dWCsaE.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([15,1,6,12,16,11,2,14,4,13,17,10])));
+var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-BO8pKeKe.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([18,1,6,10,11,12,9,2,14,4,13,0,8,17,19,20])));
+var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-BO3BiSUH.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([21,1,6,2,7,8,14,4,13,0,17,11,12,10,16,20])));
+var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate-3wOhSHlH.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([22,1,6,2,23,16,11,12])));
+var EntregadorEmailGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorEmailGate-BLStgUT7.js").then((m) => ({ default: m.EntregadorEmailGate })), __vite__mapDeps([24,1,6,11,12])));
+var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-D1wWMNus.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([23,1,6,16,11,12])));
+var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-D6oS22bv.js").then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([25,1,6,2,11,12])));
+var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal--UF6Ws6e.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([26,1,6,19,2,11,12])));
 var PORTAL_ENTRIES = [
 	{
 		id: "CLIENTE",

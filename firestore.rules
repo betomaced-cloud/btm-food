@@ -525,13 +525,14 @@ service cloud.firestore {
         'EM_ENTREGA',
         'ENTREGUE',
         'CANCELADO',
+        'REEMBOLSADO',
         'DEVOLVIDO',
         'NAO_DEVOLVIDO'
       ];
     }
 
     function isTerminalPedidoStatus(status) {
-      return status in ['ENTREGUE', 'CANCELADO', 'DEVOLVIDO', 'NAO_DEVOLVIDO'];
+      return status in ['ENTREGUE', 'CANCELADO', 'REEMBOLSADO', 'DEVOLVIDO', 'NAO_DEVOLVIDO'];
     }
 
     function isOpenForAppDriver(data) {
@@ -543,7 +544,7 @@ service cloud.firestore {
     function isValidPedido(data) {
       return (isAdmin() && isSentinel(data)) || (
         data.keys().hasAll(['id', 'lojaId', 'status', 'formaPagamento', 'tipoEntrega', 'valorTotal']) &&
-        data.keys().size() <= 140 &&
+        data.keys().size() <= 160 &&
         data.id is int &&
         data.lojaId is int &&
         isValidPedidoStatus(data.status) &&
@@ -556,6 +557,20 @@ service cloud.firestore {
         isOptTsOrStr(data, 'aceitoEm', 64) &&
         isOptTsOrStr(data, 'aceitoEntregadorEm', 64) &&
         isOptBool(data, 'disponivelEntregadorApp') &&
+        isOptStrLen(data, 'mpPaymentId', 120) &&
+        isOptTsOrStr(data, 'pagoEm', 64) &&
+        isOptTsOrStr(data, 'prontoEm', 64) &&
+        isOptBool(data, 'pedidoTravado') &&
+        isOptStrLen(data, 'motivoTravamento', 120) &&
+        isOptTsOrStr(data, 'travadoDesde', 64) &&
+        isOptTsOrStr(data, 'pedidoTravadoResolvidoEm', 64) &&
+        isOptStrLen(data, 'pedidoTravadoResolucao', 80) &&
+        isOptStrLen(data, 'reembolsoId', 120) &&
+        isOptStrLen(data, 'reembolsoValor', 24) &&
+        isOptStrLen(data, 'reembolsoChaveIdempotencia', 160) &&
+        isOptTsOrStr(data, 'reembolsadoEm', 64) &&
+        isOptStrLen(data, 'reembolsadoPor', 160) &&
+        isOptBool(data, 'isSimulacaoTeste') &&
         isOptStrLen(data, 'clienteNome', 200) &&
         isOptStrLen(data, 'enderecoEntrega', 600) &&
         isOptStrLen(data, 'taxaEntrega', 24) &&
@@ -1294,7 +1309,11 @@ service cloud.firestore {
               !isTerminalPedidoStatus(existing().status) &&
               !isPedidoLockedByAppDriver(existing()) &&
               (
-                incoming().status == 'CANCELADO' ||
+                (
+                  incoming().status == 'CANCELADO' &&
+                  !isPedidoPaid(existing()) &&
+                  existing().status == 'AGUARDANDO_CONFIRMACAO'
+                ) ||
                 (
                   isPedidoPaid(existing()) &&
                   incoming().status in ['ACEITO', 'PREPARANDO', 'PRONTO', 'AGUARDANDO_ENTREGADOR', 'EM_ENTREGA', 'ENTREGUE'] &&
@@ -1315,6 +1334,7 @@ service cloud.firestore {
                 'proximaTentativaEm',
                 'recusadoPorIds',
                 'disponivelEntregadorApp',
+                'prontoEm',
                 'coletadoLojaEm',
                 'chegouClienteEm',
                 'entregueEm',
@@ -1521,6 +1541,8 @@ service cloud.firestore {
                 'pixConfirmado',
                 'formaPagamento',
                 'parcelasCartao',
+                'mpPaymentId',
+                'pagoEm',
                 'updatedAt'
               ])
             ) ||

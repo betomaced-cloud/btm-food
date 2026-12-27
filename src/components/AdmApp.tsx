@@ -69,6 +69,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { AdmCadastrosTab } from './AdmCadastrosTab.tsx';
 import { AdmBrindesTab } from './adm/AdmBrindesTab.tsx';
+import { AdmStuckOrdersSafetyNet } from './adm/AdmStuckOrdersSafetyNet.tsx';
 import {
   CepAddressInput,
   geocodeBrazilianAddressClient,
@@ -1937,6 +1938,17 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             </div>
           )}
 
+          <AdmStuckOrdersSafetyNet
+            data={data}
+            isMainAdmin={isMainAdmin}
+            admNome={admNome}
+            lockedCity={lockedCity}
+            apiFetch={apiFetch}
+            onRefresh={onRefresh}
+            onNotify={onNotify}
+            enableSideEffects={false}
+          />
+
           <nav
             aria-label="Abas do ADM"
             className="grid grid-cols-2 gap-3"
@@ -2171,6 +2183,24 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               </span>
             </div>
           </div>
+        </div>
+        <div
+          className={
+            marketingHubOpen && allowedMarketingTabs.length > 0
+              ? 'px-4 pt-3 sm:px-6'
+              : ''
+          }
+        >
+          <AdmStuckOrdersSafetyNet
+            data={data}
+            isMainAdmin={isMainAdmin}
+            admNome={admNome}
+            lockedCity={lockedCity}
+            apiFetch={apiFetch}
+            onRefresh={onRefresh}
+            onNotify={onNotify}
+            enableSideEffects={true}
+          />
         </div>
         {isSocio && lockedCity && (
           <div

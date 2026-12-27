@@ -595,3 +595,95 @@ export async function getMercadoPagoPayment(input: {
     paymentMethodId: String(data.payment_method_id ?? '').trim().toLowerCase(),
   };
 }
+
+export interface MercadoPagoRefundInput {
+  accessToken: string;
+  mpPaymentId: string;
+  idempotencyKey: string;
+  amount?: number;
+}
+
+export interface MercadoPagoRefundResult {
+  refundId: string;
+  mpPaymentId: string;
+  status: string;
+  amount: number;
+  dateCreated: string | null;
+}
+
+export async function refundMercadoPagoPayment(
+  input: MercadoPagoRefundInput
+): Promise<MercadoPagoRefundResult> {
+  const token = String(input.accessToken || '').trim();
+  const mpPaymentId = String(input.mpPaymentId || '').trim();
+  const idempotencyKey = String(input.idempotencyKey || '').trim().slice(0, 128);
+
+  if (!token) {
+    throw new Error('Access Token do Mercado Pago não configurado.');
+  }
+  if (!isValidMercadoPagoPaymentId(mpPaymentId)) {
+    throw new Error(
+      'ID de pagamento do Mercado Pago inválido. Não foi possível solicitar o reembolso.'
+    );
+  }
+  if (!idempotencyKey || idempotencyKey.length < 8) {
+    throw new Error('Chave de idempotência inválida para reembolso no Mercado Pago.');
+  }
+
+  const body: Record<string, unknown> = {};
+  if (input.amount !== undefined && input.amount !== null) {
+    const rounded = Math.round(Number(input.amount) * 100) / 100;
+    if (!Number.isFinite(rounded) || rounded <= 0) {
+      throw new Error('Valor de reembolso inválido.');
+    }
+    body.amount = rounded;
+  }
+
+  const response = await fetch(`${MP_API_BASE}/v1/payments/${mpPaymentId}/refunds`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'X-Idempotency-Key': idempotencyKey,
+    },
+    body: JSON.stringify(body),
+  });
+
+  const data = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+
+  if (!response.ok || !data) {
+    const rawMsg = extractMpErrorMessage(
+      data,
+      `Mercado Pago retornou erro HTTP ${response.status} ao processar reembolso.`
+    );
+    if (response.status === 401 || response.status === 403) {
+      throw new Error(
+        `Access Token do Mercado Pago inválido ou sem permissão para reembolsar (${rawMsg}).`
+      );
+    }
+    if (response.status === 404) {
+      throw new Error(
+        `Pagamento #${mpPaymentId} não encontrado no Mercado Pago no modo atual (${rawMsg}).`
+      );
+    }
+    throw new Error(`Reembolso recusado pelo Mercado Pago: ${rawMsg}`);
+  }
+
+  const refundId = String(data.id ?? '').trim();
+  const status = String(data.status ?? 'approved').trim().toLowerCase();
+  if (!refundId) {
+    throw new Error('Mercado Pago não retornou confirmação válida do reembolso.');
+  }
+  if (status === 'rejected' || status === 'cancelled') {
+    throw new Error(`Reembolso não foi aprovado pelo Mercado Pago (status: ${status}).`);
+  }
+
+  return {
+    refundId,
+    mpPaymentId: String(data.payment_id ?? mpPaymentId),
+    status,
+    amount: Number(data.amount ?? input.amount ?? 0),
+    dateCreated: typeof data.date_created === 'string' ? data.date_created : null,
+  };
+}
+

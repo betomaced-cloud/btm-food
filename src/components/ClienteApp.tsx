@@ -87,6 +87,7 @@ import {
   computeCardInstallmentDetails,
   CustomerStoreFreightInfo,
   evaluateOrderWeightRules,
+  evaluatePedidoTravado,
   formatBRL,
   formatCentsBRL,
   formatDateTime,
@@ -5273,6 +5274,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             const isHistoryStatus = (status: Pedido['status']) =>
               status === 'ENTREGUE' ||
               status === 'CANCELADO' ||
+              status === 'REEMBOLSADO' ||
               status === 'DEVOLVIDO' ||
               status === 'NAO_DEVOLVIDO';
             const activeClientOrders = clientOrders.filter(
@@ -5355,6 +5357,20 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                               {formatOrderStatusLabel(p.status, p)}
                             </span>
                           </div>
+
+                          {evaluatePedidoTravado(p).isTravado && (
+                            <div
+                              role="status"
+                              className="bg-amber-50 border-2 border-amber-400 rounded-xl px-3.5 py-3 text-xs text-amber-950 space-y-1"
+                            >
+                              <p className="font-extrabold text-amber-900">
+                                Seu pedido está pago e estamos resolvendo a entrega
+                              </p>
+                              <p className="text-[11px] text-amber-800 leading-relaxed">
+                                Nossa equipe já foi avisada automaticamente para destravar sua entrega ou providenciar o reembolso integral.
+                              </p>
+                            </div>
+                          )}
 
                           {p.isBrindeBtm && (
                             <div className="bg-gradient-to-r from-[#FFF4EC] to-[#FFEDD5] border-2 border-[#FF6A00]/60 rounded-2xl p-3.5 sm:p-4 space-y-1">
@@ -5819,6 +5835,8 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                                 className={`text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 ${
                                   p.status === 'ENTREGUE'
                                     ? 'bg-emerald-50 text-emerald-700'
+                                    : p.status === 'REEMBOLSADO'
+                                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-300'
                                     : p.status === 'DEVOLVIDO'
                                     ? 'bg-amber-50 text-amber-800 border border-amber-200'
                                     : p.status === 'NAO_DEVOLVIDO' ||
@@ -5847,6 +5865,20 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                                   : formatBRL(p.valorTotal)}
                               </span>
                             </div>
+
+                            {p.status === 'REEMBOLSADO' && (
+                              <div className="rounded-lg bg-emerald-50 border border-emerald-300 px-3 py-2 text-[11px] text-emerald-950 space-y-0.5">
+                                <p className="font-extrabold text-emerald-900">
+                                  Pedido cancelado e valor reembolsado para a mesma forma de pagamento
+                                </p>
+                                <p className="font-bold text-emerald-800">
+                                  Valor reembolsado:{' '}
+                                  <span className="font-mono-num">
+                                    {formatBRL(p.reembolsoValor || p.valorTotal)}
+                                  </span>
+                                </p>
+                              </div>
+                            )}
 
                             {isDelivered && !isConfirmedOrAuto && (
                               <div className="pt-1 border-t border-[#FFF0E6] flex justify-end">

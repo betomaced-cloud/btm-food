@@ -97,6 +97,7 @@ import {
   computeCaixaFinancialSnapshot,
   computeCardInstallmentDetails,
   didPedidoReceiveOnlinePayment,
+  evaluatePedidoTravado,
   formatCaixaFormaFromPedido,
   canClienteCancelPedido,
   getPedidoCaixaInflowCents,
@@ -3141,6 +3142,458 @@ export async function executeFirestoreApi<T = unknown>(
       { method: 'GET' },
       'ADM'
     );
+  }
+
+  // Rede de Segurança ADM: detectar e sinalizar pedidos pagos travados sem apagar nem cancelar
+  if (pathname === '/api/adm/pedidos-travados/sync' && method === 'POST') {
+    await requireAdmCaller('Apenas o ADM pode sincronizar alertas de pedidos travados.');
+    const allPedidos = await listCollection<Pedido>('pedidos', 500);
+    const nowMs = Date.now();
+    const now = nowIso();
+    const flaggedIds: number[] = [];
+    let totalTravados = 0;
+
+    for (const p of allPedidos) {
+      const evalRes = evaluatePedidoTravado(p, nowMs);
+      if (!evalRes.isTravado) continue;
+      totalTravados += 1;
+      if (!evalRes.precisaPersistirFlag || !evalRes.motivoCode) continue;
+      const foundDoc = await findDocById<Pedido>('pedidos', p.id);
+      if (!foundDoc) continue;
+      await putDoc('pedidos', foundDoc.docId, {
+        pedidoTravado: true,
+        motivoTravamento: evalRes.motivoCode,
+        travadoDesde: evalRes.travadoDesdeIso || now,
+        updatedAt: now,
+      });
+      flaggedIds.push(p.id);
+      await appendRegistro(
+        'PEDIDO_PAGO_TRAVADO',
+        `Alerta de segurança: Pedido pago #${p.id} (cliente ${p.clienteNome || 'N/A'}) marcado como travado (${evalRes.motivoLabel}).`
+      ).catch(() => {});
+      const notifId = generateNumericId();
+      await putDoc('notificacoes', String(notifId), {
+        id: notifId,
+        portal: 'ADM',
+        targetId: null,
+        titulo: `🚨 Pedido pago travado #${p.id}`,
+        mensagem: `${evalRes.motivoLabel}. Cliente: ${p.clienteNome || 'N/A'} · Valor: R$ ${p.valorTotal}.`,
+        lida: false,
+        createdAt: now,
+      }).catch(() => {});
+    }
+    return { flaggedIds, totalTravados } as T;
+  }
+
+  // Rede de Segurança ADM: simular pedido pago travado para testes sem dinheiro real
+  if (pathname === '/api/adm/pedidos-travados/simular' && method === 'POST') {
+    await requireAdmCaller('Apenas o ADM pode criar uma simulação de pedido pago travado.');
+    const tipo =
+      String(body.tipo ?? 'SEM_ENTREGADOR_15MIN').toUpperCase() === 'LOJA_NAO_ACEITOU_10MIN'
+        ? 'LOJA_NAO_ACEITOU_10MIN'
+        : 'SEM_ENTREGADOR_15MIN';
+    const [allLojas, allClientes] = await Promise.all([
+      listCollection<Loja>('lojas', 50),
+      listCollection<Cliente>('clientes', 50),
+    ]);
+    const loja = allLojas[0];
+    const cliente = allClientes[0];
+    const lojaRaw = loja as unknown as Record<string, unknown> | undefined;
+    const cliRaw = cliente as unknown as Record<string, unknown> | undefined;
+    const id = generateNumericId();
+    const nowMs = Date.now();
+    const backdatedMs = nowMs - (tipo === 'LOJA_NAO_ACEITOU_10MIN' ? 12 : 17) * 60 * 1000;
+    const backdatedIso = new Date(backdatedMs).toISOString();
+    const now = nowIso();
+    const simPaymentId = `SIM_TEST_${id}_${nowMs}`;
+    const simPedido: Pedido = {
+      id,
+      lojaId: loja?.id ?? 1,
+      lojaUid: String(lojaRaw?.authUid ?? ''),
+      clienteId: cliente?.id ?? null,
+      clienteUid: String(cliRaw?.authUid ?? ''),
+      entregadorId: null,
+      entregadorUid: '',
+      disponivelEntregadorApp: false,
+      clienteNome: cliente?.nome ? `${cliente.nome} (SIMULAÇÃO TESTE)` : 'Cliente Simulação Teste',
+      enderecoEntrega:
+        cliente?.enderecoPadrao || loja?.endereco || 'Endereço de Simulação Teste, Centro',
+      destinoLat: Number(cliente?.lat ?? loja?.lat ?? ALEGRE_ES_CENTER.lat),
+      destinoLng: Number(cliente?.lng ?? loja?.lng ?? ALEGRE_ES_CENTER.lng),
+      distanciaKm: 1.5,
+      itens: [
+        {
+          nome: '[SIMULAÇÃO SEM DINHEIRO REAL] Pedido Teste Travado',
+          qtd: 1,
+          preco: 15,
+        },
+      ],
+      subtotal: '15.00',
+      taxaEntrega: '5.00',
+      valorTotal: '20.00',
+      valorEntregador: '4.50',
+      valorApp: '2.00',
+      valorLoja: '13.50',
+      taxaLoja: '1.50',
+      formaPagamento: 'PIX',
+      pixChaveUsada: '',
+      codigoEntrega: '0000',
+      recusadoPorIds: [],
+      tipoEntrega: 'ENTREGA',
+      entregadorOrigem: 'APP',
+      status: tipo === 'LOJA_NAO_ACEITOU_10MIN' ? 'NOVO' : 'PRONTO',
+      pixConfirmado: true,
+      mpPaymentId: simPaymentId,
+      pagoEm: backdatedIso,
+      prontoEm: tipo === 'SEM_ENTREGADOR_15MIN' ? backdatedIso : null,
+      pedidoTravado: true,
+      motivoTravamento: tipo,
+      travadoDesde: backdatedIso,
+      isSimulacaoTeste: true,
+      pagoLoja: false,
+      pagoEntregador: false,
+      creditoUsado: '0.00',
+      descontoCupom: '0.00',
+      cupomCodigo: '',
+      createdAt: backdatedIso,
+      updatedAt: now,
+    };
+    await putDoc('pedidos', String(id), { ...simPedido });
+    await appendRegistro(
+      'SIMULACAO_PEDIDO_TRAVADO',
+      `Simulação de pedido pago travado #${id} criada pelo ADM (${tipo}) sem movimentação financeira real.`
+    ).catch(() => {});
+    return { pedido: simPedido } as T;
+  }
+
+  // Rede de Segurança ADM: atribuir entregador manualmente a um pedido travado
+  const admAssignDriverMatch = pathname.match(/^\/api\/adm\/pedidos\/(\d+)\/atribuir-entregador$/);
+  if (admAssignDriverMatch && method === 'POST') {
+    await requireAdmCaller('Apenas o ADM pode atribuir entregador manualmente.');
+    const targetPedidoId = Number(admAssignDriverMatch[1]);
+    const targetEntregadorId = Number(body.entregadorId ?? 0);
+    if (!Number.isInteger(targetEntregadorId) || targetEntregadorId <= 0) {
+      throw new Error('Selecione um entregador válido para atribuir.');
+    }
+    const [foundPed, foundEnt] = await Promise.all([
+      findDocById<Pedido>('pedidos', targetPedidoId),
+      findDocById<Entregador>('entregadores', targetEntregadorId),
+    ]);
+    if (!foundPed) throw new Error('Pedido não encontrado.');
+    if (!foundEnt) throw new Error('Entregador não encontrado.');
+    const ped = foundPed.data;
+    const ent = foundEnt.data;
+    const entRaw = ent as unknown as Record<string, unknown>;
+    if (
+      ped.status === 'ENTREGUE' ||
+      ped.status === 'CANCELADO' ||
+      ped.status === 'REEMBOLSADO' ||
+      ped.status === 'DEVOLVIDO' ||
+      ped.status === 'NAO_DEVOLVIDO'
+    ) {
+      throw new Error(`Pedido #${ped.id} já está finalizado (${ped.status}) e não pode ser atribuído.`);
+    }
+    if (!isPedidoConfirmedPaid(ped)) {
+      throw new Error('Este pedido não possui pagamento confirmado.');
+    }
+    if (ent.aprovadoAdm === false || ent.bloqueado || ent.status === 'RESERVA') {
+      throw new Error(
+        `Entregador ${ent.nome} não está aprovado/ativo para receber corridas no momento.`
+      );
+    }
+
+    const now = nowIso();
+    const patch: Record<string, unknown> = {
+      status: 'EM_ENTREGA',
+      entregadorId: ent.id,
+      entregadorUid: String(entRaw.authUid ?? ''),
+      entregadorOrigem: 'APP',
+      aceitoEm: now,
+      aceitoEntregadorEm: now,
+      chamadaEntregadorId: null,
+      chamadaIniciadaEm: null,
+      disponivelEntregadorApp: false,
+      pedidoTravado: false,
+      pedidoTravadoResolvidoEm: now,
+      pedidoTravadoResolucao: 'ATRIBUIDO_MANUALMENTE',
+      updatedAt: now,
+    };
+    await putDoc('pedidos', foundPed.docId, patch);
+    await putDoc('entregadores', foundEnt.docId, {
+      status: 'EM_ROTA',
+      updatedAt: now,
+    }).catch(() => {});
+
+    await appendRegistro(
+      'PEDIDO_TRAVADO_ATRIBUIDO_ADM',
+      `ADM atribuiu manualmente o entregador #${ent.id} (${ent.nome}) ao pedido #${ped.id}.`
+    ).catch(() => {});
+
+    const driverNotifId = generateNumericId();
+    await putDoc('notificacoes', String(driverNotifId), {
+      id: driverNotifId,
+      portal: 'ENTREGADOR',
+      targetId: ent.id,
+      titulo: `Entrega #${ped.id} atribuída pelo ADM`,
+      mensagem: `O ADM atribuiu o pedido #${ped.id} (${ped.clienteNome}) para você. Verifique sua rota ativa.`,
+      lida: false,
+      createdAt: now,
+    }).catch(() => {});
+
+    if (ped.clienteId) {
+      const cliNotifId = generateNumericId();
+      await putDoc('notificacoes', String(cliNotifId), {
+        id: cliNotifId,
+        portal: 'CLIENTE',
+        targetId: ped.clienteId,
+        titulo: `Entregador designado para o pedido #${ped.id}`,
+        mensagem: `${ent.nome} foi designado para realizar sua entrega.`,
+        lida: false,
+        createdAt: now,
+      }).catch(() => {});
+    }
+
+    return { pedido: { ...ped, ...patch }, entregador: ent } as T;
+  }
+
+  // Rede de Segurança ADM: cancelar e reembolsar de verdade via Mercado Pago (com idempotência)
+  const admCancelRefundMatch = pathname.match(/^\/api\/adm\/pedidos\/(\d+)\/cancelar-reembolsar$/);
+  if (admCancelRefundMatch && method === 'POST') {
+    await requireAdmCaller('Apenas o ADM pode cancelar e reembolsar um pedido.');
+    const targetPedidoId = Number(admCancelRefundMatch[1]);
+    const motivo = String(body.motivo ?? '').trim().slice(0, 240);
+    const admNomeActor = String(body.admNome ?? 'ADM').trim().slice(0, 120) || 'ADM';
+
+    const foundPed = await findDocById<Pedido>('pedidos', targetPedidoId);
+    if (!foundPed) throw new Error('Pedido não encontrado.');
+    const ped = foundPed.data;
+
+    if (ped.status === 'REEMBOLSADO' || ped.reembolsoId) {
+      throw new Error(
+        `Este pedido #${ped.id} já foi reembolsado (ID: ${ped.reembolsoId || 'registrado'}). Reembolso duplicado bloqueado.`
+      );
+    }
+    if (ped.status === 'ENTREGUE') {
+      throw new Error('Pedido já entregue não pode ser cancelado e reembolsado por esta ação.');
+    }
+
+    const totalCents = getPedidoEffectiveTotalCents(ped);
+    const credCents = Math.min(totalCents, Math.max(0, toCents(ped.creditoUsado)));
+    const externalCents = Math.max(0, totalCents - credCents);
+    const isCash = String(ped.formaPagamento ?? '').toUpperCase() === 'DINHEIRO';
+
+    const storedPayments = await readJsonConfigArray<OrderMercadoPagoPayment>(
+      ORDER_MP_PAYMENTS_CONFIG_KEY
+    ).catch(() => []);
+    const paymentRec = storedPayments.find((p) => p.pedidoId === ped.id) ?? null;
+    const resolvedMpPaymentId = String(
+      ped.mpPaymentId || paymentRec?.mpPaymentId || ''
+    ).trim();
+    const isSimulation =
+      Boolean(ped.isSimulacaoTeste) || resolvedMpPaymentId.startsWith('SIM_TEST_');
+    const idempotencyKey =
+      String(ped.reembolsoChaveIdempotencia || '').trim() ||
+      `btm-refund-pedido-${ped.id}-${resolvedMpPaymentId || 'saldo'}`;
+
+    let confirmedRefundId = '';
+    let refundedAmount = totalCents / 100;
+
+    if (isSimulation) {
+      confirmedRefundId = `SIM_REFUND_${ped.id}_${Date.now()}`;
+      refundedAmount = totalCents / 100;
+    } else if (!isCash && externalCents > 0) {
+      if (!/^\d{1,30}$/.test(resolvedMpPaymentId)) {
+        throw new Error(
+          'Não foi encontrado o ID real do pagamento no Mercado Pago (paymentId) para este pedido. O status não foi alterado.'
+        );
+      }
+      const mpRefund = await callServerMercadoPagoApi<{
+        refundId: string;
+        mpPaymentId: string;
+        status: string;
+        amount: number;
+        dateCreated: string | null;
+        mode: 'TESTE' | 'REAL';
+      }>(
+        '/api/adm/mercadopago/refund',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            mpPaymentId: resolvedMpPaymentId,
+            idempotencyKey,
+            pedidoId: ped.id,
+            modo: paymentRec?.modo === 'REAL' || paymentRec?.modo === 'TESTE' ? paymentRec.modo : undefined,
+          }),
+        },
+        'ADM'
+      );
+      if (!mpRefund?.refundId) {
+        throw new Error(
+          'O Mercado Pago não confirmou o reembolso. O alerta foi mantido e o status do pedido não foi alterado.'
+        );
+      }
+      confirmedRefundId = String(mpRefund.refundId);
+      refundedAmount =
+        Number.isFinite(Number(mpRefund.amount)) && Number(mpRefund.amount) > 0
+          ? Number(mpRefund.amount) + credCents / 100
+          : totalCents / 100;
+    } else if (credCents > 0) {
+      confirmedRefundId = `SALDO_BTM_${ped.id}_${Date.now()}`;
+      refundedAmount = credCents / 100;
+    } else {
+      throw new Error(
+        'Este pedido não possui pagamento online ou Saldo BTM confirmado para reembolso automático.'
+      );
+    }
+
+    // Somente após confirmação real do Mercado Pago (ou simulação/Saldo BTM), atualiza para REEMBOLSADO sem nunca excluir o pedido
+    const now = nowIso();
+    const refundPatch: Record<string, unknown> = {
+      status: 'REEMBOLSADO',
+      mpPaymentId: resolvedMpPaymentId || ped.mpPaymentId || null,
+      pedidoTravado: false,
+      pedidoTravadoResolvidoEm: now,
+      pedidoTravadoResolucao: isSimulation ? 'REEMBOLSADO_SIMULACAO' : 'REEMBOLSADO_MP',
+      disponivelEntregadorApp: false,
+      chamadaEntregadorId: null,
+      chamadaIniciadaEm: null,
+      reembolsoId: confirmedRefundId,
+      reembolsoValor: refundedAmount.toFixed(2),
+      reembolsoChaveIdempotencia: idempotencyKey,
+      reembolsadoEm: now,
+      reembolsadoPor: admNomeActor,
+      canceladoPor: 'ADM',
+      canceladoEm: now,
+      motivoCancelamento:
+        motivo || 'Pedido cancelado e reembolsado pelo ADM (rede de segurança)',
+      updatedAt: now,
+    };
+
+    const pedidoRef = doc(db, 'pedidos', foundPed.docId);
+    const txRes = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(pedidoRef);
+      const fresh = (snap.exists() ? snap.data() : ped) as Pedido;
+      if (fresh.status === 'REEMBOLSADO' || fresh.reembolsoId) {
+        return { alreadyRefunded: true, pedido: fresh };
+      }
+      tx.set(pedidoRef, refundPatch, { merge: true });
+      return { alreadyRefunded: false, pedido: { ...fresh, ...refundPatch } as Pedido };
+    });
+
+    if (txRes.alreadyRefunded) {
+      throw new Error('Este pedido já foi marcado como reembolsado em outra requisição.');
+    }
+
+    // Estorna Saldo BTM usado (se houver e não for simulação)
+    if (!isSimulation && credCents > 0 && ped.clienteId) {
+      const cliFound = await resolveClienteDocForSaldo(ped.clienteId).catch(() => null);
+      if (cliFound) {
+        const cliRef = doc(db, 'clientes', cliFound.docId);
+        await runTransaction(db, async (tx) => {
+          const cSnap = await tx.get(cliRef);
+          if (!cSnap.exists()) return;
+          const cData = cSnap.data() as Cliente;
+          const nextSaldo = fromCents(Math.max(0, toCents(cData.saldoCreditos) + credCents));
+          tx.set(
+            cliRef,
+            {
+              saldoCreditos: nextSaldo.toFixed(2),
+              saldoBTM: nextSaldo,
+              updatedAt: now,
+            },
+            { merge: true }
+          );
+        }).catch(() => {});
+      }
+    }
+
+    // Libera entregador se estava alocado
+    if (ped.entregadorId) {
+      const [entFound, otherOrders] = await Promise.all([
+        findDocById<Entregador>('entregadores', ped.entregadorId),
+        listPedidosScoped('entregadorId', ped.entregadorId, 50),
+      ]);
+      const stillBusy = otherOrders.some(
+        (o) => o.id !== ped.id && o.status === 'EM_ENTREGA'
+      );
+      if (entFound && !stillBusy && entFound.data.status === 'EM_ROTA') {
+        await putDoc('entregadores', entFound.docId, {
+          status: 'ONLINE',
+          updatedAt: now,
+        }).catch(() => {});
+      }
+    }
+
+    // Atualiza registro do pagamento MP e limpa entrada no Caixa (nunca exclui o pedido)
+    if (paymentRec) {
+      const updatedRec: OrderMercadoPagoPayment = {
+        ...paymentRec,
+        status: 'CANCELADO',
+        mpStatus: 'refunded',
+        atualizadoEm: now,
+      };
+      await saveJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY, [
+        updatedRec,
+        ...storedPayments.filter((p) => p.pedidoId !== ped.id),
+      ].slice(0, 150)).catch(() => {});
+    }
+    if (!isSimulation) {
+      await removePedidoCaixaEntradaFirestore(ped.id).catch(() => {});
+    }
+
+    await appendRegistro(
+      'PEDIDO_CANCELADO_REEMBOLSADO_ADM',
+      `Pedido #${ped.id} cancelado e reembolsado por ${admNomeActor}. Valor: R$ ${refundedAmount.toFixed(
+        2
+      )}, Reembolso ID: ${confirmedRefundId}, Chave idempotência: ${idempotencyKey}${
+        isSimulation ? ' [SIMULAÇÃO TESTE]' : ''
+      }.`
+    ).catch(() => {});
+
+    if (ped.clienteId) {
+      const cliNotifId = generateNumericId();
+      await putDoc('notificacoes', String(cliNotifId), {
+        id: cliNotifId,
+        portal: 'CLIENTE',
+        targetId: ped.clienteId,
+        titulo: `Pedido #${ped.id} cancelado e reembolsado`,
+        mensagem: `Pedido cancelado e valor reembolsado para a mesma forma de pagamento (R$ ${refundedAmount
+          .toFixed(2)
+          .replace('.', ',')}).`,
+        lida: false,
+        createdAt: now,
+      }).catch(() => {});
+    }
+
+    return {
+      pedido: txRes.pedido,
+      refundId: confirmedRefundId,
+      refundedAmount: refundedAmount.toFixed(2),
+      isSimulation,
+    } as T;
+  }
+
+  // Rede de Segurança ADM: marcar pedido travado como resolvido
+  const admMarkResolvedMatch = pathname.match(/^\/api\/adm\/pedidos\/(\d+)\/marcar-resolvido$/);
+  if (admMarkResolvedMatch && method === 'POST') {
+    await requireAdmCaller('Apenas o ADM pode marcar pedido travado como resolvido.');
+    const targetPedidoId = Number(admMarkResolvedMatch[1]);
+    const foundPed = await findDocById<Pedido>('pedidos', targetPedidoId);
+    if (!foundPed) throw new Error('Pedido não encontrado.');
+    const ped = foundPed.data;
+    const now = nowIso();
+    const patch: Record<string, unknown> = {
+      pedidoTravado: false,
+      pedidoTravadoResolvidoEm: now,
+      pedidoTravadoResolucao: 'RESOLVIDO_ADM',
+      updatedAt: now,
+    };
+    await putDoc('pedidos', foundPed.docId, patch);
+    await appendRegistro(
+      'PEDIDO_TRAVADO_RESOLVIDO_ADM',
+      `ADM marcou alerta de pedido travado #${ped.id} como resolvido.`
+    ).catch(() => {});
+    return { pedido: { ...ped, ...patch } } as T;
   }
 
   if (pathname === '/api/adm/finance/settle' && method === 'POST') {
@@ -9202,12 +9655,10 @@ export async function executeFirestoreApi<T = unknown>(
       const found = await findDocById<Pedido>('pedidos', pedidoId);
       if (found) {
         const callerDel = await resolveCallerAuthContext();
-        const isOwningStore = callerDel.ownedLojaIds.has(Number(found.data.lojaId));
-        if (!callerDel.authenticated || (!callerDel.isAdm && !isOwningStore)) {
-          throw new Error('Acesso negado: apenas o ADM ou a loja titular pode excluir este pedido.');
-        }
-        if (!callerDel.isAdm && isPedidoLockedByAppDriver(found.data)) {
-          throw new Error(LOJA_LOCKED_BY_DRIVER_ERROR);
+        if (!callerDel.authenticated || !callerDel.isAdm) {
+          throw new Error(
+            'A loja não pode excluir pedidos pagos ou aceitos. Somente o ADM pode gerenciar este pedido.'
+          );
         }
         await removeDoc('pedidos', found.docId);
         await removePedidoCaixaEntradaFirestore(found.data.id).catch(() => {});
@@ -9394,12 +9845,15 @@ export async function executeFirestoreApi<T = unknown>(
         if (fresh.pixConfirmado || fresh.status !== 'AGUARDANDO_CONFIRMACAO') {
           return { transitioned: false, pedido: fresh };
         }
+        const cardMpPaymentId = `CARD-${pedido.id}-${Date.now()}`;
         const updatedPedido: Pedido = {
           ...fresh,
           formaPagamento: 'CARTAO',
           parcelasCartao: installmentDetails.parcelas,
           status: 'NOVO',
           pixConfirmado: true,
+          mpPaymentId: cardMpPaymentId,
+          pagoEm: approvedAt,
           updatedAt: approvedAt,
         };
         tx.set(
@@ -9409,6 +9863,8 @@ export async function executeFirestoreApi<T = unknown>(
             parcelasCartao: installmentDetails.parcelas,
             status: 'NOVO',
             pixConfirmado: true,
+            mpPaymentId: cardMpPaymentId,
+            pagoEm: approvedAt,
             updatedAt: approvedAt,
           },
           { merge: true }
@@ -9535,12 +9991,16 @@ export async function executeFirestoreApi<T = unknown>(
               if (fresh.pixConfirmado || fresh.status !== 'AGUARDANDO_CONFIRMACAO') {
                 return { transitioned: false, pedido: fresh };
               }
+              const resolvedMpId =
+                String(mpCheck.mpPaymentId || payment?.mpPaymentId || '').trim() || null;
               const updatedPedido: Pedido = {
                 ...fresh,
                 status: 'NOVO',
                 pixConfirmado: true,
                 formaPagamento: confirmedFormaPagamento,
                 parcelasCartao: confirmedParcelas,
+                mpPaymentId: resolvedMpId,
+                pagoEm: approvedAt,
                 updatedAt: approvedAt,
               };
               tx.set(
@@ -9550,6 +10010,8 @@ export async function executeFirestoreApi<T = unknown>(
                   pixConfirmado: true,
                   formaPagamento: confirmedFormaPagamento,
                   parcelasCartao: confirmedParcelas,
+                  mpPaymentId: resolvedMpId,
+                  pagoEm: approvedAt,
                   updatedAt: approvedAt,
                 },
                 { merge: true }
@@ -9753,9 +10215,10 @@ export async function executeFirestoreApi<T = unknown>(
         origemNorm === 'LOJA' ||
         (!callerStatus.isAdm && isOwningStore && !isAssignedDriver && !isAcceptingOwnDriver);
 
-      // Status finais (ENTREGUE / DEVOLVIDO / NAO_DEVOLVIDO) são imutáveis
+      // Status finais (ENTREGUE / DEVOLVIDO / NAO_DEVOLVIDO / REEMBOLSADO) são imutáveis
       if (
         (pedido.status === 'ENTREGUE' ||
+          pedido.status === 'REEMBOLSADO' ||
           pedido.status === 'DEVOLVIDO' ||
           pedido.status === 'NAO_DEVOLVIDO') &&
         nextStatus !== pedido.status
@@ -9780,6 +10243,23 @@ export async function executeFirestoreApi<T = unknown>(
 
       if (pedido.status === 'CANCELADO' && nextStatus !== 'CANCELADO') {
         throw new Error('Este pedido já foi cancelado e não pode ser reaberto.');
+      }
+
+      // Apenas o ADM pode definir o status REEMBOLSADO (via fluxo oficial de reembolso)
+      if (!callerStatus.isAdm && nextStatus === 'REEMBOLSADO') {
+        throw new Error('Apenas o ADM pode cancelar e reembolsar um pedido.');
+      }
+
+      // Loja NÃO pode cancelar pedido já pago ou aceito
+      if (
+        isLojaAction &&
+        !callerStatus.isAdm &&
+        nextStatus === 'CANCELADO' &&
+        (isPedidoConfirmedPaid(pedido) || pedido.status !== 'AGUARDANDO_CONFIRMACAO')
+      ) {
+        throw new Error(
+          'A loja não pode cancelar um pedido já pago ou aceito. Caso haja problema, acione o suporte ADM.'
+        );
       }
 
       // Loja NÃO pode finalizar ou mudar status depois que o entregador do app assumiu o pedido
@@ -9832,6 +10312,12 @@ export async function executeFirestoreApi<T = unknown>(
           !effectiveEntregadorNext,
         updatedAt: nowIso(),
       };
+      if (
+        (nextStatus === 'PRONTO' || nextStatus === 'AGUARDANDO_ENTREGADOR') &&
+        !pedido.prontoEm
+      ) {
+        patch.prontoEm = nowIso();
+      }
       if (body.entregadorOrigem === 'APP') {
         patch.entregadorOrigem = 'APP';
       }

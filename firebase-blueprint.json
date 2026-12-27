@@ -237,6 +237,7 @@
             "EM_ENTREGA",
             "ENTREGUE",
             "CANCELADO",
+            "REEMBOLSADO",
             "DEVOLVIDO",
             "NAO_DEVOLVIDO"
           ]
@@ -247,6 +248,20 @@
         "valorTotal": { "type": "string", "maxLength": 24 },
         "valorEntregador": { "type": "string", "maxLength": 24 },
         "valorApp": { "type": "string", "maxLength": 24 },
+        "mpPaymentId": { "type": "string", "maxLength": 120 },
+        "pagoEm": { "type": "string", "maxLength": 64 },
+        "prontoEm": { "type": "string", "maxLength": 64 },
+        "pedidoTravado": { "type": "boolean" },
+        "motivoTravamento": { "type": "string", "maxLength": 120 },
+        "travadoDesde": { "type": "string", "maxLength": 64 },
+        "pedidoTravadoResolvidoEm": { "type": "string", "maxLength": 64 },
+        "pedidoTravadoResolucao": { "type": "string", "maxLength": 80 },
+        "reembolsoId": { "type": "string", "maxLength": 120 },
+        "reembolsoValor": { "type": "string", "maxLength": 24 },
+        "reembolsoChaveIdempotencia": { "type": "string", "maxLength": 160 },
+        "reembolsadoEm": { "type": "string", "maxLength": 64 },
+        "reembolsadoPor": { "type": "string", "maxLength": 160 },
+        "isSimulacaoTeste": { "type": "boolean" },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },

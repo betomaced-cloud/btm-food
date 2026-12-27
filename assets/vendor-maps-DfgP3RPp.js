@@ -1,5 +1,5 @@
 import { i as __toESM, t as __commonJSMin } from "./rolldown-runtime-BtDSRbSq.js";
-import { Kn as require_react } from "./vendor-icons-B-B6KGMu.js";
+import { qn as require_react } from "./vendor-icons-C22ODnrE.js";
 // node_modules/react-dom/cjs/react-dom.production.js
 /**
 * @license React

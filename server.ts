@@ -109,6 +109,7 @@ import {
   checkAdmMercadoPagoTestPixStatus,
   checkClienteCpfExists,
   checkDirectMercadoPagoPixStatus,
+  refundDirectMercadoPagoPaymentForAdm,
   completeFirstAdmSetup,
   confirmarChegadaEntregadorNaLoja,
   confirmarDevolucaoComCodigoLoja,
@@ -6677,6 +6678,41 @@ app.get('/api/adm/mercadopago/test-pix/:mpPaymentId/status', async (req: AuthReq
       error instanceof Error
         ? error.message
         : 'Erro ao consultar status do PIX de teste no Mercado Pago.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/adm/mercadopago/refund', async (req: AuthRequest, res) => {
+  try {
+    const caller = await authenticateMercadoPagoCaller(req, res, { requireMainAdm: true });
+    if (!caller) return;
+    const mpPaymentId = String(req.body?.mpPaymentId ?? '').trim();
+    const idempotencyKey = String(req.body?.idempotencyKey ?? '').trim();
+    const pedidoIdRaw = req.body?.pedidoId !== undefined ? Number(req.body.pedidoId) : undefined;
+    const amountRaw =
+      req.body?.amount !== undefined && req.body?.amount !== null && req.body?.amount !== ''
+        ? Number(req.body.amount)
+        : undefined;
+    const modoRaw =
+      req.body?.modo === 'REAL' || req.body?.modo === 'TESTE'
+        ? (req.body.modo as 'REAL' | 'TESTE')
+        : undefined;
+
+    const result = await refundDirectMercadoPagoPaymentForAdm({
+      mpPaymentId,
+      idempotencyKey,
+      amount: Number.isFinite(amountRaw as number) ? amountRaw : undefined,
+      modo: modoRaw,
+      pedidoId: Number.isInteger(pedidoIdRaw) && (pedidoIdRaw as number) > 0 ? pedidoIdRaw : undefined,
+      admNome: caller.actorName,
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Erro ao solicitar reembolso no Mercado Pago.';
     res.status(status).json({ error: message });
   }
 });

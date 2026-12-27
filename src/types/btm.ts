@@ -946,7 +946,8 @@ export type PedidoStatus =
   | 'ENTREGUE'
   | 'DEVOLVIDO'
   | 'NAO_DEVOLVIDO'
-  | 'CANCELADO';
+  | 'CANCELADO'
+  | 'REEMBOLSADO';
 
 export const DRIVER_CALL_TIMEOUT_MS = 2 * 60 * 1000;
 export const DRIVER_RETRY_ALONE_MS = 60 * 1000;
@@ -1136,9 +1137,194 @@ export interface Pedido {
   brindeFotoEntregaEm?: string | null;
   brindeEntregaLat?: number | null;
   brindeEntregaLng?: number | null;
+  mpPaymentId?: string | null;
+  pagoEm?: string | null;
+  prontoEm?: string | null;
+  pedidoTravado?: boolean;
+  motivoTravamento?: string | null;
+  travadoDesde?: string | null;
+  pedidoTravadoResolvidoEm?: string | null;
+  pedidoTravadoResolucao?: string | null;
+  reembolsoId?: string | null;
+  reembolsoValor?: string | null;
+  reembolsoChaveIdempotencia?: string | null;
+  reembolsadoEm?: string | null;
+  reembolsadoPor?: string | null;
+  isSimulacaoTeste?: boolean;
   clientRequestId?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export const STUCK_STORE_ACCEPT_MS = 10 * 60 * 1000;
+export const STUCK_DRIVER_ACCEPT_MS = 15 * 60 * 1000;
+
+export type PedidoTravadoMotivoCode =
+  | 'LOJA_NAO_ACEITOU_10MIN'
+  | 'SEM_ENTREGADOR_15MIN';
+
+export interface PedidoTravadoEvaluation {
+  isTravado: boolean;
+  motivoCode: PedidoTravadoMotivoCode | null;
+  motivoLabel: string;
+  travadoDesdeIso: string | null;
+  minutosParado: number;
+  precisaPersistirFlag: boolean;
+}
+
+export function formatStuckDuration(minutes: number): string {
+  const safeMin = Math.max(0, Math.floor(minutes));
+  if (safeMin < 60) {
+    return `${safeMin} min`;
+  }
+  const h = Math.floor(safeMin / 60);
+  const m = safeMin % 60;
+  return m > 0 ? `${h}h ${m}min` : `${h}h`;
+}
+
+export function evaluatePedidoTravado(
+  pedido: Pick<
+    Pedido,
+    | 'status'
+    | 'pixConfirmado'
+    | 'formaPagamento'
+    | 'creditoUsado'
+    | 'valorTotal'
+    | 'tipoEntrega'
+    | 'entregadorId'
+    | 'pagoEm'
+    | 'prontoEm'
+    | 'chamadaIniciadaEm'
+    | 'createdAt'
+    | 'updatedAt'
+    | 'pedidoTravado'
+    | 'motivoTravamento'
+    | 'travadoDesde'
+    | 'pedidoTravadoResolvidoEm'
+  > | null | undefined,
+  nowMs: number = Date.now()
+): PedidoTravadoEvaluation {
+  const empty: PedidoTravadoEvaluation = {
+    isTravado: false,
+    motivoCode: null,
+    motivoLabel: '',
+    travadoDesdeIso: null,
+    minutosParado: 0,
+    precisaPersistirFlag: false,
+  };
+  if (!pedido) return empty;
+  if (
+    pedido.status === 'ENTREGUE' ||
+    pedido.status === 'CANCELADO' ||
+    pedido.status === 'REEMBOLSADO' ||
+    pedido.status === 'DEVOLVIDO' ||
+    pedido.status === 'NAO_DEVOLVIDO'
+  ) {
+    return empty;
+  }
+  if (!isPedidoConfirmedPaid(pedido)) {
+    return empty;
+  }
+
+  const resolvedMs = pedido.pedidoTravadoResolvidoEm
+    ? Date.parse(pedido.pedidoTravadoResolvidoEm)
+    : Number.NaN;
+
+  if (pedido.status === 'NOVO') {
+    const refIso = pedido.pagoEm || pedido.createdAt || pedido.updatedAt;
+    const refMs = Date.parse(refIso || '');
+    if (Number.isFinite(refMs)) {
+      const elapsedMs = Math.max(0, nowMs - refMs);
+      const isResolvedForStage =
+        Number.isFinite(resolvedMs) && resolvedMs >= refMs && pedido.pedidoTravado !== true;
+      if (!isResolvedForStage && (elapsedMs >= STUCK_STORE_ACCEPT_MS || pedido.pedidoTravado === true)) {
+        const effectiveStartMs =
+          pedido.travadoDesde && Number.isFinite(Date.parse(pedido.travadoDesde))
+            ? Math.min(refMs, Date.parse(pedido.travadoDesde))
+            : refMs;
+        const minutosParado = Math.max(0, Math.floor((nowMs - effectiveStartMs) / 60000));
+        return {
+          isTravado: true,
+          motivoCode: 'LOJA_NAO_ACEITOU_10MIN',
+          motivoLabel: 'Loja não aceitou o pedido pago há mais de 10 minutos',
+          travadoDesdeIso: pedido.travadoDesde || new Date(effectiveStartMs).toISOString(),
+          minutosParado,
+          precisaPersistirFlag:
+            pedido.pedidoTravado !== true ||
+            pedido.motivoTravamento !== 'LOJA_NAO_ACEITOU_10MIN',
+        };
+      }
+    }
+  }
+
+  if (
+    (pedido.status === 'PRONTO' || pedido.status === 'AGUARDANDO_ENTREGADOR') &&
+    pedido.tipoEntrega === 'ENTREGA' &&
+    !pedido.entregadorId
+  ) {
+    const refIso = pedido.prontoEm || pedido.chamadaIniciadaEm || pedido.updatedAt || pedido.createdAt;
+    const refMs = Date.parse(refIso || '');
+    if (Number.isFinite(refMs)) {
+      const elapsedMs = Math.max(0, nowMs - refMs);
+      const isResolvedForStage =
+        Number.isFinite(resolvedMs) && resolvedMs >= refMs && pedido.pedidoTravado !== true;
+      if (!isResolvedForStage && (elapsedMs >= STUCK_DRIVER_ACCEPT_MS || pedido.pedidoTravado === true)) {
+        const effectiveStartMs =
+          pedido.travadoDesde && Number.isFinite(Date.parse(pedido.travadoDesde))
+            ? Math.min(refMs, Date.parse(pedido.travadoDesde))
+            : refMs;
+        const minutosParado = Math.max(0, Math.floor((nowMs - effectiveStartMs) / 60000));
+        return {
+          isTravado: true,
+          motivoCode: 'SEM_ENTREGADOR_15MIN',
+          motivoLabel: 'Pronto/aguardando entregador sem aceite há mais de 15 minutos',
+          travadoDesdeIso: pedido.travadoDesde || new Date(effectiveStartMs).toISOString(),
+          minutosParado,
+          precisaPersistirFlag:
+            pedido.pedidoTravado !== true ||
+            pedido.motivoTravamento !== 'SEM_ENTREGADOR_15MIN',
+        };
+      }
+    }
+  }
+
+  if (pedido.pedidoTravado === true) {
+    const code: PedidoTravadoMotivoCode | null =
+      pedido.motivoTravamento === 'LOJA_NAO_ACEITOU_10MIN' ||
+      pedido.motivoTravamento === 'SEM_ENTREGADOR_15MIN'
+        ? pedido.motivoTravamento
+        : null;
+    if (code === 'LOJA_NAO_ACEITOU_10MIN' && pedido.status !== 'NOVO') {
+      return empty;
+    }
+    if (
+      code === 'SEM_ENTREGADOR_15MIN' &&
+      !((pedido.status === 'PRONTO' || pedido.status === 'AGUARDANDO_ENTREGADOR') && !pedido.entregadorId)
+    ) {
+      return empty;
+    }
+    const refIso = pedido.travadoDesde || pedido.updatedAt || pedido.createdAt;
+    const refMs = Date.parse(refIso || '');
+    const minutosParado = Number.isFinite(refMs)
+      ? Math.max(0, Math.floor((nowMs - refMs) / 60000))
+      : 0;
+    const motivoLabel =
+      code === 'LOJA_NAO_ACEITOU_10MIN'
+        ? 'Loja não aceitou o pedido pago há mais de 10 minutos'
+        : code === 'SEM_ENTREGADOR_15MIN'
+        ? 'Pronto/aguardando entregador sem aceite há mais de 15 minutos'
+        : String(pedido.motivoTravamento || 'Pedido pago travado aguardando ação do ADM');
+    return {
+      isTravado: true,
+      motivoCode: code,
+      motivoLabel,
+      travadoDesdeIso: pedido.travadoDesde || refIso || null,
+      minutosParado,
+      precisaPersistirFlag: false,
+    };
+  }
+
+  return empty;
 }
 
 export interface PedidoAdmFinalizacaoInfo {
@@ -2041,6 +2227,8 @@ export function formatOrderStatusLabel(
       return 'Não devolvido';
     case 'CANCELADO':
       return 'Cancelado';
+    case 'REEMBOLSADO':
+      return 'Cancelado e Reembolsado';
     default:
       return status;
   }
@@ -4208,6 +4396,7 @@ export function auditOrderFinancialSplit(
 
   if (
     pedido.status === 'CANCELADO' ||
+    pedido.status === 'REEMBOLSADO' ||
     pedido.status === 'DEVOLVIDO' ||
     pedido.status === 'NAO_DEVOLVIDO'
   ) {
@@ -4280,6 +4469,7 @@ export function isPedidoLockedByAppDriver(
   if (
     pedido.status === 'ENTREGUE' ||
     pedido.status === 'CANCELADO' ||
+    pedido.status === 'REEMBOLSADO' ||
     pedido.status === 'DEVOLVIDO' ||
     pedido.status === 'NAO_DEVOLVIDO'
   ) {
@@ -4320,7 +4510,7 @@ export function canClienteCancelPedido(
 export function isPedidoConfirmedPaid(
   pedido: Pick<Pedido, 'status' | 'pixConfirmado' | 'formaPagamento' | 'creditoUsado' | 'valorTotal'>
 ): boolean {
-  if (pedido.status === 'CANCELADO') return false;
+  if (pedido.status === 'CANCELADO' || pedido.status === 'REEMBOLSADO') return false;
   const totalCents = Math.max(0, toCents(pedido.valorTotal));
   const credCents = Math.max(0, toCents(pedido.creditoUsado));
   const paidByFullCredit = totalCents > 0 && credCents >= totalCents;
@@ -4412,6 +4602,19 @@ export function getPedidoRefundEligibility(
       canRefund: false,
       isPendingRefund: false,
       blockedReason: 'Devolução financeira já concluída para este pedido.',
+    };
+  }
+
+  if (pedido.status === 'REEMBOLSADO') {
+    return {
+      wasPaid: true,
+      paidInCaixaCents: 0,
+      paidWithCreditCents: credCents,
+      paidInCashCents: 0,
+      refundableCents: 0,
+      canRefund: false,
+      isPendingRefund: false,
+      blockedReason: 'Pedido já cancelado e reembolsado ao cliente.',
     };
   }
 
@@ -4510,6 +4713,9 @@ export function getPedidoCaixaInflowCents(
     | 'valorApp'
   >
 ): number {
+  if (pedido.status === 'REEMBOLSADO') {
+    return 0;
+  }
   if (pedido.status === 'CANCELADO') {
     return didPedidoReceiveOnlinePayment(pedido)
       ? getPedidoRefundEligibility(pedido).paidInCaixaCents
@@ -4551,6 +4757,7 @@ export function isPedidoRevenueRealized(
   }
   if (
     pedido.status === 'CANCELADO' ||
+    pedido.status === 'REEMBOLSADO' ||
     pedido.status === 'DEVOLVIDO' ||
     pedido.status === 'NAO_DEVOLVIDO'
   ) {
@@ -4588,6 +4795,7 @@ export function isPedidoDriverCashPending(
 ): boolean {
   if (
     pedido.status === 'CANCELADO' ||
+    pedido.status === 'REEMBOLSADO' ||
     pedido.status === 'DEVOLVIDO' ||
     pedido.status === 'NAO_DEVOLVIDO'
   ) {
@@ -5285,7 +5493,8 @@ export function computeCaixaFinancialSnapshot(params: {
       p.gorjetaPaga &&
       toCents(p.gorjetaEntregador) > 0 &&
       !recordedTipOrderIds.has(p.id) &&
-      p.status !== 'CANCELADO'
+      p.status !== 'CANCELADO' &&
+      p.status !== 'REEMBOLSADO'
     ) {
       recordedTipOrderIds.add(p.id);
       entradasCents += Math.max(0, toCents(p.gorjetaEntregador));
@@ -5301,7 +5510,7 @@ export function computeCaixaFinancialSnapshot(params: {
   let custoRetornoSemEntradaCents = 0;
 
   for (const p of effectivePedidos) {
-    const isRefunded = refundedPedidoIds.has(p.id);
+    const isRefunded = refundedPedidoIds.has(p.id) || p.status === 'REEMBOLSADO';
     if (isRefunded) continue;
 
     const inflowCents = getPedidoCaixaInflowCents(p);
