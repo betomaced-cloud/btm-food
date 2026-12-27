@@ -7915,6 +7915,26 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                                 />
                               )}
                             </div>
+                            <div className="w-full grid grid-cols-2 gap-2 rounded-xl bg-white border border-[#FFD6BA] px-3 py-2 text-xs">
+                              <div>
+                                <span className="text-[10px] font-bold uppercase text-neutral-500 block">
+                                  Valor
+                                </span>
+                                <span className="font-extrabold text-[#FF6A00] font-mono-num">
+                                  {formatBRL(
+                                    orderPaymentModal.payment.valor || orderPaymentModal.valor
+                                  )}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-[10px] font-bold uppercase text-neutral-500 block">
+                                  Quem recebe
+                                </span>
+                                <span className="font-extrabold text-neutral-900 break-words">
+                                  {orderPaymentModal.payment.receiverName || 'BTMFood'}
+                                </span>
+                              </div>
+                            </div>
                             <p className="text-[11px] font-semibold text-neutral-700 text-center">
                               Escaneie o QR Code ou copie o código abaixo no app do seu banco. Assim que o pagamento for confirmado, o pedido muda sozinho para{' '}
                               <strong className="text-emerald-700">
@@ -8590,6 +8610,24 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           QR Code indisponível
                         </p>
                       )}
+                    </div>
+                    <div className="w-full grid grid-cols-2 gap-2 rounded-xl bg-white border border-[#FFD6BA] px-3 py-2 text-xs">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-neutral-500 block">
+                          Valor
+                        </span>
+                        <span className="font-extrabold text-[#FF6A00] font-mono-num">
+                          {formatBRL(pendingTopUpPix.valor)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-neutral-500 block">
+                          Quem recebe
+                        </span>
+                        <span className="font-extrabold text-neutral-900 break-words">
+                          {pendingTopUpPix.receiverName || 'BTMFood'}
+                        </span>
+                      </div>
                     </div>
                     <p className="text-[11px] font-bold text-neutral-600 text-center">
                       Pagamento #{pendingTopUpPix.mpPaymentId}

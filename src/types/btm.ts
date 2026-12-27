@@ -3519,6 +3519,7 @@ export interface OrderMercadoPagoPayment {
   qrCode?: string;
   qrCodeBase64?: string;
   ticketUrl?: string;
+  receiverName?: string;
   expiraEm?: string | null;
   cardLast4?: string;
   paymentMethodId?: string;
@@ -3532,10 +3533,13 @@ export interface MercadoPagoTestPixResult {
   mpPaymentId: string;
   status: string;
   statusDetail: string;
+  approved?: boolean;
+  dateApproved?: string | null;
   amount: number;
   qrCode: string;
   qrCodeBase64: string;
   ticketUrl: string;
+  receiverName?: string;
   dateOfExpiration: string | null;
   mode: MercadoPagoMode;
   tokenMasked: string;
@@ -3630,6 +3634,7 @@ export interface WalletTopUpPayment {
   qrCode?: string;
   qrCodeBase64?: string;
   ticketUrl?: string;
+  receiverName?: string;
   expiraEm?: string | null;
   pixChave?: string;
   cartaoFinal?: string;

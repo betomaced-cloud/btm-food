@@ -117,7 +117,6 @@ import {
   calculateOrderPricing,
   evaluateOrderWeightRules,
   fromCents,
-  generatePixBrCode,
   generateRandomBtmPixKey,
   getAvailableDriversForStore,
   isEmailLikePixKey,
@@ -1701,91 +1700,85 @@ async function getStoredMpConfig(): Promise<Partial<StoredMpConfig>> {
   }
 }
 
-export async function getMercadoPagoPublicConfigFirestore(): Promise<MercadoPagoPublicConfig> {
-  if (!auth.currentUser) {
-    return { mode: 'TESTE', publicKey: '', pixReady: true, cardReady: false };
+async function callServerMercadoPagoApi<T>(
+  path: string,
+  init: RequestInit = {},
+  portalHeader?: 'ADM' | 'CLIENTE'
+): Promise<T> {
+  const user = auth.currentUser;
+  if (!user && !path.startsWith('/api/mercadopago/public-config')) {
+    throw new Error('Faça login novamente para acessar o Mercado Pago.');
   }
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (user) {
+    const idToken = await user.getIdToken();
+    headers.Authorization = `Bearer ${idToken}`;
+  }
+  if (portalHeader) {
+    headers['x-btm-portal'] = portalHeader;
+  }
+  const res = await fetch(path, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      ...headers,
+      ...((init.headers as Record<string, string> | undefined) ?? {}),
+    },
+  });
+  const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!res.ok) {
+    const errMsg =
+      (data && typeof data.error === 'string' && data.error.trim()) ||
+      `Erro HTTP ${res.status} ao comunicar com o servidor do Mercado Pago.`;
+    throw new Error(errMsg);
+  }
+  return data as T;
+}
+
+export async function getMercadoPagoPublicConfigFirestore(): Promise<MercadoPagoPublicConfig> {
   try {
-    const stored = await getStoredMpConfig();
-    const summary = buildMpSummary(stored);
-    const activePubKey =
-      summary.mode === 'REAL'
-        ? String(stored.prodPublicKey ?? '').trim()
-        : String(stored.testPublicKey ?? '').trim();
-    return {
-      mode: summary.mode,
-      publicKey: activePubKey,
-      pixReady: true,
-      cardReady: Boolean(activePubKey),
-    };
+    return await callServerMercadoPagoApi<MercadoPagoPublicConfig>(
+      '/api/mercadopago/public-config',
+      { method: 'GET' }
+    );
   } catch {
-    return { mode: 'TESTE', publicKey: '', pixReady: true, cardReady: false };
+    return { mode: 'TESTE', publicKey: '', pixReady: false, cardReady: false };
   }
 }
 
-async function saveMercadoPagoConfigFirestore(
+async function mirrorNonSecretMpSummaryToFirestore(
+  summary: MercadoPagoConfigSummary,
   body: Record<string, unknown>
-): Promise<MercadoPagoConfigSummary> {
-  const current = await getStoredMpConfig();
-  const next: Partial<StoredMpConfig> = { ...current };
-
-  if (body.mode === 'TESTE' || body.mode === 'REAL') {
-    next.mode = body.mode;
-  } else if (!next.mode) {
-    next.mode = 'TESTE';
-  }
-
-  if (body.clearTestToken) {
-    next.hasTestToken = false;
-    next.testTokenMasked = '';
-    next.testTokenValid = false;
-    next.testTokenHash = '';
-  } else if (typeof body.testToken === 'string' && body.testToken.trim()) {
-    const tok = body.testToken.trim();
-    if (!isMercadoPagoTestToken(tok)) {
-      throw new Error('Access Token de TESTE deve começar com TEST-.');
+): Promise<void> {
+  try {
+    const current = await getStoredMpConfig().catch(() => ({} as Partial<StoredMpConfig>));
+    const next: Partial<StoredMpConfig> = {
+      ...current,
+      mode: summary.mode,
+      hasTestToken: summary.hasTestToken,
+      testTokenMasked: summary.testTokenMasked,
+      testTokenValid: summary.testTokenValid,
+      hasProdToken: summary.hasProdToken,
+      prodTokenMasked: summary.prodTokenMasked,
+      prodTokenValid: summary.prodTokenValid,
+      updatedAt: nowIso(),
+    };
+    if (body.clearTestPublicKey) {
+      next.testPublicKey = '';
+    } else if (typeof body.testPublicKey === 'string' && body.testPublicKey.trim()) {
+      next.testPublicKey = body.testPublicKey.trim();
     }
-    next.hasTestToken = true;
-    next.testTokenMasked = maskCredential(tok);
-    next.testTokenValid = true;
-    next.testTokenHash = await hashPasswordForHistory('mp-test-token', tok);
-  }
-
-  if (body.clearProdToken) {
-    next.hasProdToken = false;
-    next.prodTokenMasked = '';
-    next.prodTokenValid = false;
-    next.prodTokenHash = '';
-  } else if (typeof body.prodToken === 'string' && body.prodToken.trim()) {
-    const tok = body.prodToken.trim();
-    if (!isMercadoPagoProdToken(tok)) {
-      throw new Error('Access Token de PRODUÇÃO deve começar com APP_USR-.');
+    if (body.clearProdPublicKey) {
+      next.prodPublicKey = '';
+    } else if (typeof body.prodPublicKey === 'string' && body.prodPublicKey.trim()) {
+      next.prodPublicKey = body.prodPublicKey.trim();
     }
-    next.hasProdToken = true;
-    next.prodTokenMasked = maskCredential(tok);
-    next.prodTokenValid = true;
-    next.prodTokenHash = await hashPasswordForHistory('mp-prod-token', tok);
+    await putDoc('settings', 'mercadopago', next as Record<string, unknown>);
+  } catch {
+    // Espelho não-sensível no Firestore é opcional; a fonte da verdade fica no servidor.
   }
-
-  if (body.clearTestPublicKey) {
-    next.testPublicKey = '';
-  } else if (typeof body.testPublicKey === 'string' && body.testPublicKey.trim()) {
-    next.testPublicKey = body.testPublicKey.trim();
-  }
-
-  if (body.clearProdPublicKey) {
-    next.prodPublicKey = '';
-  } else if (typeof body.prodPublicKey === 'string' && body.prodPublicKey.trim()) {
-    next.prodPublicKey = body.prodPublicKey.trim();
-  }
-
-  next.updatedAt = nowIso();
-  await putDoc('settings', 'mercadopago', next as Record<string, unknown>);
-  await appendRegistro(
-    'CONFIG_MERCADOPAGO',
-    `Configuração do Mercado Pago salva (Modo: ${next.mode}).`
-  );
-  return buildMpSummary(next);
 }
 
 // ==========================================
@@ -1796,11 +1789,14 @@ interface WalletRechargeRecord {
   clienteId: number;
   valor: number;
   metodo: 'PIX' | 'CARTAO';
+  modo?: MercadoPagoMode;
   status: 'PENDENTE' | 'APROVADO' | 'RECUSADO' | 'CANCELADO';
   mpPaymentId?: string;
+  mpStatus?: string;
   qrCode?: string;
   qrCodeBase64?: string;
   ticketUrl?: string;
+  receiverName?: string;
   criadoEm: string;
   aprovadoEm?: string | null;
 }
@@ -3014,13 +3010,25 @@ export async function executeFirestoreApi<T = unknown>(
 
   if (pathname === '/api/adm/mercadopago/config' && method === 'GET') {
     await requireAdmCaller('Apenas administradores podem consultar configurações do Mercado Pago.');
-    const stored = await getStoredMpConfig();
-    return buildMpSummary(stored) as T;
+    return await callServerMercadoPagoApi<T>(
+      '/api/adm/mercadopago/config',
+      { method: 'GET' },
+      'ADM'
+    );
   }
 
   if (pathname === '/api/adm/mercadopago/config' && method === 'POST') {
     await requireAdmCaller('Apenas administradores podem alterar configurações do Mercado Pago.');
-    return (await saveMercadoPagoConfigFirestore(body)) as T;
+    const summary = await callServerMercadoPagoApi<MercadoPagoConfigSummary>(
+      '/api/adm/mercadopago/config',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      'ADM'
+    );
+    await mirrorNonSecretMpSummaryToFirestore(summary, body);
+    return summary as T;
   }
 
   if (pathname === '/api/mercadopago/public-config' && method === 'GET') {
@@ -3029,35 +3037,26 @@ export async function executeFirestoreApi<T = unknown>(
 
   if (pathname === '/api/adm/mercadopago/test-pix' && method === 'POST') {
     await requireAdmCaller('Apenas administradores podem executar teste Pix.');
-    const valor = Number(body.valor ?? 1);
-    const amount = Number.isFinite(valor) && valor > 0 ? Math.round(valor * 100) / 100 : 1;
-    const [cfgs, mpStored] = await Promise.all([
-      getConfiguracoesFirestore(),
-      getStoredMpConfig(),
-    ]);
-    const pixCfg = getPlatformPixConfig(cfgs);
-    const summary = buildMpSummary(mpStored);
-    const mpPaymentId = `PIX${Date.now()}`;
-    const qrCode = generatePixBrCode({
-      chavePix: pixCfg.chavePix,
-      valor: amount,
-      nomeRecebedor: pixCfg.nomeRecebedor,
-      cidade: pixCfg.cidade,
-      txId: `TESTE${Date.now().toString().slice(-8)}`,
-    });
-    const result: MercadoPagoTestPixResult = {
-      mpPaymentId,
-      status: 'pending',
-      statusDetail: 'pending_waiting_transfer',
-      amount,
-      qrCode,
-      qrCodeBase64: '',
-      ticketUrl: '',
-      dateOfExpiration: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
-      mode: summary.mode,
-      tokenMasked: summary.activeTokenMasked || pixCfg.chavePix,
-    };
-    return result as T;
+    return await callServerMercadoPagoApi<T>(
+      '/api/adm/mercadopago/test-pix',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      'ADM'
+    );
+  }
+
+  const testPixStatusMatch = pathname.match(
+    /^\/api\/adm\/mercadopago\/test-pix\/(\d{1,30})\/status$/
+  );
+  if (testPixStatusMatch && method === 'GET') {
+    await requireAdmCaller('Apenas administradores podem consultar o teste Pix.');
+    return await callServerMercadoPagoApi<T>(
+      `/api/adm/mercadopago/test-pix/${encodeURIComponent(testPixStatusMatch[1])}/status`,
+      { method: 'GET' },
+      'ADM'
+    );
   }
 
   if (pathname === '/api/adm/finance/settle' && method === 'POST') {
@@ -5039,8 +5038,13 @@ export async function executeFirestoreApi<T = unknown>(
       throw new Error('Bandeira/método do cartão inválido.');
     }
     const metodo: 'PIX' | 'CARTAO' = isCard ? 'CARTAO' : 'PIX';
-    const cfgs = await getConfiguracoesFirestore();
-    const pixCfg = getPlatformPixConfig(cfgs);
+    if (isCard && Number.isFinite(clienteId) && clienteId > 0) {
+      throw new Error(
+        'Recarga via cartão exige confirmação do gateway de pagamento no servidor. Utilize PIX ou aguarde a validação.'
+      );
+    }
+
+    const cliRec = await resolveClienteDocForSaldo(clienteId);
     const recRandArr = new Uint32Array(2);
     if (typeof globalThis.crypto?.getRandomValues === 'function') {
       globalThis.crypto.getRandomValues(recRandArr);
@@ -5049,29 +5053,51 @@ export async function executeFirestoreApi<T = unknown>(
       recRandArr[1] = Math.floor(Math.random() * 0xffffffff);
     }
     const id = `rec_${Date.now()}_${recRandArr[0].toString(16)}${recRandArr[1].toString(16)}`;
-    const qrCode =
-      metodo === 'PIX'
-        ? generatePixBrCode({
-            chavePix: pixCfg.chavePix,
-            valor,
-            nomeRecebedor: pixCfg.nomeRecebedor,
-            cidade: pixCfg.cidade,
-            txId: `REC${Date.now().toString().slice(-8)}`,
-          })
-        : '';
+    const nomeParts = String(cliRec?.data.nome ?? 'Cliente BTMFood')
+      .trim()
+      .split(/\s+/);
 
-    // Segurança financeira: no fluxo sem gateway verificado no servidor, nenhuma recarga via cartão pode auto-creditar saldo gratuito.
+    const mpPix = await callServerMercadoPagoApi<{
+      mpPaymentId: string;
+      status: string;
+      statusDetail: string;
+      qrCode: string;
+      qrCodeBase64: string;
+      ticketUrl: string;
+      receiverName: string;
+      dateOfExpiration: string | null;
+      mode: MercadoPagoMode;
+    }>(
+      '/api/mercadopago/pix/create',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          amount: valor,
+          description: `Recarga Carteira BTMFood #${clienteId}`,
+          externalReference: `recarga_${id}`,
+          payerEmail: String(cliRec?.data.email ?? auth.currentUser?.email ?? '').trim(),
+          payerFirstName: nomeParts[0] || 'Cliente',
+          payerLastName: nomeParts.slice(1).join(' ') || 'BTMFood',
+          payerCpf: String(cliRec?.data.cpf ?? ''),
+        }),
+      },
+      'CLIENTE'
+    );
+
     const recarga: WalletRechargeRecord & { expiraEm?: string } = {
       id,
       clienteId,
       valor,
       metodo,
-      status: 'PENDENTE',
-      mpPaymentId: id,
-      qrCode,
-      qrCodeBase64: '',
-      ticketUrl: '',
-      expiraEm: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+      modo: mpPix.mode,
+      status: mpPix.status === 'approved' ? 'APROVADO' : 'PENDENTE',
+      mpPaymentId: mpPix.mpPaymentId,
+      mpStatus: mpPix.status,
+      qrCode: mpPix.qrCode,
+      qrCodeBase64: mpPix.qrCodeBase64,
+      ticketUrl: mpPix.ticketUrl,
+      receiverName: mpPix.receiverName,
+      expiraEm: mpPix.dateOfExpiration || new Date(Date.now() + 30 * 60 * 1000).toISOString(),
       criadoEm: nowIso(),
       aprovadoEm: null,
     };
@@ -5079,19 +5105,13 @@ export async function executeFirestoreApi<T = unknown>(
     const existing = await readJsonConfigArray<WalletRechargeRecord>(WALLET_TOPUPS_CONFIG_KEY);
     await saveJsonConfigArray(WALLET_TOPUPS_CONFIG_KEY, [recarga, ...existing].slice(0, 100));
 
-    let novoSaldo: string | undefined;
-    if (isCard && Number.isFinite(clienteId) && clienteId > 0) {
-      throw new Error(
-        'Recarga via cartão exige confirmação do gateway de pagamento no servidor. Utilize PIX ou aguarde a validação.'
-      );
-    }
     return {
       payment: recarga,
       recarga,
       id: recarga.id,
-      qrCode,
+      qrCode: mpPix.qrCode,
       status: recarga.status,
-      novoSaldo,
+      novoSaldo: undefined,
     } as T;
   }
 
@@ -5113,6 +5133,156 @@ export async function executeFirestoreApi<T = unknown>(
     ) {
       throw new Error('Acesso negado: você só pode consultar suas próprias recargas.');
     }
+
+    if (
+      found &&
+      found.status === 'PENDENTE' &&
+      found.mpPaymentId &&
+      /^\d{1,30}$/.test(String(found.mpPaymentId).trim())
+    ) {
+      try {
+        const mpCheck = await callServerMercadoPagoApi<{
+          mpPaymentId: string;
+          status: string;
+          statusDetail: string;
+          approved: boolean;
+          externalReference: string;
+          transactionAmount: number;
+          dateApproved: string | null;
+        }>(
+          `/api/mercadopago/pix/${encodeURIComponent(String(found.mpPaymentId).trim())}/status`,
+          { method: 'GET' },
+          'CLIENTE'
+        );
+
+        const refMatches =
+          !mpCheck.externalReference || mpCheck.externalReference === `recarga_${found.id}`;
+        const amountMatches =
+          mpCheck.transactionAmount > 0
+            ? mpCheck.transactionAmount >= Number(found.valor) - 0.05
+            : true;
+
+        if (mpCheck.approved && refMatches && amountMatches) {
+          const cli = await resolveClienteDocForSaldo(found.clienteId);
+          if (cli) {
+            const topupCfgRef = doc(db, 'configuracoes', WALLET_TOPUPS_CONFIG_KEY);
+            const cliRef = doc(db, 'clientes', cli.docId);
+            const resolvedUid = String(cli.data.uid || cli.data.authUid || '').trim();
+            const userRef = resolvedUid ? doc(db, 'users', resolvedUid) : null;
+            const ledgerRef = doc(db, 'transacoesSaldo', `recarga_${recId}`);
+
+            const credited = await runTransaction(db, async (tx) => {
+              const [cfgSnap, cliSnap, lockSnap] = await Promise.all([
+                tx.get(topupCfgRef),
+                tx.get(cliRef),
+                tx.get(ledgerRef),
+              ]);
+              const rawVal = cfgSnap.exists()
+                ? String((cfgSnap.data() as Configuracao).valor ?? '[]')
+                : '[]';
+              let list: WalletRechargeRecord[] = [];
+              try {
+                const parsed = JSON.parse(rawVal);
+                list = Array.isArray(parsed) ? parsed : [];
+              } catch {
+                list = [];
+              }
+              const target = list.find((r) => r.id === recId) ?? found;
+              const curSaldoCents = cliSnap.exists()
+                ? readSaldoCentsFromClienteDoc(
+                    cliSnap.data() as Partial<Cliente & { saldoBTM?: number | string }>
+                  )
+                : 0;
+              if (target.status === 'APROVADO' || lockSnap.exists()) {
+                return {
+                  payment: { ...target, status: 'APROVADO' as const, mpStatus: 'approved' },
+                  novoSaldo: fromCents(curSaldoCents).toFixed(2),
+                  creditedNow: false,
+                };
+              }
+              const tsRec = mpCheck.dateApproved || nowIso();
+              const nextSaldoCents = curSaldoCents + toCents(target.valor);
+              const nextSaldoNum = fromCents(nextSaldoCents);
+              const nextSaldo = nextSaldoNum.toFixed(2);
+              const approvedPayment: WalletRechargeRecord = {
+                ...target,
+                status: 'APROVADO',
+                mpStatus: 'approved',
+                aprovadoEm: tsRec,
+              };
+              const updatedList = list.map((r) => (r.id === recId ? approvedPayment : r));
+              tx.set(
+                topupCfgRef,
+                {
+                  chave: WALLET_TOPUPS_CONFIG_KEY,
+                  valor: JSON.stringify(updatedList),
+                  updatedAt: tsRec,
+                },
+                { merge: true }
+              );
+              tx.set(
+                cliRef,
+                { saldoCreditos: nextSaldo, saldoBTM: nextSaldoNum, updatedAt: tsRec },
+                { merge: true }
+              );
+              if (userRef) {
+                tx.set(
+                  userRef,
+                  { saldoCreditos: nextSaldo, saldoBTM: nextSaldoNum, updatedAt: tsRec },
+                  { merge: true }
+                );
+              }
+              const ledgerPayload = {
+                id: `recarga_${recId}`,
+                tipo: 'recarga_pix',
+                clienteId: cli.data.id ?? target.clienteId,
+                clienteDocId: cli.docId,
+                userId: resolvedUid || null,
+                valorCreditado: target.valor,
+                saldoAntes: fromCents(curSaldoCents),
+                saldoDepois: nextSaldoNum,
+                descricao: `Recarga Carteira (Pix MP #${mpCheck.mpPaymentId}) - +R$ ${Number(target.valor).toFixed(2).replace('.', ',')} - Saldo atual R$ ${nextSaldo.replace('.', ',')}`,
+                data: tsRec,
+                createdAt: tsRec,
+              };
+              tx.set(ledgerRef, ledgerPayload);
+              if (resolvedUid) {
+                tx.set(
+                  doc(db, 'users', resolvedUid, 'extratoSaldo', `recarga_${recId}`),
+                  ledgerPayload
+                );
+              }
+              return { payment: approvedPayment, novoSaldo: nextSaldo, creditedNow: true };
+            });
+
+            return {
+              payment: credited.payment,
+              recarga: credited.payment,
+              status: 'APROVADO',
+              novoSaldo: credited.novoSaldo,
+              creditedNow: credited.creditedNow,
+            } as T;
+          }
+        } else if (
+          mpCheck.status === 'cancelled' ||
+          mpCheck.status === 'rejected' ||
+          mpCheck.status === 'refunded'
+        ) {
+          const nextStatus = mpCheck.status === 'rejected' ? 'RECUSADO' : 'CANCELADO';
+          found.status = nextStatus;
+          found.mpStatus = mpCheck.status;
+          await saveJsonConfigArray(
+            WALLET_TOPUPS_CONFIG_KEY,
+            existing.map((r) =>
+              r.id === recId ? { ...r, status: nextStatus, mpStatus: mpCheck.status } : r
+            )
+          );
+        }
+      } catch {
+        // Mantém estado atual caso haja instabilidade momentânea na consulta ao Mercado Pago
+      }
+    }
+
     if (
       found &&
       found.status === 'PENDENTE' &&
@@ -5130,6 +5300,7 @@ export async function executeFirestoreApi<T = unknown>(
       payment: found,
       recarga: found,
       status: found?.status ?? 'PENDENTE',
+      creditedNow: false,
     } as T;
   }
 
@@ -8983,11 +9154,6 @@ export async function executeFirestoreApi<T = unknown>(
         const existingPay = existingPaid.find((p) => p.pedidoId === pedido.id) ?? null;
         return { pedido, payment: existingPay } as T;
       }
-      const [cfgs, mpStored] = await Promise.all([
-        getConfiguracoesFirestore(),
-        getStoredMpConfig().catch(() => ({} as Partial<StoredMpConfig>)),
-      ]);
-      const pixCfg = getPlatformPixConfig(cfgs);
       const valor = Math.max(
         0,
         fromCents(toCents(pedido.valorTotal) - toCents(pedido.creditoUsado))
@@ -8998,30 +9164,75 @@ export async function executeFirestoreApi<T = unknown>(
         await ensurePedidoCaixaEntradaFirestore(paidNow).catch(() => false);
         return { pedido: paidNow, payment: null } as T;
       }
-      const qrCode = generatePixBrCode({
-        chavePix: pixCfg.chavePix,
-        valor,
-        nomeRecebedor: pixCfg.nomeRecebedor,
-        cidade: pixCfg.cidade,
-        txId: `PED${pedido.id}`.slice(0, 25),
-      });
-      const payment: OrderMercadoPagoPayment = {
-        pedidoId: pedido.id,
-        mpPaymentId: `PIX-${pedido.id}-${Date.now()}`,
-        metodo: 'PIX',
-        modo: mpStored.mode === 'REAL' ? 'REAL' : 'TESTE',
-        status: 'PENDENTE',
-        mpStatus: 'pending',
-        valor,
-        qrCode,
-        qrCodeBase64: '',
-        expiraEm: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
-        criadoEm: nowIso(),
-        atualizadoEm: nowIso(),
-      };
+
       const existing = await readJsonConfigArray<OrderMercadoPagoPayment>(
         ORDER_MP_PAYMENTS_CONFIG_KEY
       );
+      const reusable = existing.find(
+        (p) =>
+          p.pedidoId === pedido.id &&
+          p.metodo === 'PIX' &&
+          p.status === 'PENDENTE' &&
+          /^\d{1,30}$/.test(String(p.mpPaymentId ?? '').trim()) &&
+          Boolean(p.qrCode && p.qrCode.startsWith('000201')) &&
+          (!p.expiraEm || !Number.isFinite(Date.parse(p.expiraEm)) || Date.parse(p.expiraEm) > Date.now() + 30000)
+      );
+      if (reusable) {
+        return { pedido, payment: reusable } as T;
+      }
+
+      const cliFound = pedido.clienteId
+        ? await findDocById<Cliente>('clientes', Number(pedido.clienteId)).catch(() => null)
+        : null;
+      const nomeParts = String(cliFound?.data.nome ?? pedido.clienteNome ?? 'Cliente BTMFood')
+        .trim()
+        .split(/\s+/);
+
+      const mpPix = await callServerMercadoPagoApi<{
+        mpPaymentId: string;
+        status: string;
+        statusDetail: string;
+        qrCode: string;
+        qrCodeBase64: string;
+        ticketUrl: string;
+        receiverName: string;
+        dateOfExpiration: string | null;
+        mode: MercadoPagoMode;
+      }>(
+        '/api/mercadopago/pix/create',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            amount: valor,
+            description: `Pedido #${pedido.id} BTMFood`,
+            externalReference: `pedido_${pedido.id}`,
+            payerEmail: String(cliFound?.data.email ?? auth.currentUser?.email ?? '').trim(),
+            payerFirstName: nomeParts[0] || 'Cliente',
+            payerLastName: nomeParts.slice(1).join(' ') || 'BTMFood',
+            payerCpf: String(cliFound?.data.cpf ?? ''),
+          }),
+        },
+        'CLIENTE'
+      );
+
+      const nowTs = nowIso();
+      const payment: OrderMercadoPagoPayment = {
+        pedidoId: pedido.id,
+        mpPaymentId: mpPix.mpPaymentId,
+        metodo: 'PIX',
+        modo: mpPix.mode,
+        status: mpPix.status === 'approved' ? 'APROVADO' : 'PENDENTE',
+        mpStatus: mpPix.status,
+        mpStatusDetail: mpPix.statusDetail,
+        valor,
+        qrCode: mpPix.qrCode,
+        qrCodeBase64: mpPix.qrCodeBase64,
+        ticketUrl: mpPix.ticketUrl,
+        receiverName: mpPix.receiverName,
+        expiraEm: mpPix.dateOfExpiration || new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+        criadoEm: nowTs,
+        atualizadoEm: nowTs,
+      };
       await saveJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY, [
         payment,
         ...existing.filter((p) => p.pedidoId !== pedido.id),
@@ -9158,11 +9369,122 @@ export async function executeFirestoreApi<T = unknown>(
         ORDER_MP_PAYMENTS_CONFIG_KEY
       );
       let payment = existing.find((p) => p.pedidoId === pedido.id) ?? null;
+      let latestPedido = pedido;
+      let approvedNow = false;
+
       if (
         payment &&
+        payment.metodo === 'PIX' &&
         payment.status === 'PENDENTE' &&
         !pedido.pixConfirmado &&
         pedido.status === 'AGUARDANDO_CONFIRMACAO' &&
+        /^\d{1,30}$/.test(String(payment.mpPaymentId ?? '').trim())
+      ) {
+        try {
+          const mpCheck = await callServerMercadoPagoApi<{
+            mpPaymentId: string;
+            status: string;
+            statusDetail: string;
+            approved: boolean;
+            externalReference: string;
+            transactionAmount: number;
+            dateApproved: string | null;
+          }>(
+            `/api/mercadopago/pix/${encodeURIComponent(String(payment.mpPaymentId).trim())}/status`,
+            { method: 'GET' },
+            'CLIENTE'
+          );
+
+          const expectedVal = Math.max(
+            0,
+            fromCents(toCents(pedido.valorTotal) - toCents(pedido.creditoUsado))
+          );
+          const refMatches =
+            !mpCheck.externalReference || mpCheck.externalReference === `pedido_${pedido.id}`;
+          const amountMatches =
+            mpCheck.transactionAmount > 0
+              ? mpCheck.transactionAmount >= expectedVal - 0.05
+              : true;
+
+          if (mpCheck.approved && refMatches && amountMatches) {
+            const approvedAt = mpCheck.dateApproved || nowIso();
+            const pedidoRef = doc(db, 'pedidos', found.docId);
+            const txRes = await runTransaction(db, async (tx) => {
+              const pSnap = await tx.get(pedidoRef);
+              const fresh = (pSnap.exists() ? pSnap.data() : pedido) as Pedido;
+              if (
+                fresh.status === 'CANCELADO' ||
+                fresh.status === 'DEVOLVIDO' ||
+                fresh.status === 'NAO_DEVOLVIDO'
+              ) {
+                return { transitioned: false, pedido: fresh };
+              }
+              if (fresh.pixConfirmado || fresh.status !== 'AGUARDANDO_CONFIRMACAO') {
+                return { transitioned: false, pedido: fresh };
+              }
+              const updatedPedido: Pedido = {
+                ...fresh,
+                status: 'NOVO',
+                pixConfirmado: true,
+                updatedAt: approvedAt,
+              };
+              tx.set(
+                pedidoRef,
+                {
+                  status: 'NOVO',
+                  pixConfirmado: true,
+                  updatedAt: approvedAt,
+                },
+                { merge: true }
+              );
+              return { transitioned: true, pedido: updatedPedido };
+            });
+
+            latestPedido = txRes.pedido;
+            approvedNow = txRes.transitioned;
+            payment = {
+              ...payment,
+              status: 'APROVADO',
+              mpStatus: 'approved',
+              mpStatusDetail: mpCheck.statusDetail,
+              atualizadoEm: approvedAt,
+              aprovadoEm: approvedAt,
+            };
+            await saveJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY, [
+              payment,
+              ...existing.filter((p) => p.pedidoId !== pedido.id),
+            ].slice(0, 150));
+            if (txRes.transitioned) {
+              await ensurePedidoCaixaEntradaFirestore(txRes.pedido).catch(() => false);
+            }
+          } else if (
+            mpCheck.status === 'cancelled' ||
+            mpCheck.status === 'rejected' ||
+            mpCheck.status === 'refunded' ||
+            mpCheck.status === 'charged_back'
+          ) {
+            payment = {
+              ...payment,
+              status: mpCheck.status === 'rejected' ? 'RECUSADO' : 'CANCELADO',
+              mpStatus: mpCheck.status,
+              mpStatusDetail: mpCheck.statusDetail,
+              atualizadoEm: nowIso(),
+            };
+            await saveJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY, [
+              payment,
+              ...existing.filter((p) => p.pedidoId !== pedido.id),
+            ].slice(0, 150));
+          }
+        } catch {
+          // Mantém status atual em caso de falha transitória de rede
+        }
+      }
+
+      if (
+        payment &&
+        payment.status === 'PENDENTE' &&
+        !latestPedido.pixConfirmado &&
+        latestPedido.status === 'AGUARDANDO_CONFIRMACAO' &&
         payment.expiraEm &&
         Number.isFinite(Date.parse(payment.expiraEm)) &&
         Date.now() > Date.parse(payment.expiraEm)
@@ -9178,7 +9500,7 @@ export async function executeFirestoreApi<T = unknown>(
           ...existing.filter((p) => p.pedidoId !== pedido.id),
         ].slice(0, 150));
       }
-      return { pedido, payment } as T;
+      return { pedido: latestPedido, payment, approvedNow } as T;
     }
 
     if (action === 'confirmar-pix' && method === 'POST') {

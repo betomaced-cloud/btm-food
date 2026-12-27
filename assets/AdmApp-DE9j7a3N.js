@@ -1,11 +1,11 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/vendor-firebase-wIoBt0Tk.js","assets/rolldown-runtime-BtDSRbSq.js","assets/firebase-BUy6QGqZ.js","assets/preload-helper-BhofnfyO.js"])))=>i.map(i=>d[i]);
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
 import { $t as CreditCard, A as Sparkles, An as Briefcase, B as RotateCcw, Bn as ArrowUpRight, Bt as FileSpreadsheet, C as Ticket, Cn as Check, Ct as LayoutDashboard, Dn as CalendarClock, E as Tag, En as Calendar, Et as Image, F as Settings, Fn as BellRing, Ft as Gift, G as QrCode, Gn as ArrowDownLeft, H as Receipt, Hn as ArrowLeft, Ht as Eye, I as Send, It as Funnel, Jt as Download, K as Printer, Kn as require_react, L as Search, Ln as Ban, N as ShieldCheck, Nn as Bike, O as Store, On as Building2, Ot as IdCard, P as ShieldAlert, Pn as Bell, Pt as Globe, Rn as Award, S as Trash2, St as Link2, Tn as Camera, Tt as Images, U as Radio, Ut as EyeOff, V as RefreshCw, Vn as ArrowRight, Vt as FileCheck2, W as Radar, Wn as ArrowDown, Wt as ExternalLink, X as Pencil, Y as Phone, Yt as DollarSign, Z as PenLine, Zt as Crosshair, _ as UserCheck, _n as CircleAlert, _t as Lock, b as TriangleAlert, c as WandSparkles, ct as MessageCircle, d as Volume2, dn as ClipboardList, et as Navigation, f as Utensils, ft as Map$1, gn as CircleCheck, h as User, hn as CirclePause, ht as Mail, i as Wrench, j as SlidersHorizontal, jt as Headset, k as Star, kt as House, l as Wallet, lt as Menu, m as Users, mn as CirclePlay, n as ZoomIn, nn as Copy, pt as MapPin, q as Plus, r as X, tt as Motorbike, un as Clock, ut as Megaphone, v as Upload, vt as LockOpen, w as TicketPercent, wt as KeyRound, x as TrendingUp, xt as LoaderCircle, y as Truck, yn as ChevronRight, z as Save, zn as ArrowUp, zt as FileText } from "./vendor-icons-B-B6KGMu.js";
-import { A as DEFAULT_CAROUSEL_ADS, Ct as compareByLastAccess, D as BUILTIN_CAROUSEL_IMAGES, Dt as isLojaOnlineAndOpen, M as resolveCarouselAdsFromConfigs, N as saveCarouselAdsCache, O as CAROUSEL_ADS_CONFIG_KEY, P as toFoodCarouselSlides, St as checkRegisteredAccountForPasswordReset, Tt as matchesLastAccessFilter, Y as writePersistentBootstrapCache, _ as BirthDateAgeFields, at as EMPTY_MAINTENANCE_CONFIG, bt as ACCOUNT_NOT_FOUND_FOR_RESET_MSG, ct as normalizePlainText, f as AddressPinMap, i as stopLojaOrderBellAlert, j as compressCarouselImageFile, m as geocodeBrazilianAddressClient, n as playLojaRestaurantBellTest, o as downloadTermsPdf, ot as buildActiveRegionGroups, p as CepAddressInput, tt as saveMaintenanceConfigFirestore, v as PasswordInput, wt as getLastAccessInfo, xt as PASSWORD_RESET_LINK_SENT_MSG, yt as subscribeOnlineDriversFirestore } from "./vite-entry-Brf_4xiY.js";
+import { A as DEFAULT_CAROUSEL_ADS, Ct as compareByLastAccess, D as BUILTIN_CAROUSEL_IMAGES, Dt as isLojaOnlineAndOpen, M as resolveCarouselAdsFromConfigs, N as saveCarouselAdsCache, O as CAROUSEL_ADS_CONFIG_KEY, P as toFoodCarouselSlides, St as checkRegisteredAccountForPasswordReset, Tt as matchesLastAccessFilter, Y as writePersistentBootstrapCache, _ as BirthDateAgeFields, at as EMPTY_MAINTENANCE_CONFIG, bt as ACCOUNT_NOT_FOUND_FOR_RESET_MSG, ct as normalizePlainText, f as AddressPinMap, i as stopLojaOrderBellAlert, j as compressCarouselImageFile, m as geocodeBrazilianAddressClient, n as playLojaRestaurantBellTest, o as downloadTermsPdf, ot as buildActiveRegionGroups, p as CepAddressInput, tt as saveMaintenanceConfigFirestore, v as PasswordInput, wt as getLastAccessInfo, xt as PASSWORD_RESET_LINK_SENT_MSG, yt as subscribeOnlineDriversFirestore } from "./vite-entry-Dk9BaXfm.js";
 import { o as stopDriverAlert, t as playDriverAlertTest } from "./driverAlertAudio-BE4UwDDS.js";
 import { t as QRCodeSVG } from "./esm-BikYdzeE.js";
 import { t as ClienteAvatar } from "./ClienteAvatar-B_3KZdsG.js";
-import { An as parseGfoodPlatformRules, Bn as validateStrongPassword, Bt as getPedidoRefundEligibility, C as DEFAULT_TRANSITO_MENSAGENS, Cn as parseCaixaAjusteFinanceiro, Ct as fromCents, Dt as getCaixaProfitAdjustmentCents, En as parseCaixaResetAtMs, Gn as isDriverHeartbeatFresh, Gt as getVehicleMaxKm, Hn as formatGpsElapsed, Ht as getPlatformPixConfig, In as toCents, It as getPedidoAdmFinalizacaoInfo, J as TERMS_CONFIG_KEY_LOJA, Jn as parseTimestampToMs, K as TERMS_CONFIG_KEY_CLIENTE, Kn as isLegacyStorePlaceholderCoords, Ln as validateAdultBirthDate, Lt as getPedidoCaixaInflowCents, M as LEGACY_ATENDIMENTOS_TABS, Mt as getEffectiveDriverMaxKm, Nt as getEffectiveLojaCoverageKm, Pt as getEffectiveLojaDispatchRadiusKm, Q as auditOrderFinancialSplit, Rn as validateMercadoPagoPublicKeyInput, Rt as getPedidoCashDueCents, Sn as parseAtendimentoSaldoMovs, Tn as parseCaixaResetAtIso, Tt as generateRandomBtmPixKey, U as SOCIO_PERMISSION_TABS, Un as getEffectiveDriverStatus, V as MARKETING_PROMOCOES_TABS, W as STORE_CATEGORY_PRESETS, Wn as hasRealDriverGpsCoords, Zt as isEmailLikePixKey, _ as CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY, _n as normalizeDriverVehicleType, bn as normalizeVehicleCoverageKm, bt as formatOrderStatusLabel, cn as isSameDay, ct as computeCaixaFinancialSnapshot, dt as didPedidoReceiveOnlinePayment, g as BTMFOOD_TERMO_LOJA, gn as maskCpfOrCnpj, h as BTMFOOD_TERMO_ENTREGADOR, hn as maskCpf, ht as formatCaixaMovimentacaoTipoLabel, in as isPedidoDriverCashPending, jn as parseGiftCardsBtm, jt as getDriverVehicleDisplayLabel, k as DRIVER_VEHICLE_OPTIONS, kn as parseDriverVehicleChangeRequests, kt as getDevolucaoNetProfitImpactCents, m as BTMFOOD_TERMO_CLIENTE, mt as formatCaixaFormaFromPedido, on as isPedidoRevenueRealized, pt as formatBRL, q as TERMS_CONFIG_KEY_ENTREGADOR, qn as isValidNonZeroCoords, qt as haversineKm, r as ALEGRE_ES_CENTER, rn as isPedidoConfirmedPaid, t as ADM_SIDEBAR_TABS, vn as normalizeOptionalCoverageKm, vt as formatDateTime, wn as parseCaixaMovimentacoes, xt as formatTermsClausesForEditor, zn as validateMercadoPagoTokenInput, zt as getPedidoEffectiveTotalCents } from "./btm-D1s5ern6.js";
+import { At as getDriverVehicleDisplayLabel, Bn as getEffectiveDriverStatus, C as DEFAULT_TRANSITO_MENSAGENS, Cn as parseCaixaResetAtMs, Ct as fromCents, Dn as parseGfoodPlatformRules, En as parseDriverVehicleChangeRequests, Et as getCaixaProfitAdjustmentCents, Fn as validateMercadoPagoPublicKeyInput, Ft as getPedidoAdmFinalizacaoInfo, Gn as parseTimestampToMs, Hn as isDriverHeartbeatFresh, In as validateMercadoPagoTokenInput, It as getPedidoCaixaInflowCents, J as TERMS_CONFIG_KEY_LOJA, K as TERMS_CONFIG_KEY_CLIENTE, Kt as haversineKm, Ln as validateStrongPassword, Lt as getPedidoCashDueCents, M as LEGACY_ATENDIMENTOS_TABS, Mt as getEffectiveLojaCoverageKm, Nn as toCents, Nt as getEffectiveLojaDispatchRadiusKm, On as parseGiftCardsBtm, Ot as getDevolucaoNetProfitImpactCents, Pn as validateAdultBirthDate, Q as auditOrderFinancialSplit, Rt as getPedidoEffectiveTotalCents, Sn as parseCaixaResetAtIso, U as SOCIO_PERMISSION_TABS, Un as isLegacyStorePlaceholderCoords, V as MARKETING_PROMOCOES_TABS, Vn as hasRealDriverGpsCoords, Vt as getPlatformPixConfig, W as STORE_CATEGORY_PRESETS, Wn as isValidNonZeroCoords, Wt as getVehicleMaxKm, Xt as isEmailLikePixKey, _ as CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY, _n as normalizeVehicleCoverageKm, an as isSameDay, bn as parseCaixaAjusteFinanceiro, bt as formatOrderStatusLabel, ct as computeCaixaFinancialSnapshot, dt as didPedidoReceiveOnlinePayment, en as isPedidoConfirmedPaid, fn as maskCpf, g as BTMFOOD_TERMO_LOJA, h as BTMFOOD_TERMO_ENTREGADOR, hn as normalizeOptionalCoverageKm, ht as formatCaixaMovimentacaoTipoLabel, jt as getEffectiveDriverMaxKm, k as DRIVER_VEHICLE_OPTIONS, m as BTMFOOD_TERMO_CLIENTE, mn as normalizeDriverVehicleType, mt as formatCaixaFormaFromPedido, pn as maskCpfOrCnpj, pt as formatBRL, q as TERMS_CONFIG_KEY_ENTREGADOR, r as ALEGRE_ES_CENTER, rn as isPedidoRevenueRealized, t as ADM_SIDEBAR_TABS, tn as isPedidoDriverCashPending, vt as formatDateTime, wt as generateRandomBtmPixKey, xn as parseCaixaMovimentacoes, xt as formatTermsClausesForEditor, yn as parseAtendimentoSaldoMovs, zn as formatGpsElapsed, zt as getPedidoRefundEligibility } from "./btm-Dd4n1kKs.js";
 import { t as require_jsx_runtime } from "./vendor-react-B3BQJ535.js";
 import { t as __vitePreload } from "./preload-helper-BhofnfyO.js";
 import { H as sendPasswordResetEmail } from "./vendor-firebase-wIoBt0Tk.js";
@@ -15518,6 +15518,48 @@ var AdmApp = ({ data, busy, admNome, customSession, apiFetch, menuSignal, autoMo
 		onNotify
 	]);
 	(0, import_react.useEffect)(() => {
+		if (!isMainAdmin || !mpTestPixResult) return;
+		const st = String(mpTestPixResult.status || "").toLowerCase();
+		if (mpTestPixResult.approved || st === "approved" || st === "cancelled" || st === "rejected" || st === "refunded") return;
+		const targetPaymentId = String(mpTestPixResult.mpPaymentId || "").trim();
+		if (!/^\d{1,30}$/.test(targetPaymentId)) return;
+		let cancelled = false;
+		const poll = async () => {
+			try {
+				const res = await apiFetch(`/api/adm/mercadopago/test-pix/${encodeURIComponent(targetPaymentId)}/status`, { method: "GET" });
+				if (cancelled) return;
+				const nextStatus = String(res.status || "").toLowerCase();
+				if (res.approved || nextStatus === "approved") {
+					setMpTestPixResult((prev) => prev && prev.mpPaymentId === targetPaymentId ? {
+						...prev,
+						status: "approved",
+						statusDetail: res.statusDetail || "accredited",
+						approved: true,
+						dateApproved: res.dateApproved || (/* @__PURE__ */ new Date()).toISOString()
+					} : prev);
+					onNotify("ok", `PIX de teste #${targetPaymentId} PAGO e reconhecido automaticamente pelo Mercado Pago!`);
+				} else if (nextStatus === "cancelled" || nextStatus === "rejected" || nextStatus === "refunded") setMpTestPixResult((prev) => prev && prev.mpPaymentId === targetPaymentId ? {
+					...prev,
+					status: nextStatus,
+					statusDetail: res.statusDetail || prev.statusDetail,
+					approved: false
+				} : prev);
+			} catch {}
+		};
+		const timer = window.setInterval(() => {
+			poll();
+		}, 3500);
+		return () => {
+			cancelled = true;
+			window.clearInterval(timer);
+		};
+	}, [
+		apiFetch,
+		isMainAdmin,
+		mpTestPixResult,
+		onNotify
+	]);
+	(0, import_react.useEffect)(() => {
 		refreshAdmPasswordStatus();
 	}, [refreshAdmPasswordStatus]);
 	(0, import_react.useEffect)(() => {
@@ -18971,57 +19013,123 @@ var AdmApp = ({ data, busy, admNome, customSession, apiFetch, menuSignal, autoMo
 													children: mpSaving ? "Salvando..." : "Salvar Mercado Pago"
 												})]
 											}),
-											mpTestPixError && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-												className: "text-xs font-bold text-red-700",
-												children: mpTestPixError
+											!mpConfig?.activeTokenReady && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs font-bold text-amber-900",
+												children: [
+													"Nenhum Access Token ativo salvo no servidor para o modo",
+													" ",
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "uppercase",
+														children: mpConfig?.activeEnvironmentLabel || "ATUAL"
+													}),
+													". Cole seu Access Token ",
+													mpConfig?.mode === "REAL" ? "de PRODUÇÃO (APP_USR-...)" : "de TESTE (TEST-...)",
+													" acima e clique em",
+													" ",
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "underline",
+														children: "Salvar Mercado Pago"
+													}),
+													" antes de testar o PIX."
+												]
+											}),
+											mpTestPixError && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "rounded-xl bg-red-50 border border-red-200 px-3.5 py-3 text-xs font-bold text-red-800 space-y-1",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+													className: "font-extrabold text-red-700",
+													children: "Erro retornado pelo Mercado Pago (nenhum QR Code gerado):"
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+													className: "leading-snug",
+													children: mpTestPixError
+												})]
 											}),
 											mpTestPixResult && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "rounded-xl bg-white border border-emerald-200 p-4 flex flex-col sm:flex-row items-center gap-4",
+												className: `rounded-xl bg-white border p-4 flex flex-col sm:flex-row items-center sm:items-start gap-4 ${mpTestPixResult.approved || mpTestPixResult.status === "approved" ? "border-emerald-400 bg-emerald-50/40" : "border-emerald-200"}`,
 												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 													className: "p-2 bg-white border border-slate-200 rounded-xl shrink-0",
 													children: mpTestPixResult.qrCodeBase64 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
 														src: `data:image/png;base64,${mpTestPixResult.qrCodeBase64}`,
 														alt: "QR Code PIX Mercado Pago",
-														className: "w-36 h-36 object-contain"
+														className: "w-40 h-40 object-contain"
 													}) : mpTestPixResult.qrCode ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(QRCodeSVG, {
 														value: mpTestPixResult.qrCode,
-														size: 144
+														size: 160
 													}) : null
 												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "flex-1 min-w-0 space-y-2",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-														className: "flex items-center justify-between",
-														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-															className: "text-xs font-extrabold text-emerald-700",
+													className: "flex-1 min-w-0 w-full space-y-2.5",
+													children: [
+														/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "flex items-center justify-between gap-2",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+																className: "text-xs font-extrabold text-slate-900",
+																children: [
+																	"PIX Mercado Pago #",
+																	mpTestPixResult.mpPaymentId,
+																	" ·",
+																	" ",
+																	mpTestPixResult.mode === "REAL" ? "PRODUÇÃO" : "TESTE"
+																]
+															}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																type: "button",
+																onClick: () => setMpTestPixResult(null),
+																className: "text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer",
+																children: "Fechar"
+															})]
+														}),
+														/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "text-[10px] font-bold uppercase text-slate-500 block",
+																children: "Valor"
+															}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "font-extrabold text-slate-900 font-mono-num",
+																children: formatBRL(mpTestPixResult.amount)
+															})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "text-[10px] font-bold uppercase text-slate-500 block",
+																children: "Quem recebe"
+															}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "font-extrabold text-slate-900 break-words",
+																children: mpTestPixResult.receiverName || "Conta Mercado Pago ativa"
+															})] })]
+														}),
+														mpTestPixResult.approved || mpTestPixResult.status === "approved" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+															className: "rounded-lg bg-emerald-100 border border-emerald-300 px-3 py-2 text-xs font-extrabold text-emerald-900",
+															children: "PAGO · Pagamento confirmado automaticamente pelo Mercado Pago!"
+														}) : mpTestPixResult.status === "cancelled" || mpTestPixResult.status === "rejected" || mpTestPixResult.status === "refunded" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs font-bold text-red-700",
 															children: [
-																"PIX #",
-																mpTestPixResult.mpPaymentId,
-																" · ",
-																formatBRL(mpTestPixResult.amount)
+																"Pagamento ",
+																mpTestPixResult.status === "rejected" ? "recusado" : "cancelado ou expirado",
+																" no Mercado Pago."
 															]
-														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-															type: "button",
-															onClick: () => setMpTestPixResult(null),
-															className: "text-xs font-bold text-slate-500",
-															children: "Fechar"
-														})]
-													}), mpTestPixResult.qrCode && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-														className: "flex items-center gap-1.5",
-														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-															type: "text",
-															readOnly: true,
-															value: mpTestPixResult.qrCode,
-															className: "flex-1 h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-mono-num"
-														}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-															type: "button",
-															onClick: () => {
-																navigator.clipboard?.writeText(mpTestPixResult.qrCode);
-																onNotify("ok", "Código PIX copiado!");
-															},
-															className: "h-9 px-3 rounded-lg bg-[#FF6A00] text-white text-xs font-extrabold inline-flex items-center gap-1",
-															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { className: "w-3.5 h-3.5" }), "Copiar"]
-														})]
-													})]
+														}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+															className: "rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-bold text-amber-900",
+															children: "Aguardando pagamento... Assim que você pagar no banco, o sistema reconhece e marca como PAGO sozinho."
+														}),
+														mpTestPixResult.qrCode && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "space-y-1",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "text-[10px] font-extrabold uppercase text-slate-500 block",
+																children: "Código PIX Copia e Cola (exato retornado pelo Mercado Pago)"
+															}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																className: "flex items-center gap-1.5",
+																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+																	type: "text",
+																	readOnly: true,
+																	value: mpTestPixResult.qrCode,
+																	className: "flex-1 h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-mono-num"
+																}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																	type: "button",
+																	onClick: () => {
+																		navigator.clipboard?.writeText(mpTestPixResult.qrCode);
+																		onNotify("ok", "Código PIX copiado!");
+																	},
+																	className: "h-9 px-3 rounded-lg bg-[#FF6A00] text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer",
+																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { className: "w-3.5 h-3.5" }), "Copiar"]
+																})]
+															})]
+														})
+													]
 												})]
 											})
 										]

@@ -1,4 +1,4 @@
-import { Vt as WebPlugin } from "./vite-entry-Brf_4xiY.js";
+import { Vt as WebPlugin } from "./vite-entry-Dk9BaXfm.js";
 // node_modules/@capacitor/app/dist/esm/web.js
 var AppWeb = class extends WebPlugin {
 	constructor() {

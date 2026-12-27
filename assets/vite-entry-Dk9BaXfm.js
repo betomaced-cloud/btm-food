@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-DgvNT2t9.js","assets/rolldown-runtime-BtDSRbSq.js","assets/btm-D1s5ern6.js","assets/vendor-face-Dh1Hcabk.js","assets/vendor-firebase-wIoBt0Tk.js","assets/AdmApp-Sdmws_wf.js","assets/vendor-icons-B-B6KGMu.js","assets/driverAlertAudio-BE4UwDDS.js","assets/gps-voice-navigation-CKJ8yZ15.js","assets/esm-BikYdzeE.js","assets/ClienteAvatar-B_3KZdsG.js","assets/vendor-react-B3BQJ535.js","assets/vendor-maps-Dv6Bfzvf.js","assets/preload-helper-BhofnfyO.js","assets/firebase-BUy6QGqZ.js","assets/LojaApp-BzJMPZ0o.js","assets/native-camera-BLBus9ZP.js","assets/EmailVerificationModal-DmG48HrC.js","assets/ClienteApp-ImtIHVYy.js","assets/SupportRobotChat-CkYqe_b5.js","assets/maplibre-gl-DhVz5OEO.css","assets/EntregadorApp-CRYuWona.js","assets/EntregadorFaceGate-up8L6LXz.js","assets/FaceCameraCapture-C2FBetaJ.js","assets/EntregadorEmailGate-DlUpmAfE.js","assets/SignatureReviewGate-D3ir6NZ7.js","assets/SupportModal-BemqUeKe.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-CIOb41qq.js","assets/rolldown-runtime-BtDSRbSq.js","assets/btm-Dd4n1kKs.js","assets/vendor-face-Dh1Hcabk.js","assets/vendor-firebase-wIoBt0Tk.js","assets/AdmApp-DE9j7a3N.js","assets/vendor-icons-B-B6KGMu.js","assets/driverAlertAudio-BE4UwDDS.js","assets/gps-voice-navigation-CKJ8yZ15.js","assets/esm-BikYdzeE.js","assets/ClienteAvatar-B_3KZdsG.js","assets/vendor-react-B3BQJ535.js","assets/vendor-maps-Dv6Bfzvf.js","assets/preload-helper-BhofnfyO.js","assets/firebase-BUy6QGqZ.js","assets/LojaApp-D77ImQGr.js","assets/native-camera-DE6hfrua.js","assets/EmailVerificationModal-BJ-evtc9.js","assets/ClienteApp-CXHOA4YC.js","assets/SupportRobotChat-B3n2Geph.js","assets/maplibre-gl-DhVz5OEO.css","assets/EntregadorApp-DeohN7nS.js","assets/EntregadorFaceGate-C_27n3_W.js","assets/FaceCameraCapture-DZCTDFS5.js","assets/EntregadorEmailGate-BJBBh0Hc.js","assets/SignatureReviewGate-uq7AkhlH.js","assets/SupportModal-Ck-VTMCQ.js"])))=>i.map(i=>d[i]);
 import { i as __toESM, n as __exportAll } from "./rolldown-runtime-BtDSRbSq.js";
 import { n as require_client, t as require_jsx_runtime } from "./vendor-react-B3BQJ535.js";
 import { $t as CreditCard, Cn as Check, Ct as LayoutDashboard, D as Sun, F as Settings, Fn as BellRing, Gt as EllipsisVertical, Hn as ArrowLeft, Ht as Eye, I as Send, Jt as Download, Kn as require_react, L as Search, M as ShoppingBag, Mn as Bot, Mt as Headphones, N as ShieldCheck, Nn as Bike, O as Store, P as ShieldAlert, Pn as Bell, Ut as EyeOff, V as RefreshCw, Zt as Crosshair, _n as CircleAlert, _t as Lock, at as MessageSquare, b as TriangleAlert, bn as ChevronLeft, bt as LocateFixed, ct as MessageCircle, dn as ClipboardList, et as Navigation, fn as CircleQuestionMark, ft as Map$1, gn as CircleCheck, gt as LogOut, h as User, ht as Mail, i as Wrench, k as Star, kt as House, mt as MapPinOff, on as CloudRain, p as UtensilsCrossed, pt as MapPin, r as X, st as MessageSquareHeart, un as Clock, v as Upload, vn as ChevronUp, wn as CheckCheck, wt as KeyRound, xn as ChevronDown, xt as LoaderCircle, yn as ChevronRight, zt as FileText } from "./vendor-icons-B-B6KGMu.js";
@@ -6,7 +6,7 @@ import { t as __vitePreload } from "./preload-helper-BhofnfyO.js";
 import { c as APIProvider, d as require_react_dom, i as RenderingType, l as useApiLoadingStatus, o as useMap, r as Map$2, s as APILoadingStatus, t as AdvancedMarker } from "./vendor-maps-Dv6Bfzvf.js";
 import { A as confirmPasswordReset, B as reauthenticateWithCredential, C as serverTimestamp, E as applyActionCode, F as getRedirectResult, G as signInWithPopup, H as sendPasswordResetEmail, J as updatePassword, K as signInWithRedirect, M as fetchSignInMethodsForEmail, N as getAdditionalUserInfo, T as GoogleAuthProvider, U as signInWithCredential, V as sendEmailVerification, W as signInWithEmailAndPassword, X as verifyPasswordResetCode, Y as updateProfile, _ as writeBatch, a as getDoc, c as limit, d as orderBy, f as query, g as where, h as updateDoc, i as deleteDoc, j as createUserWithEmailAndPassword, m as setDoc, p as runTransaction, q as signOut, r as addDoc, s as getDocs, u as onSnapshot, v as collection, w as EmailAuthProvider, y as doc, z as onAuthStateChanged } from "./vendor-firebase-wIoBt0Tk.js";
 import { a as app, c as db, d as handleFirestoreError, i as OperationType, n as FIREBASE_DATABASE_ID, o as auth, r as FIREBASE_PROJECT_ID, s as buildFirestoreErrorInfo, t as FIREBASE_API_KEY, u as getFirebaseMessagingSafe } from "./firebase-BUy6QGqZ.js";
-import { $ as buildLojaInactivityPauseReason, $t as isMercadoPagoProdToken, A as DRIVER_VEHICLE_REQUESTS_CONFIG_KEY, An as parseGfoodPlatformRules, At as getDriverActiveBatchOrders, Bn as validateStrongPassword, Bt as getPedidoRefundEligibility, Cn as parseCaixaAjusteFinanceiro, Ct as fromCents, Dn as parseDeliveryPricingRules, E as DRIVER_GPS_STORE_BLOCKED_MSG, En as parseCaixaResetAtMs, Et as getAvailableDriversForStore, Fn as stripDocumentDigits, G as STORE_WAIT_FEE_MAX_CENTS, Gn as isDriverHeartbeatFresh, H as ORDER_MP_PAYMENTS_CONFIG_KEY, Ht as getPlatformPixConfig, I as LOJA_LOCKED_BY_DRIVER_ERROR, In as toCents, J as TERMS_CONFIG_KEY_LOJA, K as TERMS_CONFIG_KEY_CLIENTE, Kt as hasConfiguredLojaSchedule, Ln as validateAdultBirthDate, Lt as getPedidoCaixaInflowCents, Mn as resolveTermsClauses, Nn as sanitizeLojaHorariosSemana, Nt as getEffectiveLojaCoverageKm, O as DRIVER_SIGNUP_VEHICLE_OPTIONS, Pn as setMoneyValuesHidden, Rt as getPedidoCashDueCents, Sn as parseAtendimentoSaldoMovs, T as DRIVER_GPS_CUSTOMER_BLOCKED_MSG, Tt as generateRandomBtmPixKey, Un as getEffectiveDriverStatus, Ut as getProximityDispatchQueue, Vt as getPedidoSettledPartyDeltas, W as STORE_CATEGORY_PRESETS, X as applySignedDeltaToReceberDevedor, Y as WALLET_TOPUPS_CONFIG_KEY, Z as areSameCity, Zt as isEmailLikePixKey, _n as normalizeDriverVehicleType, _t as formatClimaDeclaracaoLabel, a as AVISO_RESPONSABILIDADE_CLIMA, an as isPedidoLockedByAppDriver, at as canClienteCancelPedido, b as CAIXA_RESET_AT_CONFIG_KEY, bn as normalizeVehicleCoverageKm, c as BTMFOOD_ICON_CLIENTE_URL, ct as computeCaixaFinancialSnapshot, d as BTMFOOD_LOGO_URL, dn as isValidCpf, dt as didPedidoReceiveOnlinePayment, en as isMercadoPagoTestToken, et as calculateAgeFromBirthDate, fn as isValidCpfOrCnpj, ft as evaluateOrderWeightRules, g as BTMFOOD_TERMO_LOJA, gn as maskCpfOrCnpj, h as BTMFOOD_TERMO_ENTREGADOR, hn as maskCpf, i as ATENDIMENTO_SALDO_MOVS_CONFIG_KEY, in as isPedidoDriverCashPending, it as calculateStoreWaitFee, j as GIFT_CARDS_CONFIG_KEY, jn as parseGiftCardsBtm, jt as getDriverVehicleDisplayLabel, kn as parseDriverVehicleChangeRequests, l as BTMFOOD_ICON_ENTREGADOR_URL, ln as isSecondaryBatchPedido, lt as computeCardInstallmentDetails, m as BTMFOOD_TERMO_CLIENTE, mn as isWithinLojaSchedule, mt as formatCaixaFormaFromPedido, nn as isOwnerBypassEmail, o as BLOCKED_DELIVERED_CANCEL_LOG, ot as canDriverAcceptBatchOrder, pn as isValidEmail, pt as formatBRL, q as TERMS_CONFIG_KEY_ENTREGADOR, qn as isValidNonZeroCoords, qt as haversineKm, r as ALEGRE_ES_CENTER, rn as isPedidoConfirmedPaid, rt as calculateOrderPricing, s as BTMFOOD_ICON_ADM_URL, st as clampLojaInactivityMinutes, tt as calculateBatchAdditionalOrderPayout, u as BTMFOOD_ICON_LOJA_URL, v as CAIXA_MOVIMENTACOES_CONFIG_KEY, vn as normalizeOptionalCoverageKm, vt as formatDateTime, wn as parseCaixaMovimentacoes, wt as generatePixBrCode, xn as orderBatchDeliveriesByProximity, zt as getPedidoEffectiveTotalCents } from "./btm-D1s5ern6.js";
+import { $ as buildLojaInactivityPauseReason, $t as isOwnerBypassEmail, A as DRIVER_VEHICLE_REQUESTS_CONFIG_KEY, An as sanitizeLojaHorariosSemana, At as getDriverVehicleDisplayLabel, Bn as getEffectiveDriverStatus, Bt as getPedidoSettledPartyDeltas, Cn as parseCaixaResetAtMs, Ct as fromCents, Dn as parseGfoodPlatformRules, E as DRIVER_GPS_STORE_BLOCKED_MSG, En as parseDriverVehicleChangeRequests, G as STORE_WAIT_FEE_MAX_CENTS, Gt as hasConfiguredLojaSchedule, H as ORDER_MP_PAYMENTS_CONFIG_KEY, Hn as isDriverHeartbeatFresh, Ht as getProximityDispatchQueue, I as LOJA_LOCKED_BY_DRIVER_ERROR, It as getPedidoCaixaInflowCents, J as TERMS_CONFIG_KEY_LOJA, K as TERMS_CONFIG_KEY_CLIENTE, Kt as haversineKm, Ln as validateStrongPassword, Lt as getPedidoCashDueCents, Mn as stripDocumentDigits, Mt as getEffectiveLojaCoverageKm, Nn as toCents, O as DRIVER_SIGNUP_VEHICLE_OPTIONS, On as parseGiftCardsBtm, Pn as validateAdultBirthDate, Rt as getPedidoEffectiveTotalCents, T as DRIVER_GPS_CUSTOMER_BLOCKED_MSG, Tt as getAvailableDriversForStore, Vt as getPlatformPixConfig, W as STORE_CATEGORY_PRESETS, Wn as isValidNonZeroCoords, X as applySignedDeltaToReceberDevedor, Xt as isEmailLikePixKey, Y as WALLET_TOPUPS_CONFIG_KEY, Z as areSameCity, _n as normalizeVehicleCoverageKm, _t as formatClimaDeclaracaoLabel, a as AVISO_RESPONSABILIDADE_CLIMA, at as canClienteCancelPedido, b as CAIXA_RESET_AT_CONFIG_KEY, bn as parseCaixaAjusteFinanceiro, c as BTMFOOD_ICON_CLIENTE_URL, cn as isValidCpf, ct as computeCaixaFinancialSnapshot, d as BTMFOOD_LOGO_URL, dn as isWithinLojaSchedule, dt as didPedidoReceiveOnlinePayment, en as isPedidoConfirmedPaid, et as calculateAgeFromBirthDate, fn as maskCpf, ft as evaluateOrderWeightRules, g as BTMFOOD_TERMO_LOJA, h as BTMFOOD_TERMO_ENTREGADOR, hn as normalizeOptionalCoverageKm, i as ATENDIMENTO_SALDO_MOVS_CONFIG_KEY, it as calculateStoreWaitFee, j as GIFT_CARDS_CONFIG_KEY, jn as setMoneyValuesHidden, kn as resolveTermsClauses, kt as getDriverActiveBatchOrders, l as BTMFOOD_ICON_ENTREGADOR_URL, ln as isValidCpfOrCnpj, lt as computeCardInstallmentDetails, m as BTMFOOD_TERMO_CLIENTE, mn as normalizeDriverVehicleType, mt as formatCaixaFormaFromPedido, nn as isPedidoLockedByAppDriver, o as BLOCKED_DELIVERED_CANCEL_LOG, on as isSecondaryBatchPedido, ot as canDriverAcceptBatchOrder, pn as maskCpfOrCnpj, pt as formatBRL, q as TERMS_CONFIG_KEY_ENTREGADOR, r as ALEGRE_ES_CENTER, rt as calculateOrderPricing, s as BTMFOOD_ICON_ADM_URL, st as clampLojaInactivityMinutes, tn as isPedidoDriverCashPending, tt as calculateBatchAdditionalOrderPayout, u as BTMFOOD_ICON_LOJA_URL, un as isValidEmail, v as CAIXA_MOVIMENTACOES_CONFIG_KEY, vn as orderBatchDeliveriesByProximity, vt as formatDateTime, wn as parseDeliveryPricingRules, wt as generateRandomBtmPixKey, xn as parseCaixaMovimentacoes, yn as parseAtendimentoSaldoMovs, zt as getPedidoRefundEligibility } from "./btm-Dd4n1kKs.js";
 import { t as ClienteAvatar } from "./ClienteAvatar-B_3KZdsG.js";
 // \0vite/modulepreload-polyfill.js
 (function polyfill() {
@@ -550,7 +550,7 @@ var SystemBarsPluginWeb = class extends WebPlugin {
 };
 registerPlugin("SystemBars", { web: () => new SystemBarsPluginWeb() });
 // node_modules/@capacitor/splash-screen/dist/esm/index.js
-var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web--49I5PCE.js").then((m) => new m.SplashScreenWeb()), []) });
+var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-D-zJWRMX.js").then((m) => new m.SplashScreenWeb()), []) });
 // node_modules/@capacitor/status-bar/dist/esm/definitions.js
 var Style;
 (function(Style) {
@@ -679,9 +679,9 @@ async function sendFirebaseEmailVerificationLink(fbUser) {
 	}
 }
 // node_modules/@capacitor/app/dist/esm/index.js
-var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-CF_Uc4U8.js").then((m) => new m.AppWeb()), []) });
+var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-EOIjY8nd.js").then((m) => new m.AppWeb()), []) });
 // node_modules/@capacitor/browser/dist/esm/index.js
-var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-BT6TQ4fL.js").then((m) => new m.BrowserWeb()), []) });
+var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-CrMGVLYd.js").then((m) => new m.BrowserWeb()), []) });
 var NATIVE_AUTH_CALLBACK_URL = `com.btmfood.cliente://auth-callback`;
 var PUBLIC_BRIDGE_ORIGIN = "https://btmfood.com.br";
 var BRIDGE_QUERY_FLAG = "native_google_auth";
@@ -5194,54 +5194,6 @@ async function saveAdmMasterPassword(newPassword) {
 	await appendRegistro("SEGURANCA_ADM", "Senha master do ADM configurada/atualizada no Firestore.");
 }
 var MP_SETTINGS_PATH = "settings/mercadopago";
-function maskCredential(value) {
-	const clean = String(value ?? "").trim();
-	if (!clean) return "";
-	if (clean.length <= 12) return `${clean.slice(0, 4)}••••`;
-	return `${clean.slice(0, 10)}••••${clean.slice(-4)}`;
-}
-function buildMpSummary(raw) {
-	const mode = raw?.mode === "REAL" ? "REAL" : "TESTE";
-	const hasTestToken = Boolean(raw?.hasTestToken && raw?.testTokenMasked);
-	const testTokenValid = Boolean(hasTestToken && raw?.testTokenValid !== false);
-	const hasProdToken = Boolean(raw?.hasProdToken && raw?.prodTokenMasked);
-	const prodTokenValid = Boolean(hasProdToken && raw?.prodTokenValid !== false);
-	const testPublicKey = String(raw?.testPublicKey ?? "").trim();
-	const prodPublicKey = String(raw?.prodPublicKey ?? "").trim();
-	const hasTestPublicKey = Boolean(testPublicKey);
-	const hasProdPublicKey = Boolean(prodPublicKey);
-	const testPublicKeyValid = hasTestPublicKey && testPublicKey.startsWith("TEST-");
-	const prodPublicKeyValid = hasProdPublicKey && prodPublicKey.startsWith("APP_USR-");
-	const tokensDuplicated = Boolean(raw?.testTokenHash && raw?.prodTokenHash && raw.testTokenHash === raw.prodTokenHash);
-	const publicKeysDuplicated = Boolean(hasTestPublicKey && hasProdPublicKey && testPublicKey === prodPublicKey);
-	const activeTokenReady = mode === "REAL" ? prodTokenValid : testTokenValid;
-	const activeTokenMasked = mode === "REAL" ? String(raw?.prodTokenMasked ?? "") : String(raw?.testTokenMasked ?? "");
-	const activePublicKeyReady = mode === "REAL" ? prodPublicKeyValid : testPublicKeyValid;
-	const activePublicKeyMasked = mode === "REAL" ? maskCredential(prodPublicKey) : maskCredential(testPublicKey);
-	return {
-		mode,
-		hasTestToken,
-		testTokenMasked: String(raw?.testTokenMasked ?? ""),
-		testTokenValid,
-		hasProdToken,
-		prodTokenMasked: String(raw?.prodTokenMasked ?? ""),
-		prodTokenValid,
-		tokensDuplicated,
-		hasTestPublicKey,
-		testPublicKeyMasked: maskCredential(testPublicKey),
-		testPublicKeyValid,
-		hasProdPublicKey,
-		prodPublicKeyMasked: maskCredential(prodPublicKey),
-		prodPublicKeyValid,
-		publicKeysDuplicated,
-		activeTokenReady,
-		activeTokenMasked,
-		activePublicKeyReady,
-		activePublicKeyMasked,
-		activeEnvironmentLabel: mode === "REAL" ? "PRODUÇÃO" : "TESTE",
-		webhookUrl: typeof window !== "undefined" ? window.location.origin : ""
-	};
-}
 async function getStoredMpConfig() {
 	try {
 		const snap = await getDoc(doc(db, "settings", "mercadopago"));
@@ -5250,70 +5202,58 @@ async function getStoredMpConfig() {
 		handleFirestoreError(error, OperationType.GET, MP_SETTINGS_PATH);
 	}
 }
+async function callServerMercadoPagoApi(path, init = {}, portalHeader) {
+	const user = auth.currentUser;
+	if (!user && !path.startsWith("/api/mercadopago/public-config")) throw new Error("Faça login novamente para acessar o Mercado Pago.");
+	const headers = { "Content-Type": "application/json" };
+	if (user) headers.Authorization = `Bearer ${await user.getIdToken()}`;
+	if (portalHeader) headers["x-btm-portal"] = portalHeader;
+	const res = await fetch(path, {
+		...init,
+		credentials: "include",
+		headers: {
+			...headers,
+			...init.headers ?? {}
+		}
+	});
+	const data = await res.json().catch(() => null);
+	if (!res.ok) {
+		const errMsg = data && typeof data.error === "string" && data.error.trim() || `Erro HTTP ${res.status} ao comunicar com o servidor do Mercado Pago.`;
+		throw new Error(errMsg);
+	}
+	return data;
+}
 async function getMercadoPagoPublicConfigFirestore() {
-	if (!auth.currentUser) return {
-		mode: "TESTE",
-		publicKey: "",
-		pixReady: true,
-		cardReady: false
-	};
 	try {
-		const stored = await getStoredMpConfig();
-		const summary = buildMpSummary(stored);
-		const activePubKey = summary.mode === "REAL" ? String(stored.prodPublicKey ?? "").trim() : String(stored.testPublicKey ?? "").trim();
-		return {
-			mode: summary.mode,
-			publicKey: activePubKey,
-			pixReady: true,
-			cardReady: Boolean(activePubKey)
-		};
+		return await callServerMercadoPagoApi("/api/mercadopago/public-config", { method: "GET" });
 	} catch {
 		return {
 			mode: "TESTE",
 			publicKey: "",
-			pixReady: true,
+			pixReady: false,
 			cardReady: false
 		};
 	}
 }
-async function saveMercadoPagoConfigFirestore(body) {
-	const next = { ...await getStoredMpConfig() };
-	if (body.mode === "TESTE" || body.mode === "REAL") next.mode = body.mode;
-	else if (!next.mode) next.mode = "TESTE";
-	if (body.clearTestToken) {
-		next.hasTestToken = false;
-		next.testTokenMasked = "";
-		next.testTokenValid = false;
-		next.testTokenHash = "";
-	} else if (typeof body.testToken === "string" && body.testToken.trim()) {
-		const tok = body.testToken.trim();
-		if (!isMercadoPagoTestToken(tok)) throw new Error("Access Token de TESTE deve começar com TEST-.");
-		next.hasTestToken = true;
-		next.testTokenMasked = maskCredential(tok);
-		next.testTokenValid = true;
-		next.testTokenHash = await hashPasswordForHistory("mp-test-token", tok);
-	}
-	if (body.clearProdToken) {
-		next.hasProdToken = false;
-		next.prodTokenMasked = "";
-		next.prodTokenValid = false;
-		next.prodTokenHash = "";
-	} else if (typeof body.prodToken === "string" && body.prodToken.trim()) {
-		const tok = body.prodToken.trim();
-		if (!isMercadoPagoProdToken(tok)) throw new Error("Access Token de PRODUÇÃO deve começar com APP_USR-.");
-		next.hasProdToken = true;
-		next.prodTokenMasked = maskCredential(tok);
-		next.prodTokenValid = true;
-		next.prodTokenHash = await hashPasswordForHistory("mp-prod-token", tok);
-	}
-	if (body.clearTestPublicKey) next.testPublicKey = "";
-	else if (typeof body.testPublicKey === "string" && body.testPublicKey.trim()) next.testPublicKey = body.testPublicKey.trim();
-	if (body.clearProdPublicKey) next.prodPublicKey = "";
-	else if (typeof body.prodPublicKey === "string" && body.prodPublicKey.trim()) next.prodPublicKey = body.prodPublicKey.trim();
-	next.updatedAt = nowIso();
-	await putDoc("settings", "mercadopago", next);
-	await appendRegistro("CONFIG_MERCADOPAGO", `Configuração do Mercado Pago salva (Modo: ${next.mode}).`);
-	return buildMpSummary(next);
+async function mirrorNonSecretMpSummaryToFirestore(summary, body) {
+	try {
+		const next = {
+			...await getStoredMpConfig().catch(() => ({})),
+			mode: summary.mode,
+			hasTestToken: summary.hasTestToken,
+			testTokenMasked: summary.testTokenMasked,
+			testTokenValid: summary.testTokenValid,
+			hasProdToken: summary.hasProdToken,
+			prodTokenMasked: summary.prodTokenMasked,
+			prodTokenValid: summary.prodTokenValid,
+			updatedAt: nowIso()
+		};
+		if (body.clearTestPublicKey) next.testPublicKey = "";
+		else if (typeof body.testPublicKey === "string" && body.testPublicKey.trim()) next.testPublicKey = body.testPublicKey.trim();
+		if (body.clearProdPublicKey) next.prodPublicKey = "";
+		else if (typeof body.prodPublicKey === "string" && body.prodPublicKey.trim()) next.prodPublicKey = body.prodPublicKey.trim();
+		await putDoc("settings", "mercadopago", next);
+	} catch {}
 }
 async function readJsonConfigArray(chave) {
 	try {
@@ -6003,38 +5943,29 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 	}
 	if (pathname === "/api/adm/mercadopago/config" && method === "GET") {
 		await requireAdmCaller("Apenas administradores podem consultar configurações do Mercado Pago.");
-		return buildMpSummary(await getStoredMpConfig());
+		return await callServerMercadoPagoApi("/api/adm/mercadopago/config", { method: "GET" }, "ADM");
 	}
 	if (pathname === "/api/adm/mercadopago/config" && method === "POST") {
 		await requireAdmCaller("Apenas administradores podem alterar configurações do Mercado Pago.");
-		return await saveMercadoPagoConfigFirestore(body);
+		const summary = await callServerMercadoPagoApi("/api/adm/mercadopago/config", {
+			method: "POST",
+			body: JSON.stringify(body)
+		}, "ADM");
+		await mirrorNonSecretMpSummaryToFirestore(summary, body);
+		return summary;
 	}
 	if (pathname === "/api/mercadopago/public-config" && method === "GET") return await getMercadoPagoPublicConfigFirestore();
 	if (pathname === "/api/adm/mercadopago/test-pix" && method === "POST") {
 		await requireAdmCaller("Apenas administradores podem executar teste Pix.");
-		const valor = Number(body.valor ?? 1);
-		const amount = Number.isFinite(valor) && valor > 0 ? Math.round(valor * 100) / 100 : 1;
-		const [cfgs, mpStored] = await Promise.all([getConfiguracoesFirestore(), getStoredMpConfig()]);
-		const pixCfg = getPlatformPixConfig(cfgs);
-		const summary = buildMpSummary(mpStored);
-		return {
-			mpPaymentId: `PIX${Date.now()}`,
-			status: "pending",
-			statusDetail: "pending_waiting_transfer",
-			amount,
-			qrCode: generatePixBrCode({
-				chavePix: pixCfg.chavePix,
-				valor: amount,
-				nomeRecebedor: pixCfg.nomeRecebedor,
-				cidade: pixCfg.cidade,
-				txId: `TESTE${Date.now().toString().slice(-8)}`
-			}),
-			qrCodeBase64: "",
-			ticketUrl: "",
-			dateOfExpiration: new Date(Date.now() + 18e5).toISOString(),
-			mode: summary.mode,
-			tokenMasked: summary.activeTokenMasked || pixCfg.chavePix
-		};
+		return await callServerMercadoPagoApi("/api/adm/mercadopago/test-pix", {
+			method: "POST",
+			body: JSON.stringify(body)
+		}, "ADM");
+	}
+	const testPixStatusMatch = pathname.match(/^\/api\/adm\/mercadopago\/test-pix\/(\d{1,30})\/status$/);
+	if (testPixStatusMatch && method === "GET") {
+		await requireAdmCaller("Apenas administradores podem consultar o teste Pix.");
+		return await callServerMercadoPagoApi(`/api/adm/mercadopago/test-pix/${encodeURIComponent(testPixStatusMatch[1])}/status`, { method: "GET" }, "ADM");
 	}
 	if (pathname === "/api/adm/finance/settle" && method === "POST") {
 		await requireAdmCaller("Apenas administradores podem liquidar repasses financeiros.");
@@ -7212,8 +7143,8 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 		const rawPayMethodId = String(body.paymentMethodId ?? "").trim().toLowerCase();
 		if (isCard && rawPayMethodId && !/^[a-z0-9_]{2,32}$/.test(rawPayMethodId)) throw new Error("Bandeira/método do cartão inválido.");
 		const metodo = isCard ? "CARTAO" : "PIX";
-		const cfgs = await getConfiguracoesFirestore();
-		const pixCfg = getPlatformPixConfig(cfgs);
+		if (isCard && Number.isFinite(clienteId) && clienteId > 0) throw new Error("Recarga via cartão exige confirmação do gateway de pagamento no servidor. Utilize PIX ou aguarde a validação.");
+		const cliRec = await resolveClienteDocForSaldo(clienteId);
 		const recRandArr = /* @__PURE__ */ new Uint32Array(2);
 		if (typeof globalThis.crypto?.getRandomValues === "function") globalThis.crypto.getRandomValues(recRandArr);
 		else {
@@ -7221,38 +7152,45 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			recRandArr[1] = Math.floor(Math.random() * 4294967295);
 		}
 		const id = `rec_${Date.now()}_${recRandArr[0].toString(16)}${recRandArr[1].toString(16)}`;
-		const qrCode = metodo === "PIX" ? generatePixBrCode({
-			chavePix: pixCfg.chavePix,
-			valor,
-			nomeRecebedor: pixCfg.nomeRecebedor,
-			cidade: pixCfg.cidade,
-			txId: `REC${Date.now().toString().slice(-8)}`
-		}) : "";
+		const nomeParts = String(cliRec?.data.nome ?? "Cliente BTMFood").trim().split(/\s+/);
+		const mpPix = await callServerMercadoPagoApi("/api/mercadopago/pix/create", {
+			method: "POST",
+			body: JSON.stringify({
+				amount: valor,
+				description: `Recarga Carteira BTMFood #${clienteId}`,
+				externalReference: `recarga_${id}`,
+				payerEmail: String(cliRec?.data.email ?? auth.currentUser?.email ?? "").trim(),
+				payerFirstName: nomeParts[0] || "Cliente",
+				payerLastName: nomeParts.slice(1).join(" ") || "BTMFood",
+				payerCpf: String(cliRec?.data.cpf ?? "")
+			})
+		}, "CLIENTE");
 		const recarga = {
 			id,
 			clienteId,
 			valor,
 			metodo,
-			status: "PENDENTE",
-			mpPaymentId: id,
-			qrCode,
-			qrCodeBase64: "",
-			ticketUrl: "",
-			expiraEm: new Date(Date.now() + 18e5).toISOString(),
+			modo: mpPix.mode,
+			status: mpPix.status === "approved" ? "APROVADO" : "PENDENTE",
+			mpPaymentId: mpPix.mpPaymentId,
+			mpStatus: mpPix.status,
+			qrCode: mpPix.qrCode,
+			qrCodeBase64: mpPix.qrCodeBase64,
+			ticketUrl: mpPix.ticketUrl,
+			receiverName: mpPix.receiverName,
+			expiraEm: mpPix.dateOfExpiration || new Date(Date.now() + 18e5).toISOString(),
 			criadoEm: nowIso(),
 			aprovadoEm: null
 		};
 		const existing = await readJsonConfigArray(WALLET_TOPUPS_CONFIG_KEY);
 		await saveJsonConfigArray(WALLET_TOPUPS_CONFIG_KEY, [recarga, ...existing].slice(0, 100));
-		let novoSaldo;
-		if (isCard && Number.isFinite(clienteId) && clienteId > 0) throw new Error("Recarga via cartão exige confirmação do gateway de pagamento no servidor. Utilize PIX ou aguarde a validação.");
 		return {
 			payment: recarga,
 			recarga,
 			id: recarga.id,
-			qrCode,
+			qrCode: mpPix.qrCode,
 			status: recarga.status,
-			novoSaldo
+			novoSaldo: void 0
 		};
 	}
 	const recStatusMatch = pathname.match(/^\/api\/carteira\/recargas\/([^/]+)\/status$/);
@@ -7263,6 +7201,109 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 		const existing = await readJsonConfigArray(WALLET_TOPUPS_CONFIG_KEY);
 		const found = existing.find((r) => r.id === recId) ?? null;
 		if (found && !callerRecStatus.isAdm && !callerRecStatus.ownedClienteIds.has(Number(found.clienteId))) throw new Error("Acesso negado: você só pode consultar suas próprias recargas.");
+		if (found && found.status === "PENDENTE" && found.mpPaymentId && /^\d{1,30}$/.test(String(found.mpPaymentId).trim())) try {
+			const mpCheck = await callServerMercadoPagoApi(`/api/mercadopago/pix/${encodeURIComponent(String(found.mpPaymentId).trim())}/status`, { method: "GET" }, "CLIENTE");
+			const refMatches = !mpCheck.externalReference || mpCheck.externalReference === `recarga_${found.id}`;
+			const amountMatches = mpCheck.transactionAmount > 0 ? mpCheck.transactionAmount >= Number(found.valor) - .05 : true;
+			if (mpCheck.approved && refMatches && amountMatches) {
+				const cli = await resolveClienteDocForSaldo(found.clienteId);
+				if (cli) {
+					const topupCfgRef = doc(db, "configuracoes", WALLET_TOPUPS_CONFIG_KEY);
+					const cliRef = doc(db, "clientes", cli.docId);
+					const resolvedUid = String(cli.data.uid || cli.data.authUid || "").trim();
+					const userRef = resolvedUid ? doc(db, "users", resolvedUid) : null;
+					const ledgerRef = doc(db, "transacoesSaldo", `recarga_${recId}`);
+					const credited = await runTransaction(db, async (tx) => {
+						const [cfgSnap, cliSnap, lockSnap] = await Promise.all([
+							tx.get(topupCfgRef),
+							tx.get(cliRef),
+							tx.get(ledgerRef)
+						]);
+						const rawVal = cfgSnap.exists() ? String(cfgSnap.data().valor ?? "[]") : "[]";
+						let list = [];
+						try {
+							const parsed = JSON.parse(rawVal);
+							list = Array.isArray(parsed) ? parsed : [];
+						} catch {
+							list = [];
+						}
+						const target = list.find((r) => r.id === recId) ?? found;
+						const curSaldoCents = cliSnap.exists() ? readSaldoCentsFromClienteDoc(cliSnap.data()) : 0;
+						if (target.status === "APROVADO" || lockSnap.exists()) return {
+							payment: {
+								...target,
+								status: "APROVADO",
+								mpStatus: "approved"
+							},
+							novoSaldo: fromCents(curSaldoCents).toFixed(2),
+							creditedNow: false
+						};
+						const tsRec = mpCheck.dateApproved || nowIso();
+						const nextSaldoCents = curSaldoCents + toCents(target.valor);
+						const nextSaldoNum = fromCents(nextSaldoCents);
+						const nextSaldo = nextSaldoNum.toFixed(2);
+						const approvedPayment = {
+							...target,
+							status: "APROVADO",
+							mpStatus: "approved",
+							aprovadoEm: tsRec
+						};
+						const updatedList = list.map((r) => r.id === recId ? approvedPayment : r);
+						tx.set(topupCfgRef, {
+							chave: WALLET_TOPUPS_CONFIG_KEY,
+							valor: JSON.stringify(updatedList),
+							updatedAt: tsRec
+						}, { merge: true });
+						tx.set(cliRef, {
+							saldoCreditos: nextSaldo,
+							saldoBTM: nextSaldoNum,
+							updatedAt: tsRec
+						}, { merge: true });
+						if (userRef) tx.set(userRef, {
+							saldoCreditos: nextSaldo,
+							saldoBTM: nextSaldoNum,
+							updatedAt: tsRec
+						}, { merge: true });
+						const ledgerPayload = {
+							id: `recarga_${recId}`,
+							tipo: "recarga_pix",
+							clienteId: cli.data.id ?? target.clienteId,
+							clienteDocId: cli.docId,
+							userId: resolvedUid || null,
+							valorCreditado: target.valor,
+							saldoAntes: fromCents(curSaldoCents),
+							saldoDepois: nextSaldoNum,
+							descricao: `Recarga Carteira (Pix MP #${mpCheck.mpPaymentId}) - +R$ ${Number(target.valor).toFixed(2).replace(".", ",")} - Saldo atual R$ ${nextSaldo.replace(".", ",")}`,
+							data: tsRec,
+							createdAt: tsRec
+						};
+						tx.set(ledgerRef, ledgerPayload);
+						if (resolvedUid) tx.set(doc(db, "users", resolvedUid, "extratoSaldo", `recarga_${recId}`), ledgerPayload);
+						return {
+							payment: approvedPayment,
+							novoSaldo: nextSaldo,
+							creditedNow: true
+						};
+					});
+					return {
+						payment: credited.payment,
+						recarga: credited.payment,
+						status: "APROVADO",
+						novoSaldo: credited.novoSaldo,
+						creditedNow: credited.creditedNow
+					};
+				}
+			} else if (mpCheck.status === "cancelled" || mpCheck.status === "rejected" || mpCheck.status === "refunded") {
+				const nextStatus = mpCheck.status === "rejected" ? "RECUSADO" : "CANCELADO";
+				found.status = nextStatus;
+				found.mpStatus = mpCheck.status;
+				await saveJsonConfigArray(WALLET_TOPUPS_CONFIG_KEY, existing.map((r) => r.id === recId ? {
+					...r,
+					status: nextStatus,
+					mpStatus: mpCheck.status
+				} : r));
+			}
+		} catch {}
 		if (found && found.status === "PENDENTE" && found.expiraEm && Number.isFinite(Date.parse(found.expiraEm)) && Date.now() > Date.parse(found.expiraEm)) {
 			found.status = "CANCELADO";
 			await saveJsonConfigArray(WALLET_TOPUPS_CONFIG_KEY, existing.map((r) => r.id === recId ? {
@@ -7273,7 +7314,8 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 		return {
 			payment: found,
 			recarga: found,
-			status: found?.status ?? "PENDENTE"
+			status: found?.status ?? "PENDENTE",
+			creditedNow: false
 		};
 	}
 	const recConfirmMatch = pathname.match(/^\/api\/carteira\/recargas\/([^/]+)\/confirmar-pix$/);
@@ -9872,8 +9914,6 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 				pedido,
 				payment: (await readJsonConfigArray("btm_pedidos_mp_pagamentos_v1")).find((p) => p.pedidoId === pedido.id) ?? null
 			};
-			const [cfgs, mpStored] = await Promise.all([getConfiguracoesFirestore(), getStoredMpConfig().catch(() => ({}))]);
-			const pixCfg = getPlatformPixConfig(cfgs);
 			const valor = Math.max(0, fromCents(toCents(pedido.valorTotal) - toCents(pedido.creditoUsado)));
 			if (valor <= 0) {
 				const paidNow = {
@@ -9893,28 +9933,44 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 					payment: null
 				};
 			}
-			const qrCode = generatePixBrCode({
-				chavePix: pixCfg.chavePix,
-				valor,
-				nomeRecebedor: pixCfg.nomeRecebedor,
-				cidade: pixCfg.cidade,
-				txId: `PED${pedido.id}`.slice(0, 25)
-			});
+			const existing = await readJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY);
+			const reusable = existing.find((p) => p.pedidoId === pedido.id && p.metodo === "PIX" && p.status === "PENDENTE" && /^\d{1,30}$/.test(String(p.mpPaymentId ?? "").trim()) && Boolean(p.qrCode && p.qrCode.startsWith("000201")) && (!p.expiraEm || !Number.isFinite(Date.parse(p.expiraEm)) || Date.parse(p.expiraEm) > Date.now() + 3e4));
+			if (reusable) return {
+				pedido,
+				payment: reusable
+			};
+			const cliFound = pedido.clienteId ? await findDocById("clientes", Number(pedido.clienteId)).catch(() => null) : null;
+			const nomeParts = String(cliFound?.data.nome ?? pedido.clienteNome ?? "Cliente BTMFood").trim().split(/\s+/);
+			const mpPix = await callServerMercadoPagoApi("/api/mercadopago/pix/create", {
+				method: "POST",
+				body: JSON.stringify({
+					amount: valor,
+					description: `Pedido #${pedido.id} BTMFood`,
+					externalReference: `pedido_${pedido.id}`,
+					payerEmail: String(cliFound?.data.email ?? auth.currentUser?.email ?? "").trim(),
+					payerFirstName: nomeParts[0] || "Cliente",
+					payerLastName: nomeParts.slice(1).join(" ") || "BTMFood",
+					payerCpf: String(cliFound?.data.cpf ?? "")
+				})
+			}, "CLIENTE");
+			const nowTs = nowIso();
 			const payment = {
 				pedidoId: pedido.id,
-				mpPaymentId: `PIX-${pedido.id}-${Date.now()}`,
+				mpPaymentId: mpPix.mpPaymentId,
 				metodo: "PIX",
-				modo: mpStored.mode === "REAL" ? "REAL" : "TESTE",
-				status: "PENDENTE",
-				mpStatus: "pending",
+				modo: mpPix.mode,
+				status: mpPix.status === "approved" ? "APROVADO" : "PENDENTE",
+				mpStatus: mpPix.status,
+				mpStatusDetail: mpPix.statusDetail,
 				valor,
-				qrCode,
-				qrCodeBase64: "",
-				expiraEm: new Date(Date.now() + 18e5).toISOString(),
-				criadoEm: nowIso(),
-				atualizadoEm: nowIso()
+				qrCode: mpPix.qrCode,
+				qrCodeBase64: mpPix.qrCodeBase64,
+				ticketUrl: mpPix.ticketUrl,
+				receiverName: mpPix.receiverName,
+				expiraEm: mpPix.dateOfExpiration || new Date(Date.now() + 18e5).toISOString(),
+				criadoEm: nowTs,
+				atualizadoEm: nowTs
 			};
-			const existing = await readJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY);
 			await saveJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY, [payment, ...existing.filter((p) => p.pedidoId !== pedido.id)].slice(0, 150));
 			return {
 				pedido,
@@ -10006,7 +10062,67 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 			if (!callerPayStatus.authenticated || !canViewPayment) throw new Error("Acesso negado: você não tem permissão para consultar este pagamento.");
 			const existing = await readJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY);
 			let payment = existing.find((p) => p.pedidoId === pedido.id) ?? null;
-			if (payment && payment.status === "PENDENTE" && !pedido.pixConfirmado && pedido.status === "AGUARDANDO_CONFIRMACAO" && payment.expiraEm && Number.isFinite(Date.parse(payment.expiraEm)) && Date.now() > Date.parse(payment.expiraEm)) {
+			let latestPedido = pedido;
+			let approvedNow = false;
+			if (payment && payment.metodo === "PIX" && payment.status === "PENDENTE" && !pedido.pixConfirmado && pedido.status === "AGUARDANDO_CONFIRMACAO" && /^\d{1,30}$/.test(String(payment.mpPaymentId ?? "").trim())) try {
+				const mpCheck = await callServerMercadoPagoApi(`/api/mercadopago/pix/${encodeURIComponent(String(payment.mpPaymentId).trim())}/status`, { method: "GET" }, "CLIENTE");
+				const expectedVal = Math.max(0, fromCents(toCents(pedido.valorTotal) - toCents(pedido.creditoUsado)));
+				const refMatches = !mpCheck.externalReference || mpCheck.externalReference === `pedido_${pedido.id}`;
+				const amountMatches = mpCheck.transactionAmount > 0 ? mpCheck.transactionAmount >= expectedVal - .05 : true;
+				if (mpCheck.approved && refMatches && amountMatches) {
+					const approvedAt = mpCheck.dateApproved || nowIso();
+					const pedidoRef = doc(db, "pedidos", found.docId);
+					const txRes = await runTransaction(db, async (tx) => {
+						const pSnap = await tx.get(pedidoRef);
+						const fresh = pSnap.exists() ? pSnap.data() : pedido;
+						if (fresh.status === "CANCELADO" || fresh.status === "DEVOLVIDO" || fresh.status === "NAO_DEVOLVIDO") return {
+							transitioned: false,
+							pedido: fresh
+						};
+						if (fresh.pixConfirmado || fresh.status !== "AGUARDANDO_CONFIRMACAO") return {
+							transitioned: false,
+							pedido: fresh
+						};
+						const updatedPedido = {
+							...fresh,
+							status: "NOVO",
+							pixConfirmado: true,
+							updatedAt: approvedAt
+						};
+						tx.set(pedidoRef, {
+							status: "NOVO",
+							pixConfirmado: true,
+							updatedAt: approvedAt
+						}, { merge: true });
+						return {
+							transitioned: true,
+							pedido: updatedPedido
+						};
+					});
+					latestPedido = txRes.pedido;
+					approvedNow = txRes.transitioned;
+					payment = {
+						...payment,
+						status: "APROVADO",
+						mpStatus: "approved",
+						mpStatusDetail: mpCheck.statusDetail,
+						atualizadoEm: approvedAt,
+						aprovadoEm: approvedAt
+					};
+					await saveJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY, [payment, ...existing.filter((p) => p.pedidoId !== pedido.id)].slice(0, 150));
+					if (txRes.transitioned) await ensurePedidoCaixaEntradaFirestore(txRes.pedido).catch(() => false);
+				} else if (mpCheck.status === "cancelled" || mpCheck.status === "rejected" || mpCheck.status === "refunded" || mpCheck.status === "charged_back") {
+					payment = {
+						...payment,
+						status: mpCheck.status === "rejected" ? "RECUSADO" : "CANCELADO",
+						mpStatus: mpCheck.status,
+						mpStatusDetail: mpCheck.statusDetail,
+						atualizadoEm: nowIso()
+					};
+					await saveJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY, [payment, ...existing.filter((p) => p.pedidoId !== pedido.id)].slice(0, 150));
+				}
+			} catch {}
+			if (payment && payment.status === "PENDENTE" && !latestPedido.pixConfirmado && latestPedido.status === "AGUARDANDO_CONFIRMACAO" && payment.expiraEm && Number.isFinite(Date.parse(payment.expiraEm)) && Date.now() > Date.parse(payment.expiraEm)) {
 				payment = {
 					...payment,
 					status: "CANCELADO",
@@ -10016,8 +10132,9 @@ async function executeFirestoreApi(rawUrl, options = {}) {
 				await saveJsonConfigArray(ORDER_MP_PAYMENTS_CONFIG_KEY, [payment, ...existing.filter((p) => p.pedidoId !== pedido.id)].slice(0, 150));
 			}
 			return {
-				pedido,
-				payment
+				pedido: latestPedido,
+				payment,
+				approvedNow
 			};
 		}
 		if (action === "confirmar-pix" && method === "POST") {
@@ -11706,7 +11823,7 @@ async function prefetchDeliveryOfflinePackage(params) {
 	const task = (async () => {
 		try {
 			const { prefetchDeliveryCorridorMapAndRoutes } = await __vitePreload(async () => {
-				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-DgvNT2t9.js").then((n) => n.p);
+				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-CIOb41qq.js").then((n) => n.p);
 				return { prefetchDeliveryCorridorMapAndRoutes };
 			}, __vite__mapDeps([0,1,2]));
 			const result = await prefetchDeliveryCorridorMapAndRoutes({
@@ -19392,15 +19509,15 @@ function resolveDriverEmailByPhone(phone) {
 		return null;
 	}
 }
-var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-Sdmws_wf.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([5,1,6,7,8,9,10,11,12,2,13,4,14])));
-var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-BzJMPZ0o.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([15,1,6,12,16,11,2,14,4,13,17,10])));
-var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-ImtIHVYy.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([18,1,6,10,11,12,9,2,14,4,13,0,8,17,19,20])));
-var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-CRYuWona.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([21,1,6,2,7,8,14,4,13,0,17,11,12,10,16,20])));
-var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate-up8L6LXz.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([22,1,6,2,23,16,11,12])));
-var EntregadorEmailGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorEmailGate-DlUpmAfE.js").then((m) => ({ default: m.EntregadorEmailGate })), __vite__mapDeps([24,1,6,11,12])));
-var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-C2FBetaJ.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([23,1,6,16,11,12])));
-var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-D3ir6NZ7.js").then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([25,1,6,2,11,12])));
-var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-BemqUeKe.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([26,1,6,19,2,11,12])));
+var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-DE9j7a3N.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([5,1,6,7,8,9,10,11,12,2,13,4,14])));
+var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-D77ImQGr.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([15,1,6,12,16,11,2,14,4,13,17,10])));
+var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-CXHOA4YC.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([18,1,6,10,11,12,9,2,14,4,13,0,8,17,19,20])));
+var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-DeohN7nS.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([21,1,6,2,7,8,14,4,13,0,17,11,12,10,16,20])));
+var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate-C_27n3_W.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([22,1,6,2,23,16,11,12])));
+var EntregadorEmailGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorEmailGate-BJBBh0Hc.js").then((m) => ({ default: m.EntregadorEmailGate })), __vite__mapDeps([24,1,6,11,12])));
+var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-DZCTDFS5.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([23,1,6,16,11,12])));
+var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-uq7AkhlH.js").then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([25,1,6,2,11,12])));
+var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-Ck-VTMCQ.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([26,1,6,19,2,11,12])));
 var PORTAL_ENTRIES = [
 	{
 		id: "CLIENTE",

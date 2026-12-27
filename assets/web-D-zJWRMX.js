@@ -1,4 +1,4 @@
-import { Vt as WebPlugin } from "./vite-entry-Brf_4xiY.js";
+import { Vt as WebPlugin } from "./vite-entry-Dk9BaXfm.js";
 // node_modules/@capacitor/splash-screen/dist/esm/web.js
 var SplashScreenWeb = class extends WebPlugin {
 	async show(_options) {}

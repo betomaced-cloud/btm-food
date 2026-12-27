@@ -22,6 +22,7 @@ export interface MercadoPagoPixCreateResult {
   qrCode: string;
   qrCodeBase64: string;
   ticketUrl: string;
+  receiverName: string;
   dateOfExpiration: string | null;
 }
 
@@ -32,6 +33,85 @@ export interface MercadoPagoPaymentStatusResult {
   externalReference: string;
   transactionAmount: number;
   dateApproved: string | null;
+}
+
+export interface ParsedPixEmvDetails {
+  validFormat: boolean;
+  hasBcbPixGui: boolean;
+  crcValid: boolean;
+  merchantName: string;
+  merchantCity: string;
+  amount: string;
+  pixLocationOrKey: string;
+}
+
+function computeEmvCrc16Ccitt(payloadWithoutCrc: string): string {
+  let crc = 0xffff;
+  for (let i = 0; i < payloadWithoutCrc.length; i += 1) {
+    crc ^= payloadWithoutCrc.charCodeAt(i) << 8;
+    for (let bit = 0; bit < 8; bit += 1) {
+      if ((crc & 0x8000) !== 0) {
+        crc = ((crc << 1) ^ 0x1021) & 0xffff;
+      } else {
+        crc = (crc << 1) & 0xffff;
+      }
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+
+function parseEmvTlvMap(raw: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  let idx = 0;
+  while (idx + 4 <= raw.length) {
+    const tag = raw.slice(idx, idx + 2);
+    const lenStr = raw.slice(idx + 2, idx + 4);
+    const len = Number.parseInt(lenStr, 10);
+    if (!Number.isInteger(len) || len < 0 || idx + 4 + len > raw.length) {
+      break;
+    }
+    result[tag] = raw.slice(idx + 4, idx + 4 + len);
+    idx += 4 + len;
+  }
+  return result;
+}
+
+export function parsePixEmvDetails(qrCode: string | null | undefined): ParsedPixEmvDetails {
+  const clean = String(qrCode ?? '').trim();
+  if (!clean.startsWith('000201') || clean.length < 32) {
+    return {
+      validFormat: false,
+      hasBcbPixGui: false,
+      crcValid: false,
+      merchantName: '',
+      merchantCity: '',
+      amount: '',
+      pixLocationOrKey: '',
+    };
+  }
+  const top = parseEmvTlvMap(clean);
+  const tag26 = top['26'] ? parseEmvTlvMap(top['26']) : {};
+  const gui = String(tag26['00'] ?? '').toLowerCase();
+  const hasBcbPixGui = gui === 'br.gov.bcb.pix';
+  const pixLocationOrKey = String(tag26['25'] || tag26['01'] || '').trim();
+
+  const crcTagIdx = clean.lastIndexOf('6304');
+  let crcValid = false;
+  if (crcTagIdx >= 0 && crcTagIdx + 8 === clean.length) {
+    const providedCrc = clean.slice(crcTagIdx + 4).toUpperCase();
+    const expectedCrc = computeEmvCrc16Ccitt(clean.slice(0, crcTagIdx + 4));
+    crcValid = providedCrc === expectedCrc;
+  }
+
+  return {
+    validFormat: Boolean(top['00'] === '01' && top['59'] && hasBcbPixGui && crcValid),
+    hasBcbPixGui,
+    crcValid,
+    merchantName: String(top['59'] ?? '').trim(),
+    merchantCity: String(top['60'] ?? '').trim(),
+    amount: String(top['54'] ?? '').trim(),
+    pixLocationOrKey,
+  };
 }
 
 export function maskMercadoPagoToken(token: string | null | undefined): string {
@@ -80,9 +160,91 @@ function extractMpErrorMessage(payload: unknown, fallback: string): string {
   const firstCause = cause[0] as Record<string, unknown> | undefined;
   const causeDesc =
     typeof firstCause?.description === 'string' ? firstCause.description.trim() : '';
+  const causeCode = firstCause?.code !== undefined ? String(firstCause.code) : '';
   const msg = typeof rec.message === 'string' ? rec.message.trim() : '';
-  if (causeDesc && msg && causeDesc !== msg) return `${msg} (${causeDesc})`;
-  return causeDesc || msg || fallback;
+  const combined =
+    causeDesc && msg && causeDesc !== msg
+      ? `${msg} (${causeDesc})`
+      : causeDesc || msg || fallback;
+  return causeCode ? `[${causeCode}] ${combined}` : combined;
+}
+
+export function translateMercadoPagoApiError(statusCode: number, payload: unknown): string {
+  const rawMsg = extractMpErrorMessage(
+    payload,
+    `Mercado Pago retornou erro HTTP ${statusCode}.`
+  );
+  const low = rawMsg.toLowerCase();
+
+  if (
+    statusCode === 401 ||
+    statusCode === 403 ||
+    low.includes('unauthorized') ||
+    low.includes('invalid_token') ||
+    low.includes('invalid access token') ||
+    low.includes('bad_credentials')
+  ) {
+    return `Access Token do Mercado Pago inválido, expirado ou sem permissão (${rawMsg}). Cole o token correto em ADM > Configurações > Mercado Pago e salve novamente.`;
+  }
+
+  if (
+    low.includes('financial identity') ||
+    low.includes('collector user without key') ||
+    low.includes('without key enabled for qr') ||
+    low.includes('pix') && (low.includes('key') || low.includes('chave') || low.includes('disabled') || low.includes('not allowed'))
+  ) {
+    return `O Mercado Pago recusou o PIX porque a conta recebedora não tem chave PIX ativa cadastrada no Mercado Pago (${rawMsg}). Ative uma chave PIX na sua conta do Mercado Pago e tente novamente.`;
+  }
+
+  if (
+    low.includes('cannot pay to yourself') ||
+    low.includes('same_user') ||
+    low.includes('payer') && low.includes('collector')
+  ) {
+    return `O Mercado Pago não permite gerar PIX quando o e-mail do pagador é igual ao da conta Mercado Pago recebedora (${rawMsg}).`;
+  }
+
+  if (low.includes('payer.email') || (low.includes('email') && low.includes('invalid'))) {
+    return `O Mercado Pago recusou o e-mail do pagador informado (${rawMsg}).`;
+  }
+
+  if (low.includes('transaction_amount')) {
+    return `O Mercado Pago recusou o valor informado para o PIX (${rawMsg}).`;
+  }
+
+  return `O Mercado Pago recusou a criação do PIX: ${rawMsg}`;
+}
+
+export async function getMercadoPagoAccountName(accessToken: string): Promise<string> {
+  const token = String(accessToken || '').trim();
+  if (!token) return '';
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(`${MP_API_BASE}/users/me`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+    if (!res.ok) return '';
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!data) return '';
+    const fullName = [data.first_name, data.last_name]
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      .join(' ')
+      .trim();
+    const company =
+      typeof (data.company as Record<string, unknown> | undefined)?.brand_name === 'string'
+        ? String((data.company as Record<string, unknown>).brand_name).trim()
+        : '';
+    const nickname = typeof data.nickname === 'string' ? data.nickname.trim() : '';
+    return company || fullName || nickname || '';
+  } catch {
+    return '';
+  }
 }
 
 export async function createMercadoPagoPixPayment(
@@ -143,21 +305,12 @@ export async function createMercadoPagoPixPayment(
   const data = (await response.json().catch(() => null)) as Record<string, unknown> | null;
 
   if (!response.ok || !data) {
-    const rawMsg = extractMpErrorMessage(
-      data,
-      `Mercado Pago retornou erro HTTP ${response.status}.`
-    );
-    if (response.status === 401 || response.status === 403) {
-      throw new Error(
-        `Access Token do Mercado Pago inválido ou sem permissão (${rawMsg}). Confira o token no painel ADM > Configurações.`
-      );
-    }
-    throw new Error(`Erro ao gerar PIX no Mercado Pago: ${rawMsg}`);
+    throw new Error(translateMercadoPagoApiError(response.status, data));
   }
 
   const mpId = String(data.id ?? '').trim();
   if (!isValidMercadoPagoPaymentId(mpId)) {
-    throw new Error('Mercado Pago não retornou um ID de pagamento válido.');
+    throw new Error('O Mercado Pago não retornou um ID de pagamento válido.');
   }
 
   const poi = (data.point_of_interaction ?? {}) as Record<string, unknown>;
@@ -170,19 +323,26 @@ export async function createMercadoPagoPixPayment(
       ? txData.ticket_url.trim()
       : '';
 
-  if (!qrCode && !qrCodeBase64) {
+  if (!qrCode || !qrCode.startsWith('000201')) {
     throw new Error(
-      'O Mercado Pago não retornou o QR Code PIX. Verifique se a chave PIX está habilitada na sua conta Mercado Pago.'
+      'O Mercado Pago não retornou um código PIX válido (qr_code). Verifique se sua conta Mercado Pago possui chave PIX ativa e tente novamente.'
     );
+  }
+
+  const emv = parsePixEmvDetails(qrCode);
+  let receiverName = emv.merchantName;
+  if (!receiverName) {
+    receiverName = await getMercadoPagoAccountName(token);
   }
 
   return {
     mpPaymentId: mpId,
-    status: String(data.status ?? 'pending'),
+    status: String(data.status ?? 'pending').toLowerCase(),
     statusDetail: String(data.status_detail ?? ''),
     qrCode,
     qrCodeBase64,
     ticketUrl,
+    receiverName,
     dateOfExpiration:
       typeof data.date_of_expiration === 'string' ? data.date_of_expiration : null,
   };

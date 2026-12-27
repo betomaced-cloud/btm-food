@@ -6962,13 +6962,149 @@ export async function createAdmMercadoPagoTestPix(input: {
     mpPaymentId: mpResult.mpPaymentId,
     status: mpResult.status,
     statusDetail: mpResult.statusDetail,
+    approved: mpResult.status === 'approved',
+    dateApproved: null,
     amount,
     qrCode: mpResult.qrCode,
     qrCodeBase64: mpResult.qrCodeBase64,
     ticketUrl: mpResult.ticketUrl,
+    receiverName: mpResult.receiverName,
     dateOfExpiration: mpResult.dateOfExpiration,
     mode: mpCreds.mode,
     tokenMasked: maskMercadoPagoToken(activeToken),
+  };
+}
+
+export async function checkAdmMercadoPagoTestPixStatus(
+  mpPaymentId: string
+): Promise<{
+  mpPaymentId: string;
+  status: string;
+  statusDetail: string;
+  approved: boolean;
+  amount: number;
+  dateApproved: string | null;
+  mode: MercadoPagoMode;
+}> {
+  const cleanId = String(mpPaymentId ?? '').trim();
+  if (!isValidMercadoPagoPaymentId(cleanId)) {
+    throw new ValidationError('ID de pagamento do Mercado Pago inválido.');
+  }
+  const mpCreds = await resolveActiveMercadoPagoCredentials();
+  const statusRes = await getMercadoPagoPayment({
+    accessToken: mpCreds.activeToken,
+    mpPaymentId: cleanId,
+  });
+  return {
+    mpPaymentId: statusRes.mpPaymentId,
+    status: statusRes.status,
+    statusDetail: statusRes.statusDetail,
+    approved: statusRes.status === 'approved',
+    amount: statusRes.transactionAmount,
+    dateApproved: statusRes.dateApproved,
+    mode: mpCreds.mode,
+  };
+}
+
+export async function createDirectMercadoPagoPixForClient(input: {
+  amount: number;
+  description: string;
+  externalReference: string;
+  payerEmail: string;
+  payerFirstName?: string;
+  payerLastName?: string;
+  payerCpf?: string;
+  notificationUrl?: string;
+}): Promise<{
+  mpPaymentId: string;
+  status: string;
+  statusDetail: string;
+  qrCode: string;
+  qrCodeBase64: string;
+  ticketUrl: string;
+  receiverName: string;
+  dateOfExpiration: string | null;
+  mode: MercadoPagoMode;
+}> {
+  const mpCreds = await resolveActiveMercadoPagoCredentials();
+  const amount = Math.round(Number(input.amount) * 100) / 100;
+  if (!Number.isFinite(amount) || amount < 0.01 || amount > 50000) {
+    throw new ValidationError('Valor inválido para pagamento PIX no Mercado Pago.');
+  }
+  const externalRef = String(input.externalReference ?? '').trim().slice(0, 120);
+  if (!externalRef) {
+    throw new ValidationError('Referência externa do pagamento PIX ausente.');
+  }
+  const rawEmail = String(input.payerEmail ?? '').trim().toLowerCase();
+  const safeEmail =
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)
+      ? rawEmail
+      : mpCreds.mode === 'REAL'
+      ? 'cliente.pix@btmfood.com.br'
+      : 'test_user_btmfood@testuser.com';
+
+  let mpResult;
+  try {
+    mpResult = await createMercadoPagoPixPayment({
+      accessToken: mpCreds.activeToken,
+      amount,
+      description: String(input.description ?? 'Pagamento PIX BTMFood').trim().slice(0, 120),
+      externalReference: externalRef,
+      payerEmail: safeEmail,
+      payerFirstName: input.payerFirstName,
+      payerLastName: input.payerLastName,
+      payerCpf: input.payerCpf,
+      notificationUrl: input.notificationUrl,
+    });
+  } catch (err: unknown) {
+    throw new ValidationError(
+      err instanceof Error ? err.message : 'Erro ao gerar PIX no Mercado Pago.'
+    );
+  }
+
+  return {
+    mpPaymentId: mpResult.mpPaymentId,
+    status: mpResult.status,
+    statusDetail: mpResult.statusDetail,
+    qrCode: mpResult.qrCode,
+    qrCodeBase64: mpResult.qrCodeBase64,
+    ticketUrl: mpResult.ticketUrl,
+    receiverName: mpResult.receiverName,
+    dateOfExpiration: mpResult.dateOfExpiration,
+    mode: mpCreds.mode,
+  };
+}
+
+export async function checkDirectMercadoPagoPixStatus(
+  mpPaymentId: string
+): Promise<{
+  mpPaymentId: string;
+  status: string;
+  statusDetail: string;
+  approved: boolean;
+  externalReference: string;
+  transactionAmount: number;
+  dateApproved: string | null;
+  mode: MercadoPagoMode;
+}> {
+  const cleanId = String(mpPaymentId ?? '').trim();
+  if (!isValidMercadoPagoPaymentId(cleanId)) {
+    throw new ValidationError('ID de pagamento do Mercado Pago inválido.');
+  }
+  const mpCreds = await resolveActiveMercadoPagoCredentials();
+  const statusRes = await getMercadoPagoPayment({
+    accessToken: mpCreds.activeToken,
+    mpPaymentId: cleanId,
+  });
+  return {
+    mpPaymentId: statusRes.mpPaymentId,
+    status: statusRes.status,
+    statusDetail: statusRes.statusDetail,
+    approved: statusRes.status === 'approved',
+    externalReference: statusRes.externalReference,
+    transactionAmount: statusRes.transactionAmount,
+    dateApproved: statusRes.dateApproved,
+    mode: mpCreds.mode,
   };
 }
 

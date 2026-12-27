@@ -106,7 +106,9 @@ import {
   autoConfirmarEntregaPedido,
   changeColaboradorSixDigitPin,
   changePortalPassword,
+  checkAdmMercadoPagoTestPixStatus,
   checkClienteCpfExists,
+  checkDirectMercadoPagoPixStatus,
   completeFirstAdmSetup,
   confirmarChegadaEntregadorNaLoja,
   confirmarDevolucaoComCodigoLoja,
@@ -118,6 +120,7 @@ import {
   corrigirClienteEstradaDeChaoPorLoja,
   createAdmMercadoPagoTestPix,
   createCupom,
+  createDirectMercadoPagoPixForClient,
   createFeedback,
   createNotificacao,
   createOrderMercadoPagoPix,
@@ -6520,77 +6523,200 @@ app.get('/api/mercadopago/public-config', async (_req, res) => {
   }
 });
 
-app.get(
-  '/api/adm/mercadopago/config',
-  requireAuth,
-  requireVerifiedEmail,
-  async (req: AuthRequest, res) => {
-    try {
-      if (!assertMainAdmOnly(req, res)) return;
-      const summary = await getMercadoPagoConfigSummary(resolvePublicWebhookUrl(req));
-      res.json(summary);
-    } catch {
-      res.status(500).json({ error: 'Erro ao carregar configuração do Mercado Pago.' });
+async function authenticateMercadoPagoCaller(
+  req: AuthRequest,
+  res: express.Response,
+  options: { requireMainAdm: boolean }
+): Promise<{ actorName: string; email: string } | null> {
+  // 1. Sessão de portal já emitida pelo servidor
+  const portalSession = readPortalSessionFromRequest(req);
+  if (portalSession) {
+    if (options.requireMainAdm) {
+      if (portalSession.portal !== 'ADM' || !portalSession.isAdmin || portalSession.isSocio) {
+        res.status(403).json({ error: 'Acesso negado. Esta conta não é administradora.' });
+        return null;
+      }
     }
+    return {
+      actorName: portalSession.nome || portalSession.email || 'Usuário BTMFood',
+      email: portalSession.email || '',
+    };
   }
-);
 
-app.post(
-  '/api/adm/mercadopago/config',
-  requireAuth,
-  requireVerifiedEmail,
-  async (req: AuthRequest, res) => {
-    try {
-      if (!assertMainAdmOnly(req, res)) return;
-      const modeRaw = String(req.body?.mode ?? '').trim().toUpperCase();
-      const mode = modeRaw === 'REAL' ? 'REAL' : modeRaw === 'TESTE' ? 'TESTE' : undefined;
-      const summary = await saveMercadoPagoConfig({
-        mode,
-        testToken: typeof req.body?.testToken === 'string' ? req.body.testToken : undefined,
-        prodToken: typeof req.body?.prodToken === 'string' ? req.body.prodToken : undefined,
-        clearTestToken: Boolean(req.body?.clearTestToken),
-        clearProdToken: Boolean(req.body?.clearProdToken),
-        testPublicKey:
-          typeof req.body?.testPublicKey === 'string' ? req.body.testPublicKey : undefined,
-        prodPublicKey:
-          typeof req.body?.prodPublicKey === 'string' ? req.body.prodPublicKey : undefined,
-        clearTestPublicKey: Boolean(req.body?.clearTestPublicKey),
-        clearProdPublicKey: Boolean(req.body?.clearProdPublicKey),
-        admNome: getAdmActorName(req),
-        webhookUrl: resolvePublicWebhookUrl(req),
-      });
-      res.json(summary);
-    } catch (error: unknown) {
-      const status = error instanceof ValidationError ? 400 : 500;
-      const message =
-        error instanceof Error ? error.message : 'Erro ao salvar configuração do Mercado Pago.';
-      res.status(status).json({ error: message });
-    }
+  // 2. Firebase ID Token verificado criptograficamente via Firebase Admin SDK
+  const bearer = extractBearerToken(req);
+  if (!bearer || bearer.split('.').length !== 3) {
+    res.status(401).json({ error: 'Não autorizado: faça login novamente para continuar.' });
+    return null;
   }
-);
 
-app.post(
-  '/api/adm/mercadopago/test-pix',
-  requireAuth,
-  requireVerifiedEmail,
-  async (req: AuthRequest, res) => {
-    try {
-      if (!assertMainAdmOnly(req, res)) return;
-      const valorRaw = req.body?.valor !== undefined ? Number(req.body.valor) : 1;
-      const result = await createAdmMercadoPagoTestPix({
-        valor: valorRaw,
-        admNome: getAdmActorName(req),
-        notificationUrl: resolvePublicWebhookUrl(req),
-      });
-      res.json(result);
-    } catch (error: unknown) {
-      const status = error instanceof ValidationError ? 400 : 500;
-      const message =
-        error instanceof Error ? error.message : 'Erro ao gerar PIX de teste no Mercado Pago.';
-      res.status(status).json({ error: message });
+  try {
+    const decoded = await adminAuth.verifyIdToken(bearer);
+    const emailNorm = String(decoded.email ?? '').trim().toLowerCase();
+    if (!emailNorm) {
+      res.status(401).json({ error: 'Conta sem e-mail identificado.' });
+      return null;
     }
+
+    if (options.requireMainAdm) {
+      let masterEmail = 'beto.maced@gmail.com';
+      try {
+        const [admEmailCfg] = await db
+          .select({ valor: configuracoes.valor })
+          .from(configuracoes)
+          .where(eq(configuracoes.chave, 'adm_master_email'))
+          .limit(1);
+        if (admEmailCfg?.valor?.trim()) {
+          masterEmail = admEmailCfg.valor.trim().toLowerCase();
+        }
+      } catch {
+        // fallback para o e-mail master padrão
+      }
+
+      if (emailNorm !== masterEmail && emailNorm !== 'beto.maced@gmail.com') {
+        res.status(403).json({
+          error: 'Acesso negado. Apenas o ADM principal pode configurar ou testar o Mercado Pago.',
+        });
+        return null;
+      }
+    }
+
+    return {
+      actorName: String(decoded.name || emailNorm.split('@')[0] || 'ADM'),
+      email: emailNorm,
+    };
+  } catch {
+    res.status(401).json({ error: 'Sessão expirada, entre novamente.' });
+    return null;
   }
-);
+}
+
+app.get('/api/adm/mercadopago/config', async (req: AuthRequest, res) => {
+  try {
+    const caller = await authenticateMercadoPagoCaller(req, res, { requireMainAdm: true });
+    if (!caller) return;
+    const summary = await getMercadoPagoConfigSummary(resolvePublicWebhookUrl(req));
+    res.json(summary);
+  } catch {
+    res.status(500).json({ error: 'Erro ao carregar configuração do Mercado Pago.' });
+  }
+});
+
+app.post('/api/adm/mercadopago/config', async (req: AuthRequest, res) => {
+  try {
+    const caller = await authenticateMercadoPagoCaller(req, res, { requireMainAdm: true });
+    if (!caller) return;
+    const modeRaw = String(req.body?.mode ?? '').trim().toUpperCase();
+    const mode = modeRaw === 'REAL' ? 'REAL' : modeRaw === 'TESTE' ? 'TESTE' : undefined;
+    const summary = await saveMercadoPagoConfig({
+      mode,
+      testToken: typeof req.body?.testToken === 'string' ? req.body.testToken : undefined,
+      prodToken: typeof req.body?.prodToken === 'string' ? req.body.prodToken : undefined,
+      clearTestToken: Boolean(req.body?.clearTestToken),
+      clearProdToken: Boolean(req.body?.clearProdToken),
+      testPublicKey:
+        typeof req.body?.testPublicKey === 'string' ? req.body.testPublicKey : undefined,
+      prodPublicKey:
+        typeof req.body?.prodPublicKey === 'string' ? req.body.prodPublicKey : undefined,
+      clearTestPublicKey: Boolean(req.body?.clearTestPublicKey),
+      clearProdPublicKey: Boolean(req.body?.clearProdPublicKey),
+      admNome: caller.actorName,
+      webhookUrl: resolvePublicWebhookUrl(req),
+    });
+    res.json(summary);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao salvar configuração do Mercado Pago.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/adm/mercadopago/test-pix', async (req: AuthRequest, res) => {
+  try {
+    const caller = await authenticateMercadoPagoCaller(req, res, { requireMainAdm: true });
+    if (!caller) return;
+    const valorRaw = req.body?.valor !== undefined ? Number(req.body.valor) : 1;
+    const result = await createAdmMercadoPagoTestPix({
+      valor: valorRaw,
+      admNome: caller.actorName,
+      notificationUrl: resolvePublicWebhookUrl(req),
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao gerar PIX de teste no Mercado Pago.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.get('/api/adm/mercadopago/test-pix/:mpPaymentId/status', async (req: AuthRequest, res) => {
+  try {
+    const caller = await authenticateMercadoPagoCaller(req, res, { requireMainAdm: true });
+    if (!caller) return;
+    const mpPaymentId = String(req.params.mpPaymentId ?? '').trim();
+    const result = await checkAdmMercadoPagoTestPixStatus(mpPaymentId);
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Erro ao consultar status do PIX de teste no Mercado Pago.';
+    res.status(status).json({ error: message });
+  }
+});
+
+// Criação e consulta REAL de PIX no Mercado Pago para pedidos e recargas (token fica estritamente no servidor)
+app.post('/api/mercadopago/pix/create', async (req: AuthRequest, res) => {
+  try {
+    const caller = await authenticateMercadoPagoCaller(req, res, { requireMainAdm: false });
+    if (!caller) return;
+    const amount = Number(req.body?.amount);
+    const description = String(req.body?.description ?? 'Pagamento PIX BTMFood');
+    const externalReference = String(req.body?.externalReference ?? '');
+    const payerEmail =
+      typeof req.body?.payerEmail === 'string' && req.body.payerEmail.trim()
+        ? req.body.payerEmail.trim()
+        : caller.email;
+    const result = await createDirectMercadoPagoPixForClient({
+      amount,
+      description,
+      externalReference,
+      payerEmail,
+      payerFirstName:
+        typeof req.body?.payerFirstName === 'string' ? req.body.payerFirstName : undefined,
+      payerLastName:
+        typeof req.body?.payerLastName === 'string' ? req.body.payerLastName : undefined,
+      payerCpf: typeof req.body?.payerCpf === 'string' ? req.body.payerCpf : undefined,
+      notificationUrl: resolvePublicWebhookUrl(req),
+    });
+    res.status(201).json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao gerar PIX no Mercado Pago.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.get('/api/mercadopago/pix/:mpPaymentId/status', async (req: AuthRequest, res) => {
+  try {
+    const caller = await authenticateMercadoPagoCaller(req, res, { requireMainAdm: false });
+    if (!caller) return;
+    const mpPaymentId = String(req.params.mpPaymentId ?? '').trim();
+    const result = await checkDirectMercadoPagoPixStatus(mpPaymentId);
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Erro ao consultar status do pagamento no Mercado Pago.';
+    res.status(status).json({ error: message });
+  }
+});
 
 // Webhook oficial do Mercado Pago (verifica o pagamento direto na API do Mercado Pago antes de aprovar pedido ou saldo)
 app.get('/api/mercadopago/webhook', (_req, res) => {

@@ -763,6 +763,84 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     }
   }, [apiFetch, isMainAdmin, mpTestPixValor, onNotify]);
 
+  // Reconhecimento automático do pagamento do PIX de teste direto na API do Mercado Pago
+  useEffect(() => {
+    if (!isMainAdmin || !mpTestPixResult) return;
+    const st = String(mpTestPixResult.status || '').toLowerCase();
+    if (
+      mpTestPixResult.approved ||
+      st === 'approved' ||
+      st === 'cancelled' ||
+      st === 'rejected' ||
+      st === 'refunded'
+    ) {
+      return;
+    }
+    const targetPaymentId = String(mpTestPixResult.mpPaymentId || '').trim();
+    if (!/^\d{1,30}$/.test(targetPaymentId)) return;
+
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const res = await apiFetch<{
+          mpPaymentId: string;
+          status: string;
+          statusDetail: string;
+          approved: boolean;
+          amount: number;
+          dateApproved: string | null;
+        }>(`/api/adm/mercadopago/test-pix/${encodeURIComponent(targetPaymentId)}/status`, {
+          method: 'GET',
+        });
+        if (cancelled) return;
+        const nextStatus = String(res.status || '').toLowerCase();
+        if (res.approved || nextStatus === 'approved') {
+          setMpTestPixResult((prev) =>
+            prev && prev.mpPaymentId === targetPaymentId
+              ? {
+                  ...prev,
+                  status: 'approved',
+                  statusDetail: res.statusDetail || 'accredited',
+                  approved: true,
+                  dateApproved: res.dateApproved || new Date().toISOString(),
+                }
+              : prev
+          );
+          onNotify(
+            'ok',
+            `PIX de teste #${targetPaymentId} PAGO e reconhecido automaticamente pelo Mercado Pago!`
+          );
+        } else if (
+          nextStatus === 'cancelled' ||
+          nextStatus === 'rejected' ||
+          nextStatus === 'refunded'
+        ) {
+          setMpTestPixResult((prev) =>
+            prev && prev.mpPaymentId === targetPaymentId
+              ? {
+                  ...prev,
+                  status: nextStatus,
+                  statusDetail: res.statusDetail || prev.statusDetail,
+                  approved: false,
+                }
+              : prev
+          );
+        }
+      } catch {
+        // Silencioso em falhas transitórias durante polling
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 3500);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [apiFetch, isMainAdmin, mpTestPixResult, onNotify]);
+
   useEffect(() => {
     void refreshAdmPasswordStatus();
   }, [refreshAdmPasswordStatus]);
@@ -5076,55 +5154,117 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                           </button>
                         </div>
 
+                        {!mpConfig?.activeTokenReady && (
+                          <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs font-bold text-amber-900">
+                            Nenhum Access Token ativo salvo no servidor para o modo{' '}
+                            <span className="uppercase">{mpConfig?.activeEnvironmentLabel || 'ATUAL'}</span>.
+                            Cole seu Access Token {mpConfig?.mode === 'REAL' ? 'de PRODUÇÃO (APP_USR-...)' : 'de TESTE (TEST-...)'} acima e clique em{' '}
+                            <span className="underline">Salvar Mercado Pago</span> antes de testar o PIX.
+                          </div>
+                        )}
+
                         {mpTestPixError && (
-                          <p className="text-xs font-bold text-red-700">{mpTestPixError}</p>
+                          <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-3 text-xs font-bold text-red-800 space-y-1">
+                            <p className="font-extrabold text-red-700">
+                              Erro retornado pelo Mercado Pago (nenhum QR Code gerado):
+                            </p>
+                            <p className="leading-snug">{mpTestPixError}</p>
+                          </div>
                         )}
 
                         {mpTestPixResult && (
-                          <div className="rounded-xl bg-white border border-emerald-200 p-4 flex flex-col sm:flex-row items-center gap-4">
+                          <div
+                            className={`rounded-xl bg-white border p-4 flex flex-col sm:flex-row items-center sm:items-start gap-4 ${
+                              mpTestPixResult.approved || mpTestPixResult.status === 'approved'
+                                ? 'border-emerald-400 bg-emerald-50/40'
+                                : 'border-emerald-200'
+                            }`}
+                          >
                             <div className="p-2 bg-white border border-slate-200 rounded-xl shrink-0">
                               {mpTestPixResult.qrCodeBase64 ? (
                                 <img
                                   src={`data:image/png;base64,${mpTestPixResult.qrCodeBase64}`}
                                   alt="QR Code PIX Mercado Pago"
-                                  className="w-36 h-36 object-contain"
+                                  className="w-40 h-40 object-contain"
                                 />
                               ) : mpTestPixResult.qrCode ? (
-                                <QRCodeSVG value={mpTestPixResult.qrCode} size={144} />
+                                <QRCodeSVG value={mpTestPixResult.qrCode} size={160} />
                               ) : null}
                             </div>
-                            <div className="flex-1 min-w-0 space-y-2">
-                              <div className="flex items-center justify-between">
-                                <span className="text-xs font-extrabold text-emerald-700">
-                                  PIX #{mpTestPixResult.mpPaymentId} · {formatBRL(mpTestPixResult.amount)}
+                            <div className="flex-1 min-w-0 w-full space-y-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-extrabold text-slate-900">
+                                  PIX Mercado Pago #{mpTestPixResult.mpPaymentId} ·{' '}
+                                  {mpTestPixResult.mode === 'REAL' ? 'PRODUÇÃO' : 'TESTE'}
                                 </span>
                                 <button
                                   type="button"
                                   onClick={() => setMpTestPixResult(null)}
-                                  className="text-xs font-bold text-slate-500"
+                                  className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
                                 >
                                   Fechar
                                 </button>
                               </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs">
+                                <div>
+                                  <span className="text-[10px] font-bold uppercase text-slate-500 block">
+                                    Valor
+                                  </span>
+                                  <span className="font-extrabold text-slate-900 font-mono-num">
+                                    {formatBRL(mpTestPixResult.amount)}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-[10px] font-bold uppercase text-slate-500 block">
+                                    Quem recebe
+                                  </span>
+                                  <span className="font-extrabold text-slate-900 break-words">
+                                    {mpTestPixResult.receiverName || 'Conta Mercado Pago ativa'}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {mpTestPixResult.approved || mpTestPixResult.status === 'approved' ? (
+                                <div className="rounded-lg bg-emerald-100 border border-emerald-300 px-3 py-2 text-xs font-extrabold text-emerald-900">
+                                  PAGO · Pagamento confirmado automaticamente pelo Mercado Pago!
+                                </div>
+                              ) : mpTestPixResult.status === 'cancelled' ||
+                                mpTestPixResult.status === 'rejected' ||
+                                mpTestPixResult.status === 'refunded' ? (
+                                <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs font-bold text-red-700">
+                                  Pagamento {mpTestPixResult.status === 'rejected' ? 'recusado' : 'cancelado ou expirado'} no Mercado Pago.
+                                </div>
+                              ) : (
+                                <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-bold text-amber-900">
+                                  Aguardando pagamento... Assim que você pagar no banco, o sistema reconhece e marca como PAGO sozinho.
+                                </div>
+                              )}
+
                               {mpTestPixResult.qrCode && (
-                                <div className="flex items-center gap-1.5">
-                                  <input
-                                    type="text"
-                                    readOnly
-                                    value={mpTestPixResult.qrCode}
-                                    className="flex-1 h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-mono-num"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      void navigator.clipboard?.writeText(mpTestPixResult.qrCode);
-                                      onNotify('ok', 'Código PIX copiado!');
-                                    }}
-                                    className="h-9 px-3 rounded-lg bg-[#FF6A00] text-white text-xs font-extrabold inline-flex items-center gap-1"
-                                  >
-                                    <Copy className="w-3.5 h-3.5" />
-                                    Copiar
-                                  </button>
+                                <div className="space-y-1">
+                                  <span className="text-[10px] font-extrabold uppercase text-slate-500 block">
+                                    Código PIX Copia e Cola (exato retornado pelo Mercado Pago)
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <input
+                                      type="text"
+                                      readOnly
+                                      value={mpTestPixResult.qrCode}
+                                      className="flex-1 h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-mono-num"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        void navigator.clipboard?.writeText(mpTestPixResult.qrCode);
+                                        onNotify('ok', 'Código PIX copiado!');
+                                      }}
+                                      className="h-9 px-3 rounded-lg bg-[#FF6A00] text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Copy className="w-3.5 h-3.5" />
+                                      Copiar
+                                    </button>
+                                  </div>
                                 </div>
                               )}
                             </div>

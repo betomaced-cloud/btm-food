@@ -2,15 +2,15 @@ import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
 import { $t as CreditCard, An as Briefcase, B as RotateCcw, Cn as Check, D as Sun, E as Tag, Ft as Gift, G as QrCode, Hn as ArrowLeft, Ht as Eye, In as Banknote, Kn as require_react, L as Search, Lt as Flame, M as ShoppingBag, Mn as Bot, Nn as Bike, O as Store, Q as Package, R as Scale, Rt as Flag, S as Trash2, Tn as Camera, Ut as EyeOff, V as RefreshCw, X as Pencil, _n as CircleAlert, _t as Lock, b as TriangleAlert, bt as LocateFixed, d as Volume2, dt as Maximize2, en as CornerUpRight, et as Navigation, gn as CircleCheck, ht as Mail, i as Wrench, it as Minimize2, jn as Box, k as Star, kt as House, l as Wallet, nn as Copy, nt as Moon, on as CloudRain, pt as MapPin, q as Plus, r as X, rn as Compass, rt as Minus, tn as CornerUpLeft, u as VolumeX, un as Clock, xn as ChevronDown, xt as LoaderCircle, zn as ArrowUp } from "./vendor-icons-B-B6KGMu.js";
 import { t as ClienteAvatar } from "./ClienteAvatar-B_3KZdsG.js";
 import { t as QRCodeSVG } from "./esm-BikYdzeE.js";
-import { $ as fetchFreshClienteSaldoFromFirestore, B as dish_pizza_artesanal_1796686874431_default, E as ClientFoodCarousel, F as dish_churrasquinho_espetinho_1796949514421_default, H as dish_moqueca_capixaba_1796686872120_default, I as dish_coxinha_brasileira_1796949513791_default, It as ADMIN_EMAIL_LOCKED_MSG, J as useAuth, L as dish_bebidas_geladas_1796949512176_default, Lt as isProtectedAdminEmailAccount, R as dish_comida_japonesa_1796686877205_default, Rt as isProtectedAdminEmailSync, V as dish_torta_capixaba_1796686875542_default, at as EMPTY_MAINTENANCE_CONFIG, dt as getCachedStoreRouteDistance, et as isPortalScopedAuthEmail, f as AddressPinMap, ft as isValidRouteCoord, g as WeatherResponsibilityWarningBox, lt as resolveMaintenanceForLocation, p as CepAddressInput, st as isOrderInProgressStatus, ut as fetchStoreRouteDistances, v as PasswordInput, vt as isAiStudioEditMode, z as dish_acai_bowl_1796686875791_default } from "./vite-entry-Brf_4xiY.js";
-import { An as parseGfoodPlatformRules, Cn as parseCaixaAjusteFinanceiro, Ct as fromCents, Dn as parseDeliveryPricingRules, Et as getAvailableDriversForStore, Fn as stripDocumentDigits, Ft as getMaxCardInstallmentsForAmount, Ht as getPlatformPixConfig, In as toCents, Kn as isLegacyStorePlaceholderCoords, Nt as getEffectiveLojaCoverageKm, Ot as getDeliveryAutoConfirmRemainingMs, Qt as isFarmaciaCategory, St as formatWeightKg, Xt as isDeliveryCategory, Yt as isDeliveryAutoConfirmedByApp, Z as areSameCity, at as canClienteCancelPedido, bt as formatOrderStatusLabel, d as BTMFOOD_LOGO_URL, dn as isValidCpf, ft as evaluateOrderWeightRules, hn as maskCpf, lt as computeCardInstallmentDetails, nt as calculateCustomerStoreFreight, o as BLOCKED_DELIVERED_CANCEL_LOG, pn as isValidEmail, pt as formatBRL, qn as isValidNonZeroCoords, qt as haversineKm, r as ALEGRE_ES_CENTER, tn as isOrderRatedByCustomer, un as isSupermercadoCategory, vt as formatDateTime, x as CARD_INSTALLMENT_RATES } from "./btm-D1s5ern6.js";
+import { $ as fetchFreshClienteSaldoFromFirestore, B as dish_pizza_artesanal_1796686874431_default, E as ClientFoodCarousel, F as dish_churrasquinho_espetinho_1796949514421_default, H as dish_moqueca_capixaba_1796686872120_default, I as dish_coxinha_brasileira_1796949513791_default, It as ADMIN_EMAIL_LOCKED_MSG, J as useAuth, L as dish_bebidas_geladas_1796949512176_default, Lt as isProtectedAdminEmailAccount, R as dish_comida_japonesa_1796686877205_default, Rt as isProtectedAdminEmailSync, V as dish_torta_capixaba_1796686875542_default, at as EMPTY_MAINTENANCE_CONFIG, dt as getCachedStoreRouteDistance, et as isPortalScopedAuthEmail, f as AddressPinMap, ft as isValidRouteCoord, g as WeatherResponsibilityWarningBox, lt as resolveMaintenanceForLocation, p as CepAddressInput, st as isOrderInProgressStatus, ut as fetchStoreRouteDistances, v as PasswordInput, vt as isAiStudioEditMode, z as dish_acai_bowl_1796686875791_default } from "./vite-entry-Dk9BaXfm.js";
+import { Ct as fromCents, Dn as parseGfoodPlatformRules, Dt as getDeliveryAutoConfirmRemainingMs, Jt as isDeliveryAutoConfirmedByApp, Kt as haversineKm, Mn as stripDocumentDigits, Mt as getEffectiveLojaCoverageKm, Nn as toCents, Pt as getMaxCardInstallmentsForAmount, Qt as isOrderRatedByCustomer, St as formatWeightKg, Tt as getAvailableDriversForStore, Un as isLegacyStorePlaceholderCoords, Vt as getPlatformPixConfig, Wn as isValidNonZeroCoords, Yt as isDeliveryCategory, Z as areSameCity, Zt as isFarmaciaCategory, at as canClienteCancelPedido, bn as parseCaixaAjusteFinanceiro, bt as formatOrderStatusLabel, cn as isValidCpf, d as BTMFOOD_LOGO_URL, fn as maskCpf, ft as evaluateOrderWeightRules, lt as computeCardInstallmentDetails, nt as calculateCustomerStoreFreight, o as BLOCKED_DELIVERED_CANCEL_LOG, pt as formatBRL, r as ALEGRE_ES_CENTER, sn as isSupermercadoCategory, un as isValidEmail, vt as formatDateTime, wn as parseDeliveryPricingRules, x as CARD_INSTALLMENT_RATES } from "./btm-Dd4n1kKs.js";
 import { o as auth } from "./firebase-BUy6QGqZ.js";
 import { t as require_jsx_runtime } from "./vendor-react-B3BQJ535.js";
-import { b as Zp, h as registerBtmMapProtocols, i as buildBtmMapStyle, l as formatManeuverDistance, m as prepareMapLibreWorker, s as fetchOrLoadCachedRoute, u as getSavedDriverMapTheme, v as saveDriverMapTheme, x as aA, y as Hk } from "./offline-map-packs-DgvNT2t9.js";
+import { b as Zp, h as registerBtmMapProtocols, i as buildBtmMapStyle, l as formatManeuverDistance, m as prepareMapLibreWorker, s as fetchOrLoadCachedRoute, u as getSavedDriverMapTheme, v as saveDriverMapTheme, x as aA, y as Hk } from "./offline-map-packs-CIOb41qq.js";
 /* empty css                     */
 import { d as speakFemaleGpsInstruction, m as stopGpsVoiceSpeech, n as buildNavigationVoicePhrase, o as preloadFemaleGpsVoices } from "./gps-voice-navigation-CKJ8yZ15.js";
-import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-DmG48HrC.js";
-import { t as SupportRobotChat } from "./SupportRobotChat-CkYqe_b5.js";
+import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-BJ-evtc9.js";
+import { t as SupportRobotChat } from "./SupportRobotChat-B3n2Geph.js";
 // src/assets/images/store_acai_hero_1795286544887.jpg
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var store_acai_hero_1795286544887_default = "/assets/store_acai_hero_1795286544887-COV5E9OK.jpg";
@@ -6961,31 +6961,50 @@ var ClienteApp = ({ data, busy, userEmail, userName, userPhotoUrl = "", maintena
 										}) : orderPaymentModal.payment && orderPaymentModal.payment.metodo === "PIX" && (orderPaymentModal.payment.qrCode || orderPaymentModal.payment.qrCodeBase64) ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 												className: "bg-[#FFF0E6] border border-[#FFD6BA] rounded-2xl p-4 flex flex-col items-center gap-3",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-													className: "bg-white p-3 rounded-2xl border border-[#FFD6BA] shadow-xs",
-													children: orderPaymentModal.payment.qrCodeBase64 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-														src: `data:image/png;base64,${orderPaymentModal.payment.qrCodeBase64}`,
-														alt: "QR Code PIX",
-														className: "w-48 h-48 object-contain"
-													}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(QRCodeSVG, {
-														value: orderPaymentModal.payment.qrCode || "",
-														size: 192,
-														level: "M",
-														fgColor: "#111111",
-														bgColor: "#FFFFFF"
+												children: [
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+														className: "bg-white p-3 rounded-2xl border border-[#FFD6BA] shadow-xs",
+														children: orderPaymentModal.payment.qrCodeBase64 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+															src: `data:image/png;base64,${orderPaymentModal.payment.qrCodeBase64}`,
+															alt: "QR Code PIX",
+															className: "w-48 h-48 object-contain"
+														}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(QRCodeSVG, {
+															value: orderPaymentModal.payment.qrCode || "",
+															size: 192,
+															level: "M",
+															fgColor: "#111111",
+															bgColor: "#FFFFFF"
+														})
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "w-full grid grid-cols-2 gap-2 rounded-xl bg-white border border-[#FFD6BA] px-3 py-2 text-xs",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "text-[10px] font-bold uppercase text-neutral-500 block",
+															children: "Valor"
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "font-extrabold text-[#FF6A00] font-mono-num",
+															children: formatBRL(orderPaymentModal.payment.valor || orderPaymentModal.valor)
+														})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "text-[10px] font-bold uppercase text-neutral-500 block",
+															children: "Quem recebe"
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "font-extrabold text-neutral-900 break-words",
+															children: orderPaymentModal.payment.receiverName || "BTMFood"
+														})] })]
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+														className: "text-[11px] font-semibold text-neutral-700 text-center",
+														children: [
+															"Escaneie o QR Code ou copie o código abaixo no app do seu banco. Assim que o pagamento for confirmado, o pedido muda sozinho para",
+															" ",
+															/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+																className: "text-emerald-700",
+																children: "Pagamento Aprovado"
+															}),
+															"."
+														]
 													})
-												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-													className: "text-[11px] font-semibold text-neutral-700 text-center",
-													children: [
-														"Escaneie o QR Code ou copie o código abaixo no app do seu banco. Assim que o pagamento for confirmado, o pedido muda sozinho para",
-														" ",
-														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
-															className: "text-emerald-700",
-															children: "Pagamento Aprovado"
-														}),
-														"."
-													]
-												})]
+												]
 											}),
 											orderPaymentModal.payment.qrCode && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 												className: "space-y-1.5",
@@ -7512,6 +7531,22 @@ var ClienteApp = ({ data, busy, userEmail, userName, userPhotoUrl = "", maintena
 														className: "text-xs text-neutral-500 p-4 text-center",
 														children: "QR Code indisponível"
 													})
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "w-full grid grid-cols-2 gap-2 rounded-xl bg-white border border-[#FFD6BA] px-3 py-2 text-xs",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "text-[10px] font-bold uppercase text-neutral-500 block",
+														children: "Valor"
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "font-extrabold text-[#FF6A00] font-mono-num",
+														children: formatBRL(pendingTopUpPix.valor)
+													})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "text-[10px] font-bold uppercase text-neutral-500 block",
+														children: "Quem recebe"
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "font-extrabold text-neutral-900 break-words",
+														children: pendingTopUpPix.receiverName || "BTMFood"
+													})] })]
 												}),
 												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 													className: "text-[11px] font-bold text-neutral-600 text-center",
