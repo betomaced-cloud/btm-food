@@ -33,6 +33,39 @@ export interface MercadoPagoPaymentStatusResult {
   externalReference: string;
   transactionAmount: number;
   dateApproved: string | null;
+  paymentTypeId: string;
+  paymentMethodId: string;
+}
+
+/**
+ * Converte payment_type_id / payment_method_id oficiais do Mercado Pago para o
+ * método gravado no pedido ('PIX' ou 'CARTAO'), nunca dependendo de valor padrão de tela.
+ */
+export function resolveFormaPagamentoFromMercadoPago(
+  paymentTypeId?: string | null,
+  paymentMethodId?: string | null
+): 'PIX' | 'CARTAO' | null {
+  const method = String(paymentMethodId ?? '').trim().toLowerCase();
+  const type = String(paymentTypeId ?? '').trim().toLowerCase();
+  if (method === 'pix' || type === 'bank_transfer') {
+    return 'PIX';
+  }
+  if (
+    type === 'credit_card' ||
+    type === 'debit_card' ||
+    type === 'prepaid_card'
+  ) {
+    return 'CARTAO';
+  }
+  if (
+    method &&
+    /^(visa|master|amex|elo|hipercard|debvisa|debmaster|debelo|cabal|diners|naranja|tarshop)/.test(
+      method
+    )
+  ) {
+    return 'CARTAO';
+  }
+  return null;
 }
 
 export interface ParsedPixEmvDetails {
@@ -368,6 +401,7 @@ export interface MercadoPagoCardCreateResult {
   mpPaymentId: string;
   status: string;
   statusDetail: string;
+  paymentTypeId: string;
   paymentMethodId: string;
   cardLast4: string;
   installments: number;
@@ -510,7 +544,8 @@ export async function createMercadoPagoCardPayment(
     mpPaymentId: mpId,
     status,
     statusDetail,
-    paymentMethodId: String(data.payment_method_id ?? paymentMethodId),
+    paymentTypeId: String(data.payment_type_id ?? '').trim().toLowerCase(),
+    paymentMethodId: String(data.payment_method_id ?? paymentMethodId).trim().toLowerCase(),
     cardLast4,
     installments: Number(data.installments ?? installments) || installments,
     approved,
@@ -556,5 +591,7 @@ export async function getMercadoPagoPayment(input: {
     externalReference: String(data.external_reference ?? ''),
     transactionAmount: Number(data.transaction_amount ?? 0),
     dateApproved: typeof data.date_approved === 'string' ? data.date_approved : null,
+    paymentTypeId: String(data.payment_type_id ?? '').trim().toLowerCase(),
+    paymentMethodId: String(data.payment_method_id ?? '').trim().toLowerCase(),
   };
 }

@@ -7155,59 +7155,24 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                   };
                 }),
                 ...validPedidos.map((p) => {
-                  const ps = computePedidoStorePaymentSummary(p);
                   return {
                     id: `ext-loja-${p.id}`,
                     dataHora: p.createdAt,
                     titulo: `Pedido #${p.id} · ${p.clienteNome}`,
-                    subtitulo: `${formatDateTime(p.createdAt)} · ${formatOrderStatusLabel(p.status, p)} · ${ps.paymentMethodLabel}${
+                    subtitulo: `${formatDateTime(p.createdAt)} · ${formatOrderStatusLabel(p.status, p)} · Pago${
                       p.tipoEntrega === 'RETIRADA' ? ' (Retirada)' : ''
                     }`,
                     detalheDireita: (
-                      <div className="flex flex-wrap items-center gap-3 font-mono-num text-[11px]">
+                      <div className="flex flex-wrap items-center gap-2 font-mono-num text-[11px]">
+                        <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-md">
+                          Pago
+                        </span>
                         <span>
-                          Total:{' '}
-                          <strong className="text-neutral-900">
-                            {formatCentsBRL(ps.totalPedidoCents)}
+                          Você recebe:{' '}
+                          <strong className="text-emerald-700">
+                            {formatBRL(p.valorLoja)}
                           </strong>
                         </span>
-                        {ps.isStoreDirectCash && ps.feeDeductedFromSaldoCents > 0 ? (
-                          <>
-                            <span>
-                              Cobrado em dinheiro:{' '}
-                              <strong className="text-amber-700">
-                                {formatCentsBRL(ps.cashDueCents)}
-                              </strong>
-                            </span>
-                            <span>
-                              Taxa descontada no saldo:{' '}
-                              <strong className="text-red-600">
-                                - {formatCentsBRL(ps.feeDeductedFromSaldoCents)}
-                              </strong>
-                            </span>
-                            <span>
-                              Líquido loja:{' '}
-                              <strong className="text-emerald-700">
-                                {formatCentsBRL(ps.valorLojaCents)}
-                              </strong>
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <span>
-                              Taxa App:{' '}
-                              <strong className="text-[#FF6A00]">
-                                - {formatBRL(p.taxaLoja)}
-                              </strong>
-                            </span>
-                            <span>
-                              Loja recebe:{' '}
-                              <strong className="text-emerald-700">
-                                {formatBRL(p.valorLoja)}
-                              </strong>
-                            </span>
-                          </>
-                        )}
                       </div>
                     ),
                   };
@@ -7466,25 +7431,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                 Pedido #{p.id}
                               </span>
                               <span className="text-neutral-300">·</span>
-                              {p.isBrindeBtm ? (
-                                <span className="text-xs font-extrabold text-white bg-[#FF6A00] px-2.5 py-0.5 rounded-md border border-[#EA580C]">
-                                  🎁 BRINDE PAGO PELO BTM · Cliente R$ 0,00
-                                </span>
-                              ) : (
-                                <span
-                                  className={`text-xs font-bold px-2 py-0.5 rounded-md border ${
-                                    paySummary.cashDueCents > 0
-                                      ? 'text-amber-900 bg-amber-100 border-amber-300'
-                                      : 'text-emerald-800 bg-emerald-100 border-emerald-200'
-                                  }`}
-                                >
-                                  {paySummary.cashDueCents > 0
-                                    ? `Cobrar na Retirada: ${formatCentsBRL(paySummary.cashDueCents)} (Dinheiro)`
-                                    : paySummary.paidByFullCredit
-                                    ? 'Pago com Saldo BTM (Não cobrar)'
-                                    : p.pixConfirmado
-                                    ? `Pago via ${paySummary.paymentMethodLabel}`
-                                    : 'NOVO'}
+                              <span className="text-xs font-bold px-2 py-0.5 rounded-md border text-emerald-800 bg-emerald-100 border-emerald-200">
+                                Pago
+                              </span>
+                              {p.isBrindeBtm && (
+                                <span className="text-xs font-extrabold text-white bg-[#FF6A00] px-2 py-0.5 rounded-md border border-[#EA580C]">
+                                  🎁 BRINDE BTM
                                 </span>
                               )}
                               {isRetirada && (
@@ -7495,7 +7447,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             </div>
                             {p.isBrindeBtm && (
                               <p className="text-xs font-bold text-[#C24A00] bg-[#FFF4EC] border border-[#FFD6BA] rounded-lg px-2.5 py-1.5 mt-1.5">
-                                Brinde enviado pelo BTM Food: a loja recebe o valor integral normalmente ({formatBRL(p.valorLoja)}). Não cobrar nada do cliente.
+                                Brinde enviado pelo BTM Food: a loja recebe {formatBRL(p.valorLoja)} normalmente.
                               </p>
                             )}
                             <p className="text-xs text-neutral-600 mt-1">
@@ -7506,15 +7458,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             </p>
                           </div>
                           <div className="text-right">
-                            <p className="font-mono-num font-bold text-base text-[#FF6A00]">
-                              {isRetirada && paySummary.cashDueCents > 0
-                                ? formatCentsBRL(paySummary.cashDueCents)
-                                : formatBRL(p.valorLoja)}
+                            <p className="font-mono-num font-bold text-base text-emerald-700">
+                              {formatBRL(p.valorLoja)}
                             </p>
                             <p className="text-[11px] text-neutral-500">
-                              {isRetirada && paySummary.cashDueCents > 0
-                                ? 'Cobrar em dinheiro'
-                                : paySummary.paymentMethodLabel}
+                              Você recebe
                             </p>
                           </div>
                         </div>
@@ -7556,20 +7504,16 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2 bg-[#FFF0E6] border border-[#FFD6BA] rounded-xl p-2.5 text-[11px]">
-                          <div>
-                            <span className="text-neutral-500 block">
-                              Valor do pedido
+                        <div className="flex items-center justify-between gap-2 bg-[#FFF0E6] border border-[#FFD6BA] rounded-xl px-3 py-2.5 text-xs">
+                          <span className="inline-flex items-center gap-1.5 font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-md">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Pago
+                          </span>
+                          <div className="text-right">
+                            <span className="text-neutral-500 mr-1.5">
+                              Loja recebe:
                             </span>
-                            <strong className="font-mono-num text-neutral-900">
-                              {formatCentsBRL(paySummary.totalPedidoCents)}
-                            </strong>
-                          </div>
-                          <div>
-                            <span className="text-neutral-500 block">
-                              Loja recebe líquido
-                            </span>
-                            <strong className="font-mono-num text-emerald-700">
+                            <strong className="font-mono-num text-sm text-emerald-700">
                               {formatBRL(p.valorLoja)}
                             </strong>
                           </div>
@@ -7702,6 +7646,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               <span className="text-xs font-bold text-[#FF6A00]">
                                 EM PREPARO
                               </span>
+                              <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-md">
+                                Pago
+                              </span>
                               {isRetirada && (
                                 <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md">
                                   RETIRADA · TAXA R$ 0,00
@@ -7717,13 +7664,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             <p className="text-xs text-neutral-600 mt-1">
                               <strong className="text-neutral-900 font-bold">
                                 Cliente: {p.clienteNome || 'Cliente'}
-                              </strong>{' '}
-                              · {p.formaPagamento}
+                              </strong>
                             </p>
                           </div>
-                          <span className="font-mono-num font-bold text-[#FF6A00]">
-                            {formatBRL(p.valorLoja)}
-                          </span>
+                          <div className="text-right shrink-0">
+                            <span className="font-mono-num font-bold text-emerald-700 block">
+                              {formatBRL(p.valorLoja)}
+                            </span>
+                            <span className="text-[10px] text-neutral-500">
+                              Você recebe
+                            </span>
+                          </div>
                         </div>
 
                         <div className="text-sm text-neutral-700 space-y-1">
@@ -7764,7 +7715,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             </p>
                             <p>
                               <strong>Cliente:</strong> {p.clienteNome} ·{' '}
-                              <strong>Pagamento:</strong> {p.formaPagamento}
+                              <span className="font-bold text-emerald-700">Pago</span>
                             </p>
                           </div>
                         )}
@@ -7942,12 +7893,11 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                         </>
                       ) : (
                         <p className="font-mono-num">
-                          Pedido já pago via{' '}
-                          <strong>{lastRetiradaReceipt.paymentMethodLabel}</strong> · Entrou{' '}
+                          <strong>Pago</strong> · Entrou{' '}
                           <strong className="text-emerald-700">
                             {formatCentsBRL(lastRetiradaReceipt.valorLojaCents)}
                           </strong>{' '}
-                          líquido no seu saldo.
+                          no seu saldo.
                         </p>
                       )}
                     </div>
@@ -8042,6 +7992,9 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             >
                               {formatOrderStatusLabel(effectiveStatus, p)}
                             </span>
+                            <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-md">
+                              Pago
+                            </span>
                             {getPedidoAdmFinalizacaoInfo(p, data.registros).finalizadoPorAdm && (
                               <span className="text-[10px] font-extrabold bg-amber-100 border border-amber-300 text-amber-900 px-2 py-0.5 rounded-md">
                                 Finalizado pelo ADM
@@ -8059,7 +8012,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             )}
                             {p.isBrindeBtm && (
                               <span className="text-[10px] font-extrabold bg-[#FF6A00] text-white px-2 py-0.5 rounded-md">
-                                🎁 BRINDE BTM · PAGO PELO APP · SEM CÓDIGO
+                                🎁 BRINDE BTM · SEM CÓDIGO
                               </span>
                             )}
                             {renderTipoEnderecoBadge(p)}
@@ -8082,26 +8035,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           </p>
                           {!isCashRetiradaPendingConfirm && (
                             <p className="text-[11px] font-mono-num text-neutral-600 mt-1">
-                              Valor do pedido{' '}
-                              <strong className="text-neutral-900">
-                                {formatCentsBRL(paySummary.totalPedidoCents)}
-                              </strong>{' '}
-                              · {paySummary.paymentMethodLabel} · Loja recebe{' '}
+                              Loja recebe{' '}
                               <strong className="text-emerald-700">
                                 {formatBRL(p.valorLoja)}
                               </strong>
-                              {effectiveStatus === 'ENTREGUE' &&
-                                isRetirada &&
-                                paySummary.cashDueCents > 0 &&
-                                paySummary.feeDeductedFromSaldoCents > 0 && (
-                                  <>
-                                    {' '}
-                                    · Taxa descontada no saldo:{' '}
-                                    <strong className="text-red-600">
-                                      -{formatCentsBRL(paySummary.feeDeductedFromSaldoCents)}
-                                    </strong>
-                                  </>
-                                )}
                             </p>
                           )}
                         </div>
@@ -8114,9 +8051,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               </p>
                               <p className="text-[11px] text-neutral-500">
                                 {p.pagoLoja
-                                  ? isRetirada && paySummary.cashDueCents > 0
-                                    ? 'Cobrado na retirada'
-                                    : 'Repasse pago'
+                                  ? 'Repasse pago'
                                   : 'Valor que a loja recebe'}
                               </p>
                             </div>
@@ -8246,10 +8181,10 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             <div>
                               <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wide text-emerald-800 bg-emerald-100 border border-emerald-300 px-2.5 py-0.5 rounded-md">
                                 <CheckCircle2 className="w-3.5 h-3.5" />
-                                Já pago no app ({paySummary.paymentMethodLabel}) · Não cobrar
+                                Pago · Não cobrar
                               </span>
                               <p className="text-xs text-emerald-950 mt-1 font-mono-num">
-                                Entra líquido no seu saldo:{' '}
+                                Loja recebe:{' '}
                                 <strong className="text-emerald-700 text-sm">
                                   {formatCentsBRL(paySummary.valorLojaCents)}
                                 </strong>
@@ -8267,7 +8202,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                     setLastRetiradaReceipt({
                                       pedidoId: p.id,
                                       clienteNome: p.clienteNome || 'Cliente',
-                                      paymentMethodLabel: paySummary.paymentMethodLabel,
+                                      paymentMethodLabel: 'Pago',
                                       cashDueCents: 0,
                                       valorLojaCents: paySummary.valorLojaCents,
                                       feeDeductedFromSaldoCents: 0,
@@ -8276,7 +8211,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                                     });
                                     onNotify?.(
                                       'ok',
-                                      `Retirada #${p.id} confirmada! Pedido já pago via ${paySummary.paymentMethodLabel} · ${formatCentsBRL(
+                                      `Retirada #${p.id} confirmada! Pago · ${formatCentsBRL(
                                         paySummary.valorLojaCents
                                       )} creditado no seu saldo.`
                                     );
@@ -8288,7 +8223,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                               <CheckCircle2 className="w-4 h-4 shrink-0" />
                               {orderBusyById[p.id]
                                 ? 'Finalizando...'
-                                : 'Confirmar Retirada (Já Pago)'}
+                                : 'Confirmar Retirada (Pago)'}
                             </button>
                           </div>
                         </div>
@@ -8622,7 +8557,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                             Entrega Própria (Taxa App {String(activeCommissionPct).replace('.', ',')}%{' '}
                             · 100% do frete é da loja · Sem código de 4 dígitos):
                           </strong>{' '}
-                          {p.enderecoEntrega} · Pagamento: {p.formaPagamento}
+                          {p.enderecoEntrega} · <strong className="text-emerald-700">Pago</strong>
                         </div>
                       )}
 
@@ -8992,7 +8927,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                     </p>
                     <p className="text-xs text-neutral-600">
                       Pedido <strong className="font-mono-num">#{deleteConfirmPedido.id}</strong> de{' '}
-                      <strong>{deleteConfirmPedido.clienteNome}</strong> ({formatBRL(deleteConfirmPedido.valorTotal)}). Essa ação apaga o pedido permanentemente.
+                      <strong>{deleteConfirmPedido.clienteNome}</strong> ({formatBRL(deleteConfirmPedido.valorLoja)}). Essa ação apaga o pedido permanentemente.
                     </p>
                   </div>
 

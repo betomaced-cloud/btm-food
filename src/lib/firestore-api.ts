@@ -9468,7 +9468,7 @@ export async function executeFirestoreApi<T = unknown>(
 
       if (
         payment &&
-        payment.metodo === 'PIX' &&
+        (payment.metodo === 'PIX' || payment.metodo === 'CARTAO') &&
         payment.status === 'PENDENTE' &&
         !pedido.pixConfirmado &&
         pedido.status === 'AGUARDANDO_CONFIRMACAO' &&
@@ -9483,6 +9483,9 @@ export async function executeFirestoreApi<T = unknown>(
             externalReference: string;
             transactionAmount: number;
             dateApproved: string | null;
+            paymentTypeId?: string;
+            paymentMethodId?: string;
+            resolvedFormaPagamento?: 'PIX' | 'CARTAO' | null;
           }>(
             `/api/mercadopago/pix/${encodeURIComponent(String(payment.mpPaymentId).trim())}/status`,
             { method: 'GET' },
@@ -9501,6 +9504,22 @@ export async function executeFirestoreApi<T = unknown>(
               : true;
 
           if (mpCheck.approved && refMatches && amountMatches) {
+            const mpMethodNorm = String(mpCheck.paymentMethodId ?? '').trim().toLowerCase();
+            const mpTypeNorm = String(mpCheck.paymentTypeId ?? '').trim().toLowerCase();
+            const confirmedFormaPagamento: 'PIX' | 'CARTAO' =
+              mpCheck.resolvedFormaPagamento === 'PIX' || mpCheck.resolvedFormaPagamento === 'CARTAO'
+                ? mpCheck.resolvedFormaPagamento
+                : mpMethodNorm === 'pix' || mpTypeNorm === 'bank_transfer'
+                ? 'PIX'
+                : mpTypeNorm === 'credit_card' ||
+                  mpTypeNorm === 'debit_card' ||
+                  mpTypeNorm === 'prepaid_card'
+                ? 'CARTAO'
+                : payment.metodo === 'CARTAO'
+                ? 'CARTAO'
+                : 'PIX';
+            const confirmedParcelas =
+              confirmedFormaPagamento === 'PIX' ? 1 : pedido.parcelasCartao ?? 1;
             const approvedAt = mpCheck.dateApproved || nowIso();
             const pedidoRef = doc(db, 'pedidos', found.docId);
             const txRes = await runTransaction(db, async (tx) => {
@@ -9520,6 +9539,8 @@ export async function executeFirestoreApi<T = unknown>(
                 ...fresh,
                 status: 'NOVO',
                 pixConfirmado: true,
+                formaPagamento: confirmedFormaPagamento,
+                parcelasCartao: confirmedParcelas,
                 updatedAt: approvedAt,
               };
               tx.set(
@@ -9527,6 +9548,8 @@ export async function executeFirestoreApi<T = unknown>(
                 {
                   status: 'NOVO',
                   pixConfirmado: true,
+                  formaPagamento: confirmedFormaPagamento,
+                  parcelasCartao: confirmedParcelas,
                   updatedAt: approvedAt,
                 },
                 { merge: true }
@@ -9538,6 +9561,8 @@ export async function executeFirestoreApi<T = unknown>(
             approvedNow = txRes.transitioned;
             payment = {
               ...payment,
+              metodo: confirmedFormaPagamento,
+              paymentMethodId: mpMethodNorm || payment.paymentMethodId,
               status: 'APROVADO',
               mpStatus: 'approved',
               mpStatusDetail: mpCheck.statusDetail,
@@ -9548,7 +9573,7 @@ export async function executeFirestoreApi<T = unknown>(
               payment,
               ...existing.filter((p) => p.pedidoId !== pedido.id),
             ].slice(0, 150));
-            if (txRes.transitioned) {
+            if (txRes.transitioned && callerPayStatus.isAdm) {
               await ensurePedidoCaixaEntradaFirestore(txRes.pedido).catch(() => false);
             }
           } else if (

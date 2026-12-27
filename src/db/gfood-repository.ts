@@ -52,6 +52,7 @@ import {
   getMercadoPagoPayment,
   isValidMercadoPagoPaymentId,
   maskMercadoPagoToken,
+  resolveFormaPagamentoFromMercadoPago,
   translateMercadoPagoRejection,
 } from '../lib/mercadopago.ts';
 import {
@@ -7102,6 +7103,9 @@ export async function checkDirectMercadoPagoPixStatus(
   externalReference: string;
   transactionAmount: number;
   dateApproved: string | null;
+  paymentTypeId: string;
+  paymentMethodId: string;
+  resolvedFormaPagamento: 'PIX' | 'CARTAO' | null;
   mode: MercadoPagoMode;
 }> {
   const cleanId = String(mpPaymentId ?? '').trim();
@@ -7121,6 +7125,12 @@ export async function checkDirectMercadoPagoPixStatus(
     externalReference: statusRes.externalReference,
     transactionAmount: statusRes.transactionAmount,
     dateApproved: statusRes.dateApproved,
+    paymentTypeId: statusRes.paymentTypeId,
+    paymentMethodId: statusRes.paymentMethodId,
+    resolvedFormaPagamento: resolveFormaPagamentoFromMercadoPago(
+      statusRes.paymentTypeId,
+      statusRes.paymentMethodId
+    ),
     mode: mpCreds.mode,
   };
 }
@@ -7566,6 +7576,7 @@ async function approveOrderPaymentInternal(input: {
       const nextList = [...list];
       nextList[idx] = {
         ...nextList[idx],
+        metodo: input.metodo,
         status: 'APROVADO',
         mpStatus: input.mpStatus,
         rejectionMessage: '',
@@ -7591,6 +7602,7 @@ async function approveOrderPaymentInternal(input: {
       .update(pedidos)
       .set({
         formaPagamento: input.metodo,
+        parcelasCartao: input.metodo === 'PIX' ? 1 : pedido.parcelasCartao,
         pixConfirmado: true,
         status: nextStatus,
         updatedAt: new Date(),
@@ -7606,6 +7618,7 @@ async function approveOrderPaymentInternal(input: {
       0,
       parseMoney(txResult.pedido.valorTotal) - parseMoney(txResult.pedido.creditoUsado)
     );
+    const valorLojaNum = parseMoney(txResult.pedido.valorLoja);
     await logRegistro(
       'PAGAMENTO_PEDIDO_APROVADO',
       `Pedido #${txResult.pedido.id} — Pagamento Aprovado via ${input.reasonLabel} (MP #${input.mpPaymentId}) — R$ ${paidVal.toFixed(
@@ -7617,10 +7630,10 @@ async function approveOrderPaymentInternal(input: {
     await createNotificacao({
       portal: 'LOJA',
       targetId: txResult.pedido.lojaId,
-      titulo: `Pagamento Aprovado · Pedido #${txResult.pedido.id}`,
-      mensagem: `O pagamento de ${txResult.pedido.clienteNome} (R$ ${paidVal.toFixed(
-        2
-      )} via ${input.metodo}) foi confirmado. Pedido liberado para preparo!`,
+      titulo: `Pedido Pago · #${txResult.pedido.id}`,
+      mensagem: `Pedido de ${txResult.pedido.clienteNome} confirmado (Pago). Você recebe R$ ${valorLojaNum
+        .toFixed(2)
+        .replace('.', ',')}. Pedido liberado para preparo!`,
     }).catch(() => {});
     if (txResult.pedido.clienteId) {
       await createNotificacao({
@@ -7829,15 +7842,18 @@ export async function payOrderWithMercadoPagoCard(input: {
     );
   }
 
+  const realCardMetodo: 'PIX' | 'CARTAO' =
+    resolveFormaPagamentoFromMercadoPago(mpCard.paymentTypeId, mpCard.paymentMethodId) ?? 'CARTAO';
+
   if (
-    pedido.formaPagamento !== 'CARTAO' ||
-    pedido.parcelasCartao !== installmentDetails.parcelas
+    pedido.formaPagamento !== realCardMetodo ||
+    pedido.parcelasCartao !== (realCardMetodo === 'PIX' ? 1 : installmentDetails.parcelas)
   ) {
     await db
       .update(pedidos)
       .set({
-        formaPagamento: 'CARTAO',
-        parcelasCartao: installmentDetails.parcelas,
+        formaPagamento: realCardMetodo,
+        parcelasCartao: realCardMetodo === 'PIX' ? 1 : installmentDetails.parcelas,
         updatedAt: new Date(),
       })
       .where(eq(pedidos.id, pedido.id));
@@ -7853,7 +7869,7 @@ export async function payOrderWithMercadoPagoCard(input: {
   const record: OrderMercadoPagoPayment = {
     pedidoId: pedido.id,
     mpPaymentId: mpCard.mpPaymentId,
-    metodo: 'CARTAO',
+    metodo: realCardMetodo,
     modo: mpConfig.mode,
     status: mappedStatus,
     mpStatus: mpCard.status,
@@ -7874,12 +7890,12 @@ export async function payOrderWithMercadoPagoCard(input: {
       pedidoId: pedido.id,
       mpPaymentId: mpCard.mpPaymentId,
       mpStatus: 'approved',
-      metodo: 'CARTAO',
+      metodo: realCardMetodo,
       modo: mpConfig.mode,
       reasonLabel:
         mpConfig.mode === 'TESTE'
-          ? 'Cartão Mercado Pago (Modo Teste)'
-          : 'Cartão Mercado Pago',
+          ? `${realCardMetodo === 'PIX' ? 'PIX' : 'Cartão'} Mercado Pago (Modo Teste)`
+          : `${realCardMetodo === 'PIX' ? 'PIX' : 'Cartão'} Mercado Pago`,
     });
     return { pedido: approved.pedido, payment: record };
   }
@@ -7975,19 +7991,24 @@ export async function syncOrderMercadoPagoPaymentStatus(input: {
         approvedNow: false,
       };
     }
+    const realMetodo: 'PIX' | 'CARTAO' =
+      resolveFormaPagamentoFromMercadoPago(mp.paymentTypeId, mp.paymentMethodId) ??
+      latest.metodo;
     const res = await approveOrderPaymentInternal({
       pedidoId: pedido.id,
       mpPaymentId: latest.mpPaymentId,
       mpStatus: mp.status,
-      metodo: latest.metodo,
+      metodo: realMetodo,
       modo: latest.modo,
       reasonLabel:
         latest.modo === 'TESTE'
-          ? `${latest.metodo} Mercado Pago (Modo Teste)`
-          : `${latest.metodo} Mercado Pago`,
+          ? `${realMetodo} Mercado Pago (Modo Teste)`
+          : `${realMetodo} Mercado Pago`,
     });
     const updatedPayment: OrderMercadoPagoPayment = {
       ...latest,
+      metodo: realMetodo,
+      paymentMethodId: mp.paymentMethodId || latest.paymentMethodId,
       status: 'APROVADO',
       mpStatus: mp.status,
       mpStatusDetail: mp.statusDetail,
@@ -8108,8 +8129,11 @@ export async function handleMercadoPagoWebhookPayment(
       Math.abs(expectedCents - mpAmountCents) <= 2 ||
       Math.abs(expectedInstallmentCents - mpAmountCents) <= 2;
 
+    // Prioriza sempre o método real devolvido pelo Mercado Pago (payment_type_id / payment_method_id)
     const metodo: 'PIX' | 'CARTAO' =
-      orderTarget?.metodo ?? (pedidoRow.formaPagamento === 'CARTAO' ? 'CARTAO' : 'PIX');
+      resolveFormaPagamentoFromMercadoPago(mp.paymentTypeId, mp.paymentMethodId) ??
+      orderTarget?.metodo ??
+      'PIX';
 
     if (mp.status === 'approved' && amountMatches) {
       const res = await approveOrderPaymentInternal({
