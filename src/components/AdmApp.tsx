@@ -107,6 +107,7 @@ import {
   Loja,
   MercadoPagoConfigSummary,
   MercadoPagoMode,
+  MercadoPagoPublicConfig,
   MercadoPagoTestPixResult,
   Pedido,
   SOCIO_PERMISSION_TABS,
@@ -129,6 +130,7 @@ import {
   isSameDay,
   maskCpf,
   maskCpfOrCnpj,
+  maskMercadoPagoCredentialDisplay,
   parseCaixaMovimentacoes,
   parseCaixaResetAtMs,
   parseDriverVehicleChangeRequests,
@@ -571,6 +573,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
   // Mercado Pago (Modo Teste / Modo Real + Public Keys + Access Tokens criptografados no servidor)
   const [mpConfig, setMpConfig] = useState<MercadoPagoConfigSummary | null>(null);
+  const [mpPublicLiveConfig, setMpPublicLiveConfig] = useState<MercadoPagoPublicConfig | null>(null);
   const [mpLoading, setMpLoading] = useState(false);
   const [mpSaving, setMpSaving] = useState(false);
   const [accessTokenProducao, setAccessTokenProducao] = useState('');
@@ -618,8 +621,12 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     if (!isMainAdmin) return;
     setMpLoading(true);
     try {
-      const res = await apiFetch<MercadoPagoConfigSummary>('/api/adm/mercadopago/config');
+      const [res, pubRes] = await Promise.all([
+        apiFetch<MercadoPagoConfigSummary>('/api/adm/mercadopago/config'),
+        apiFetch<MercadoPagoPublicConfig>('/api/mercadopago/public-config').catch(() => null),
+      ]);
       setMpConfig(res);
+      setMpPublicLiveConfig(pubRes);
     } catch {
       // ignore
     } finally {
@@ -697,6 +704,9 @@ export const AdmApp: React.FC<AdmAppProps> = ({
           }),
         });
         setMpConfig(res);
+        apiFetch<MercadoPagoPublicConfig>('/api/mercadopago/public-config')
+          .then((pubRes) => setMpPublicLiveConfig(pubRes))
+          .catch(() => undefined);
         if (!isModeOrClearOnly) {
           if (prodTokenToSend) setAccessTokenProducao('');
           if (testTokenToSend) setAccessTokenTeste('');
@@ -5043,49 +5053,86 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                         )}
 
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                          {/* BLOCO 1: PRODUÇÃO (MODO REAL) */}
                           <div
-                            className={`rounded-xl border p-3.5 space-y-2 ${
-                              mpProdInputError || (mpConfig?.hasProdToken && !mpConfig?.prodTokenValid)
-                                ? 'border-red-300 bg-red-50/40'
-                                : 'border-emerald-200 bg-emerald-50/40'
+                            className={`rounded-2xl border-2 p-4 space-y-3.5 ${
+                              mpConfig?.mode === 'REAL'
+                                ? 'border-emerald-500 bg-emerald-50/40'
+                                : 'border-emerald-200 bg-emerald-50/20'
                             }`}
                           >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <label
-                                htmlFor="mp-access-token-producao"
-                                className="text-xs font-extrabold text-slate-900"
-                              >
-                                1. Access Token PRODUÇÃO (APP_USR-)
-                              </label>
-                              {(mpConfig?.hasProdToken || accessTokenProducao) && (
-                                <button
-                                  type="button"
-                                  disabled={mpSaving}
-                                  onClick={() => {
-                                    setAccessTokenProducao('');
-                                    if (mpConfig?.hasProdToken) {
-                                      void handleSaveMercadoPago({ clearProdToken: true });
-                                    }
-                                  }}
-                                  className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700 cursor-pointer"
-                                >
-                                  Limpar
-                                </button>
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/80 pb-2.5">
+                              <div>
+                                <p className="text-xs font-black uppercase tracking-wide text-emerald-900">
+                                  PRODUÇÃO (Modo Real)
+                                </p>
+                                <p className="text-[11px] text-emerald-800/80">
+                                  Public Key + Access Token usados quando MODO REAL está ativo
+                                </p>
+                              </div>
+                              {mpConfig?.mode === 'REAL' && (
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-extrabold uppercase">
+                                  Ativo agora
+                                </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-1.5">
+
+                            {/* Public Key PRODUÇÃO */}
+                            <div
+                              className={`rounded-xl border p-3 space-y-2 ${
+                                mpProdPubKeyInputError ||
+                                (mpConfig?.hasProdPublicKey && !mpConfig?.prodPublicKeyValid)
+                                  ? 'border-red-300 bg-red-50/50'
+                                  : 'border-emerald-200 bg-white/80'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <label
+                                  htmlFor="mp-public-key-producao"
+                                  className="text-xs font-extrabold text-slate-900"
+                                >
+                                  Public Key PRODUÇÃO
+                                </label>
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md text-[10px] font-mono-num font-bold ${
+                                      mpConfig?.prodPublicKeyValid
+                                        ? 'bg-emerald-100 text-emerald-900'
+                                        : 'bg-slate-100 text-slate-500'
+                                    }`}
+                                  >
+                                    {mpConfig?.hasProdPublicKey && mpConfig?.prodPublicKeyMasked
+                                      ? `Salva: ${mpConfig.prodPublicKeyMasked}`
+                                      : 'Não salva'}
+                                  </span>
+                                  {(mpConfig?.hasProdPublicKey || publicKeyProducao) && (
+                                    <button
+                                      type="button"
+                                      disabled={mpSaving}
+                                      onClick={() => {
+                                        setPublicKeyProducao('');
+                                        if (mpConfig?.hasProdPublicKey) {
+                                          void handleSaveMercadoPago({ clearProdPublicKey: true });
+                                        }
+                                      }}
+                                      className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700 cursor-pointer"
+                                    >
+                                      Limpar
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
                               <input
-                                key="mp-access-token-producao"
-                                id="mp-access-token-producao"
-                                name="mp_access_token_producao"
+                                key="mp-public-key-producao"
+                                id="mp-public-key-producao"
+                                name="mp_public_key_producao"
                                 type="text"
-                                data-revealed={showAccessTokenProducao ? 'true' : 'false'}
-                                value={accessTokenProducao}
-                                onChange={(e) => setAccessTokenProducao(e.target.value)}
+                                value={publicKeyProducao}
+                                onChange={(e) => setPublicKeyProducao(e.target.value)}
                                 placeholder={
-                                  mpConfig?.prodTokenValid
-                                    ? 'Cole um novo token APP_USR-... para substituir'
-                                    : 'APP_USR-0000000000000000-...'
+                                  mpConfig?.prodPublicKeyValid
+                                    ? 'Cole uma nova Public Key de PRODUÇÃO para substituir'
+                                    : 'APP_USR-xxxxxxxx-xxxx-xxxx-...'
                                 }
                                 autoComplete="off"
                                 autoCorrect="off"
@@ -5094,69 +5141,189 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                                 data-lpignore="true"
                                 data-1p-ignore="true"
                                 data-form-type="other"
-                                className="flex-1 h-10 px-3 rounded-lg border border-emerald-300 bg-white text-xs font-mono-num [&:not([data-revealed='true'])]:[-webkit-text-security:disc]"
+                                className="w-full h-10 px-3 rounded-lg border border-emerald-300 bg-white text-xs font-mono-num"
                               />
-                              <button
-                                type="button"
-                                aria-label={
-                                  showAccessTokenProducao
-                                    ? 'Ocultar Access Token de Produção'
-                                    : 'Mostrar Access Token de Produção'
-                                }
-                                onClick={() => setShowAccessTokenProducao((v) => !v)}
-                                className="h-10 w-10 rounded-lg border border-emerald-300 bg-white text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
-                              >
-                                {showAccessTokenProducao ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                              </button>
+                              {mpProdPubKeyInputError && (
+                                <p className="text-[11px] font-bold text-red-700">{mpProdPubKeyInputError}</p>
+                              )}
+                              {!mpProdPubKeyInputError && mpConfig?.prodPublicKeyError && (
+                                <p className="text-[11px] font-bold text-red-700">{mpConfig.prodPublicKeyError}</p>
+                              )}
                             </div>
-                            {mpProdInputError && (
-                              <p className="text-[11px] font-bold text-red-700">{mpProdInputError}</p>
-                            )}
+
+                            {/* Access Token PRODUÇÃO */}
+                            <div
+                              className={`rounded-xl border p-3 space-y-2 ${
+                                mpProdInputError || (mpConfig?.hasProdToken && !mpConfig?.prodTokenValid)
+                                  ? 'border-red-300 bg-red-50/50'
+                                  : 'border-emerald-200 bg-white/80'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <label
+                                  htmlFor="mp-access-token-producao"
+                                  className="text-xs font-extrabold text-slate-900"
+                                >
+                                  Access Token PRODUÇÃO
+                                </label>
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md text-[10px] font-mono-num font-bold ${
+                                      mpConfig?.prodTokenValid
+                                        ? 'bg-emerald-100 text-emerald-900'
+                                        : 'bg-slate-100 text-slate-500'
+                                    }`}
+                                  >
+                                    {mpConfig?.hasProdToken && mpConfig?.prodTokenMasked
+                                      ? `Salvo: ${mpConfig.prodTokenMasked}`
+                                      : 'Não salvo'}
+                                  </span>
+                                  {(mpConfig?.hasProdToken || accessTokenProducao) && (
+                                    <button
+                                      type="button"
+                                      disabled={mpSaving}
+                                      onClick={() => {
+                                        setAccessTokenProducao('');
+                                        if (mpConfig?.hasProdToken) {
+                                          void handleSaveMercadoPago({ clearProdToken: true });
+                                        }
+                                      }}
+                                      className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700 cursor-pointer"
+                                    >
+                                      Limpar
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  key="mp-access-token-producao"
+                                  id="mp-access-token-producao"
+                                  name="mp_access_token_producao"
+                                  type="text"
+                                  data-revealed={showAccessTokenProducao ? 'true' : 'false'}
+                                  value={accessTokenProducao}
+                                  onChange={(e) => setAccessTokenProducao(e.target.value)}
+                                  placeholder={
+                                    mpConfig?.prodTokenValid
+                                      ? 'Cole um novo Access Token de PRODUÇÃO para substituir'
+                                      : 'APP_USR-0000000000000000-...'
+                                  }
+                                  autoComplete="off"
+                                  autoCorrect="off"
+                                  autoCapitalize="none"
+                                  spellCheck={false}
+                                  data-lpignore="true"
+                                  data-1p-ignore="true"
+                                  data-form-type="other"
+                                  className="flex-1 h-10 px-3 rounded-lg border border-emerald-300 bg-white text-xs font-mono-num [&:not([data-revealed='true'])]:[-webkit-text-security:disc]"
+                                />
+                                <button
+                                  type="button"
+                                  aria-label={
+                                    showAccessTokenProducao
+                                      ? 'Ocultar Access Token de Produção'
+                                      : 'Mostrar Access Token de Produção'
+                                  }
+                                  onClick={() => setShowAccessTokenProducao((v) => !v)}
+                                  className="h-10 w-10 rounded-lg border border-emerald-300 bg-white text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+                                >
+                                  {showAccessTokenProducao ? (
+                                    <EyeOff className="w-4 h-4" />
+                                  ) : (
+                                    <Eye className="w-4 h-4" />
+                                  )}
+                                </button>
+                              </div>
+                              {mpProdInputError && (
+                                <p className="text-[11px] font-bold text-red-700">{mpProdInputError}</p>
+                              )}
+                              {!mpProdInputError && mpConfig?.prodTokenError && (
+                                <p className="text-[11px] font-bold text-red-700">{mpConfig.prodTokenError}</p>
+                              )}
+                            </div>
                           </div>
 
+                          {/* BLOCO 2: TESTE (MODO TESTE / SANDBOX) */}
                           <div
-                            className={`rounded-xl border p-3.5 space-y-2 ${
-                              mpTestInputError || (mpConfig?.hasTestToken && !mpConfig?.testTokenValid)
-                                ? 'border-red-300 bg-red-50/40'
-                                : 'border-amber-200 bg-amber-50/40'
+                            className={`rounded-2xl border-2 p-4 space-y-3.5 ${
+                              (mpConfig?.mode ?? 'TESTE') === 'TESTE'
+                                ? 'border-amber-500 bg-amber-50/40'
+                                : 'border-amber-200 bg-amber-50/20'
                             }`}
                           >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <label
-                                htmlFor="mp-access-token-teste"
-                                className="text-xs font-extrabold text-slate-900"
-                              >
-                                2. Access Token TESTE (APP_USR- ou TEST-)
-                              </label>
-                              {(mpConfig?.hasTestToken || accessTokenTeste) && (
-                                <button
-                                  type="button"
-                                  disabled={mpSaving}
-                                  onClick={() => {
-                                    setAccessTokenTeste('');
-                                    if (mpConfig?.hasTestToken) {
-                                      void handleSaveMercadoPago({ clearTestToken: true });
-                                    }
-                                  }}
-                                  className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700 cursor-pointer"
-                                >
-                                  Limpar
-                                </button>
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/80 pb-2.5">
+                              <div>
+                                <p className="text-xs font-black uppercase tracking-wide text-amber-950">
+                                  TESTE (Sandbox)
+                                </p>
+                                <p className="text-[11px] text-amber-900/80">
+                                  Public Key + Access Token usados quando MODO TESTE está ativo
+                                </p>
+                              </div>
+                              {(mpConfig?.mode ?? 'TESTE') === 'TESTE' && (
+                                <span className="px-2 py-0.5 rounded-md bg-amber-600 text-white text-[10px] font-extrabold uppercase">
+                                  Ativo agora
+                                </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-1.5">
+
+                            {/* Public Key TESTE */}
+                            <div
+                              className={`rounded-xl border p-3 space-y-2 ${
+                                mpTestPubKeyInputError ||
+                                (mpConfig?.hasTestPublicKey && !mpConfig?.testPublicKeyValid)
+                                  ? 'border-red-300 bg-red-50/50'
+                                  : 'border-amber-200 bg-white/80'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <label
+                                  htmlFor="mp-public-key-teste"
+                                  className="text-xs font-extrabold text-slate-900"
+                                >
+                                  Public Key TESTE
+                                </label>
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md text-[10px] font-mono-num font-bold ${
+                                      mpConfig?.testPublicKeyValid
+                                        ? 'bg-amber-100 text-amber-950'
+                                        : 'bg-slate-100 text-slate-500'
+                                    }`}
+                                  >
+                                    {mpConfig?.hasTestPublicKey && mpConfig?.testPublicKeyMasked
+                                      ? `Salva: ${mpConfig.testPublicKeyMasked}`
+                                      : 'Não salva'}
+                                  </span>
+                                  {(mpConfig?.hasTestPublicKey || publicKeyTeste) && (
+                                    <button
+                                      type="button"
+                                      disabled={mpSaving}
+                                      onClick={() => {
+                                        setPublicKeyTeste('');
+                                        if (mpConfig?.hasTestPublicKey) {
+                                          void handleSaveMercadoPago({ clearTestPublicKey: true });
+                                        }
+                                      }}
+                                      className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700 cursor-pointer"
+                                    >
+                                      Limpar
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
                               <input
-                                key="mp-access-token-teste"
-                                id="mp-access-token-teste"
-                                name="mp_access_token_teste"
+                                key="mp-public-key-teste"
+                                id="mp-public-key-teste"
+                                name="mp_public_key_teste"
                                 type="text"
-                                data-revealed={showAccessTokenTeste ? 'true' : 'false'}
-                                value={accessTokenTeste}
-                                onChange={(e) => setAccessTokenTeste(e.target.value)}
+                                value={publicKeyTeste}
+                                onChange={(e) => setPublicKeyTeste(e.target.value)}
                                 placeholder={
-                                  mpConfig?.testTokenValid
-                                    ? 'Cole um novo token de teste (APP_USR-... ou TEST-...) para substituir'
-                                    : 'APP_USR-0000000000000000-... (ou TEST-...)'
+                                  mpConfig?.testPublicKeyValid
+                                    ? 'Cole uma nova Public Key de TESTE para substituir'
+                                    : 'APP_USR-xxxxxxxx-xxxx-xxxx-... (ou TEST-...)'
                                 }
                                 autoComplete="off"
                                 autoCorrect="off"
@@ -5165,126 +5332,241 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                                 data-lpignore="true"
                                 data-1p-ignore="true"
                                 data-form-type="other"
-                                className="flex-1 h-10 px-3 rounded-lg border border-amber-300 bg-white text-xs font-mono-num [&:not([data-revealed='true'])]:[-webkit-text-security:disc]"
+                                className="w-full h-10 px-3 rounded-lg border border-amber-300 bg-white text-xs font-mono-num"
                               />
-                              <button
-                                type="button"
-                                aria-label={
-                                  showAccessTokenTeste
-                                    ? 'Ocultar Access Token de Teste'
-                                    : 'Mostrar Access Token de Teste'
-                                }
-                                onClick={() => setShowAccessTokenTeste((v) => !v)}
-                                className="h-10 w-10 rounded-lg border border-amber-300 bg-white text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
-                              >
-                                {showAccessTokenTeste ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                              </button>
+                              {mpTestPubKeyInputError && (
+                                <p className="text-[11px] font-bold text-red-700">{mpTestPubKeyInputError}</p>
+                              )}
+                              {!mpTestPubKeyInputError && mpConfig?.testPublicKeyError && (
+                                <p className="text-[11px] font-bold text-red-700">{mpConfig.testPublicKeyError}</p>
+                              )}
                             </div>
-                            {mpTestInputError && (
-                              <p className="text-[11px] font-bold text-red-700">{mpTestInputError}</p>
-                            )}
+
+                            {/* Access Token TESTE */}
+                            <div
+                              className={`rounded-xl border p-3 space-y-2 ${
+                                mpTestInputError || (mpConfig?.hasTestToken && !mpConfig?.testTokenValid)
+                                  ? 'border-red-300 bg-red-50/50'
+                                  : 'border-amber-200 bg-white/80'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <label
+                                  htmlFor="mp-access-token-teste"
+                                  className="text-xs font-extrabold text-slate-900"
+                                >
+                                  Access Token TESTE
+                                </label>
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md text-[10px] font-mono-num font-bold ${
+                                      mpConfig?.testTokenValid
+                                        ? 'bg-amber-100 text-amber-950'
+                                        : 'bg-slate-100 text-slate-500'
+                                    }`}
+                                  >
+                                    {mpConfig?.hasTestToken && mpConfig?.testTokenMasked
+                                      ? `Salvo: ${mpConfig.testTokenMasked}`
+                                      : 'Não salvo'}
+                                  </span>
+                                  {(mpConfig?.hasTestToken || accessTokenTeste) && (
+                                    <button
+                                      type="button"
+                                      disabled={mpSaving}
+                                      onClick={() => {
+                                        setAccessTokenTeste('');
+                                        if (mpConfig?.hasTestToken) {
+                                          void handleSaveMercadoPago({ clearTestToken: true });
+                                        }
+                                      }}
+                                      className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700 cursor-pointer"
+                                    >
+                                      Limpar
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  key="mp-access-token-teste"
+                                  id="mp-access-token-teste"
+                                  name="mp_access_token_teste"
+                                  type="text"
+                                  data-revealed={showAccessTokenTeste ? 'true' : 'false'}
+                                  value={accessTokenTeste}
+                                  onChange={(e) => setAccessTokenTeste(e.target.value)}
+                                  placeholder={
+                                    mpConfig?.testTokenValid
+                                      ? 'Cole um novo Access Token de TESTE para substituir'
+                                      : 'APP_USR-0000000000000000-... (ou TEST-...)'
+                                  }
+                                  autoComplete="off"
+                                  autoCorrect="off"
+                                  autoCapitalize="none"
+                                  spellCheck={false}
+                                  data-lpignore="true"
+                                  data-1p-ignore="true"
+                                  data-form-type="other"
+                                  className="flex-1 h-10 px-3 rounded-lg border border-amber-300 bg-white text-xs font-mono-num [&:not([data-revealed='true'])]:[-webkit-text-security:disc]"
+                                />
+                                <button
+                                  type="button"
+                                  aria-label={
+                                    showAccessTokenTeste
+                                      ? 'Ocultar Access Token de Teste'
+                                      : 'Mostrar Access Token de Teste'
+                                  }
+                                  onClick={() => setShowAccessTokenTeste((v) => !v)}
+                                  className="h-10 w-10 rounded-lg border border-amber-300 bg-white text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+                                >
+                                  {showAccessTokenTeste ? (
+                                    <EyeOff className="w-4 h-4" />
+                                  ) : (
+                                    <Eye className="w-4 h-4" />
+                                  )}
+                                </button>
+                              </div>
+                              {mpTestInputError && (
+                                <p className="text-[11px] font-bold text-red-700">{mpTestInputError}</p>
+                              )}
+                              {!mpTestInputError && mpConfig?.testTokenError && (
+                                <p className="text-[11px] font-bold text-red-700">{mpConfig.testTokenError}</p>
+                              )}
+                            </div>
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                          <div className="rounded-xl border border-amber-200 bg-amber-50/30 p-3.5 space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <label
-                                htmlFor="mp-public-key-teste"
-                                className="text-xs font-extrabold text-slate-900"
-                              >
-                                Public Key TESTE (Cartão em Teste)
-                              </label>
-                              {(mpConfig?.hasTestPublicKey || publicKeyTeste) && (
-                                <button
-                                  type="button"
-                                  disabled={mpSaving}
-                                  onClick={() => {
-                                    setPublicKeyTeste('');
-                                    if (mpConfig?.hasTestPublicKey) {
-                                      void handleSaveMercadoPago({ clearTestPublicKey: true });
-                                    }
-                                  }}
-                                  className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700 cursor-pointer"
-                                >
-                                  Limpar
-                                </button>
+                        {(accessTokenProducao.trim() ||
+                          accessTokenTeste.trim() ||
+                          publicKeyProducao.trim() ||
+                          publicKeyTeste.trim()) && (
+                          <div className="rounded-xl bg-orange-50 border border-orange-200 px-3.5 py-2 text-[11px] font-bold text-orange-900">
+                            Há credenciais digitadas acima ainda não salvas — clique em{' '}
+                            <strong>Salvar Mercado Pago</strong> para gravar no servidor.
+                          </div>
+                        )}
+
+                        {/* Diagnóstico mascarado do servidor: public-config + slot do backend */}
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5 text-[11px]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-extrabold text-slate-800 uppercase tracking-wide text-[10px]">
+                              Diagnóstico ativo do servidor (somente identificação mascarada)
+                            </span>
+                            <button
+                              type="button"
+                              disabled={mpLoading}
+                              onClick={() => void loadMercadoPagoConfig()}
+                              className="h-6 px-2 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-[10px] font-bold text-slate-700 cursor-pointer"
+                            >
+                              {mpLoading ? 'Atualizando...' : 'Atualizar diagnóstico'}
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                            <div className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-1">
+                              <p className="font-extrabold text-slate-700">
+                                Public Key entregue por <code>/api/mercadopago/public-config</code>
+                              </p>
+                              <p className="font-mono-num text-slate-900 font-bold">
+                                {mpPublicLiveConfig?.publicKey
+                                  ? mpPublicLiveConfig.publicKeyMasked ||
+                                    maskMercadoPagoCredentialDisplay(mpPublicLiveConfig.publicKey)
+                                  : 'Nenhuma Public Key ativa'}
+                              </p>
+                              <p className="text-slate-600">
+                                Modo entregue: <strong>{mpPublicLiveConfig?.mode ?? mpConfig?.mode ?? 'TESTE'}</strong>
+                                {' · '}Slot:{' '}
+                                <strong>
+                                  {mpPublicLiveConfig?.publicKeySlot ??
+                                    mpConfig?.activePublicKeySlot ??
+                                    (mpConfig?.mode === 'REAL' ? 'PRODUÇÃO' : 'TESTE')}
+                                </strong>
+                                {' · '}Cartão:{' '}
+                                <strong>{mpPublicLiveConfig?.cardReady ? 'Pronto' : 'Pendente'}</strong>
+                              </p>
+                            </div>
+
+                            <div className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-1">
+                              <p className="font-extrabold text-slate-700">
+                                Access Token usado pelo backend nos pagamentos
+                              </p>
+                              <p className="font-mono-num text-slate-900 font-bold">
+                                {mpConfig?.activeTokenMasked || 'Nenhum Access Token ativo'}
+                              </p>
+                              <p className="text-slate-600">
+                                Slot lido:{' '}
+                                <strong>
+                                  {mpConfig?.activeTokenSlot ??
+                                    (mpConfig?.mode === 'REAL' ? 'PRODUÇÃO' : 'TESTE')}
+                                </strong>{' '}
+                                (<code>{mpConfig?.activeTokenDbKey ?? (mpConfig?.mode === 'REAL' ? 'mp_access_token_prod_enc' : 'mp_access_token_test_enc')}</code>)
+                                {mpConfig?.activeTokenAccountType &&
+                                  mpConfig.activeTokenAccountType !== 'DESCONHECIDO' && (
+                                    <>
+                                      {' · '}Conta MP:{' '}
+                                      <strong
+                                        className={
+                                          mpConfig.mode === 'TESTE' &&
+                                          mpConfig.activeTokenAccountType === 'CONTA_REAL'
+                                            ? 'text-red-700'
+                                            : 'text-emerald-700'
+                                        }
+                                      >
+                                        {mpConfig.activeTokenAccountType === 'CONTA_TESTE'
+                                          ? 'Conta de Teste'
+                                          : 'Conta Real (Live)'}
+                                      </strong>
+                                      {mpConfig.activeTokenUserIdMasked
+                                        ? ` (ID ${mpConfig.activeTokenUserIdMasked})`
+                                        : ''}
+                                    </>
+                                  )}
+                              </p>
+                            </div>
+                          </div>
+
+                          {mpConfig?.mode === 'TESTE' &&
+                            mpConfig.activeTokenAccountType === 'CONTA_REAL' && (
+                              <div className="rounded-lg bg-red-50 border border-red-300 px-3 py-2 text-red-800 font-bold flex items-start gap-2">
+                                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                                <span>
+                                  Atenção: o Access Token salvo no slot <strong>TESTE</strong> (
+                                  <span className="font-mono-num">{mpConfig.activeTokenMasked}</span>) é
+                                  identificado pelo Mercado Pago como <strong>Conta Real (Live)</strong>, não
+                                  como Conta de Teste. Ao tentar pagar com cartão de teste, o Mercado Pago
+                                  retorna <code>[7] Unauthorized use of live credentials</code>. Para testar
+                                  cartões de teste no Mercado Pago, use as credenciais geradas a partir de uma{' '}
+                                  <strong>Conta de Teste (Vendedor de Teste)</strong> no painel Developers.
+                                </span>
+                              </div>
+                            )}
+
+                          {mpConfig?.lastCardPaymentDiagnostic && (
+                            <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-slate-700 space-y-0.5">
+                              <p className="font-extrabold text-slate-800">
+                                Última tentativa de cartão no backend (
+                                {formatDateTime(mpConfig.lastCardPaymentDiagnostic.timestamp)})
+                              </p>
+                              <p>
+                                Slot Access Token:{' '}
+                                <strong>{mpConfig.lastCardPaymentDiagnostic.tokenSlot}</strong> (
+                                <span className="font-mono-num font-bold">
+                                  {mpConfig.lastCardPaymentDiagnostic.tokenMasked || 'vazio'}
+                                </span>
+                                ){' · '}Public Key:{' '}
+                                <span className="font-mono-num font-bold">
+                                  {mpConfig.lastCardPaymentDiagnostic.publicKeyMasked || 'vazia'}
+                                </span>
+                                {' · '}Resultado:{' '}
+                                <strong>{mpConfig.lastCardPaymentDiagnostic.outcome}</strong>
+                              </p>
+                              {mpConfig.lastCardPaymentDiagnostic.mpErrorSummary && (
+                                <p className="text-red-700 font-semibold">
+                                  {mpConfig.lastCardPaymentDiagnostic.mpErrorSummary}
+                                </p>
                               )}
                             </div>
-                            <input
-                              key="mp-public-key-teste"
-                              id="mp-public-key-teste"
-                              name="mp_public_key_teste"
-                              type="text"
-                              value={publicKeyTeste}
-                              onChange={(e) => setPublicKeyTeste(e.target.value)}
-                              placeholder={
-                                mpConfig?.testPublicKeyValid
-                                  ? 'Cole uma nova Public Key de teste (APP_USR-... ou TEST-...) para substituir'
-                                  : 'APP_USR-xxxxxxxx-xxxx-xxxx-... (ou TEST-...)'
-                              }
-                              autoComplete="off"
-                              autoCorrect="off"
-                              autoCapitalize="none"
-                              spellCheck={false}
-                              data-lpignore="true"
-                              data-1p-ignore="true"
-                              data-form-type="other"
-                              className="w-full h-10 px-3 rounded-lg border border-amber-300 bg-white text-xs font-mono-num"
-                            />
-                            {mpTestPubKeyInputError && (
-                              <p className="text-[11px] font-bold text-red-700">{mpTestPubKeyInputError}</p>
-                            )}
-                          </div>
-                          <div className="rounded-xl border border-emerald-200 bg-emerald-50/30 p-3.5 space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <label
-                                htmlFor="mp-public-key-producao"
-                                className="text-xs font-extrabold text-slate-900"
-                              >
-                                Public Key PRODUÇÃO (Cartão Real)
-                              </label>
-                              {(mpConfig?.hasProdPublicKey || publicKeyProducao) && (
-                                <button
-                                  type="button"
-                                  disabled={mpSaving}
-                                  onClick={() => {
-                                    setPublicKeyProducao('');
-                                    if (mpConfig?.hasProdPublicKey) {
-                                      void handleSaveMercadoPago({ clearProdPublicKey: true });
-                                    }
-                                  }}
-                                  className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700 cursor-pointer"
-                                >
-                                  Limpar
-                                </button>
-                              )}
-                            </div>
-                            <input
-                              key="mp-public-key-producao"
-                              id="mp-public-key-producao"
-                              name="mp_public_key_producao"
-                              type="text"
-                              value={publicKeyProducao}
-                              onChange={(e) => setPublicKeyProducao(e.target.value)}
-                              placeholder={
-                                mpConfig?.prodPublicKeyValid
-                                  ? 'Cole uma nova Public Key APP_USR-... para substituir'
-                                  : 'APP_USR-xxxxxxxx-xxxx-xxxx-...'
-                              }
-                              autoComplete="off"
-                              autoCorrect="off"
-                              autoCapitalize="none"
-                              spellCheck={false}
-                              data-lpignore="true"
-                              data-1p-ignore="true"
-                              data-form-type="other"
-                              className="w-full h-10 px-3 rounded-lg border border-emerald-300 bg-white text-xs font-mono-num"
-                            />
-                            {mpProdPubKeyInputError && (
-                              <p className="text-[11px] font-bold text-red-700">{mpProdPubKeyInputError}</p>
-                            )}
-                          </div>
+                          )}
                         </div>
 
                         <div className="flex flex-wrap items-center justify-between gap-2">

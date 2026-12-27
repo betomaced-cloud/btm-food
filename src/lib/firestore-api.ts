@@ -1681,8 +1681,15 @@ const MP_SETTINGS_PATH = 'settings/mercadopago';
 function maskCredential(value: string): string {
   const clean = String(value ?? '').trim();
   if (!clean) return '';
-  if (clean.length <= 12) return `${clean.slice(0, 4)}••••`;
-  return `${clean.slice(0, 10)}••••${clean.slice(-4)}`;
+  if (clean.length <= 12) return '••••••••';
+  const suffix = clean.slice(-4);
+  if (clean.startsWith('APP_USR-') && clean.length > 18) {
+    return `${clean.slice(0, 12)}••••${suffix}`;
+  }
+  if (clean.startsWith('TEST-') && clean.length > 15) {
+    return `${clean.slice(0, 9)}••••${suffix}`;
+  }
+  return `${clean.slice(0, 8)}••••${suffix}`;
 }
 
 interface StoredMpConfig {

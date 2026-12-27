@@ -155,13 +155,14 @@ export function maskMercadoPagoToken(token: string | null | undefined): string {
   const clean = String(token ?? '').trim();
   if (!clean) return '';
   if (clean.length <= 12) return '••••••••';
-  const prefix = clean.startsWith('APP_USR-')
-    ? 'APP_USR-'
-    : clean.startsWith('TEST-')
-    ? 'TEST-'
-    : clean.slice(0, 4);
   const suffix = clean.slice(-4);
-  return `${prefix}••••••••••••${suffix}`;
+  if (clean.startsWith('APP_USR-') && clean.length > 18) {
+    return `${clean.slice(0, 12)}••••${suffix}`;
+  }
+  if (clean.startsWith('TEST-') && clean.length > 15) {
+    return `${clean.slice(0, 9)}••••${suffix}`;
+  }
+  return `${clean.slice(0, 8)}••••${suffix}`;
 }
 
 export function isValidMercadoPagoPaymentId(id: string | number | null | undefined): boolean {
@@ -470,6 +471,7 @@ export interface MercadoPagoCardCreateInput {
   deviceSessionId?: string;
   notificationUrl?: string;
   mode?: 'TESTE' | 'REAL';
+  tokenSlot?: 'TESTE' | 'PRODUÇÃO';
 }
 
 export interface MercadoPagoCardCreateResult {
@@ -695,7 +697,8 @@ export function translateMercadoPagoRejection(statusDetail: string | null | unde
 export function translateMercadoPagoCardApiError(
   statusCode: number,
   payload: unknown,
-  mode?: 'TESTE' | 'REAL'
+  mode?: 'TESTE' | 'REAL',
+  diag?: { tokenSlot?: 'TESTE' | 'PRODUÇÃO'; tokenMasked?: string }
 ): string {
   const rawMsg = extractMpErrorMessage(
     payload,
@@ -703,6 +706,12 @@ export function translateMercadoPagoCardApiError(
   );
   const low = rawMsg.toLowerCase();
   const envLabel = mode === 'REAL' ? 'PRODUÇÃO' : 'TESTE';
+  const slotInfo =
+    diag?.tokenSlot && diag?.tokenMasked
+      ? ` [slot ${diag.tokenSlot}: ${diag.tokenMasked}]`
+      : diag?.tokenSlot
+      ? ` [slot ${diag.tokenSlot}]`
+      : '';
 
   if (
     statusCode === 401 ||
@@ -713,9 +722,9 @@ export function translateMercadoPagoCardApiError(
     low.includes('bad_credentials')
   ) {
     if (low.includes('live credentials') || low.includes('unauthorized use of live')) {
-      return `Credenciais incompatíveis no Mercado Pago (${rawMsg}): há mistura entre credenciais de teste e de produção. Confira Public Key e Access Token de ${envLabel} no ADM.`;
+      return `Credenciais incompatíveis no Mercado Pago (${rawMsg})${slotInfo}: o token usado está sendo reconhecido como credencial de PRODUÇÃO (live) pelo Mercado Pago, que bloqueia cartões/usuários de teste. Confira no ADM se as credenciais do bloco ${envLabel} pertencem a uma conta/credencial de teste válida.`;
     }
-    return `Access Token do Mercado Pago inválido, expirado ou sem permissão em modo ${envLabel} (${rawMsg}). Confira as credenciais em ADM > Configurações > Mercado Pago.`;
+    return `Access Token do Mercado Pago inválido, expirado ou sem permissão em modo ${envLabel} (${rawMsg})${slotInfo}. Confira as credenciais em ADM > Configurações > Mercado Pago.`;
   }
 
   if (
@@ -728,7 +737,7 @@ export function translateMercadoPagoCardApiError(
     low.includes('[3003]') ||
     low.includes('[4023]')
   ) {
-    return `O Mercado Pago recusou o token do cartão (${rawMsg}). Isso ocorre quando a Public Key e o Access Token de ${envLabel} são de aplicativos/contas diferentes ou o token expirou. Confira as credenciais ou tente preencher o cartão novamente.`;
+    return `O Mercado Pago recusou o token do cartão (${rawMsg})${slotInfo}. Isso ocorre quando a Public Key e o Access Token de ${envLabel} são de aplicativos/contas diferentes ou o token expirou. Confira as credenciais ou tente preencher o cartão novamente.`;
   }
 
   if (
@@ -760,7 +769,7 @@ export function translateMercadoPagoCardApiError(
     return `O Mercado Pago recusou o valor informado para o cartão (${rawMsg}).`;
   }
 
-  return `O Mercado Pago recusou o pagamento com cartão (HTTP ${statusCode}): ${rawMsg}`;
+  return `O Mercado Pago recusou o pagamento com cartão (HTTP ${statusCode}): ${rawMsg}${slotInfo}`;
 }
 
 export async function createMercadoPagoCardPayment(
@@ -860,6 +869,9 @@ export async function createMercadoPagoCardPayment(
   const payerEmailDomain = String(input.payerEmail ?? '').includes('@')
     ? String(input.payerEmail).split('@')[1]
     : '';
+  const resolvedTokenSlot: 'TESTE' | 'PRODUÇÃO' =
+    input.tokenSlot ?? (input.mode === 'REAL' ? 'PRODUÇÃO' : 'TESTE');
+  const tokenMasked = maskMercadoPagoToken(token);
 
   if (!response.ok || !data) {
     const mpCauses = Array.isArray(data?.cause)
@@ -874,6 +886,8 @@ export async function createMercadoPagoCardPayment(
       : [];
     console.error('[BTMFood:MP:card/create] Mercado Pago API error', {
       mode: input.mode ?? 'UNKNOWN',
+      tokenSlot: resolvedTokenSlot,
+      tokenMasked,
       httpStatus: response.status,
       mpError: typeof data?.error === 'string' ? data.error : null,
       mpMessage: typeof data?.message === 'string' ? data.message : null,
@@ -886,7 +900,12 @@ export async function createMercadoPagoCardPayment(
       payerEmailDomain,
       externalReference: input.externalReference,
     });
-    throw new Error(translateMercadoPagoCardApiError(response.status, data, input.mode));
+    throw new Error(
+      translateMercadoPagoCardApiError(response.status, data, input.mode, {
+        tokenSlot: resolvedTokenSlot,
+        tokenMasked,
+      })
+    );
   }
 
   const mpId = String(data.id ?? '').trim();

@@ -3660,6 +3660,20 @@ export interface GiftCardBtm {
 
 export type MercadoPagoMode = 'TESTE' | 'REAL';
 
+export interface MercadoPagoCardPaymentDiagnostic {
+  timestamp: string;
+  mode: MercadoPagoMode;
+  tokenSlot: 'TESTE' | 'PRODUÇÃO';
+  tokenDbKey: 'mp_access_token_test_enc' | 'mp_access_token_prod_enc';
+  tokenMasked: string;
+  publicKeySlot: 'TESTE' | 'PRODUÇÃO';
+  publicKeyMasked: string;
+  outcome: 'APROVADO' | 'RECUSADO' | 'PENDENTE' | 'ERRO_API';
+  mpStatus?: string;
+  mpStatusDetail?: string;
+  mpErrorSummary?: string;
+}
+
 export interface MercadoPagoConfigSummary {
   mode: MercadoPagoMode;
   hasTestToken: boolean;
@@ -3682,15 +3696,24 @@ export interface MercadoPagoConfigSummary {
   publicKeysDuplicated: boolean;
   activeTokenReady: boolean;
   activeTokenMasked: string;
+  activeTokenSlot?: 'TESTE' | 'PRODUÇÃO';
+  activeTokenDbKey?: 'mp_access_token_test_enc' | 'mp_access_token_prod_enc';
+  activeTokenAccountType?: 'CONTA_TESTE' | 'CONTA_REAL' | 'DESCONHECIDO';
+  activeTokenUserIdMasked?: string;
   activePublicKeyReady: boolean;
   activePublicKeyMasked: string;
+  activePublicKeySlot?: 'TESTE' | 'PRODUÇÃO';
+  activePublicKeyDbKey?: 'mp_public_key_test' | 'mp_public_key_prod';
   activeEnvironmentLabel: 'TESTE' | 'PRODUÇÃO';
   webhookUrl: string;
+  lastCardPaymentDiagnostic?: MercadoPagoCardPaymentDiagnostic | null;
 }
 
 export interface MercadoPagoPublicConfig {
   mode: MercadoPagoMode;
   publicKey: string;
+  publicKeySlot?: 'TESTE' | 'PRODUÇÃO';
+  publicKeyMasked?: string;
   pixReady: boolean;
   cardReady: boolean;
   configError?: string;
@@ -3748,6 +3771,20 @@ export interface MercadoPagoTestPixResult {
   dateOfExpiration: string | null;
   mode: MercadoPagoMode;
   tokenMasked: string;
+}
+
+export function maskMercadoPagoCredentialDisplay(value: string | null | undefined): string {
+  const clean = String(value ?? '').trim();
+  if (!clean) return '';
+  if (clean.length <= 12) return '••••••••';
+  const suffix = clean.slice(-4);
+  if (clean.startsWith('APP_USR-') && clean.length > 18) {
+    return `${clean.slice(0, 12)}••••${suffix}`;
+  }
+  if (clean.startsWith('TEST-') && clean.length > 15) {
+    return `${clean.slice(0, 9)}••••${suffix}`;
+  }
+  return `${clean.slice(0, 8)}••••${suffix}`;
 }
 
 function hasMercadoPagoCredentialPrefix(clean: string): boolean {

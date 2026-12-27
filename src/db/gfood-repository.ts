@@ -129,6 +129,7 @@ import {
   validateMercadoPagoPublicKeyInput,
   validateMercadoPagoTokenInput,
   validateStrongPassword,
+  type MercadoPagoCardPaymentDiagnostic,
 } from '../types/btm.ts';
 import {
   createAutomaticProductionBackup,
@@ -6749,11 +6750,16 @@ export async function getMercadoPagoRuntimeConfig(): Promise<{
   };
 }
 
+let lastCardPaymentDiagnostic: MercadoPagoCardPaymentDiagnostic | null = null;
+
 export async function getMercadoPagoPublicConfig(): Promise<MercadoPagoPublicConfig> {
   const cfg = await getMercadoPagoRuntimeConfig();
+  const slot: 'TESTE' | 'PRODUÇÃO' = cfg.mode === 'REAL' ? 'PRODUÇÃO' : 'TESTE';
   return {
     mode: cfg.mode,
     publicKey: cfg.activePublicKey,
+    publicKeySlot: slot,
+    publicKeyMasked: maskMercadoPagoToken(cfg.activePublicKey),
     pixReady: Boolean(cfg.activeToken),
     cardReady: Boolean(cfg.activeToken && cfg.activePublicKey),
   };
@@ -6763,6 +6769,28 @@ export async function getMercadoPagoConfigSummary(
   webhookUrl = ''
 ): Promise<MercadoPagoConfigSummary> {
   const cfg = await getMercadoPagoRuntimeConfig();
+  const isProdMode = cfg.mode === 'REAL';
+  const activeTokenSlot: 'TESTE' | 'PRODUÇÃO' = isProdMode ? 'PRODUÇÃO' : 'TESTE';
+  const activeTokenDbKey: 'mp_access_token_test_enc' | 'mp_access_token_prod_enc' = isProdMode
+    ? MP_PROD_TOKEN_CONFIG_KEY
+    : MP_TEST_TOKEN_CONFIG_KEY;
+  const activePublicKeySlot: 'TESTE' | 'PRODUÇÃO' = isProdMode ? 'PRODUÇÃO' : 'TESTE';
+  const activePublicKeyDbKey: 'mp_public_key_test' | 'mp_public_key_prod' = isProdMode
+    ? MP_PROD_PUBLIC_KEY_CONFIG_KEY
+    : MP_TEST_PUBLIC_KEY_CONFIG_KEY;
+
+  let activeTokenAccountType: 'CONTA_TESTE' | 'CONTA_REAL' | 'DESCONHECIDO' = 'DESCONHECIDO';
+  let activeTokenUserIdMasked: string | undefined;
+  if (cfg.activeToken) {
+    const profile = await getMercadoPagoCollectorProfile(cfg.activeToken).catch(() => null);
+    if (profile) {
+      activeTokenAccountType = profile.isTestUser ? 'CONTA_TESTE' : 'CONTA_REAL';
+      if (profile.userId && profile.userId.length >= 4) {
+        activeTokenUserIdMasked = `••••${profile.userId.slice(-4)}`;
+      }
+    }
+  }
+
   return {
     mode: cfg.mode,
     hasTestToken: Boolean(cfg.rawTestToken),
@@ -6785,10 +6813,17 @@ export async function getMercadoPagoConfigSummary(
     publicKeysDuplicated: cfg.publicKeysDuplicated,
     activeTokenReady: Boolean(cfg.activeToken),
     activeTokenMasked: maskMercadoPagoToken(cfg.activeToken),
+    activeTokenSlot,
+    activeTokenDbKey,
+    activeTokenAccountType,
+    activeTokenUserIdMasked,
     activePublicKeyReady: Boolean(cfg.activePublicKey),
     activePublicKeyMasked: maskMercadoPagoToken(cfg.activePublicKey),
-    activeEnvironmentLabel: cfg.mode === 'REAL' ? 'PRODUÇÃO' : 'TESTE',
+    activePublicKeySlot,
+    activePublicKeyDbKey,
+    activeEnvironmentLabel: isProdMode ? 'PRODUÇÃO' : 'TESTE',
     webhookUrl,
+    lastCardPaymentDiagnostic,
   };
 }
 
@@ -7460,6 +7495,12 @@ export async function createDirectMercadoPagoCardForClient(input: {
     accessToken: mpCreds.activeToken,
   });
 
+  const tokenSlot: 'TESTE' | 'PRODUÇÃO' = mpCreds.mode === 'REAL' ? 'PRODUÇÃO' : 'TESTE';
+  const tokenDbKey: 'mp_access_token_test_enc' | 'mp_access_token_prod_enc' =
+    mpCreds.mode === 'REAL' ? MP_PROD_TOKEN_CONFIG_KEY : MP_TEST_TOKEN_CONFIG_KEY;
+  const tokenMasked = maskMercadoPagoToken(mpCreds.activeToken);
+  const publicKeyMasked = maskMercadoPagoToken(mpCreds.activePublicKey);
+
   let mpCard;
   try {
     mpCard = await createMercadoPagoCardPayment({
@@ -7483,12 +7524,37 @@ export async function createDirectMercadoPagoCardForClient(input: {
       deviceSessionId: input.deviceSessionId,
       notificationUrl: input.notificationUrl,
       mode: mpCreds.mode,
+      tokenSlot,
     });
   } catch (err: unknown) {
-    throw new ValidationError(
-      err instanceof Error ? err.message : 'Pagamento recusado no Mercado Pago.'
-    );
+    const errMsg = err instanceof Error ? err.message : 'Pagamento recusado no Mercado Pago.';
+    lastCardPaymentDiagnostic = {
+      timestamp: new Date().toISOString(),
+      mode: mpCreds.mode,
+      tokenSlot,
+      tokenDbKey,
+      tokenMasked,
+      publicKeySlot: tokenSlot,
+      publicKeyMasked,
+      outcome: 'ERRO_API',
+      mpErrorSummary: errMsg.slice(0, 240),
+    };
+    throw new ValidationError(errMsg);
   }
+
+  lastCardPaymentDiagnostic = {
+    timestamp: new Date().toISOString(),
+    mode: mpCreds.mode,
+    tokenSlot,
+    tokenDbKey,
+    tokenMasked,
+    publicKeySlot: tokenSlot,
+    publicKeyMasked,
+    outcome: mpCard.approved ? 'APROVADO' : mpCard.rejected ? 'RECUSADO' : 'PENDENTE',
+    mpStatus: mpCard.status,
+    mpStatusDetail: mpCard.statusDetail || undefined,
+    mpErrorSummary: mpCard.rejected ? mpCard.rejectionMessage.slice(0, 240) : undefined,
+  };
 
   const resolvedFormaPagamento: 'PIX' | 'CARTAO' =
     resolveFormaPagamentoFromMercadoPago(mpCard.paymentTypeId, mpCard.paymentMethodId) ?? 'CARTAO';
