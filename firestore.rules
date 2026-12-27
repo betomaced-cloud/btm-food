@@ -115,13 +115,29 @@ service cloud.firestore {
         request.auth.token.email.lower() == targetEmail.lower();
     }
 
+    function hasClienteScopedEmail(targetEmail) {
+      return isSignedIn() &&
+        'firebase' in request.auth.token &&
+        'sign_in_provider' in request.auth.token.firebase &&
+        request.auth.token.firebase.sign_in_provider == 'password' &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower().matches('^.+\\.cliente@portal\\.btmfood\\.app$') &&
+        targetEmail is string &&
+        targetEmail.size() > 0 &&
+        targetEmail.lower().replace('@', '__').replace('[^a-z0-9._+-]', '_') == request.auth.token.email.lower().split('\\.cliente@portal\\.btmfood\\.app')[0];
+    }
+
     // Ownership checks (cryptographic UID works with or without email verification; admin checks strictly require email_verified == true)
     function isClienteOwner(data) {
       return isSignedIn() && (
         ('uid' in data && data.uid == request.auth.uid) ||
         ('authUid' in data && data.authUid == request.auth.uid) ||
         ('email' in data && hasVerifiedEmail(data.email)) ||
-        ('authEmail' in data && hasVerifiedEmail(data.authEmail))
+        ('authEmail' in data && hasVerifiedEmail(data.authEmail)) ||
+        ('email' in data && hasPasswordAuthEmail(data.email)) ||
+        ('authEmail' in data && hasPasswordAuthEmail(data.authEmail)) ||
+        ('email' in data && hasClienteScopedEmail(data.email))
       );
     }
 
@@ -1100,6 +1116,7 @@ service cloud.firestore {
     match /clientes/{clienteId} {
       allow get: if isValidId(clienteId) && (
         isAdmin() ||
+        (isSignedIn() && resource == null) ||
         isOwnerUid(clienteId) ||
         isClienteOwner(existing())
       );
@@ -1295,6 +1312,7 @@ service cloud.firestore {
     match /pedidos/{pedidoId} {
       allow get: if isValidId(pedidoId) && isSignedIn() && (
         isAdmin() ||
+        resource == null ||
         isPedidoOwningLoja(existing()) ||
         isPedidoOwningCliente(existing()) ||
         isPedidoAssignedEntregador(existing()) ||

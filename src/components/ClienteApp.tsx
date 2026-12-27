@@ -121,7 +121,7 @@ import {
   fetchFreshClienteSaldoFromFirestore,
   isPortalScopedAuthEmail,
 } from '../lib/firestore-api.ts';
-import { auth } from '../lib/firebase.ts';
+import { auth, toFriendlyClientError } from '../lib/firebase.ts';
 import {
   ADMIN_EMAIL_LOCKED_MSG,
   isProtectedAdminEmailAccount,
@@ -3008,10 +3008,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       setShowAddCardForm(false);
       onNotify?.('ok', 'Cartão salvo com segurança no Mercado Pago!');
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível salvar o cartão no Mercado Pago. Confira os dados e tente novamente.';
+      const msg = toFriendlyClientError(
+        err,
+        'Não foi possível salvar o cartão no Mercado Pago. Confira os dados e tente novamente.',
+        'ClienteApp:saveCard'
+      );
       setCardForm((prev) => ({ ...prev, cvv: '' }));
       setCardFormError(msg);
       onNotify?.('err', msg);
@@ -3041,10 +3042,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       }
       onNotify?.('ok', 'Cartão removido da sua carteira.');
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível excluir o cartão agora. Tente novamente.';
+      const msg = toFriendlyClientError(
+        err,
+        'Não foi possível excluir o cartão agora. Tente novamente.',
+        'ClienteApp:removeCard'
+      );
       onNotify?.('err', msg);
     } finally {
       setDeletingCardId(null);
@@ -3938,10 +3940,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           : prev
       );
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Pagamento recusado. Confira os dados do cartão e tente novamente.';
+      const msg = toFriendlyClientError(
+        err,
+        'Não foi possível concluir o pagamento com cartão. Confira os dados ou tente novamente em instantes.',
+        'ClienteApp:orderCardPayment'
+      );
       setOrderCardForm((prev) => ({ ...prev, cvv: '' }));
       setOrderSavedCardCvv('');
       setOrderPaymentModal((prev) =>

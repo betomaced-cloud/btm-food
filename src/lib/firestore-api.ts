@@ -25,8 +25,10 @@ import {
   auth,
   db,
   handleFirestoreError,
+  isFirebaseSdkError,
   OperationType,
 } from './firebase.ts';
+import { compactOrderMpPaymentsForStorage } from './client-error-utils.ts';
 import {
   formatFirebaseAuthError,
   sendFirebaseEmailVerificationLink,
@@ -987,17 +989,52 @@ async function findDocById<T extends { id: number | string }>(
     handleFirestoreError(error, OperationType.GET, `${colName}/${strId}`);
   }
 
-  // Fallback scan (bounded) for docs created with auto-generated IDs
-  const snap = await getDocs(query(collection(db, colName), limit(DEFAULT_READ_LIMIT)));
-  for (const d of snap.docs) {
-    const raw = d.data();
-    if (isSentinelData(d.id, raw)) continue;
-    if (String(raw.id) === strId || d.id === strId) {
-      return {
-        docId: d.id,
-        data: { ...raw, id: raw.id ?? (Number(d.id) || d.id) } as T,
-      };
+  // Fallback scan (bounded) for docs created with auto-generated IDs.
+  // Never run unfiltered collection scans on user-scoped collections (pedidos/clientes)
+  // for non-admin sessions, as Firestore rules restrict list queries to owner-scoped filters.
+  const restrictedUserCols = new Set(['pedidos', 'clientes', 'notificacoes', 'feedbacks', 'chamadosSuporte', 'transacoesSaldo']);
+  if (restrictedUserCols.has(colName)) {
+    const uid = auth.currentUser?.uid?.trim() || '';
+    const email = auth.currentUser?.email?.trim().toLowerCase() || '';
+    const isMainAdm = await isRegisteredAdmInFirestore(uid, email).catch(() => false);
+    if (!isMainAdm) {
+      if (colName === 'pedidos' && uid) {
+        try {
+          const ownedSnap = await getDocs(
+            query(collection(db, 'pedidos'), where('clienteUid', '==', uid), limit(100))
+          );
+          for (const d of ownedSnap.docs) {
+            const raw = d.data();
+            if (isSentinelData(d.id, raw)) continue;
+            if (String(raw.id) === strId || d.id === strId) {
+              return {
+                docId: d.id,
+                data: { ...raw, id: raw.id ?? (Number(d.id) || d.id) } as T,
+              };
+            }
+          }
+        } catch (error) {
+          console.error('[BTMFood:findDocById:pedidos]', error);
+        }
+      }
+      return null;
     }
+  }
+
+  try {
+    const snap = await getDocs(query(collection(db, colName), limit(DEFAULT_READ_LIMIT)));
+    for (const d of snap.docs) {
+      const raw = d.data();
+      if (isSentinelData(d.id, raw)) continue;
+      if (String(raw.id) === strId || d.id === strId) {
+        return {
+          docId: d.id,
+          data: { ...raw, id: raw.id ?? (Number(d.id) || d.id) } as T,
+        };
+      }
+    }
+  } catch (error) {
+    console.error(`[BTMFood:findDocById:${colName}]`, error);
   }
   return null;
 }
@@ -1251,10 +1288,11 @@ export async function upsertConfiguracoesFirestore(
         updatedAt,
       };
       saved.push(record);
+      const shouldReplaceClean = item.chave === ORDER_MP_PAYMENTS_CONFIG_KEY;
       batch.set(
         doc(db, 'configuracoes', docId),
         { ...record, updatedAtServer: serverTimestamp() },
-        { merge: true }
+        shouldReplaceClean ? { merge: false } : { merge: true }
       );
     }
     await batch.commit();
@@ -1900,7 +1938,13 @@ async function readJsonConfigArray<T>(chave: string): Promise<T[]> {
 }
 
 async function saveJsonConfigArray(chave: string, arr: unknown[]): Promise<void> {
-  await upsertConfiguracoesFirestore([{ chave, valor: JSON.stringify(arr) }]);
+  const payloadArr =
+    chave === ORDER_MP_PAYMENTS_CONFIG_KEY
+      ? compactOrderMpPaymentsForStorage(
+          arr as Array<{ status?: string; qrCodeBase64?: string }>
+        )
+      : arr;
+  await upsertConfiguracoesFirestore([{ chave, valor: JSON.stringify(payloadArr) }]);
 }
 
 function generateGiftCode9(): string {
@@ -2052,6 +2096,11 @@ async function resolveCallerAuthContext(forceRefresh = false): Promise<CallerAut
             email
               ? getDocs(
                   query(collection(db, 'clientes'), where('email', '==', email), limit(5))
+                ).catch(() => null)
+              : Promise.resolve(null),
+            email
+              ? getDocs(
+                  query(collection(db, 'clientes'), where('authEmail', '==', email), limit(5))
                 ).catch(() => null)
               : Promise.resolve(null),
           ]).then((snaps) => {
@@ -9731,7 +9780,7 @@ export async function executeFirestoreApi<T = unknown>(
       ).trim(),
       clienteId,
       clienteUid: String(
-        clienteRec?.data.uid || clienteRec?.data.authUid || auth.currentUser?.uid || ''
+        auth.currentUser?.uid || clienteRec?.data.uid || clienteRec?.data.authUid || ''
       ).trim(),
       entregadorId: null,
       disponivelEntregadorApp: false,
@@ -9809,9 +9858,9 @@ export async function executeFirestoreApi<T = unknown>(
     const pedidoRef = doc(db, 'pedidos', String(id));
     const cliRef = clienteRec ? doc(db, 'clientes', clienteRec.docId) : null;
     const resolvedUserUid = String(
-      clienteRec?.data.uid ||
+      auth.currentUser?.uid ||
+        clienteRec?.data.uid ||
         clienteRec?.data.authUid ||
-        auth.currentUser?.uid ||
         ''
     ).trim();
     const userRef = resolvedUserUid ? doc(db, 'users', resolvedUserUid) : null;
@@ -9826,7 +9875,13 @@ export async function executeFirestoreApi<T = unknown>(
       );
     }
 
-    const txOutcome = await runTransaction(db, async (tx) => {
+    let txOutcome: {
+      duplicate: boolean;
+      duplicatePedidoId: number;
+      finalPedido: Pedido;
+    };
+    try {
+      txOutcome = await runTransaction(db, async (tx) => {
       // 1. Todas as leituras primeiro (requisito obrigatório do Firestore)
       const [
         existingPedidoSnap,
@@ -10034,6 +10089,12 @@ export async function executeFirestoreApi<T = unknown>(
         finalPedido,
       };
     });
+    } catch (error) {
+      if (isFirebaseSdkError(error)) {
+        handleFirestoreError(error, OperationType.WRITE, `pedidos/${id}`);
+      }
+      throw error;
+    }
 
     if (txOutcome.duplicate && txOutcome.duplicatePedidoId > 0) {
       const existing = await findDocById<Pedido>('pedidos', txOutcome.duplicatePedidoId);
@@ -10193,9 +10254,10 @@ export async function executeFirestoreApi<T = unknown>(
     if (action === 'pagamento/cartao' && method === 'POST') {
       const callerCard = await resolveCallerAuthContext();
       const ownsOrderForCard =
-        pedido.clienteId !== null &&
-        pedido.clienteId !== undefined &&
-        callerCard.ownedClienteIds.has(Number(pedido.clienteId));
+        (Boolean(callerCard.uid) && String(pedido.clienteUid || '').trim() === callerCard.uid) ||
+        (pedido.clienteId !== null &&
+          pedido.clienteId !== undefined &&
+          callerCard.ownedClienteIds.has(Number(pedido.clienteId)));
       if (!callerCard.authenticated || (!callerCard.isAdm && !ownsOrderForCard)) {
         throw new Error('Acesso negado: apenas o cliente do pedido pode realizar o pagamento.');
       }
@@ -10403,28 +10465,19 @@ export async function executeFirestoreApi<T = unknown>(
       }
 
       const pedidoRef = doc(db, 'pedidos', found.docId);
-      const txResult = await runTransaction(db, async (tx) => {
-        const pSnap = await tx.get(pedidoRef);
-        const fresh = (pSnap.exists() ? pSnap.data() : pedido) as Pedido;
-        if (fresh.status === 'CANCELADO' || fresh.status === 'DEVOLVIDO' || fresh.status === 'NAO_DEVOLVIDO') {
-          throw new Error('Este pedido foi cancelado e não pode mais ser pago.');
-        }
-        if (fresh.pixConfirmado || fresh.status !== 'AGUARDANDO_CONFIRMACAO') {
-          return { transitioned: false, pedido: fresh };
-        }
-        const updatedPedido: Pedido = {
-          ...fresh,
-          formaPagamento: confirmedFormaPagamento,
-          parcelasCartao: confirmedParcelas,
-          status: 'NOVO',
-          pixConfirmado: true,
-          mpPaymentId: mpPaymentIdClean,
-          pagoEm: nowTs,
-          updatedAt: nowTs,
-        };
-        tx.set(
-          pedidoRef,
-          {
+      let txResult: { transitioned: boolean; pedido: Pedido };
+      try {
+        txResult = await runTransaction(db, async (tx) => {
+          const pSnap = await tx.get(pedidoRef);
+          const fresh = (pSnap.exists() ? pSnap.data() : pedido) as Pedido;
+          if (fresh.status === 'CANCELADO' || fresh.status === 'DEVOLVIDO' || fresh.status === 'NAO_DEVOLVIDO') {
+            throw new Error('Este pedido foi cancelado e não pode mais ser pago.');
+          }
+          if (fresh.pixConfirmado || fresh.status !== 'AGUARDANDO_CONFIRMACAO') {
+            return { transitioned: false, pedido: fresh };
+          }
+          const updatedPedido: Pedido = {
+            ...fresh,
             formaPagamento: confirmedFormaPagamento,
             parcelasCartao: confirmedParcelas,
             status: 'NOVO',
@@ -10432,11 +10485,28 @@ export async function executeFirestoreApi<T = unknown>(
             mpPaymentId: mpPaymentIdClean,
             pagoEm: nowTs,
             updatedAt: nowTs,
-          },
-          { merge: true }
-        );
-        return { transitioned: true, pedido: updatedPedido };
-      });
+          };
+          tx.set(
+            pedidoRef,
+            {
+              formaPagamento: confirmedFormaPagamento,
+              parcelasCartao: confirmedParcelas,
+              status: 'NOVO',
+              pixConfirmado: true,
+              mpPaymentId: mpPaymentIdClean,
+              pagoEm: nowTs,
+              updatedAt: nowTs,
+            },
+            { merge: true }
+          );
+          return { transitioned: true, pedido: updatedPedido };
+        });
+      } catch (error) {
+        if (isFirebaseSdkError(error)) {
+          handleFirestoreError(error, OperationType.WRITE, `pedidos/${found.docId}`);
+        }
+        throw error;
+      }
 
       if (txResult.transitioned && callerCard.isAdm) {
         await ensurePedidoCaixaEntradaFirestore(txResult.pedido).catch(() => false);
@@ -10518,34 +10588,25 @@ export async function executeFirestoreApi<T = unknown>(
               confirmedFormaPagamento === 'PIX' ? 1 : pedido.parcelasCartao ?? 1;
             const approvedAt = mpCheck.dateApproved || nowIso();
             const pedidoRef = doc(db, 'pedidos', found.docId);
-            const txRes = await runTransaction(db, async (tx) => {
-              const pSnap = await tx.get(pedidoRef);
-              const fresh = (pSnap.exists() ? pSnap.data() : pedido) as Pedido;
-              if (
-                fresh.status === 'CANCELADO' ||
-                fresh.status === 'DEVOLVIDO' ||
-                fresh.status === 'NAO_DEVOLVIDO'
-              ) {
-                return { transitioned: false, pedido: fresh };
-              }
-              if (fresh.pixConfirmado || fresh.status !== 'AGUARDANDO_CONFIRMACAO') {
-                return { transitioned: false, pedido: fresh };
-              }
-              const resolvedMpId =
-                String(mpCheck.mpPaymentId || payment?.mpPaymentId || '').trim() || null;
-              const updatedPedido: Pedido = {
-                ...fresh,
-                status: 'NOVO',
-                pixConfirmado: true,
-                formaPagamento: confirmedFormaPagamento,
-                parcelasCartao: confirmedParcelas,
-                mpPaymentId: resolvedMpId,
-                pagoEm: approvedAt,
-                updatedAt: approvedAt,
-              };
-              tx.set(
-                pedidoRef,
-                {
+            let txRes: { transitioned: boolean; pedido: Pedido };
+            try {
+              txRes = await runTransaction(db, async (tx) => {
+                const pSnap = await tx.get(pedidoRef);
+                const fresh = (pSnap.exists() ? pSnap.data() : pedido) as Pedido;
+                if (
+                  fresh.status === 'CANCELADO' ||
+                  fresh.status === 'DEVOLVIDO' ||
+                  fresh.status === 'NAO_DEVOLVIDO'
+                ) {
+                  return { transitioned: false, pedido: fresh };
+                }
+                if (fresh.pixConfirmado || fresh.status !== 'AGUARDANDO_CONFIRMACAO') {
+                  return { transitioned: false, pedido: fresh };
+                }
+                const resolvedMpId =
+                  String(mpCheck.mpPaymentId || payment?.mpPaymentId || '').trim() || null;
+                const updatedPedido: Pedido = {
+                  ...fresh,
                   status: 'NOVO',
                   pixConfirmado: true,
                   formaPagamento: confirmedFormaPagamento,
@@ -10553,11 +10614,28 @@ export async function executeFirestoreApi<T = unknown>(
                   mpPaymentId: resolvedMpId,
                   pagoEm: approvedAt,
                   updatedAt: approvedAt,
-                },
-                { merge: true }
-              );
-              return { transitioned: true, pedido: updatedPedido };
-            });
+                };
+                tx.set(
+                  pedidoRef,
+                  {
+                    status: 'NOVO',
+                    pixConfirmado: true,
+                    formaPagamento: confirmedFormaPagamento,
+                    parcelasCartao: confirmedParcelas,
+                    mpPaymentId: resolvedMpId,
+                    pagoEm: approvedAt,
+                    updatedAt: approvedAt,
+                  },
+                  { merge: true }
+                );
+                return { transitioned: true, pedido: updatedPedido };
+              });
+            } catch (error) {
+              if (isFirebaseSdkError(error)) {
+                handleFirestoreError(error, OperationType.WRITE, `pedidos/${found.docId}`);
+              }
+              throw error;
+            }
 
             latestPedido = txRes.pedido;
             approvedNow = txRes.transitioned;

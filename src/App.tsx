@@ -244,7 +244,7 @@ import {
   signOut as firebaseSignOut,
   verifyPasswordResetCode,
 } from 'firebase/auth';
-import { auth } from './lib/firebase.ts';
+import { auth, toFriendlyClientError } from './lib/firebase.ts';
 import {
   ALEGRE_ES_CENTER,
   AppMode,
@@ -2398,8 +2398,11 @@ const BtmfoodWorkspace: React.FC = () => {
         if (successMessage) notify('ok', successMessage);
         return res;
       } catch (err: unknown) {
-        const msg =
-          err instanceof Error ? err.message : 'Erro ao executar operação.';
+        const msg = toFriendlyClientError(
+          err,
+          'Não foi possível concluir esta ação agora. Tente novamente.',
+          'App:runAction'
+        );
         notify('err', msg);
         return undefined;
       } finally {

@@ -172,6 +172,8 @@ export function buildFirestoreErrorInfo(
   };
 }
 
+export { isFirebaseSdkError, toFriendlyClientError } from './client-error-utils.ts';
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
@@ -186,10 +188,10 @@ export function handleFirestoreError(
     rawMsg.includes('permission_denied')
   ) {
     throw new Error(
-      'Sem permissão para salvar estes dados agora. Saia da conta e entre novamente ou fale com o administrador.'
+      'Não foi possível concluir agora por uma falha temporária de permissão na sua sessão. Atualize a página ou entre novamente na sua conta e tente outra vez.'
     );
   }
-  if (rawMsg.includes('quota')) {
+  if (rawMsg.includes('quota') || rawMsg.includes('resource-exhausted')) {
     throw new Error(
       'Limite temporário de uso do servidor atingido. Tente novamente mais tarde.'
     );
