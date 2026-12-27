@@ -113,6 +113,7 @@ import {
   STORE_CATEGORY_PRESETS,
   Socio,
   SocioCidadeRegra,
+  evaluatePedidoTravado,
   formatBRL,
   formatDateTime,
   formatOrderStatusLabel,
@@ -1871,8 +1872,36 @@ export const AdmApp: React.FC<AdmAppProps> = ({
     [data.entregadores, presenceNowMs]
   );
 
+  const stuckOrdersCount = useMemo(() => {
+    const normLocked = lockedCity.trim().toLowerCase();
+    const lojaCityMap = new Map<number, string>();
+    for (const l of data.lojas) {
+      lojaCityMap.set(l.id, (l.cidade || '').toLowerCase());
+    }
+    let count = 0;
+    for (const p of data.pedidos) {
+      if (!evaluatePedidoTravado(p).isTravado) continue;
+      const city = lojaCityMap.get(p.lojaId) || '';
+      if (normLocked && city && !city.includes(normLocked)) continue;
+      count += 1;
+    }
+    return count;
+  }, [data.pedidos, data.lojas, lockedCity]);
+
   return (
-    <div className="min-h-[calc(100dvh-3rem)] bg-[#FFF8F3] text-slate-800 flex flex-col lg:flex-row items-stretch overflow-x-clip">
+    <div className="min-h-[calc(100dvh-3rem)] bg-[#FFF8F3] text-slate-800 flex flex-col items-stretch overflow-x-clip">
+      {/* Rede de Segurança: renderizada UMA ÚNICA VEZ no topo (só aparece quando houver pedido pago travado) */}
+      <AdmStuckOrdersSafetyNet
+        data={data}
+        isMainAdmin={isMainAdmin}
+        admNome={admNome}
+        lockedCity={lockedCity}
+        apiFetch={apiFetch}
+        onRefresh={onRefresh}
+        onNotify={onNotify}
+        enableSideEffects={true}
+      />
+
       {/* Mobile-Only Clean Tabs Hub (< lg): só as abas; ao clicar abre a tela inteira */}
       {!mobileTabOpen && (
         <div className="lg:hidden relative flex-1 w-full p-3.5 sm:p-5 overflow-hidden">
@@ -1937,17 +1966,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               </span>
             </div>
           )}
-
-          <AdmStuckOrdersSafetyNet
-            data={data}
-            isMainAdmin={isMainAdmin}
-            admNome={admNome}
-            lockedCity={lockedCity}
-            apiFetch={apiFetch}
-            onRefresh={onRefresh}
-            onNotify={onNotify}
-            enableSideEffects={false}
-          />
 
           <nav
             aria-label="Abas do ADM"
@@ -2085,6 +2103,27 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             );
           })}
         </nav>
+
+        {/* Selo discreto da Rede de Segurança apenas dentro do Menu ADM */}
+        <div className="px-3.5 py-2.5 border-t border-white/20 flex items-center justify-between gap-2 text-[11px]">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-white/90 truncate">
+            {stuckOrdersCount > 0 ? (
+              <ShieldAlert className="w-3.5 h-3.5 text-yellow-200 shrink-0" />
+            ) : (
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-200 shrink-0" />
+            )}
+            <span className="truncate">Rede de Segurança</span>
+          </span>
+          {stuckOrdersCount > 0 ? (
+            <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-black leading-none shrink-0">
+              {stuckOrdersCount} travado{stuckOrdersCount > 1 ? 's' : ''}
+            </span>
+          ) : (
+            <span className="text-[10px] font-bold text-emerald-100 shrink-0">
+              OK
+            </span>
+          )}
+        </div>
       </aside>
 
       {/* Main Content Area — usa toda a largura da tela quando o menu está fechado */}
@@ -2183,24 +2222,6 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               </span>
             </div>
           </div>
-        </div>
-        <div
-          className={
-            marketingHubOpen && allowedMarketingTabs.length > 0
-              ? 'px-4 pt-3 sm:px-6'
-              : ''
-          }
-        >
-          <AdmStuckOrdersSafetyNet
-            data={data}
-            isMainAdmin={isMainAdmin}
-            admNome={admNome}
-            lockedCity={lockedCity}
-            apiFetch={apiFetch}
-            onRefresh={onRefresh}
-            onNotify={onNotify}
-            enableSideEffects={true}
-          />
         </div>
         {isSocio && lockedCity && (
           <div
@@ -5728,6 +5749,10 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             maintenanceConfig={maintenanceConfig}
             onMaintenanceConfigChange={onMaintenanceConfigChange}
             onNotify={onNotify}
+            isMainAdmin={isMainAdmin}
+            pedidos={data.pedidos}
+            apiFetch={apiFetch}
+            onRefresh={onRefresh}
           />
         )}
       </section>

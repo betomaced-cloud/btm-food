@@ -1,16 +1,21 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  BellRing,
   CheckCircle2,
+  ChevronDown,
+  FlaskConical,
   Globe,
   MapPin,
+  Motorbike,
   Pencil,
   Search,
   Settings,
+  Trash2,
   Wrench,
   X,
 } from 'lucide-react';
-import type { Loja } from '../types/btm.ts';
+import type { Loja, Pedido } from '../types/btm.ts';
 import {
   DEFAULT_CITY_MAINTENANCE_MESSAGE,
   DEFAULT_GLOBAL_MAINTENANCE_MESSAGE,
@@ -26,6 +31,10 @@ export interface AdmAjustesTabProps {
   maintenanceConfig: MaintenanceConfig;
   onMaintenanceConfigChange: (next: MaintenanceConfig) => void;
   onNotify: (type: 'ok' | 'err', text: string) => void;
+  isMainAdmin?: boolean;
+  pedidos?: Pedido[];
+  apiFetch?: <T>(url: string, options?: RequestInit) => Promise<T>;
+  onRefresh?: () => Promise<void>;
 }
 
 type MaintenanceActionTarget =
@@ -64,10 +73,78 @@ export const AdmAjustesTab: React.FC<AdmAjustesTabProps> = ({
   maintenanceConfig,
   onMaintenanceConfigChange,
   onNotify,
+  isMainAdmin = false,
+  pedidos = [],
+  apiFetch,
+  onRefresh,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [saving, setSaving] = useState(false);
   const [modalState, setModalState] = useState<PendingModalState | null>(null);
+  const [testsOpen, setTestsOpen] = useState(false);
+  const [simBusy, setSimBusy] = useState(false);
+
+  const simulationOrdersCount = useMemo(
+    () =>
+      pedidos.filter(
+        (p) =>
+          Boolean(p.isSimulacaoTeste) ||
+          String(p.mpPaymentId ?? '').startsWith('SIM_TEST_')
+      ).length,
+    [pedidos]
+  );
+
+  const handleCreateSimulation = async (
+    tipo: 'LOJA_NAO_ACEITOU_10MIN' | 'SEM_ENTREGADOR_15MIN'
+  ) => {
+    if (!isMainAdmin || !apiFetch || simBusy) return;
+    setSimBusy(true);
+    try {
+      const res = await apiFetch<{ pedido: Pedido }>('/api/adm/pedidos-travados/simular', {
+        method: 'POST',
+        body: JSON.stringify({ tipo }),
+      });
+      onNotify(
+        'ok',
+        `Simulação #${res.pedido.id} criada (${
+          tipo === 'LOJA_NAO_ACEITOU_10MIN' ? 'Loja >10min' : 'Sem entregador >15min'
+        }) sem dinheiro real.`
+      );
+      if (onRefresh) await onRefresh();
+    } catch (err: unknown) {
+      onNotify(
+        'err',
+        err instanceof Error ? err.message : 'Erro ao criar simulação de pedido travado.'
+      );
+    } finally {
+      setSimBusy(false);
+    }
+  };
+
+  const handleClearSimulations = async () => {
+    if (!isMainAdmin || !apiFetch || simBusy) return;
+    setSimBusy(true);
+    try {
+      const res = await apiFetch<{ removedCount: number }>(
+        '/api/adm/pedidos-travados/limpar-simulacoes',
+        { method: 'POST', body: JSON.stringify({}) }
+      );
+      onNotify(
+        'ok',
+        res.removedCount > 0
+          ? `${res.removedCount} simulação(ões) de teste removida(s) da tela.`
+          : 'Nenhuma simulação de teste encontrada.'
+      );
+      if (onRefresh) await onRefresh();
+    } catch (err: unknown) {
+      onNotify(
+        'err',
+        err instanceof Error ? err.message : 'Erro ao remover simulações de teste.'
+      );
+    } finally {
+      setSimBusy(false);
+    }
+  };
 
   const regionGroups = useMemo(
     () => buildActiveRegionGroups(lojas, maintenanceConfig),
@@ -712,6 +789,82 @@ export const AdmAjustesTab: React.FC<AdmAjustesTabProps> = ({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Testes (Rede de Segurança) — recolhido por padrão dentro de Ajustes/Configurações */}
+      {isMainAdmin && apiFetch && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setTestsOpen((v) => !v)}
+            className="w-full px-4 py-3.5 sm:px-5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-orange-50 text-[#FF6A00] flex items-center justify-center shrink-0">
+                <FlaskConical className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Testes · Rede de Segurança
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Simular ou limpar pedidos travados fictícios (sem dinheiro real)
+                  {simulationOrdersCount > 0
+                    ? ` · ${simulationOrdersCount} simulação(ões) ativa(s)`
+                    : ''}
+                </p>
+              </div>
+            </div>
+            <ChevronDown
+              className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${
+                testsOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {testsOpen && (
+            <div className="px-4 pb-4 sm:px-5 sm:pb-5 pt-2 border-t border-slate-100 space-y-3">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Cria um pedido pago fictício atrasado para validar o alerta no topo do painel, atribuição manual e reembolso sem movimentar dinheiro real.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={simBusy}
+                  onClick={() => void handleCreateSimulation('LOJA_NAO_ACEITOU_10MIN')}
+                  className="h-9 px-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <BellRing className="w-3.5 h-3.5" />
+                  <span>
+                    {simBusy ? 'Processando...' : 'Simular: Loja não aceitou (>10 min)'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={simBusy}
+                  onClick={() => void handleCreateSimulation('SEM_ENTREGADOR_15MIN')}
+                  className="h-9 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Motorbike className="w-3.5 h-3.5" />
+                  <span>
+                    {simBusy ? 'Processando...' : 'Simular: Sem entregador (>15 min)'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={simBusy || simulationOrdersCount === 0}
+                  onClick={() => void handleClearSimulations()}
+                  className="h-9 px-3.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>
+                    Remover simulações ({simulationOrdersCount})
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

@@ -1,18 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  BellRing,
   CheckCircle2,
   Clock,
-  FlaskConical,
   MessageCircle,
   Motorbike,
   Phone,
-  RefreshCw,
   RotateCcw,
   ShieldAlert,
-  ShieldCheck,
   Store,
+  Trash2,
   User,
   Volume2,
 } from 'lucide-react';
@@ -77,12 +74,11 @@ export const AdmStuckOrdersSafetyNet: React.FC<AdmStuckOrdersSafetyNetProps> = (
   const [confirmRefundId, setConfirmRefundId] = useState<number | null>(null);
   const [actionBusyId, setActionBusyId] = useState<number | null>(null);
   const [errorByOrder, setErrorByOrder] = useState<Record<number, string>>({});
-  const [simulating, setSimulating] = useState<boolean>(false);
-  const [showSimMenu, setShowSimMenu] = useState<boolean>(false);
   const [soundMuted, setSoundMuted] = useState<boolean>(false);
 
   const alertedOrderIdsRef = useRef<Set<number>>(new Set());
   const lastSyncMsRef = useRef<number>(0);
+  const legacySimCleanupRanRef = useRef<boolean>(false);
 
   // Atualiza cronômetro de tempo parado a cada 15 segundos
   useEffect(() => {
@@ -145,14 +141,37 @@ export const AdmStuckOrdersSafetyNet: React.FC<AdmStuckOrdersSafetyNetProps> = (
     return list.sort((a, b) => b.evalInfo.minutosParado - a.evalInfo.minutosParado);
   }, [data.pedidos, nowMs, lojasById, clientesById, lockedCity]);
 
-  const recentRefundedOrders = useMemo<Pedido[]>(() => {
-    return data.pedidos
-      .filter((p) => p.status === 'REEMBOLSADO')
-      .sort((a, b) => Date.parse(b.reembolsadoEm || b.updatedAt) - Date.parse(a.reembolsadoEm || a.updatedAt))
-      .slice(0, 3);
-  }, [data.pedidos]);
-
   const lastMpRefundSyncRef = useRef<number>(0);
+
+  // Limpeza automática única de pedido fictício de simulação anterior que tenha ficado travado na tela
+  useEffect(() => {
+    if (!enableSideEffects || !isMainAdmin || legacySimCleanupRanRef.current) return;
+    const hasLegacySim = stuckOrders.some(
+      (entry) =>
+        Boolean(entry.pedido.isSimulacaoTeste) ||
+        String(entry.pedido.mpPaymentId ?? '').startsWith('SIM_TEST_')
+    );
+    if (!hasLegacySim) return;
+    try {
+      if (window.localStorage.getItem('btm_cleaned_legacy_sim_stuck_v1') === '1') {
+        return;
+      }
+      window.localStorage.setItem('btm_cleaned_legacy_sim_stuck_v1', '1');
+    } catch {
+      // ignora se localStorage estiver indisponível
+    }
+    legacySimCleanupRanRef.current = true;
+    void apiFetch<{ removedCount?: number }>('/api/adm/pedidos-travados/limpar-simulacoes', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    })
+      .then((res) => {
+        if (res && Number(res.removedCount) > 0) {
+          return onRefresh();
+        }
+      })
+      .catch(() => {});
+  }, [enableSideEffects, isMainAdmin, stuckOrders, apiFetch, onRefresh]);
 
   // Persiste flag pedidoTravado no Firestore automaticamente quando detectado pelo ADM
   useEffect(() => {
@@ -328,110 +347,70 @@ export const AdmStuckOrdersSafetyNet: React.FC<AdmStuckOrdersSafetyNetProps> = (
     }
   };
 
-  const handleSimulateStuckOrder = async (
-    tipo: 'LOJA_NAO_ACEITOU_10MIN' | 'SEM_ENTREGADOR_15MIN'
-  ) => {
+  const handleRemoveSimulation = async (pedidoId: number) => {
     if (!isMainAdmin) return;
-    setSimulating(true);
+    setActionBusyId(pedidoId);
+    setErrorByOrder((prev) => ({ ...prev, [pedidoId]: '' }));
     try {
-      const res = await apiFetch<{ pedido: Pedido }>('/api/adm/pedidos-travados/simular', {
+      await apiFetch('/api/adm/pedidos-travados/limpar-simulacoes', {
         method: 'POST',
-        body: JSON.stringify({ tipo }),
+        body: JSON.stringify({ pedidoId }),
       });
-      setShowSimMenu(false);
-      onNotify(
-        'ok',
-        `Simulação #${res.pedido.id} criada (${
-          tipo === 'LOJA_NAO_ACEITOU_10MIN' ? 'Loja >10min' : 'Sem entregador >15min'
-        }) sem dinheiro real.`
-      );
+      onNotify('ok', `Simulação de teste #${pedidoId} removida.`);
       await onRefresh();
     } catch (err: unknown) {
-      onNotify(
-        'err',
-        err instanceof Error ? err.message : 'Erro ao criar simulação de pedido travado.'
-      );
+      const msg = err instanceof Error ? err.message : 'Erro ao remover simulação.';
+      setErrorByOrder((prev) => ({ ...prev, [pedidoId]: msg }));
+      onNotify('err', msg);
     } finally {
-      setSimulating(false);
+      setActionBusyId(null);
     }
   };
 
-  return (
-    <div className="relative z-10 space-y-2.5">
-      {stuckOrders.length > 0 ? (
-        <div
-          role="alert"
-          className="rounded-2xl border-2 border-red-600 bg-red-50 shadow-lg overflow-hidden"
-        >
-          {/* Cabeçalho vermelho de alerta crítico */}
-          <div className="bg-red-600 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0 animate-pulse">
-                <ShieldAlert className="w-5 h-5 text-white" />
-              </span>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-sm sm:text-base font-black tracking-tight">
-                    REDE DE SEGURANÇA: PEDIDOS PAGOS TRAVADOS
-                  </h2>
-                  <span className="px-2 py-0.5 rounded-full bg-white text-red-700 text-xs font-black">
-                    {stuckOrders.length} travado{stuckOrders.length > 1 ? 's' : ''}
-                  </span>
-                </div>
-                <p className="text-[11px] sm:text-xs text-red-100 font-medium">
-                  Pedidos pagos parados há mais de 10 min na loja ou 15 min sem entregador. Resolva ou reembolse sem excluir o pedido.
-                </p>
-              </div>
-            </div>
+  // Sem pedido pago travado: não exibe faixa nenhuma na tela (a detecção e sincronização acima continuam ativas em segundo plano)
+  if (stuckOrders.length === 0) {
+    return null;
+  }
 
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setSoundMuted((v) => !v)}
-                className="h-8 px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                title={soundMuted ? 'Reativar som de alerta' : 'Silenciar som de alerta'}
-              >
-                <Volume2 className="w-3.5 h-3.5" />
-                <span>{soundMuted ? 'Som mudo' : 'Alerta sonoro'}</span>
-              </button>
-              {isMainAdmin && (
-                <button
-                  type="button"
-                  onClick={() => setShowSimMenu((v) => !v)}
-                  className="h-8 px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <FlaskConical className="w-3.5 h-3.5" />
-                  <span>Simular teste</span>
-                </button>
-              )}
+  return (
+    <div className="relative z-20 px-3 pt-3 sm:px-5 lg:px-6">
+      <div
+        role="alert"
+        className="rounded-2xl border-2 border-red-600 bg-red-50 shadow-lg overflow-hidden"
+      >
+        {/* Cabeçalho vermelho de alerta crítico */}
+        <div className="bg-red-600 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0 animate-pulse">
+              <ShieldAlert className="w-5 h-5 text-white" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm sm:text-base font-black tracking-tight">
+                  REDE DE SEGURANÇA: PEDIDOS PAGOS TRAVADOS
+                </h2>
+                <span className="px-2 py-0.5 rounded-full bg-white text-red-700 text-xs font-black">
+                  {stuckOrders.length} travado{stuckOrders.length > 1 ? 's' : ''}
+                </span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-red-100 font-medium">
+                Pedidos pagos parados há mais de 10 min na loja ou 15 min sem entregador. Resolva ou reembolse sem excluir o pedido.
+              </p>
             </div>
           </div>
 
-          {showSimMenu && isMainAdmin && (
-            <div className="px-4 py-2.5 bg-red-100/80 border-b border-red-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-red-900">
-                Criar simulação de pedido pago travado (sem dinheiro real):
-              </span>
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  disabled={simulating}
-                  onClick={() => void handleSimulateStuckOrder('LOJA_NAO_ACEITOU_10MIN')}
-                  className="h-8 px-3 rounded-lg bg-red-700 hover:bg-red-800 text-white font-extrabold text-[11px] cursor-pointer disabled:opacity-50"
-                >
-                  {simulating ? 'Criando...' : 'Simular: Loja não aceitou (>10 min)'}
-                </button>
-                <button
-                  type="button"
-                  disabled={simulating}
-                  onClick={() => void handleSimulateStuckOrder('SEM_ENTREGADOR_15MIN')}
-                  className="h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-[11px] cursor-pointer disabled:opacity-50"
-                >
-                  {simulating ? 'Criando...' : 'Simular: Sem entregador (>15 min)'}
-                </button>
-              </div>
-            </div>
-          )}
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setSoundMuted((v) => !v)}
+              className="h-8 px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+              title={soundMuted ? 'Reativar som de alerta' : 'Silenciar som de alerta'}
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              <span>{soundMuted ? 'Som mudo' : 'Alerta sonoro'}</span>
+            </button>
+          </div>
+        </div>
 
           {/* Lista de pedidos travados */}
           <div className="p-3 sm:p-4 space-y-3">
@@ -621,6 +600,18 @@ export const AdmStuckOrdersSafetyNet: React.FC<AdmStuckOrdersSafetyNetProps> = (
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           <span>Marcar como resolvido</span>
                         </button>
+
+                        {(p.isSimulacaoTeste || String(p.mpPaymentId ?? '').startsWith('SIM_TEST_')) && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleRemoveSimulation(p.id)}
+                            className="h-9 px-3 rounded-lg bg-purple-700 hover:bg-purple-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Remover simulação</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   ) : (
@@ -633,81 +624,6 @@ export const AdmStuckOrdersSafetyNet: React.FC<AdmStuckOrdersSafetyNetProps> = (
             })}
           </div>
         </div>
-      ) : (
-        /* Barra compacta quando não há pedidos travados — permite testar via simulação sem dinheiro real */
-        isMainAdmin && (
-          <div className="rounded-xl border border-emerald-200 bg-white px-3.5 py-2 shadow-2xs flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 min-w-0">
-              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span className="font-extrabold text-slate-800">
-                Rede de Segurança ativa:
-              </span>
-              <span className="text-emerald-700 font-bold">
-                0 pedidos pagos travados
-              </span>
-              {recentRefundedOrders.length > 0 && (
-                <span className="hidden sm:inline text-slate-500 font-medium">
-                  · Último reembolso: #{recentRefundedOrders[0].id} (
-                  {formatBRL(
-                    recentRefundedOrders[0].reembolsoValor ||
-                      recentRefundedOrders[0].valorTotal
-                  )}
-                  )
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setShowSimMenu((v) => !v)}
-                className="h-7 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <FlaskConical className="w-3.5 h-3.5 text-[#FF6A00]" />
-                <span>Simular pedido travado (teste)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setNowMs(Date.now());
-                  void onRefresh();
-                }}
-                className="h-7 w-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 inline-flex items-center justify-center cursor-pointer"
-                title="Verificar agora"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {showSimMenu && (
-              <div className="w-full pt-2 mt-1 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] text-slate-600 font-semibold">
-                  Cria um pedido pago fictício atrasado para testar o alerta, atribuição e reembolso sem dinheiro real:
-                </span>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <button
-                    type="button"
-                    disabled={simulating}
-                    onClick={() => void handleSimulateStuckOrder('LOJA_NAO_ACEITOU_10MIN')}
-                    className="h-8 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                  >
-                    <BellRing className="w-3.5 h-3.5" />
-                    <span>{simulating ? 'Criando...' : 'Simular: Loja não aceitou (>10 min)'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={simulating}
-                    onClick={() => void handleSimulateStuckOrder('SEM_ENTREGADOR_15MIN')}
-                    className="h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                  >
-                    <Motorbike className="w-3.5 h-3.5" />
-                    <span>{simulating ? 'Criando...' : 'Simular: Sem entregador (>15 min)'}</span>
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )
-      )}
     </div>
   );
 };

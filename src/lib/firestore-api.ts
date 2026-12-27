@@ -3266,6 +3266,36 @@ export async function executeFirestoreApi<T = unknown>(
     return { pedido: simPedido } as T;
   }
 
+  // Rede de Segurança ADM: remover pedidos fictícios de simulação de teste (nunca exclui pedidos reais)
+  if (pathname === '/api/adm/pedidos-travados/limpar-simulacoes' && method === 'POST') {
+    await requireAdmCaller('Apenas o ADM pode remover simulações de teste.');
+    const targetIdRaw = body.pedidoId !== undefined ? Number(body.pedidoId) : null;
+    const allPedidos = await listCollection<Pedido>('pedidos', 500);
+    const removedIds: number[] = [];
+
+    for (const p of allPedidos) {
+      const isSim =
+        Boolean(p.isSimulacaoTeste) || String(p.mpPaymentId ?? '').startsWith('SIM_TEST_');
+      if (!isSim) continue;
+      if (targetIdRaw && Number.isInteger(targetIdRaw) && p.id !== targetIdRaw) continue;
+      const foundDoc = await findDocById<Pedido>('pedidos', p.id).catch(() => null);
+      if (!foundDoc) continue;
+      await deleteDoc(doc(db, 'pedidos', foundDoc.docId));
+      removedIds.push(p.id);
+    }
+
+    if (removedIds.length > 0) {
+      await appendRegistro(
+        'SIMULACAO_PEDIDO_TRAVADO_REMOVIDA',
+        `ADM removeu ${removedIds.length} pedido(s) de simulação teste (${removedIds
+          .map((id) => `#${id}`)
+          .join(', ')}).`
+      ).catch(() => {});
+    }
+
+    return { removedIds, removedCount: removedIds.length } as T;
+  }
+
   // Rede de Segurança ADM: atribuir entregador manualmente a um pedido travado
   const admAssignDriverMatch = pathname.match(/^\/api\/adm\/pedidos\/(\d+)\/atribuir-entregador$/);
   if (admAssignDriverMatch && method === 'POST') {
