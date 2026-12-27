@@ -6633,13 +6633,30 @@ export async function getMercadoPagoRuntimeConfig(): Promise<{
   const dbTest = encTest ? (decryptAdmSecret(encTest) ?? '').trim() : '';
   const dbProd = encProd ? (decryptAdmSecret(encProd) ?? '').trim() : '';
 
-  const rawTestToken = dbTest || String(process.env.MERCADOPAGO_ACCESS_TOKEN_TEST ?? '').trim();
-  const rawProdToken = dbProd || String(process.env.MERCADOPAGO_ACCESS_TOKEN_PROD ?? '').trim();
+  const envTestToken = String(process.env.MERCADOPAGO_ACCESS_TOKEN_TEST ?? '').trim();
+  const envProdToken = String(process.env.MERCADOPAGO_ACCESS_TOKEN_PROD ?? '').trim();
+  const envTestPubKey = String(process.env.MERCADOPAGO_PUBLIC_KEY_TEST ?? '').trim();
+  const envProdPubKey = String(process.env.MERCADOPAGO_PUBLIC_KEY_PROD ?? '').trim();
+
+  // Se o registro já existe no banco (inclusive '' após clicar em Limpar), respeita o banco e não ressuscita variável de ambiente.
+  // Só usa variável de ambiente se nunca foi salvo no banco E tiver o prefixo correto do respectivo ambiente.
+  const rawTestToken =
+    encTest !== null ? dbTest : isMercadoPagoTestToken(envTestToken) ? envTestToken : '';
+  const rawProdToken =
+    encProd !== null ? dbProd : isMercadoPagoProdToken(envProdToken) ? envProdToken : '';
 
   const rawTestPublicKey =
-    (dbPubTest ?? '').trim() || String(process.env.MERCADOPAGO_PUBLIC_KEY_TEST ?? '').trim();
+    dbPubTest !== null
+      ? dbPubTest.trim()
+      : isMercadoPagoTestToken(envTestPubKey)
+      ? envTestPubKey
+      : '';
   const rawProdPublicKey =
-    (dbPubProd ?? '').trim() || String(process.env.MERCADOPAGO_PUBLIC_KEY_PROD ?? '').trim();
+    dbPubProd !== null
+      ? dbPubProd.trim()
+      : isMercadoPagoProdToken(envProdPubKey)
+      ? envProdPubKey
+      : '';
 
   const tokensDuplicated = Boolean(rawTestToken && rawProdToken && rawTestToken === rawProdToken);
   const publicKeysDuplicated = Boolean(

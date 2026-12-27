@@ -571,46 +571,46 @@ export const AdmApp: React.FC<AdmAppProps> = ({
   const [mpConfig, setMpConfig] = useState<MercadoPagoConfigSummary | null>(null);
   const [mpLoading, setMpLoading] = useState(false);
   const [mpSaving, setMpSaving] = useState(false);
-  const [mpTestTokenInput, setMpTestTokenInput] = useState('');
-  const [mpProdTokenInput, setMpProdTokenInput] = useState('');
-  const [mpTestPublicKeyInput, setMpTestPublicKeyInput] = useState('');
-  const [mpProdPublicKeyInput, setMpProdPublicKeyInput] = useState('');
-  const [showMpTestToken, setShowMpTestToken] = useState(false);
-  const [showMpProdToken, setShowMpProdToken] = useState(false);
+  const [accessTokenProducao, setAccessTokenProducao] = useState('');
+  const [accessTokenTeste, setAccessTokenTeste] = useState('');
+  const [publicKeyProducao, setPublicKeyProducao] = useState('');
+  const [publicKeyTeste, setPublicKeyTeste] = useState('');
+  const [showAccessTokenProducao, setShowAccessTokenProducao] = useState(false);
+  const [showAccessTokenTeste, setShowAccessTokenTeste] = useState(false);
   const [mpTestPixValor, setMpTestPixValor] = useState('1.00');
   const [mpTestPixBusy, setMpTestPixBusy] = useState(false);
   const [mpTestPixError, setMpTestPixError] = useState<string | null>(null);
   const [mpTestPixResult, setMpTestPixResult] = useState<MercadoPagoTestPixResult | null>(null);
 
   const mpTestInputError = useMemo(
-    () => validateMercadoPagoTokenInput('TESTE', mpTestTokenInput),
-    [mpTestTokenInput]
+    () => validateMercadoPagoTokenInput('TESTE', accessTokenTeste),
+    [accessTokenTeste]
   );
   const mpProdInputError = useMemo(
-    () => validateMercadoPagoTokenInput('REAL', mpProdTokenInput),
-    [mpProdTokenInput]
+    () => validateMercadoPagoTokenInput('REAL', accessTokenProducao),
+    [accessTokenProducao]
   );
   const mpTestPubKeyInputError = useMemo(
-    () => validateMercadoPagoPublicKeyInput('TESTE', mpTestPublicKeyInput),
-    [mpTestPublicKeyInput]
+    () => validateMercadoPagoPublicKeyInput('TESTE', publicKeyTeste),
+    [publicKeyTeste]
   );
   const mpProdPubKeyInputError = useMemo(
-    () => validateMercadoPagoPublicKeyInput('REAL', mpProdPublicKeyInput),
-    [mpProdPublicKeyInput]
+    () => validateMercadoPagoPublicKeyInput('REAL', publicKeyProducao),
+    [publicKeyProducao]
   );
   const mpDuplicateInputError = useMemo(() => {
-    const t = mpTestTokenInput.trim();
-    const p = mpProdTokenInput.trim();
+    const t = accessTokenTeste.trim();
+    const p = accessTokenProducao.trim();
     if (t && p && t === p) {
       return 'Não é permitido salvar o mesmo Access Token nos campos de TESTE e PRODUÇÃO.';
     }
-    const pt = mpTestPublicKeyInput.trim();
-    const pp = mpProdPublicKeyInput.trim();
+    const pt = publicKeyTeste.trim();
+    const pp = publicKeyProducao.trim();
     if (pt && pp && pt === pp) {
       return 'Não é permitido salvar a mesma Public Key nos campos de TESTE e PRODUÇÃO.';
     }
     return null;
-  }, [mpTestTokenInput, mpProdTokenInput, mpTestPublicKeyInput, mpProdPublicKeyInput]);
+  }, [accessTokenTeste, accessTokenProducao, publicKeyTeste, publicKeyProducao]);
 
   const loadMercadoPagoConfig = useCallback(async () => {
     if (!isMainAdmin) return;
@@ -665,30 +665,43 @@ export const AdmApp: React.FC<AdmAppProps> = ({
         }
       }
 
+      const prodTokenToSend = isModeOrClearOnly
+        ? undefined
+        : accessTokenProducao.trim() || undefined;
+      const testTokenToSend = isModeOrClearOnly
+        ? undefined
+        : accessTokenTeste.trim() || undefined;
+      const prodPublicKeyToSend = isModeOrClearOnly
+        ? undefined
+        : publicKeyProducao.trim() || undefined;
+      const testPublicKeyToSend = isModeOrClearOnly
+        ? undefined
+        : publicKeyTeste.trim() || undefined;
+
       setMpSaving(true);
       try {
         const res = await apiFetch<MercadoPagoConfigSummary>('/api/adm/mercadopago/config', {
           method: 'POST',
           body: JSON.stringify({
             mode: opts?.mode ?? mpConfig?.mode ?? 'TESTE',
-            testToken: isModeOrClearOnly ? undefined : mpTestTokenInput.trim() || undefined,
-            prodToken: isModeOrClearOnly ? undefined : mpProdTokenInput.trim() || undefined,
+            prodToken: prodTokenToSend,
+            testToken: testTokenToSend,
+            prodPublicKey: prodPublicKeyToSend,
+            testPublicKey: testPublicKeyToSend,
             clearTestToken: opts?.clearTestToken,
             clearProdToken: opts?.clearProdToken,
-            testPublicKey: isModeOrClearOnly ? undefined : mpTestPublicKeyInput.trim() || undefined,
-            prodPublicKey: isModeOrClearOnly ? undefined : mpProdPublicKeyInput.trim() || undefined,
             clearTestPublicKey: opts?.clearTestPublicKey,
             clearProdPublicKey: opts?.clearProdPublicKey,
           }),
         });
         setMpConfig(res);
         if (!isModeOrClearOnly) {
-          if (mpTestTokenInput.trim()) setMpTestTokenInput('');
-          if (mpProdTokenInput.trim()) setMpProdTokenInput('');
-          if (mpTestPublicKeyInput.trim()) setMpTestPublicKeyInput('');
-          if (mpProdPublicKeyInput.trim()) setMpProdPublicKeyInput('');
+          if (prodTokenToSend) setAccessTokenProducao('');
+          if (testTokenToSend) setAccessTokenTeste('');
+          if (prodPublicKeyToSend) setPublicKeyProducao('');
+          if (testPublicKeyToSend) setPublicKeyTeste('');
         }
-        if (opts?.clearTestToken) {
+        if (opts?.clearTestToken || opts?.clearProdToken) {
           setMpTestPixResult(null);
           setMpTestPixError(null);
         }
@@ -719,20 +732,20 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       }
     },
     [
+      accessTokenProducao,
+      accessTokenTeste,
       apiFetch,
       isMainAdmin,
       mpConfig?.mode,
       mpDuplicateInputError,
       mpProdInputError,
       mpProdPubKeyInputError,
-      mpProdPublicKeyInput,
-      mpProdTokenInput,
       mpTestInputError,
       mpTestPubKeyInputError,
-      mpTestPublicKeyInput,
-      mpTestTokenInput,
       onNotify,
       onRefresh,
+      publicKeyProducao,
+      publicKeyTeste,
     ]
   );
 
@@ -4936,6 +4949,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                       <p className="text-xs text-slate-500">Carregando configuração do Mercado Pago...</p>
                     ) : (
                       <form
+                        autoComplete="off"
                         onSubmit={(e) => {
                           e.preventDefault();
                           void handleSaveMercadoPago();
@@ -4984,20 +4998,23 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                             }`}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <label className="text-xs font-extrabold text-slate-900">
+                              <label
+                                htmlFor="mp-access-token-producao"
+                                className="text-xs font-extrabold text-slate-900"
+                              >
                                 1. Access Token PRODUÇÃO (APP_USR-)
                               </label>
-                              {(mpConfig?.hasProdToken || mpProdTokenInput) && (
+                              {(mpConfig?.hasProdToken || accessTokenProducao) && (
                                 <button
                                   type="button"
                                   disabled={mpSaving}
                                   onClick={() => {
-                                    setMpProdTokenInput('');
+                                    setAccessTokenProducao('');
                                     if (mpConfig?.hasProdToken) {
                                       void handleSaveMercadoPago({ clearProdToken: true });
                                     }
                                   }}
-                                  className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700"
+                                  className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700 cursor-pointer"
                                 >
                                   Limpar
                                 </button>
@@ -5005,24 +5022,38 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                             </div>
                             <div className="flex items-center gap-1.5">
                               <input
-                                type={showMpProdToken ? 'text' : 'password'}
-                                value={mpProdTokenInput}
-                                onChange={(e) => setMpProdTokenInput(e.target.value)}
+                                key="mp-access-token-producao"
+                                id="mp-access-token-producao"
+                                name="mp_access_token_producao"
+                                type="text"
+                                data-revealed={showAccessTokenProducao ? 'true' : 'false'}
+                                value={accessTokenProducao}
+                                onChange={(e) => setAccessTokenProducao(e.target.value)}
                                 placeholder={
                                   mpConfig?.prodTokenValid
                                     ? 'Cole um novo token APP_USR-... para substituir'
                                     : 'APP_USR-0000000000000000-...'
                                 }
-                                autoComplete="new-password"
+                                autoComplete="off"
+                                autoCorrect="off"
+                                autoCapitalize="none"
                                 spellCheck={false}
-                                className="flex-1 h-10 px-3 rounded-lg border border-emerald-300 bg-white text-xs font-mono-num"
+                                data-lpignore="true"
+                                data-1p-ignore="true"
+                                data-form-type="other"
+                                className="flex-1 h-10 px-3 rounded-lg border border-emerald-300 bg-white text-xs font-mono-num [&:not([data-revealed='true'])]:[-webkit-text-security:disc]"
                               />
                               <button
                                 type="button"
-                                onClick={() => setShowMpProdToken((v) => !v)}
-                                className="h-10 w-10 rounded-lg border border-emerald-300 bg-white text-slate-700 flex items-center justify-center shrink-0"
+                                aria-label={
+                                  showAccessTokenProducao
+                                    ? 'Ocultar Access Token de Produção'
+                                    : 'Mostrar Access Token de Produção'
+                                }
+                                onClick={() => setShowAccessTokenProducao((v) => !v)}
+                                className="h-10 w-10 rounded-lg border border-emerald-300 bg-white text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
                               >
-                                {showMpProdToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                {showAccessTokenProducao ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                               </button>
                             </div>
                             {mpProdInputError && (
@@ -5038,20 +5069,23 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                             }`}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <label className="text-xs font-extrabold text-slate-900">
+                              <label
+                                htmlFor="mp-access-token-teste"
+                                className="text-xs font-extrabold text-slate-900"
+                              >
                                 2. Access Token TESTE (TEST-)
                               </label>
-                              {(mpConfig?.hasTestToken || mpTestTokenInput) && (
+                              {(mpConfig?.hasTestToken || accessTokenTeste) && (
                                 <button
                                   type="button"
                                   disabled={mpSaving}
                                   onClick={() => {
-                                    setMpTestTokenInput('');
+                                    setAccessTokenTeste('');
                                     if (mpConfig?.hasTestToken) {
                                       void handleSaveMercadoPago({ clearTestToken: true });
                                     }
                                   }}
-                                  className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700"
+                                  className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700 cursor-pointer"
                                 >
                                   Limpar
                                 </button>
@@ -5059,24 +5093,38 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                             </div>
                             <div className="flex items-center gap-1.5">
                               <input
-                                type={showMpTestToken ? 'text' : 'password'}
-                                value={mpTestTokenInput}
-                                onChange={(e) => setMpTestTokenInput(e.target.value)}
+                                key="mp-access-token-teste"
+                                id="mp-access-token-teste"
+                                name="mp_access_token_teste"
+                                type="text"
+                                data-revealed={showAccessTokenTeste ? 'true' : 'false'}
+                                value={accessTokenTeste}
+                                onChange={(e) => setAccessTokenTeste(e.target.value)}
                                 placeholder={
                                   mpConfig?.testTokenValid
                                     ? 'Cole um novo token TEST-... para substituir'
                                     : 'TEST-0000000000000000-...'
                                 }
-                                autoComplete="new-password"
+                                autoComplete="off"
+                                autoCorrect="off"
+                                autoCapitalize="none"
                                 spellCheck={false}
-                                className="flex-1 h-10 px-3 rounded-lg border border-amber-300 bg-white text-xs font-mono-num"
+                                data-lpignore="true"
+                                data-1p-ignore="true"
+                                data-form-type="other"
+                                className="flex-1 h-10 px-3 rounded-lg border border-amber-300 bg-white text-xs font-mono-num [&:not([data-revealed='true'])]:[-webkit-text-security:disc]"
                               />
                               <button
                                 type="button"
-                                onClick={() => setShowMpTestToken((v) => !v)}
-                                className="h-10 w-10 rounded-lg border border-amber-300 bg-white text-slate-700 flex items-center justify-center shrink-0"
+                                aria-label={
+                                  showAccessTokenTeste
+                                    ? 'Ocultar Access Token de Teste'
+                                    : 'Mostrar Access Token de Teste'
+                                }
+                                onClick={() => setShowAccessTokenTeste((v) => !v)}
+                                className="h-10 w-10 rounded-lg border border-amber-300 bg-white text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
                               >
-                                {showMpTestToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                {showAccessTokenTeste ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                               </button>
                             </div>
                             {mpTestInputError && (
@@ -5087,14 +5135,48 @@ export const AdmApp: React.FC<AdmAppProps> = ({
 
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                           <div className="rounded-xl border border-amber-200 bg-amber-50/30 p-3.5 space-y-2">
-                            <label className="text-xs font-extrabold text-slate-900">
-                              Public Key TESTE (Cartão em Teste)
-                            </label>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label
+                                htmlFor="mp-public-key-teste"
+                                className="text-xs font-extrabold text-slate-900"
+                              >
+                                Public Key TESTE (Cartão em Teste)
+                              </label>
+                              {(mpConfig?.hasTestPublicKey || publicKeyTeste) && (
+                                <button
+                                  type="button"
+                                  disabled={mpSaving}
+                                  onClick={() => {
+                                    setPublicKeyTeste('');
+                                    if (mpConfig?.hasTestPublicKey) {
+                                      void handleSaveMercadoPago({ clearTestPublicKey: true });
+                                    }
+                                  }}
+                                  className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700 cursor-pointer"
+                                >
+                                  Limpar
+                                </button>
+                              )}
+                            </div>
                             <input
+                              key="mp-public-key-teste"
+                              id="mp-public-key-teste"
+                              name="mp_public_key_teste"
                               type="text"
-                              value={mpTestPublicKeyInput}
-                              onChange={(e) => setMpTestPublicKeyInput(e.target.value)}
-                              placeholder="TEST-xxxxxxxx-xxxx-xxxx-..."
+                              value={publicKeyTeste}
+                              onChange={(e) => setPublicKeyTeste(e.target.value)}
+                              placeholder={
+                                mpConfig?.testPublicKeyValid
+                                  ? 'Cole uma nova Public Key TEST-... para substituir'
+                                  : 'TEST-xxxxxxxx-xxxx-xxxx-...'
+                              }
+                              autoComplete="off"
+                              autoCorrect="off"
+                              autoCapitalize="none"
+                              spellCheck={false}
+                              data-lpignore="true"
+                              data-1p-ignore="true"
+                              data-form-type="other"
                               className="w-full h-10 px-3 rounded-lg border border-amber-300 bg-white text-xs font-mono-num"
                             />
                             {mpTestPubKeyInputError && (
@@ -5102,14 +5184,48 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                             )}
                           </div>
                           <div className="rounded-xl border border-emerald-200 bg-emerald-50/30 p-3.5 space-y-2">
-                            <label className="text-xs font-extrabold text-slate-900">
-                              Public Key PRODUÇÃO (Cartão Real)
-                            </label>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label
+                                htmlFor="mp-public-key-producao"
+                                className="text-xs font-extrabold text-slate-900"
+                              >
+                                Public Key PRODUÇÃO (Cartão Real)
+                              </label>
+                              {(mpConfig?.hasProdPublicKey || publicKeyProducao) && (
+                                <button
+                                  type="button"
+                                  disabled={mpSaving}
+                                  onClick={() => {
+                                    setPublicKeyProducao('');
+                                    if (mpConfig?.hasProdPublicKey) {
+                                      void handleSaveMercadoPago({ clearProdPublicKey: true });
+                                    }
+                                  }}
+                                  className="h-6 px-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[10px] font-extrabold text-red-700 cursor-pointer"
+                                >
+                                  Limpar
+                                </button>
+                              )}
+                            </div>
                             <input
+                              key="mp-public-key-producao"
+                              id="mp-public-key-producao"
+                              name="mp_public_key_producao"
                               type="text"
-                              value={mpProdPublicKeyInput}
-                              onChange={(e) => setMpProdPublicKeyInput(e.target.value)}
-                              placeholder="APP_USR-xxxxxxxx-xxxx-xxxx-..."
+                              value={publicKeyProducao}
+                              onChange={(e) => setPublicKeyProducao(e.target.value)}
+                              placeholder={
+                                mpConfig?.prodPublicKeyValid
+                                  ? 'Cole uma nova Public Key APP_USR-... para substituir'
+                                  : 'APP_USR-xxxxxxxx-xxxx-xxxx-...'
+                              }
+                              autoComplete="off"
+                              autoCorrect="off"
+                              autoCapitalize="none"
+                              spellCheck={false}
+                              data-lpignore="true"
+                              data-1p-ignore="true"
+                              data-form-type="other"
                               className="w-full h-10 px-3 rounded-lg border border-emerald-300 bg-white text-xs font-mono-num"
                             />
                             {mpProdPubKeyInputError && (
