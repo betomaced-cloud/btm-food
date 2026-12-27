@@ -75,9 +75,11 @@ import {
   Entregador,
   Loja,
   MenuItem,
+  MercadoPagoMode,
   MercadoPagoPublicConfig,
   OrderMercadoPagoPayment,
   Pedido,
+  SavedMercadoPagoCard,
   TipoEntrega,
   WalletTopUpPayment,
   BLOCKED_DELIVERED_CANCEL_LOG,
@@ -129,6 +131,7 @@ import {
   ensureMercadoPagoSecurityLoaded,
   getMercadoPagoDeviceSessionId,
   tokenizeCardWithMercadoPago,
+  tokenizeSavedCardWithMercadoPago,
 } from '../lib/mercadopago-client.ts';
 import type { PortalMenuSignal } from '../App.tsx';
 import { ClienteTrackingMap } from './ClienteTrackingMap.tsx';
@@ -197,26 +200,8 @@ function getClientAddressesStorageKey(clienteId?: number | null): string {
   return `btmfood_client_addresses_v1_${clienteId ?? 'guest'}`;
 }
 
-interface SavedPaymentCard {
-  id: string;
-  brand: string;
-  last4: string;
-  apelido: string;
-  holderName: string;
-  expiry: string;
-}
-
-function getSavedCardsStorageKey(clienteId?: number | null): string {
+function getLegacySavedCardsStorageKey(clienteId?: number | null): string {
   return `btmfood_saved_cards_v1_${clienteId ?? 'guest'}`;
-}
-
-function detectCardBrand(rawDigits: string): string {
-  if (/^4/.test(rawDigits)) return 'Visa';
-  if (/^(5[1-5]|222[1-9]|22[3-9]|2[3-6]|27[01]|2720)/.test(rawDigits)) return 'Master';
-  if (/^3[47]/.test(rawDigits)) return 'Amex';
-  if (/^(606282|3841)/.test(rawDigits)) return 'Hipercard';
-  if (/^(4011|4312|4389|4514|4576|5041|5066|5067|509|6277|6362|6363|650|6516|6550)/.test(rawDigits)) return 'Elo';
-  return 'Cartão';
 }
 
 function formatCardNumberInput(value: string): string {
@@ -967,7 +952,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   >('PIX');
   const [parcelasCartao, setParcelasCartao] = useState<number>(1);
   const [cardMode, setCardMode] = useState<'CREDITO' | 'DEBITO'>('CREDITO');
-  const [savedCards, setSavedCards] = useState<SavedPaymentCard[]>([]);
+  const [savedCards, setSavedCards] = useState<SavedMercadoPagoCard[]>([]);
+  const [savedCardsLoading, setSavedCardsLoading] = useState(false);
+  const [savingNewCard, setSavingNewCard] = useState(false);
+  const [deletingCardId, setDeletingCardId] = useState<string | null>(null);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [showAddCardForm, setShowAddCardForm] = useState(false);
   const [cardForm, setCardForm] = useState({
@@ -975,6 +963,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     nome: '',
     validade: '',
     cvv: '',
+    cpf: '',
     apelido: '',
   });
   const [cardFormError, setCardFormError] = useState<string | null>(null);
@@ -1000,6 +989,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     cvv: '',
     cpf: '',
   });
+  const [orderUseNewCard, setOrderUseNewCard] = useState(false);
+  const [orderSelectedSavedCardId, setOrderSelectedSavedCardId] = useState<
+    string | null
+  >(null);
+  const [orderSavedCardCvv, setOrderSavedCardCvv] = useState('');
+  const [saveCardForFuture, setSaveCardForFuture] = useState(true);
   const [copiedCode, setCopiedCode] = useState(false);
   const { requestClienteEmailChangeOtp, confirmClienteEmailChange } = useAuth();
   const [profileForm, setProfileForm] = useState({
@@ -2866,48 +2861,77 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     (Boolean(serverQuote?.bloqueadoClimaEstradaChao) ||
       platformRules.chovendoAgora);
 
-  useEffect(() => {
+  const loadSavedCards = useCallback(async (): Promise<SavedMercadoPagoCard[]> => {
+    if (isGuestMode || !activeCliente?.email) {
+      setSavedCards([]);
+      setSelectedCardId(null);
+      setOrderSelectedSavedCardId(null);
+      return [];
+    }
     try {
-      const raw = window.localStorage.getItem(
-        getSavedCardsStorageKey(activeCliente?.id)
+      window.localStorage.removeItem(
+        getLegacySavedCardsStorageKey(activeCliente.id)
       );
-      if (raw) {
-        const parsed = JSON.parse(raw) as SavedPaymentCard[];
-        if (Array.isArray(parsed)) {
-          setSavedCards(parsed);
-          setSelectedCardId((prev) =>
-            prev && parsed.some((c) => c.id === prev)
-              ? prev
-              : parsed[0]?.id ?? null
-          );
-          return;
-        }
-      }
     } catch {
       // ignore storage errors
     }
-    setSavedCards([]);
-    setSelectedCardId(null);
-  }, [activeCliente?.id]);
+    setSavedCardsLoading(true);
+    try {
+      const res = await apiFetch<{
+        mode: MercadoPagoMode;
+        cards: SavedMercadoPagoCard[];
+      }>('/api/mercadopago/customer/cards', {
+        method: 'GET',
+      });
+      const cards = Array.isArray(res.cards) ? res.cards : [];
+      setSavedCards(cards);
+      setSelectedCardId((prev) =>
+        prev && cards.some((c) => c.id === prev) ? prev : cards[0]?.id ?? null
+      );
+      setOrderSelectedSavedCardId((prev) =>
+        prev && cards.some((c) => c.id === prev) ? prev : cards[0]?.id ?? null
+      );
+      return cards;
+    } catch {
+      return [];
+    } finally {
+      setSavedCardsLoading(false);
+    }
+  }, [activeCliente?.email, activeCliente?.id, apiFetch, isGuestMode]);
 
-  const persistSavedCards = (cards: SavedPaymentCard[]) => {
-    setSavedCards(cards);
-    try {
-      window.localStorage.setItem(
-        getSavedCardsStorageKey(activeCliente?.id),
-        JSON.stringify(cards)
-      );
-    } catch {
-      // ignore storage errors
-    }
+  useEffect(() => {
+    void loadSavedCards();
+  }, [loadSavedCards]);
+
+  const toggleAddCardForm = () => {
+    setShowAddCardForm((wasOpen) => {
+      const nextOpen = !wasOpen;
+      if (nextOpen) {
+        setCardForm((prev) => ({
+          ...prev,
+          nome: prev.nome || activeCliente?.nome?.toUpperCase() || '',
+          cpf:
+            prev.cpf ||
+            (activeCliente?.cpf ? maskCpf(activeCliente.cpf) : ''),
+        }));
+        void ensureMercadoPagoSecurityLoaded();
+      }
+      return nextOpen;
+    });
+    setCardFormError(null);
   };
 
-  const handleSaveNewCard = (e: React.FormEvent) => {
+  const handleSaveNewCard = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingNewCard || !activeCliente?.email) return;
+
     const digits = cardForm.numero.replace(/\D/g, '');
-    const holder = cardForm.nome.trim();
+    const holder = cardForm.nome.trim().toUpperCase();
     const expiry = cardForm.validade.trim();
     const cvvDigits = cardForm.cvv.replace(/\D/g, '');
+    const cpfDigits = stripDocumentDigits(
+      cardForm.cpf || activeCliente.cpf || ''
+    );
     const apelido = cardForm.apelido.trim();
 
     if (digits.length < 13 || digits.length > 16) {
@@ -2926,30 +2950,104 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
       setCardFormError('Informe o CVV com 3 ou 4 dígitos.');
       return;
     }
+    if (!isValidCpf(cpfDigits)) {
+      setCardFormError('Informe um CPF válido do titular do cartão (11 dígitos).');
+      return;
+    }
 
-    const brand = detectCardBrand(digits);
-    const last4 = digits.slice(-4);
-    const newCard: SavedPaymentCard = {
-      id: `card_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      brand,
-      last4,
-      apelido,
-      holderName: holder,
-      expiry,
-    };
-    const nextCards = [newCard, ...savedCards];
-    persistSavedCards(nextCards);
-    setSelectedCardId(newCard.id);
-    setCardForm({ numero: '', nome: '', validade: '', cvv: '', apelido: '' });
+    setSavingNewCard(true);
     setCardFormError(null);
-    setShowAddCardForm(false);
+    try {
+      const cfg = (await loadMpPublicConfig()) ?? mpPublicConfig;
+      if (!cfg?.publicKey) {
+        throw new Error(
+          'Cadastro de cartão temporariamente indisponível. Tente novamente em instantes.'
+        );
+      }
+
+      const tokenized = await tokenizeCardWithMercadoPago({
+        publicKey: cfg.publicKey,
+        cardNumber: digits,
+        cardholderName: holder,
+        expiryMmYy: expiry,
+        securityCode: cvvDigits,
+        cpf: cpfDigits,
+        cardMode: 'CREDITO',
+      });
+
+      const res = await apiFetch<{
+        mode: MercadoPagoMode;
+        card: SavedMercadoPagoCard;
+        cards: SavedMercadoPagoCard[];
+      }>('/api/mercadopago/customer/cards', {
+        method: 'POST',
+        body: JSON.stringify({
+          cardToken: tokenized.cardToken,
+          paymentMethodId: tokenized.paymentMethodId,
+          issuerId: tokenized.issuerId,
+          holderName: holder,
+          cpf: cpfDigits,
+          phone: String(activeCliente.telefone || '').trim(),
+          apelido,
+        }),
+      });
+
+      const nextCards = Array.isArray(res.cards) ? res.cards : [];
+      setSavedCards(nextCards);
+      setSelectedCardId(res.card?.id ?? nextCards[0]?.id ?? null);
+      setOrderSelectedSavedCardId(res.card?.id ?? nextCards[0]?.id ?? null);
+      setCardForm({
+        numero: '',
+        nome: '',
+        validade: '',
+        cvv: '',
+        cpf: '',
+        apelido: '',
+      });
+      setCardFormError(null);
+      setShowAddCardForm(false);
+      onNotify?.('ok', 'Cartão salvo com segurança no Mercado Pago!');
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível salvar o cartão no Mercado Pago. Confira os dados e tente novamente.';
+      setCardForm((prev) => ({ ...prev, cvv: '' }));
+      setCardFormError(msg);
+      onNotify?.('err', msg);
+    } finally {
+      setSavingNewCard(false);
+    }
   };
 
-  const handleRemoveSavedCard = (cardId: string) => {
-    const nextCards = savedCards.filter((c) => c.id !== cardId);
-    persistSavedCards(nextCards);
-    if (selectedCardId === cardId) {
-      setSelectedCardId(nextCards[0]?.id ?? null);
+  const handleRemoveSavedCard = async (cardId: string) => {
+    if (deletingCardId) return;
+    setDeletingCardId(cardId);
+    try {
+      const res = await apiFetch<{
+        mode: MercadoPagoMode;
+        deletedCardId: string;
+        cards: SavedMercadoPagoCard[];
+      }>(`/api/mercadopago/customer/cards/${encodeURIComponent(cardId)}`, {
+        method: 'DELETE',
+      });
+      const nextCards = Array.isArray(res.cards) ? res.cards : [];
+      setSavedCards(nextCards);
+      if (selectedCardId === cardId) {
+        setSelectedCardId(nextCards[0]?.id ?? null);
+      }
+      if (orderSelectedSavedCardId === cardId) {
+        setOrderSelectedSavedCardId(nextCards[0]?.id ?? null);
+      }
+      onNotify?.('ok', 'Cartão removido da sua carteira.');
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível excluir o cartão agora. Tente novamente.';
+      onNotify?.('err', msg);
+    } finally {
+      setDeletingCardId(null);
     }
   };
 
@@ -3232,13 +3330,20 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
   }, [loadMpPublicConfig]);
 
   useEffect(() => {
-    if (orderPaymentModal || addBalanceOpen) {
+    if (orderPaymentModal || addBalanceOpen || activeMenuScreen === 'cartoes') {
       void loadMpPublicConfig();
     }
-    if (orderPaymentModal) {
+    if (orderPaymentModal || activeMenuScreen === 'cartoes') {
       void ensureMercadoPagoSecurityLoaded();
+      void loadSavedCards();
     }
-  }, [orderPaymentModal?.pedidoId, addBalanceOpen, loadMpPublicConfig]);
+  }, [
+    orderPaymentModal?.pedidoId,
+    addBalanceOpen,
+    activeMenuScreen,
+    loadMpPublicConfig,
+    loadSavedCards,
+  ]);
 
   const handleCopyPixCode = async (text: string) => {
     try {
@@ -3464,6 +3569,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         cvv: '',
         cpf: activeCliente?.cpf ? maskCpf(activeCliente.cpf) : '',
       });
+      setOrderUseNewCard(false);
+      setOrderSavedCardCvv('');
+      setSaveCardForFuture(true);
+      setOrderSelectedSavedCardId(selectedCardId || savedCards[0]?.id || null);
       const valorModal = restante > 0 ? restante : Number(pedido.valorTotal);
       const maxModalParcelas = getMaxCardInstallmentsForAmount(
         valorModal,
@@ -3578,9 +3687,43 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
     e.preventDefault();
     if (!orderPaymentModal || !activeCliente) return;
 
+    const chosenSavedCard =
+      savedCards.find((c) => c.id === orderSelectedSavedCardId) ??
+      selectedCard ??
+      savedCards[0] ??
+      null;
+    const isUsingSavedCard = Boolean(chosenSavedCard) && !orderUseNewCard;
+
+    if (isUsingSavedCard) {
+      const savedCvvDigits = orderSavedCardCvv.replace(/\D/g, '');
+      if (savedCvvDigits.length < 3 || savedCvvDigits.length > 4) {
+        setOrderPaymentModal((prev) =>
+          prev
+            ? {
+                ...prev,
+                error: 'Informe o CVV (3 ou 4 dígitos) do cartão salvo para confirmar.',
+              }
+            : prev
+        );
+        return;
+      }
+    }
+
     setOrderPaymentModal((prev) =>
       prev ? { ...prev, loading: true, error: null } : prev
     );
+
+    // Captura temporária em memória apenas para o fluxo opcional de salvar cartão após aprovação
+    const rawNewCardSnapshot = isUsingSavedCard
+      ? null
+      : {
+          numero: orderCardForm.numero,
+          nome: orderCardForm.nome,
+          validade: orderCardForm.validade,
+          cvv: orderCardForm.cvv,
+          cpf: stripDocumentDigits(orderCardForm.cpf || activeCliente.cpf || ''),
+          shouldSave: saveCardForFuture,
+        };
 
     try {
       const cfg = (await loadMpPublicConfig()) ?? mpPublicConfig;
@@ -3590,46 +3733,94 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
         );
       }
 
-      const cpfUsado = stripDocumentDigits(
-        orderCardForm.cpf || activeCliente.cpf || ''
-      );
-      const tokenized = await tokenizeCardWithMercadoPago({
-        publicKey: cfg.publicKey,
-        cardNumber: orderCardForm.numero,
-        cardholderName: orderCardForm.nome,
-        expiryMmYy: orderCardForm.validade,
-        securityCode: orderCardForm.cvv,
-        cpf: cpfUsado,
-        cardMode: orderPaymentModal.cardMode,
-      });
-
-      const res = await apiFetch<{
+      let res: {
         pedido: Pedido;
         payment: OrderMercadoPagoPayment;
-      }>(`/api/pedidos/${orderPaymentModal.pedidoId}/pagamento/cartao`, {
-        method: 'POST',
-        body: JSON.stringify({
-          cardToken: tokenized.cardToken,
-          paymentMethodId: tokenized.paymentMethodId,
-          issuerId: tokenized.issuerId,
-          installments:
-            orderPaymentModal.cardMode === 'CREDITO'
-              ? orderPaymentModal.parcelas
-              : 1,
-          payerCpf: cpfUsado,
-          payerName: String(orderCardForm.nome || activeCliente.nome || '').trim(),
-          payerEmail: String(activeCliente.email || '').trim(),
-          payerPhone: String(activeCliente.telefone || '').trim(),
-          payerAddress: String(activeCliente.enderecoPadrao || '').trim(),
-          payerCity: String(activeCliente.cidade || '').trim(),
-          payerState: String(activeCliente.estado || '').trim(),
-          deviceSessionId:
-            tokenized.deviceSessionId || getMercadoPagoDeviceSessionId() || undefined,
-        }),
-      });
+      };
 
-      // Nunca manter CVV em memória após envio
-      setOrderCardForm((prev) => ({ ...prev, cvv: '' }));
+      if (isUsingSavedCard && chosenSavedCard) {
+        const tokenizedSaved = await tokenizeSavedCardWithMercadoPago({
+          publicKey: cfg.publicKey,
+          cardId: chosenSavedCard.id,
+          securityCode: orderSavedCardCvv,
+        });
+
+        res = await apiFetch<{
+          pedido: Pedido;
+          payment: OrderMercadoPagoPayment;
+        }>(`/api/pedidos/${orderPaymentModal.pedidoId}/pagamento/cartao`, {
+          method: 'POST',
+          body: JSON.stringify({
+            cardToken: tokenizedSaved.cardToken,
+            paymentMethodId: chosenSavedCard.paymentMethodId,
+            issuerId: chosenSavedCard.issuerId,
+            savedCardId: chosenSavedCard.id,
+            installments:
+              orderPaymentModal.cardMode === 'CREDITO'
+                ? orderPaymentModal.parcelas
+                : 1,
+            payerCpf: stripDocumentDigits(activeCliente.cpf || ''),
+            payerName: String(
+              chosenSavedCard.holderName || activeCliente.nome || ''
+            ).trim(),
+            payerEmail: String(activeCliente.email || '').trim(),
+            payerPhone: String(activeCliente.telefone || '').trim(),
+            payerAddress: String(activeCliente.enderecoPadrao || '').trim(),
+            payerCity: String(activeCliente.cidade || '').trim(),
+            payerState: String(activeCliente.estado || '').trim(),
+            deviceSessionId:
+              tokenizedSaved.deviceSessionId ||
+              getMercadoPagoDeviceSessionId() ||
+              undefined,
+          }),
+        });
+
+        // Nunca manter CVV em memória após envio
+        setOrderSavedCardCvv('');
+      } else {
+        const cpfUsado = rawNewCardSnapshot?.cpf || '';
+        const tokenized = await tokenizeCardWithMercadoPago({
+          publicKey: cfg.publicKey,
+          cardNumber: orderCardForm.numero,
+          cardholderName: orderCardForm.nome,
+          expiryMmYy: orderCardForm.validade,
+          securityCode: orderCardForm.cvv,
+          cpf: cpfUsado,
+          cardMode: orderPaymentModal.cardMode,
+        });
+
+        res = await apiFetch<{
+          pedido: Pedido;
+          payment: OrderMercadoPagoPayment;
+        }>(`/api/pedidos/${orderPaymentModal.pedidoId}/pagamento/cartao`, {
+          method: 'POST',
+          body: JSON.stringify({
+            cardToken: tokenized.cardToken,
+            paymentMethodId: tokenized.paymentMethodId,
+            issuerId: tokenized.issuerId,
+            installments:
+              orderPaymentModal.cardMode === 'CREDITO'
+                ? orderPaymentModal.parcelas
+                : 1,
+            payerCpf: cpfUsado,
+            payerName: String(
+              orderCardForm.nome || activeCliente.nome || ''
+            ).trim(),
+            payerEmail: String(activeCliente.email || '').trim(),
+            payerPhone: String(activeCliente.telefone || '').trim(),
+            payerAddress: String(activeCliente.enderecoPadrao || '').trim(),
+            payerCity: String(activeCliente.cidade || '').trim(),
+            payerState: String(activeCliente.estado || '').trim(),
+            deviceSessionId:
+              tokenized.deviceSessionId ||
+              getMercadoPagoDeviceSessionId() ||
+              undefined,
+          }),
+        });
+
+        // Nunca manter CVV em memória após envio
+        setOrderCardForm((prev) => ({ ...prev, cvv: '' }));
+      }
 
       const isOrderCancelledOrClosed =
         res.pedido.status === 'CANCELADO' ||
@@ -3642,6 +3833,59 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           res.pedido.status !== 'AGUARDANDO_CONFIRMACAO');
 
       if (isApproved) {
+        if (rawNewCardSnapshot) {
+          setOrderCardForm((prev) => ({
+            ...prev,
+            numero: '',
+            validade: '',
+            cvv: '',
+          }));
+        }
+
+        // Se o cliente marcou "Salvar cartão para próximas compras", gera token novo e salva no customer do Mercado Pago
+        if (
+          rawNewCardSnapshot &&
+          rawNewCardSnapshot.shouldSave &&
+          cfg.publicKey
+        ) {
+          try {
+            const saveTokenized = await tokenizeCardWithMercadoPago({
+              publicKey: cfg.publicKey,
+              cardNumber: rawNewCardSnapshot.numero,
+              cardholderName: rawNewCardSnapshot.nome,
+              expiryMmYy: rawNewCardSnapshot.validade,
+              securityCode: rawNewCardSnapshot.cvv,
+              cpf: rawNewCardSnapshot.cpf,
+              cardMode: orderPaymentModal.cardMode,
+            });
+            const savedRes = await apiFetch<{
+              mode: MercadoPagoMode;
+              card: SavedMercadoPagoCard;
+              cards: SavedMercadoPagoCard[];
+            }>('/api/mercadopago/customer/cards', {
+              method: 'POST',
+              body: JSON.stringify({
+                cardToken: saveTokenized.cardToken,
+                paymentMethodId: saveTokenized.paymentMethodId,
+                issuerId: saveTokenized.issuerId,
+                holderName: rawNewCardSnapshot.nome,
+                cpf: rawNewCardSnapshot.cpf,
+                phone: String(activeCliente.telefone || '').trim(),
+                apelido: '',
+              }),
+            });
+            if (Array.isArray(savedRes.cards)) {
+              setSavedCards(savedRes.cards);
+              if (savedRes.card?.id) {
+                setSelectedCardId(savedRes.card.id);
+                setOrderSelectedSavedCardId(savedRes.card.id);
+              }
+            }
+          } catch {
+            // Não impede a aprovação do pedido se o salvamento opcional falhar
+          }
+        }
+
         setOrderPaymentModal((prev) =>
           prev
             ? {
@@ -3699,6 +3943,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
           ? err.message
           : 'Pagamento recusado. Confira os dados do cartão e tente novamente.';
       setOrderCardForm((prev) => ({ ...prev, cvv: '' }));
+      setOrderSavedCardCvv('');
       setOrderPaymentModal((prev) =>
         prev ? { ...prev, loading: false, error: msg } : prev
       );
@@ -4320,6 +4565,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             cvv: '',
             cpf: activeCliente.cpf ? maskCpf(activeCliente.cpf) : '',
           });
+          setOrderUseNewCard(false);
+          setOrderSavedCardCvv('');
+          setSaveCardForFuture(true);
+          setOrderSelectedSavedCardId(selectedCardId || savedCards[0]?.id || null);
           setOrderPaymentModal({
             pedidoId: createdPedido.id,
             lojaNome: lojaNomeAtual,
@@ -7123,10 +7372,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        setShowAddCardForm((v) => !v);
-                        setCardFormError(null);
-                      }}
+                      onClick={toggleAddCardForm}
                       className="h-8 px-2.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-[11px] font-extrabold inline-flex items-center justify-center whitespace-nowrap shrink-0 transition-colors"
                     >
                       {showAddCardForm ? 'Fechar' : '+ Adicionar novo cartão'}
@@ -7134,10 +7380,17 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   </div>
 
                   {/* Cartões salvos em quadradinhos */}
+                  {savedCardsLoading && savedCards.length === 0 && (
+                    <div className="flex items-center gap-2 text-[11px] text-neutral-600 py-1">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FF6A00]" />
+                      <span>Carregando cartões salvos...</span>
+                    </div>
+                  )}
                   {savedCards.length > 0 && (
                     <div className="grid grid-cols-2 gap-2">
                       {savedCards.map((card) => {
                         const isSelected = selectedCard?.id === card.id;
+                        const isDeleting = deletingCardId === card.id;
                         return (
                           <div
                             key={card.id}
@@ -7149,7 +7402,10 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           >
                             <button
                               type="button"
-                              onClick={() => setSelectedCardId(card.id)}
+                              onClick={() => {
+                                setSelectedCardId(card.id);
+                                setOrderSelectedSavedCardId(card.id);
+                              }}
                               className="w-full text-left pr-5"
                             >
                               <div className="flex items-center gap-1.5">
@@ -7159,16 +7415,22 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                                 </span>
                               </div>
                               <p className="text-[10px] text-neutral-600 truncate mt-0.5">
-                                {card.apelido || card.holderName} · Val {card.expiry}
+                                {card.apelido || card.holderName}
+                                {card.expiry ? ` · Val ${card.expiry}` : ''}
                               </p>
                             </button>
                             <button
                               type="button"
+                              disabled={isDeleting}
                               aria-label={`Remover cartão ${card.brand} final ${card.last4}`}
-                              onClick={() => handleRemoveSavedCard(card.id)}
-                              className="absolute top-1.5 right-1.5 w-5 h-5 rounded-md text-neutral-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center"
+                              onClick={() => void handleRemoveSavedCard(card.id)}
+                              className="absolute top-1.5 right-1.5 w-5 h-5 rounded-md text-neutral-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center disabled:opacity-50"
                             >
-                              <X className="w-3 h-3" />
+                              {isDeleting ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <X className="w-3 h-3" />
+                              )}
                             </button>
                           </div>
                         );
@@ -7179,11 +7441,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   {/* Formulário para adicionar novo cartão */}
                   {showAddCardForm && (
                     <form
-                      onSubmit={handleSaveNewCard}
+                      onSubmit={(e) => void handleSaveNewCard(e)}
                       className="bg-white border border-[#FFD6BA] rounded-xl p-3 space-y-2.5"
                     >
                       <p className="text-xs font-extrabold text-[#FF6A00]">
-                        Cadastrar novo cartão
+                        Cadastrar novo cartão (Mercado Pago)
                       </p>
                       <div className="space-y-2">
                         <input
@@ -7204,9 +7466,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           placeholder="Nome impresso no cartão"
                           value={cardForm.nome}
                           onChange={(e) =>
-                            setCardForm((f) => ({ ...f, nome: e.target.value }))
+                            setCardForm((f) => ({
+                              ...f,
+                              nome: e.target.value.toUpperCase(),
+                            }))
                           }
-                          className="w-full h-10 px-3 rounded-lg border border-[#FFD6BA] bg-[#FFF8F3]/50 text-xs font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                          className="w-full h-10 px-3 rounded-lg border border-[#FFD6BA] bg-[#FFF8F3]/50 text-xs font-semibold text-neutral-900 uppercase focus:outline-none focus:border-[#FF6A00]"
                         />
                         <div className="grid grid-cols-2 gap-2">
                           <input
@@ -7238,6 +7503,19 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         </div>
                         <input
                           type="text"
+                          inputMode="numeric"
+                          placeholder="CPF do titular"
+                          value={cardForm.cpf}
+                          onChange={(e) =>
+                            setCardForm((f) => ({
+                              ...f,
+                              cpf: maskCpf(e.target.value),
+                            }))
+                          }
+                          className="w-full h-10 px-3 rounded-lg border border-[#FFD6BA] bg-[#FFF8F3]/50 text-xs font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                        />
+                        <input
+                          type="text"
                           placeholder="Apelido do cartão (ex: Meu Nubank)"
                           value={cardForm.apelido}
                           onChange={(e) =>
@@ -7256,10 +7534,21 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       )}
                       <button
                         type="submit"
-                        className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold tracking-wide transition-colors"
+                        disabled={savingNewCard}
+                        className="w-full h-10 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold tracking-wide inline-flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors"
                       >
-                        SALVAR CARTÃO
+                        {savingNewCard ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            SALVANDO NO MERCADO PAGO...
+                          </>
+                        ) : (
+                          'SALVAR CARTÃO'
+                        )}
                       </button>
+                      <p className="text-[10px] text-neutral-500 text-center">
+                        Número completo e CVV nunca ficam salvos no app — apenas o token seguro do Mercado Pago.
+                      </p>
                     </form>
                   )}
 
@@ -8161,79 +8450,195 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                         </span>
                       </div>
 
-                      <div className="space-y-2.5">
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          value={orderCardForm.numero}
-                          onChange={(e) =>
-                            setOrderCardForm((prev) => ({
-                              ...prev,
-                              numero: formatCardNumberInput(e.target.value),
-                            }))
-                          }
-                          placeholder="Número do cartão"
-                          required
-                          className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-mono-num font-bold"
-                        />
-                        <input
-                          type="text"
-                          value={orderCardForm.nome}
-                          onChange={(e) =>
-                            setOrderCardForm((prev) => ({
-                              ...prev,
-                              nome: e.target.value.toUpperCase(),
-                            }))
-                          }
-                          placeholder="Nome impresso no cartão"
-                          required
-                          className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-bold uppercase"
-                        />
-                        <div className="grid grid-cols-2 gap-2">
+                      {savedCards.length > 0 && !orderUseNewCard ? (
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-extrabold text-neutral-800">
+                              Escolha um cartão salvo
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOrderUseNewCard(true);
+                                setOrderSavedCardCvv('');
+                                setOrderPaymentModal((prev) =>
+                                  prev ? { ...prev, error: null } : prev
+                                );
+                              }}
+                              className="text-xs font-extrabold text-[#FF6A00] hover:underline cursor-pointer"
+                            >
+                              + Usar outro cartão
+                            </button>
+                          </div>
+
+                          <div className="space-y-2">
+                            {savedCards.map((card) => {
+                              const activeSavedId =
+                                orderSelectedSavedCardId ??
+                                selectedCard?.id ??
+                                savedCards[0]?.id;
+                              const isChosen = activeSavedId === card.id;
+                              return (
+                                <button
+                                  key={card.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setOrderSelectedSavedCardId(card.id);
+                                    setOrderSavedCardCvv('');
+                                  }}
+                                  className={`w-full rounded-xl border-2 px-3 py-2.5 text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                                    isChosen
+                                      ? 'bg-[#FFF0E6] border-[#FF6A00]'
+                                      : 'bg-white border-[#FFD6BA] hover:border-[#FF6A00]/60'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <CreditCard className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-extrabold text-neutral-900 truncate">
+                                        {card.brand} •••• {card.last4}
+                                      </p>
+                                      <p className="text-[11px] text-neutral-600 truncate">
+                                        {card.apelido ? `${card.apelido} · ` : ''}
+                                        {card.holderName}
+                                        {card.expiry ? ` · Val ${card.expiry}` : ''}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  {isChosen && (
+                                    <CheckCircle2 className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className="rounded-xl bg-[#FFF8F3] border border-[#FFD6BA] p-3 space-y-1.5">
+                            <label className="block text-xs font-extrabold text-neutral-800">
+                              Código de segurança (CVV)
+                            </label>
+                            <PasswordInput
+                              inputMode="numeric"
+                              maxLength={4}
+                              value={orderSavedCardCvv}
+                              onChange={(e) =>
+                                setOrderSavedCardCvv(
+                                  e.target.value.replace(/\D/g, '').slice(0, 4)
+                                )
+                              }
+                              placeholder="Digite apenas o CVV (3 ou 4 dígitos)"
+                              required
+                              className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-mono-num font-bold"
+                            />
+                            <p className="text-[10px] text-neutral-500">
+                              Não precisa digitar número, validade nem nome novamente.
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {savedCards.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOrderUseNewCard(false);
+                                setOrderSavedCardCvv('');
+                                setOrderPaymentModal((prev) =>
+                                  prev ? { ...prev, error: null } : prev
+                                );
+                              }}
+                              className="text-xs font-extrabold text-[#FF6A00] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <ArrowLeft className="w-3.5 h-3.5" />
+                              Voltar para cartões salvos
+                            </button>
+                          )}
                           <input
                             type="text"
                             inputMode="numeric"
-                            value={orderCardForm.validade}
+                            value={orderCardForm.numero}
                             onChange={(e) =>
                               setOrderCardForm((prev) => ({
                                 ...prev,
-                                validade: formatCardExpiryInput(e.target.value),
+                                numero: formatCardNumberInput(e.target.value),
                               }))
                             }
-                            placeholder="Validade (MM/AA)"
+                            placeholder="Número do cartão"
                             required
                             className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-mono-num font-bold"
                           />
-                          <PasswordInput
+                          <input
+                            type="text"
+                            value={orderCardForm.nome}
+                            onChange={(e) =>
+                              setOrderCardForm((prev) => ({
+                                ...prev,
+                                nome: e.target.value.toUpperCase(),
+                              }))
+                            }
+                            placeholder="Nome impresso no cartão"
+                            required
+                            className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-bold uppercase"
+                          />
+                          <div className="grid grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={orderCardForm.validade}
+                              onChange={(e) =>
+                                setOrderCardForm((prev) => ({
+                                  ...prev,
+                                  validade: formatCardExpiryInput(e.target.value),
+                                }))
+                              }
+                              placeholder="Validade (MM/AA)"
+                              required
+                              className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-mono-num font-bold"
+                            />
+                            <PasswordInput
+                              inputMode="numeric"
+                              maxLength={4}
+                              value={orderCardForm.cvv}
+                              onChange={(e) =>
+                                setOrderCardForm((prev) => ({
+                                  ...prev,
+                                  cvv: e.target.value.replace(/\D/g, '').slice(0, 4),
+                                }))
+                              }
+                              placeholder="CVV"
+                              required
+                              className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-mono-num font-bold"
+                            />
+                          </div>
+                          <input
+                            type="text"
                             inputMode="numeric"
-                            maxLength={4}
-                            value={orderCardForm.cvv}
+                            value={orderCardForm.cpf}
                             onChange={(e) =>
                               setOrderCardForm((prev) => ({
                                 ...prev,
-                                cvv: e.target.value.replace(/\D/g, '').slice(0, 4),
+                                cpf: maskCpf(e.target.value),
                               }))
                             }
-                            placeholder="CVV"
+                            placeholder="CPF do titular do cartão"
                             required
                             className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-mono-num font-bold"
                           />
+                          <label className="flex items-center gap-2.5 rounded-xl bg-[#FFF8F3] border border-[#FFD6BA] px-3 py-2.5 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={saveCardForFuture}
+                              onChange={(e) =>
+                                setSaveCardForFuture(e.target.checked)
+                              }
+                              className="w-4 h-4 accent-[#FF6A00] rounded"
+                            />
+                            <span className="text-xs font-bold text-neutral-800">
+                              Salvar cartão para próximas compras
+                            </span>
+                          </label>
                         </div>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          value={orderCardForm.cpf}
-                          onChange={(e) =>
-                            setOrderCardForm((prev) => ({
-                              ...prev,
-                              cpf: maskCpf(e.target.value),
-                            }))
-                          }
-                          placeholder="CPF do titular do cartão"
-                          required
-                          className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-mono-num font-bold"
-                        />
-                      </div>
+                      )}
 
                       <button
                         type="submit"
@@ -10306,20 +10711,28 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
             </div>
 
             <div className="p-4 sm:p-5 space-y-4 overflow-y-auto max-h-[82vh]">
-              {savedCards.length === 0 ? (
+              {savedCardsLoading && savedCards.length === 0 ? (
+                <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-6 text-center space-y-2">
+                  <Loader2 className="w-7 h-7 text-[#FF6A00] mx-auto animate-spin" />
+                  <p className="text-xs font-bold text-neutral-700">
+                    Carregando seus cartões salvos...
+                  </p>
+                </div>
+              ) : savedCards.length === 0 ? (
                 <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-5 text-center space-y-1.5">
                   <CreditCard className="w-8 h-8 text-[#FF6A00] mx-auto" />
                   <p className="text-sm font-extrabold text-neutral-900">
                     Nenhum cartão salvo ainda
                   </p>
                   <p className="text-xs text-neutral-600">
-                    Adicione seu cartão para pagar mais rápido nos seus pedidos.
+                    Adicione seu cartão pelo Mercado Pago para pagar só com o CVV nas próximas compras.
                   </p>
                 </div>
               ) : (
                 <div className="space-y-2.5">
                   {savedCards.map((card) => {
                     const isSelected = selectedCard?.id === card.id;
+                    const isDeleting = deletingCardId === card.id;
                     return (
                       <div
                         key={card.id}
@@ -10331,13 +10744,16 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                       >
                         <button
                           type="button"
-                          onClick={() => setSelectedCardId(card.id)}
+                          onClick={() => {
+                            setSelectedCardId(card.id);
+                            setOrderSelectedSavedCardId(card.id);
+                          }}
                           className="flex-1 text-left min-w-0"
                         >
                           <div className="flex items-center gap-2">
                             <CreditCard className="w-4 h-4 text-[#FF6A00] shrink-0" />
                             <span className="text-sm font-extrabold text-neutral-900 truncate">
-                              {card.brand} final {card.last4}
+                              {card.brand} •••• {card.last4}
                             </span>
                             {isSelected && (
                               <span className="px-2 py-0.5 rounded-md bg-[#FF6A00] text-white text-[10px] font-extrabold shrink-0">
@@ -10347,16 +10763,22 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                           </div>
                           <p className="text-xs text-neutral-600 mt-0.5 truncate">
                             {card.apelido ? `${card.apelido} · ` : ''}
-                            {card.holderName} · Validade {card.expiry}
+                            {card.holderName}
+                            {card.expiry ? ` · Validade ${card.expiry}` : ''}
                           </p>
                         </button>
                         <button
                           type="button"
+                          disabled={isDeleting}
                           aria-label={`Excluir cartão ${card.brand} final ${card.last4}`}
-                          onClick={() => handleRemoveSavedCard(card.id)}
-                          className="w-9 h-9 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center shrink-0"
+                          onClick={() => void handleRemoveSavedCard(card.id)}
+                          className="w-9 h-9 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center shrink-0 disabled:opacity-50"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          {isDeleting ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Trash2 className="w-4 h-4" />
+                          )}
                         </button>
                       </div>
                     );
@@ -10366,10 +10788,7 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  setShowAddCardForm((v) => !v);
-                  setCardFormError(null);
-                }}
+                onClick={toggleAddCardForm}
                 className="w-full h-12 rounded-2xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-colors"
               >
                 {showAddCardForm ? 'Fechar formulário' : '+ Adicionar novo cartão'}
@@ -10377,11 +10796,11 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
 
               {showAddCardForm && (
                 <form
-                  onSubmit={handleSaveNewCard}
+                  onSubmit={(e) => void handleSaveNewCard(e)}
                   className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-2xl p-4 space-y-2.5"
                 >
                   <p className="text-xs font-extrabold text-[#FF6A00]">
-                    Dados do novo cartão
+                    Dados do novo cartão (tokenizado no Mercado Pago)
                   </p>
                   <input
                     type="text"
@@ -10401,9 +10820,12 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                     placeholder="Nome impresso no cartão"
                     value={cardForm.nome}
                     onChange={(e) =>
-                      setCardForm((f) => ({ ...f, nome: e.target.value }))
+                      setCardForm((f) => ({
+                        ...f,
+                        nome: e.target.value.toUpperCase(),
+                      }))
                     }
-                    className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                    className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-semibold text-neutral-900 uppercase focus:outline-none focus:border-[#FF6A00]"
                   />
                   <div className="grid grid-cols-2 gap-2.5">
                     <input
@@ -10435,6 +10857,19 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   </div>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    placeholder="CPF do titular do cartão"
+                    value={cardForm.cpf}
+                    onChange={(e) =>
+                      setCardForm((f) => ({
+                        ...f,
+                        cpf: maskCpf(e.target.value),
+                      }))
+                    }
+                    className="w-full h-11 px-3 rounded-xl border border-[#FFD6BA] bg-white text-sm font-semibold text-neutral-900 focus:outline-none focus:border-[#FF6A00]"
+                  />
+                  <input
+                    type="text"
                     placeholder="Apelido do cartão (ex: Meu Nubank)"
                     value={cardForm.apelido}
                     onChange={(e) =>
@@ -10449,10 +10884,21 @@ export const ClienteApp: React.FC<ClienteAppProps> = ({
                   )}
                   <button
                     type="submit"
-                    className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold tracking-wide transition-colors"
+                    disabled={savingNewCard}
+                    className="w-full h-11 rounded-xl bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold tracking-wide inline-flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors"
                   >
-                    SALVAR CARTÃO
+                    {savingNewCard ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        SALVANDO NO MERCADO PAGO...
+                      </>
+                    ) : (
+                      'SALVAR CARTÃO'
+                    )}
                   </button>
+                  <p className="text-[11px] text-neutral-500 text-center">
+                    Número completo e CVV nunca ficam salvos no banco — apenas o token seguro do Mercado Pago.
+                  </p>
                 </form>
               )}
             </div>

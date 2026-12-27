@@ -417,6 +417,7 @@ export interface MercadoPagoCardCreateInput {
   payerLastName?: string;
   payerCpf?: string;
   payerPhone?: string;
+  payerCustomerId?: string;
   payerAddress?: MercadoPagoAddressInput;
   shippingAddress?: MercadoPagoAddressInput;
   items?: MercadoPagoPaymentItemInput[];
@@ -659,6 +660,11 @@ export async function createMercadoPagoCardPayment(
   const payer: Record<string, unknown> = {
     email: input.payerEmail,
   };
+  const cleanCustomerId = String(input.payerCustomerId ?? '').trim().slice(0, 128);
+  if (cleanCustomerId && /^[a-zA-Z0-9_-]{4,128}$/.test(cleanCustomerId)) {
+    payer.type = 'customer';
+    payer.id = cleanCustomerId;
+  }
   if (input.payerFirstName?.trim()) {
     payer.first_name = input.payerFirstName.trim().slice(0, 60);
   }
@@ -1024,5 +1030,283 @@ export async function refundMercadoPagoPayment(
     dateCreated: typeof data.date_created === 'string' ? data.date_created : null,
     alreadyRefunded: false,
   };
+}
+
+export interface MercadoPagoCustomerCardSummary {
+  cardId: string;
+  customerId: string;
+  brand: string;
+  paymentMethodId: string;
+  paymentTypeId: string;
+  issuerId?: string;
+  last4: string;
+  expirationMonth: number;
+  expirationYear: number;
+  expiry: string;
+  holderName: string;
+}
+
+function formatMpCardBrandName(rawName?: string | null, paymentMethodId?: string | null): string {
+  const name = String(rawName ?? '').trim();
+  if (name) return name.slice(0, 40);
+  const id = String(paymentMethodId ?? '').trim().toLowerCase();
+  if (id.includes('visa')) return 'Visa';
+  if (id.includes('master')) return 'Mastercard';
+  if (id.includes('elo')) return 'Elo';
+  if (id.includes('amex')) return 'Amex';
+  if (id.includes('hiper')) return 'Hipercard';
+  return 'Cartão';
+}
+
+function mapMpCustomerCardObject(
+  raw: Record<string, unknown>,
+  fallbackCustomerId: string
+): MercadoPagoCustomerCardSummary | null {
+  const cardId = String(raw.id ?? '').trim();
+  if (!cardId || !/^[a-zA-Z0-9_-]{3,128}$/.test(cardId)) return null;
+  const pm = (raw.payment_method ?? {}) as Record<string, unknown>;
+  const issuer = (raw.issuer ?? {}) as Record<string, unknown>;
+  const holder = (raw.cardholder ?? {}) as Record<string, unknown>;
+  const paymentMethodId = String(pm.id ?? '').trim().toLowerCase() || 'visa';
+  const paymentTypeId = String(pm.payment_type_id ?? '').trim().toLowerCase() || 'credit_card';
+  const brand = formatMpCardBrandName(
+    typeof pm.name === 'string' ? pm.name : undefined,
+    paymentMethodId
+  );
+  const last4 = String(raw.last_four_digits ?? '').replace(/\D/g, '').slice(-4) || '0000';
+  const expMonth = Number(raw.expiration_month ?? 0) || 0;
+  const expYear = Number(raw.expiration_year ?? 0) || 0;
+  const expiry =
+    expMonth >= 1 && expMonth <= 12 && expYear > 0
+      ? `${String(expMonth).padStart(2, '0')}/${String(expYear).slice(-2)}`
+      : '';
+  const issuerIdRaw = issuer.id !== undefined && issuer.id !== null ? String(issuer.id).trim() : '';
+  const issuerId = /^\d{1,12}$/.test(issuerIdRaw) ? issuerIdRaw : undefined;
+  const holderName =
+    typeof holder.name === 'string' ? holder.name.trim().slice(0, 80) : '';
+  const customerId = String(raw.customer_id ?? fallbackCustomerId).trim() || fallbackCustomerId;
+
+  return {
+    cardId,
+    customerId,
+    brand,
+    paymentMethodId,
+    paymentTypeId,
+    issuerId,
+    last4,
+    expirationMonth: expMonth,
+    expirationYear: expYear,
+    expiry,
+    holderName,
+  };
+}
+
+export async function findOrCreateMercadoPagoCustomer(input: {
+  accessToken: string;
+  email: string;
+  firstName?: string;
+  lastName?: string;
+  cpf?: string;
+  phone?: string;
+}): Promise<{ customerId: string; email: string }> {
+  const token = String(input.accessToken || '').trim();
+  if (!token) {
+    throw new Error('Access Token do Mercado Pago não configurado.');
+  }
+  const email = String(input.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error('E-mail válido do cliente obrigatório para salvar cartão no Mercado Pago.');
+  }
+
+  // 1. Procura customer existente pelo e-mail no ambiente atual do token (TESTE ou PRODUÇÃO)
+  const searchRes = await fetch(
+    `${MP_API_BASE}/v1/customers/search?email=${encodeURIComponent(email)}`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+    }
+  );
+  const searchData = (await searchRes.json().catch(() => null)) as Record<string, unknown> | null;
+  if (searchRes.ok && searchData && Array.isArray(searchData.results)) {
+    for (const item of searchData.results) {
+      if (!item || typeof item !== 'object') continue;
+      const cid = String((item as Record<string, unknown>).id ?? '').trim();
+      if (cid && /^[a-zA-Z0-9_-]{4,128}$/.test(cid)) {
+        return { customerId: cid, email };
+      }
+    }
+  } else if (searchRes.status === 401 || searchRes.status === 403) {
+    const rawMsg = extractMpErrorMessage(
+      searchData,
+      `Mercado Pago retornou erro HTTP ${searchRes.status}.`
+    );
+    throw new Error(
+      `Access Token do Mercado Pago inválido ou sem permissão (${rawMsg}).`
+    );
+  }
+
+  // 2. Cria novo customer no Mercado Pago se não existir
+  const createBody: Record<string, unknown> = { email };
+  if (input.firstName?.trim()) {
+    createBody.first_name = input.firstName.trim().slice(0, 60);
+  }
+  if (input.lastName?.trim()) {
+    createBody.last_name = input.lastName.trim().slice(0, 60);
+  }
+  const cpfDigits = String(input.cpf ?? '').replace(/\D/g, '');
+  if (cpfDigits.length === 11) {
+    createBody.identification = { type: 'CPF', number: cpfDigits };
+  }
+  const phone = parseBrazilianPhoneForMp(input.phone);
+  if (phone) {
+    createBody.phone = phone;
+  }
+
+  const createRes = await fetch(`${MP_API_BASE}/v1/customers`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(createBody),
+  });
+  const createData = (await createRes.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!createRes.ok || !createData) {
+    const rawMsg = extractMpErrorMessage(
+      createData,
+      `Mercado Pago retornou erro HTTP ${createRes.status} ao criar cliente.`
+    );
+    throw new Error(`Não foi possível cadastrar o cliente no Mercado Pago: ${rawMsg}`);
+  }
+  const newCustomerId = String(createData.id ?? '').trim();
+  if (!newCustomerId || !/^[a-zA-Z0-9_-]{4,128}$/.test(newCustomerId)) {
+    throw new Error('O Mercado Pago não retornou um ID de cliente válido.');
+  }
+  return { customerId: newCustomerId, email };
+}
+
+export async function saveMercadoPagoCustomerCard(input: {
+  accessToken: string;
+  customerId: string;
+  cardToken: string;
+  paymentMethodId?: string;
+  issuerId?: string;
+}): Promise<MercadoPagoCustomerCardSummary> {
+  const token = String(input.accessToken || '').trim();
+  if (!token) {
+    throw new Error('Access Token do Mercado Pago não configurado.');
+  }
+  const customerId = String(input.customerId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{4,128}$/.test(customerId)) {
+    throw new Error('ID de cliente do Mercado Pago inválido.');
+  }
+  const cardToken = String(input.cardToken || '').trim();
+  if (!/^[a-zA-Z0-9_-]{16,128}$/.test(cardToken)) {
+    throw new Error('Token do cartão inválido. Preencha os dados do cartão novamente.');
+  }
+
+  const body: Record<string, unknown> = { token: cardToken };
+  const pmId = String(input.paymentMethodId ?? '').trim().toLowerCase();
+  if (/^[a-z0-9_]{2,32}$/.test(pmId)) {
+    body.payment_method_id = pmId;
+  }
+  const cleanIssuer = String(input.issuerId ?? '').trim();
+  if (/^\d{1,12}$/.test(cleanIssuer)) {
+    body.issuer = { id: Number(cleanIssuer) };
+  }
+
+  const res = await fetch(
+    `${MP_API_BASE}/v1/customers/${encodeURIComponent(customerId)}/cards`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    }
+  );
+  const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!res.ok || !data) {
+    const rawMsg = extractMpErrorMessage(
+      data,
+      `Mercado Pago retornou erro HTTP ${res.status} ao salvar cartão.`
+    );
+    throw new Error(`O Mercado Pago não aceitou salvar este cartão: ${rawMsg}`);
+  }
+
+  const mapped = mapMpCustomerCardObject(data, customerId);
+  if (!mapped) {
+    throw new Error('O Mercado Pago não retornou os dados do cartão salvo.');
+  }
+  return mapped;
+}
+
+export async function listMercadoPagoCustomerCards(input: {
+  accessToken: string;
+  customerId: string;
+}): Promise<MercadoPagoCustomerCardSummary[]> {
+  const token = String(input.accessToken || '').trim();
+  const customerId = String(input.customerId || '').trim();
+  if (!token || !/^[a-zA-Z0-9_-]{4,128}$/.test(customerId)) {
+    return [];
+  }
+
+  const res = await fetch(
+    `${MP_API_BASE}/v1/customers/${encodeURIComponent(customerId)}/cards`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+    }
+  );
+  if (!res.ok) return [];
+  const data = (await res.json().catch(() => null)) as unknown;
+  if (!Array.isArray(data)) return [];
+  return data
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item) => mapMpCustomerCardObject(item, customerId))
+    .filter((item): item is MercadoPagoCustomerCardSummary => item !== null);
+}
+
+export async function deleteMercadoPagoCustomerCard(input: {
+  accessToken: string;
+  customerId: string;
+  cardId: string;
+}): Promise<void> {
+  const token = String(input.accessToken || '').trim();
+  const customerId = String(input.customerId || '').trim();
+  const cardId = String(input.cardId || '').trim();
+  if (!token) {
+    throw new Error('Access Token do Mercado Pago não configurado.');
+  }
+  if (!/^[a-zA-Z0-9_-]{4,128}$/.test(customerId) || !/^[a-zA-Z0-9_-]{3,128}$/.test(cardId)) {
+    throw new Error('Identificador do cartão salvo inválido.');
+  }
+
+  const res = await fetch(
+    `${MP_API_BASE}/v1/customers/${encodeURIComponent(customerId)}/cards/${encodeURIComponent(cardId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+    }
+  );
+  // 404 significa que o cartão já não existe no Mercado Pago — tratamos como removido com sucesso
+  if (!res.ok && res.status !== 404) {
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    const rawMsg = extractMpErrorMessage(
+      data,
+      `Mercado Pago retornou erro HTTP ${res.status} ao excluir cartão.`
+    );
+    throw new Error(`Não foi possível excluir o cartão no Mercado Pago: ${rawMsg}`);
+  }
 }
 

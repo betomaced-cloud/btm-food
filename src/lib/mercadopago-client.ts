@@ -7,15 +7,22 @@ interface MpSdkPaymentMethod {
 }
 
 interface MpSdkInstance {
-  createCardToken(params: {
-    cardNumber: string;
-    cardholderName: string;
-    cardExpirationMonth: string;
-    cardExpirationYear: string;
-    securityCode: string;
-    identificationType: string;
-    identificationNumber: string;
-  }): Promise<{ id?: string; last_four_digits?: string }>;
+  createCardToken(
+    params:
+      | {
+          cardNumber: string;
+          cardholderName: string;
+          cardExpirationMonth: string;
+          cardExpirationYear: string;
+          securityCode: string;
+          identificationType: string;
+          identificationNumber: string;
+        }
+      | {
+          cardId: string;
+          securityCode: string;
+        }
+  ): Promise<{ id?: string; last_four_digits?: string }>;
   getPaymentMethods(params: { bin: string }): Promise<{
     results?: MpSdkPaymentMethod[];
   }>;
@@ -274,6 +281,68 @@ export async function tokenizeCardWithMercadoPago(input: {
     paymentMethodId,
     issuerId,
     last4: String(tokenRes?.last_four_digits || cardNumber.slice(-4)),
+    deviceSessionId: deviceSessionId || getMercadoPagoDeviceSessionId(),
+  };
+}
+
+export async function tokenizeSavedCardWithMercadoPago(input: {
+  publicKey: string;
+  cardId: string;
+  securityCode: string;
+}): Promise<{
+  cardToken: string;
+  deviceSessionId: string;
+}> {
+  const publicKey = String(input.publicKey || '').trim();
+  if (!publicKey) {
+    throw new Error(
+      'Pagamento com cartão temporariamente indisponível. Tente novamente ou pague com PIX.'
+    );
+  }
+  const cardId = String(input.cardId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{3,128}$/.test(cardId)) {
+    throw new Error('Cartão salvo inválido. Selecione outro cartão ou cadastre novamente.');
+  }
+  const securityCode = String(input.securityCode || '').replace(/\D/g, '');
+  if (securityCode.length < 3 || securityCode.length > 4) {
+    throw new Error('Informe o código de segurança (CVV) com 3 ou 4 dígitos.');
+  }
+
+  const [, deviceSessionId] = await Promise.all([
+    ensureMercadoPagoSdkLoaded(),
+    ensureMercadoPagoSecurityLoaded().catch(() => ''),
+  ]);
+  if (!window.MercadoPago) {
+    throw new Error('Pagamento com cartão indisponível no momento.');
+  }
+
+  const mp = new window.MercadoPago(publicKey, { locale: 'pt-BR' });
+
+  let tokenRes: { id?: string };
+  try {
+    tokenRes = await mp.createCardToken({
+      cardId,
+      securityCode,
+    });
+  } catch (err: unknown) {
+    const detail =
+      err && typeof err === 'object' && 'message' in err
+        ? String((err as { message?: unknown }).message || '')
+        : '';
+    throw new Error(
+      detail
+        ? `Não foi possível confirmar o CVV do cartão salvo (${detail}). Confira o CVV e tente novamente.`
+        : 'Não foi possível confirmar o CVV do cartão salvo. Confira os dígitos e tente novamente.'
+    );
+  }
+
+  const cardToken = String(tokenRes?.id || '').trim();
+  if (!cardToken) {
+    throw new Error('Não foi possível confirmar o cartão salvo. Tente novamente.');
+  }
+
+  return {
+    cardToken,
     deviceSessionId: deviceSessionId || getMercadoPagoDeviceSessionId(),
   };
 }

@@ -3120,6 +3120,36 @@ export async function executeFirestoreApi<T = unknown>(
     return (await getMercadoPagoPublicConfigFirestore()) as T;
   }
 
+  if (pathname === '/api/mercadopago/customer/cards' && method === 'GET') {
+    return await callServerMercadoPagoApi<T>(
+      '/api/mercadopago/customer/cards',
+      { method: 'GET' },
+      'CLIENTE'
+    );
+  }
+
+  if (pathname === '/api/mercadopago/customer/cards' && method === 'POST') {
+    return await callServerMercadoPagoApi<T>(
+      '/api/mercadopago/customer/cards',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      'CLIENTE'
+    );
+  }
+
+  const deleteSavedCardMatch = pathname.match(
+    /^\/api\/mercadopago\/customer\/cards\/([a-zA-Z0-9_-]{3,128})$/
+  );
+  if (deleteSavedCardMatch && method === 'DELETE') {
+    return await callServerMercadoPagoApi<T>(
+      `/api/mercadopago/customer/cards/${encodeURIComponent(deleteSavedCardMatch[1])}`,
+      { method: 'DELETE' },
+      'CLIENTE'
+    );
+  }
+
   if (pathname === '/api/adm/mercadopago/test-pix' && method === 'POST') {
     await requireAdmCaller('Apenas administradores podem executar teste Pix.');
     return await callServerMercadoPagoApi<T>(
@@ -10284,6 +10314,10 @@ export async function executeFirestoreApi<T = unknown>(
             paymentMethodId: rawCardMethod,
             issuerId: typeof body.issuerId === 'string' ? body.issuerId : undefined,
             installments: installmentDetails.parcelas,
+            savedCardId:
+              typeof body.savedCardId === 'string' && body.savedCardId.trim()
+                ? body.savedCardId.trim().slice(0, 128)
+                : undefined,
             payerEmail,
             payerFirstName,
             payerLastName,

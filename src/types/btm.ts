@@ -3695,6 +3695,21 @@ export interface MercadoPagoPublicConfig {
   cardReady: boolean;
 }
 
+export interface SavedMercadoPagoCard {
+  id: string;
+  mpCustomerId: string;
+  mode: MercadoPagoMode;
+  brand: string;
+  paymentMethodId: string;
+  paymentTypeId?: string;
+  issuerId?: string;
+  last4: string;
+  expiry: string;
+  holderName: string;
+  apelido: string;
+  createdAt: string;
+}
+
 export interface OrderMercadoPagoPayment {
   pedidoId: number;
   mpPaymentId: string;

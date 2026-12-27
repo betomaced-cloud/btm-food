@@ -135,12 +135,14 @@ import {
   deleteLoja,
   deleteNotificacao,
   deleteNotificacoesByPortal,
+  deleteSavedMercadoPagoCardForClient,
   deleteSocio,
   alterarPinCaixa,
   ensurePedidoCaixaEntradaDb,
   generateGiftCardsBtm,
   gerarCodigoDevolucaoLoja,
   limparSaldosCaixa,
+  listSavedMercadoPagoCardsForClient,
   migrarEntradasAntigasCaixa,
   estornarDevolucaoIndevidaCaixa,
   registrarDevolucaoClienteCaixa,
@@ -159,6 +161,7 @@ import {
   isPortalEmailVerifiedInDb,
   issuePortalEmailOtp,
   saveLojaOwnerPin,
+  saveMercadoPagoCardForClient,
   verifyLojaOwnerPin,
   listGiftCardsBtm,
   markNotificacoesLidas,
@@ -1162,7 +1165,7 @@ const applyEmailOtpCors: express.RequestHandler = (req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
       'Content-Type, Authorization, X-Requested-With, X-Btm-Portal, X-Meli-Session-Id'
@@ -6826,6 +6829,11 @@ app.post('/api/mercadopago/card/create', async (req: AuthRequest, res) => {
       paymentMethodId,
       issuerId,
       installments,
+      callerEmail: caller.email,
+      savedCardId:
+        typeof req.body?.savedCardId === 'string'
+          ? req.body.savedCardId.trim().slice(0, 128)
+          : undefined,
       payerEmail,
       payerFirstName:
         typeof req.body?.payerFirstName === 'string'
@@ -6852,6 +6860,78 @@ app.post('/api/mercadopago/card/create', async (req: AuthRequest, res) => {
     const status = error instanceof ValidationError ? 400 : 500;
     const message =
       error instanceof Error ? error.message : 'Pagamento recusado no Mercado Pago.';
+    res.status(status).json({ error: message });
+  }
+});
+
+// Cartões salvos reais vinculados ao customer do cliente no Mercado Pago (somente token/ID, bandeira e últimos 4 dígitos)
+app.get('/api/mercadopago/customer/cards', async (req: AuthRequest, res) => {
+  try {
+    const caller = await authenticateMercadoPagoCaller(req, res, { requireMainAdm: false });
+    if (!caller) return;
+    const result = await listSavedMercadoPagoCardsForClient({ email: caller.email });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao carregar cartões salvos.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.post('/api/mercadopago/customer/cards', async (req: AuthRequest, res) => {
+  try {
+    const caller = await authenticateMercadoPagoCaller(req, res, { requireMainAdm: false });
+    if (!caller) return;
+    const holderName =
+      typeof req.body?.holderName === 'string' ? req.body.holderName.trim().slice(0, 80) : '';
+    const nomeParts = (holderName || caller.actorName || 'Cliente BTMFood').trim().split(/\s+/);
+    const result = await saveMercadoPagoCardForClient({
+      email: caller.email,
+      firstName:
+        typeof req.body?.firstName === 'string' && req.body.firstName.trim()
+          ? req.body.firstName.trim().slice(0, 60)
+          : nomeParts[0] || 'Cliente',
+      lastName:
+        typeof req.body?.lastName === 'string' && req.body.lastName.trim()
+          ? req.body.lastName.trim().slice(0, 60)
+          : nomeParts.slice(1).join(' ') || 'BTMFood',
+      cpf: typeof req.body?.cpf === 'string' ? req.body.cpf.slice(0, 20) : undefined,
+      phone: typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 30) : undefined,
+      cardToken: String(req.body?.cardToken ?? ''),
+      paymentMethodId:
+        typeof req.body?.paymentMethodId === 'string'
+          ? req.body.paymentMethodId.trim().slice(0, 32)
+          : undefined,
+      issuerId:
+        typeof req.body?.issuerId === 'string' ? req.body.issuerId.trim().slice(0, 20) : undefined,
+      holderName: holderName || undefined,
+      apelido:
+        typeof req.body?.apelido === 'string' ? req.body.apelido.trim().slice(0, 40) : undefined,
+    });
+    res.status(201).json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao salvar cartão no Mercado Pago.';
+    res.status(status).json({ error: message });
+  }
+});
+
+app.delete('/api/mercadopago/customer/cards/:cardId', async (req: AuthRequest, res) => {
+  try {
+    const caller = await authenticateMercadoPagoCaller(req, res, { requireMainAdm: false });
+    if (!caller) return;
+    const cardId = String(req.params.cardId ?? '').trim();
+    const result = await deleteSavedMercadoPagoCardForClient({
+      email: caller.email,
+      cardId,
+    });
+    res.json(result);
+  } catch (error: unknown) {
+    const status = error instanceof ValidationError ? 400 : 500;
+    const message =
+      error instanceof Error ? error.message : 'Erro ao excluir cartão salvo.';
     res.status(status).json({ error: message });
   }
 });
@@ -7565,6 +7645,10 @@ app.post('/api/pedidos/:id/pagamento/cartao', requireAuth, requireVerifiedEmail,
       payerState:
         typeof req.body?.payerState === 'string'
           ? req.body.payerState.trim().slice(0, 60)
+          : undefined,
+      savedCardId:
+        typeof req.body?.savedCardId === 'string'
+          ? req.body.savedCardId.trim().slice(0, 128)
           : undefined,
       deviceSessionId:
         typeof req.body?.deviceSessionId === 'string'

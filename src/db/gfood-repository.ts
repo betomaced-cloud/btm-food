@@ -49,11 +49,15 @@ import {
 import {
   createMercadoPagoCardPayment,
   createMercadoPagoPixPayment,
+  deleteMercadoPagoCustomerCard,
+  findOrCreateMercadoPagoCustomer,
   getMercadoPagoPayment,
   isValidMercadoPagoPaymentId,
+  listMercadoPagoCustomerCards,
   maskMercadoPagoToken,
   refundMercadoPagoPayment,
   resolveFormaPagamentoFromMercadoPago,
+  saveMercadoPagoCustomerCard,
   translateMercadoPagoRejection,
   type MercadoPagoAddressInput,
   type MercadoPagoPaymentItemInput,
@@ -96,6 +100,7 @@ import {
   type MercadoPagoTestPixResult,
   ORDER_MP_PAYMENTS_CONFIG_KEY,
   type OrderMercadoPagoPayment,
+  type SavedMercadoPagoCard,
   SOCIO_PERMISSION_TABS,
   STORE_CATEGORY_PRESETS,
   type SocioCidadeRegra,
@@ -7096,6 +7101,256 @@ export async function createDirectMercadoPagoPixForClient(input: {
   };
 }
 
+const MP_CUSTOMER_CARDS_CONFIG_KEY = 'mp_customer_cards_v1';
+
+interface CustomerMpCardsRecord {
+  email: string;
+  mode: MercadoPagoMode;
+  mpCustomerId: string;
+  cards: SavedMercadoPagoCard[];
+  updatedAt: string;
+}
+
+async function loadAllCustomerMpCardRecords(): Promise<CustomerMpCardsRecord[]> {
+  return await loadJsonConfigArray<CustomerMpCardsRecord>(db, MP_CUSTOMER_CARDS_CONFIG_KEY);
+}
+
+async function saveAllCustomerMpCardRecords(records: CustomerMpCardsRecord[]): Promise<void> {
+  await saveJsonConfigArray(
+    db,
+    MP_CUSTOMER_CARDS_CONFIG_KEY,
+    'Cartões salvos vinculados ao customer no Mercado Pago (somente ID, bandeira e últimos 4 dígitos)',
+    records.slice(0, 1000)
+  );
+}
+
+async function resolveVerifiedCustomerCardForCaller(input: {
+  callerEmail: string;
+  mode: MercadoPagoMode;
+  savedCardId: string;
+}): Promise<{ mpCustomerId: string; card: SavedMercadoPagoCard } | null> {
+  const emailNorm = String(input.callerEmail ?? '').trim().toLowerCase();
+  const cardIdClean = String(input.savedCardId ?? '').trim();
+  if (!emailNorm || !cardIdClean) return null;
+  const all = await loadAllCustomerMpCardRecords();
+  const rec = all.find((r) => r.email === emailNorm && r.mode === input.mode);
+  if (!rec || !rec.mpCustomerId) return null;
+  const card = rec.cards.find((c) => c.id === cardIdClean);
+  if (!card) return null;
+  return { mpCustomerId: rec.mpCustomerId, card };
+}
+
+export async function listSavedMercadoPagoCardsForClient(input: {
+  email: string;
+}): Promise<{ mode: MercadoPagoMode; cards: SavedMercadoPagoCard[] }> {
+  const emailNorm = String(input.email ?? '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNorm)) {
+    return { mode: 'TESTE', cards: [] };
+  }
+  const mpCreds = await resolveActiveMercadoPagoCredentials().catch(() => null);
+  if (!mpCreds) {
+    return { mode: 'TESTE', cards: [] };
+  }
+
+  const all = await loadAllCustomerMpCardRecords();
+  const existingIdx = all.findIndex((r) => r.email === emailNorm && r.mode === mpCreds.mode);
+  const existing = existingIdx >= 0 ? all[existingIdx] : null;
+  if (!existing || !existing.mpCustomerId) {
+    return { mode: mpCreds.mode, cards: [] };
+  }
+
+  // Sincroniza com a lista oficial do customer no Mercado Pago mantendo apelidos locais
+  const remoteCards = await listMercadoPagoCustomerCards({
+    accessToken: mpCreds.activeToken,
+    customerId: existing.mpCustomerId,
+  }).catch(() => null);
+
+  if (remoteCards !== null) {
+    const prevById = new Map(existing.cards.map((c) => [c.id, c]));
+    const synced: SavedMercadoPagoCard[] = remoteCards.map((rc) => {
+      const prev = prevById.get(rc.cardId);
+      return {
+        id: rc.cardId,
+        mpCustomerId: existing.mpCustomerId,
+        mode: mpCreds.mode,
+        brand: rc.brand,
+        paymentMethodId: rc.paymentMethodId,
+        paymentTypeId: rc.paymentTypeId,
+        issuerId: rc.issuerId,
+        last4: rc.last4,
+        expiry: rc.expiry || prev?.expiry || '',
+        holderName: rc.holderName || prev?.holderName || '',
+        apelido: prev?.apelido || '',
+        createdAt: prev?.createdAt || new Date().toISOString(),
+      };
+    });
+    const nextRecord: CustomerMpCardsRecord = {
+      ...existing,
+      cards: synced,
+      updatedAt: new Date().toISOString(),
+    };
+    const nextAll = [
+      nextRecord,
+      ...all.filter((r) => !(r.email === emailNorm && r.mode === mpCreds.mode)),
+    ];
+    await saveAllCustomerMpCardRecords(nextAll);
+    return { mode: mpCreds.mode, cards: synced };
+  }
+
+  return { mode: mpCreds.mode, cards: existing.cards };
+}
+
+export async function saveMercadoPagoCardForClient(input: {
+  email: string;
+  firstName?: string;
+  lastName?: string;
+  cpf?: string;
+  phone?: string;
+  cardToken: string;
+  paymentMethodId?: string;
+  issuerId?: string;
+  holderName?: string;
+  apelido?: string;
+}): Promise<{
+  mode: MercadoPagoMode;
+  card: SavedMercadoPagoCard;
+  cards: SavedMercadoPagoCard[];
+}> {
+  const emailNorm = String(input.email ?? '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNorm)) {
+    throw new ValidationError('E-mail válido do cliente obrigatório para salvar o cartão.');
+  }
+  const cardToken = String(input.cardToken ?? '').trim();
+  if (!/^[a-zA-Z0-9_-]{16,128}$/.test(cardToken)) {
+    throw new ValidationError('Token do cartão inválido. Preencha os dados do cartão novamente.');
+  }
+
+  const mpCreds = await resolveActiveMercadoPagoCredentials();
+  const all = await loadAllCustomerMpCardRecords();
+  const existing = all.find((r) => r.email === emailNorm && r.mode === mpCreds.mode);
+
+  let mpCustomerId = existing?.mpCustomerId || '';
+  if (!mpCustomerId) {
+    try {
+      const cust = await findOrCreateMercadoPagoCustomer({
+        accessToken: mpCreds.activeToken,
+        email: emailNorm,
+        firstName: input.firstName,
+        lastName: input.lastName,
+        cpf: input.cpf,
+        phone: input.phone,
+      });
+      mpCustomerId = cust.customerId;
+    } catch (err: unknown) {
+      throw new ValidationError(
+        err instanceof Error ? err.message : 'Não foi possível criar o cadastro do cliente no Mercado Pago.'
+      );
+    }
+  }
+
+  let savedRemote;
+  try {
+    savedRemote = await saveMercadoPagoCustomerCard({
+      accessToken: mpCreds.activeToken,
+      customerId: mpCustomerId,
+      cardToken,
+      paymentMethodId: input.paymentMethodId,
+      issuerId: input.issuerId,
+    });
+  } catch (err: unknown) {
+    throw new ValidationError(
+      err instanceof Error ? err.message : 'Não foi possível salvar este cartão no Mercado Pago.'
+    );
+  }
+
+  const nowTs = new Date().toISOString();
+  const newCard: SavedMercadoPagoCard = {
+    id: savedRemote.cardId,
+    mpCustomerId,
+    mode: mpCreds.mode,
+    brand: savedRemote.brand,
+    paymentMethodId: savedRemote.paymentMethodId,
+    paymentTypeId: savedRemote.paymentTypeId,
+    issuerId: savedRemote.issuerId,
+    last4: savedRemote.last4,
+    expiry: savedRemote.expiry,
+    holderName: (savedRemote.holderName || String(input.holderName ?? '').trim()).slice(0, 80),
+    apelido: String(input.apelido ?? '').trim().slice(0, 40),
+    createdAt: nowTs,
+  };
+
+  const prevCards = existing?.cards ?? [];
+  const nextCards = [newCard, ...prevCards.filter((c) => c.id !== newCard.id)].slice(0, 20);
+  const nextRecord: CustomerMpCardsRecord = {
+    email: emailNorm,
+    mode: mpCreds.mode,
+    mpCustomerId,
+    cards: nextCards,
+    updatedAt: nowTs,
+  };
+  await saveAllCustomerMpCardRecords([
+    nextRecord,
+    ...all.filter((r) => !(r.email === emailNorm && r.mode === mpCreds.mode)),
+  ]);
+
+  return {
+    mode: mpCreds.mode,
+    card: newCard,
+    cards: nextCards,
+  };
+}
+
+export async function deleteSavedMercadoPagoCardForClient(input: {
+  email: string;
+  cardId: string;
+}): Promise<{ ok: true; mode: MercadoPagoMode; cards: SavedMercadoPagoCard[] }> {
+  const emailNorm = String(input.email ?? '').trim().toLowerCase();
+  const cardIdClean = String(input.cardId ?? '').trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNorm)) {
+    throw new ValidationError('Conta inválida para excluir cartão salvo.');
+  }
+  if (!/^[a-zA-Z0-9_-]{3,128}$/.test(cardIdClean)) {
+    throw new ValidationError('Identificador do cartão inválido.');
+  }
+
+  const mpCreds = await resolveActiveMercadoPagoCredentials();
+  const all = await loadAllCustomerMpCardRecords();
+  const existing = all.find((r) => r.email === emailNorm && r.mode === mpCreds.mode);
+  if (!existing || !existing.mpCustomerId) {
+    return { ok: true, mode: mpCreds.mode, cards: [] };
+  }
+
+  const belongsToCaller = existing.cards.some((c) => c.id === cardIdClean);
+  if (!belongsToCaller) {
+    throw new ValidationError('Cartão não encontrado na sua carteira.');
+  }
+
+  try {
+    await deleteMercadoPagoCustomerCard({
+      accessToken: mpCreds.activeToken,
+      customerId: existing.mpCustomerId,
+      cardId: cardIdClean,
+    });
+  } catch (err: unknown) {
+    throw new ValidationError(
+      err instanceof Error ? err.message : 'Não foi possível excluir o cartão no Mercado Pago.'
+    );
+  }
+
+  const nextCards = existing.cards.filter((c) => c.id !== cardIdClean);
+  const nextRecord: CustomerMpCardsRecord = {
+    ...existing,
+    cards: nextCards,
+    updatedAt: new Date().toISOString(),
+  };
+  await saveAllCustomerMpCardRecords([
+    nextRecord,
+    ...all.filter((r) => !(r.email === emailNorm && r.mode === mpCreds.mode)),
+  ]);
+
+  return { ok: true, mode: mpCreds.mode, cards: nextCards };
+}
+
 export async function createDirectMercadoPagoCardForClient(input: {
   amount: number;
   description: string;
@@ -7104,6 +7359,8 @@ export async function createDirectMercadoPagoCardForClient(input: {
   paymentMethodId: string;
   issuerId?: string;
   installments?: number;
+  callerEmail?: string;
+  savedCardId?: string;
   payerEmail: string;
   payerFirstName?: string;
   payerLastName?: string;
@@ -7141,7 +7398,32 @@ export async function createDirectMercadoPagoCardForClient(input: {
   if (!/^[a-zA-Z0-9_-]{16,128}$/.test(cardToken)) {
     throw new ValidationError('Token do cartão inválido. Preencha os dados do cartão novamente.');
   }
-  const paymentMethodId = String(input.paymentMethodId ?? '').trim().toLowerCase();
+  let paymentMethodId = String(input.paymentMethodId ?? '').trim().toLowerCase();
+  let issuerId = input.issuerId;
+  let verifiedCustomerId: string | undefined;
+
+  const savedCardIdClean = String(input.savedCardId ?? '').trim();
+  if (savedCardIdClean) {
+    const ownerEmail = String(input.callerEmail || input.payerEmail || '').trim().toLowerCase();
+    const verified = await resolveVerifiedCustomerCardForCaller({
+      callerEmail: ownerEmail,
+      mode: mpCreds.mode,
+      savedCardId: savedCardIdClean,
+    });
+    if (!verified) {
+      throw new ValidationError(
+        'Cartão salvo não encontrado na sua conta para o ambiente atual. Escolha outro cartão ou cadastre novamente.'
+      );
+    }
+    verifiedCustomerId = verified.mpCustomerId;
+    if (!paymentMethodId && verified.card.paymentMethodId) {
+      paymentMethodId = verified.card.paymentMethodId;
+    }
+    if (!issuerId && verified.card.issuerId) {
+      issuerId = verified.card.issuerId;
+    }
+  }
+
   if (!/^[a-z0-9_]{2,32}$/.test(paymentMethodId)) {
     throw new ValidationError('Bandeira do cartão inválida.');
   }
@@ -7162,13 +7444,14 @@ export async function createDirectMercadoPagoCardForClient(input: {
       externalReference: externalRef,
       cardToken,
       paymentMethodId,
-      issuerId: input.issuerId,
+      issuerId,
       installments: input.installments,
       payerEmail: safeEmail,
       payerFirstName: input.payerFirstName,
       payerLastName: input.payerLastName,
       payerCpf: input.payerCpf,
       payerPhone: input.payerPhone,
+      payerCustomerId: verifiedCustomerId,
       payerAddress: input.payerAddress,
       shippingAddress: input.shippingAddress,
       items: input.items,
@@ -8392,6 +8675,7 @@ export async function payOrderWithMercadoPagoCard(input: {
   payerAddress?: string;
   payerCity?: string;
   payerState?: string;
+  savedCardId?: string;
   deviceSessionId?: string;
   notificationUrl?: string;
 }): Promise<{
@@ -8480,6 +8764,29 @@ export async function payOrderWithMercadoPagoCard(input: {
       ? installmentDetails.totalComJuros
       : remainingAmount;
 
+  let verifiedCustomerId: string | undefined;
+  let resolvedCardPaymentMethodId = input.paymentMethodId;
+  let resolvedCardIssuerId = input.issuerId;
+  if (input.savedCardId?.trim()) {
+    const verified = await resolveVerifiedCustomerCardForCaller({
+      callerEmail: payerEmail,
+      mode: mpConfig.mode,
+      savedCardId: input.savedCardId.trim(),
+    });
+    if (!verified) {
+      throw new ValidationError(
+        'Cartão salvo não encontrado na sua conta para o ambiente atual. Escolha outro cartão ou cadastre novamente.'
+      );
+    }
+    verifiedCustomerId = verified.mpCustomerId;
+    if (!resolvedCardPaymentMethodId && verified.card.paymentMethodId) {
+      resolvedCardPaymentMethodId = verified.card.paymentMethodId;
+    }
+    if (!resolvedCardIssuerId && verified.card.issuerId) {
+      resolvedCardIssuerId = verified.card.issuerId;
+    }
+  }
+
   let mpCard;
   try {
     mpCard = await createMercadoPagoCardPayment({
@@ -8488,14 +8795,15 @@ export async function payOrderWithMercadoPagoCard(input: {
       description: `Pedido BTMFood #${pedido.id}`,
       externalReference: `pedido_${pedido.id}`,
       cardToken: input.cardToken,
-      paymentMethodId: input.paymentMethodId,
-      issuerId: input.issuerId,
+      paymentMethodId: resolvedCardPaymentMethodId,
+      issuerId: resolvedCardIssuerId,
       installments: installmentDetails.parcelas,
       payerEmail,
       payerFirstName: firstName,
       payerLastName: lastName,
       payerCpf: input.payerCpf || cli?.cpf || undefined,
       payerPhone,
+      payerCustomerId: verifiedCustomerId,
       payerAddress: resolvedPayerAddr
         ? {
             fullAddress: resolvedPayerAddr,
