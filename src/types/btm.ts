@@ -1096,6 +1096,7 @@ export interface Pedido {
   chamadaEntregadorId?: number | null;
   chamadaIniciadaEm?: string | null;
   proximaTentativaEm?: string | null;
+  aceitoEm?: string | null;
   aceitoEntregadorEm?: string | null;
   chegouLojaEm?: string | null;
   coletadoLojaEm?: string | null;

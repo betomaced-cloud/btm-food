@@ -1179,11 +1179,7 @@ async function createSystemNotificacao(params: {
 // ==========================================
 // CONFIGURAÇÕES (Firestore collection `configuracoes`)
 // ==========================================
-export async function getConfiguracoesFirestore(): Promise<Configuracao[]> {
-  return listCollection<Configuracao>('configuracoes', 200);
-}
-
-const SECRET_CONFIG_KEYS = new Set<string>([
+const SECRET_CONFIG_KEYS_LIST = [
   'btm_caixa_pin_hash_v1',
   'adm_master_senha_hash',
   'adm_master_email',
@@ -1192,7 +1188,37 @@ const SECRET_CONFIG_KEYS = new Set<string>([
   'pix_privacy_random_key_v1',
   'mp_access_token_test_enc',
   'mp_access_token_prod_enc',
-]);
+] as const;
+
+const SECRET_CONFIG_KEYS = new Set<string>(SECRET_CONFIG_KEYS_LIST);
+
+export async function getConfiguracoesFirestore(): Promise<Configuracao[]> {
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'configuracoes'),
+        where('chave', 'not-in', [...SECRET_CONFIG_KEYS_LIST]),
+        limit(200)
+      )
+    );
+    const items: Configuracao[] = [];
+    for (const d of snap.docs) {
+      const raw = d.data();
+      if (isSentinelData(d.id, raw)) continue;
+      const numericDocId = Number(d.id);
+      const id =
+        typeof raw.id === 'number' && Number.isFinite(raw.id)
+          ? raw.id
+          : Number.isInteger(numericDocId) && numericDocId > 0
+          ? numericDocId
+          : d.id;
+      items.push({ ...raw, id } as Configuracao);
+    }
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'configuracoes');
+  }
+}
 
 export async function upsertConfiguracoesFirestore(
   items: Array<{ chave: string; valor: string }>
@@ -9189,6 +9215,16 @@ export async function executeFirestoreApi<T = unknown>(
       return { ok: true } as T;
     }
 
+    if (
+      body.entregadorId &&
+      Number.isInteger(Number(body.entregadorId)) &&
+      Number(body.entregadorId) > 0
+    ) {
+      await ensureUserPortalLink('ENTREGADOR', Number(body.entregadorId)).catch(
+        () => false
+      );
+    }
+
     const found = await findDocById<Pedido>('pedidos', pedidoId);
     if (!found) throw new Error('Pedido não encontrado.');
     const pedido = found.data;
@@ -10055,7 +10091,7 @@ export async function executeFirestoreApi<T = unknown>(
           findDocById<Entregador>('entregadores', driverId),
           findDocById<Loja>('lojas', pedido.lojaId),
           listPedidosScoped('entregadorId', driverId, 100),
-          getConfiguracoesFirestore(),
+          getConfiguracoesFirestore().catch(() => [] as Configuracao[]),
         ]);
 
         if (!ent) {
@@ -10108,11 +10144,16 @@ export async function executeFirestoreApi<T = unknown>(
         }
 
         const entWithUid = ent.data as Entregador & { uid?: string; authUid?: string };
-        patch.aceitoEntregadorEm = pedido.aceitoEntregadorEm || tsAccept;
+        const acceptedAtIso = pedido.aceitoEntregadorEm || pedido.aceitoEm || tsAccept;
+        const activeCallerUid = String(auth.currentUser?.uid || '').trim();
+        patch.aceitoEm = acceptedAtIso;
+        patch.aceitoEntregadorEm = acceptedAtIso;
         patch.entregadorOrigem = 'APP';
         patch.entregadorId = driverId;
         patch.entregadorUid = String(
-          entWithUid.uid || entWithUid.authUid || auth.currentUser?.uid || ''
+          (!callerStatus.isAdm || isAcceptingOwnDriver
+            ? activeCallerUid || entWithUid.uid || entWithUid.authUid
+            : entWithUid.uid || entWithUid.authUid || activeCallerUid) || ''
         ).trim();
         patch.disponivelEntregadorApp = false;
         if (pedido.status !== 'EM_ENTREGA') {
@@ -10268,7 +10309,7 @@ export async function executeFirestoreApi<T = unknown>(
           );
         }
 
-        if (isPedidoConfirmedPaid(updatedAcceptPedido)) {
+        if (callerStatus.isAdm && isPedidoConfirmedPaid(updatedAcceptPedido)) {
           await ensurePedidoCaixaEntradaFirestore(updatedAcceptPedido).catch(() => false);
         }
         const acceptOrigin = String(body.origem ?? '').toUpperCase();

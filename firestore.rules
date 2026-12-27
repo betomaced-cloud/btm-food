@@ -171,6 +171,19 @@ service cloud.firestore {
       );
     }
 
+    function hasEntregadorScopedEmail(targetEmail) {
+      return isSignedIn() &&
+        'firebase' in request.auth.token &&
+        'sign_in_provider' in request.auth.token.firebase &&
+        request.auth.token.firebase.sign_in_provider == 'password' &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower().matches('^.+\\.entregador@portal\\.btmfood\\.app$') &&
+        targetEmail is string &&
+        targetEmail.size() > 0 &&
+        targetEmail.lower().replace('@', '__').replace('[^a-z0-9._+-]', '_') == request.auth.token.email.lower().split('\\.entregador@portal\\.btmfood\\.app')[0];
+    }
+
     function isEntregadorOwner(data) {
       return isSignedIn() && (
         ('uid' in data && data.uid == request.auth.uid) ||
@@ -178,8 +191,25 @@ service cloud.firestore {
         ('email' in data && hasVerifiedEmail(data.email)) ||
         ('authEmail' in data && hasVerifiedEmail(data.authEmail)) ||
         ('email' in data && hasPasswordAuthEmail(data.email)) ||
-        ('authEmail' in data && hasPasswordAuthEmail(data.authEmail))
+        ('authEmail' in data && hasPasswordAuthEmail(data.authEmail)) ||
+        ('email' in data && hasEntregadorScopedEmail(data.email))
       );
+    }
+
+    function isEntregadorApprovedAndActive(entData) {
+      return (!('aprovadoAdm' in entData) || entData.aprovadoAdm == true) &&
+        (!('aprovado' in entData) || entData.aprovado == true) &&
+        (!('bloqueado' in entData) || entData.bloqueado != true) &&
+        (!('status' in entData) || entData.status != 'RESERVA');
+    }
+
+    function isApprovedEntregadorOwnedByCaller(entIdInt) {
+      return isSignedIn() &&
+        entIdInt is int &&
+        entIdInt > 0 &&
+        exists(/databases/$(database)/documents/entregadores/$(string(entIdInt))) &&
+        isEntregadorOwner(get(/databases/$(database)/documents/entregadores/$(string(entIdInt))).data) &&
+        isEntregadorApprovedAndActive(get(/databases/$(database)/documents/entregadores/$(string(entIdInt))).data);
     }
 
     // Verified Portal Link Helpers (backed by ownership-verified /users/{uid}.portals)
@@ -211,6 +241,11 @@ service cloud.firestore {
 
     function isEntregadorCaller() {
       return getCallerPortalId('ENTREGADOR') > 0;
+    }
+
+    function isApprovedEntregadorCaller() {
+      return isEntregadorCaller() &&
+        isApprovedEntregadorOwnedByCaller(getCallerPortalId('ENTREGADOR'));
     }
 
     function isLojaOwnedByCallerId(lojaIdInt) {
@@ -518,6 +553,8 @@ service cloud.firestore {
         isOptStrLen(data, 'clienteUid', 128) &&
         isOptStrLen(data, 'lojaUid', 128) &&
         isOptStrLen(data, 'entregadorUid', 128) &&
+        isOptTsOrStr(data, 'aceitoEm', 64) &&
+        isOptTsOrStr(data, 'aceitoEntregadorEm', 64) &&
         isOptBool(data, 'disponivelEntregadorApp') &&
         isOptStrLen(data, 'clienteNome', 200) &&
         isOptStrLen(data, 'enderecoEntrega', 600) &&
@@ -1216,7 +1253,7 @@ service cloud.firestore {
         isPedidoOwningLoja(existing()) ||
         isPedidoOwningCliente(existing()) ||
         isPedidoAssignedEntregador(existing()) ||
-        (isEntregadorCaller() && existing().status in ['PRONTO', 'AGUARDANDO_ENTREGADOR'] && isOpenForAppDriver(existing()))
+        (isApprovedEntregadorCaller() && existing().status in ['PRONTO', 'AGUARDANDO_ENTREGADOR'] && isOpenForAppDriver(existing()))
       );
 
       allow list: if isSignedIn() && (
@@ -1227,8 +1264,8 @@ service cloud.firestore {
         ('clienteId' in existing() && existing().clienteId == getCallerPortalId('CLIENTE')) ||
         ('entregadorUid' in existing() && existing().entregadorUid == request.auth.uid) ||
         (isEntregadorCaller() && 'entregadorId' in existing() && existing().entregadorId == getCallerPortalId('ENTREGADOR')) ||
-        (isEntregadorCaller() && existing().status == 'AGUARDANDO_ENTREGADOR') ||
-        (isEntregadorCaller() && 'disponivelEntregadorApp' in existing() && existing().disponivelEntregadorApp == true)
+        (isApprovedEntregadorCaller() && existing().status == 'AGUARDANDO_ENTREGADOR') ||
+        (isApprovedEntregadorCaller() && 'disponivelEntregadorApp' in existing() && existing().disponivelEntregadorApp == true)
       );
 
       allow create: if isValidId(pedidoId) && isSignedIn() && isValidPedido(incoming()) && (
@@ -1342,15 +1379,15 @@ service cloud.firestore {
           // 2. Assigned or Eligible App Driver updates
           !incoming().diff(existing()).affectedKeys().hasAny(['formaPagamento', 'pixConfirmado']) &&
           (
-            // 2a. Accept an unassigned APP delivery order
+            // 2a. Accept an unassigned APP delivery order (logged-in, approved & active driver only)
             (
               isPedidoImmutableCoreUnchanged() &&
-              isEntregadorCaller() &&
               existing().status in ['PRONTO', 'AGUARDANDO_ENTREGADOR'] &&
               isOpenForAppDriver(existing()) &&
               isPedidoPaid(existing()) &&
               incoming().status == 'EM_ENTREGA' &&
-              incoming().entregadorId == getCallerPortalId('ENTREGADOR') &&
+              'entregadorId' in incoming() &&
+              isApprovedEntregadorOwnedByCaller(incoming().entregadorId) &&
               incoming().entregadorUid == request.auth.uid &&
               incoming().entregadorOrigem == 'APP' &&
               (!('disponivelEntregadorApp' in incoming()) || incoming().disponivelEntregadorApp == false) &&
@@ -1359,6 +1396,7 @@ service cloud.firestore {
                 'entregadorId',
                 'entregadorUid',
                 'entregadorOrigem',
+                'aceitoEm',
                 'aceitoEntregadorEm',
                 'chamadaEntregadorId',
                 'chamadaIniciadaEm',
@@ -1388,7 +1426,7 @@ service cloud.firestore {
             // 2b. Decline / timeout / re-queue a free unassigned APP delivery order
             (
               isPedidoImmutableCoreUnchanged() &&
-              isEntregadorCaller() &&
+              isApprovedEntregadorCaller() &&
               existing().status in ['PRONTO', 'AGUARDANDO_ENTREGADOR'] &&
               isOpenForAppDriver(existing()) &&
               incoming().status in ['PRONTO', 'AGUARDANDO_ENTREGADOR'] &&

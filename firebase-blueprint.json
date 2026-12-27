@@ -222,6 +222,8 @@
         "clienteUid": { "type": "string", "maxLength": 128 },
         "entregadorId": { "type": "integer" },
         "entregadorUid": { "type": "string", "maxLength": 128 },
+        "aceitoEm": { "type": "string", "maxLength": 64 },
+        "aceitoEntregadorEm": { "type": "string", "maxLength": 64 },
         "disponivelEntregadorApp": { "type": "boolean" },
         "status": {
           "type": "string",
