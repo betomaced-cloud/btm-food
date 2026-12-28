@@ -3,9 +3,12 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
+  query,
   setDoc,
 } from 'firebase/firestore';
 import { OperationType, db, handleFirestoreError } from './firebase.ts';
+import type { Loja, Pedido } from '../types/btm.ts';
 import {
   FINANCEIRO_REPASSES_SUBCOLLECTION,
   RepasseMensalMap,
@@ -18,6 +21,70 @@ import {
 
 function buildRepasseDocPath(lojaId: number, periodKey: string): string {
   return `lojas/${lojaId}/${FINANCEIRO_REPASSES_SUBCOLLECTION}/${periodKey}`;
+}
+
+function isSentinel(docId: string, raw: Record<string, unknown> | undefined): boolean {
+  return docId === '_init' || Boolean(raw && raw._initialized === true);
+}
+
+/**
+ * Busca diretamente no Firestore (como ADM, sem orderBy para nunca omitir documentos)
+ * todos os pedidos e lojas usados no relatório Financeiro.
+ * Não altera, não apaga e não grava nenhum documento.
+ */
+export async function fetchAdmFinanceiroPedidosAndLojas(): Promise<{
+  pedidos: Pedido[];
+  lojas: Loja[];
+}> {
+  let pedidos: Pedido[] = [];
+  let lojas: Loja[] = [];
+
+  try {
+    const [pedSnap, lojasSnap] = await Promise.all([
+      getDocs(query(collection(db, 'pedidos'), limit(1000))),
+      getDocs(query(collection(db, 'lojas'), limit(500))),
+    ]);
+
+    pedidos = [];
+    pedSnap.forEach((docSnap) => {
+      const raw = docSnap.data() as Record<string, unknown>;
+      if (isSentinel(docSnap.id, raw)) return;
+      const numericDocId = Number(docSnap.id);
+      const id =
+        typeof raw.id === 'number' && Number.isFinite(raw.id)
+          ? raw.id
+          : Number.isInteger(numericDocId) && numericDocId > 0
+            ? numericDocId
+            : docSnap.id;
+      const rawLojaId = Number(raw.lojaId);
+      pedidos.push({
+        ...raw,
+        id,
+        lojaId: Number.isFinite(rawLojaId) ? rawLojaId : raw.lojaId,
+      } as unknown as Pedido);
+    });
+
+    lojas = [];
+    lojasSnap.forEach((docSnap) => {
+      const raw = docSnap.data() as Record<string, unknown>;
+      if (isSentinel(docSnap.id, raw)) return;
+      const numericDocId = Number(docSnap.id);
+      const id =
+        typeof raw.id === 'number' && Number.isFinite(raw.id)
+          ? raw.id
+          : Number.isInteger(numericDocId) && numericDocId > 0
+            ? numericDocId
+            : docSnap.id;
+      lojas.push({
+        ...raw,
+        id,
+      } as unknown as Loja);
+    });
+
+    return { pedidos, lojas };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'pedidos');
+  }
 }
 
 /**

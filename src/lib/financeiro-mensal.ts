@@ -127,6 +127,57 @@ export function getTodayIsoDateLocal(): string {
   return `${y}-${m}-${d}`;
 }
 
+export function parseFinanceiroDate(raw: unknown): Date | null {
+  if (!raw) return null;
+  if (raw instanceof Date) {
+    return Number.isNaN(raw.getTime()) ? null : raw;
+  }
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const d = new Date(raw < 1e12 ? raw * 1000 : raw);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const d = new Date(trimmed);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof raw === 'object') {
+    const obj = raw as {
+      toDate?: () => Date;
+      seconds?: number;
+      _seconds?: number;
+    };
+    if (typeof obj.toDate === 'function') {
+      try {
+        const d = obj.toDate();
+        return d instanceof Date && !Number.isNaN(d.getTime()) ? d : null;
+      } catch {
+        return null;
+      }
+    }
+    const sec =
+      typeof obj.seconds === 'number'
+        ? obj.seconds
+        : typeof obj._seconds === 'number'
+          ? obj._seconds
+          : NaN;
+    if (Number.isFinite(sec)) {
+      const d = new Date(sec * 1000);
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+  }
+  return null;
+}
+
+export function getFinanceiroOrderDate(pedido: Pedido): Date | null {
+  return (
+    parseFinanceiroDate(pedido.createdAt) ??
+    parseFinanceiroDate(pedido.pagoEm) ??
+    parseFinanceiroDate(pedido.updatedAt)
+  );
+}
+
 export function isFinanceiroPaidOrder(pedido: Pedido): boolean {
   if (
     pedido.status === 'CANCELADO' ||
@@ -240,8 +291,8 @@ export function getAvailableFinanceiroYears(
 ): number[] {
   const years = new Set<number>([fallbackYear]);
   for (const p of pedidos) {
-    const d = new Date(p.createdAt || '');
-    if (!Number.isNaN(d.getTime())) {
+    const d = getFinanceiroOrderDate(p);
+    if (d) {
       const y = d.getFullYear();
       if (y >= 2020 && y <= 2100) years.add(y);
     }
@@ -277,8 +328,8 @@ export function buildFinanceiroMensalReport(params: {
 
   for (const p of pedidos) {
     if (!isFinanceiroPaidOrder(p)) continue;
-    const d = new Date(p.createdAt || '');
-    if (Number.isNaN(d.getTime())) continue;
+    const d = getFinanceiroOrderDate(p);
+    if (!d) continue;
     if (d.getFullYear() !== year || d.getMonth() + 1 !== month) continue;
 
     const split = computeFinanceiroOrderSplit(p);
@@ -405,8 +456,8 @@ export function buildLojaFinanceiroMensalHistory(params: {
   for (const p of pedidos) {
     if (p.lojaId !== lojaId) continue;
     if (!isFinanceiroPaidOrder(p)) continue;
-    const d = new Date(p.createdAt || '');
-    if (Number.isNaN(d.getTime())) continue;
+    const d = getFinanceiroOrderDate(p);
+    if (!d) continue;
     const y = d.getFullYear();
     const m = d.getMonth() + 1;
     const key = buildFinanceiroPeriodKey(y, m);

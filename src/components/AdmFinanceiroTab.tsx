@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -6,9 +6,10 @@ import {
   FileSpreadsheet,
   FileText,
   Landmark,
+  RefreshCw,
   RotateCcw,
 } from 'lucide-react';
-import { BootstrapData, formatBRL } from '../types/btm.ts';
+import { BootstrapData, Loja, Pedido, formatBRL } from '../types/btm.ts';
 import {
   MONTH_LABELS_PT,
   RepasseMensalMap,
@@ -21,6 +22,7 @@ import {
   getTodayIsoDateLocal,
 } from '../lib/financeiro-mensal.ts';
 import {
+  fetchAdmFinanceiroPedidosAndLojas,
   fetchMonthRepassesForStores,
   saveStoreRepasseStatus,
 } from '../lib/financeiro-repasses-db.ts';
@@ -41,27 +43,74 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
   const now = useMemo(() => new Date(), []);
   const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
+  const [directPedidos, setDirectPedidos] = useState<Pedido[] | null>(null);
+  const [directLojas, setDirectLojas] = useState<Loja[] | null>(null);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [ordersLoadError, setOrdersLoadError] = useState<string | null>(null);
   const [repassesMap, setRepassesMap] = useState<RepasseMensalMap>({});
   const [loadingRepasses, setLoadingRepasses] = useState(false);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
 
+  const onNotifyRef = useRef(onNotify);
+  onNotifyRef.current = onNotify;
+
+  // Busca direta e isolada de pedidos e lojas (sem orderBy), para nunca zerar após recarregar a página
+  // caso o carregamento geral ainda esteja terminando ou receba lista vazia do listener.
+  const loadDirectOrdersAndStores = useCallback(async () => {
+    if (!isMainAdmin) return;
+    setLoadingOrders(true);
+    setOrdersLoadError(null);
+    try {
+      const res = await fetchAdmFinanceiroPedidosAndLojas();
+      setDirectPedidos(res.pedidos);
+      setDirectLojas(res.lojas);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível carregar os pedidos pagos do banco de dados.';
+      setOrdersLoadError(msg);
+      onNotifyRef.current('err', msg);
+    } finally {
+      setLoadingOrders(false);
+    }
+  }, [isMainAdmin]);
+
+  useEffect(() => {
+    void loadDirectOrdersAndStores();
+  }, [loadDirectOrdersAndStores]);
+
+  // Prefere o resultado da busca direta quando ela retorna dados; nunca deixa lista vazia
+  // apagar pedidos já carregados em memória pelo painel.
+  const effectivePedidos = useMemo<Pedido[]>(() => {
+    if (directPedidos && directPedidos.length > 0) return directPedidos;
+    if (data.pedidos && data.pedidos.length > 0) return data.pedidos;
+    return directPedidos ?? data.pedidos ?? [];
+  }, [directPedidos, data.pedidos]);
+
+  const effectiveLojas = useMemo<Loja[]>(() => {
+    if (directLojas && directLojas.length > 0) return directLojas;
+    if (data.lojas && data.lojas.length > 0) return data.lojas;
+    return directLojas ?? data.lojas ?? [];
+  }, [directLojas, data.lojas]);
+
   const availableYears = useMemo(
-    () => getAvailableFinanceiroYears(data.pedidos, now.getFullYear()),
-    [data.pedidos, now]
+    () => getAvailableFinanceiroYears(effectivePedidos, now.getFullYear()),
+    [effectivePedidos, now]
   );
 
   // Descobre apenas as lojas com pedido pago no mês/ano selecionado
   const baseReport = useMemo(
     () =>
       buildFinanceiroMensalReport({
-        lojas: data.lojas,
-        pedidos: data.pedidos,
+        lojas: effectiveLojas,
+        pedidos: effectivePedidos,
         repassesMap: {},
         year: selectedYear,
         month: selectedMonth,
       }),
-    [data.lojas, data.pedidos, selectedYear, selectedMonth]
+    [effectiveLojas, effectivePedidos, selectedYear, selectedMonth]
   );
 
   const storeIdsSignature = useMemo(
@@ -91,7 +140,7 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          onNotify(
+          onNotifyRef.current(
             'err',
             err instanceof Error
               ? err.message
@@ -105,18 +154,18 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isMainAdmin, selectedYear, selectedMonth, storeIdsSignature, onNotify]);
+  }, [isMainAdmin, selectedYear, selectedMonth, storeIdsSignature]);
 
   const report = useMemo(
     () =>
       buildFinanceiroMensalReport({
-        lojas: data.lojas,
-        pedidos: data.pedidos,
+        lojas: effectiveLojas,
+        pedidos: effectivePedidos,
         repassesMap,
         year: selectedYear,
         month: selectedMonth,
       }),
-    [data.lojas, data.pedidos, repassesMap, selectedYear, selectedMonth]
+    [effectiveLojas, effectivePedidos, repassesMap, selectedYear, selectedMonth]
   );
 
   const handleUpdateRepasseStatus = async (
@@ -140,14 +189,14 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
         ...prev,
         [key]: saved,
       }));
-      onNotify(
+      onNotifyRef.current(
         'ok',
         nextStatus === 'PAGO'
           ? `Repasse de ${lojaNome} (${report.label}) marcado como PAGO em ${formatIsoDateBR(todayIso)}.`
           : `Repasse de ${lojaNome} (${report.label}) voltou para PENDENTE.`
       );
     } catch (err: unknown) {
-      onNotify(
+      onNotifyRef.current(
         'err',
         err instanceof Error
           ? err.message
@@ -162,7 +211,7 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Cabeçalho + Filtros Mês/Ano + Exportar */}
+      {/* Cabeçalho + Filtros Mês/Ano + Atualizar + Exportar */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-orange-200">
         <div>
           <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2">
@@ -211,6 +260,17 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
             </select>
           </div>
 
+          <button
+            type="button"
+            disabled={loadingOrders}
+            onClick={() => void loadDirectOrdersAndStores()}
+            className="h-9 px-3 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            title="Recarregar pedidos pagos diretamente do banco"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingOrders ? 'animate-spin' : ''}`} />
+            Atualizar
+          </button>
+
           <div className="relative">
             <button
               type="button"
@@ -234,7 +294,7 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
                     onClick={() => {
                       exportFinanceiroExcel(report);
                       setExportOpen(false);
-                      onNotify('ok', `Planilha Excel de ${report.label} baixada!`);
+                      onNotifyRef.current('ok', `Planilha Excel de ${report.label} baixada!`);
                     }}
                     className="w-full px-3.5 py-2 text-left text-xs font-bold text-slate-800 hover:bg-[#FFF4EC] hover:text-[#C24A00] inline-flex items-center gap-2 cursor-pointer"
                   >
@@ -246,7 +306,7 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
                     onClick={() => {
                       exportFinanceiroPdf(report);
                       setExportOpen(false);
-                      onNotify('ok', `Relatório PDF de ${report.label} baixado!`);
+                      onNotifyRef.current('ok', `Relatório PDF de ${report.label} baixado!`);
                     }}
                     className="w-full px-3.5 py-2 text-left text-xs font-bold text-slate-800 hover:bg-[#FFF4EC] hover:text-[#C24A00] inline-flex items-center gap-2 cursor-pointer"
                   >
@@ -260,6 +320,19 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
         </div>
       </div>
 
+      {ordersLoadError && (
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 flex flex-wrap items-center justify-between gap-2">
+          <span>{ordersLoadError}</span>
+          <button
+            type="button"
+            onClick={() => void loadDirectOrdersAndStores()}
+            className="h-7 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-extrabold cursor-pointer"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
+
       {/* 3 Cards de Resumo do Mês */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
@@ -270,10 +343,14 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
             {formatBRL(report.totals.vendidoCents / 100)}
           </p>
           <p className="text-[11px] text-slate-500 mt-1">
-            {report.totals.pedidosCount} pedido(s) pago(s) · Subtotal{' '}
-            <span className="font-mono-num font-bold text-slate-700">
-              {formatBRL(report.totals.subtotalCents / 100)}
-            </span>
+            {loadingOrders && effectivePedidos.length === 0
+              ? 'Carregando pedidos...'
+              : `${report.totals.pedidosCount} pedido(s) pago(s) · Subtotal `}
+            {!(loadingOrders && effectivePedidos.length === 0) && (
+              <span className="font-mono-num font-bold text-slate-700">
+                {formatBRL(report.totals.subtotalCents / 100)}
+              </span>
+            )}
           </p>
         </div>
 
@@ -322,7 +399,13 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {report.rows.length === 0 ? (
+              {loadingOrders && report.rows.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-10 px-4 text-center text-slate-500">
+                    Carregando pedidos pagos de <strong>{report.label}</strong>...
+                  </td>
+                </tr>
+              ) : report.rows.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-10 px-4 text-center text-slate-500">
                     Nenhum pedido pago encontrado em <strong>{report.label}</strong>.
