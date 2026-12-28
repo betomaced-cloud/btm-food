@@ -3693,8 +3693,182 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             </select>
           </div>
 
-          {/* Tabela de Lojistas */}
-          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
+          {/* Lista vertical no celular (Pagar Lojista) */}
+          <div className="md:hidden bg-white border border-slate-200 rounded-xl shadow-xs divide-y divide-slate-200 overflow-hidden">
+            {filteredLojistas.map((l) => {
+              const saldoCents = Math.max(0, toCents(l.saldoReceber));
+              const lastPay = lastPayByLojaId.get(l.id);
+              const custInfo = lojaCustomerPayMap.get(l.id);
+              const hasOrders = Boolean(
+                custInfo && (custInfo.confirmedCount > 0 || custInfo.unconfirmedCount > 0)
+              );
+              const hasManualBonus = movimentacoes.some(
+                (m) =>
+                  m.tipo === 'BONUS_SALDO_LOJA' &&
+                  m.alvoTipo === 'LOJA' &&
+                  m.alvoId === l.id
+              );
+              const paymentConfirmed =
+                !hasOrders || Boolean(custInfo && custInfo.confirmedCount > 0) || hasManualBonus;
+              const caixaHasSaldo = metrics.saldoEmCaixaCents > 0;
+              const canPay = saldoCents > 0 && paymentConfirmed && caixaHasSaldo;
+              const latestOrder = custInfo?.recentOrders[0];
+              const pixKey = normalizeValidPixKey(l.chavePix);
+              const copyId = `loja-mob-${l.id}`;
+              return (
+                <div key={l.id} className="p-3.5 space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-extrabold text-sm text-slate-900 break-words">{l.nome}</p>
+                      <p className="text-[11px] text-slate-500">{l.cidade || '-'}</p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-[10px] font-bold uppercase text-slate-500">A receber</p>
+                      <p className="font-mono-num tabular-nums font-extrabold text-sm text-[#FF6A00]">
+                        {formatBRL(saldoCents / 100)}
+                      </p>
+                      {toCents(l.saldoDevedor) > 0 && (
+                        <p className="text-[10px] font-extrabold text-red-600">
+                          Débito: {formatBRL(l.saldoDevedor)}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-1.5">
+                    <span className="text-slate-600">
+                      Já pago:{' '}
+                      <strong className="font-mono-num text-emerald-700">
+                        {formatBRL(l.totalPago)}
+                      </strong>
+                    </span>
+                    {lastPay ? (
+                      <span className="text-slate-600">
+                        Último: <strong className="text-emerald-700">Pago</strong> · {formatDateTime(lastPay.dataHora)}
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">Sem pagamento registrado</span>
+                    )}
+                  </div>
+
+                  <div className="text-[11px] text-slate-700">
+                    {custInfo && custInfo.totalClientePagoCents > 0 ? (
+                      <div className="space-y-0.5">
+                        <p className="font-bold text-slate-800">
+                          Cliente:{' '}
+                          <span className="font-mono-num">
+                            {formatBRL(custInfo.totalClientePagoCents / 100)}
+                          </span>{' '}
+                          — No caixa:{' '}
+                          {custInfo.jaEntrouNoCaixa ? (
+                            <strong className="text-emerald-700">SIM</strong>
+                          ) : custInfo.somenteDinheiro ? (
+                            <strong className="text-amber-700">Dinheiro c/ entregador</strong>
+                          ) : (
+                            <strong className="text-red-600">NÃO</strong>
+                          )}
+                        </p>
+                        {latestOrder && (
+                          <p className="text-slate-600">
+                            {latestOrder.clienteNome} pagou{' '}
+                            <strong className="font-mono-num">
+                              {formatBRL(latestOrder.valorTotalCents / 100)}
+                            </strong>{' '}
+                            ({latestOrder.formaPagamento})
+                            {custInfo.confirmedCount > 1
+                              ? ` · +${custInfo.confirmedCount - 1} pedido(s)`
+                              : ''}
+                          </p>
+                        )}
+                      </div>
+                    ) : hasOrders ? (
+                      <span className="text-red-600 font-extrabold">
+                        Já entrou no caixa: NÃO (aguardando pagamento do cliente)
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">Sem pedidos vinculados</span>
+                    )}
+                  </div>
+
+                  <div className="text-[11px] text-slate-600 space-y-0.5">
+                    {pixKey ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="break-all">
+                          Pix: <strong className="font-mono-num text-slate-900">{pixKey}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyPixKey(pixKey, copyId)}
+                          className="h-6 px-2 rounded-md border border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FF6A00] hover:text-white text-[#FF6A00] text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedPixKeyId === copyId ? (
+                            <>
+                              <Check className="w-3 h-3" />
+                              Copiado
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" />
+                              Copiar
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="font-mono-num text-slate-500">Pix: Não cadastrado</p>
+                    )}
+                    <p className="text-[10px] text-amber-800 font-bold">
+                      Titular: {l.nome} (Pix só para titular com nome da loja)
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-0.5">
+                    {toCents(l.saldoDevedor) > 0 && (
+                      <button
+                        type="button"
+                        disabled={isWorking}
+                        onClick={() => openReceiveDebtModal('LOJA', l)}
+                        className="flex-1 h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer disabled:opacity-40"
+                      >
+                        Receber Débito
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isWorking || !canPay}
+                      title={
+                        saldoCents <= 0
+                          ? 'Sem saldo pendente'
+                          : !paymentConfirmed
+                          ? 'Travado: pagamento do cliente ainda não entrou no Caixa'
+                          : !caixaHasSaldo
+                          ? 'Travado: saldo confirmado em Caixa insuficiente'
+                          : 'Pagar lojista (exige PIN de 4 dígitos)'
+                      }
+                      onClick={() => openPayModal('LOJA', l)}
+                      className="flex-1 h-9 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {saldoCents <= 0
+                        ? 'Quitado'
+                        : !paymentConfirmed
+                        ? 'Aguard. Cliente'
+                        : !caixaHasSaldo
+                        ? 'Sem Saldo'
+                        : 'Pagar'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+            {filteredLojistas.length === 0 && (
+              <p className="py-8 px-4 text-center text-xs text-slate-500">
+                Nenhum lojista encontrado com os filtros selecionados.
+              </p>
+            )}
+          </div>
+
+          {/* Tabela de Lojistas (desktop) */}
+          <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-[#FF6A00] text-white text-[11px] font-bold uppercase">
@@ -3998,8 +4172,189 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             </select>
           </div>
 
-          {/* Tabela de Entregadores */}
-          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
+          {/* Lista vertical no celular (Pagar Entregador) */}
+          <div className="md:hidden bg-white border border-slate-200 rounded-xl shadow-xs divide-y divide-slate-200 overflow-hidden">
+            {filteredEntregadores.map((e) => {
+              const saldoCents = Math.max(0, toCents(e.saldoReceber));
+              const lastPay = lastPayByDriverId.get(e.id);
+              const brk = driverEarningsBreakdown.get(e.id) ?? {
+                corridas: 0,
+                entregasCents: 0,
+                gorjetasCents: 0,
+              };
+              const custInfo = driverCustomerPayMap.get(e.id);
+              const hasOrders = Boolean(
+                custInfo && (custInfo.confirmedCount > 0 || custInfo.unconfirmedCount > 0)
+              );
+              const hasManualBonus = movimentacoes.some(
+                (m) =>
+                  m.tipo === 'BONUS_SALDO_ENTREGADOR' &&
+                  m.alvoTipo === 'ENTREGADOR' &&
+                  m.alvoId === e.id
+              );
+              const paymentConfirmed =
+                !hasOrders || Boolean(custInfo && custInfo.confirmedCount > 0) || hasManualBonus;
+              const caixaHasSaldo = metrics.saldoEmCaixaCents > 0;
+              const canPay = saldoCents > 0 && paymentConfirmed && caixaHasSaldo;
+              const latestOrder = custInfo?.recentOrders[0];
+              const pixKey = normalizeValidPixKey(e.pix);
+              const copyId = `driver-mob-${e.id}`;
+              return (
+                <div key={e.id} className="p-3.5 space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-extrabold text-sm text-slate-900 break-words">{e.nome}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {e.cidade || '-'} · {brk.corridas} corrida(s)
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-[10px] font-bold uppercase text-slate-500">A receber</p>
+                      <p className="font-mono-num tabular-nums font-extrabold text-sm text-[#FF6A00]">
+                        {formatBRL(saldoCents / 100)}
+                      </p>
+                      {toCents(e.saldoDevedor) > 0 && (
+                        <p className="text-[10px] font-extrabold text-red-600">
+                          Débito: {formatBRL(e.saldoDevedor)}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-1.5 font-mono-num">
+                    <span className="text-slate-700">
+                      Entregas: <strong>{formatBRL(brk.entregasCents / 100)}</strong>
+                    </span>
+                    <span className="text-emerald-700 font-bold">
+                      Gorjetas: {formatBRL(brk.gorjetasCents / 100)}
+                    </span>
+                    <span className="text-emerald-700 font-bold">
+                      Já pago: {formatBRL(e.totalPago)}
+                    </span>
+                  </div>
+
+                  <div className="text-[11px] text-slate-700">
+                    {custInfo && custInfo.totalClientePagoCents > 0 ? (
+                      <div className="space-y-0.5">
+                        <p className="font-bold text-slate-800">
+                          Cliente:{' '}
+                          <span className="font-mono-num">
+                            {formatBRL(custInfo.totalClientePagoCents / 100)}
+                          </span>{' '}
+                          — No caixa:{' '}
+                          {custInfo.jaEntrouNoCaixa ? (
+                            <strong className="text-emerald-700">SIM</strong>
+                          ) : custInfo.somenteDinheiro ? (
+                            <strong className="text-amber-700">Dinheiro c/ entregador</strong>
+                          ) : (
+                            <strong className="text-red-600">NÃO</strong>
+                          )}
+                        </p>
+                        {latestOrder && (
+                          <p className="text-slate-600">
+                            {latestOrder.clienteNome} pagou{' '}
+                            <strong className="font-mono-num">
+                              {formatBRL(latestOrder.valorTotalCents / 100)}
+                            </strong>{' '}
+                            ({latestOrder.formaPagamento})
+                          </p>
+                        )}
+                      </div>
+                    ) : hasOrders ? (
+                      <span className="text-red-600 font-extrabold">
+                        Já entrou no caixa: NÃO
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">Sem entregas vinculadas</span>
+                    )}
+                  </div>
+
+                  <div className="text-[11px] text-slate-600 space-y-0.5">
+                    {pixKey ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="break-all">
+                          Pix: <strong className="font-mono-num text-slate-900">{pixKey}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyPixKey(pixKey, copyId)}
+                          className="h-6 px-2 rounded-md border border-[#FFD6BA] bg-[#FFF8F3] hover:bg-[#FF6A00] hover:text-white text-[#FF6A00] text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedPixKeyId === copyId ? (
+                            <>
+                              <Check className="w-3 h-3" />
+                              Copiado
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" />
+                              Copiar
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="font-mono-num text-slate-500">Pix: Não cadastrado</p>
+                    )}
+                    <p className="text-[10px] text-amber-800 font-bold">
+                      Titular: {e.nome} (Pix só para titular com nome do entregador)
+                    </p>
+                    {lastPay ? (
+                      <p className="text-[11px] text-slate-600">
+                        Último: <strong className="text-emerald-700">Pago</strong> · {lastPay.formaPagamento} · {formatDateTime(lastPay.dataHora)}
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-slate-400">Sem pagamento registrado</p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-0.5">
+                    {toCents(e.saldoDevedor) > 0 && (
+                      <button
+                        type="button"
+                        disabled={isWorking}
+                        onClick={() => openReceiveDebtModal('ENTREGADOR', e)}
+                        className="flex-1 h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer disabled:opacity-40"
+                      >
+                        Receber Débito
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isWorking || !canPay}
+                      title={
+                        saldoCents <= 0
+                          ? 'Sem saldo pendente'
+                          : !paymentConfirmed
+                          ? 'Travado: pagamento do cliente ainda não entrou no Caixa'
+                          : !caixaHasSaldo
+                          ? 'Travado: saldo confirmado em Caixa insuficiente'
+                          : 'Pagar entregador (exige PIN de 4 dígitos)'
+                      }
+                      onClick={() => openPayModal('ENTREGADOR', e)}
+                      className="flex-1 h-9 px-3 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {saldoCents <= 0
+                        ? 'Quitado'
+                        : !paymentConfirmed
+                        ? 'Aguard. Cliente'
+                        : !caixaHasSaldo
+                        ? 'Sem Saldo'
+                        : 'Pagar'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+            {filteredEntregadores.length === 0 && (
+              <p className="py-8 px-4 text-center text-xs text-slate-500">
+                Nenhum entregador encontrado com os filtros selecionados.
+              </p>
+            )}
+          </div>
+
+          {/* Tabela de Entregadores (desktop) */}
+          <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-[#FF6A00] text-white text-[11px] font-bold uppercase">
