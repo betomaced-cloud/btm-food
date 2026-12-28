@@ -170,7 +170,7 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
                 </span>
               </div>
               <p className="text-xs text-neutral-600">
-                Taxa de {currentTaxaLabel}% calculada apenas sobre o subtotal dos produtos (frete separado). Somente leitura.
+                Taxa de {currentTaxaLabel}% calculada apenas sobre o subtotal dos produtos. Somente leitura.
               </p>
             </div>
           </div>
@@ -267,7 +267,7 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
 
         {currentMonthRow && (
           <div className="p-4 sm:p-5 space-y-4">
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs">
               <div className="rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] p-3">
                 <span className="text-[10px] font-bold uppercase text-neutral-500 block">
                   Subtotal dos produtos
@@ -288,17 +288,6 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
                 </strong>
                 <span className="text-[10px] text-neutral-500 block mt-0.5">
                   Sobre o subtotal
-                </span>
-              </div>
-              <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3">
-                <span className="text-[10px] font-bold uppercase text-neutral-500 block">
-                  Frete
-                </span>
-                <strong className="text-sm sm:text-base font-extrabold font-mono-num text-neutral-700 mt-0.5 block">
-                  {formatBRL(currentMonthRow.freteCents / 100)}
-                </strong>
-                <span className="text-[10px] text-neutral-500 block mt-0.5">
-                  Separado (BTM)
                 </span>
               </div>
               <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
@@ -394,10 +383,7 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
                           <span className="text-[#FF6A00]">
                             Taxa ({formatFinanceiroTaxaPct(row.taxaPct)}%): <strong>{formatBRL(row.taxaCents / 100)}</strong>
                           </span>
-                          <span className="text-neutral-600">
-                            Frete (sep.): <strong>{formatBRL(row.freteCents / 100)}</strong>
-                          </span>
-                          <span className="text-emerald-700">
+                          <span className="col-span-2 text-emerald-700">
                             Repasse: <strong>{formatBRL(row.repasseCents / 100)}</strong>
                           </span>
                         </div>
@@ -405,13 +391,12 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
                     ))}
                   </div>
                   <div className="hidden md:block overflow-x-auto border border-[#FFD6BA] rounded-2xl">
-                    <table className="w-full text-left border-collapse text-xs min-w-[620px]">
+                    <table className="w-full text-left border-collapse text-xs min-w-[540px]">
                       <thead>
                         <tr className="bg-[#FFF4EC] text-neutral-700 text-[10px] font-extrabold uppercase border-b border-[#FFD6BA]">
                           <th className="py-2.5 px-3">Mês / Ano</th>
                           <th className="py-2.5 px-3 text-right">Subtotal (prod.)</th>
                           <th className="py-2.5 px-3 text-right">Taxa</th>
-                          <th className="py-2.5 px-3 text-right">Frete (sep.)</th>
                           <th className="py-2.5 px-3 text-right">Repasse</th>
                           <th className="py-2.5 px-3 text-center">Status do Pix</th>
                           <th className="py-2.5 px-3 text-center">Data do Pix</th>
@@ -434,9 +419,6 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
                               <span className="block text-[10px] font-semibold text-neutral-500">
                                 ({formatFinanceiroTaxaPct(row.taxaPct)}%)
                               </span>
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono-num text-neutral-600">
-                              {formatBRL(row.freteCents / 100)}
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono-num font-extrabold text-emerald-700">
                               {formatBRL(row.repasseCents / 100)}

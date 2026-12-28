@@ -1197,7 +1197,6 @@ export function buildLojaFinanceiroPdfBytes(
     { label: 'Pedidos pagos no mês', value: String(row.pedidosCount) },
     { label: 'Subtotal dos produtos', value: formatBRL(row.subtotalCents / 100), bold: true },
     { label: `Taxa BTM (${taxaLabel}% sobre subtotal)`, value: `- ${formatBRL(row.taxaCents / 100)}`, color: '0.85 0.33 0.0' },
-    { label: 'Frete (separado, não entra na conta da loja)', value: formatBRL(row.freteCents / 100) },
     {
       label: `Repasse da loja (Subtotal - ${taxaLabel}%)`,
       value: formatBRL(row.repasseCents / 100),
@@ -1349,7 +1348,6 @@ export function printLojaFinanceiroClosing(params: LojaFechamentoExportParams): 
       <tr class="alt"><td>Pedidos pagos no mês</td><td class="val">${escapePrintHtml(String(row.pedidosCount))}</td></tr>
       <tr><td>Subtotal dos produtos</td><td class="val">${escapePrintHtml(formatBRL(row.subtotalCents / 100))}</td></tr>
       <tr class="alt"><td>Taxa BTM (${escapePrintHtml(taxaLabel)}% sobre subtotal)</td><td class="val taxa">- ${escapePrintHtml(formatBRL(row.taxaCents / 100))}</td></tr>
-      <tr><td>Frete (separado, não entra na conta da loja)</td><td class="val">${escapePrintHtml(formatBRL(row.freteCents / 100))}</td></tr>
       <tr class="highlight"><td>Repasse da loja (Subtotal − ${escapePrintHtml(taxaLabel)}%)</td><td class="val">${escapePrintHtml(formatBRL(row.repasseCents / 100))}</td></tr>
       <tr><td>Status do Pix</td><td class="val ${row.status === 'PAGO' ? 'status-pago' : 'status-pend'}">${escapePrintHtml(statusLabel)}</td></tr>
       <tr class="alt"><td>Data do Pix</td><td class="val">${escapePrintHtml(pixDateLabel)}</td></tr>
