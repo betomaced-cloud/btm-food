@@ -1,16 +1,17 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/vendor-firebase-wIoBt0Tk.js","assets/rolldown-runtime-BtDSRbSq.js","assets/firebase-DXTm2kW2.js","assets/preload-helper-BhofnfyO.js"])))=>i.map(i=>d[i]);
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
-import { A as Sparkles, B as RotateCcw, Bn as ArrowUp, Bt as FileText, C as Ticket, Ct as LayoutDashboard, Dn as Calendar, E as Tag, En as Camera, Et as Image, F as Settings, Fn as Bell, Ft as Gift, G as QrCode, Gn as ArrowDown, Gt as ExternalLink, H as Receipt, Hn as ArrowRight, Ht as FileCheck2, I as Send, In as BellRing, It as Funnel, K as Printer, Kn as ArrowDownLeft, L as Search, Lt as FlaskConical, N as ShieldCheck, O as Store, On as CalendarClock, Ot as IdCard, P as ShieldAlert, Pn as Bike, Pt as Globe, Qt as Crosshair, Rn as Ban, S as Trash2, Sn as ChevronDown, St as Link2, Tt as Images, U as Radio, Un as ArrowLeft, Ut as Eye, V as RefreshCw, Vn as ArrowUpRight, Vt as FileSpreadsheet, W as Radar, Wt as EyeOff, X as Pencil, Xt as DollarSign, Y as Phone, Yt as Download, Z as PenLine, _ as UserCheck, _n as CircleCheck, _t as Lock, b as TriangleAlert, bn as ChevronRight, c as WandSparkles, ct as MessageCircle, d as Volume2, dn as Clock, en as CreditCard, et as Navigation, f as Utensils, fn as ClipboardList, ft as Map$1, gn as CirclePause, h as User, hn as CirclePlay, ht as Mail, i as Wrench, j as SlidersHorizontal, jn as Briefcase, jt as Headset, k as Star, kn as Building2, kt as House, l as Wallet, lt as Menu, m as Users, n as ZoomIn, pt as MapPin, q as Plus, qn as require_react, r as X, rn as Copy, tt as Motorbike, ut as Megaphone, v as Upload, vn as CircleAlert, vt as LockOpen, w as TicketPercent, wn as Check, wt as KeyRound, x as TrendingUp, xt as LoaderCircle, y as Truck, z as Save, zn as Award } from "./vendor-icons-C22ODnrE.js";
-import { A as DEFAULT_CAROUSEL_ADS, Ct as compareByLastAccess, D as BUILTIN_CAROUSEL_IMAGES, Dt as isLojaOnlineAndOpen, M as resolveCarouselAdsFromConfigs, N as saveCarouselAdsCache, O as CAROUSEL_ADS_CONFIG_KEY, P as toFoodCarouselSlides, St as checkRegisteredAccountForPasswordReset, Tt as matchesLastAccessFilter, Y as writePersistentBootstrapCache, _ as BirthDateAgeFields, at as EMPTY_MAINTENANCE_CONFIG, bt as ACCOUNT_NOT_FOUND_FOR_RESET_MSG, ct as normalizePlainText, f as AddressPinMap, i as stopLojaOrderBellAlert, j as compressCarouselImageFile, m as geocodeBrazilianAddressClient, n as playLojaRestaurantBellTest, o as downloadTermsPdf, ot as buildActiveRegionGroups, p as CepAddressInput, tt as saveMaintenanceConfigFirestore, v as PasswordInput, wt as getLastAccessInfo, xt as PASSWORD_RESET_LINK_SENT_MSG, yt as subscribeOnlineDriversFirestore } from "./vite-entry-CME_5CgH.js";
+import { $t as Crosshair, A as Sparkles, An as Building2, At as House, B as RotateCcw, Bn as Award, C as Ticket, Cn as ChevronDown, Ct as LayoutDashboard, Dn as Camera, Dt as Image, E as Tag, Et as Images, F as Settings, Fn as Bike, Ft as Globe, G as QrCode, Gt as EyeOff, H as Receipt, Hn as ArrowUpRight, Ht as FileSpreadsheet, I as Send, In as Bell, It as Gift, Jn as require_react, K as Printer, Kn as ArrowDown, Kt as ExternalLink, L as Search, Ln as BellRing, Lt as Funnel, Mn as Briefcase, Mt as Headset, N as ShieldCheck, O as Store, On as Calendar, P as ShieldAlert, Rt as FlaskConical, S as Trash2, St as Link2, Tn as Check, Tt as KeyRound, U as Radio, Un as ArrowRight, Ut as FileCheck2, V as RefreshCw, Vn as ArrowUp, Vt as FileText, W as Radar, Wn as ArrowLeft, Wt as Eye, X as Pencil, Xt as Download, Y as Phone, Z as PenLine, Zt as DollarSign, _ as UserCheck, _n as CirclePause, _t as Lock, b as TriangleAlert, c as WandSparkles, ct as MessageCircle, d as Volume2, et as Navigation, f as Utensils, fn as Clock, ft as Map$1, gn as CirclePlay, h as User, ht as Mail, i as Wrench, in as Copy, j as SlidersHorizontal, k as Star, kn as CalendarClock, kt as IdCard, l as Wallet, lt as Menu, m as Users, n as ZoomIn, pn as ClipboardList, pt as MapPin, q as Plus, qn as ArrowDownLeft, r as X, tn as CreditCard, tt as Motorbike, ut as Megaphone, v as Upload, vn as CircleCheck, vt as LockOpen, w as TicketPercent, wt as Landmark, x as TrendingUp, xn as ChevronRight, xt as LoaderCircle, y as Truck, yn as CircleAlert, z as Save, zn as Ban } from "./vendor-icons-C45YQsRA.js";
+import { A as DEFAULT_CAROUSEL_ADS, Ct as compareByLastAccess, D as BUILTIN_CAROUSEL_IMAGES, Dt as isLojaOnlineAndOpen, M as resolveCarouselAdsFromConfigs, N as saveCarouselAdsCache, O as CAROUSEL_ADS_CONFIG_KEY, P as toFoodCarouselSlides, St as checkRegisteredAccountForPasswordReset, Tt as matchesLastAccessFilter, Y as writePersistentBootstrapCache, _ as BirthDateAgeFields, at as EMPTY_MAINTENANCE_CONFIG, bt as ACCOUNT_NOT_FOUND_FOR_RESET_MSG, ct as normalizePlainText, f as AddressPinMap, i as stopLojaOrderBellAlert, j as compressCarouselImageFile, m as geocodeBrazilianAddressClient, n as playLojaRestaurantBellTest, o as downloadTermsPdf, ot as buildActiveRegionGroups, p as CepAddressInput, tt as saveMaintenanceConfigFirestore, v as PasswordInput, wt as getLastAccessInfo, xt as PASSWORD_RESET_LINK_SENT_MSG, yt as subscribeOnlineDriversFirestore } from "./vite-entry-m0071O4M.js";
 import { o as stopDriverAlert, t as playDriverAlertTest } from "./driverAlertAudio-BE4UwDDS.js";
-import { t as QRCodeSVG } from "./esm-biKBF_Y2.js";
-import { t as ClienteAvatar } from "./ClienteAvatar-iWqhr0A4.js";
-import { $t as isEmailLikePixKey, An as parseDriverVehicleChangeRequests, Bn as validateMercadoPagoTokenInput, Bt as getPedidoCashDueCents, C as DEFAULT_TRANSITO_MENSAGENS, Cn as parseAtendimentoSaldoMovs, Ct as formatStuckDuration, Dn as parseCaixaResetAtMs, Dt as generateRandomBtmPixKey, En as parseCaixaResetAtIso, Et as fromCents, Ft as getEffectiveLojaCoverageKm, Gn as hasRealDriverGpsCoords, Ht as getPedidoRefundEligibility, It as getEffectiveLojaDispatchRadiusKm, J as TERMS_CONFIG_KEY_LOJA, Jn as isValidNonZeroCoords, K as TERMS_CONFIG_KEY_CLIENTE, Kn as isDriverHeartbeatFresh, Ln as toCents, M as LEGACY_ATENDIMENTOS_TABS, Mn as parseGiftCardsBtm, Nt as getDriverVehicleDisplayLabel, Pt as getEffectiveDriverMaxKm, Q as auditOrderFinancialSplit, Rn as validateAdultBirthDate, Rt as getPedidoAdmFinalizacaoInfo, St as formatOrderStatusLabel, Tn as parseCaixaMovimentacoes, U as SOCIO_PERMISSION_TABS, Un as formatGpsElapsed, V as MARKETING_PROMOCOES_TABS, Vn as validateStrongPassword, Vt as getPedidoEffectiveTotalCents, W as STORE_CATEGORY_PRESETS, Wn as getEffectiveDriverStatus, Wt as getPlatformPixConfig, Yn as parseTimestampToMs, Yt as haversineKm, _ as CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY, _n as maskMercadoPagoCredentialDisplay, _t as formatCaixaMovimentacaoTipoLabel, bt as formatDateTime, cn as isSameDay, ft as didPedidoReceiveOnlinePayment, g as BTMFOOD_TERMO_LOJA, gn as maskCpfOrCnpj, gt as formatCaixaFormaFromPedido, h as BTMFOOD_TERMO_ENTREGADOR, hn as maskCpf, ht as formatBRL, in as isPedidoDriverCashPending, jn as parseGfoodPlatformRules, jt as getDevolucaoNetProfitImpactCents, k as DRIVER_VEHICLE_OPTIONS, kt as getCaixaProfitAdjustmentCents, lt as computeCaixaFinancialSnapshot, m as BTMFOOD_TERMO_CLIENTE, mt as evaluatePedidoTravado, on as isPedidoRevenueRealized, q as TERMS_CONFIG_KEY_ENTREGADOR, qn as isLegacyStorePlaceholderCoords, qt as getVehicleMaxKm, r as ALEGRE_ES_CENTER, rn as isPedidoConfirmedPaid, rt as calculateDriverDeliverySplitCents, t as ADM_SIDEBAR_TABS, vn as normalizeDriverVehicleType, wn as parseCaixaAjusteFinanceiro, wt as formatTermsClausesForEditor, xn as normalizeVehicleCoverageKm, yn as normalizeOptionalCoverageKm, zn as validateMercadoPagoPublicKeyInput, zt as getPedidoCaixaInflowCents } from "./btm-CEm0zokj.js";
-import { t as require_jsx_runtime } from "./vendor-react-I4KUfcD_.js";
+import { t as QRCodeSVG } from "./esm-CV00IMuC.js";
+import { t as ClienteAvatar } from "./ClienteAvatar-CNmSFXrN.js";
+import { $t as isEmailLikePixKey, An as parseDriverVehicleChangeRequests, Bn as validateMercadoPagoTokenInput, Bt as getPedidoCashDueCents, C as DEFAULT_TRANSITO_MENSAGENS, Cn as parseAtendimentoSaldoMovs, Ct as formatStuckDuration, Dn as parseCaixaResetAtMs, Dt as generateRandomBtmPixKey, En as parseCaixaResetAtIso, Et as fromCents, Ft as getEffectiveLojaCoverageKm, Gn as hasRealDriverGpsCoords, Ht as getPedidoRefundEligibility, It as getEffectiveLojaDispatchRadiusKm, J as TERMS_CONFIG_KEY_LOJA, Jn as isValidNonZeroCoords, K as TERMS_CONFIG_KEY_CLIENTE, Kn as isDriverHeartbeatFresh, Ln as toCents, M as LEGACY_ATENDIMENTOS_TABS, Mn as parseGiftCardsBtm, Nt as getDriverVehicleDisplayLabel, Pt as getEffectiveDriverMaxKm, Q as auditOrderFinancialSplit, Rn as validateAdultBirthDate, Rt as getPedidoAdmFinalizacaoInfo, St as formatOrderStatusLabel, Tn as parseCaixaMovimentacoes, U as SOCIO_PERMISSION_TABS, Un as formatGpsElapsed, V as MARKETING_PROMOCOES_TABS, Vn as validateStrongPassword, Vt as getPedidoEffectiveTotalCents, W as STORE_CATEGORY_PRESETS, Wn as getEffectiveDriverStatus, Wt as getPlatformPixConfig, Yn as parseTimestampToMs, Yt as haversineKm, _ as CAIXA_AJUSTE_FINANCEIRO_CONFIG_KEY, _n as maskMercadoPagoCredentialDisplay, _t as formatCaixaMovimentacaoTipoLabel, bt as formatDateTime, cn as isSameDay, ft as didPedidoReceiveOnlinePayment, g as BTMFOOD_TERMO_LOJA, gn as maskCpfOrCnpj, gt as formatCaixaFormaFromPedido, h as BTMFOOD_TERMO_ENTREGADOR, hn as maskCpf, ht as formatBRL, in as isPedidoDriverCashPending, jn as parseGfoodPlatformRules, jt as getDevolucaoNetProfitImpactCents, k as DRIVER_VEHICLE_OPTIONS, kt as getCaixaProfitAdjustmentCents, lt as computeCaixaFinancialSnapshot, m as BTMFOOD_TERMO_CLIENTE, mt as evaluatePedidoTravado, on as isPedidoRevenueRealized, q as TERMS_CONFIG_KEY_ENTREGADOR, qn as isLegacyStorePlaceholderCoords, qt as getVehicleMaxKm, r as ALEGRE_ES_CENTER, rn as isPedidoConfirmedPaid, rt as calculateDriverDeliverySplitCents, t as ADM_SIDEBAR_TABS, vn as normalizeDriverVehicleType, wn as parseCaixaAjusteFinanceiro, wt as formatTermsClausesForEditor, xn as normalizeVehicleCoverageKm, yn as normalizeOptionalCoverageKm, zn as validateMercadoPagoPublicKeyInput, zt as getPedidoCaixaInflowCents } from "./btm-C3QVhHqm.js";
+import { t as require_jsx_runtime } from "./vendor-react-BlXTJP7v.js";
 import { t as __vitePreload } from "./preload-helper-BhofnfyO.js";
 import { H as sendPasswordResetEmail } from "./vendor-firebase-wIoBt0Tk.js";
 import { o as auth } from "./firebase-DXTm2kW2.js";
-import { a as useAdvancedMarkerRef, i as RenderingType, n as InfoWindow, o as useMap, r as Map$2, t as AdvancedMarker, u as useMapsLibrary } from "./vendor-maps-DfgP3RPp.js";
+import { a as useAdvancedMarkerRef, i as RenderingType, n as InfoWindow, o as useMap, r as Map$2, t as AdvancedMarker, u as useMapsLibrary } from "./vendor-maps-CUtdbBN4.js";
+import { a as buildRepasseRecordKey, c as formatIsoDateBR, d as parseRepassesMensaisConfig, l as getAvailableFinanceiroYears, n as MONTH_LABELS_PT, o as exportFinanceiroExcel, r as buildFinanceiroMensalReport, s as exportFinanceiroPdf, t as FINANCEIRO_REPASSES_CONFIG_KEY, u as getTodayIsoDateLocal } from "./financeiro-mensal-gG1J3IdW.js";
 // src/assets/images/adm_mobile_bg_1798078834800.jpg
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var adm_mobile_bg_1798078834800_default = "/assets/adm_mobile_bg_1798078834800-CsekJzNw.jpg";
@@ -4578,7 +4579,7 @@ var AdmEditableTermsSection = ({ configuracoes, apiFetch, onRefresh, onNotify })
 						onClick: handleResetDefault,
 						className: "h-9 px-3 rounded-lg border border-orange-200 bg-white hover:bg-orange-50 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-3.5 h-3.5 text-[#FF6A00]" }), "Restaurar padrão"]
-					}), (selectedTab === "LOJA" || selectedTab === "ENTREGADOR") && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 						type: "button",
 						onClick: () => downloadTermsPdf({
 							type: selectedTab,
@@ -16009,12 +16010,425 @@ var AdmAjustesTab = ({ lojas, maintenanceConfig, onMaintenanceConfigChange, onNo
 		]
 	});
 };
+// src/components/AdmFinanceiroTab.tsx
+var AdmFinanceiroTab = ({ data, admNome, isMainAdmin, apiFetch, onRefresh, onNotify }) => {
+	const now = (0, import_react.useMemo)(() => /* @__PURE__ */ new Date(), []);
+	const [selectedMonth, setSelectedMonth] = (0, import_react.useState)(now.getMonth() + 1);
+	const [selectedYear, setSelectedYear] = (0, import_react.useState)(now.getFullYear());
+	const [savingKey, setSavingKey] = (0, import_react.useState)(null);
+	const [exportOpen, setExportOpen] = (0, import_react.useState)(false);
+	const availableYears = (0, import_react.useMemo)(() => getAvailableFinanceiroYears(data.pedidos, now.getFullYear()), [data.pedidos, now]);
+	const repassesMap = (0, import_react.useMemo)(() => parseRepassesMensaisConfig(data.configuracoes), [data.configuracoes]);
+	const report = (0, import_react.useMemo)(() => buildFinanceiroMensalReport({
+		lojas: data.lojas,
+		pedidos: data.pedidos,
+		repassesMap,
+		year: selectedYear,
+		month: selectedMonth
+	}), [
+		data.lojas,
+		data.pedidos,
+		repassesMap,
+		selectedYear,
+		selectedMonth
+	]);
+	const handleUpdateRepasseStatus = async (lojaId, lojaNome, nextStatus) => {
+		const key = buildRepasseRecordKey(selectedYear, selectedMonth, lojaId);
+		setSavingKey(key);
+		try {
+			const todayIso = getTodayIsoDateLocal();
+			const nextMap = {
+				...repassesMap,
+				[key]: {
+					lojaId,
+					year: selectedYear,
+					month: selectedMonth,
+					status: nextStatus,
+					dataPix: nextStatus === "PAGO" ? todayIso : null,
+					updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+					updatedBy: admNome || "ADM"
+				}
+			};
+			await apiFetch("/api/configuracoes", {
+				method: "POST",
+				body: JSON.stringify({ items: [{
+					chave: FINANCEIRO_REPASSES_CONFIG_KEY,
+					valor: JSON.stringify(nextMap)
+				}] })
+			});
+			await onRefresh();
+			onNotify("ok", nextStatus === "PAGO" ? `Repasse de ${lojaNome} (${report.label}) marcado como PAGO em ${formatIsoDateBR(todayIso)}.` : `Repasse de ${lojaNome} (${report.label}) voltou para PENDENTE.`);
+		} catch (err) {
+			onNotify("err", err instanceof Error ? err.message : "Não foi possível atualizar o status do repasse.");
+		} finally {
+			setSavingKey(null);
+		}
+	};
+	if (!isMainAdmin) return null;
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "space-y-5",
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-orange-200",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h1", {
+					className: "text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Landmark, { className: "w-5 h-5 text-[#FF6A00]" }), "Financeiro"]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "text-xs text-slate-500",
+					children: "Fechamento mensal por loja considerando apenas pedidos pagos já salvos no sistema."
+				})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex flex-wrap items-center gap-2",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 h-9",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								htmlFor: "fin-month",
+								className: "text-[11px] font-bold text-slate-500",
+								children: "Mês:"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("select", {
+								id: "fin-month",
+								value: selectedMonth,
+								onChange: (e) => setSelectedMonth(Number(e.target.value)),
+								className: "text-xs font-extrabold text-slate-900 bg-transparent focus:outline-none cursor-pointer",
+								children: MONTH_LABELS_PT.map((label, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+									value: idx + 1,
+									children: label
+								}, label))
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 h-9",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+								htmlFor: "fin-year",
+								className: "text-[11px] font-bold text-slate-500",
+								children: "Ano:"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("select", {
+								id: "fin-year",
+								value: selectedYear,
+								onChange: (e) => setSelectedYear(Number(e.target.value)),
+								className: "text-xs font-extrabold text-slate-900 bg-transparent focus:outline-none cursor-pointer font-mono-num",
+								children: availableYears.map((y) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
+									value: y,
+									children: y
+								}, y))
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "relative",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => setExportOpen((v) => !v),
+								className: "h-9 px-3.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-3.5 h-3.5" }), "Exportar"]
+							}), exportOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								"aria-label": "Fechar menu de exportação",
+								className: "fixed inset-0 z-20 cursor-default",
+								onClick: () => setExportOpen(false)
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "absolute right-0 mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => {
+										exportFinanceiroExcel(report);
+										setExportOpen(false);
+										onNotify("ok", `Planilha Excel de ${report.label} baixada!`);
+									},
+									className: "w-full px-3.5 py-2 text-left text-xs font-bold text-slate-800 hover:bg-[#FFF4EC] hover:text-[#C24A00] inline-flex items-center gap-2 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileSpreadsheet, { className: "w-4 h-4 text-emerald-600 shrink-0" }), "Exportar Excel (.csv)"]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => {
+										exportFinanceiroPdf(report);
+										setExportOpen(false);
+										onNotify("ok", `Relatório PDF de ${report.label} baixado!`);
+									},
+									className: "w-full px-3.5 py-2 text-left text-xs font-bold text-slate-800 hover:bg-[#FFF4EC] hover:text-[#C24A00] inline-flex items-center gap-2 cursor-pointer",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FileText, { className: "w-4 h-4 text-[#FF6A00] shrink-0" }), "Exportar PDF (.pdf)"]
+								})]
+							})] })]
+						})
+					]
+				})]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "grid grid-cols-1 sm:grid-cols-3 gap-3.5",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-white border border-slate-200 rounded-xl p-4 shadow-xs",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-[11px] font-bold uppercase tracking-wide text-slate-500",
+								children: "Total que entrou"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-2xl font-extrabold font-mono-num tabular-nums text-slate-900 mt-1",
+								children: formatBRL(report.totals.vendidoCents / 100)
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-[11px] text-slate-500 mt-1",
+								children: [
+									report.totals.pedidosCount,
+									" pedido(s) pago(s) em ",
+									report.label
+								]
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-emerald-50/60 border border-emerald-200 rounded-xl p-4 shadow-xs",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-[11px] font-bold uppercase tracking-wide text-emerald-800",
+								children: "Total de repasse (Lojas)"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-2xl font-extrabold font-mono-num tabular-nums text-emerald-700 mt-1",
+								children: formatBRL(report.totals.repasseCents / 100)
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-[11px] text-emerald-800/80 mt-1",
+								children: [
+									report.totals.pagoCount,
+									" paga(s) · ",
+									report.totals.pendenteCount,
+									" pendente(s)"
+								]
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-4 shadow-xs",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-[11px] font-bold uppercase tracking-wide text-[#C24A00]",
+								children: [
+									"Total que é meu (Taxa ",
+									report.taxaPct,
+									"% + Frete)"
+								]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-2xl font-extrabold font-mono-num tabular-nums text-[#FF6A00] mt-1",
+								children: formatBRL(report.totals.meuTotalCents / 100)
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-[11px] text-slate-600 font-mono-num mt-1",
+								children: [
+									"Taxa ",
+									formatBRL(report.totals.taxaCents / 100),
+									" + Frete",
+									" ",
+									formatBRL(report.totals.freteCents / 100)
+								]
+							})
+						]
+					})
+				]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "overflow-x-auto",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("table", {
+						className: "w-full text-left border-collapse text-xs min-w-[780px]",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tr", {
+								className: "bg-slate-900 text-white text-[11px] font-bold uppercase",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+										className: "py-3 px-4",
+										children: "Loja"
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+										className: "py-3 px-3 text-right",
+										children: "Vendido no mês"
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("th", {
+										className: "py-3 px-3 text-right",
+										children: [
+											"Taxa (",
+											report.taxaPct,
+											"%)"
+										]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+										className: "py-3 px-3 text-right",
+										children: "Frete"
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+										className: "py-3 px-3 text-right",
+										children: "Repasse"
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+										className: "py-3 px-3 text-center",
+										children: "Status"
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+										className: "py-3 px-3 text-center",
+										children: "Data do Pix"
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+										className: "py-3 px-4 text-right",
+										children: "Ação"
+									})
+								]
+							}) }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("tbody", {
+								className: "divide-y divide-slate-100",
+								children: report.rows.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("tr", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("td", {
+									colSpan: 8,
+									className: "py-10 px-4 text-center text-slate-500",
+									children: [
+										"Nenhum pedido pago encontrado em ",
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: report.label }),
+										"."
+									]
+								}) }) : report.rows.map((row) => {
+									const rowKey = buildRepasseRecordKey(selectedYear, selectedMonth, row.lojaId);
+									const isBusy = savingKey === rowKey;
+									const isPago = row.status === "PAGO";
+									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tr", {
+										className: "hover:bg-[#FFF9F4] transition-colors",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("td", {
+												className: "py-3 px-4",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+													className: "font-extrabold text-slate-900",
+													children: row.lojaNome
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+													className: "text-[11px] text-slate-500",
+													children: [
+														row.pedidosCount,
+														" pedido(s) pago(s)",
+														row.cidade ? ` · ${row.cidade}` : ""
+													]
+												})]
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+												className: "py-3 px-3 text-right font-mono-num font-bold text-slate-900",
+												children: formatBRL(row.vendidoCents / 100)
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+												className: "py-3 px-3 text-right font-mono-num font-bold text-[#FF6A00]",
+												children: formatBRL(row.taxaCents / 100)
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+												className: "py-3 px-3 text-right font-mono-num font-semibold text-slate-700",
+												children: formatBRL(row.freteCents / 100)
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+												className: "py-3 px-3 text-right font-mono-num font-extrabold text-emerald-700",
+												children: formatBRL(row.repasseCents / 100)
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+												className: "py-3 px-3 text-center",
+												children: isPago ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+													className: "inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-extrabold",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3 h-3" }), "Pago"]
+												}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+													className: "inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-extrabold",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: "w-3 h-3" }), "Pendente"]
+												})
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+												className: "py-3 px-3 text-center font-mono-num text-slate-700",
+												children: isPago ? formatIsoDateBR(row.dataPix) : "—"
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+												className: "py-3 px-4 text-right",
+												children: isPago ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+													type: "button",
+													disabled: isBusy,
+													onClick: () => void handleUpdateRepasseStatus(row.lojaId, row.lojaNome, "PENDENTE"),
+													className: "h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-3 h-3" }), isBusy ? "Salvando..." : "Desfazer"]
+												}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+													type: "button",
+													disabled: isBusy,
+													onClick: () => void handleUpdateRepasseStatus(row.lojaId, row.lojaNome, "PAGO"),
+													className: "h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3.5 h-3.5" }), isBusy ? "Salvando..." : "Marcar como pago"]
+												})
+											})
+										]
+									}, rowKey);
+								})
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("tfoot", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tr", {
+								className: "bg-[#FFF4EC] border-t-2 border-[#FF6A00] text-slate-900 font-extrabold",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("td", {
+										className: "py-3.5 px-4",
+										children: [
+											"TOTAL (",
+											report.rows.length,
+											" loja",
+											report.rows.length === 1 ? "" : "s",
+											")",
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "block text-[10px] font-semibold text-slate-600",
+												children: [
+													"Total que é meu (Taxa + Frete):",
+													" ",
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+														className: "font-mono-num text-[#C24A00]",
+														children: formatBRL(report.totals.meuTotalCents / 100)
+													})
+												]
+											})
+										]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+										className: "py-3.5 px-3 text-right font-mono-num text-sm",
+										children: formatBRL(report.totals.vendidoCents / 100)
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+										className: "py-3.5 px-3 text-right font-mono-num text-sm text-[#FF6A00]",
+										children: formatBRL(report.totals.taxaCents / 100)
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+										className: "py-3.5 px-3 text-right font-mono-num text-sm",
+										children: formatBRL(report.totals.freteCents / 100)
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+										className: "py-3.5 px-3 text-right font-mono-num text-sm text-emerald-700",
+										children: formatBRL(report.totals.repasseCents / 100)
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("td", {
+										colSpan: 3,
+										className: "py-3.5 px-4 text-right text-[11px] font-bold text-[#C24A00]",
+										children: ["Total BTM: ", formatBRL(report.totals.meuTotalCents / 100)]
+									})
+								]
+							}) })
+						]
+					})
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "px-4 py-2.5 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+						"Fórmula: ",
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", { children: [
+							"Repasse = Total Vendido − Taxa (",
+							report.taxaPct,
+							"%) − Frete"
+						] }),
+						" ·",
+						" ",
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: "Total BTM = Taxa + Frete" })
+					] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Somente pedidos com pagamento confirmado entram no relatório." })]
+				})]
+			})
+		]
+	});
+};
 // src/components/AdmApp.tsx
 var TAB_ICON_MAP = {
 	"Meu Painel": /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LayoutDashboard, { className: "w-4 h-4 shrink-0" }),
 	Atendimentos: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Headset, { className: "w-4 h-4 shrink-0" }),
 	Cadastros: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IdCard, { className: "w-4 h-4 shrink-0" }),
 	Caixa: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Wallet, { className: "w-4 h-4 shrink-0" }),
+	Financeiro: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Landmark, { className: "w-4 h-4 shrink-0" }),
 	"Cupom e Avisos": /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Tag, { className: "w-4 h-4 shrink-0" }),
 	"Cupom Especial": /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-4 h-4 shrink-0" }),
 	"Carrossel Publicidade": /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Images, { className: "w-4 h-4 shrink-0" }),
@@ -16065,7 +16479,7 @@ var AdmApp = ({ data, busy, admNome, customSession, apiFetch, menuSignal, autoMo
 			const filtered = SOCIO_PERMISSION_TABS.filter((tab) => perms.has(tab));
 			return filtered.length > 0 ? filtered : ["Meu Painel"];
 		}
-		const filtered = ADM_SIDEBAR_TABS.filter((tab) => tab !== "Caixa" && tab !== "Ajustes" && perms.has(tab));
+		const filtered = ADM_SIDEBAR_TABS.filter((tab) => tab !== "Caixa" && tab !== "Financeiro" && tab !== "Ajustes" && perms.has(tab));
 		return filtered.length > 0 ? filtered : ["Meu Painel"];
 	}, [
 		customSession,
@@ -19569,7 +19983,7 @@ var AdmApp = ({ data, busy, admNome, customSession, apiFetch, menuSignal, autoMo
 										children: "O que ele pode acessar no ADM *"
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 										className: "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2",
-										children: ADM_SIDEBAR_TABS.filter((tab) => tab !== "Caixa" && tab !== "Ajustes").map((tab) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+										children: ADM_SIDEBAR_TABS.filter((tab) => tab !== "Caixa" && tab !== "Financeiro" && tab !== "Ajustes").map((tab) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
 											className: "flex items-center gap-2 px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold cursor-pointer",
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 												type: "checkbox",
@@ -19677,6 +20091,14 @@ var AdmApp = ({ data, busy, admNome, customSession, apiFetch, menuSignal, autoMo
 								}, c.id))
 							})
 						]
+					}),
+					!marketingHubOpen && !brindesOpen && activeTab === "Financeiro" && isMainAdmin && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AdmFinanceiroTab, {
+						data,
+						admNome,
+						isMainAdmin,
+						apiFetch,
+						onRefresh,
+						onNotify
 					}),
 					!marketingHubOpen && !brindesOpen && activeTab === "Caixa" && isMainAdmin && (!financeUnlocked ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "space-y-5",
@@ -22089,7 +22511,7 @@ var AdmApp = ({ data, busy, admNome, customSession, apiFetch, menuSignal, autoMo
 						className: "p-5 space-y-3",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 							className: "grid grid-cols-2 gap-2",
-							children: ADM_SIDEBAR_TABS.filter((tab) => tab !== "Caixa" && tab !== "Ajustes").map((tab) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+							children: ADM_SIDEBAR_TABS.filter((tab) => tab !== "Caixa" && tab !== "Financeiro" && tab !== "Ajustes").map((tab) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
 								className: "flex items-center gap-2 px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-bold cursor-pointer",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 									type: "checkbox",

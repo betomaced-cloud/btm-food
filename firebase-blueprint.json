@@ -422,6 +422,22 @@
       "properties": {
         "ok": { "type": "boolean" }
       }
+    },
+    "FinanceiroRepasseMensal": {
+      "title": "FinanceiroRepasseMensal",
+      "description": "Status de repasse mensal isolado por loja (somente leitura da própria loja e escrita exclusiva do ADM).",
+      "type": "object",
+      "properties": {
+        "lojaId": { "type": "integer" },
+        "year": { "type": "integer" },
+        "month": { "type": "integer" },
+        "periodKey": { "type": "string", "minLength": 7, "maxLength": 7 },
+        "status": { "type": "string", "enum": ["PENDENTE", "PAGO"] },
+        "dataPix": { "type": "string", "maxLength": 10 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["lojaId", "year", "month", "periodKey", "status", "updatedAt"]
     }
   },
   "firestore": {
@@ -456,6 +472,10 @@
     "/lojas/{lojaId}": {
       "schema": { "$ref": "#/entities/Loja" },
       "description": "Lojas parceiras e cardápios."
+    },
+    "/lojas/{lojaId}/financeiroRepasses/{periodKey}": {
+      "schema": { "$ref": "#/entities/FinanceiroRepasseMensal" },
+      "description": "Status mensal de repasse isolado por loja. Leitura somente pelo ADM ou dono da loja; escrita exclusiva do ADM."
     },
     "/entregadores/{entregadorId}": {
       "schema": { "$ref": "#/entities/Entregador" },

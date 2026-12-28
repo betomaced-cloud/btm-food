@@ -939,6 +939,30 @@ service cloud.firestore {
         isOptStrLen(data, 'lockedUntil', 64);
     }
 
+    function isValidFinanceiroRepasse(data, lojaId, periodKey) {
+      return data.keys().hasAll(['lojaId', 'year', 'month', 'periodKey', 'status', 'dataPix', 'updatedAt']) &&
+        data.keys().hasOnly(['lojaId', 'year', 'month', 'periodKey', 'status', 'dataPix', 'updatedAt', 'updatedBy']) &&
+        periodKey.matches('^[0-9]{4}-(0[1-9]|1[0-2])$') &&
+        data.lojaId is int &&
+        data.lojaId > 0 &&
+        string(data.lojaId) == lojaId &&
+        data.year is int &&
+        data.year >= 2020 &&
+        data.year <= 2100 &&
+        data.month is int &&
+        data.month >= 1 &&
+        data.month <= 12 &&
+        data.periodKey is string &&
+        data.periodKey == periodKey &&
+        data.status in ['PENDENTE', 'PAGO'] &&
+        (
+          (data.status == 'PENDENTE' && data.dataPix == null) ||
+          (data.status == 'PAGO' && (data.dataPix == null || (data.dataPix is string && data.dataPix.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'))))
+        ) &&
+        isStrLen(data.updatedAt, 1, 64) &&
+        isOptStrLen(data, 'updatedBy', 120);
+    }
+
     function isValidSignatureReview(data) {
       return (isAdmin() && isSentinel(data)) || (
         data.keys().hasAll(['portal', 'email', 'status']) &&
@@ -1197,6 +1221,31 @@ service cloud.firestore {
         )
       );
       allow delete: if isValidId(lojaId) && isAdmin();
+
+      match /financeiroRepasses/{periodKey} {
+        allow get: if isValidId(lojaId) &&
+          isValidId(periodKey) &&
+          isSignedIn() && (
+            isAdmin() ||
+            (
+              exists(/databases/$(database)/documents/lojas/$(lojaId)) &&
+              isLojaOwner(get(/databases/$(database)/documents/lojas/$(lojaId)).data)
+            )
+          );
+        allow list: if isValidId(lojaId) &&
+          isSignedIn() && (
+            isAdmin() ||
+            (
+              exists(/databases/$(database)/documents/lojas/$(lojaId)) &&
+              isLojaOwner(get(/databases/$(database)/documents/lojas/$(lojaId)).data)
+            )
+          );
+        allow create, update: if isValidId(lojaId) &&
+          isValidId(periodKey) &&
+          isAdmin() &&
+          isValidFinanceiroRepasse(incoming(), lojaId, periodKey);
+        allow delete: if isValidId(lojaId) && isValidId(periodKey) && isAdmin();
+      }
     }
 
     match /entregadores/{entregadorId} {

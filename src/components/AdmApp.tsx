@@ -154,6 +154,7 @@ import {
   type AtendimentosSection,
 } from './AdmAtendimentosTab.tsx';
 import { AdmAjustesTab } from './AdmAjustesTab.tsx';
+import { AdmFinanceiroTab } from './AdmFinanceiroTab.tsx';
 import {
   EMPTY_MAINTENANCE_CONFIG,
   type MaintenanceConfig,
@@ -183,6 +184,7 @@ const TAB_ICON_MAP: Record<AdmSidebarTab, React.ReactNode> = {
   Atendimentos: <Headset className="w-4 h-4 shrink-0" />,
   Cadastros: <IdCard className="w-4 h-4 shrink-0" />,
   Caixa: <Wallet className="w-4 h-4 shrink-0" />,
+  Financeiro: <Landmark className="w-4 h-4 shrink-0" />,
   'Cupom e Avisos': <Tag className="w-4 h-4 shrink-0" />,
   'Cupom Especial': <Sparkles className="w-4 h-4 shrink-0" />,
   'Carrossel Publicidade': <Images className="w-4 h-4 shrink-0" />,
@@ -315,7 +317,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
       return filtered.length > 0 ? filtered : ['Meu Painel'];
     }
     const filtered = ADM_SIDEBAR_TABS.filter(
-      (tab) => tab !== 'Caixa' && tab !== 'Ajustes' && perms.has(tab)
+      (tab) => tab !== 'Caixa' && tab !== 'Financeiro' && tab !== 'Ajustes' && perms.has(tab)
     );
     return filtered.length > 0 ? filtered : ['Meu Painel'];
   }, [customSession, isMainAdmin, isSocio]);
@@ -4726,7 +4728,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   O que ele pode acessar no ADM *
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
-                  {ADM_SIDEBAR_TABS.filter((tab) => tab !== 'Caixa' && tab !== 'Ajustes').map((tab) => (
+                  {ADM_SIDEBAR_TABS.filter((tab) => tab !== 'Caixa' && tab !== 'Financeiro' && tab !== 'Ajustes').map((tab) => (
                     <label
                       key={tab}
                       className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold cursor-pointer"
@@ -4865,6 +4867,16 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               )}
             </div>
           </div>
+        )}
+
+        {/* ======================= TAB 2B: FINANCEIRO MENSAL (SOMENTE ADM) ======================= */}
+        {!marketingHubOpen && !brindesOpen && activeTab === 'Financeiro' && isMainAdmin && (
+          <AdmFinanceiroTab
+            data={data}
+            admNome={admNome}
+            isMainAdmin={isMainAdmin}
+            onNotify={onNotify}
+          />
         )}
 
         {/* ======================= TAB 2: CAIXA (SOMENTE ADM) ======================= */}
@@ -7667,7 +7679,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             </div>
             <div className="p-5 space-y-3">
               <div className="grid grid-cols-2 gap-2">
-                {ADM_SIDEBAR_TABS.filter((tab) => tab !== 'Caixa' && tab !== 'Ajustes').map((tab) => (
+                {ADM_SIDEBAR_TABS.filter((tab) => tab !== 'Caixa' && tab !== 'Financeiro' && tab !== 'Ajustes').map((tab) => (
                   <label
                     key={tab}
                     className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-bold cursor-pointer"

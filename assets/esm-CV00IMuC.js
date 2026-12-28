@@ -1,5 +1,5 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
-import { qn as require_react } from "./vendor-icons-C22ODnrE.js";
+import { Jn as require_react } from "./vendor-icons-C45YQsRA.js";
 // node_modules/qrcode.react/lib/esm/index.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var __defProp = Object.defineProperty;

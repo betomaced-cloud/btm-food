@@ -1,6 +1,6 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
-import { qn as require_react } from "./vendor-icons-C22ODnrE.js";
-import { t as require_jsx_runtime } from "./vendor-react-I4KUfcD_.js";
+import { Jn as require_react } from "./vendor-icons-C45YQsRA.js";
+import { t as require_jsx_runtime } from "./vendor-react-BlXTJP7v.js";
 // src/components/ClienteAvatar.tsx
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var import_jsx_runtime = require_jsx_runtime();

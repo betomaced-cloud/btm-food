@@ -1,8 +1,8 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
-import { A as Sparkles, At as History, B as RotateCcw, I as Send, Mt as Headphones, Nn as Bot, Q as Package, _ as UserCheck, _n as CircleCheck, b as TriangleAlert, ot as MessageSquareText, qn as require_react, xt as LoaderCircle } from "./vendor-icons-C22ODnrE.js";
-import { bt as formatDateTime } from "./btm-CEm0zokj.js";
-import { C as parseSupportTicketMeta, S as getQuickTopicsForOrigin, b as SUPPORT_PRIORITY_LABELS, x as buildOrganizedTicketPayload, y as SUPPORT_CATEGORY_LABELS } from "./vite-entry-CME_5CgH.js";
-import { t as require_jsx_runtime } from "./vendor-react-I4KUfcD_.js";
+import { A as Sparkles, B as RotateCcw, I as Send, Jn as require_react, Nt as Headphones, Pn as Bot, Q as Package, _ as UserCheck, b as TriangleAlert, jt as History, ot as MessageSquareText, vn as CircleCheck, xt as LoaderCircle } from "./vendor-icons-C45YQsRA.js";
+import { bt as formatDateTime } from "./btm-C3QVhHqm.js";
+import { C as parseSupportTicketMeta, S as getQuickTopicsForOrigin, b as SUPPORT_PRIORITY_LABELS, x as buildOrganizedTicketPayload, y as SUPPORT_CATEGORY_LABELS } from "./vite-entry-m0071O4M.js";
+import { t as require_jsx_runtime } from "./vendor-react-BlXTJP7v.js";
 // src/components/SupportRobotChat.tsx
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var import_jsx_runtime = require_jsx_runtime();

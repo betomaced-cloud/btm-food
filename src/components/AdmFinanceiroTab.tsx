@@ -1,0 +1,463 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Clock,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Landmark,
+  RotateCcw,
+} from 'lucide-react';
+import { BootstrapData, formatBRL } from '../types/btm.ts';
+import {
+  MONTH_LABELS_PT,
+  RepasseMensalMap,
+  buildFinanceiroMensalReport,
+  buildRepasseRecordKey,
+  exportFinanceiroExcel,
+  exportFinanceiroPdf,
+  formatIsoDateBR,
+  getAvailableFinanceiroYears,
+  getTodayIsoDateLocal,
+} from '../lib/financeiro-mensal.ts';
+import {
+  fetchMonthRepassesForStores,
+  saveStoreRepasseStatus,
+} from '../lib/financeiro-repasses-db.ts';
+
+export interface AdmFinanceiroTabProps {
+  data: BootstrapData;
+  admNome: string;
+  isMainAdmin: boolean;
+  onNotify: (type: 'ok' | 'err', text: string) => void;
+}
+
+export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
+  data,
+  admNome,
+  isMainAdmin,
+  onNotify,
+}) => {
+  const now = useMemo(() => new Date(), []);
+  const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth() + 1);
+  const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
+  const [repassesMap, setRepassesMap] = useState<RepasseMensalMap>({});
+  const [loadingRepasses, setLoadingRepasses] = useState(false);
+  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+
+  const availableYears = useMemo(
+    () => getAvailableFinanceiroYears(data.pedidos, now.getFullYear()),
+    [data.pedidos, now]
+  );
+
+  // Descobre apenas as lojas com pedido pago no mês/ano selecionado
+  const baseReport = useMemo(
+    () =>
+      buildFinanceiroMensalReport({
+        lojas: data.lojas,
+        pedidos: data.pedidos,
+        repassesMap: {},
+        year: selectedYear,
+        month: selectedMonth,
+      }),
+    [data.lojas, data.pedidos, selectedYear, selectedMonth]
+  );
+
+  const storeIdsSignature = useMemo(
+    () =>
+      baseReport.rows
+        .map((r) => r.lojaId)
+        .sort((a, b) => a - b)
+        .join(','),
+    [baseReport.rows]
+  );
+
+  useEffect(() => {
+    if (!isMainAdmin) return;
+    const ids = storeIdsSignature
+      ? storeIdsSignature.split(',').map((s) => Number(s)).filter((n) => n > 0)
+      : [];
+    if (ids.length === 0) {
+      setRepassesMap({});
+      setLoadingRepasses(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingRepasses(true);
+    fetchMonthRepassesForStores(selectedYear, selectedMonth, ids)
+      .then((loaded) => {
+        if (!cancelled) setRepassesMap(loaded);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          onNotify(
+            'err',
+            err instanceof Error
+              ? err.message
+              : 'Não foi possível carregar o status de repasse das lojas.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingRepasses(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isMainAdmin, selectedYear, selectedMonth, storeIdsSignature, onNotify]);
+
+  const report = useMemo(
+    () =>
+      buildFinanceiroMensalReport({
+        lojas: data.lojas,
+        pedidos: data.pedidos,
+        repassesMap,
+        year: selectedYear,
+        month: selectedMonth,
+      }),
+    [data.lojas, data.pedidos, repassesMap, selectedYear, selectedMonth]
+  );
+
+  const handleUpdateRepasseStatus = async (
+    lojaId: number,
+    lojaNome: string,
+    nextStatus: 'PAGO' | 'PENDENTE'
+  ) => {
+    const key = buildRepasseRecordKey(selectedYear, selectedMonth, lojaId);
+    setSavingKey(key);
+    try {
+      const todayIso = getTodayIsoDateLocal();
+      const saved = await saveStoreRepasseStatus({
+        lojaId,
+        year: selectedYear,
+        month: selectedMonth,
+        status: nextStatus,
+        dataPix: nextStatus === 'PAGO' ? todayIso : null,
+        updatedBy: admNome || 'ADM',
+      });
+      setRepassesMap((prev) => ({
+        ...prev,
+        [key]: saved,
+      }));
+      onNotify(
+        'ok',
+        nextStatus === 'PAGO'
+          ? `Repasse de ${lojaNome} (${report.label}) marcado como PAGO em ${formatIsoDateBR(todayIso)}.`
+          : `Repasse de ${lojaNome} (${report.label}) voltou para PENDENTE.`
+      );
+    } catch (err: unknown) {
+      onNotify(
+        'err',
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível atualizar o status do repasse.'
+      );
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
+  if (!isMainAdmin) return null;
+
+  return (
+    <div className="space-y-5">
+      {/* Cabeçalho + Filtros Mês/Ano + Exportar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-orange-200">
+        <div>
+          <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2">
+            <Landmark className="w-5 h-5 text-[#FF6A00]" />
+            Financeiro
+          </h1>
+          <p className="text-xs text-slate-500">
+            Fechamento mensal por loja considerando apenas pedidos pagos já salvos no sistema.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 h-9">
+            <label htmlFor="fin-month" className="text-[11px] font-bold text-slate-500">
+              Mês:
+            </label>
+            <select
+              id="fin-month"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(Number(e.target.value))}
+              className="text-xs font-extrabold text-slate-900 bg-transparent focus:outline-none cursor-pointer"
+            >
+              {MONTH_LABELS_PT.map((label, idx) => (
+                <option key={label} value={idx + 1}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 h-9">
+            <label htmlFor="fin-year" className="text-[11px] font-bold text-slate-500">
+              Ano:
+            </label>
+            <select
+              id="fin-year"
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(Number(e.target.value))}
+              className="text-xs font-extrabold text-slate-900 bg-transparent focus:outline-none cursor-pointer font-mono-num"
+            >
+              {availableYears.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setExportOpen((v) => !v)}
+              className="h-9 px-3.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Exportar
+            </button>
+            {exportOpen && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Fechar menu de exportação"
+                  className="fixed inset-0 z-20 cursor-default"
+                  onClick={() => setExportOpen(false)}
+                />
+                <div className="absolute right-0 mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      exportFinanceiroExcel(report);
+                      setExportOpen(false);
+                      onNotify('ok', `Planilha Excel de ${report.label} baixada!`);
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-bold text-slate-800 hover:bg-[#FFF4EC] hover:text-[#C24A00] inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
+                    Exportar Excel (.csv)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      exportFinanceiroPdf(report);
+                      setExportOpen(false);
+                      onNotify('ok', `Relatório PDF de ${report.label} baixado!`);
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-bold text-slate-800 hover:bg-[#FFF4EC] hover:text-[#C24A00] inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <FileText className="w-4 h-4 text-[#FF6A00] shrink-0" />
+                    Exportar PDF (.pdf)
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 3 Cards de Resumo do Mês */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+            Total que entrou
+          </p>
+          <p className="text-2xl font-extrabold font-mono-num tabular-nums text-slate-900 mt-1">
+            {formatBRL(report.totals.vendidoCents / 100)}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1">
+            {report.totals.pedidosCount} pedido(s) pago(s) · Subtotal{' '}
+            <span className="font-mono-num font-bold text-slate-700">
+              {formatBRL(report.totals.subtotalCents / 100)}
+            </span>
+          </p>
+        </div>
+
+        <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-4 shadow-xs">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-800">
+            Total de repasse (Lojas)
+          </p>
+          <p className="text-2xl font-extrabold font-mono-num tabular-nums text-emerald-700 mt-1">
+            {formatBRL(report.totals.repasseCents / 100)}
+          </p>
+          <p className="text-[11px] text-emerald-800/80 mt-1">
+            {loadingRepasses
+              ? 'Atualizando status...'
+              : `${report.totals.pagoCount} paga(s) · ${report.totals.pendenteCount} pendente(s)`}
+          </p>
+        </div>
+
+        <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-4 shadow-xs">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-[#C24A00]">
+            Total que é meu (Taxa {report.taxaPct}% + Frete)
+          </p>
+          <p className="text-2xl font-extrabold font-mono-num tabular-nums text-[#FF6A00] mt-1">
+            {formatBRL(report.totals.meuTotalCents / 100)}
+          </p>
+          <p className="text-[11px] text-slate-600 font-mono-num mt-1">
+            Taxa {formatBRL(report.totals.taxaCents / 100)} + Frete{' '}
+            {formatBRL(report.totals.freteCents / 100)}
+          </p>
+        </div>
+      </div>
+
+      {/* Tabela por Loja */}
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs min-w-[820px]">
+            <thead>
+              <tr className="bg-slate-900 text-white text-[11px] font-bold uppercase">
+                <th className="py-3 px-4">Loja</th>
+                <th className="py-3 px-3 text-right">Subtotal (produtos)</th>
+                <th className="py-3 px-3 text-right">Taxa ({report.taxaPct}%)</th>
+                <th className="py-3 px-3 text-right">Frete (separado)</th>
+                <th className="py-3 px-3 text-right">Repasse</th>
+                <th className="py-3 px-3 text-center">Status</th>
+                <th className="py-3 px-3 text-center">Data do Pix</th>
+                <th className="py-3 px-4 text-right">Ação</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {report.rows.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-10 px-4 text-center text-slate-500">
+                    Nenhum pedido pago encontrado em <strong>{report.label}</strong>.
+                  </td>
+                </tr>
+              ) : (
+                report.rows.map((row) => {
+                  const rowKey = buildRepasseRecordKey(
+                    selectedYear,
+                    selectedMonth,
+                    row.lojaId
+                  );
+                  const isBusy = savingKey === rowKey;
+                  const isPago = row.status === 'PAGO';
+                  return (
+                    <tr
+                      key={rowKey}
+                      className="hover:bg-[#FFF9F4] transition-colors"
+                    >
+                      <td className="py-3 px-4">
+                        <p className="font-extrabold text-slate-900">
+                          {row.lojaNome}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {row.pedidosCount} pedido(s) pago(s)
+                          {row.cidade ? ` · ${row.cidade}` : ''}
+                        </p>
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono-num font-bold text-slate-900">
+                        {formatBRL(row.subtotalCents / 100)}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono-num font-bold text-[#FF6A00]">
+                        {formatBRL(row.taxaCents / 100)}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono-num font-semibold text-slate-600">
+                        {formatBRL(row.freteCents / 100)}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono-num font-extrabold text-emerald-700">
+                        {formatBRL(row.repasseCents / 100)}
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        {isPago ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-extrabold">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Pago
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-extrabold">
+                            <Clock className="w-3 h-3" />
+                            Pendente
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-center font-mono-num text-slate-700">
+                        {isPago ? formatIsoDateBR(row.dataPix) : '—'}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        {isPago ? (
+                          <button
+                            type="button"
+                            disabled={isBusy || loadingRepasses}
+                            onClick={() =>
+                              void handleUpdateRepasseStatus(
+                                row.lojaId,
+                                row.lojaNome,
+                                'PENDENTE'
+                              )
+                            }
+                            className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            {isBusy ? 'Salvando...' : 'Desfazer'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy || loadingRepasses}
+                            onClick={() =>
+                              void handleUpdateRepasseStatus(
+                                row.lojaId,
+                                row.lojaNome,
+                                'PAGO'
+                              )
+                            }
+                            className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            {isBusy ? 'Salvando...' : 'Marcar como pago'}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+            <tfoot>
+              <tr className="bg-[#FFF4EC] border-t-2 border-[#FF6A00] text-slate-900 font-extrabold">
+                <td className="py-3.5 px-4">
+                  TOTAL ({report.rows.length} loja{report.rows.length === 1 ? '' : 's'})
+                  <span className="block text-[10px] font-semibold text-slate-600">
+                    Total que entrou:{' '}
+                    <strong className="font-mono-num text-slate-900">
+                      {formatBRL(report.totals.vendidoCents / 100)}
+                    </strong>
+                  </span>
+                </td>
+                <td className="py-3.5 px-3 text-right font-mono-num text-sm">
+                  {formatBRL(report.totals.subtotalCents / 100)}
+                </td>
+                <td className="py-3.5 px-3 text-right font-mono-num text-sm text-[#FF6A00]">
+                  {formatBRL(report.totals.taxaCents / 100)}
+                </td>
+                <td className="py-3.5 px-3 text-right font-mono-num text-sm text-slate-700">
+                  {formatBRL(report.totals.freteCents / 100)}
+                </td>
+                <td className="py-3.5 px-3 text-right font-mono-num text-sm text-emerald-700">
+                  {formatBRL(report.totals.repasseCents / 100)}
+                </td>
+                <td colSpan={3} className="py-3.5 px-4 text-right text-[11px] font-bold text-[#C24A00]">
+                  Total BTM (Taxa + Frete): {formatBRL(report.totals.meuTotalCents / 100)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            Fórmula: <strong>Repasse = Subtotal dos produtos − Taxa ({report.taxaPct}% do subtotal)</strong> ·{' '}
+            <strong>Frete separado (não entra na conta da loja)</strong> ·{' '}
+            <strong>Total BTM = Taxa + Frete</strong>
+          </span>
+          <span>Status de repasse salvo separadamente por loja no banco de dados.</span>
+        </div>
+      </div>
+    </div>
+  );
+};

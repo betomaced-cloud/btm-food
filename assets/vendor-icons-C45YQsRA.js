@@ -2037,6 +2037,38 @@ var KeyRound = createLucideIcon("key-round", [["path", {
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var Landmark = createLucideIcon("landmark", [
+	["path", {
+		d: "M10 18v-7",
+		key: "wt116b"
+	}],
+	["path", {
+		d: "M11.12 2.198a2 2 0 0 1 1.76.006l7.866 3.847c.476.233.31.949-.22.949H3.474c-.53 0-.695-.716-.22-.949z",
+		key: "1m329m"
+	}],
+	["path", {
+		d: "M14 18v-7",
+		key: "vav6t3"
+	}],
+	["path", {
+		d: "M18 18v-7",
+		key: "aexdmj"
+	}],
+	["path", {
+		d: "M3 22h18",
+		key: "8prr45"
+	}],
+	["path", {
+		d: "M6 18v-7",
+		key: "1ivflk"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var LayoutDashboard = createLucideIcon("layout-dashboard", [
 	["rect", {
 		width: "7",
@@ -3747,4 +3779,4 @@ var ZoomOut = createLucideIcon("zoom-out", [
 		key: "durymu"
 	}]
 ]);
-export { PackageCheck as $, Crop as $t, Sparkles as A, Bug as An, History as At, RotateCcw as B, ArrowUp as Bn, FileText as Bt, Ticket as C, ChefHat as Cn, LayoutDashboard as Ct, Sun as D, Calendar as Dn, ImagePlus as Dt, Tag as E, Camera as En, Image as Et, Settings as F, Bell as Fn, Gift as Ft, QrCode as G, ArrowDown as Gn, ExternalLink as Gt, Receipt as H, ArrowRight as Hn, FileCheck2 as Ht, Send as I, BellRing as In, Funnel as It, Play as J, Droplets as Jt, Printer as K, ArrowDownLeft as Kn, EllipsisVertical as Kt, Search as L, Banknote as Ln, FlaskConical as Lt, ShoppingBag as M, Box as Mn, Headphones as Mt, ShieldCheck as N, Bot as Nn, HardDrive as Nt, Store as O, CalendarClock as On, IdCard as Ot, ShieldAlert as P, Bike as Pn, Globe as Pt, Package as Q, Crosshair as Qt, Scale as R, Ban as Rn, Flame as Rt, Trash2 as S, ChevronDown as Sn, Link2 as St, Thermometer as T, CheckCheck as Tn, Images as Tt, Radio as U, ArrowLeft as Un, Eye as Ut, RefreshCw as V, ArrowUpRight as Vn, FileSpreadsheet as Vt, Radar as W, ArrowLeftRight as Wn, EyeOff as Wt, Pencil as X, DollarSign as Xt, Phone as Y, Download as Yt, PenLine as Z, Delete as Zt, UserCheck as _, CircleCheck as _n, Lock as _t, Wind as a, Cloud as an, MessageSquare as at, TriangleAlert as b, ChevronRight as bn, LocateFixed as bt, WandSparkles as c, CloudLightning as cn, MessageCircle as ct, Volume2 as d, Clock as dn, Maximize2 as dt, CreditCard as en, Navigation as et, Utensils as f, ClipboardList as fn, Map as ft, UserPlus as g, CirclePause as gn, LogOut as gt, User as h, CirclePlay as hn, Mail as ht, Wrench as i, Compass as in, Minimize2 as it, SlidersHorizontal as j, Briefcase as jn, Headset as jt, Star as k, Building2 as kn, House as kt, Wallet as l, CloudFog as ln, Menu as lt, Users as m, CirclePlus as mn, MapPinOff as mt, ZoomIn as n, CornerUpLeft as nn, Moon as nt, Wifi as o, CloudSun as on, MessageSquareText as ot, UtensilsCrossed as p, CircleQuestionMark as pn, MapPin as pt, Plus as q, require_react as qn, Earth as qt, X as r, Copy as rn, Minus as rt, WifiOff as s, CloudRain as sn, MessageSquareHeart as st, ZoomOut as t, CornerUpRight as tn, Motorbike as tt, VolumeX as u, CloudDrizzle as un, Megaphone as ut, Upload as v, CircleAlert as vn, LockOpen as vt, TicketPercent as w, Check as wn, KeyRound as wt, TrendingUp as x, ChevronLeft as xn, LoaderCircle as xt, Truck as y, ChevronUp as yn, LocateOff as yt, Save as z, Award as zn, Flag as zt };
+export { PackageCheck as $, Crosshair as $t, Sparkles as A, Building2 as An, House as At, RotateCcw as B, Award as Bn, Flag as Bt, Ticket as C, ChevronDown as Cn, LayoutDashboard as Ct, Sun as D, Camera as Dn, Image as Dt, Tag as E, CheckCheck as En, Images as Et, Settings as F, Bike as Fn, Globe as Ft, QrCode as G, ArrowLeftRight as Gn, EyeOff as Gt, Receipt as H, ArrowUpRight as Hn, FileSpreadsheet as Ht, Send as I, Bell as In, Gift as It, Play as J, require_react as Jn, Earth as Jt, Printer as K, ArrowDown as Kn, ExternalLink as Kt, Search as L, BellRing as Ln, Funnel as Lt, ShoppingBag as M, Briefcase as Mn, Headset as Mt, ShieldCheck as N, Box as Nn, Headphones as Nt, Store as O, Calendar as On, ImagePlus as Ot, ShieldAlert as P, Bot as Pn, HardDrive as Pt, Package as Q, Delete as Qt, Scale as R, Banknote as Rn, FlaskConical as Rt, Trash2 as S, ChevronLeft as Sn, Link2 as St, Thermometer as T, Check as Tn, KeyRound as Tt, Radio as U, ArrowRight as Un, FileCheck2 as Ut, RefreshCw as V, ArrowUp as Vn, FileText as Vt, Radar as W, ArrowLeft as Wn, Eye as Wt, Pencil as X, Download as Xt, Phone as Y, Droplets as Yt, PenLine as Z, DollarSign as Zt, UserCheck as _, CirclePause as _n, Lock as _t, Wind as a, Compass as an, MessageSquare as at, TriangleAlert as b, ChevronUp as bn, LocateFixed as bt, WandSparkles as c, CloudRain as cn, MessageCircle as ct, Volume2 as d, CloudDrizzle as dn, Maximize2 as dt, Crop as en, Navigation as et, Utensils as f, Clock as fn, Map as ft, UserPlus as g, CirclePlay as gn, LogOut as gt, User as h, CirclePlus as hn, Mail as ht, Wrench as i, Copy as in, Minimize2 as it, SlidersHorizontal as j, Bug as jn, History as jt, Star as k, CalendarClock as kn, IdCard as kt, Wallet as l, CloudLightning as ln, Menu as lt, Users as m, CircleQuestionMark as mn, MapPinOff as mt, ZoomIn as n, CornerUpRight as nn, Moon as nt, Wifi as o, Cloud as on, MessageSquareText as ot, UtensilsCrossed as p, ClipboardList as pn, MapPin as pt, Plus as q, ArrowDownLeft as qn, EllipsisVertical as qt, X as r, CornerUpLeft as rn, Minus as rt, WifiOff as s, CloudSun as sn, MessageSquareHeart as st, ZoomOut as t, CreditCard as tn, Motorbike as tt, VolumeX as u, CloudFog as un, Megaphone as ut, Upload as v, CircleCheck as vn, LockOpen as vt, TicketPercent as w, ChefHat as wn, Landmark as wt, TrendingUp as x, ChevronRight as xn, LoaderCircle as xt, Truck as y, CircleAlert as yn, LocateOff as yt, Save as z, Ban as zn, Flame as zt };

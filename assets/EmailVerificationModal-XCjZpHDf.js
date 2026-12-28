@@ -1,9 +1,9 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
-import { t as require_jsx_runtime } from "./vendor-react-I4KUfcD_.js";
-import { I as Send, Sn as ChevronDown, V as RefreshCw, _n as CircleCheck, b as TriangleAlert, ct as MessageCircle, ht as Mail, qn as require_react, r as X, yn as ChevronUp } from "./vendor-icons-C22ODnrE.js";
-import { bt as formatDateTime } from "./btm-CEm0zokj.js";
-import { t as ClienteAvatar } from "./ClienteAvatar-iWqhr0A4.js";
-import { h as OrderClimaProofCard } from "./vite-entry-CME_5CgH.js";
+import { t as require_jsx_runtime } from "./vendor-react-BlXTJP7v.js";
+import { Cn as ChevronDown, I as Send, Jn as require_react, V as RefreshCw, b as TriangleAlert, bn as ChevronUp, ct as MessageCircle, ht as Mail, r as X, vn as CircleCheck } from "./vendor-icons-C45YQsRA.js";
+import { bt as formatDateTime } from "./btm-C3QVhHqm.js";
+import { t as ClienteAvatar } from "./ClienteAvatar-CNmSFXrN.js";
+import { h as OrderClimaProofCard } from "./vite-entry-m0071O4M.js";
 // src/components/OrderChatBox.tsx
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var import_jsx_runtime = require_jsx_runtime();

@@ -124,6 +124,7 @@ var ADM_SIDEBAR_TABS = [
 	"Atendimentos",
 	"Cadastros",
 	"Caixa",
+	"Financeiro",
 	"Cupom e Avisos",
 	"Cupom Especial",
 	"Carrossel Publicidade",

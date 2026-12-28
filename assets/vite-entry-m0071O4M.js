@@ -1,13 +1,13 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-B62LBZmO.js","assets/rolldown-runtime-BtDSRbSq.js","assets/btm-CEm0zokj.js","assets/vendor-face-Dh1Hcabk.js","assets/vendor-firebase-wIoBt0Tk.js","assets/AdmApp-DFlJ46_2.js","assets/vendor-icons-C22ODnrE.js","assets/driverAlertAudio-BE4UwDDS.js","assets/gps-voice-navigation-CKJ8yZ15.js","assets/esm-biKBF_Y2.js","assets/ClienteAvatar-iWqhr0A4.js","assets/vendor-react-I4KUfcD_.js","assets/vendor-maps-DfgP3RPp.js","assets/preload-helper-BhofnfyO.js","assets/firebase-DXTm2kW2.js","assets/LojaApp-DFs5Dj3y.js","assets/native-camera-CBFV_cb8.js","assets/EmailVerificationModal-CgLggz4d.js","assets/ClienteApp-DJwJ7udx.js","assets/SupportRobotChat-CeKkgd2U.js","assets/maplibre-gl-DhVz5OEO.css","assets/EntregadorApp-D3TzWOqM.js","assets/EntregadorFaceGate-CeTwvYgp.js","assets/FaceCameraCapture-Du3mEXds.js","assets/EntregadorEmailGate-CSs0C5EB.js","assets/SignatureReviewGate-DoiLiCrC.js","assets/SupportModal-DpTcn2eW.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/offline-map-packs-TAPA-ElV.js","assets/rolldown-runtime-BtDSRbSq.js","assets/btm-C3QVhHqm.js","assets/vendor-face-Dh1Hcabk.js","assets/vendor-firebase-wIoBt0Tk.js","assets/AdmApp-Bzs0tFhB.js","assets/vendor-icons-C45YQsRA.js","assets/driverAlertAudio-BE4UwDDS.js","assets/gps-voice-navigation-CKJ8yZ15.js","assets/esm-CV00IMuC.js","assets/ClienteAvatar-CNmSFXrN.js","assets/vendor-react-BlXTJP7v.js","assets/vendor-maps-CUtdbBN4.js","assets/preload-helper-BhofnfyO.js","assets/firebase-DXTm2kW2.js","assets/financeiro-mensal-gG1J3IdW.js","assets/LojaApp-BB9GrYq5.js","assets/native-camera-DwV5eCbq.js","assets/EmailVerificationModal-XCjZpHDf.js","assets/ClienteApp-CFfwt342.js","assets/SupportRobotChat-3Abzd0L4.js","assets/maplibre-gl-DhVz5OEO.css","assets/EntregadorApp-D1SgrYKM.js","assets/EntregadorFaceGate-Dmd5j1aq.js","assets/FaceCameraCapture-CYeHnb6j.js","assets/EntregadorEmailGate-Be20oaKl.js","assets/SignatureReviewGate-BBh0tCWh.js","assets/SupportModal-i6JGtOzh.js"])))=>i.map(i=>d[i]);
 import { i as __toESM, n as __exportAll } from "./rolldown-runtime-BtDSRbSq.js";
-import { n as require_client, t as require_jsx_runtime } from "./vendor-react-I4KUfcD_.js";
-import { Bt as FileText, Ct as LayoutDashboard, D as Sun, F as Settings, Fn as Bell, I as Send, In as BellRing, Kt as EllipsisVertical, L as Search, M as ShoppingBag, Mt as Headphones, N as ShieldCheck, Nn as Bot, O as Store, P as ShieldAlert, Pn as Bike, Qt as Crosshair, Sn as ChevronDown, Tn as CheckCheck, Un as ArrowLeft, Ut as Eye, V as RefreshCw, Wt as EyeOff, Yt as Download, _n as CircleCheck, _t as Lock, at as MessageSquare, b as TriangleAlert, bn as ChevronRight, bt as LocateFixed, ct as MessageCircle, dn as Clock, en as CreditCard, et as Navigation, fn as ClipboardList, ft as Map$1, gt as LogOut, h as User, ht as Mail, i as Wrench, k as Star, kt as House, mt as MapPinOff, p as UtensilsCrossed, pn as CircleQuestionMark, pt as MapPin, qn as require_react, r as X, sn as CloudRain, st as MessageSquareHeart, v as Upload, vn as CircleAlert, wn as Check, wt as KeyRound, xn as ChevronLeft, xt as LoaderCircle, yn as ChevronUp } from "./vendor-icons-C22ODnrE.js";
+import { n as require_client, t as require_jsx_runtime } from "./vendor-react-BlXTJP7v.js";
+import { $t as Crosshair, At as House, Cn as ChevronDown, Ct as LayoutDashboard, D as Sun, En as CheckCheck, F as Settings, Fn as Bike, Gt as EyeOff, I as Send, In as Bell, Jn as require_react, L as Search, Ln as BellRing, M as ShoppingBag, N as ShieldCheck, Nt as Headphones, O as Store, P as ShieldAlert, Pn as Bot, Sn as ChevronLeft, Tn as Check, Tt as KeyRound, V as RefreshCw, Vt as FileText, Wn as ArrowLeft, Wt as Eye, Xt as Download, _t as Lock, at as MessageSquare, b as TriangleAlert, bn as ChevronUp, bt as LocateFixed, cn as CloudRain, ct as MessageCircle, et as Navigation, fn as Clock, ft as Map$1, gt as LogOut, h as User, ht as Mail, i as Wrench, k as Star, mn as CircleQuestionMark, mt as MapPinOff, p as UtensilsCrossed, pn as ClipboardList, pt as MapPin, qt as EllipsisVertical, r as X, st as MessageSquareHeart, tn as CreditCard, v as Upload, vn as CircleCheck, xn as ChevronRight, xt as LoaderCircle, yn as CircleAlert } from "./vendor-icons-C45YQsRA.js";
 import { t as __vitePreload } from "./preload-helper-BhofnfyO.js";
-import { c as APIProvider, d as require_react_dom, i as RenderingType, l as useApiLoadingStatus, o as useMap, r as Map$2, s as APILoadingStatus, t as AdvancedMarker } from "./vendor-maps-DfgP3RPp.js";
+import { c as APIProvider, d as require_react_dom, i as RenderingType, l as useApiLoadingStatus, o as useMap, r as Map$2, s as APILoadingStatus, t as AdvancedMarker } from "./vendor-maps-CUtdbBN4.js";
 import { A as confirmPasswordReset, B as reauthenticateWithCredential, C as serverTimestamp, E as applyActionCode, F as getRedirectResult, G as signInWithPopup, H as sendPasswordResetEmail, J as updatePassword, K as signInWithRedirect, M as fetchSignInMethodsForEmail, N as getAdditionalUserInfo, T as GoogleAuthProvider, U as signInWithCredential, V as sendEmailVerification, W as signInWithEmailAndPassword, X as verifyPasswordResetCode, Y as updateProfile, _ as writeBatch, a as getDoc, c as limit, d as orderBy, f as query, g as where, h as updateDoc, i as deleteDoc, j as createUserWithEmailAndPassword, m as setDoc, p as runTransaction, q as signOut, r as addDoc, s as getDocs, u as onSnapshot, v as collection, w as EmailAuthProvider, y as doc, z as onAuthStateChanged } from "./vendor-firebase-wIoBt0Tk.js";
 import { a as app, c as db, d as handleFirestoreError, f as compactOrderMpPaymentsForStorage, i as OperationType, m as toFriendlyClientError, n as FIREBASE_DATABASE_ID, o as auth, p as isFirebaseSdkError, r as FIREBASE_PROJECT_ID, s as buildFirestoreErrorInfo, t as FIREBASE_API_KEY, u as getFirebaseMessagingSafe } from "./firebase-DXTm2kW2.js";
-import { $ as buildLojaInactivityPauseReason, $t as isEmailLikePixKey, A as DRIVER_VEHICLE_REQUESTS_CONFIG_KEY, An as parseDriverVehicleChangeRequests, Bt as getPedidoCashDueCents, Cn as parseAtendimentoSaldoMovs, Dn as parseCaixaResetAtMs, Dt as generateRandomBtmPixKey, E as DRIVER_GPS_STORE_BLOCKED_MSG, Et as fromCents, Fn as setMoneyValuesHidden, Ft as getEffectiveLojaCoverageKm, G as STORE_WAIT_FEE_MAX_CENTS, Gt as getProximityDispatchQueue, H as ORDER_MP_PAYMENTS_CONFIG_KEY, Ht as getPedidoRefundEligibility, I as LOJA_LOCKED_BY_DRIVER_ERROR, In as stripDocumentDigits, J as TERMS_CONFIG_KEY_LOJA, Jn as isValidNonZeroCoords, Jt as hasConfiguredLojaSchedule, K as TERMS_CONFIG_KEY_CLIENTE, Kn as isDriverHeartbeatFresh, Ln as toCents, Mn as parseGiftCardsBtm, Mt as getDriverActiveBatchOrders, Nn as resolveTermsClauses, Nt as getDriverVehicleDisplayLabel, O as DRIVER_SIGNUP_VEHICLE_OPTIONS, On as parseDeliveryPricingRules, Ot as getAvailableDriversForStore, Pn as sanitizeLojaHorariosSemana, Rn as validateAdultBirthDate, Sn as orderBatchDeliveriesByProximity, T as DRIVER_GPS_CUSTOMER_BLOCKED_MSG, Tn as parseCaixaMovimentacoes, Ut as getPedidoSettledPartyDeltas, Vn as validateStrongPassword, Vt as getPedidoEffectiveTotalCents, W as STORE_CATEGORY_PRESETS, Wn as getEffectiveDriverStatus, Wt as getPlatformPixConfig, X as applySignedDeltaToReceberDevedor, Y as WALLET_TOPUPS_CONFIG_KEY, Yt as haversineKm, Z as areSameCity, a as AVISO_RESPONSABILIDADE_CLIMA, an as isPedidoLockedByAppDriver, at as calculateStoreWaitFee, b as CAIXA_RESET_AT_CONFIG_KEY, bt as formatDateTime, c as BTMFOOD_ICON_CLIENTE_URL, ct as clampLojaInactivityMinutes, d as BTMFOOD_LOGO_URL, dn as isValidCpf, et as calculateAgeFromBirthDate, fn as isValidCpfOrCnpj, ft as didPedidoReceiveOnlinePayment, g as BTMFOOD_TERMO_LOJA, gn as maskCpfOrCnpj, gt as formatCaixaFormaFromPedido, h as BTMFOOD_TERMO_ENTREGADOR, hn as maskCpf, ht as formatBRL, i as ATENDIMENTO_SALDO_MOVS_CONFIG_KEY, in as isPedidoDriverCashPending, it as calculateOrderPricing, j as GIFT_CARDS_CONFIG_KEY, jn as parseGfoodPlatformRules, l as BTMFOOD_ICON_ENTREGADOR_URL, ln as isSecondaryBatchPedido, lt as computeCaixaFinancialSnapshot, m as BTMFOOD_TERMO_CLIENTE, mn as isWithinLojaSchedule, mt as evaluatePedidoTravado, nn as isOwnerBypassEmail, o as BLOCKED_DELIVERED_CANCEL_LOG, ot as canClienteCancelPedido, pn as isValidEmail, pt as evaluateOrderWeightRules, q as TERMS_CONFIG_KEY_ENTREGADOR, r as ALEGRE_ES_CENTER, rn as isPedidoConfirmedPaid, s as BTMFOOD_ICON_ADM_URL, st as canDriverAcceptBatchOrder, tt as calculateBatchAdditionalOrderPayout, u as BTMFOOD_ICON_LOJA_URL, ut as computeCardInstallmentDetails, v as CAIXA_MOVIMENTACOES_CONFIG_KEY, vn as normalizeDriverVehicleType, wn as parseCaixaAjusteFinanceiro, xn as normalizeVehicleCoverageKm, yn as normalizeOptionalCoverageKm, yt as formatClimaDeclaracaoLabel, zt as getPedidoCaixaInflowCents } from "./btm-CEm0zokj.js";
-import { t as ClienteAvatar } from "./ClienteAvatar-iWqhr0A4.js";
+import { $ as buildLojaInactivityPauseReason, $t as isEmailLikePixKey, A as DRIVER_VEHICLE_REQUESTS_CONFIG_KEY, An as parseDriverVehicleChangeRequests, Bt as getPedidoCashDueCents, Cn as parseAtendimentoSaldoMovs, Dn as parseCaixaResetAtMs, Dt as generateRandomBtmPixKey, E as DRIVER_GPS_STORE_BLOCKED_MSG, Et as fromCents, Fn as setMoneyValuesHidden, Ft as getEffectiveLojaCoverageKm, G as STORE_WAIT_FEE_MAX_CENTS, Gt as getProximityDispatchQueue, H as ORDER_MP_PAYMENTS_CONFIG_KEY, Ht as getPedidoRefundEligibility, I as LOJA_LOCKED_BY_DRIVER_ERROR, In as stripDocumentDigits, J as TERMS_CONFIG_KEY_LOJA, Jn as isValidNonZeroCoords, Jt as hasConfiguredLojaSchedule, K as TERMS_CONFIG_KEY_CLIENTE, Kn as isDriverHeartbeatFresh, Ln as toCents, Mn as parseGiftCardsBtm, Mt as getDriverActiveBatchOrders, Nn as resolveTermsClauses, Nt as getDriverVehicleDisplayLabel, O as DRIVER_SIGNUP_VEHICLE_OPTIONS, On as parseDeliveryPricingRules, Ot as getAvailableDriversForStore, Pn as sanitizeLojaHorariosSemana, Rn as validateAdultBirthDate, Sn as orderBatchDeliveriesByProximity, T as DRIVER_GPS_CUSTOMER_BLOCKED_MSG, Tn as parseCaixaMovimentacoes, Ut as getPedidoSettledPartyDeltas, Vn as validateStrongPassword, Vt as getPedidoEffectiveTotalCents, W as STORE_CATEGORY_PRESETS, Wn as getEffectiveDriverStatus, Wt as getPlatformPixConfig, X as applySignedDeltaToReceberDevedor, Y as WALLET_TOPUPS_CONFIG_KEY, Yt as haversineKm, Z as areSameCity, a as AVISO_RESPONSABILIDADE_CLIMA, an as isPedidoLockedByAppDriver, at as calculateStoreWaitFee, b as CAIXA_RESET_AT_CONFIG_KEY, bt as formatDateTime, c as BTMFOOD_ICON_CLIENTE_URL, ct as clampLojaInactivityMinutes, d as BTMFOOD_LOGO_URL, dn as isValidCpf, et as calculateAgeFromBirthDate, fn as isValidCpfOrCnpj, ft as didPedidoReceiveOnlinePayment, g as BTMFOOD_TERMO_LOJA, gn as maskCpfOrCnpj, gt as formatCaixaFormaFromPedido, h as BTMFOOD_TERMO_ENTREGADOR, hn as maskCpf, ht as formatBRL, i as ATENDIMENTO_SALDO_MOVS_CONFIG_KEY, in as isPedidoDriverCashPending, it as calculateOrderPricing, j as GIFT_CARDS_CONFIG_KEY, jn as parseGfoodPlatformRules, l as BTMFOOD_ICON_ENTREGADOR_URL, ln as isSecondaryBatchPedido, lt as computeCaixaFinancialSnapshot, m as BTMFOOD_TERMO_CLIENTE, mn as isWithinLojaSchedule, mt as evaluatePedidoTravado, nn as isOwnerBypassEmail, o as BLOCKED_DELIVERED_CANCEL_LOG, ot as canClienteCancelPedido, pn as isValidEmail, pt as evaluateOrderWeightRules, q as TERMS_CONFIG_KEY_ENTREGADOR, r as ALEGRE_ES_CENTER, rn as isPedidoConfirmedPaid, s as BTMFOOD_ICON_ADM_URL, st as canDriverAcceptBatchOrder, tt as calculateBatchAdditionalOrderPayout, u as BTMFOOD_ICON_LOJA_URL, ut as computeCardInstallmentDetails, v as CAIXA_MOVIMENTACOES_CONFIG_KEY, vn as normalizeDriverVehicleType, wn as parseCaixaAjusteFinanceiro, xn as normalizeVehicleCoverageKm, yn as normalizeOptionalCoverageKm, yt as formatClimaDeclaracaoLabel, zt as getPedidoCaixaInflowCents } from "./btm-C3QVhHqm.js";
+import { t as ClienteAvatar } from "./ClienteAvatar-CNmSFXrN.js";
 // \0vite/modulepreload-polyfill.js
 (function polyfill() {
 	const relList = document.createElement("link").relList;
@@ -550,7 +550,7 @@ var SystemBarsPluginWeb = class extends WebPlugin {
 };
 registerPlugin("SystemBars", { web: () => new SystemBarsPluginWeb() });
 // node_modules/@capacitor/splash-screen/dist/esm/index.js
-var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-ltfcMr1A.js").then((m) => new m.SplashScreenWeb()), []) });
+var SplashScreen = registerPlugin("SplashScreen", { web: () => __vitePreload(() => import("./web-B-upTeww.js").then((m) => new m.SplashScreenWeb()), []) });
 // node_modules/@capacitor/status-bar/dist/esm/definitions.js
 var Style;
 (function(Style) {
@@ -679,9 +679,9 @@ async function sendFirebaseEmailVerificationLink(fbUser) {
 	}
 }
 // node_modules/@capacitor/app/dist/esm/index.js
-var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-o5Jq6qHG.js").then((m) => new m.AppWeb()), []) });
+var App$1 = registerPlugin("App", { web: () => __vitePreload(() => import("./web-fhchX8Y8.js").then((m) => new m.AppWeb()), []) });
 // node_modules/@capacitor/browser/dist/esm/index.js
-var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-BIsVEpHN.js").then((m) => new m.BrowserWeb()), []) });
+var Browser = registerPlugin("Browser", { web: () => __vitePreload(() => import("./web-BlihjIll.js").then((m) => new m.BrowserWeb()), []) });
 var NATIVE_AUTH_CALLBACK_URL = `com.btmfood.cliente://auth-callback`;
 var PUBLIC_BRIDGE_ORIGIN = "https://btmfood.com.br";
 var BRIDGE_QUERY_FLAG = "native_google_auth";
@@ -12538,7 +12538,7 @@ async function prefetchDeliveryOfflinePackage(params) {
 	const task = (async () => {
 		try {
 			const { prefetchDeliveryCorridorMapAndRoutes } = await __vitePreload(async () => {
-				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-B62LBZmO.js").then((n) => n.p);
+				const { prefetchDeliveryCorridorMapAndRoutes } = await import("./offline-map-packs-TAPA-ElV.js").then((n) => n.p);
 				return { prefetchDeliveryCorridorMapAndRoutes };
 			}, __vite__mapDeps([0,1,2]));
 			const result = await prefetchDeliveryCorridorMapAndRoutes({
@@ -19528,15 +19528,316 @@ function subscribeForegroundPushMessages(onMessageReceived) {
 	};
 }
 // src/lib/termsPdf.ts
-function encodePdfWinAnsi(text) {
+var A4_WIDTH = 595.28;
+var A4_HEIGHT = 841.89;
+var PAGE_MARGIN_X = 48;
+var FOOTER_Y = 24;
+var CONTENT_WIDTH = 499.28;
+var AVAILABLE_PAGE_HEIGHT = 755.89;
+var HELVETICA_WIDTHS = {
+	" ": 278,
+	"!": 278,
+	"\"": 355,
+	"#": 556,
+	"$": 556,
+	"%": 889,
+	"&": 667,
+	"'": 191,
+	"(": 333,
+	")": 333,
+	"*": 389,
+	"+": 584,
+	",": 278,
+	"-": 333,
+	".": 278,
+	"/": 278,
+	"0": 556,
+	"1": 556,
+	"2": 556,
+	"3": 556,
+	"4": 556,
+	"5": 556,
+	"6": 556,
+	"7": 556,
+	"8": 556,
+	"9": 556,
+	":": 278,
+	";": 278,
+	"<": 584,
+	"=": 584,
+	">": 584,
+	"?": 556,
+	"@": 1015,
+	"A": 667,
+	"B": 667,
+	"C": 722,
+	"D": 722,
+	"E": 667,
+	"F": 611,
+	"G": 778,
+	"H": 722,
+	"I": 278,
+	"J": 500,
+	"K": 667,
+	"L": 556,
+	"M": 833,
+	"N": 722,
+	"O": 778,
+	"P": 667,
+	"Q": 778,
+	"R": 722,
+	"S": 667,
+	"T": 611,
+	"U": 722,
+	"V": 667,
+	"W": 944,
+	"X": 667,
+	"Y": 667,
+	"Z": 611,
+	"[": 278,
+	"\\": 278,
+	"]": 278,
+	"^": 469,
+	"_": 556,
+	"`": 333,
+	"a": 556,
+	"b": 556,
+	"c": 500,
+	"d": 556,
+	"e": 556,
+	"f": 278,
+	"g": 556,
+	"h": 556,
+	"i": 222,
+	"j": 222,
+	"k": 500,
+	"l": 222,
+	"m": 833,
+	"n": 556,
+	"o": 556,
+	"p": 556,
+	"q": 556,
+	"r": 333,
+	"s": 500,
+	"t": 278,
+	"u": 556,
+	"v": 500,
+	"w": 722,
+	"x": 500,
+	"y": 500,
+	"z": 500,
+	"{": 334,
+	"|": 260,
+	"}": 334,
+	"~": 584,
+	"ª": 370,
+	"º": 365,
+	"°": 400,
+	"§": 556,
+	"À": 667,
+	"Á": 667,
+	"Â": 667,
+	"Ã": 667,
+	"Ä": 667,
+	"Ç": 722,
+	"È": 667,
+	"É": 667,
+	"Ê": 667,
+	"Ë": 667,
+	"Ì": 278,
+	"Í": 278,
+	"Î": 278,
+	"Ï": 278,
+	"Ñ": 722,
+	"Ò": 778,
+	"Ó": 778,
+	"Ô": 778,
+	"Õ": 778,
+	"Ö": 778,
+	"Ù": 722,
+	"Ú": 722,
+	"Û": 722,
+	"Ü": 722,
+	"à": 556,
+	"á": 556,
+	"â": 556,
+	"ã": 556,
+	"ä": 556,
+	"ç": 500,
+	"è": 556,
+	"é": 556,
+	"ê": 556,
+	"ë": 556,
+	"ì": 222,
+	"í": 222,
+	"î": 222,
+	"ï": 222,
+	"ñ": 556,
+	"ò": 556,
+	"ó": 556,
+	"ô": 556,
+	"õ": 556,
+	"ö": 556,
+	"ù": 556,
+	"ú": 556,
+	"û": 556,
+	"ü": 556
+};
+var HELVETICA_BOLD_WIDTHS = {
+	" ": 278,
+	"!": 333,
+	"\"": 474,
+	"#": 556,
+	"$": 556,
+	"%": 889,
+	"&": 722,
+	"'": 238,
+	"(": 333,
+	")": 333,
+	"*": 389,
+	"+": 584,
+	",": 278,
+	"-": 333,
+	".": 278,
+	"/": 278,
+	"0": 556,
+	"1": 556,
+	"2": 556,
+	"3": 556,
+	"4": 556,
+	"5": 556,
+	"6": 556,
+	"7": 556,
+	"8": 556,
+	"9": 556,
+	":": 333,
+	";": 333,
+	"<": 584,
+	"=": 584,
+	">": 584,
+	"?": 611,
+	"@": 975,
+	"A": 722,
+	"B": 722,
+	"C": 722,
+	"D": 722,
+	"E": 667,
+	"F": 611,
+	"G": 778,
+	"H": 722,
+	"I": 278,
+	"J": 556,
+	"K": 722,
+	"L": 611,
+	"M": 833,
+	"N": 722,
+	"O": 778,
+	"P": 667,
+	"Q": 778,
+	"R": 722,
+	"S": 667,
+	"T": 611,
+	"U": 722,
+	"V": 667,
+	"W": 944,
+	"X": 667,
+	"Y": 667,
+	"Z": 611,
+	"[": 333,
+	"\\": 278,
+	"]": 333,
+	"^": 584,
+	"_": 556,
+	"`": 333,
+	"a": 556,
+	"b": 611,
+	"c": 556,
+	"d": 611,
+	"e": 556,
+	"f": 333,
+	"g": 611,
+	"h": 611,
+	"i": 278,
+	"j": 278,
+	"k": 556,
+	"l": 278,
+	"m": 889,
+	"n": 611,
+	"o": 611,
+	"p": 611,
+	"q": 611,
+	"r": 389,
+	"s": 556,
+	"t": 333,
+	"u": 611,
+	"v": 556,
+	"w": 778,
+	"x": 556,
+	"y": 556,
+	"z": 500,
+	"{": 389,
+	"|": 280,
+	"}": 389,
+	"~": 584,
+	"ª": 370,
+	"º": 365,
+	"°": 400,
+	"§": 556,
+	"À": 722,
+	"Á": 722,
+	"Â": 722,
+	"Ã": 722,
+	"Ä": 722,
+	"Ç": 722,
+	"È": 667,
+	"É": 667,
+	"Ê": 667,
+	"Ë": 667,
+	"Ì": 278,
+	"Í": 278,
+	"Î": 278,
+	"Ï": 278,
+	"Ñ": 722,
+	"Ò": 778,
+	"Ó": 778,
+	"Ô": 778,
+	"Õ": 778,
+	"Ö": 778,
+	"Ù": 722,
+	"Ú": 722,
+	"Û": 722,
+	"Ü": 722,
+	"à": 556,
+	"á": 556,
+	"â": 556,
+	"ã": 556,
+	"ä": 556,
+	"ç": 556,
+	"è": 556,
+	"é": 556,
+	"ê": 556,
+	"ë": 556,
+	"ì": 278,
+	"í": 278,
+	"î": 278,
+	"ï": 278,
+	"ñ": 611,
+	"ò": 611,
+	"ó": 611,
+	"ô": 611,
+	"õ": 611,
+	"ö": 611,
+	"ù": 611,
+	"ú": 611,
+	"û": 611,
+	"ü": 611
+};
+function normalizePdfText(text) {
 	let out = "";
 	for (let i = 0; i < text.length; i += 1) {
 		const code = text.charCodeAt(i);
-		if (code === 92) out += "\\\\";
-		else if (code === 40) out += "\\(";
-		else if (code === 41) out += "\\)";
-		else if (code >= 32 && code <= 126) out += text[i];
-		else if (code >= 160 && code <= 255) out += `\\${code.toString(8).padStart(3, "0")}`;
+		if (code >= 32 && code <= 126) out += text[i];
+		else if (code >= 160 && code <= 255) out += text[i];
 		else if (code === 8211 || code === 8212) out += "-";
 		else if (code === 8220 || code === 8221) out += "\"";
 		else if (code === 8216 || code === 8217) out += "'";
@@ -19546,43 +19847,322 @@ function encodePdfWinAnsi(text) {
 	}
 	return out;
 }
-function wrapLine(text, maxChars) {
-	const words = text.trim().split(/\s+/).filter(Boolean);
-	if (words.length === 0) return [""];
+function encodePdfWinAnsi(text) {
+	const normalized = normalizePdfText(text);
+	let out = "";
+	for (let i = 0; i < normalized.length; i += 1) {
+		const code = normalized.charCodeAt(i);
+		if (code === 92) out += "\\\\";
+		else if (code === 40) out += "\\(";
+		else if (code === 41) out += "\\)";
+		else if (code >= 32 && code <= 126) out += normalized[i];
+		else if (code >= 160 && code <= 255) out += `\\${code.toString(8).padStart(3, "0")}`;
+		else out += " ";
+	}
+	return out;
+}
+function measureTextWidth(text, size, bold = false) {
+	const normalized = normalizePdfText(text);
+	const table = bold ? HELVETICA_BOLD_WIDTHS : HELVETICA_WIDTHS;
+	const fallback = bold ? 611 : 556;
+	let units = 0;
+	for (let i = 0; i < normalized.length; i += 1) units += table[normalized[i]] ?? fallback;
+	return units / 1e3 * size * 1.03;
+}
+function breakLongWord(word, maxWidth, size, bold) {
+	if (measureTextWidth(word, size, bold) <= maxWidth) return [word];
+	const parts = [];
+	let current = "";
+	for (let i = 0; i < word.length; i += 1) {
+		const next = current + word[i];
+		if (current && measureTextWidth(next, size, bold) > maxWidth) {
+			parts.push(current);
+			current = word[i];
+		} else current = next;
+	}
+	if (current) parts.push(current);
+	return parts;
+}
+function wrapTextToWidth(text, maxWidth, size, bold = false) {
+	const cleaned = normalizePdfText(text).trim();
+	if (!cleaned) return [""];
+	const rawWords = cleaned.split(/\s+/).filter(Boolean);
+	const words = [];
+	for (const w of rawWords) words.push(...breakLongWord(w, maxWidth, size, bold));
 	const lines = [];
 	let current = "";
 	for (const word of words) if (!current) current = word;
-	else if (current.length + 1 + word.length <= maxChars) current += ` ${word}`;
 	else {
-		lines.push(current);
-		current = word;
+		const candidate = `${current} ${word}`;
+		if (measureTextWidth(candidate, size, bold) <= maxWidth) current = candidate;
+		else {
+			lines.push(current);
+			current = word;
+		}
 	}
 	if (current) lines.push(current);
 	return lines;
 }
-function buildMultiPagePdfBytes(lines) {
-	const pageWidth = 595.28;
-	const pageHeight = 841.89;
-	const marginX = 48;
-	const topY = 787.89;
-	const bottomY = 56;
-	const pagesContent = [];
-	let currentStream = "";
-	let y = topY;
-	const flushPage = () => {
-		pagesContent.push(currentStream);
-		currentStream = "";
-		y = topY;
-	};
-	for (const item of lines) {
-		const lineHeight = item.size * 1.42;
-		if (y - lineHeight < bottomY) flushPage();
-		const fontKey = item.bold ? "F2" : "F1";
-		const encoded = encodePdfWinAnsi(item.text);
-		currentStream += `BT /${fontKey} ${item.size} Tf 1 0 0 1 ${marginX} ${y.toFixed(2)} Tm (${encoded}) Tj ET\n`;
-		y -= lineHeight + (item.spacingAfter ?? 0);
+var SINGLE_PAGE_PRESETS = [
+	{
+		titleSize: 13,
+		metaSize: 9.2,
+		sectionSize: 10,
+		bodySize: 9.5,
+		captionSize: 8.5,
+		lineHeightRatio: 1.32,
+		metaGap: 2.5,
+		sectionTopGap: 9,
+		sectionBottomGap: 5,
+		clauseGap: 4.5,
+		signatureTopGap: 14,
+		declarationBottomGap: 24,
+		signatureRuleGap: 10
+	},
+	{
+		titleSize: 12.5,
+		metaSize: 8.8,
+		sectionSize: 9.5,
+		bodySize: 9,
+		captionSize: 8.2,
+		lineHeightRatio: 1.28,
+		metaGap: 2,
+		sectionTopGap: 8,
+		sectionBottomGap: 4.5,
+		clauseGap: 3.8,
+		signatureTopGap: 12,
+		declarationBottomGap: 20,
+		signatureRuleGap: 9
+	},
+	{
+		titleSize: 12,
+		metaSize: 8.4,
+		sectionSize: 9,
+		bodySize: 8.5,
+		captionSize: 8,
+		lineHeightRatio: 1.25,
+		metaGap: 1.8,
+		sectionTopGap: 7,
+		sectionBottomGap: 4,
+		clauseGap: 3.2,
+		signatureTopGap: 10,
+		declarationBottomGap: 18,
+		signatureRuleGap: 8
+	},
+	{
+		titleSize: 11.5,
+		metaSize: 8,
+		sectionSize: 8.5,
+		bodySize: 8,
+		captionSize: 7.5,
+		lineHeightRatio: 1.22,
+		metaGap: 1.5,
+		sectionTopGap: 6,
+		sectionBottomGap: 3.5,
+		clauseGap: 2.6,
+		signatureTopGap: 9,
+		declarationBottomGap: 16,
+		signatureRuleGap: 7
+	},
+	{
+		titleSize: 11,
+		metaSize: 7.6,
+		sectionSize: 8.2,
+		bodySize: 7.5,
+		captionSize: 7.2,
+		lineHeightRatio: 1.19,
+		metaGap: 1.2,
+		sectionTopGap: 5,
+		sectionBottomGap: 3,
+		clauseGap: 2.1,
+		signatureTopGap: 8,
+		declarationBottomGap: 15,
+		signatureRuleGap: 6
+	},
+	{
+		titleSize: 10.5,
+		metaSize: 7.2,
+		sectionSize: 7.8,
+		bodySize: 7,
+		captionSize: 6.8,
+		lineHeightRatio: 1.16,
+		metaGap: 1,
+		sectionTopGap: 4.5,
+		sectionBottomGap: 2.5,
+		clauseGap: 1.7,
+		signatureTopGap: 7,
+		declarationBottomGap: 14,
+		signatureRuleGap: 5
 	}
-	if (currentStream || pagesContent.length === 0) pagesContent.push(currentStream);
+];
+var MULTI_PAGE_FALLBACK_PRESET = SINGLE_PAGE_PRESETS[1];
+function blockHeight(block) {
+	let total = 0;
+	for (const line of block.lines) total += line.lineHeight + (line.spacingAfter ?? 0);
+	return total;
+}
+function buildWrappedLines(text, size, bold, lineHeightRatio, spacingAfterLast) {
+	const wrapped = wrapTextToWidth(text, CONTENT_WIDTH, size, bold);
+	const lineHeight = Number((size * lineHeightRatio).toFixed(2));
+	return wrapped.map((line, idx) => ({
+		kind: "text",
+		text: line,
+		size,
+		bold,
+		lineHeight,
+		spacingAfter: idx === wrapped.length - 1 ? spacingAfterLast : 0
+	}));
+}
+function buildDocumentBlocks(params, preset) {
+	const isLoja = params.type === "LOJA";
+	const isEntregador = params.type === "ENTREGADOR";
+	const fallbackClauses = isLoja ? BTMFOOD_TERMO_LOJA : isEntregador ? BTMFOOD_TERMO_ENTREGADOR : BTMFOOD_TERMO_CLIENTE;
+	const clauses = resolveTermsClauses(params.customTermsText, fallbackClauses);
+	const todayStr = (params.emissionDate ?? /* @__PURE__ */ new Date()).toLocaleDateString("pt-BR");
+	const headerLines = [
+		...buildWrappedLines(isLoja ? "BTMFOOD - TERMO DE PARCERIA E ADESÃO DA LOJA" : isEntregador ? "BTMFOOD - TERMO DE ADESÃO DO ENTREGADOR PARCEIRO" : "BTMFOOD - TERMO DE USO E ADESÃO DO CLIENTE", preset.titleSize, true, 1.22, preset.metaGap + 2),
+		...buildWrappedLines(`Data de emissão: ${todayStr}`, preset.metaSize, false, preset.lineHeightRatio, preset.metaGap + 2),
+		...buildWrappedLines(isLoja ? `Loja: ${params.nome?.trim() || "________________________________________"}` : isEntregador ? `Entregador: ${params.nome?.trim() || "________________________________________"}` : `Cliente: ${params.nome?.trim() || "________________________________________"}`, preset.metaSize, true, preset.lineHeightRatio, preset.metaGap)
+	];
+	if (isLoja) headerLines.push(...buildWrappedLines(`Proprietário / Representante: ${params.proprietarioNome?.trim() || "__________________________________"}`, preset.metaSize, false, preset.lineHeightRatio, preset.metaGap));
+	else if (isEntregador && params.tipoVeiculo) headerLines.push(...buildWrappedLines(`Meio de entrega: ${params.tipoVeiculo}`, preset.metaSize, false, preset.lineHeightRatio, preset.metaGap));
+	headerLines.push(...buildWrappedLines(`${isLoja ? "CPF / CNPJ" : "CPF"}: ${params.documento?.trim() || "______________________"}   |   Telefone: ${params.telefone?.trim() || "__________________"}`, preset.metaSize, false, preset.lineHeightRatio, preset.metaGap), ...buildWrappedLines(`E-mail: ${params.email?.trim() || "________________________________________"}`, preset.metaSize, false, preset.lineHeightRatio, preset.sectionTopGap), {
+		kind: "rule",
+		text: "",
+		size: preset.metaSize,
+		lineHeight: 2,
+		spacingAfter: preset.sectionTopGap,
+		ruleWidth: CONTENT_WIDTH
+	}, ...buildWrappedLines("CLÁUSULAS E COMPROMISSOS:", preset.sectionSize, true, preset.lineHeightRatio, preset.sectionBottomGap));
+	const blocks = [{
+		id: "header",
+		role: "header",
+		lines: headerLines
+	}];
+	clauses.forEach((clause, idx) => {
+		blocks.push({
+			id: `clause-${idx + 1}`,
+			role: "clause",
+			lines: buildWrappedLines(`${idx + 1}. ${clause}`, preset.bodySize, false, preset.lineHeightRatio, preset.clauseGap)
+		});
+	});
+	const signatureCaption = isLoja ? "Assinatura do Proprietário ou Representante Legal (igual ao RG/Identidade)" : isEntregador ? "Assinatura do Entregador Parceiro" : "Assinatura do Cliente";
+	const signatureLines = [
+		{
+			kind: "text",
+			text: "",
+			size: preset.bodySize,
+			lineHeight: preset.signatureTopGap,
+			spacingAfter: 0
+		},
+		...buildWrappedLines("Declaro que li, compreendi e concordo integralmente com todas as cláusulas acima, comprometendo-me a cumprir as regras do aplicativo BTMFood.", preset.bodySize, true, preset.lineHeightRatio, preset.declarationBottomGap),
+		{
+			kind: "rule",
+			text: "",
+			size: preset.bodySize,
+			lineHeight: 2,
+			spacingAfter: 4,
+			ruleWidth: Math.min(320, CONTENT_WIDTH)
+		},
+		...buildWrappedLines(signatureCaption, preset.captionSize, true, preset.lineHeightRatio, preset.signatureRuleGap),
+		...buildWrappedLines(`Local e data: ____________________________, ${todayStr}`, preset.metaSize, false, preset.lineHeightRatio, 0)
+	];
+	blocks.push({
+		id: "signature",
+		role: "signature",
+		lines: signatureLines
+	});
+	return blocks;
+}
+function paginateBlocks(blocks) {
+	const pages = [];
+	let currentPage = [];
+	let usedHeight = 0;
+	const pushPage = () => {
+		if (currentPage.length > 0) {
+			pages.push(currentPage);
+			currentPage = [];
+			usedHeight = 0;
+		}
+	};
+	for (const block of blocks) {
+		const h = blockHeight(block);
+		if (currentPage.length > 0 && usedHeight + h > AVAILABLE_PAGE_HEIGHT) pushPage();
+		if (h <= AVAILABLE_PAGE_HEIGHT) {
+			currentPage.push(block);
+			usedHeight += h;
+		} else {
+			let chunk = [];
+			let chunkH = 0;
+			for (const line of block.lines) {
+				const lh = line.lineHeight + (line.spacingAfter ?? 0);
+				if (usedHeight + chunkH + lh > AVAILABLE_PAGE_HEIGHT && (currentPage.length > 0 || chunk.length > 0)) {
+					if (chunk.length > 0) {
+						currentPage.push({
+							...block,
+							lines: chunk
+						});
+						chunk = [];
+						chunkH = 0;
+					}
+					pushPage();
+				}
+				chunk.push(line);
+				chunkH += lh;
+			}
+			if (chunk.length > 0) {
+				currentPage.push({
+					...block,
+					lines: chunk
+				});
+				usedHeight += chunkH;
+			}
+		}
+	}
+	pushPage();
+	if (pages.length >= 2) {
+		const lastPage = pages[pages.length - 1];
+		const prevPage = pages[pages.length - 2];
+		if (lastPage.filter((b) => b.role === "clause").length < 2) {
+			let lastH = lastPage.reduce((sum, b) => sum + blockHeight(b), 0);
+			for (let moveCount = 0; moveCount < 2; moveCount += 1) {
+				if (prevPage.filter((b) => b.role === "clause").length <= 2) break;
+				const candidate = prevPage[prevPage.length - 1];
+				if (!candidate || candidate.role !== "clause") break;
+				const candH = blockHeight(candidate);
+				if (lastH + candH > AVAILABLE_PAGE_HEIGHT) break;
+				prevPage.pop();
+				lastPage.unshift(candidate);
+				lastH += candH;
+			}
+		}
+	}
+	return pages;
+}
+function renderPagesToPdfBytes(pages) {
+	const pagesContent = [];
+	for (const pageBlocks of pages) {
+		let stream = "";
+		let y = 799.89;
+		for (const block of pageBlocks) for (const item of block.lines) {
+			if (item.kind === "rule") {
+				const ruleY = y - 1;
+				const endX = PAGE_MARGIN_X + (item.ruleWidth ?? CONTENT_WIDTH);
+				stream += `0.6 w 0.65 0.65 0.65 RG ${PAGE_MARGIN_X.toFixed(2)} ${ruleY.toFixed(2)} m ${endX.toFixed(2)} ${ruleY.toFixed(2)} l S 0 0 0 RG\n`;
+				y -= item.lineHeight + (item.spacingAfter ?? 0);
+				continue;
+			}
+			const baselineY = y - item.size;
+			if (item.text) {
+				const fontKey = item.bold ? "F2" : "F1";
+				const encoded = encodePdfWinAnsi(item.text);
+				stream += `BT /${fontKey} ${item.size} Tf 1 0 0 1 ${PAGE_MARGIN_X.toFixed(2)} ${baselineY.toFixed(2)} Tm (${encoded}) Tj ET\n`;
+			}
+			y -= item.lineHeight + (item.spacingAfter ?? 0);
+		}
+		pagesContent.push(stream);
+	}
+	if (pagesContent.length === 0) pagesContent.push("");
 	const objects = [];
 	const pageObjNums = [];
 	for (let i = 0; i < pagesContent.length; i += 1) pageObjNums.push(5 + i * 2);
@@ -19593,8 +20173,10 @@ function buildMultiPagePdfBytes(lines) {
 	for (let i = 0; i < pagesContent.length; i += 1) {
 		const pageNum = 5 + i * 2;
 		const contentNum = 6 + i * 2;
-		const fullStream = pagesContent[i] + `BT /F1 8 Tf 1 0 0 1 ${marginX} 28 Tm (${encodePdfWinAnsi(`BTMFood - Bora Tá na Mesa | Documento oficial de adesão | Página ${i + 1} de ${pagesContent.length}`)}) Tj ET\n`;
-		objects.push(`${pageNum} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentNum} 0 R >>\nendobj\n`);
+		const stream = pagesContent[i];
+		const footerText = `BTMFood - Bora Tá na Mesa | Documento oficial de adesão | Página ${i + 1} de ${pagesContent.length}`;
+		const fullStream = stream + `BT /F1 8 Tf 0.4 0.4 0.4 rg 1 0 0 1 ${PAGE_MARGIN_X.toFixed(2)} ${FOOTER_Y.toFixed(2)} Tm (${encodePdfWinAnsi(footerText)}) Tj 0 0 0 rg ET\n`;
+		objects.push(`${pageNum} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4_WIDTH} ${A4_HEIGHT}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentNum} 0 R >>\nendobj\n`);
 		objects.push(`${contentNum} 0 obj\n<< /Length ${fullStream.length} >>\nstream\n${fullStream}endstream\nendobj\n`);
 	}
 	let pdf = "%PDF-1.4\n";
@@ -19612,94 +20194,38 @@ function buildMultiPagePdfBytes(lines) {
 	for (let i = 0; i < pdf.length; i += 1) bytes[i] = pdf.charCodeAt(i) & 255;
 	return bytes;
 }
-function downloadTermsPdf(params) {
-	const isLoja = params.type === "LOJA";
-	const clauses = resolveTermsClauses(params.customTermsText, isLoja ? BTMFOOD_TERMO_LOJA : BTMFOOD_TERMO_ENTREGADOR);
-	const todayStr = (/* @__PURE__ */ new Date()).toLocaleDateString("pt-BR");
-	const lines = [
-		{
-			text: isLoja ? "BTMFOOD - TERMO DE PARCERIA E ADESÃO DA LOJA" : "BTMFOOD - TERMO DE ADESÃO DO ENTREGADOR PARCEIRO",
-			size: 14,
-			bold: true,
-			spacingAfter: 6
-		},
-		{
-			text: `Data de emissão: ${todayStr}`,
-			size: 10,
-			spacingAfter: 8
-		},
-		{
-			text: isLoja ? `Loja: ${params.nome?.trim() || "________________________________________"}` : `Entregador: ${params.nome?.trim() || "________________________________________"}`,
-			size: 10,
-			bold: true,
-			spacingAfter: 2
+function generateTermsPdf(params) {
+	let chosenPages = null;
+	let chosenBodySize = SINGLE_PAGE_PRESETS[0].bodySize;
+	for (const preset of SINGLE_PAGE_PRESETS) {
+		const blocks = buildDocumentBlocks(params, preset);
+		if (blocks.reduce((sum, b) => sum + blockHeight(b), 0) <= AVAILABLE_PAGE_HEIGHT) {
+			chosenPages = [blocks];
+			chosenBodySize = preset.bodySize;
+			break;
 		}
-	];
-	if (isLoja) lines.push({
-		text: `Proprietário / Representante: ${params.proprietarioNome?.trim() || "__________________________________"}`,
-		size: 10,
-		spacingAfter: 2
-	});
-	else if (params.tipoVeiculo) lines.push({
-		text: `Meio de entrega: ${params.tipoVeiculo}`,
-		size: 10,
-		spacingAfter: 2
-	});
-	lines.push({
-		text: `${isLoja ? "CPF / CNPJ" : "CPF"}: ${params.documento?.trim() || "__________________________"}   |   Telefone: ${params.telefone?.trim() || "_____________________"}`,
-		size: 10,
-		spacingAfter: 2
-	}, {
-		text: `E-mail: ${params.email?.trim() || "________________________________________"}`,
-		size: 10,
-		spacingAfter: 12
-	}, {
-		text: "CLÁUSULAS E COMPROMISSOS:",
-		size: 11,
-		bold: true,
-		spacingAfter: 6
-	});
-	clauses.forEach((clause, idx) => {
-		const wrapped = wrapLine(`${idx + 1}. ${clause}`, 86);
-		wrapped.forEach((line, lineIdx) => {
-			lines.push({
-				text: line,
-				size: 10,
-				spacingAfter: lineIdx === wrapped.length - 1 ? 5 : 0
-			});
-		});
-	});
-	lines.push({
-		text: "",
-		size: 10,
-		spacingAfter: 14
-	}, {
-		text: "Declaro que li, compreendi e concordo integralmente com todas as cláusulas acima, comprometendo-me a cumprir as regras do aplicativo BTMFood.",
-		size: 10,
-		bold: true,
-		spacingAfter: 24
-	}, {
-		text: "____________________________________________________________",
-		size: 10,
-		spacingAfter: 4
-	}, {
-		text: isLoja ? "Assinatura do Proprietário ou Representante Legal (igual ao RG/Identidade)" : "Assinatura do Entregador Parceiro",
-		size: 9,
-		bold: true,
-		spacingAfter: 12
-	}, {
-		text: `Local e data: ____________________________, ${todayStr}`,
-		size: 10,
-		spacingAfter: 4
-	});
-	const bytes = buildMultiPagePdfBytes(lines);
+	}
+	if (!chosenPages) {
+		chosenPages = paginateBlocks(buildDocumentBlocks(params, MULTI_PAGE_FALLBACK_PRESET));
+		chosenBodySize = MULTI_PAGE_FALLBACK_PRESET.bodySize;
+	}
+	const fileName = params.type === "LOJA" ? "Termo_Parceria_Loja_BTMFood.pdf" : params.type === "ENTREGADOR" ? "Termo_Entregador_BTMFood.pdf" : "Termo_Cliente_BTMFood.pdf";
+	return {
+		bytes: renderPagesToPdfBytes(chosenPages),
+		pageCount: chosenPages.length,
+		bodyFontSize: chosenBodySize,
+		fileName
+	};
+}
+function downloadTermsPdf(params) {
+	const { bytes, fileName } = generateTermsPdf(params);
 	const pdfBuffer = new ArrayBuffer(bytes.byteLength);
 	new Uint8Array(pdfBuffer).set(bytes);
 	const blob = new Blob([pdfBuffer], { type: "application/pdf" });
 	const url = URL.createObjectURL(blob);
 	const link = document.createElement("a");
 	link.href = url;
-	link.download = isLoja ? "Termo_Parceria_Loja_BTMFood.pdf" : "Termo_Entregador_BTMFood.pdf";
+	link.download = fileName;
 	document.body.appendChild(link);
 	link.click();
 	document.body.removeChild(link);
@@ -20224,15 +20750,15 @@ function resolveDriverEmailByPhone(phone) {
 		return null;
 	}
 }
-var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-DFlJ46_2.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([5,1,6,7,8,9,10,11,12,2,13,4,14])));
-var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-DFs5Dj3y.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([15,1,6,12,16,11,2,14,4,13,17,10])));
-var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-DJwJ7udx.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([18,1,6,10,11,12,9,2,14,4,13,0,8,17,19,20])));
-var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-D3TzWOqM.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([21,1,6,2,7,8,14,4,13,0,17,11,12,10,16,20])));
-var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate-CeTwvYgp.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([22,1,6,2,23,16,11,12])));
-var EntregadorEmailGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorEmailGate-CSs0C5EB.js").then((m) => ({ default: m.EntregadorEmailGate })), __vite__mapDeps([24,1,6,11,12])));
-var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-Du3mEXds.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([23,1,6,16,11,12])));
-var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-DoiLiCrC.js").then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([25,1,6,2,11,12])));
-var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-DpTcn2eW.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([26,1,6,19,2,11,12])));
+var AdmApp = (0, import_react.lazy)(() => __vitePreload(() => import("./AdmApp-Bzs0tFhB.js").then((m) => ({ default: m.AdmApp })), __vite__mapDeps([5,1,6,7,8,9,10,11,12,2,13,4,14,15])));
+var LojaApp = (0, import_react.lazy)(() => __vitePreload(() => import("./LojaApp-BB9GrYq5.js").then((m) => ({ default: m.LojaApp })), __vite__mapDeps([16,1,6,12,17,11,2,15,14,4,13,18,10])));
+var ClienteApp = (0, import_react.lazy)(() => __vitePreload(() => import("./ClienteApp-CFfwt342.js").then((m) => ({ default: m.ClienteApp })), __vite__mapDeps([19,1,6,10,11,12,9,2,14,4,13,0,8,18,20,21])));
+var EntregadorApp = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorApp-D1SgrYKM.js").then((m) => ({ default: m.EntregadorApp })), __vite__mapDeps([22,1,6,2,7,8,14,4,13,0,18,11,12,10,17,21])));
+var EntregadorFaceGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorFaceGate-Dmd5j1aq.js").then((m) => ({ default: m.EntregadorFaceGate })), __vite__mapDeps([23,1,6,2,24,17,11,12])));
+var EntregadorEmailGate = (0, import_react.lazy)(() => __vitePreload(() => import("./EntregadorEmailGate-Be20oaKl.js").then((m) => ({ default: m.EntregadorEmailGate })), __vite__mapDeps([25,1,6,11,12])));
+var FaceCameraCapture = (0, import_react.lazy)(() => __vitePreload(() => import("./FaceCameraCapture-CYeHnb6j.js").then((m) => ({ default: m.FaceCameraCapture })), __vite__mapDeps([24,1,6,17,11,12])));
+var SignatureReviewGate = (0, import_react.lazy)(() => __vitePreload(() => import("./SignatureReviewGate-BBh0tCWh.js").then((m) => ({ default: m.SignatureReviewGate })), __vite__mapDeps([26,1,6,2,11,12])));
+var SupportModal = (0, import_react.lazy)(() => __vitePreload(() => import("./SupportModal-i6JGtOzh.js").then((m) => ({ default: m.SupportModal })), __vite__mapDeps([27,1,6,20,2,11,12])));
 var PORTAL_ENTRIES = [
 	{
 		id: "CLIENTE",

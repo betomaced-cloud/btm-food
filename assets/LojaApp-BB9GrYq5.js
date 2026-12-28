@@ -1,12 +1,13 @@
 import { i as __toESM } from "./rolldown-runtime-BtDSRbSq.js";
-import { $ as PackageCheck, $t as Crop, B as RotateCcw, Cn as ChefHat, D as Sun, E as Tag, En as Camera, Et as Image$1, In as BellRing, Jt as Droplets, L as Search, Ln as Banknote, M as ShoppingBag, N as ShieldCheck, O as Store, Pn as Bike, R as Scale, S as Trash2, Sn as ChevronDown, St as Link2, T as Thermometer, Un as ArrowLeft, V as RefreshCw, Wn as ArrowLeftRight, X as Pencil, Y as Phone, Zt as Delete, _n as CircleCheck, _t as Lock, a as Wind, an as Cloud, b as TriangleAlert, bn as ChevronRight, cn as CloudLightning, ct as MessageCircle, dn as Clock, gn as CirclePause, gt as LogOut, hn as CirclePlay, i as Wrench, kn as Building2, l as Wallet, ln as CloudFog, mn as CirclePlus, n as ZoomIn, on as CloudSun, p as UtensilsCrossed, pt as MapPin, q as Plus, qn as require_react, r as X, rt as Minus, s as WifiOff, sn as CloudRain, t as ZoomOut, un as CloudDrizzle, wn as Check, wt as KeyRound, xt as LoaderCircle } from "./vendor-icons-C22ODnrE.js";
-import { d as require_react_dom } from "./vendor-maps-DfgP3RPp.js";
-import { n as isNativeCameraAvailable, t as captureNativePhoto } from "./native-camera-CBFV_cb8.js";
-import { Et as closeLojaNowFirestore, Lt as isProtectedAdminEmailAccount, Ot as resolveLojaDocId, Rt as isProtectedAdminEmailSync, a as unlockLojaBellAudio, at as EMPTY_MAINTENANCE_CONFIG, f as AddressPinMap, g as WeatherResponsibilityWarningBox, h as OrderClimaProofCard, i as stopLojaOrderBellAlert, kt as syncLojaInactivityDeadlineKeepalive, lt as resolveMaintenanceForLocation, m as geocodeBrazilianAddressClient, p as CepAddressInput, r as requestLojaNotificationPermission, st as isOrderInProgressStatus, t as getLojaNotificationPermission, v as PasswordInput, w as useMobileFullscreenOverlay } from "./vite-entry-CME_5CgH.js";
-import { t as require_jsx_runtime } from "./vendor-react-I4KUfcD_.js";
-import { $ as buildLojaInactivityPauseReason, Cn as parseAtendimentoSaldoMovs, Et as fromCents, F as LOJA_INACTIVITY_TIMEOUT_MS, I as LOJA_LOCKED_BY_DRIVER_ERROR, Jn as isValidNonZeroCoords, Jt as hasConfiguredLojaSchedule, Kt as getTodayLojaScheduleLabel, L as LOJA_ORDER_RING_TIMEOUT_MS, Ln as toCents, N as LOJA_DIAS_SEMANA_LIST, Ot as getAvailableDriversForStore, Pn as sanitizeLojaHorariosSemana, Qt as isDeliveryCategory, R as LOJA_PAUSA_MOTIVO_FORA_HORARIO, Rt as getPedidoAdmFinalizacaoInfo, S as DEFAULT_LOJA_HORARIOS_SEMANA, St as formatOrderStatusLabel, Tn as parseCaixaMovimentacoes, Tt as formatWeightKg, W as STORE_CATEGORY_PRESETS, Xt as isAguaEGasCategory, an as isPedidoLockedByAppDriver, at as calculateStoreWaitFee, bn as normalizeStoreSignupCategory, bt as formatDateTime, ct as clampLojaInactivityMinutes, dt as computePedidoStorePaymentSummary, en as isFarmaciaCategory, ht as formatBRL, jn as parseGfoodPlatformRules, mn as isWithinLojaSchedule, r as ALEGRE_ES_CENTER, rn as isPedidoConfirmedPaid, u as BTMFOOD_ICON_LOJA_URL, un as isSupermercadoCategory, vt as formatCentsBRL, w as DRIVER_CALL_TIMEOUT_MS, xt as formatLojaCountdownMMSS, yt as formatClimaDeclaracaoLabel, z as LOJA_PAUSA_MOTIVO_NAO_ATENDEU } from "./btm-CEm0zokj.js";
+import { $ as PackageCheck, An as Building2, B as RotateCcw, Cn as ChevronDown, D as Sun, Dn as Camera, Dt as Image$1, E as Tag, Fn as Bike, Gn as ArrowLeftRight, Jn as require_react, L as Search, Ln as BellRing, M as ShoppingBag, N as ShieldCheck, O as Store, On as Calendar, Qt as Delete, R as Scale, Rn as Banknote, S as Trash2, St as Link2, T as Thermometer, Tn as Check, Tt as KeyRound, V as RefreshCw, Wn as ArrowLeft, X as Pencil, Y as Phone, Yt as Droplets, _n as CirclePause, _t as Lock, a as Wind, b as TriangleAlert, cn as CloudRain, ct as MessageCircle, dn as CloudDrizzle, en as Crop, fn as Clock, gn as CirclePlay, gt as LogOut, hn as CirclePlus, i as Wrench, l as Wallet, ln as CloudLightning, n as ZoomIn, on as Cloud, p as UtensilsCrossed, pt as MapPin, q as Plus, r as X, rt as Minus, s as WifiOff, sn as CloudSun, t as ZoomOut, un as CloudFog, vn as CircleCheck, wn as ChefHat, xn as ChevronRight, xt as LoaderCircle } from "./vendor-icons-C45YQsRA.js";
+import { d as require_react_dom } from "./vendor-maps-CUtdbBN4.js";
+import { n as isNativeCameraAvailable, t as captureNativePhoto } from "./native-camera-DwV5eCbq.js";
+import { Et as closeLojaNowFirestore, Lt as isProtectedAdminEmailAccount, Ot as resolveLojaDocId, Rt as isProtectedAdminEmailSync, a as unlockLojaBellAudio, at as EMPTY_MAINTENANCE_CONFIG, f as AddressPinMap, g as WeatherResponsibilityWarningBox, h as OrderClimaProofCard, i as stopLojaOrderBellAlert, kt as syncLojaInactivityDeadlineKeepalive, lt as resolveMaintenanceForLocation, m as geocodeBrazilianAddressClient, p as CepAddressInput, r as requestLojaNotificationPermission, st as isOrderInProgressStatus, t as getLojaNotificationPermission, v as PasswordInput, w as useMobileFullscreenOverlay } from "./vite-entry-m0071O4M.js";
+import { t as require_jsx_runtime } from "./vendor-react-BlXTJP7v.js";
+import { $ as buildLojaInactivityPauseReason, Cn as parseAtendimentoSaldoMovs, Et as fromCents, F as LOJA_INACTIVITY_TIMEOUT_MS, I as LOJA_LOCKED_BY_DRIVER_ERROR, Jn as isValidNonZeroCoords, Jt as hasConfiguredLojaSchedule, Kt as getTodayLojaScheduleLabel, L as LOJA_ORDER_RING_TIMEOUT_MS, Ln as toCents, N as LOJA_DIAS_SEMANA_LIST, Ot as getAvailableDriversForStore, Pn as sanitizeLojaHorariosSemana, Qt as isDeliveryCategory, R as LOJA_PAUSA_MOTIVO_FORA_HORARIO, Rt as getPedidoAdmFinalizacaoInfo, S as DEFAULT_LOJA_HORARIOS_SEMANA, St as formatOrderStatusLabel, Tn as parseCaixaMovimentacoes, Tt as formatWeightKg, W as STORE_CATEGORY_PRESETS, Xt as isAguaEGasCategory, an as isPedidoLockedByAppDriver, at as calculateStoreWaitFee, bn as normalizeStoreSignupCategory, bt as formatDateTime, ct as clampLojaInactivityMinutes, dt as computePedidoStorePaymentSummary, en as isFarmaciaCategory, ht as formatBRL, jn as parseGfoodPlatformRules, mn as isWithinLojaSchedule, r as ALEGRE_ES_CENTER, rn as isPedidoConfirmedPaid, u as BTMFOOD_ICON_LOJA_URL, un as isSupermercadoCategory, vt as formatCentsBRL, w as DRIVER_CALL_TIMEOUT_MS, xt as formatLojaCountdownMMSS, yt as formatClimaDeclaracaoLabel, z as LOJA_PAUSA_MOTIVO_NAO_ATENDEU } from "./btm-C3QVhHqm.js";
+import { c as formatIsoDateBR, d as parseRepassesMensaisConfig, i as buildLojaFinanceiroMensalHistory } from "./financeiro-mensal-gG1J3IdW.js";
 import { o as auth } from "./firebase-DXTm2kW2.js";
-import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-CgLggz4d.js";
+import { n as OrderChatBox, t as EmailVerificationModal } from "./EmailVerificationModal-XCjZpHDf.js";
 // src/assets/images/loja_delivery_backdrop_1797469935563.jpg
 var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
 var import_react_dom = require_react_dom();
@@ -839,6 +840,217 @@ var MenuCategoryPicker = ({ id, value, onChange, existingCategories, disabled = 
 			children: currentLabel || placeholder
 		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: "w-4 h-4 text-[#FF6A00] shrink-0" })]
 	}), sheet] });
+};
+// src/components/LojaFinanceiroMensalCard.tsx
+var LojaFinanceiroMensalCard = ({ lojaId, pedidos, configuracoes }) => {
+	const repassesMap = (0, import_react.useMemo)(() => parseRepassesMensaisConfig(configuracoes), [configuracoes]);
+	const history = (0, import_react.useMemo)(() => buildLojaFinanceiroMensalHistory({
+		lojaId,
+		pedidos,
+		repassesMap
+	}), [
+		lojaId,
+		pedidos,
+		repassesMap
+	]);
+	const currentMonthRow = history[0];
+	const previousMonths = history.slice(1);
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "bg-white border-2 border-[#FFD6BA] rounded-3xl overflow-hidden shadow-xs",
+		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "bg-[#FFF4EC] border-b border-[#FFD6BA] px-5 py-4 flex flex-wrap items-center justify-between gap-2",
+			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "flex items-center gap-2.5",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Calendar, { className: "w-5 h-5 text-[#FF6A00] shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h2", {
+					className: "text-base font-extrabold text-neutral-900",
+					children: [
+						"Fechamento Mensal (",
+						currentMonthRow?.label,
+						")"
+					]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "text-xs text-neutral-600",
+					children: "Apenas os seus números de pedidos pagos e o status do seu repasse Pix."
+				})] })]
+			}), currentMonthRow?.status === "PAGO" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+				className: "inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-extrabold",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3.5 h-3.5" }),
+					"Pago em ",
+					formatIsoDateBR(currentMonthRow.dataPix)
+				]
+			}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+				className: "inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-100 text-amber-800 border border-amber-200 text-xs font-extrabold",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: "w-3.5 h-3.5" }), "Pendente"]
+			})]
+		}), currentMonthRow && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "p-4 sm:p-5 space-y-4",
+			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] p-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "text-[10px] font-bold uppercase text-neutral-500 block",
+							children: "Vendido no mês"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+							className: "text-sm sm:text-base font-extrabold font-mono-num text-neutral-900 mt-0.5 block",
+							children: formatBRL(currentMonthRow.vendidoCents / 100)
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "rounded-xl border border-[#FFD6BA] bg-[#FFF8F3] p-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+							className: "text-[10px] font-bold uppercase text-neutral-500 block",
+							children: [
+								"Taxa (",
+								6,
+								"%)"
+							]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
+							className: "text-sm sm:text-base font-extrabold font-mono-num text-[#FF6A00] mt-0.5 block",
+							children: ["- ", formatBRL(currentMonthRow.taxaCents / 100)]
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "rounded-xl border border-neutral-200 bg-neutral-50 p-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "text-[10px] font-bold uppercase text-neutral-500 block",
+							children: "Frete"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("strong", {
+							className: "text-sm sm:text-base font-extrabold font-mono-num text-neutral-800 mt-0.5 block",
+							children: ["- ", formatBRL(currentMonthRow.freteCents / 100)]
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "rounded-xl border border-emerald-200 bg-emerald-50 p-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "text-[10px] font-bold uppercase text-emerald-800 block",
+							children: "Repasse"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+							className: "text-sm sm:text-base font-extrabold font-mono-num text-emerald-700 mt-0.5 block",
+							children: formatBRL(currentMonthRow.repasseCents / 100)
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "rounded-xl border border-neutral-200 bg-white p-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "text-[10px] font-bold uppercase text-neutral-500 block",
+							children: "Status"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+							className: `text-sm font-extrabold mt-0.5 block ${currentMonthRow.status === "PAGO" ? "text-emerald-700" : "text-amber-700"}`,
+							children: currentMonthRow.status === "PAGO" ? "Pago" : "Pendente"
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "rounded-xl border border-neutral-200 bg-white p-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "text-[10px] font-bold uppercase text-neutral-500 block",
+							children: "Data do Pix"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+							className: "text-sm font-extrabold font-mono-num text-neutral-900 mt-0.5 block",
+							children: currentMonthRow.status === "PAGO" ? formatIsoDateBR(currentMonthRow.dataPix) : "—"
+						})]
+					})
+				]
+			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "space-y-2",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+					className: "text-xs font-extrabold uppercase tracking-wide text-neutral-600",
+					children: "Histórico dos meses anteriores"
+				}), previousMonths.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl p-3 text-center",
+					children: "Ainda não há fechamentos de meses anteriores para sua loja."
+				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					className: "overflow-x-auto border border-[#FFD6BA] rounded-2xl",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("table", {
+						className: "w-full text-left border-collapse text-xs min-w-[600px]",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tr", {
+							className: "bg-[#FFF4EC] text-neutral-700 text-[10px] font-extrabold uppercase border-b border-[#FFD6BA]",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+									className: "py-2.5 px-3",
+									children: "Mês / Ano"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+									className: "py-2.5 px-3 text-right",
+									children: "Vendido"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("th", {
+									className: "py-2.5 px-3 text-right",
+									children: [
+										"Taxa (",
+										6,
+										"%)"
+									]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+									className: "py-2.5 px-3 text-right",
+									children: "Frete"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+									className: "py-2.5 px-3 text-right",
+									children: "Repasse"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+									className: "py-2.5 px-3 text-center",
+									children: "Status"
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", {
+									className: "py-2.5 px-3 text-center",
+									children: "Data do Pix"
+								})
+							]
+						}) }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("tbody", {
+							className: "divide-y divide-[#FFE5D4]",
+							children: previousMonths.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tr", {
+								className: "bg-white",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("td", {
+										className: "py-2.5 px-3 font-extrabold text-neutral-900",
+										children: [row.label, /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "block text-[10px] font-semibold text-neutral-500",
+											children: [row.pedidosCount, " pedido(s) pago(s)"]
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+										className: "py-2.5 px-3 text-right font-mono-num font-bold text-neutral-900",
+										children: formatBRL(row.vendidoCents / 100)
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+										className: "py-2.5 px-3 text-right font-mono-num font-bold text-[#FF6A00]",
+										children: formatBRL(row.taxaCents / 100)
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+										className: "py-2.5 px-3 text-right font-mono-num text-neutral-700",
+										children: formatBRL(row.freteCents / 100)
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+										className: "py-2.5 px-3 text-right font-mono-num font-extrabold text-emerald-700",
+										children: formatBRL(row.repasseCents / 100)
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+										className: "py-2.5 px-3 text-center",
+										children: row.status === "PAGO" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-extrabold",
+											children: "Pago"
+										}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-extrabold",
+											children: "Pendente"
+										})
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", {
+										className: "py-2.5 px-3 text-center font-mono-num text-neutral-700",
+										children: row.status === "PAGO" ? formatIsoDateBR(row.dataPix) : "—"
+									})
+								]
+							}, row.periodKey))
+						})]
+					})
+				})]
+			})]
+		})]
+	});
 };
 // src/lib/weather.ts
 function normalizeWeatherCity(cidade, endereco) {
@@ -7118,9 +7330,13 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 							})]
 						})
 					]
-				}) : activeSection === "taxas" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				}) : activeSection === "taxas" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "space-y-6",
-					children: (() => {
+					children: [loja && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LojaFinanceiroMensalCard, {
+						lojaId: loja.id,
+						pedidos: lojaPedidos,
+						configuracoes: data.configuracoes
+					}), (() => {
 						const validPedidos = lojaPedidos.filter((p) => p.status !== "CANCELADO" && p.status !== "REEMBOLSADO" && p.status !== "DEVOLVIDO" && p.status !== "NAO_DEVOLVIDO" && isPedidoConfirmedPaid(p));
 						const totalValorCents = validPedidos.reduce((acc, p) => acc + Math.max(0, toCents(p.valorLoja) + toCents(p.taxaLoja)), 0);
 						const totalTaxaAppCents = validPedidos.reduce((acc, p) => acc + toCents(p.taxaLoja), 0);
@@ -7324,7 +7540,7 @@ var LojaApp = ({ data, busy, userEmail, maintenanceConfig = EMPTY_MAINTENANCE_CO
 								})]
 							})]
 						});
-					})()
+					})()]
 				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "flex flex-wrap items-center justify-between gap-2.5 bg-white border border-[#FFD6BA] rounded-2xl p-2 shadow-2xs",

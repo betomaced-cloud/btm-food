@@ -77,6 +77,7 @@ import {
 } from '../lib/real-weather.ts';
 import { StoreLogoCropModal } from './StoreLogoCropModal.tsx';
 import { MenuCategoryPicker } from './MenuCategoryPicker.tsx';
+import { LojaFinanceiroMensalCard } from './LojaFinanceiroMensalCard.tsx';
 import { useMobileFullscreenOverlay } from '../lib/use-mobile-fullscreen.ts';
 import {
   cleanMenuCategoryName,
@@ -7064,6 +7065,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
           </div>
         ) : activeSection === 'taxas' ? (
           <div className="space-y-6">
+            {loja && (
+              <LojaFinanceiroMensalCard
+                lojaId={loja.id}
+                pedidos={lojaPedidos}
+              />
+            )}
             {/* Extrato Financeiro da Loja */}
             {(() => {
               const validPedidos = lojaPedidos.filter(
