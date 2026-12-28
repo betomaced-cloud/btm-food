@@ -3805,8 +3805,12 @@ export const LojaApp: React.FC<LojaAppProps> = ({
 
                 {/* Resumo Rápido de Saldos e Fila (Cartão Premium A receber + Ativos agora) */}
                 <div className="grid grid-cols-12 gap-2.5 sm:gap-3 pt-3 border-t border-white/20">
-                  {/* Card "A receber" em visual de cartão premium laranja */}
-                  <div className="col-span-7 relative overflow-hidden text-left rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 bg-gradient-to-br from-[#FF8F26] via-[#FF5E00] to-[#B83200] border-2 border-white/80 shadow-[0_14px_30px_-8px_rgba(0,0,0,0.45)] ring-1 ring-black/15 min-w-0 flex flex-col justify-between h-full">
+                  {/* Card "A receber" em visual de cartão premium laranja (abre Financeiro da loja) */}
+                  <button
+                    type="button"
+                    onClick={() => void requestProtectedSection('taxas')}
+                    className="col-span-7 relative overflow-hidden text-left rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 bg-gradient-to-br from-[#FF8F26] via-[#FF5E00] to-[#B83200] border-2 border-white/80 shadow-[0_14px_30px_-8px_rgba(0,0,0,0.45)] ring-1 ring-black/15 min-w-0 flex flex-col justify-between h-full cursor-pointer hover:brightness-105 active:scale-[0.98] transition-all"
+                  >
                     {/* Reflexos sutis de cartão premium */}
                     <div
                       aria-hidden="true"
@@ -3839,12 +3843,17 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                           Taxa a descontar: -{formatBRL(loja.saldoDevedor)}
                         </p>
                       )}
-                      <div
-                        aria-hidden="true"
-                        className="mt-2 h-1 w-10 rounded-full bg-white/85"
-                      />
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <div
+                          aria-hidden="true"
+                          className="h-1 w-10 rounded-full bg-white/85"
+                        />
+                        <span className="text-[10px] sm:text-[11px] font-extrabold text-white/95 whitespace-nowrap">
+                          Ver Financeiro ›
+                        </span>
+                      </div>
                     </div>
-                  </div>
+                  </button>
 
                   <button
                     type="button"
@@ -7069,6 +7078,8 @@ export const LojaApp: React.FC<LojaAppProps> = ({
               <LojaFinanceiroMensalCard
                 lojaId={loja.id}
                 pedidos={lojaPedidos}
+                saldoCaixaReceber={loja.saldoReceber}
+                saldoCaixaDevedor={loja.saldoDevedor}
               />
             )}
             {/* Extrato Financeiro da Loja */}

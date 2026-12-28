@@ -4,7 +4,6 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
-import { createServer as createViteServer } from 'vite';
 import { eq } from 'drizzle-orm';
 import { db } from './src/db/index.ts';
 import {
@@ -9567,14 +9566,16 @@ async function startServer() {
   });
 
   if (process.env.NODE_ENV !== 'production') {
-    const vitePromise = createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: { overlay: false },
-        ws: false,
-      },
-      appType: 'spa',
-    });
+    const vitePromise = import('vite').then(({ createServer: createViteServer }) =>
+      createViteServer({
+        server: {
+          middlewareMode: true,
+          hmr: { overlay: false },
+          ws: false,
+        },
+        appType: 'spa',
+      })
+    );
     vitePromise.catch((err) => {
       console.error('Vite dev middleware initialization error:', err);
     });
