@@ -941,7 +941,24 @@ service cloud.firestore {
 
     function isValidFinanceiroRepasse(data, lojaId, periodKey) {
       return data.keys().hasAll(['lojaId', 'year', 'month', 'periodKey', 'status', 'dataPix', 'updatedAt']) &&
-        data.keys().hasOnly(['lojaId', 'year', 'month', 'periodKey', 'status', 'dataPix', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly([
+          'lojaId',
+          'year',
+          'month',
+          'periodKey',
+          'status',
+          'dataPix',
+          'updatedAt',
+          'updatedBy',
+          'taxaPct',
+          'pedidosCount',
+          'subtotalCents',
+          'vendidoCents',
+          'taxaCents',
+          'freteCents',
+          'repasseCents',
+          'meuTotalCents'
+        ]) &&
         periodKey.matches('^[0-9]{4}-(0[1-9]|1[0-2])$') &&
         data.lojaId is int &&
         data.lojaId > 0 &&
@@ -960,7 +977,16 @@ service cloud.firestore {
           (data.status == 'PAGO' && (data.dataPix == null || (data.dataPix is string && data.dataPix.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'))))
         ) &&
         isStrLen(data.updatedAt, 1, 64) &&
-        isOptStrLen(data, 'updatedBy', 120);
+        isOptStrLen(data, 'updatedBy', 120) &&
+        isOptNumber(data, 'taxaPct') &&
+        (!('taxaPct' in data) || data.taxaPct == null || (data.taxaPct >= 0 && data.taxaPct <= 100)) &&
+        isOptNumber(data, 'pedidosCount') &&
+        isOptNumber(data, 'subtotalCents') &&
+        isOptNumber(data, 'vendidoCents') &&
+        isOptNumber(data, 'taxaCents') &&
+        isOptNumber(data, 'freteCents') &&
+        isOptNumber(data, 'repasseCents') &&
+        isOptNumber(data, 'meuTotalCents');
     }
 
     function isValidSignatureReview(data) {
@@ -1336,7 +1362,9 @@ service cloud.firestore {
         ('entregadorUid' in existing() && existing().entregadorUid == request.auth.uid) ||
         (isEntregadorCaller() && 'entregadorId' in existing() && existing().entregadorId == getCallerPortalId('ENTREGADOR')) ||
         (isApprovedEntregadorCaller() && existing().status == 'AGUARDANDO_ENTREGADOR') ||
-        (isApprovedEntregadorCaller() && 'disponivelEntregadorApp' in existing() && existing().disponivelEntregadorApp == true)
+        (isApprovedEntregadorCaller() && 'disponivelEntregadorApp' in existing() && existing().disponivelEntregadorApp == true) ||
+        ('lojaId' in existing() && isLojaOwnedByCallerId(existing().lojaId)) ||
+        ('lojaId' in existing() && existing().lojaId is string && existing().lojaId.matches('^[0-9]{1,15}$') && isLojaOwnedByCallerId(int(existing().lojaId)))
       );
 
       allow create: if isValidId(pedidoId) && isSignedIn() && (

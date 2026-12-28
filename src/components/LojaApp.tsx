@@ -7079,6 +7079,7 @@ export const LojaApp: React.FC<LojaAppProps> = ({
                 lojaId={loja.id}
                 lojaNome={loja.nome}
                 pedidos={lojaPedidos}
+                taxaPct={activeCommissionPct}
                 saldoCaixaReceber={loja.saldoReceber}
                 saldoCaixaDevedor={loja.saldoDevedor}
               />

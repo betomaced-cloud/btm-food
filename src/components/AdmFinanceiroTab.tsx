@@ -9,14 +9,22 @@ import {
   RefreshCw,
   RotateCcw,
 } from 'lucide-react';
-import { BootstrapData, Loja, Pedido, formatBRL } from '../types/btm.ts';
 import {
+  BootstrapData,
+  Loja,
+  Pedido,
+  formatBRL,
+  parseGfoodPlatformRules,
+} from '../types/btm.ts';
+import {
+  FinanceiroLojaRow,
   MONTH_LABELS_PT,
   RepasseMensalMap,
   buildFinanceiroMensalReport,
   buildRepasseRecordKey,
   exportFinanceiroExcel,
   exportFinanceiroPdf,
+  formatFinanceiroTaxaPct,
   formatIsoDateBR,
   getAvailableFinanceiroYears,
   getTodayIsoDateLocal,
@@ -31,6 +39,7 @@ export interface AdmFinanceiroTabProps {
   data: BootstrapData;
   admNome: string;
   isMainAdmin: boolean;
+  taxaPct?: number;
   onNotify: (type: 'ok' | 'err', text: string) => void;
 }
 
@@ -38,6 +47,7 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
   data,
   admNome,
   isMainAdmin,
+  taxaPct,
   onNotify,
 }) => {
   const now = useMemo(() => new Date(), []);
@@ -100,6 +110,13 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
     [effectivePedidos, now]
   );
 
+  const configuredTaxaPct = useMemo(() => {
+    if (typeof taxaPct === 'number' && Number.isFinite(taxaPct) && taxaPct >= 0) {
+      return taxaPct;
+    }
+    return parseGfoodPlatformRules(data.configuracoes).taxaLojaAppPct;
+  }, [taxaPct, data.configuracoes]);
+
   // Descobre apenas as lojas com pedido pago no mês/ano selecionado
   const baseReport = useMemo(
     () =>
@@ -109,8 +126,9 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
         repassesMap: {},
         year: selectedYear,
         month: selectedMonth,
+        taxaPct: configuredTaxaPct,
       }),
-    [effectiveLojas, effectivePedidos, selectedYear, selectedMonth]
+    [effectiveLojas, effectivePedidos, selectedYear, selectedMonth, configuredTaxaPct]
   );
 
   const storeIdsSignature = useMemo(
@@ -164,26 +182,40 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
         repassesMap,
         year: selectedYear,
         month: selectedMonth,
+        taxaPct: configuredTaxaPct,
       }),
-    [effectiveLojas, effectivePedidos, repassesMap, selectedYear, selectedMonth]
+    [effectiveLojas, effectivePedidos, repassesMap, selectedYear, selectedMonth, configuredTaxaPct]
   );
 
   const handleUpdateRepasseStatus = async (
-    lojaId: number,
-    lojaNome: string,
+    row: FinanceiroLojaRow,
     nextStatus: 'PAGO' | 'PENDENTE'
   ) => {
-    const key = buildRepasseRecordKey(selectedYear, selectedMonth, lojaId);
+    const key = buildRepasseRecordKey(selectedYear, selectedMonth, row.lojaId);
     setSavingKey(key);
     try {
       const todayIso = getTodayIsoDateLocal();
       const saved = await saveStoreRepasseStatus({
-        lojaId,
+        lojaId: row.lojaId,
         year: selectedYear,
         month: selectedMonth,
         status: nextStatus,
         dataPix: nextStatus === 'PAGO' ? todayIso : null,
         updatedBy: admNome || 'ADM',
+        ...(nextStatus === 'PAGO'
+          ? {
+              snapshot: {
+                taxaPct: row.taxaPct,
+                pedidosCount: row.pedidosCount,
+                subtotalCents: row.subtotalCents,
+                vendidoCents: row.vendidoCents,
+                taxaCents: row.taxaCents,
+                freteCents: row.freteCents,
+                repasseCents: row.repasseCents,
+                meuTotalCents: row.meuTotalCents,
+              },
+            }
+          : {}),
       });
       setRepassesMap((prev) => ({
         ...prev,
@@ -192,8 +224,8 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
       onNotifyRef.current(
         'ok',
         nextStatus === 'PAGO'
-          ? `Repasse de ${lojaNome} (${report.label}) marcado como PAGO em ${formatIsoDateBR(todayIso)}.`
-          : `Repasse de ${lojaNome} (${report.label}) voltou para PENDENTE.`
+          ? `Repasse de ${row.lojaNome} (${report.label}) marcado como PAGO em ${formatIsoDateBR(todayIso)}.`
+          : `Repasse de ${row.lojaNome} (${report.label}) voltou para PENDENTE.`
       );
     } catch (err: unknown) {
       onNotifyRef.current(
@@ -370,7 +402,7 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
 
         <div className="bg-[#FFF8F3] border border-[#FFD6BA] rounded-xl p-4 shadow-xs">
           <p className="text-[11px] font-bold uppercase tracking-wide text-[#C24A00]">
-            Total que é meu (Taxa {report.taxaPct}% + Frete)
+            Total que é meu (Taxa {formatFinanceiroTaxaPct(report.taxaPct)}% + Frete)
           </p>
           <p className="text-2xl font-extrabold font-mono-num tabular-nums text-[#FF6A00] mt-1">
             {formatBRL(report.totals.meuTotalCents / 100)}
@@ -438,7 +470,7 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
                       Subtotal: <strong className="text-slate-900">{formatBRL(row.subtotalCents / 100)}</strong>
                     </span>
                     <span className="text-[#FF6A00]">
-                      Taxa ({report.taxaPct}%): <strong>{formatBRL(row.taxaCents / 100)}</strong>
+                      Taxa ({formatFinanceiroTaxaPct(row.taxaPct)}%): <strong>{formatBRL(row.taxaCents / 100)}</strong>
                     </span>
                     <span className="text-slate-600">
                       Frete (sep.): <strong className="text-slate-800">{formatBRL(row.freteCents / 100)}</strong>
@@ -456,13 +488,7 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
                       <button
                         type="button"
                         disabled={isBusy || loadingRepasses}
-                        onClick={() =>
-                          void handleUpdateRepasseStatus(
-                            row.lojaId,
-                            row.lojaNome,
-                            'PENDENTE'
-                          )
-                        }
+                        onClick={() => void handleUpdateRepasseStatus(row, 'PENDENTE')}
                         className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                       >
                         <RotateCcw className="w-3 h-3" />
@@ -472,13 +498,7 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
                       <button
                         type="button"
                         disabled={isBusy || loadingRepasses}
-                        onClick={() =>
-                          void handleUpdateRepasseStatus(
-                            row.lojaId,
-                            row.lojaNome,
-                            'PAGO'
-                          )
-                        }
+                        onClick={() => void handleUpdateRepasseStatus(row, 'PAGO')}
                         className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
@@ -513,7 +533,7 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
               <tr className="bg-slate-900 text-white text-[11px] font-bold uppercase">
                 <th className="py-3 px-4">Loja</th>
                 <th className="py-3 px-3 text-right">Subtotal (produtos)</th>
-                <th className="py-3 px-3 text-right">Taxa ({report.taxaPct}%)</th>
+                <th className="py-3 px-3 text-right">Taxa ({formatFinanceiroTaxaPct(report.taxaPct)}%)</th>
                 <th className="py-3 px-3 text-right">Frete (separado)</th>
                 <th className="py-3 px-3 text-right">Repasse</th>
                 <th className="py-3 px-3 text-center">Status</th>
@@ -567,6 +587,11 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
                       </td>
                       <td className="py-3 px-3 text-right font-mono-num font-bold text-[#FF6A00]">
                         {formatBRL(row.taxaCents / 100)}
+                        {row.taxaPct !== report.taxaPct && (
+                          <span className="block text-[10px] font-semibold text-slate-500">
+                            ({formatFinanceiroTaxaPct(row.taxaPct)}%)
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-3 text-right font-mono-num font-semibold text-slate-600">
                         {formatBRL(row.freteCents / 100)}
@@ -595,13 +620,7 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
                           <button
                             type="button"
                             disabled={isBusy || loadingRepasses}
-                            onClick={() =>
-                              void handleUpdateRepasseStatus(
-                                row.lojaId,
-                                row.lojaNome,
-                                'PENDENTE'
-                              )
-                            }
+                            onClick={() => void handleUpdateRepasseStatus(row, 'PENDENTE')}
                             className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                           >
                             <RotateCcw className="w-3 h-3" />
@@ -611,13 +630,7 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
                           <button
                             type="button"
                             disabled={isBusy || loadingRepasses}
-                            onClick={() =>
-                              void handleUpdateRepasseStatus(
-                                row.lojaId,
-                                row.lojaNome,
-                                'PAGO'
-                              )
-                            }
+                            onClick={() => void handleUpdateRepasseStatus(row, 'PAGO')}
                             className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -662,9 +675,9 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
         </div>
         <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
           <span>
-            Fórmula: <strong>Repasse = Subtotal dos produtos − Taxa ({report.taxaPct}% do subtotal)</strong> ·{' '}
+            Fórmula: <strong>Repasse = Subtotal dos produtos − Taxa ({formatFinanceiroTaxaPct(report.taxaPct)}% do subtotal)</strong> ·{' '}
             <strong>Frete separado (não entra na conta da loja)</strong> ·{' '}
-            <strong>Total BTM = Taxa + Frete</strong>
+            <strong>Total BTM = Taxa + Frete</strong> · Repasses pagos não são recalculados.
           </span>
           <span>Status de repasse salvo separadamente por loja no banco de dados.</span>
         </div>

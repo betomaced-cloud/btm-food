@@ -1,4 +1,5 @@
 import {
+  DEFAULT_TAXA_LOJA_APP_PCT,
   Loja,
   Pedido,
   formatBRL,
@@ -8,7 +9,20 @@ import {
 } from '../types/btm.ts';
 
 export const FINANCEIRO_REPASSES_SUBCOLLECTION = 'financeiroRepasses';
-export const FINANCEIRO_TAXA_PCT = 6;
+
+export function normalizeFinanceiroTaxaPct(
+  raw: unknown,
+  fallback = DEFAULT_TAXA_LOJA_APP_PCT
+): number {
+  const parsed =
+    typeof raw === 'string' ? Number(raw.trim().replace(',', '.')) : Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+  return Math.min(100, Math.round(parsed * 100) / 100);
+}
+
+export function formatFinanceiroTaxaPct(taxaPct: number): string {
+  return String(normalizeFinanceiroTaxaPct(taxaPct)).replace('.', ',');
+}
 
 export const MONTH_LABELS_PT = [
   'Janeiro',
@@ -36,6 +50,16 @@ export interface RepasseMensalRecord {
   dataPix: string | null; // YYYY-MM-DD
   updatedAt: string;
   updatedBy?: string;
+  // Snapshot salvo no momento em que o repasse foi marcado como PAGO
+  // para impedir recálculo retroativo caso a taxa configurada mude depois.
+  taxaPct?: number;
+  pedidosCount?: number;
+  subtotalCents?: number;
+  vendidoCents?: number;
+  taxaCents?: number;
+  freteCents?: number;
+  repasseCents?: number;
+  meuTotalCents?: number;
 }
 
 export type RepasseMensalMap = Record<string, RepasseMensalRecord>;
@@ -44,15 +68,17 @@ export interface FinanceiroLojaRow {
   lojaId: number;
   lojaNome: string;
   cidade: string;
+  taxaPct: number;
   pedidosCount: number;
-  subtotalCents: number; // Subtotal dos produtos (base da taxa de 6%)
+  subtotalCents: number; // Subtotal dos produtos (base da taxa configurada)
   vendidoCents: number; // Total que entrou (pedidos pagos, inclui frete)
-  taxaCents: number; // 6% SOMENTE sobre subtotalCents
+  taxaCents: number; // Taxa (%) SOMENTE sobre subtotalCents
   freteCents: number; // Frete separado (não entra na conta da loja)
-  repasseCents: number; // Subtotal - Taxa (6% do subtotal)
+  repasseCents: number; // Subtotal - Taxa (% do subtotal)
   meuTotalCents: number; // Taxa + Frete
   status: RepasseMensalStatus;
   dataPix: string | null;
+  snapshotSalvo?: boolean;
 }
 
 export interface FinanceiroMensalTotals {
@@ -82,6 +108,7 @@ export interface LojaFinanceiroHistoricoRow {
   month: number; // 1..12
   periodKey: string;
   label: string;
+  taxaPct: number;
   pedidosCount: number;
   subtotalCents: number;
   vendidoCents: number;
@@ -90,6 +117,7 @@ export interface LojaFinanceiroHistoricoRow {
   repasseCents: number;
   status: RepasseMensalStatus;
   dataPix: string | null;
+  snapshotSalvo?: boolean;
 }
 
 export function buildFinanceiroPeriodKey(year: number, month: number): string {
@@ -192,12 +220,15 @@ export function isFinanceiroPaidOrder(pedido: Pedido): boolean {
 
 /**
  * Regra aprovada:
- * - Taxa de 6% incide SOMENTE sobre o subtotal dos produtos (SEM o frete).
- * - Repasse da loja = Subtotal dos produtos - 6% do subtotal.
+ * - Taxa dinâmica configurada (`taxaLojaAppPct`) incide SOMENTE sobre o subtotal dos produtos (SEM o frete).
+ * - Repasse da loja = Subtotal dos produtos - Taxa do subtotal.
  * - O frete fica separado, não entra na conta da loja.
- * - Total que é do ADM (BTM) = Taxa (6% do subtotal) + Frete.
+ * - Total que é do ADM (BTM) = Taxa (% do subtotal) + Frete.
  */
-export function computeFinanceiroOrderSplit(pedido: Pedido): {
+export function computeFinanceiroOrderSplit(
+  pedido: Pedido,
+  taxaPct: number = DEFAULT_TAXA_LOJA_APP_PCT
+): {
   subtotalCents: number;
   vendidoCents: number;
   taxaCents: number;
@@ -205,6 +236,7 @@ export function computeFinanceiroOrderSplit(pedido: Pedido): {
   repasseCents: number;
   meuTotalCents: number;
 } {
+  const safeTaxaPct = normalizeFinanceiroTaxaPct(taxaPct);
   const freteCents = Math.max(0, toCents(pedido.taxaEntrega));
   const rawSubtotalCents = Math.max(0, toCents(pedido.subtotal));
   const effectiveTotalCents = Math.max(0, getPedidoEffectiveTotalCents(pedido));
@@ -214,7 +246,7 @@ export function computeFinanceiroOrderSplit(pedido: Pedido): {
       : Math.max(0, effectiveTotalCents - freteCents);
   const vendidoCents =
     effectiveTotalCents > 0 ? effectiveTotalCents : subtotalCents + freteCents;
-  const taxaCents = Math.round((subtotalCents * FINANCEIRO_TAXA_PCT) / 100);
+  const taxaCents = Math.round((subtotalCents * safeTaxaPct) / 100);
   const repasseCents = Math.max(0, subtotalCents - taxaCents);
   const meuTotalCents = taxaCents + freteCents;
   return {
@@ -225,6 +257,23 @@ export function computeFinanceiroOrderSplit(pedido: Pedido): {
     repasseCents,
     meuTotalCents,
   };
+}
+
+function hasRepasseSnapshot(rec: RepasseMensalRecord | undefined): rec is RepasseMensalRecord & {
+  subtotalCents: number;
+  taxaCents: number;
+  repasseCents: number;
+} {
+  return Boolean(
+    rec &&
+      rec.status === 'PAGO' &&
+      typeof rec.subtotalCents === 'number' &&
+      Number.isFinite(rec.subtotalCents) &&
+      typeof rec.taxaCents === 'number' &&
+      Number.isFinite(rec.taxaCents) &&
+      typeof rec.repasseCents === 'number' &&
+      Number.isFinite(rec.repasseCents)
+  );
 }
 
 export function normalizeRepasseDoc(
@@ -273,6 +322,31 @@ export function normalizeRepasseDoc(
   const rawPix = typeof rec.dataPix === 'string' ? rec.dataPix.trim().slice(0, 10) : '';
   const dataPix =
     status === 'PAGO' && /^\d{4}-\d{2}-\d{2}$/.test(rawPix) ? rawPix : null;
+  const optNum = (val: unknown): number | undefined => {
+    if (typeof val === 'number' && Number.isFinite(val)) return val;
+    if (typeof val === 'string' && val.trim() !== '') {
+      const parsed = Number(val);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    return undefined;
+  };
+  const optCents = (val: unknown): number | undefined => {
+    const n = optNum(val);
+    return n !== undefined ? Math.max(0, Math.round(n)) : undefined;
+  };
+  const rawTaxaPct = optNum(rec.taxaPct);
+  const taxaPct =
+    rawTaxaPct !== undefined && rawTaxaPct >= 0 && rawTaxaPct <= 100
+      ? Math.round(rawTaxaPct * 100) / 100
+      : undefined;
+  const pedidosCount = optCents(rec.pedidosCount);
+  const subtotalCents = optCents(rec.subtotalCents);
+  const vendidoCents = optCents(rec.vendidoCents);
+  const taxaCents = optCents(rec.taxaCents);
+  const freteCents = optCents(rec.freteCents);
+  const repasseCents = optCents(rec.repasseCents);
+  const meuTotalCents = optCents(rec.meuTotalCents);
+
   return {
     lojaId,
     year,
@@ -281,10 +355,17 @@ export function normalizeRepasseDoc(
     status,
     dataPix,
     updatedAt: typeof rec.updatedAt === 'string' ? rec.updatedAt.slice(0, 64) : '',
-    updatedBy:
-      typeof rec.updatedBy === 'string' && rec.updatedBy.trim()
-        ? rec.updatedBy.trim().slice(0, 120)
-        : undefined,
+    ...(typeof rec.updatedBy === 'string' && rec.updatedBy.trim()
+      ? { updatedBy: rec.updatedBy.trim().slice(0, 120) }
+      : {}),
+    ...(taxaPct !== undefined ? { taxaPct } : {}),
+    ...(pedidosCount !== undefined ? { pedidosCount } : {}),
+    ...(subtotalCents !== undefined ? { subtotalCents } : {}),
+    ...(vendidoCents !== undefined ? { vendidoCents } : {}),
+    ...(taxaCents !== undefined ? { taxaCents } : {}),
+    ...(freteCents !== undefined ? { freteCents } : {}),
+    ...(repasseCents !== undefined ? { repasseCents } : {}),
+    ...(meuTotalCents !== undefined ? { meuTotalCents } : {}),
   };
 }
 
@@ -309,8 +390,10 @@ export function buildFinanceiroMensalReport(params: {
   repassesMap: RepasseMensalMap;
   year: number;
   month: number;
+  taxaPct?: number;
 }): FinanceiroMensalReport {
   const { lojas, pedidos, repassesMap, year, month } = params;
+  const activeTaxaPct = normalizeFinanceiroTaxaPct(params.taxaPct);
   const lojaMap = new Map<number, Loja>();
   for (const l of lojas) {
     lojaMap.set(Number(l.id), l);
@@ -322,10 +405,7 @@ export function buildFinanceiroMensalReport(params: {
       pedidosCount: number;
       subtotalCents: number;
       vendidoCents: number;
-      taxaCents: number;
       freteCents: number;
-      repasseCents: number;
-      meuTotalCents: number;
     }
   >();
 
@@ -337,23 +417,17 @@ export function buildFinanceiroMensalReport(params: {
 
     const orderLojaId = Number(p.lojaId);
     if (!Number.isInteger(orderLojaId) || orderLojaId <= 0) continue;
-    const split = computeFinanceiroOrderSplit(p);
+    const split = computeFinanceiroOrderSplit(p, activeTaxaPct);
     const cur = acc.get(orderLojaId) ?? {
       pedidosCount: 0,
       subtotalCents: 0,
       vendidoCents: 0,
-      taxaCents: 0,
       freteCents: 0,
-      repasseCents: 0,
-      meuTotalCents: 0,
     };
     cur.pedidosCount += 1;
     cur.subtotalCents += split.subtotalCents;
     cur.vendidoCents += split.vendidoCents;
-    cur.taxaCents += split.taxaCents;
     cur.freteCents += split.freteCents;
-    cur.repasseCents += split.repasseCents;
-    cur.meuTotalCents += split.meuTotalCents;
     acc.set(orderLojaId, cur);
   }
 
@@ -363,20 +437,56 @@ export function buildFinanceiroMensalReport(params: {
     const rec = repassesMap[buildRepasseRecordKey(year, month, lojaId)];
     const status: RepasseMensalStatus =
       rec?.status === 'PAGO' ? 'PAGO' : 'PENDENTE';
-    rows.push({
-      lojaId,
-      lojaNome: loja?.nome || `Loja #${lojaId}`,
-      cidade: loja?.cidade || '',
-      pedidosCount: sums.pedidosCount,
-      subtotalCents: sums.subtotalCents,
-      vendidoCents: sums.vendidoCents,
-      taxaCents: sums.taxaCents,
-      freteCents: sums.freteCents,
-      repasseCents: sums.repasseCents,
-      meuTotalCents: sums.meuTotalCents,
-      status,
-      dataPix: status === 'PAGO' ? rec?.dataPix ?? null : null,
-    });
+    if (hasRepasseSnapshot(rec)) {
+      const snapFrete = rec.freteCents ?? sums.freteCents;
+      const snapTaxa = rec.taxaCents;
+      const snapSubtotal = rec.subtotalCents;
+      const snapVendido = rec.vendidoCents ?? (snapSubtotal + snapFrete);
+      const snapRepasse = rec.repasseCents;
+      const snapMeuTotal = rec.meuTotalCents ?? (snapTaxa + snapFrete);
+      const snapTaxaPct =
+        rec.taxaPct !== undefined
+          ? normalizeFinanceiroTaxaPct(rec.taxaPct, activeTaxaPct)
+          : snapSubtotal > 0
+            ? Math.round((snapTaxa / snapSubtotal) * 10000) / 100
+            : activeTaxaPct;
+      rows.push({
+        lojaId,
+        lojaNome: loja?.nome || `Loja #${lojaId}`,
+        cidade: loja?.cidade || '',
+        taxaPct: snapTaxaPct,
+        pedidosCount: rec.pedidosCount ?? sums.pedidosCount,
+        subtotalCents: snapSubtotal,
+        vendidoCents: snapVendido,
+        taxaCents: snapTaxa,
+        freteCents: snapFrete,
+        repasseCents: snapRepasse,
+        meuTotalCents: snapMeuTotal,
+        status,
+        dataPix: rec.dataPix ?? null,
+        snapshotSalvo: true,
+      });
+    } else {
+      const taxaCents = Math.round((sums.subtotalCents * activeTaxaPct) / 100);
+      const repasseCents = Math.max(0, sums.subtotalCents - taxaCents);
+      const meuTotalCents = taxaCents + sums.freteCents;
+      rows.push({
+        lojaId,
+        lojaNome: loja?.nome || `Loja #${lojaId}`,
+        cidade: loja?.cidade || '',
+        taxaPct: activeTaxaPct,
+        pedidosCount: sums.pedidosCount,
+        subtotalCents: sums.subtotalCents,
+        vendidoCents: sums.vendidoCents,
+        taxaCents,
+        freteCents: sums.freteCents,
+        repasseCents,
+        meuTotalCents,
+        status,
+        dataPix: status === 'PAGO' ? rec?.dataPix ?? null : null,
+        snapshotSalvo: false,
+      });
+    }
   }
 
   rows.sort((a, b) => {
@@ -414,7 +524,7 @@ export function buildFinanceiroMensalReport(params: {
     month,
     periodKey: buildFinanceiroPeriodKey(year, month),
     label: formatFinanceiroMonthLabel(year, month),
-    taxaPct: FINANCEIRO_TAXA_PCT,
+    taxaPct: activeTaxaPct,
     rows,
     totals,
   };
@@ -426,8 +536,10 @@ export function buildLojaFinanceiroMensalHistory(params: {
   repassesMap: RepasseMensalMap;
   currentYear?: number;
   currentMonth?: number;
+  taxaPct?: number;
 }): LojaFinanceiroHistoricoRow[] {
   const { lojaId, pedidos, repassesMap } = params;
+  const activeTaxaPct = normalizeFinanceiroTaxaPct(params.taxaPct);
   const safeLojaId = Number(lojaId);
   const now = new Date();
   const curY = params.currentYear ?? now.getFullYear();
@@ -441,9 +553,7 @@ export function buildLojaFinanceiroMensalHistory(params: {
       pedidosCount: number;
       subtotalCents: number;
       vendidoCents: number;
-      taxaCents: number;
       freteCents: number;
-      repasseCents: number;
     }
   >();
 
@@ -454,9 +564,7 @@ export function buildLojaFinanceiroMensalHistory(params: {
     pedidosCount: 0,
     subtotalCents: 0,
     vendidoCents: 0,
-    taxaCents: 0,
     freteCents: 0,
-    repasseCents: 0,
   });
 
   for (const p of pedidos) {
@@ -467,23 +575,19 @@ export function buildLojaFinanceiroMensalHistory(params: {
     const y = d.getFullYear();
     const m = d.getMonth() + 1;
     const key = buildFinanceiroPeriodKey(y, m);
-    const split = computeFinanceiroOrderSplit(p);
+    const split = computeFinanceiroOrderSplit(p, activeTaxaPct);
     const cur = byPeriod.get(key) ?? {
       year: y,
       month: m,
       pedidosCount: 0,
       subtotalCents: 0,
       vendidoCents: 0,
-      taxaCents: 0,
       freteCents: 0,
-      repasseCents: 0,
     };
     cur.pedidosCount += 1;
     cur.subtotalCents += split.subtotalCents;
     cur.vendidoCents += split.vendidoCents;
-    cur.taxaCents += split.taxaCents;
     cur.freteCents += split.freteCents;
-    cur.repasseCents += split.repasseCents;
     byPeriod.set(key, cur);
   }
 
@@ -493,19 +597,52 @@ export function buildLojaFinanceiroMensalHistory(params: {
       const rec = repassesMap[buildRepasseRecordKey(item.year, item.month, safeLojaId)];
       const status: RepasseMensalStatus =
         rec?.status === 'PAGO' ? 'PAGO' : 'PENDENTE';
+      if (hasRepasseSnapshot(rec)) {
+        const snapFrete = rec.freteCents ?? item.freteCents;
+        const snapSubtotal = rec.subtotalCents;
+        const snapTaxa = rec.taxaCents;
+        const snapVendido = rec.vendidoCents ?? (snapSubtotal + snapFrete);
+        const snapRepasse = rec.repasseCents;
+        const snapTaxaPct =
+          rec.taxaPct !== undefined
+            ? normalizeFinanceiroTaxaPct(rec.taxaPct, activeTaxaPct)
+            : snapSubtotal > 0
+              ? Math.round((snapTaxa / snapSubtotal) * 10000) / 100
+              : activeTaxaPct;
+        return {
+          year: item.year,
+          month: item.month,
+          periodKey,
+          label: formatFinanceiroMonthLabel(item.year, item.month),
+          taxaPct: snapTaxaPct,
+          pedidosCount: rec.pedidosCount ?? item.pedidosCount,
+          subtotalCents: snapSubtotal,
+          vendidoCents: snapVendido,
+          taxaCents: snapTaxa,
+          freteCents: snapFrete,
+          repasseCents: snapRepasse,
+          status,
+          dataPix: rec.dataPix ?? null,
+          snapshotSalvo: true,
+        };
+      }
+      const taxaCents = Math.round((item.subtotalCents * activeTaxaPct) / 100);
+      const repasseCents = Math.max(0, item.subtotalCents - taxaCents);
       return {
         year: item.year,
         month: item.month,
         periodKey,
         label: formatFinanceiroMonthLabel(item.year, item.month),
+        taxaPct: activeTaxaPct,
         pedidosCount: item.pedidosCount,
         subtotalCents: item.subtotalCents,
         vendidoCents: item.vendidoCents,
-        taxaCents: item.taxaCents,
+        taxaCents,
         freteCents: item.freteCents,
-        repasseCents: item.repasseCents,
+        repasseCents,
         status,
         dataPix: status === 'PAGO' ? rec?.dataPix ?? null : null,
+        snapshotSalvo: false,
       };
     });
 }
@@ -523,11 +660,14 @@ function fmtCsvMoney(cents: number): string {
 }
 
 export function buildFinanceiroCsvContent(report: FinanceiroMensalReport): string {
+  const taxaLabel = formatFinanceiroTaxaPct(report.taxaPct);
   const headers = [
     'Loja',
+    'ID Loja',
     'Pedidos Pagos',
     'Subtotal Produtos (R$)',
-    `Taxa BTM ${report.taxaPct}% s/ Subtotal (R$)`,
+    `Taxa BTM (%)`,
+    `Taxa BTM (R$)`,
     'Frete Separado (R$)',
     'Total que Entrou (R$)',
     'Repasse Loja (R$)',
@@ -536,15 +676,17 @@ export function buildFinanceiroCsvContent(report: FinanceiroMensalReport): strin
     'Data do Pix',
   ];
   const lines = [
-    [`Relatório Financeiro BTMFood - ${report.label}`].map(csvCell).join(';'),
+    [`Relatório Financeiro BTMFood - ${report.label} (Taxa padrão: ${taxaLabel}%)`].map(csvCell).join(';'),
     headers.map(csvCell).join(';'),
   ];
   for (const r of report.rows) {
     lines.push(
       [
         r.lojaNome,
+        `#${r.lojaId}`,
         r.pedidosCount,
         fmtCsvMoney(r.subtotalCents),
+        `${formatFinanceiroTaxaPct(r.taxaPct)}%`,
         fmtCsvMoney(r.taxaCents),
         fmtCsvMoney(r.freteCents),
         fmtCsvMoney(r.vendidoCents),
@@ -662,7 +804,7 @@ export function buildFinanceiroPdfBytes(report: FinanceiroMensalReport): Uint8Ar
   }> = [
     { key: 'loja', label: 'Loja', w: 196, align: 'left' },
     { key: 'subtotal', label: 'Subtotal Prod.', w: 100, align: 'right' },
-    { key: 'taxa', label: `Taxa (${report.taxaPct}%)`, w: 86, align: 'right' },
+    { key: 'taxa', label: `Taxa (${formatFinanceiroTaxaPct(report.taxaPct)}%)`, w: 86, align: 'right' },
     { key: 'frete', label: 'Frete (sep.)', w: 86, align: 'right' },
     { key: 'repasse', label: 'Repasse Loja', w: 104, align: 'right' },
     { key: 'status', label: 'Status', w: 96, align: 'center' },
@@ -709,7 +851,7 @@ export function buildFinanceiroPdfBytes(report: FinanceiroMensalReport): Uint8Ar
     s += `BT /F1 8.5 Tf 0.35 0.39 0.45 rg 1 0 0 1 ${marginX} ${(pageH - 78).toFixed(
       2
     )} Tm (${encodePdfWinAnsi(
-      `Emitido em ${emittedStr} | Só pedidos pagos | Repasse = Subtotal dos produtos - ${report.taxaPct}% (frete separado)`
+      `Emitido em ${emittedStr} | Só pedidos pagos | Repasse = Subtotal dos produtos - ${formatFinanceiroTaxaPct(report.taxaPct)}% (frete separado)`
     )}) Tj ET\n`;
 
     let y = pageH - 96;
@@ -736,7 +878,7 @@ export function buildFinanceiroPdfBytes(report: FinanceiroMensalReport): Uint8Ar
           valColor: '0.02 0.47 0.34',
         },
         {
-          title: `TOTAL BTM (TAXA ${report.taxaPct}% + FRETE)`,
+          title: `TOTAL BTM (TAXA ${formatFinanceiroTaxaPct(report.taxaPct)}% + FRETE)`,
           value: formatBRL(report.totals.meuTotalCents / 100),
           sub: `Taxa ${formatBRL(report.totals.taxaCents / 100)} + Frete ${formatBRL(report.totals.freteCents / 100)}`,
           bg: '1 0.96 0.93',
@@ -807,7 +949,7 @@ export function buildFinanceiroPdfBytes(report: FinanceiroMensalReport): Uint8Ar
         2
       )} m ${(marginX + tableW).toFixed(2)} ${ry.toFixed(2)} l S\n`;
 
-      pageState.stream += drawCellText(r.lojaNome, 0, ry + 6.5, 8.2, true, '0.1 0.12 0.16');
+      pageState.stream += drawCellText(`${r.lojaNome} #${r.lojaId}`, 0, ry + 6.5, 8.0, true, '0.1 0.12 0.16');
       pageState.stream += drawCellText(
         formatBRL(r.subtotalCents / 100),
         1,
@@ -816,10 +958,12 @@ export function buildFinanceiroPdfBytes(report: FinanceiroMensalReport): Uint8Ar
         false
       );
       pageState.stream += drawCellText(
-        formatBRL(r.taxaCents / 100),
+        r.taxaPct !== report.taxaPct
+          ? `${formatBRL(r.taxaCents / 100)} (${formatFinanceiroTaxaPct(r.taxaPct)}%)`
+          : formatBRL(r.taxaCents / 100),
         2,
         ry + 6.5,
-        8.2,
+        r.taxaPct !== report.taxaPct ? 7.4 : 8.2,
         false,
         '0.85 0.33 0.0'
       );
@@ -995,4 +1139,258 @@ export function exportFinanceiroPdf(report: FinanceiroMensalReport): void {
   link.click();
   document.body.removeChild(link);
   window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+// =========================================================================
+// LOJA — A4 PORTRAIT PDF & PRINT (ONLY CURRENT MONTH CLOSING)
+// =========================================================================
+export interface LojaFechamentoExportParams {
+  lojaId: number;
+  lojaNome?: string;
+  row: LojaFinanceiroHistoricoRow;
+  saldoCaixaReceber?: string | number | null;
+  saldoCaixaDevedor?: string | number | null;
+}
+
+export function buildLojaFinanceiroPdfBytes(
+  params: LojaFechamentoExportParams
+): Uint8Array {
+  const { lojaId, lojaNome, row } = params;
+  const pageW = 595.28; // A4 portrait
+  const pageH = 841.89;
+  const marginX = 42;
+  const contentW = pageW - marginX * 2; // 511.28
+  const emittedStr = new Date().toLocaleDateString('pt-BR');
+  const storeTitle = lojaNome ? `${lojaNome} (#${lojaId})` : `Loja #${lojaId}`;
+  const taxaLabel = formatFinanceiroTaxaPct(row.taxaPct);
+  const statusLabel = row.status === 'PAGO' ? 'Pago' : 'Pendente';
+  const pixDateLabel = row.status === 'PAGO' ? formatIsoDateBR(row.dataPix) : '-';
+
+  let s = '';
+  // Orange top brand bar
+  s += `1 0.416 0 rg ${marginX} ${(pageH - 46).toFixed(2)} ${contentW.toFixed(2)} 5 re f 0 0 0 rg\n`;
+  s += `BT /F2 17 Tf 0.08 0.09 0.11 rg 1 0 0 1 ${marginX} ${(pageH - 74).toFixed(2)} Tm (${encodePdfWinAnsi(
+    'BTMFood - Fechamento Mensal da Loja'
+  )}) Tj ET\n`;
+  s += `BT /F2 12 Tf 0.85 0.33 0 rg 1 0 0 1 ${marginX} ${(pageH - 94).toFixed(2)} Tm (${encodePdfWinAnsi(
+    truncateToWidth(`${storeTitle} - ${row.label}`, contentW, 12, true)
+  )}) Tj ET\n`;
+  s += `BT /F1 9 Tf 0.35 0.39 0.45 rg 1 0 0 1 ${marginX} ${(pageH - 110).toFixed(2)} Tm (${encodePdfWinAnsi(
+    `Emitido em ${emittedStr} | Apenas pedidos pagos | Taxa (${taxaLabel}%) sobre subtotal dos produtos`
+  )}) Tj ET\n`;
+
+  // Divider
+  s += `0.88 0.9 0.92 RG 0.8 w ${marginX} ${(pageH - 122).toFixed(2)} m ${(marginX + contentW).toFixed(2)} ${(pageH - 122).toFixed(2)} l S\n`;
+
+  // Summary table of the single closing month
+  let y = pageH - 144;
+  const hdrH = 26;
+  s += `0.06 0.09 0.16 rg ${marginX} ${(y - hdrH).toFixed(2)} ${contentW.toFixed(2)} ${hdrH} re f 0 0 0 rg\n`;
+  s += `BT /F2 9.5 Tf 1 1 1 rg 1 0 0 1 ${(marginX + 12).toFixed(2)} ${(y - 16.5).toFixed(2)} Tm (${encodePdfWinAnsi(
+    `Resumo do Fechamento - ${row.label}`
+  )}) Tj ET\n`;
+  y -= hdrH;
+
+  const lines: Array<{ label: string; value: string; color?: string; bg?: string; bold?: boolean }> = [
+    { label: 'Loja / ID', value: storeTitle, bold: true },
+    { label: 'Período de referência', value: row.label },
+    { label: 'Pedidos pagos no mês', value: String(row.pedidosCount) },
+    { label: 'Subtotal dos produtos', value: formatBRL(row.subtotalCents / 100), bold: true },
+    { label: `Taxa BTM (${taxaLabel}% sobre subtotal)`, value: `- ${formatBRL(row.taxaCents / 100)}`, color: '0.85 0.33 0.0' },
+    { label: 'Frete (separado, não entra na conta da loja)', value: formatBRL(row.freteCents / 100) },
+    {
+      label: `Repasse da loja (Subtotal - ${taxaLabel}%)`,
+      value: formatBRL(row.repasseCents / 100),
+      color: '0.02 0.47 0.34',
+      bg: '0.93 0.99 0.96',
+      bold: true,
+    },
+    {
+      label: 'Status do Pix',
+      value: statusLabel,
+      color: row.status === 'PAGO' ? '0.02 0.47 0.34' : '0.72 0.38 0.0',
+      bold: true,
+    },
+    { label: 'Data do Pix', value: pixDateLabel },
+  ];
+
+  const rowH = 30;
+  lines.forEach((item, idx) => {
+    const ry = y - rowH;
+    const bg = item.bg ?? (idx % 2 === 1 ? '0.97 0.98 0.99' : '1 1 1');
+    s += `${bg} rg 0.85 0.88 0.91 RG 0.6 w ${marginX} ${ry.toFixed(2)} ${contentW.toFixed(2)} ${rowH} re B 0 0 0 rg\n`;
+    const valColor = item.color ?? '0.08 0.09 0.12';
+    const fontVal = item.bold ? 'F2' : 'F1';
+    const clippedVal = truncateToWidth(item.value, contentW * 0.46, 10, Boolean(item.bold));
+    const valW = measurePdfText(clippedVal, 10, Boolean(item.bold));
+    s += `BT /${item.bold ? 'F2' : 'F1'} 9.5 Tf 0.25 0.29 0.35 rg 1 0 0 1 ${(marginX + 12).toFixed(2)} ${(ry + 11).toFixed(2)} Tm (${encodePdfWinAnsi(
+      item.label
+    )}) Tj ET\n`;
+    s += `BT /${fontVal} 10 Tf ${valColor} rg 1 0 0 1 ${(marginX + contentW - 12 - valW).toFixed(2)} ${(ry + 11).toFixed(2)} Tm (${encodePdfWinAnsi(
+      clippedVal
+    )}) Tj ET\n`;
+    y = ry;
+  });
+
+  // Note block
+  const noteY = y - 62;
+  s += `1 0.97 0.94 rg 1 0.84 0.73 RG 0.8 w ${marginX} ${noteY.toFixed(2)} ${contentW.toFixed(2)} 44 re B 0 0 0 rg\n`;
+  s += `BT /F2 8.5 Tf 0.76 0.29 0.0 rg 1 0 0 1 ${(marginX + 12).toFixed(2)} ${(noteY + 27).toFixed(2)} Tm (${encodePdfWinAnsi(
+    'Observação importante:'
+  )}) Tj ET\n`;
+  s += `BT /F1 8 Tf 0.35 0.39 0.45 rg 1 0 0 1 ${(marginX + 12).toFixed(2)} ${(noteY + 13).toFixed(2)} Tm (${encodePdfWinAnsi(
+    `Este documento exibe apenas o fechamento mensal de ${row.label}. Repasses já marcados como Pago não são recalculados.`
+  )}) Tj ET\n`;
+
+  // Footer
+  s += `BT /F1 8 Tf 0.45 0.49 0.55 rg 1 0 0 1 ${marginX} 28 Tm (${encodePdfWinAnsi(
+    `BTMFood - ${storeTitle} | Fechamento ${row.label} | Página 1 de 1`
+  )}) Tj ET\n`;
+
+  const objects: string[] = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [5 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n',
+    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n',
+    `5 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>\nendobj\n`,
+    `6 0 obj\n<< /Length ${s.length} >>\nstream\n${s}endstream\nendobj\n`,
+  ];
+
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(pdf.length);
+    pdf += obj;
+  }
+  const xrefOffset = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n`;
+  pdf += '0000000000 65535 f \n';
+  for (let i = 1; i < offsets.length; i += 1) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+
+  const bytes = new Uint8Array(pdf.length);
+  for (let i = 0; i < pdf.length; i += 1) {
+    bytes[i] = pdf.charCodeAt(i) & 0xff;
+  }
+  return bytes;
+}
+
+export function exportLojaFinanceiroPdf(params: LojaFechamentoExportParams): void {
+  const bytes = buildLojaFinanceiroPdfBytes(params);
+  const pdfBuffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(pdfBuffer).set(bytes);
+  const blob = new Blob([pdfBuffer], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `Fechamento_Loja_${params.lojaId}_${params.row.periodKey}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function escapePrintHtml(text: string): string {
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function printLojaFinanceiroClosing(params: LojaFechamentoExportParams): void {
+  const { lojaId, lojaNome, row } = params;
+  const storeTitle = lojaNome ? `${lojaNome} · #${lojaId}` : `Loja #${lojaId}`;
+  const taxaLabel = formatFinanceiroTaxaPct(row.taxaPct);
+  const statusLabel = row.status === 'PAGO' ? 'Pago' : 'Pendente';
+  const pixDateLabel = row.status === 'PAGO' ? formatIsoDateBR(row.dataPix) : '—';
+  const emittedStr = new Date().toLocaleDateString('pt-BR');
+
+  const html = `<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapePrintHtml(`Fechamento ${row.label} - ${storeTitle}`)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 14mm; }
+    * { box-sizing: border-box; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #111827; margin: 0; padding: 0; background: #fff; }
+    .bar { height: 5px; background: #FF6A00; margin-bottom: 18px; }
+    h1 { font-size: 20px; margin: 0 0 4px; color: #0f172a; }
+    .store { font-size: 14px; font-weight: bold; color: #C24A00; margin: 0 0 6px; }
+    .meta { font-size: 11px; color: #64748b; margin: 0 0 18px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 13px; }
+    th { background: #0f172a; color: #fff; text-align: left; padding: 10px 12px; font-size: 12px; }
+    td { border: 1px solid #e2e8f0; padding: 10px 12px; }
+    td.val { text-align: right; font-variant-numeric: tabular-nums; font-weight: bold; }
+    tr.alt td { background: #f8fafc; }
+    tr.highlight td { background: #ecfdf5; color: #047857; font-weight: bold; }
+    .taxa { color: #C24A00; }
+    .status-pago { color: #047857; }
+    .status-pend { color: #b45309; }
+    .note { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 6px; padding: 10px 12px; font-size: 11px; color: #7c2d12; }
+    .footer { margin-top: 24px; font-size: 10px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="bar"></div>
+  <h1>BTMFood — Fechamento Mensal da Loja</h1>
+  <p class="store">${escapePrintHtml(storeTitle)} · ${escapePrintHtml(row.label)}</p>
+  <p class="meta">Emitido em ${escapePrintHtml(emittedStr)} · Apenas pedidos pagos · Taxa (${escapePrintHtml(taxaLabel)}%) sobre o subtotal dos produtos</p>
+  <table>
+    <thead>
+      <tr><th colspan="2">Resumo do Fechamento — ${escapePrintHtml(row.label)}</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Loja / ID</td><td class="val">${escapePrintHtml(storeTitle)}</td></tr>
+      <tr class="alt"><td>Pedidos pagos no mês</td><td class="val">${escapePrintHtml(String(row.pedidosCount))}</td></tr>
+      <tr><td>Subtotal dos produtos</td><td class="val">${escapePrintHtml(formatBRL(row.subtotalCents / 100))}</td></tr>
+      <tr class="alt"><td>Taxa BTM (${escapePrintHtml(taxaLabel)}% sobre subtotal)</td><td class="val taxa">- ${escapePrintHtml(formatBRL(row.taxaCents / 100))}</td></tr>
+      <tr><td>Frete (separado, não entra na conta da loja)</td><td class="val">${escapePrintHtml(formatBRL(row.freteCents / 100))}</td></tr>
+      <tr class="highlight"><td>Repasse da loja (Subtotal − ${escapePrintHtml(taxaLabel)}%)</td><td class="val">${escapePrintHtml(formatBRL(row.repasseCents / 100))}</td></tr>
+      <tr><td>Status do Pix</td><td class="val ${row.status === 'PAGO' ? 'status-pago' : 'status-pend'}">${escapePrintHtml(statusLabel)}</td></tr>
+      <tr class="alt"><td>Data do Pix</td><td class="val">${escapePrintHtml(pixDateLabel)}</td></tr>
+    </tbody>
+  </table>
+  <div class="note">
+    <strong>Observação:</strong> Este impresso exibe somente o fechamento de ${escapePrintHtml(row.label)}. Repasses já marcados como Pago não são recalculados caso a taxa mude depois.
+  </div>
+  <div class="footer">BTMFood · ${escapePrintHtml(storeTitle)} · Fechamento ${escapePrintHtml(row.label)}</div>
+</body>
+</html>`;
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentDocument || iframe.contentWindow?.document;
+  if (!doc || !iframe.contentWindow) {
+    document.body.removeChild(iframe);
+    exportLojaFinanceiroPdf(params);
+    return;
+  }
+  doc.open();
+  doc.write(html);
+  doc.close();
+  window.setTimeout(() => {
+    try {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    } catch {
+      exportLojaFinanceiroPdf(params);
+    } finally {
+      window.setTimeout(() => {
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      }, 2000);
+    }
+  }, 250);
 }

@@ -4968,6 +4968,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
             data={data}
             admNome={admNome}
             isMainAdmin={isMainAdmin}
+            taxaPct={admPlatformRules.taxaLojaAppPct}
             onNotify={onNotify}
           />
         )}

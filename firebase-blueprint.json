@@ -435,7 +435,15 @@
         "status": { "type": "string", "enum": ["PENDENTE", "PAGO"] },
         "dataPix": { "type": "string", "maxLength": 10 },
         "updatedAt": { "type": "string", "maxLength": 64 },
-        "updatedBy": { "type": "string", "maxLength": 120 }
+        "updatedBy": { "type": "string", "maxLength": 120 },
+        "taxaPct": { "type": "number" },
+        "pedidosCount": { "type": "integer" },
+        "subtotalCents": { "type": "integer" },
+        "vendidoCents": { "type": "integer" },
+        "taxaCents": { "type": "integer" },
+        "freteCents": { "type": "integer" },
+        "repasseCents": { "type": "integer" },
+        "meuTotalCents": { "type": "integer" }
       },
       "required": ["lojaId", "year", "month", "periodKey", "status", "updatedAt"]
     }

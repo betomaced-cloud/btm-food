@@ -6,8 +6,9 @@ import {
   limit,
   query,
   setDoc,
+  where,
 } from 'firebase/firestore';
-import { OperationType, db, handleFirestoreError } from './firebase.ts';
+import { OperationType, auth, db, handleFirestoreError } from './firebase.ts';
 import type { Loja, Pedido } from '../types/btm.ts';
 import {
   FINANCEIRO_REPASSES_SUBCOLLECTION,
@@ -25,6 +26,22 @@ function buildRepasseDocPath(lojaId: number, periodKey: string): string {
 
 function isSentinel(docId: string, raw: Record<string, unknown> | undefined): boolean {
   return docId === '_init' || Boolean(raw && raw._initialized === true);
+}
+
+function normalizePedidoDoc(docId: string, raw: Record<string, unknown>): Pedido {
+  const numericDocId = Number(docId);
+  const id =
+    typeof raw.id === 'number' && Number.isFinite(raw.id)
+      ? raw.id
+      : Number.isInteger(numericDocId) && numericDocId > 0
+        ? numericDocId
+        : docId;
+  const rawLojaId = Number(raw.lojaId);
+  return {
+    ...raw,
+    id,
+    lojaId: Number.isFinite(rawLojaId) ? rawLojaId : raw.lojaId,
+  } as unknown as Pedido;
 }
 
 /**
@@ -49,19 +66,7 @@ export async function fetchAdmFinanceiroPedidosAndLojas(): Promise<{
     pedSnap.forEach((docSnap) => {
       const raw = docSnap.data() as Record<string, unknown>;
       if (isSentinel(docSnap.id, raw)) return;
-      const numericDocId = Number(docSnap.id);
-      const id =
-        typeof raw.id === 'number' && Number.isFinite(raw.id)
-          ? raw.id
-          : Number.isInteger(numericDocId) && numericDocId > 0
-            ? numericDocId
-            : docSnap.id;
-      const rawLojaId = Number(raw.lojaId);
-      pedidos.push({
-        ...raw,
-        id,
-        lojaId: Number.isFinite(rawLojaId) ? rawLojaId : raw.lojaId,
-      } as unknown as Pedido);
+      pedidos.push(normalizePedidoDoc(docSnap.id, raw));
     });
 
     lojas = [];
@@ -85,6 +90,64 @@ export async function fetchAdmFinanceiroPedidosAndLojas(): Promise<{
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'pedidos');
   }
+}
+
+/**
+ * Busca diretamente na coleção /pedidos (sem orderBy, igual ao ADM) os pedidos da loja ativa
+ * — inclusive filiais do mesmo dono — aceitando lojaId numérico ou string e lojaUid.
+ * Deduplica por ID do documento e normaliza lojaId via Number(...), sem gravar nada.
+ */
+export async function fetchStoreFinanceiroPedidos(
+  lojaId: number
+): Promise<Pedido[]> {
+  const safeLojaId = Number(lojaId);
+  if (!Number.isInteger(safeLojaId) || safeLojaId <= 0) return [];
+  const uid = auth.currentUser?.uid?.trim() || '';
+
+  const queries = [
+    query(
+      collection(db, 'pedidos'),
+      where('lojaId', '==', safeLojaId),
+      limit(1000)
+    ),
+    query(
+      collection(db, 'pedidos'),
+      where('lojaId', '==', String(safeLojaId)),
+      limit(1000)
+    ),
+  ];
+  if (uid) {
+    queries.push(
+      query(collection(db, 'pedidos'), where('lojaUid', '==', uid), limit(1000))
+    );
+  }
+
+  const results = await Promise.allSettled(queries.map((q) => getDocs(q)));
+  const byDocId = new Map<string, Pedido>();
+  let anyFulfilled = false;
+  let firstError: unknown = null;
+
+  for (const res of results) {
+    if (res.status === 'fulfilled') {
+      anyFulfilled = true;
+      res.value.forEach((docSnap) => {
+        const raw = docSnap.data() as Record<string, unknown>;
+        if (isSentinel(docSnap.id, raw)) return;
+        const normalized = normalizePedidoDoc(docSnap.id, raw);
+        if (Number(normalized.lojaId) === safeLojaId) {
+          byDocId.set(docSnap.id, normalized);
+        }
+      });
+    } else if (firstError === null) {
+      firstError = res.reason;
+    }
+  }
+
+  if (!anyFulfilled && firstError !== null) {
+    handleFirestoreError(firstError, OperationType.LIST, 'pedidos');
+  }
+
+  return Array.from(byDocId.values());
 }
 
 /**
@@ -159,6 +222,8 @@ export async function fetchMonthRepassesForStores(
 /**
  * Atualiza (exclusivo ADM) o status de repasse de uma loja em um mês específico
  * na subcoleção isolada /lojas/{lojaId}/financeiroRepasses/{YYYY-MM}.
+ * Quando marcado como PAGO, salva o snapshot dos valores e da taxa aplicada
+ * para nunca recalcular repasses já pagos se a taxa configurada mudar depois.
  */
 export async function saveStoreRepasseStatus(params: {
   lojaId: number;
@@ -167,17 +232,28 @@ export async function saveStoreRepasseStatus(params: {
   status: RepasseMensalStatus;
   dataPix: string | null;
   updatedBy?: string;
+  snapshot?: {
+    taxaPct: number;
+    pedidosCount: number;
+    subtotalCents: number;
+    vendidoCents: number;
+    taxaCents: number;
+    freteCents: number;
+    repasseCents: number;
+    meuTotalCents: number;
+  };
 }): Promise<RepasseMensalRecord> {
-  const { lojaId, year, month, status, dataPix, updatedBy } = params;
+  const { lojaId, year, month, status, dataPix, updatedBy, snapshot } = params;
+  const safeLojaId = Number(lojaId);
   const periodKey = buildFinanceiroPeriodKey(year, month);
-  const docPath = buildRepasseDocPath(lojaId, periodKey);
+  const docPath = buildRepasseDocPath(safeLojaId, periodKey);
   const cleanPix =
     status === 'PAGO' && typeof dataPix === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dataPix.trim())
       ? dataPix.trim()
       : null;
 
   const payload: RepasseMensalRecord = {
-    lojaId,
+    lojaId: safeLojaId,
     year,
     month,
     periodKey,
@@ -187,11 +263,23 @@ export async function saveStoreRepasseStatus(params: {
     ...(updatedBy && updatedBy.trim()
       ? { updatedBy: updatedBy.trim().slice(0, 120) }
       : {}),
+    ...(status === 'PAGO' && snapshot
+      ? {
+          taxaPct: Math.min(100, Math.max(0, Math.round(snapshot.taxaPct * 100) / 100)),
+          pedidosCount: Math.max(0, Math.round(snapshot.pedidosCount)),
+          subtotalCents: Math.max(0, Math.round(snapshot.subtotalCents)),
+          vendidoCents: Math.max(0, Math.round(snapshot.vendidoCents)),
+          taxaCents: Math.max(0, Math.round(snapshot.taxaCents)),
+          freteCents: Math.max(0, Math.round(snapshot.freteCents)),
+          repasseCents: Math.max(0, Math.round(snapshot.repasseCents)),
+          meuTotalCents: Math.max(0, Math.round(snapshot.meuTotalCents)),
+        }
+      : {}),
   };
 
   try {
     await setDoc(
-      doc(db, 'lojas', String(lojaId), FINANCEIRO_REPASSES_SUBCOLLECTION, periodKey),
+      doc(db, 'lojas', String(safeLojaId), FINANCEIRO_REPASSES_SUBCOLLECTION, periodKey),
       payload
     );
     return payload;
