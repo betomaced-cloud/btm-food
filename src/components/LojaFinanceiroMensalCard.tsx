@@ -209,7 +209,38 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
                   Ainda não há fechamentos de meses anteriores para sua loja.
                 </p>
               ) : (
-                <div className="overflow-x-auto border border-[#FFD6BA] rounded-2xl">
+                <>
+                  {/* Lista vertical no celular */}
+                  <div className="md:hidden border border-[#FFD6BA] rounded-2xl divide-y divide-[#FFE5D4] overflow-hidden bg-white">
+                    {previousMonths.map((row) => (
+                      <div key={row.periodKey} className="p-3 space-y-2 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="font-extrabold text-neutral-900">{row.label}</p>
+                            <p className="text-[10px] font-semibold text-neutral-500">
+                              {row.pedidosCount} pedido(s) pago(s)
+                            </p>
+                          </div>
+                          {row.status === 'PAGO' ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">
+                              Pago · {formatIsoDateBR(row.dataPix)}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-extrabold">
+                              Pendente
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5 text-[11px] bg-[#FFF8F3] border border-[#FFE5D4] rounded-lg p-2 font-mono-num">
+                          <span className="text-neutral-600">Subtotal: <strong className="text-neutral-900">{formatBRL(row.subtotalCents / 100)}</strong></span>
+                          <span className="text-[#FF6A00]">Taxa ({FINANCEIRO_TAXA_PCT}%): <strong>{formatBRL(row.taxaCents / 100)}</strong></span>
+                          <span className="text-neutral-600">Frete (sep.): <strong>{formatBRL(row.freteCents / 100)}</strong></span>
+                          <span className="text-emerald-700">Repasse: <strong>{formatBRL(row.repasseCents / 100)}</strong></span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="hidden md:block overflow-x-auto border border-[#FFD6BA] rounded-2xl">
                   <table className="w-full text-left border-collapse text-xs min-w-[620px]">
                     <thead>
                       <tr className="bg-[#FFF4EC] text-neutral-700 text-[10px] font-extrabold uppercase border-b border-[#FFD6BA]">
@@ -264,6 +295,7 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
                     </tbody>
                   </table>
                 </div>
+                </>
               )}
             </div>
           </div>

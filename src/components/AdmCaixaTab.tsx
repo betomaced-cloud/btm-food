@@ -3356,7 +3356,111 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
                 Editar Taxas
               </button>
             </div>
-            <div className="overflow-x-auto">
+            {/* Lista vertical no celular (Regras e Fórmulas) */}
+            <div className="md:hidden divide-y divide-slate-200 text-xs">
+              <div className="p-3 space-y-1">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-extrabold text-slate-900">Comissão sobre Pedido (Loja)</p>
+                  <span className="font-mono-num font-extrabold text-[#FF6A00] text-[11px] shrink-0">
+                    {formatPctLabel(admPlatformRules.taxaLojaAppPct)}% BTM / {formatPctLabel(Math.max(0, 100 - admPlatformRules.taxaLojaAppPct))}% Loja
+                  </span>
+                </div>
+                <p className="font-mono-num text-[11px] text-slate-700">
+                  Taxa Loja = Subtotal × {formatPctLabel(admPlatformRules.taxaLojaAppPct)}%
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Cálculo em centavos inteiros; soma fecha 100% sem sobra nem falta.
+                </p>
+              </div>
+              <div className="p-3 space-y-1">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-extrabold text-slate-900">Entrega pelo App (Frete + Split)</p>
+                  <span className="font-mono-num font-extrabold text-[#FF6A00] text-[11px] text-right shrink-0">
+                    {formatBRL(admPlatformRules.entregadorAppTaxaInicial)} + {formatBRL(admPlatformRules.entregadorAppValorKm)}/km · {formatPctLabel(admPlatformRules.taxaEntregadorAppPct)}% BTM
+                  </span>
+                </div>
+                <p className="font-mono-num text-[11px] text-slate-700">
+                  Entregador = Frete × {formatPctLabel(Math.max(0, 100 - admPlatformRules.taxaEntregadorAppPct))}% · App = Frete × {formatPctLabel(admPlatformRules.taxaEntregadorAppPct)}%
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Calculado pela distância real de rota GPS; taxa do App fica oculta no App do Entregador.
+                </p>
+              </div>
+              <div className="p-3 space-y-1">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-extrabold text-slate-900">Frete Grátis c/ Entregador do App</p>
+                  <span className="font-bold text-emerald-700 text-[11px] shrink-0">Subsidiado pela Loja</span>
+                </div>
+                <p className="font-mono-num text-[11px] text-slate-700">
+                  Cliente paga Frete R$ 0,00 · Loja absorve o frete real
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Entregador recebe 100% da corrida normalmente e o App nunca fica negativo.
+                </p>
+              </div>
+              <div className="p-3 space-y-1">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-extrabold text-slate-900">Cupom de Desconto</p>
+                  <span className="font-bold text-slate-800 text-[11px] shrink-0">Teto de Segurança</span>
+                </div>
+                <p className="font-mono-num text-[11px] text-slate-700">
+                  Desconto ≤ (Subtotal + Frete) − Repasse Entregador
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Cupom alto nunca zera o pagamento do entregador nem gera saldo negativo.
+                </p>
+              </div>
+              <div className="p-3 space-y-1">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-extrabold text-slate-900">Retirada / Histórico antigo</p>
+                  <span className="font-bold text-slate-800 text-[11px] shrink-0">Sem frete App</span>
+                </div>
+                <p className="font-mono-num text-[11px] text-slate-700">
+                  Taxa App incide sobre Subtotal · Pedidos novos sempre via entregador do App
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Repasse Entregador App = R$ 0,00; loja recebe líquido corretamente.
+                </p>
+              </div>
+              <div className="p-3 space-y-1">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-extrabold text-slate-900">Pagamento em Dinheiro</p>
+                  <span className="font-bold text-amber-700 text-[11px] shrink-0">Acerto por Saldo Devedor</span>
+                </div>
+                <p className="font-mono-num text-[11px] text-slate-700">
+                  Débito = Dinheiro Recebido − Parte Própria (Loja ou Entreg.)
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Impede pagar dobrado quem já recebeu em espécie; baixa em &quot;Receber Débito&quot; entra no Caixa.
+                </p>
+              </div>
+              <div className="p-3 space-y-1">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-extrabold text-slate-900">Gorjeta do Entregador</p>
+                  <span className="font-bold text-emerald-700 text-[11px] shrink-0">100% Entregador</span>
+                </div>
+                <p className="font-mono-num text-[11px] text-slate-700">
+                  Carteira BTM do Cliente → +100% Saldo Entregador
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Debita da carteira do cliente em transação atômica antes de creditar o entregador.
+                </p>
+              </div>
+              <div className="p-3 space-y-1">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-extrabold text-slate-900">Devolução / Reembolso</p>
+                  <span className="font-bold text-red-700 text-[11px] shrink-0">Rateio Exato + 75% Retorno</span>
+                </div>
+                <p className="font-mono-num text-[11px] text-slate-700">
+                  Estorno ≤ Valor Devolvido · Devolução na loja paga 75% ao entreg.
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Nunca desconta gorjeta nem cobra dobrado; se já foi pago, lança em Saldo Devedor.
+                </p>
+              </div>
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-900 text-white text-[11px] font-bold uppercase">
@@ -3511,7 +3615,80 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Lista vertical no celular (Planilha de Conferência) */}
+            <div className="md:hidden divide-y divide-slate-200 text-xs">
+              {financialAudit.filteredRows.slice(0, 120).map((r) => (
+                <div
+                  key={r.pedido.id}
+                  className={`p-3.5 space-y-2 ${r.audit.ok ? '' : 'bg-red-50/60'}`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-extrabold text-slate-900 break-words">
+                        #{r.pedido.id} · {r.lojaNome}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {r.pedido.clienteNome || 'Cliente'} · {r.forma} · {formatOrderStatusLabel(r.pedido.status, r.pedido)}
+                      </p>
+                      <p className="text-[10px] font-mono-num text-slate-400">
+                        {formatDateTime(r.pedido.createdAt)}
+                      </p>
+                    </div>
+                    {r.audit.ok ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-extrabold shrink-0">
+                        <CheckCircle2 className="w-3 h-3" />
+                        OK
+                      </span>
+                    ) : (
+                      <span
+                        title={r.audit.motivo}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-100 text-red-700 text-[10px] font-extrabold shrink-0"
+                      >
+                        <AlertTriangle className="w-3 h-3" />
+                        {formatBRL(r.audit.diferencaCents / 100)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] bg-slate-50 border border-slate-100 rounded-lg p-2 font-mono-num">
+                    <span className="text-slate-600">Subtotal: <strong className="text-slate-900">{formatBRL(r.subtotalCents / 100)}</strong></span>
+                    <span className="text-slate-600">Frete: <strong className="text-slate-900">{formatBRL(r.freteCents / 100)}</strong></span>
+                    <span className="text-amber-700">Cupom: <strong>{r.cupomCents > 0 ? `-${formatBRL(r.cupomCents / 100)}` : 'R$ 0,00'}</strong></span>
+                    <span className="text-slate-900">Cliente: <strong>{formatBRL(r.audit.totalClienteCents / 100)}</strong></span>
+                    <span className="text-slate-700">Loja: <strong className="text-slate-900">{formatBRL(r.audit.valorLojaCents / 100)}</strong></span>
+                    <span className="text-slate-700">Entreg.: <strong className="text-slate-900">{formatBRL(r.audit.valorEntregadorCents / 100)}</strong></span>
+                    <span className="text-emerald-700">Gorjeta: <strong>{formatBRL(r.audit.gorjetaCents / 100)}</strong></span>
+                    <span className="text-[#FF6A00]">Taxa BTM: <strong>{formatBRL(r.audit.valorAppCents / 100)}</strong></span>
+                  </div>
+                </div>
+              ))}
+              {financialAudit.filteredRows.length === 0 && (
+                <p className="py-8 px-4 text-center text-xs text-slate-500">
+                  Nenhum pedido pago encontrado para os filtros aplicados.
+                </p>
+              )}
+              {financialAudit.filteredRows.length > 0 && (
+                <div className="p-3.5 bg-slate-100 border-t-2 border-slate-300 space-y-1.5 text-[11px] font-mono-num">
+                  <div className="flex items-center justify-between font-extrabold text-slate-900">
+                    <span className="uppercase">TOTAIS ({financialAudit.filteredRows.length} pedidos)</span>
+                    <span className="text-emerald-700">
+                      {financialAudit.divergentRows.length === 0 ? '100% OK' : 'AUDITAR'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    <span>Subtotal: <strong>{formatBRL(financialAudit.totals.subtotalCents / 100)}</strong></span>
+                    <span>Frete: <strong>{formatBRL(financialAudit.totals.freteCents / 100)}</strong></span>
+                    <span className="text-amber-700">Cupom: <strong>-{formatBRL(financialAudit.totals.cupomCents / 100)}</strong></span>
+                    <span>Cliente: <strong>{formatBRL(financialAudit.totals.totalClienteCents / 100)}</strong></span>
+                    <span>Loja: <strong>{formatBRL(financialAudit.totals.valorLojaCents / 100)}</strong></span>
+                    <span>Entreg.: <strong>{formatBRL(financialAudit.totals.valorEntregadorCents / 100)}</strong></span>
+                    <span className="text-emerald-700">Gorjeta: <strong>{formatBRL(financialAudit.totals.gorjetaCents / 100)}</strong></span>
+                    <span className="text-[#FF6A00]">Taxa BTM: <strong>{formatBRL(financialAudit.totals.valorAppCents / 100)}</strong></span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-[#FF6A00] text-white text-[11px] font-bold uppercase">
@@ -4712,7 +4889,204 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
+          {/* Lista vertical no celular (Devoluções) */}
+          <div className="md:hidden bg-white border border-slate-200 rounded-xl shadow-xs divide-y divide-slate-200 overflow-hidden">
+            {pedidosDevolucao.slice(0, 60).map((p) => {
+              const loja = lojasById.get(p.lojaId);
+              const mov = movimentacoes.find(
+                (m) => m.tipo === 'DEVOLUCAO_CLIENTE' && m.pedidoId === p.id
+              );
+              const isMpRefunded =
+                p.status === 'REEMBOLSADO' || Boolean(p.reembolsoId);
+              const isRefunded = Boolean(mov) || isMpRefunded;
+              const elig = getPedidoRefundEligibility(p, isRefunded);
+              const isInvalidUnpaidRefund = Boolean(mov) && !elig.wasPaid;
+              const rawP = p as unknown as Record<string, unknown>;
+              const waitRefIso = String(
+                rawP.canceladoEm ||
+                  p.devolucaoResolvidaEm ||
+                  p.devolucaoIniciadaEm ||
+                  p.travadoDesde ||
+                  p.updatedAt ||
+                  p.createdAt ||
+                  ''
+              );
+              const motivoLabel = resolveRefundReasonLabel(p);
+              const isBusyMp = mpRefundingPedidoId === p.id || isWorking;
+              const isConfirmingMp = mpConfirmRefundId === p.id;
+              const mpErr = mpRefundErrorByPedido[p.id] || '';
+              const valorReembolsarCents = isRefunded
+                ? toCents(p.reembolsoValor || mov?.valor || p.valorTotal)
+                : elig.refundableCents;
+
+              return (
+                <div
+                  key={p.id}
+                  className={`p-3.5 space-y-2.5 text-xs ${
+                    !isRefunded && elig.isPendingRefund ? 'bg-red-50/40' : ''
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-mono-num font-extrabold text-sm text-slate-900">
+                        #{p.id} · {p.clienteNome}
+                      </p>
+                      <p className="text-[11px] text-slate-500 break-words">
+                        {loja?.nome || `Loja #${p.lojaId}`} · {p.formaPagamento}
+                      </p>
+                      {p.mpPaymentId && (
+                        <p className="text-[10px] font-mono-num text-slate-400">
+                          MP #{p.mpPaymentId}
+                        </p>
+                      )}
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-[10px] font-bold uppercase text-slate-500">Valor</p>
+                      <p
+                        className={`font-mono-num tabular-nums font-extrabold text-sm ${
+                          !isRefunded && elig.isPendingRefund ? 'text-red-700' : 'text-slate-900'
+                        }`}
+                      >
+                        {formatBRL(valorReembolsarCents / 100)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="text-[11px] space-y-1">
+                    {isInvalidUnpaidRefund ? (
+                      <span className="text-red-700 font-extrabold">
+                        Devolução indevida (não pago)
+                      </span>
+                    ) : isRefunded ? (
+                      <div className="space-y-0.5">
+                        <span className="text-emerald-700 font-extrabold block">
+                          {isMpRefunded
+                            ? 'Reembolsado via Mercado Pago'
+                            : `Devolvido${mov ? ` (${mov.formaPagamento})` : ''}`}
+                        </span>
+                        {p.reembolsoId && (
+                          <span className="text-[10px] font-mono-num text-slate-500 block">
+                            ID: {p.reembolsoId}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        <p className="font-bold text-red-800">{motivoLabel}</p>
+                        <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                          {formatOrderStatusLabel(p.status, p)}
+                        </span>
+                      </div>
+                    )}
+                    {mpErr && (
+                      <p className="rounded bg-red-100 border border-red-300 px-2 py-1 text-[11px] font-bold text-red-900">
+                        {mpErr}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-1.5">
+                    {isRefunded ? (
+                      <span className="font-mono-num text-slate-600">
+                        Em: {formatDateTime(p.reembolsadoEm || mov?.dataHora || p.updatedAt)}
+                      </span>
+                    ) : (
+                      <>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-100 text-red-800 font-extrabold">
+                          <Clock className="w-3 h-3 shrink-0" />
+                          {formatRefundWaitTime(waitRefIso, caixaNowMs)}
+                        </span>
+                        <span className="font-mono-num text-[10px] text-slate-500">
+                          Desde {formatDateTime(waitRefIso)}
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  <div>
+                    {isInvalidUnpaidRefund && mov ? (
+                      <button
+                        type="button"
+                        disabled={isWorking}
+                        onClick={() => {
+                          setReverseRefundModal(mov);
+                          setReverseRefundPinInput('');
+                        }}
+                        className="w-full h-9 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-40"
+                      >
+                        Remover Indevida
+                      </button>
+                    ) : isRefunded ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-700">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Reembolsado
+                      </span>
+                    ) : !elig.canRefund ? (
+                      <span className="text-[11px] font-bold text-slate-400">
+                        Pagamento não concluído
+                      </span>
+                    ) : (
+                      <div className="space-y-2">
+                        {!isConfirmingMp ? (
+                          <button
+                            type="button"
+                            disabled={isBusyMp}
+                            onClick={() => {
+                              setMpRefundErrorByPedido((prev) => ({ ...prev, [p.id]: '' }));
+                              setMpConfirmRefundId(p.id);
+                            }}
+                            className="w-full h-9 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 shadow-xs"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            Reembolsar agora
+                          </button>
+                        ) : (
+                          <div className="flex flex-wrap items-center justify-between gap-1.5 bg-red-100 border border-red-400 rounded-lg p-2">
+                            <span className="text-[11px] font-black text-red-900">
+                              Confirmar {formatBRL(valorReembolsarCents / 100)}?
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isBusyMp}
+                                onClick={() => void handleRealMpRefundNow(p)}
+                                className="h-8 px-3 rounded-md bg-red-700 hover:bg-red-800 text-white text-[11px] font-black cursor-pointer disabled:opacity-50"
+                              >
+                                {mpRefundingPedidoId === p.id ? 'Reembolsando...' : 'Sim'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusyMp}
+                                onClick={() => setMpConfirmRefundId(null)}
+                                className="h-8 px-2.5 rounded-md bg-white border border-slate-300 text-slate-700 text-[11px] font-bold cursor-pointer"
+                              >
+                                Não
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isBusyMp}
+                          onClick={() => openRefundModal(p)}
+                          className="w-full text-center text-[11px] font-bold text-slate-500 hover:text-slate-800 underline cursor-pointer disabled:opacity-40"
+                        >
+                          Baixa manual (Caixa)
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            {pedidosDevolucao.length === 0 && (
+              <p className="py-8 px-4 text-center text-xs text-slate-500">
+                Nenhuma devolução pendente no momento.
+              </p>
+            )}
+          </div>
+
+          <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-[#FF6A00] text-white text-[11px] font-bold uppercase">
@@ -5013,7 +5387,113 @@ export const AdmCaixaTab: React.FC<AdmCaixaTabProps> = ({
             </select>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
+          {/* Lista vertical no celular (Extrato) */}
+          <div className="md:hidden bg-white border border-slate-200 rounded-xl shadow-xs divide-y divide-slate-200 overflow-hidden">
+            {extratoRows.slice(0, 120).map((row) => {
+              const isIn = row.direcao === 'ENTRADA';
+              const isCashRecv = row.direcao === 'A_RECEBER';
+              const isDev = row.direcao === 'DEVOLUCAO';
+              const linkedPedido = row.pedidoId
+                ? pedidosByIdAll.get(Number(row.pedidoId)) ?? null
+                : null;
+              const msgCount = linkedPedido
+                ? mensagensCountByPedidoId.get(linkedPedido.id) ?? 0
+                : 0;
+              const admFin = linkedPedido
+                ? getPedidoAdmFinalizacaoInfo(linkedPedido, data.registros)
+                : null;
+              return (
+                <div
+                  key={row.id}
+                  onClick={
+                    linkedPedido
+                      ? () => setSelectedExtratoPedidoId(linkedPedido.id)
+                      : undefined
+                  }
+                  className={`p-3.5 space-y-1.5 text-xs ${
+                    linkedPedido ? 'active:bg-[#FFF4EC] cursor-pointer' : ''
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span
+                        className={`inline-flex items-center gap-1 font-extrabold text-[11px] ${
+                          isIn
+                            ? 'text-emerald-700'
+                            : isCashRecv
+                            ? 'text-amber-700'
+                            : isDev
+                            ? 'text-red-600'
+                            : 'text-[#FF6A00]'
+                        }`}
+                      >
+                        {isIn || isCashRecv ? (
+                          <ArrowDownLeft className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        {row.tipoLabel}
+                      </span>
+                      <p className="text-[10px] font-mono-num text-slate-500 mt-0.5">
+                        {formatDateTime(row.dataHora)} · {row.formaPagamento}
+                      </p>
+                    </div>
+                    <span
+                      className={`font-mono-num tabular-nums font-extrabold text-sm shrink-0 ${
+                        isIn
+                          ? 'text-emerald-700'
+                          : isCashRecv
+                          ? 'text-amber-700'
+                          : isDev
+                          ? 'text-red-600'
+                          : 'text-slate-900'
+                      }`}
+                    >
+                      {isIn ? '+ ' : isCashRecv ? '⏳ ' : '− '}
+                      {formatBRL(row.valorCents / 100)}
+                    </span>
+                  </div>
+
+                  <p className="text-[12px] text-slate-900 break-words">
+                    <span className="font-bold text-slate-800">{row.quemFez}</span>
+                    <span className="text-slate-400"> → </span>
+                    <span className="font-bold text-slate-900">{row.paraQuem}</span>
+                  </p>
+
+                  <p className="text-[11px] text-slate-600 break-words">{row.motivo}</p>
+
+                  {row.clienteInfo && !isIn && !isCashRecv && (
+                    <p className="text-[11px] font-bold text-emerald-700 break-words">
+                      {row.clienteInfo}
+                    </p>
+                  )}
+
+                  {linkedPedido && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      {admFin?.finalizadoPorAdm && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-[10px] font-extrabold text-amber-900">
+                          Finalizado pelo ADM
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFF0E6] border border-orange-200 text-[10px] font-extrabold text-[#FF6A00]">
+                        <MessageCircle className="w-3 h-3" />
+                        {msgCount > 0
+                          ? `${msgCount} msg · Ver conversas`
+                          : 'Ver detalhes e conversas'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {extratoRows.length === 0 && (
+              <p className="py-8 px-4 text-center text-xs text-slate-500">
+                Nenhuma movimentação encontrada para os filtros escolhidos.
+              </p>
+            )}
+          </div>
+
+          <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-[#FF6A00] text-white text-[11px] font-bold uppercase">

@@ -384,7 +384,130 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
 
       {/* Tabela por Loja */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
+        {/* Lista vertical no celular (Financeiro por Loja) */}
+        <div className="md:hidden divide-y divide-slate-200 text-xs">
+          {loadingOrders && report.rows.length === 0 ? (
+            <p className="py-10 px-4 text-center text-slate-500">
+              Carregando pedidos pagos de <strong>{report.label}</strong>...
+            </p>
+          ) : report.rows.length === 0 ? (
+            <p className="py-10 px-4 text-center text-slate-500">
+              Nenhum pedido pago encontrado em <strong>{report.label}</strong>.
+            </p>
+          ) : (
+            report.rows.map((row) => {
+              const rowKey = buildRepasseRecordKey(
+                selectedYear,
+                selectedMonth,
+                row.lojaId
+              );
+              const isBusy = savingKey === rowKey;
+              const isPago = row.status === 'PAGO';
+              return (
+                <div key={rowKey} className="p-3.5 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-extrabold text-sm text-slate-900 break-words">
+                          {row.lojaNome}
+                        </p>
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-extrabold font-mono-num text-slate-700">
+                          #{row.lojaId}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        {row.pedidosCount} pedido(s) pago(s)
+                        {row.cidade ? ` · ${row.cidade}` : ''}
+                      </p>
+                    </div>
+                    {isPago ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-extrabold shrink-0">
+                        <CheckCircle2 className="w-3 h-3" />
+                        Pago
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-extrabold shrink-0">
+                        <Clock className="w-3 h-3" />
+                        Pendente
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] bg-slate-50 border border-slate-100 rounded-lg p-2.5 font-mono-num">
+                    <span className="text-slate-600">
+                      Subtotal: <strong className="text-slate-900">{formatBRL(row.subtotalCents / 100)}</strong>
+                    </span>
+                    <span className="text-[#FF6A00]">
+                      Taxa ({report.taxaPct}%): <strong>{formatBRL(row.taxaCents / 100)}</strong>
+                    </span>
+                    <span className="text-slate-600">
+                      Frete (sep.): <strong className="text-slate-800">{formatBRL(row.freteCents / 100)}</strong>
+                    </span>
+                    <span className="text-emerald-700">
+                      Repasse: <strong>{formatBRL(row.repasseCents / 100)}</strong>
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-500 font-mono-num">
+                      Pix: {isPago ? formatIsoDateBR(row.dataPix) : '—'}
+                    </span>
+                    {isPago ? (
+                      <button
+                        type="button"
+                        disabled={isBusy || loadingRepasses}
+                        onClick={() =>
+                          void handleUpdateRepasseStatus(
+                            row.lojaId,
+                            row.lojaNome,
+                            'PENDENTE'
+                          )
+                        }
+                        className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        {isBusy ? 'Salvando...' : 'Desfazer'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isBusy || loadingRepasses}
+                        onClick={() =>
+                          void handleUpdateRepasseStatus(
+                            row.lojaId,
+                            row.lojaNome,
+                            'PAGO'
+                          )
+                        }
+                        className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        {isBusy ? 'Salvando...' : 'Marcar como pago'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+          <div className="p-3.5 bg-[#FFF4EC] border-t-2 border-[#FF6A00] space-y-1.5 text-[11px]">
+            <div className="flex items-center justify-between font-extrabold text-slate-900">
+              <span>TOTAL ({report.rows.length} loja{report.rows.length === 1 ? '' : 's'})</span>
+              <span className="font-mono-num">{formatBRL(report.totals.vendidoCents / 100)}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-1 font-mono-num">
+              <span>Subtotal: <strong>{formatBRL(report.totals.subtotalCents / 100)}</strong></span>
+              <span className="text-[#FF6A00]">Taxa: <strong>{formatBRL(report.totals.taxaCents / 100)}</strong></span>
+              <span>Frete: <strong>{formatBRL(report.totals.freteCents / 100)}</strong></span>
+              <span className="text-emerald-700">Repasse: <strong>{formatBRL(report.totals.repasseCents / 100)}</strong></span>
+            </div>
+            <p className="font-bold text-[#C24A00] font-mono-num">
+              Total BTM (Taxa + Frete): {formatBRL(report.totals.meuTotalCents / 100)}
+            </p>
+          </div>
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs min-w-[820px]">
             <thead>
               <tr className="bg-slate-900 text-white text-[11px] font-bold uppercase">

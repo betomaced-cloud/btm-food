@@ -3909,7 +3909,99 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                   Nenhum Cartão Presente BTM encontrado neste filtro. Clique em &ldquo;+ Gerar novo código&rdquo; acima para criar.
                 </div>
               ) : (
-                <div className="overflow-x-auto">
+                <>
+                  {/* Lista vertical no celular (Cartões Presente) */}
+                  <div className="md:hidden divide-y divide-slate-200 text-xs">
+                    {filteredGiftCards.map((card) => (
+                      <div key={card.id} className="p-3.5 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-mono-num font-extrabold text-sm tracking-wider text-slate-900 break-all">
+                              {card.codigo}
+                            </p>
+                            <p className="font-mono-num font-extrabold text-emerald-700 text-xs mt-0.5">
+                              {formatBRL(card.valor)}
+                            </p>
+                          </div>
+                          {card.usado ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-orange-100 text-[#FF6A00] font-extrabold text-[11px] shrink-0">
+                              Sim (Usado)
+                            </span>
+                          ) : card.ativo ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 font-extrabold text-[11px] shrink-0">
+                              Disponível
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-red-100 text-red-700 font-extrabold text-[11px] shrink-0">
+                              Desativado
+                            </span>
+                          )}
+                        </div>
+                        {(card.usadoPorNome || card.usadoEm) && (
+                          <p className="text-[11px] text-slate-600">
+                            Usado por: <strong className="text-slate-800">{card.usadoPorNome || '—'}</strong>
+                            {card.usadoEm ? ` · ${formatDateTime(card.usadoEm)}` : ''}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(card.codigo);
+                              setCopiedGiftId(card.id);
+                              window.setTimeout(() => setCopiedGiftId(null), 2000);
+                            }}
+                            className="h-8 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold inline-flex items-center gap-1"
+                          >
+                            {copiedGiftId === card.id ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            {copiedGiftId === card.id ? 'Copiado' : 'Copiar'}
+                          </button>
+                          {!card.usado && card.ativo && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(buildGiftShareText(card));
+                                  onNotify('ok', 'Mensagem do Cartão Presente copiada!');
+                                }}
+                                className="h-8 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                Mensagem
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPrintingGiftCard(card)}
+                                className="h-8 px-2.5 rounded-lg bg-[#FF6A00] hover:bg-[#E55F00] text-white font-bold inline-flex items-center gap-1"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                Imprimir
+                              </button>
+                            </>
+                          )}
+                          {!card.usado && (
+                            <button
+                              type="button"
+                              disabled={giftGenBusy}
+                              onClick={() => void handleToggleGiftCard(card)}
+                              className={`h-8 px-2.5 rounded-lg font-bold text-white disabled:opacity-50 ${
+                                card.ativo
+                                  ? 'bg-red-600 hover:bg-red-700'
+                                  : 'bg-slate-700 hover:bg-slate-800'
+                              }`}
+                            >
+                              {card.ativo ? 'Desativar' : 'Reativar'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse min-w-[720px]">
                     <thead>
                       <tr className="border-b border-slate-200 text-[11px] uppercase text-slate-500 font-extrabold">
@@ -4017,6 +4109,7 @@ export const AdmApp: React.FC<AdmAppProps> = ({
                     </tbody>
                   </table>
                 </div>
+                </>
               )}
             </div>
 
@@ -5894,7 +5987,39 @@ export const AdmApp: React.FC<AdmAppProps> = ({
               </div>
             </div>
 
-            <div className="bg-white border border-[#FFD6BA] rounded-xl overflow-x-auto shadow-xs">
+            {/* Lista vertical no celular (Registros) */}
+            <div className="md:hidden bg-white border border-[#FFD6BA] rounded-xl shadow-xs divide-y divide-orange-100 text-xs overflow-hidden">
+              {filteredRegistros.map((r) => (
+                <div key={r.id} className="p-3 space-y-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-bold text-slate-900 break-words">
+                      {r.admNome || 'Sistema / ADM'}
+                    </p>
+                    <span className="font-mono-num font-bold text-slate-800 shrink-0">
+                      {r.valor !== null && r.valor !== undefined && r.valor !== ''
+                        ? formatBRL(r.valor)
+                        : '-'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-700 break-words">
+                    <span className="font-mono-num font-bold text-[#FF6A00] mr-1">
+                      [{r.tipo}]
+                    </span>
+                    {r.descricao}
+                  </p>
+                  <p className="font-mono-num text-[10px] text-slate-500">
+                    {formatDateTime(r.createdAt)}
+                  </p>
+                </div>
+              ))}
+              {filteredRegistros.length === 0 && (
+                <p className="py-8 px-4 text-center text-xs text-slate-500">
+                  Nenhum registro encontrado.
+                </p>
+              )}
+            </div>
+
+            <div className="hidden md:block bg-white border border-[#FFD6BA] rounded-xl overflow-x-auto shadow-xs">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-[#FF6A00] text-white text-[11px] font-bold uppercase">
