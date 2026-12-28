@@ -426,9 +426,14 @@ export const AdmFinanceiroTab: React.FC<AdmFinanceiroTabProps> = ({
                       className="hover:bg-[#FFF9F4] transition-colors"
                     >
                       <td className="py-3 px-4">
-                        <p className="font-extrabold text-slate-900">
-                          {row.lojaNome}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-extrabold text-slate-900">
+                            {row.lojaNome}
+                          </p>
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-extrabold font-mono-num text-slate-700">
+                            #{row.lojaId}
+                          </span>
+                        </div>
                         <p className="text-[11px] text-slate-500">
                           {row.pedidosCount} pedido(s) pago(s)
                           {row.cidade ? ` · ${row.cidade}` : ''}
