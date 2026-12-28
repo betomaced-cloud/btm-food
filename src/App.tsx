@@ -3419,16 +3419,22 @@ const BtmfoodWorkspace: React.FC = () => {
     };
   }, []);
 
-  const [selectedLojaId, setSelectedLojaId] = useState<number | null>(() => {
-    if (typeof window === 'undefined') return null;
-    try {
-      const raw = window.localStorage.getItem('btm_selected_loja_id_v1');
-      const parsed = raw ? Number(raw) : NaN;
-      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-    } catch {
-      return null;
+  const [selectedLojaId, setSelectedLojaId] = useState<number | null>(null);
+
+  useEffect(() => {
+    // O login da loja (customSession.targetId) sempre tem prioridade sobre qualquer seleção antiga salva no localStorage.
+    setSelectedLojaId(null);
+    if (enteredPortal !== 'LOJA' || customSession?.portal !== 'LOJA') {
+      return;
     }
-  });
+    if (typeof window !== 'undefined' && customSession?.targetId) {
+      try {
+        window.localStorage.removeItem('btm_selected_loja_id_v1');
+      } catch {
+        // ignora erro de storage
+      }
+    }
+  }, [enteredPortal, customSession?.portal, customSession?.targetId]);
 
   const handleSelectOwnerLoja = useCallback((lojaId: number) => {
     setSelectedLojaId(lojaId);
@@ -5042,6 +5048,14 @@ const BtmfoodWorkspace: React.FC = () => {
     setLoginPassword('');
     setData(null);
     latestDataRef.current = null;
+    setSelectedLojaId(null);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem('btm_selected_loja_id_v1');
+      } catch {
+        // ignora erro de storage
+      }
+    }
     resetPortalNavigationHistory(
       stayOnDedicatedApp ? getAppRoutePath(stayOnDedicatedApp) : '/'
     );
@@ -9038,7 +9052,6 @@ const BtmfoodWorkspace: React.FC = () => {
                         latestDataRef.current = nextData;
                         return nextData;
                       });
-                      handleSelectOwnerLoja(created.id);
                     }
                     notify(
                       'ok',

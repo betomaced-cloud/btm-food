@@ -11,6 +11,7 @@ import { fetchStoreRepasses } from '../lib/financeiro-repasses-db.ts';
 
 export interface LojaFinanceiroMensalCardProps {
   lojaId: number;
+  lojaNome?: string;
   pedidos: Pedido[];
   saldoCaixaReceber?: string | number | null;
   saldoCaixaDevedor?: string | number | null;
@@ -18,6 +19,7 @@ export interface LojaFinanceiroMensalCardProps {
 
 export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> = ({
   lojaId,
+  lojaNome,
   pedidos,
   saldoCaixaReceber = '0.00',
   saldoCaixaDevedor = '0.00',
@@ -94,9 +96,14 @@ export const LojaFinanceiroMensalCard: React.FC<LojaFinanceiroMensalCardProps> =
           <div className="flex items-center gap-2.5">
             <Calendar className="w-5 h-5 text-[#FF6A00] shrink-0" />
             <div>
-              <h2 className="text-base font-extrabold text-neutral-900">
-                Fechamento Mensal ({currentMonthRow?.label})
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-extrabold text-neutral-900">
+                  Fechamento Mensal ({currentMonthRow?.label})
+                </h2>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white border border-[#FFD6BA] text-[11px] font-extrabold text-neutral-800">
+                  {lojaNome ? `${lojaNome} · #${lojaId}` : `Loja #${lojaId}`}
+                </span>
+              </div>
               <p className="text-xs text-neutral-600">
                 Taxa de {FINANCEIRO_TAXA_PCT}% calculada apenas sobre o subtotal dos produtos (frete separado). Somente leitura.
               </p>
